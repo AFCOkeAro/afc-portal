@@ -9,6 +9,7 @@ import type {
   WelfareCaseRow,
 } from '../../types/portal'
 import {
+  branchCollectionScope,
   branchNames,
   can,
   countItems,
@@ -170,6 +171,11 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   const now = new Date().toISOString()
   const names = await branchNames(event, scope)
   const branchFilter = scopeFilter(scope)
+  // `branches` has no `branch` field (its rows *are* the branches), so it uses
+  // the collection-specific predicate: area = all, zone grant = the zone's
+  // rows, branch grant = the branch's own row. Using `scopeFilter` here sent a
+  // `branch` predicate Directus rejects with 403 for non-area sessions.
+  const branchesFilter = branchCollectionScope(scope)
   const eventFilter = eventScopeFilter(scope)
 
   // AFC-577 capability gates. The family side reuses the AFC-576 collector
@@ -214,7 +220,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       mergeFilters({ status: { _eq: 'active' } }, branchFilter),
     ),
     listItems<Record<string, unknown>>(event, scope, 'branches', {
-      filter: mergeFilters({ status: { _eq: 'active' } }, branchFilter),
+      filter: mergeFilters({ status: { _eq: 'active' } }, branchesFilter),
       fields: ['id', 'name', 'code', 'branch_type', 'status'],
       sort: 'sort,name',
       limit: -1,
@@ -228,49 +234,47 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       sort: 'start_at',
       limit: 5,
     }),
-    listItems<VisitorRow>(event, scope, 'visitors', {
-      filter: mergeFilters({ status: { _in: ['new', 'follow_up'] } }, branchFilter),
-      fields: VISITOR_FIELDS,
-      sort: 'next_follow_up_date,visit_date',
-      limit: 5,
-    }),
-    listItems<{ headcount_total: number | null }>(event, scope, 'attendance_sessions', {
-      filter: mergeFilters(
-        {
-          session_date: {
-            _gte: dateDaysAgo(30),
-            _lte: dateDaysAgo(0),
-          },
-        },
-        branchFilter,
-      ),
-      fields: ['headcount_total'],
-      limit: -1,
-    }),
-    listItems<{ headcount_total: number | null }>(event, scope, 'attendance_sessions', {
-      filter: mergeFilters(
-        {
-          session_date: {
-            _gte: dateDaysAgo(60),
-            _lt: dateDaysAgo(30),
-          },
-        },
-        branchFilter,
-      ),
-      fields: ['headcount_total'],
-      limit: -1,
-    }),
-    listItems<{
-      id: string | number
-      session_date: string
-      headcount_total: number | null
-      branch: string | null
-    }>(event, scope, 'attendance_sessions', {
-      filter: mergeFilters({ session_date: { _gte: dateDaysAgo(84) } }, branchFilter),
-      fields: ['id', 'session_date', 'headcount_total', 'branch'],
-      sort: '-session_date',
-      limit: 16,
-    }),
+    can(scope, 'visitors', 'read')
+      ? listItems<VisitorRow>(event, scope, 'visitors', {
+          filter: mergeFilters({ status: { _in: ['new', 'follow_up'] } }, branchFilter),
+          fields: VISITOR_FIELDS,
+          sort: 'next_follow_up_date,visit_date',
+          limit: 5,
+        })
+      : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 5 } }),
+    canSessions
+      ? listItems<{ headcount_total: number | null }>(event, scope, 'attendance_sessions', {
+          filter: mergeFilters(
+            { session_date: { _gte: dateDaysAgo(30), _lte: dateDaysAgo(0) } },
+            branchFilter,
+          ),
+          fields: ['headcount_total'],
+          limit: -1,
+        })
+      : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: -1 } }),
+    canSessions
+      ? listItems<{ headcount_total: number | null }>(event, scope, 'attendance_sessions', {
+          filter: mergeFilters(
+            { session_date: { _gte: dateDaysAgo(60), _lt: dateDaysAgo(30) } },
+            branchFilter,
+          ),
+          fields: ['headcount_total'],
+          limit: -1,
+        })
+      : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: -1 } }),
+    canSessions
+      ? listItems<{
+          id: string | number
+          session_date: string
+          headcount_total: number | null
+          branch: string | null
+        }>(event, scope, 'attendance_sessions', {
+          filter: mergeFilters({ session_date: { _gte: dateDaysAgo(84) } }, branchFilter),
+          fields: ['id', 'session_date', 'headcount_total', 'branch'],
+          sort: '-session_date',
+          limit: 16,
+        })
+      : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 16 } }),
     can(scope, 'welfare_cases', 'read')
       ? listItems<WelfareCaseRow>(event, scope, 'welfare_cases', {
           filter: mergeFilters(
@@ -326,12 +330,14 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         })
       : 0
 
-  const openFollowUps = await countItems(
-    event,
-    scope,
-    'visitors',
-    mergeFilters({ status: { _in: ['new', 'follow_up'] } }, branchFilter),
-  )
+  const openFollowUps = can(scope, 'visitors', 'read')
+    ? await countItems(
+        event,
+        scope,
+        'visitors',
+        mergeFilters({ status: { _in: ['new', 'follow_up'] } }, branchFilter),
+      )
+    : 0
 
   const openWelfare = can(scope, 'welfare_cases', 'read')
     ? await countItems(
