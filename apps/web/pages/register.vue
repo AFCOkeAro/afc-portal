@@ -67,13 +67,17 @@ const eventLocked = ref(false)
 
 // Public event picker (AFC-631): same session-free /api/calendar/public feed
 // the public calendar page renders. Options are the public rows only.
-const { data: publicEvents, pending: eventsPending } = await useAsyncData(
-  'register-public-events',
-  () =>
-    $fetch<{ data: Array<{ id: string; title: string; date: string }> }>(
-      '/api/calendar/public',
-    ),
-)
+interface PublicEventFeed {
+  data: Array<{ id: string; title: string; date: string }>
+}
+
+const publicEvents = ref<PublicEventFeed | null>(null)
+const eventsPending = ref(false)
+try {
+  publicEvents.value = await $fetch<PublicEventFeed>('/api/calendar/public')
+} catch {
+  publicEvents.value = { data: [] }
+}
 const eventOptions = computed(() => [
   { label: 'Choose an event', value: '' },
   ...(publicEvents.value?.data ?? []).map((row) => ({
