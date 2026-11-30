@@ -161,15 +161,21 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
   registers that person for the event. Branch-assisted membership still works
   through **Households → New household** (up to 20 people, membership status,
   **Save family**).
-- **Member email/password login is the next build.** Members have a `people`
-  record but no member account/login page yet. The public form collects email
-  and phone, so accounts can be provisioned once the member role and profile/QR
-  page exist.
+- **Member email/password login is live.** The public form collects a member
+  password; `POST /api/public/membership` creates a Directus user linked to the
+  `people` row (No Access role, `staff_role='none'`, `person` link). Members sign
+  in at `/member/login`; `/member` uses `GET /api/member/me` and the server token
+  to show their own record, branch, membership status and event ticket codes.
+  The portal guard routes member sessions into the member shell and keeps them
+  out of the staff dashboard. Tested end-to-end in Chromium.
+- **Remaining member-login work:** password reset, an actual QR image on the
+  profile (ticket code and email QR exist today), and provisioning existing
+  members who registered before the password field. Those are tracked on
+  AFC-1296.
 - **Member phone-OTP login is not enabled.** The OTP routes exist but are
   hard-gated by `NUXT_MEMBER_OTP_ENABLED=true` plus the AFC-478
   SecurityEngineer re-review and CTO approval; the route currently answers
-  `503 member_otp_disabled`. Email/password member login is the chosen path and
-  is the next build.
+  `503 member_otp_disabled`.
 - `admin@afcokearo.org` needed `staff_role='super_admin'`; without it the portal
   login returned 200 but the dashboard guard bounced back to `/login`. This is
   fixed and verified.
@@ -216,10 +222,10 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
    under `/root/backups`, gzipped `pg_dump`. A pre-launch dump also exists at
    `/root/afc-production-db-<utc>.dump`. Configure S3/off-host copy before real
    registrations accumulate.
-9. **Member email/password login** is the remaining membership gap. Public
-   self-membership and event linking are live; members still need a member
-   account, a login/profile/QR page, password setup/reset, and least-privilege
-   member policies. Member OTP remains separately hard-gated (AFC-478).
+9. **Member login follow-ups.** Email/password login and the member profile are
+   live. Still needed: password reset, QR image on the profile, and account
+   provisioning for members who registered before the password field. Member
+   OTP remains separately hard-gated (AFC-478). Tracked on AFC-1296.
 10. **Staging parity.** Staging WordPress is back on the one-step form because
     the staging portal image was not rebuilt with `/api/public/membership`
     (its older Dockerfile/source lacks the newer app files). Production is the
