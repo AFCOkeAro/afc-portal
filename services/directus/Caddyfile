@@ -19,8 +19,8 @@
 # replace that one site label and the matching DNS record; nothing else moves.
 #
 # RATE LIMITING (AFC-1222 F1, keyed AFC-1226 H1). The infra-spec §4 outline
-# sketches a Caddy `rate_limit` directive. Stock `caddy:2-alpine` ships no
-# such directive: carrying the sketch here would fail the deploy at
+# sketches a Caddy `rate_limit` directive. Stock `caddy:2-alpine`
+# ships no such directive: carrying the sketch here would fail the deploy at
 # config-load time. The public-registration limit is enforced at the Nuxt edge
 # instead (apps/web/server/utils/public-rate-limit.ts, per-IP token bucket
 # keyed on the CDN-attested CF-Connecting-IP or the socket peer — XFF is never

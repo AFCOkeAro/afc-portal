@@ -17,6 +17,12 @@ import {
   parseAggregateCount,
   publicDedupeKey,
 } from '../utils/public-registration-guard'
+import {
+  buildConfirmationEmail,
+  buildConfirmationSms,
+  resolveConfirmationRecipients,
+  sendRegistrationConfirmation,
+} from '../utils/registration-confirmation'
 
 /**
  * POST /api/register — the public event registration proxy.
@@ -340,11 +346,14 @@ export default defineEventHandler(async (event) => {
   // the same status the event currently resolves to. Identical shape to a
   // real success, synthesized values, nothing written, no replay flag (it
   // never was a row) — a bot learns nothing a legitimate client doesn't.
+  // The `confirmation` field stays present ('skipped'): no row was written,
+  // so no receipt send could have happened either.
   if (isHoneypotFilled(rawBody)) {
     return {
       id: randomUUID(),
       ticket_code: null,
       registration_status: seatStatus,
+      confirmation: 'skipped' as const,
     }
   }
 
@@ -358,13 +367,15 @@ export default defineEventHandler(async (event) => {
   // reads none of it, so the lookup rides the server token and matches the
   // FULL key in code — a partial probe matches nothing and learns nothing.
   // A store error fails closed (503): the client retries with the same
-  // Idempotency-Key and the retry is safe.
+  // Idempotency-Key and the retry is safe. A replay sends NO new
+  // confirmation: the original create already sent it, and `confirmation:
+  // 'skipped'` keeps the response shape identical to a fresh success.
   const replay = await findDupeReplay(event, serverToken, form)
   if (replay) {
     if (membershipClaim) {
       await linkRegistrationToPerson(event, serverToken, replay.id, membershipClaim.pid)
     }
-    return { ...replay, replay: true as const }
+    return { ...replay, replay: true as const, confirmation: 'skipped' as const }
   }
 
   const created = await createWithRaceGuard(
@@ -381,7 +392,34 @@ export default defineEventHandler(async (event) => {
   if (membershipClaim) {
     await linkRegistrationToPerson(event, serverToken, created.id, membershipClaim.pid)
   }
-  return created
+
+  // AFC-1286 confirmation hook: best-effort receipt with the ticket code +
+  // event details + guardian copy for minors. Runs server-side, AFTER the
+  // create succeeded, and never throws: a mail failure is reported in the
+  // `confirmation` field, never as a 500 over a good registration. No PII
+  // leaves in logs — the structured line carries the registration id,
+  // channel, outcome and reason only.
+  const recipients = resolveConfirmationRecipients(form)
+  const confirmationInput = {
+    registrationId: created.id,
+    registrantFirstName: form.registrant_first_name,
+    eventTitle: eventRow.title,
+    eventStartAt: eventRow.start_at,
+    eventLocation: eventRow.location,
+    ticketCode: created.ticket_code,
+    registrationStatus: seatStatus,
+    ageGroup: form.age_group,
+    guardianName: form.guardian_name ?? null,
+  }
+  const { confirmation } = await sendRegistrationConfirmation({
+    recipients,
+    email: buildConfirmationEmail(confirmationInput),
+    smsText: buildConfirmationSms(confirmationInput),
+    registrationId: created.id,
+    log: (line) => console.info(line),
+  })
+
+  return { ...created, confirmation }
 })
 
 /**
@@ -640,6 +678,7 @@ async function createRegistration(
   writerToken: string,
   serverToken: string,
   form: RegistrationForm,
+  eventRow: EventRecord,
   status: 'pending' | 'waitlisted',
   idempotencyKey: string | null,
 ): Promise<RegistrationRow> {
@@ -1004,6 +1043,9 @@ async function loadPublicEvent(
         limit: 1,
         fields: [
           'id',
+          'title',
+          'start_at',
+          'location',
           'status',
           'visibility',
           'registration_visibility',

@@ -638,7 +638,7 @@ describe('F4: dedupe replay plus bot signal, sequenced honestly', () => {
     // The honeypot returns before any write path runs.
     assert.ok(
       src.lastIndexOf('isHoneypotFilled(rawBody)') <
-        src.lastIndexOf('return createWithRaceGuard'),
+        src.lastIndexOf('await createWithRaceGuard('),
     )
   })
 
@@ -839,7 +839,9 @@ describe('AFC-1256: create-only writer read-after-write (option 2)', () => {
   })
 
   it('orders the no-key fallback newest-first so an older sibling cannot win', () => {
-    assert.match(src, /\['-created_at'\]/)
+    // The sort literal is pinned formatter-tolerant: the array may be on one
+    // line or split across lines, but `created_at` must sort descending.
+    assert.match(src, /\[\s*'-created_at',?\s*\]/)
     assert.match(src, /buildDedupeFilter\(form\)/)
   })
 
