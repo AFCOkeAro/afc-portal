@@ -114,14 +114,49 @@ services:
       - ./extensions:/directus/extensions
 
   web:
-    build: ../../apps/web
+    # AFC-1283: the outline previously said `build: ../../apps/web`, which
+    # cannot work — apps/web/Dockerfile must build from the workspace root
+    # (pnpm-workspace.yaml, root lockfile, packages/shared). This block now
+    # transcribes the operative wiring in services/directus/compose.yml.
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
+    image: ${WEB_IMAGE:-afc-web:production}
     restart: unless-stopped
+    stop_grace_period: 60s
     depends_on:
-      - directus
+      deploy-region:
+        condition: service_completed_successfully
+      directus:
+        condition: service_healthy
     environment:
-      NUXT_PUBLIC_DIRECTUS_URL: ${DIRECTUS_PUBLIC_URL}
+      NUXT_STUB_AUTH: "false"
+      NUXT_SESSION_SECRET: ${NUXT_SESSION_SECRET}
+      NUXT_DIRECTUS_URL: http://directus:8055
+      NUXT_PUBLIC_DIRECTUS_URL: ${DIRECTUS_PUBLIC_URL:-}
       NUXT_DIRECTUS_SERVER_TOKEN: ${NUXT_DIRECTUS_SERVER_TOKEN}
+      NUXT_DIRECTUS_PUBLIC_TOKEN: ${NUXT_DIRECTUS_PUBLIC_TOKEN}
       NUXT_PUBLIC_SITE_URL: ${SITE_URL}
+      NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
+      DIRECTUS_ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL:-}
+      DIRECTUS_ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD:-}
+      NUXT_LEGAL_HOLD_DATABASE_URL: ${NUXT_LEGAL_HOLD_DATABASE_URL:-}
+      NITRO_HOST: 0.0.0.0
+      NITRO_PORT: 3000
+    expose:
+      - '3000'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(''http://127.0.0.1:3000/api/health'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   caddy:
     image: caddy:2-alpine
@@ -181,6 +216,28 @@ api.example.org {
 }
 ```
 
+**AFC-1283 note — outline vs. shipped file.** `services/directus/Caddyfile` now
+exists and deviates from this outline in two deliberate, reviewable ways:
+
+1. No `rate_limit` directive. The stock `caddy:2-alpine` image this spec pins
+   has no rate_limit module; a literal transcription of the outline fails to
+   parse at first boot and takes the site down. Anonymous-write rate limiting
+   is owned by AFC-1285 at the application layer; a Caddy-level zone would
+   additionally need a custom image (xcaddy + caddy-ratelimit) or a Cloudflare
+   WAF rule — a deploy-day decision, not a silent default.
+2. The api block ships commented out. Directus stays loopback-only (operator
+   reaches the admin UI over an SSH tunnel), matching the staging first-boot
+   posture. Enabling the public api route requires a proxied DNS record, an
+   IP allowlist or Cloudflare Access policy, and recorded CTO sign-off — the
+   preconditions are written in the Caddyfile itself.
+
+Also per AFC-1283: the site labels in the shipped Caddyfile are
+`afc.afcokearo.org` / `afc-api.afcokearo.org`, aligned 2026-11-30 with the
+names the live launch deployed (the earlier CTO-proposed label
+`portal.afcokearo.org` was not used), with the Cloudflare-terminated
+`http://` origin pattern from AFC-561; this outline's `example.org` labels
+are the shape, not the decision.
+
 ---
 
 ## 5. Environment variables (names only — never commit values)
@@ -197,6 +254,11 @@ api.example.org {
 | `SITE_URL` | Frontend public URL |
 | `NUXT_PUBLIC_DIRECTUS_URL` | API base for the browser |
 | `NUXT_DIRECTUS_SERVER_TOKEN` | Server-side scoped token (SSR) |
+| `NUXT_DIRECTUS_PUBLIC_TOKEN` | Public-role token for the anonymous registration proxy (AFC-174; absent means registration is closed) |
+| `NUXT_SESSION_SECRET` | Portal session-cookie seal; the app refuses to boot a session without it |
+| `NUXT_PUBLIC_BUILD_SHA` | Commit SHA baked into the image (AFC-718 SHA-proof) |
+| `WEB_IMAGE` | Image tag the deploy rolls back to |
+| `NUXT_LEGAL_HOLD_DATABASE_URL` | Legal-hold release identity connection string (AFC-243; absent means the route answers 503) |
 | `EMAIL_FROM`, `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_SMTP_USER`, `EMAIL_SMTP_PASSWORD` | Transactional email |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Backup/media object storage |
 | `SENTRY_DSN` | Error tracking (optional) |
