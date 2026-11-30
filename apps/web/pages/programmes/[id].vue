@@ -28,9 +28,20 @@ interface PublicDetail {
   schedule: Array<Record<string, unknown>> | null
 }
 
-const { data, pending, error } = await useAsyncData(`programme-${id}`, () =>
-  $fetch<{ data: PublicDetail }>(`/api/public/events/${id}`).then((r) => r.data),
-)
+const data = ref<PublicDetail | null>(null)
+const pending = ref(true)
+const error = ref<Error | null>(null)
+try {
+  const response = await fetch(new URL(`/api/public/events/${id}`, useRequestURL()))
+  if (!response.ok) throw new Error('That programme is not available.')
+  const body = (await response.json()) as { data: PublicDetail }
+  data.value = body.data
+} catch (cause) {
+  error.value =
+    cause instanceof Error ? cause : new Error('That programme is not available.')
+} finally {
+  pending.value = false
+}
 
 const registerHref = computed(() => `/register?event=${id}`)
 </script>
