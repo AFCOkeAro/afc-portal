@@ -47,7 +47,11 @@ zone to Full-Strict without issuing certificates for the `afc*` names first.
   `afc_portal`. The deployment region is physically `FI:hel1`.
 - Database: `afc_portal` / role `afc_portal`. Password rotated from staging.
 - Caddy registration backstop: 120/min global (the WordPress server posts from
-  one IP); per-client limiting is in the Nuxt route.
+  one IP). The Nuxt public limiter is `AFC_RATE_LIMIT_MAX=120` per key; the
+  WordPress server is one key for the server-to-server paths.
+- `NUXT_MEMBERSHIP_TOKEN_SECRET` signs the 30-minute claim that links step 1
+  (membership) to step 2 (event). Rotating it invalidates in-flight two-step
+  submissions only.
 - Event: `Youth Summit + Teen Camp 2026`
   - id `73e129f6-5bd3-48c2-a39f-52cc2fdd01e3`
   - slug `ystc26`
@@ -216,3 +220,8 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
    self-membership and event linking are live; members still need a member
    account, a login/profile/QR page, password setup/reset, and least-privilege
    member policies. Member OTP remains separately hard-gated (AFC-478).
+10. **Staging parity.** Staging WordPress is back on the one-step form because
+    the staging portal image was not rebuilt with `/api/public/membership`
+    (its older Dockerfile/source lacks the newer app files). Production is the
+    two-step reference. Rebuild staging web from the repo and re-apply the
+    two-step theme before using staging for membership testing.
