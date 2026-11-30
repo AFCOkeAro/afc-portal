@@ -74,7 +74,8 @@ interface PublicEventFeed {
 const publicEvents = ref<PublicEventFeed | null>(null)
 const eventsPending = ref(false)
 try {
-  publicEvents.value = await $fetch<PublicEventFeed>('/api/calendar/public')
+  const feed = (await $fetch('/api/calendar/public')) as unknown as PublicEventFeed
+  publicEvents.value = feed
 } catch {
   publicEvents.value = { data: [] }
 }
