@@ -3,15 +3,17 @@
 # Web only. No postgres, no Directus blocks yet — they arrive with the backend
 # cutover and follow docs/planning/infra-spec.md §4.
 #
-# Staging domain is afc-staging.bluespace.ng (board decision, AFC-383).
+# Staging domain is afc-staging.afcokearo.org (AFC-1283; the legacy
+# afc-staging.bluespace.ng name 301s to it).
 # NOTE (AFC-561): the http:// prefix below is load-bearing, not stylistic. TLS
 # terminates at Cloudflare (Flexible mode); origin has never held a certificate.
 # A bare domain enables Caddy automatic-HTTPS and its port-80 redirect loops
 # back through Cloudflare (outage 2026-10-20). Do not remove the prefix
 # without terminating TLS at origin first.
-# To change it again: replace the site address on line 10 with the new domain.
+# To change it again: replace the site address below and the legacy redirect
+# targets at the bottom of this file.
 
-http://afc-staging.bluespace.ng {
+http://afc-staging.afcokearo.org {
 	encode gzip
 
 	# AFC-1217: shared-store edge rate limit for the public registration
@@ -81,7 +83,7 @@ http://afc-staging.bluespace.ng {
 # approval for staging. Directus itself stays loopback-only (127.0.0.1:8055);
 # external traffic enters only through this reverse proxy.
 
-http://afc-staging-api.bluespace.ng {
+http://afc-staging-api.afcokearo.org {
 	encode gzip
 
 	# Same stdout-logging note as above (AFC-1222 F6).
@@ -94,4 +96,14 @@ http://afc-staging-api.bluespace.ng {
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 	}
+}
+
+
+# Legacy staging hostnames redirect to the afcokearo.org names (AFC-1283).
+http://afc-staging.bluespace.ng {
+	redir https://afc-staging.afcokearo.org{uri} permanent
+}
+
+http://afc-staging-api.bluespace.ng {
+	redir https://afc-staging-api.afcokearo.org{uri} permanent
 }

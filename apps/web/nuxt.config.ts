@@ -167,6 +167,12 @@ export default defineNuxtConfig({
      * decision, per the route header.
      */
     turnstileSecretKey: '',
+    /**
+     * Signs the short-lived membership claim that bridges step 1 (create the
+     * people row) and step 2 (register that person for the event). Server-side
+     * only. Absent means the public membership step is closed.
+     */
+    membershipTokenSecret: '',
     /** Signs the session cookie. Required in any environment but local dev. */
     sessionSecret: '',
     /**

@@ -31,7 +31,10 @@ export default defineEventHandler(async (event) => {
   const raw = getRouterParam(event, 'code')
   const code = typeof raw === 'string' ? raw.trim() : ''
   if (!code || code.length > 64 || !/^[A-Za-z0-9._-]+$/.test(code)) {
-    throw createError({ statusCode: 400, statusMessage: 'A valid ticket code is required' })
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'A valid ticket code is required',
+    })
   }
 
   const registrations = await directusFetch<{ data: RegistrationRow[] }>(
@@ -72,7 +75,11 @@ export default defineEventHandler(async (event) => {
   })
 
   setHeader(event, 'Content-Type', 'text/calendar; charset=utf-8')
-  setHeader(event, 'Content-Disposition', `attachment; filename="afc-ticket-${registration.ticket_code}.ics"`)
+  setHeader(
+    event,
+    'Content-Disposition',
+    `attachment; filename="afc-ticket-${registration.ticket_code}.ics"`,
+  )
   setHeader(event, 'Cache-Control', 'private, max-age=0, no-store')
   return ics
 })

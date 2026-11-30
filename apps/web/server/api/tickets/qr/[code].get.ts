@@ -15,7 +15,10 @@ export default defineEventHandler((event) => {
   const raw = getRouterParam(event, 'code')
   const code = typeof raw === 'string' ? raw.trim() : ''
   if (!code || code.length > 64 || !/^[A-Za-z0-9._-]+$/.test(code)) {
-    throw createError({ statusCode: 400, statusMessage: 'A valid ticket code is required' })
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'A valid ticket code is required',
+    })
   }
   const png = ticketQrPng(code)
   setHeader(event, 'Content-Type', 'image/png')

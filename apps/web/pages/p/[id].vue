@@ -25,9 +25,18 @@ interface PublicEvent {
 const route = useRoute()
 const id = String(route.params.id ?? '')
 
-const { data, pending, error } = await useAsyncData(`public-event-${id}`, () =>
-  $fetch<{ data: PublicEvent }>(`/api/public/events/${id}`),
-)
+const data = ref<{ data: PublicEvent } | null>(null)
+const pending = ref(true)
+const error = ref<Error | null>(null)
+try {
+  const response = await fetch(new URL(`/api/public/events/${id}`, useRequestURL()))
+  if (!response.ok) throw new Error('That event is not available.')
+  data.value = (await response.json()) as { data: PublicEvent }
+} catch (cause) {
+  error.value = cause instanceof Error ? cause : new Error('That event is not available.')
+} finally {
+  pending.value = false
+}
 
 const event = computed(() => data.value?.data ?? null)
 
@@ -52,9 +61,10 @@ async function submitTestimony(): Promise<void> {
   testimonySaving.value = true
   testimonyError.value = ''
   try {
-    await $fetch(`/api/public/events/${id}/testimonies`, {
+    const response = await fetch(`/api/public/events/${id}/testimonies`, {
       method: 'POST',
-      body: {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
         ...(testimony.value.name.trim() === ''
           ? {}
           : { name: testimony.value.name.trim() }),
@@ -62,8 +72,16 @@ async function submitTestimony(): Promise<void> {
         ...(testimony.value.contact.trim() === ''
           ? {}
           : { contact: testimony.value.contact.trim() }),
-      },
+      }),
     })
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as {
+        message?: string
+      }
+      throw Object.assign(new Error(body.message ?? 'Could not send your testimony'), {
+        data: body,
+      })
+    }
     testimonyDone.value = true
   } catch (cause) {
     testimonyError.value =
@@ -83,9 +101,10 @@ async function submitFeedback(): Promise<void> {
   feedbackSaving.value = true
   feedbackError.value = ''
   try {
-    await $fetch(`/api/public/events/${id}/feedback`, {
+    const response = await fetch(`/api/public/events/${id}/feedback`, {
       method: 'POST',
-      body: {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
         ...(feedback.value.name.trim() === ''
           ? {}
           : { name: feedback.value.name.trim() }),
@@ -94,8 +113,16 @@ async function submitFeedback(): Promise<void> {
         ...(feedback.value.contact.trim() === ''
           ? {}
           : { contact: feedback.value.contact.trim() }),
-      },
+      }),
     })
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as {
+        message?: string
+      }
+      throw Object.assign(new Error(body.message ?? 'Could not send your feedback'), {
+        data: body,
+      })
+    }
     feedbackDone.value = true
   } catch (cause) {
     feedbackError.value =
@@ -129,11 +156,17 @@ const KIND_LABELS: Record<string, string> = {
   other: 'Other',
 }
 
-const { data: resourcesData } = await useAsyncData(`public-event-resources-${id}`, () =>
-  $fetch<{ data: PublicResource[] }>(`/api/public/events/${id}/resources`).catch(() => ({
-    data: [] as PublicResource[],
-  })),
-)
+const resourcesData = ref<{ data: PublicResource[] }>({ data: [] })
+try {
+  const response = await fetch(
+    new URL(`/api/public/events/${id}/resources`, useRequestURL()),
+  )
+  if (response.ok) {
+    resourcesData.value = (await response.json()) as { data: PublicResource[] }
+  }
+} catch {
+  resourcesData.value = { data: [] }
+}
 
 const resources = computed(() => resourcesData.value?.data ?? [])
 
