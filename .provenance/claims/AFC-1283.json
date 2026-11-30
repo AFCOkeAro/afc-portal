@@ -1,0 +1,20 @@
+{
+  "issue": "AFC-1283",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "claimedAt": "2026-11-30T18:45:00+01:00",
+  "paths": [
+    "services/directus/Caddyfile",
+    "services/directus/backup/backup.sh",
+    "services/directus/extensions/.gitkeep",
+    "services/directus/compose.yml",
+    "docs/runbooks/production-deploy.md",
+    "docs/planning/infra-spec.md",
+    ".provenance/claims/AFC-1283.json"
+  ],
+  "basis": "Completion of the production deploy bundle that services/directus/compose.yml already referenced but that did not exist (Caddyfile, backup/backup.sh, extensions/), plus repair of the compose web block that predated the app's real runtime needs: build context apps/web could not work (the Dockerfile header requires a workspace-root build), NUXT_SESSION_SECRET / NUXT_DIRECTUS_PUBLIC_TOKEN / admin identity / legal-hold env were absent, and there was no healthcheck or Directus loopback publish. The web block now mirrors the deployed, verified staging wiring (services/staging/compose.yml). docs/runbooks/production-deploy.md assembles the proven procedures in first-boot order, gated on the pending human inputs. infra-spec section 4/5 was updated in the same change so the spec remains the source of truth per the compose header rule, rather than silently diverging.",
+  "notCompliancePath": "None of these paths is guarded. scripts/dirty-path-guard.sh guards scripts/, services/directus/schema/ and tests/; R2 covers services/directus/schema/engine/**, migrations/** and tests/db/**. Caddyfile, backup/, extensions/, compose.yml, runbooks and infra-spec are outside every guarded prefix. No migration, engine, or gate script was touched.",
+  "noValueCommitted": "NAMES ONLY, as with every file in this bundle. The Caddyfile carries hostnames (portal.afcokearo.org, api.afcokearo.org in a commented block) — public routing labels under the board-confirmed domain, not secrets — and names NO region: the only region reference anywhere remains DEPLOY_REGION, still empty in .env.example, chosen by the human with authority (AFC-171). backup.sh reads S3_*/POSTGRES_* as environment references; no credential value appears. No Turnstile key, token, password, or secret value was committed, and none was set to make a check pass.",
+  "verification": "backup.sh: sh -n syntax check green. Caddyfile: brace balance zero; the api block is commented so the file parses on the stock caddy:2-alpine image (the spec outline's rate_limit directive is NOT available in that image — a literal transcription would fail at first boot; the deviation is documented in the file and in infra-spec section 4, and the rate limit is owned by AFC-1285 at the application layer). compose.yml: parsed with a YAML parser; all six services present; web build context ../.. + dockerfile apps/web/Dockerfile; web depends_on directus service_healthy; web carries 13 environment keys including NUXT_SESSION_SECRET and NUXT_DIRECTUS_PUBLIC_TOKEN with a healthcheck; directus ports 127.0.0.1:8055:8055 only; db-backup gated on postgres service_healthy. What that does NOT prove: no Docker daemon exists in this workspace, so `docker compose up` and a live boot were not executed; the runbook's acceptance section is the proof path on the real CT.",
+  "doesNotClaim": "A claim asserts authorship, not correctness. It is not a licence, it reviews nothing, and it cannot exempt any file from the retention-literal gate.",
+  "notDone": "The production stack is NOT deployed: host+region (FI:hel1) confirmation, production Turnstile keys, mail identity, and DNS records are pending human inputs and are first-class gates in the runbook. Registration on afcokearo.org stays closed. The off-site backup tooling choice (aws/rclone image or sidecar) is an explicit deploy-day decision, not silently defaulted. The api Caddy block stays commented until a proxied DNS record, an IP allowlist or Cloudflare Access, and recorded CTO sign-off exist. The ticket Flow still must be recreated on production from the staging instance (export/import preferred; a repo export under services/directus/flows/ is named as the follow-up that removes the manual step)."
+}
