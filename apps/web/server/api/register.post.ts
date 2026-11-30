@@ -4,6 +4,7 @@ import type { EventRecord, RegistrationForm } from '@afc/shared'
 import { PUBLIC_REGISTRATION_FIELDS, registrationFormSchema } from '@afc/shared'
 import { DirectusAuthError, directusFetch } from '../utils/directus'
 import { isEventId } from '../utils/event-ids'
+import { verifyMembershipToken } from '../utils/membership-token'
 import {
   checkPublicRateLimit,
   evictExpiredPublicRateLimitBuckets,
@@ -214,9 +215,30 @@ export default defineEventHandler(async (event) => {
   }
   const form = parsed.data
 
-  // Turnstile before any seat work: enforced only when the deploy configured
-  // it, fail-closed in production when it did not (H2/H3 decision).
-  await verifyTurnstileIfConfigured(event, rawBody)
+  // Two-step public form: step 1 issues this signed claim after Turnstile.
+  // A valid claim skips the second one-use Turnstile token and is the only
+  // way a registration is linked to an existing people row. Contact details
+  // must match the claim so a token cannot be replayed against someone else's
+  // name/email.
+  const membershipClaim = verifyMembershipToken(event, rawBody.membership_token)
+  if (membershipClaim) {
+    if (
+      form.email.trim().toLowerCase() !== membershipClaim.email ||
+      normalizePhoneDigits(form.phone) !== membershipClaim.phone
+    ) {
+      throw createError({
+        statusCode: 400,
+        statusMessage:
+          'The membership and event details do not match. Go back and check the email and phone.',
+        data: { code: 'membership_mismatch' },
+      })
+    }
+  }
+  if (!membershipClaim || !membershipClaim.tv) {
+    // Turnstile before any seat work: enforced only when the deploy configured
+    // it, fail-closed in production when it did not (H2/H3 decision).
+    await verifyTurnstileIfConfigured(event, rawBody)
+  }
 
   const eventRow = await loadPublicEvent(event, publicToken, form.event)
   if (!eventRow) {
@@ -339,14 +361,37 @@ export default defineEventHandler(async (event) => {
   // Idempotency-Key and the retry is safe.
   const replay = await findDupeReplay(event, serverToken, form)
   if (replay) {
+    if (membershipClaim) {
+      await linkRegistrationToPerson(
+        event,
+        serverToken,
+        replay.id,
+        membershipClaim.pid,
+      )
+    }
     return { ...replay, replay: true as const }
   }
 
-  return createWithRaceGuard(event, { writerToken, serverToken }, form, seatStatus, {
-    waitlistEnabled: eventRow.waitlist_enabled,
-    idempotencyKey,
-    capacity: eventRow.capacity,
-  })
+  const created = await createWithRaceGuard(
+    event,
+    { writerToken, serverToken },
+    form,
+    seatStatus,
+    {
+      waitlistEnabled: eventRow.waitlist_enabled,
+      idempotencyKey,
+      capacity: eventRow.capacity,
+    },
+  )
+  if (membershipClaim) {
+    await linkRegistrationToPerson(
+      event,
+      serverToken,
+      created.id,
+      membershipClaim.pid,
+    )
+  }
+  return created
 })
 
 /**
@@ -1001,4 +1046,41 @@ function fieldErrors(error: { issues: Array<{ path: PropertyKey[]; message: stri
     if (key && !fields[key]) fields[key] = issue.message
   }
   return fields
+}
+
+/**
+ * Link a just-created (or replayed) registration to the person created in the
+ * membership step. The writer token cannot write `person`, so this is a
+ * server-token PATCH after the seat is safely written. A failed link answers
+ * 502; the client retries, the event's contact/idempotency dedupe replays the
+ * same ticket, and the link is retried instead of creating a second place.
+ */
+async function linkRegistrationToPerson(
+  event: H3Event,
+  serverToken: string,
+  registrationId: string,
+  personId: string,
+): Promise<void> {
+  try {
+    await directusFetch(event, `/items/event_registrations/${registrationId}`, {
+      method: 'PATCH',
+      accessToken: serverToken,
+      body: { person: personId },
+    })
+  } catch {
+    throw createError({
+      statusCode: 502,
+      statusMessage:
+        'The event place was saved but could not be linked to the membership. Submit again.',
+      data: { code: 'membership_link_failed' },
+    })
+  }
+}
+
+function normalizePhoneDigits(value: string | undefined): string {
+  let digits = String(value ?? '').replace(/\D/g, '')
+  if (digits.length === 13 && digits.startsWith('234')) {
+    digits = '0' + digits.slice(3)
+  }
+  return digits
 }

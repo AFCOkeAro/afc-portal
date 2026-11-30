@@ -45,7 +45,7 @@
  */
 
 export interface PublicRateLimitOptions {
-  /** Max POSTs per window per key. Default 5. */
+  /** Max POSTs per window per key. Default 60, overridable by AFC_RATE_LIMIT_MAX. */
   maxRequests?: number
   /** Window length in milliseconds. Default 60_000. */
   windowMs?: number
@@ -69,7 +69,8 @@ export const MAX_BUCKETS = 10_000
 
 const buckets = new Map<string, Bucket>()
 
-let maxRequests = 5
+const configuredMax = Number(process.env.AFC_RATE_LIMIT_MAX)
+let maxRequests = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 60
 let windowMs = 60_000
 
 /**
