@@ -1,6 +1,6 @@
 {
   "name": "@afc/design-system",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Shared design system for Apostolic Faith Church: measured tokens, an accessible component layer, and the four AFC seals. CSS-first, build-free, zero runtime dependencies.",
   "license": "UNLICENSED",
   "private": true,
@@ -54,7 +54,7 @@
     "approvedAt": "2026-10-06",
     "approvedRevision": "404f7ca7-b4fb-41e3-b109-55ca39df1b9f",
     "issue": "AFC-152",
-    "revision": 3,
+    "revision": 4,
     "measuredFrom": [
       "apostolicfaith.org production CSS",
       "apostolicfaithweca.org production CSS",
@@ -70,7 +70,7 @@
     },
     "openDecisions": [
       "brand owner to supply a transparent AFCMF master (currently JPEG on opaque white)",
-      "font licensing: The Bohemian / Chronicle vs the shipped open substitutes",
+      "font licensing reframed by AFC-1304: OFL stack ships free; The Bohemian / Chronicle are optional paid upgrades",
       "confirmation that a department may change its seal but never the neutrals"
     ]
   }

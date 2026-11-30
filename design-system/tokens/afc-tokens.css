@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AFC Design System — tokens v1.0.0
+   AFC Design System — tokens v1.1.0
    Apostolic Faith Church · West & Central Africa · Lagos North Area
    --------------------------------------------------------------------------
    Drop-in stylesheet. Zero build step, zero framework dependency.
@@ -9,6 +9,12 @@
    (b) DERIVED from a measured value to satisfy a WCAG 2.2 threshold that
    production currently fails. Measured values carry a `measured:` provenance
    comment; derived values carry the failing pair they replace.
+
+   v1.1.0 (AFC-1304, rev 4): the three webfont tokens moved to Fraunces /
+   Figtree / Literata (all OFL 1.1) on the board's font-family direction.
+   No colour, spacing, radii or motion token changed. Fallback stacks keep
+   the commercial faces as local-licence swap targets — see the type-scale
+   comment below and DESIGN_SYSTEM.md §4.1.
 
    Layer order — never skip ahead:
      1. primitive   raw ramps, no meaning      --afc-ink-900
@@ -224,12 +230,25 @@
   --afc-space-8:  5rem;     /* 80px — measured: padding-section-medium */
   --afc-space-9:  8rem;     /* 128px — measured: padding-section-large */
 
-  /* Type scale — 1.250 (major third). Two weights + five sizes do 80% of AFC. */
-  --afc-font-sans:  Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-                    'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
-  --afc-font-serif: 'Playfair Display', 'The Bohemian', Georgia,
-                    'Source Serif 4', 'Times New Roman', serif;
-  --afc-font-read:  'Source Serif 4', Georgia, Cambria, 'Times New Roman', serif;
+  /* Type faces — rev 4 (AFC-1304), board direction 2026-11-30: "improved font
+     family", astryx.atmeta.com as the feel reference. Three voices, all OFL:
+       display   Fraunces   (opsz 9–144; 400 at display sizes, astryx-style)
+       interface Figtree    (the astryx.atmeta.com default UI face)
+       reading   Literata   (opsz 7–72; long-form screen serif)
+     Each stack keeps the commercial production face as the second entry, so a
+     licensed install of The Bohemian / Chronicle still wins locally, then falls
+     to the outgoing open faces (Playfair Display / Source Serif 4 / Inter) and
+     system serifs. Fallbacks are metric-similar first, generic last (astryx
+     rule: never name a webfont without a real fallback stack).
+     Self-host @font-face or use the Google Fonts CSS2 URL in DESIGN_SYSTEM.md
+     §4.1 — all three faces are OFL 1.1, so both are permitted. */
+  --afc-font-sans:  Figtree, Inter, -apple-system, BlinkMacSystemFont,
+                    'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans',
+                    sans-serif;
+  --afc-font-serif: 'Fraunces', 'The Bohemian', 'Playfair Display', Georgia,
+                    'Times New Roman', serif;
+  --afc-font-read:  'Literata', 'Chronicle', 'Source Serif 4', Georgia,
+                    Cambria, 'Times New Roman', serif;
   --afc-font-mono:  ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --afc-text-2xs: 0.6875rem; /* 11px — measured: c_button_text */
@@ -248,7 +267,7 @@
   --afc-leading-normal: 1.5;   /* measured: .c_button_text line-height */
   --afc-leading-relaxed:1.7;
 
-  --afc-weight-regular: 400; /* measured: .subtitle, Inter default   */
+  --afc-weight-regular: 400; /* measured: .subtitle; Figtree interface default */
   --afc-weight-medium:  500;
   --afc-weight-semibold:600;
   --afc-weight-bold:    700;

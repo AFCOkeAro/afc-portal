@@ -1,11 +1,30 @@
-# AFC Design System — v1.0.0
+# AFC Design System — v1.1.0
+
+**Revision 4** — the font-family refresh the board directed on 2026-11-30
+([AFC-1304](/AFC/issues/AFC-1304)); **pending board approval of the new faces**.
+Revisions 1–3 are unchanged below it. No colour, spacing, radii or motion token
+changed in revision 4 — only the three webfont tokens and their documentation.
 
 **Revision 2** — supersedes revision 1 following brand-owner review.
 
 **Issue:** [AFC-152](/AFC/issues/AFC-152)
 **Owner:** UXDesigner
-**Status:** **Approved** by the board on 2026-10-06 (revision 2, interaction `2039345d`). Nothing is merged into a product surface until a consuming project wires it.
+**Status:** rev 2 **approved** by the board on 2026-10-06 (interaction `2039345d`). Rev 3 was an approved S-1 fix. Rev 4 (fonts) is posted for board approval on [AFC-1304](/AFC/issues/AFC-1304).
 **Live reference:** `design-system/styleguide/index.html` — open it in a browser; it renders every token and component in light and dark.
+
+## What changed in revision 4
+
+| # | Change | Driver |
+| --- | --- | --- |
+| 1 | **The three webfont tokens moved to Fraunces (display) / Figtree (interface) / Literata (long-form), all OFL 1.1.** Token names, the measured type ramp, weights, tracking and the AFC label are unchanged. | Board on AFC-1300: "the font family needs improvement… use https://astryx.atmeta.com/ for inspiration" |
+| 2 | **Fallback stacks rewritten** to the astryx rule (metric-similar first, generic last), keeping the commercial production faces as local-licence swap targets in second position. | Same direction; web-deliverability constraint |
+| 3 | **Open decision #3 (The Bohemian / Chronicle licensing) reframed**: the shipped stack is now fully open, so a commercial licence is an optional upgrade, not a blocker. Costs and licence needs are named for a board spend decision. | Same direction |
+
+The astryx feel, decoded from `astryx.atmeta.com/docs/typography`: its default
+UI face is **Figtree**; its documented example display webfont is **Fraunces**
+with a Georgia fallback; display runs at **400 weight** with leading ≈1.2; it
+uses the same four semantic weights as AFC (400/500/600/700); and it insists
+every webfont carries a real fallback stack. §4.1 maps each choice.
 
 ## What changed in revision 2
 
@@ -32,6 +51,7 @@ gates the result.
 | 1.0.0 | rev 1 | 2026-10-05 | First complete package: tokens, component layer, seals, gates | [AFC-152](/AFC/issues/AFC-152) |
 | 1.0.0 | rev 2 | 2026-10-06 | Brand-owner corrections (see above); approved by the board | [AFC-152](/AFC/issues/AFC-152) |
 | 1.0.1 | rev 3 | 2026-10-06 | **S-1 fix:** `.afc-tab[aria-current='true']` added as an alias selector, sharing one declaration block with `aria-selected`, so the active state renders on anchor navs (the 7 single-page surfaces). §6.5 publishes the anchor-nav active-state and focus-move contract as prose. `tools/tab-role-check.mjs` added as a control that fails if `aria-selected` is used on a `.afc-tab` link in a consuming app. No token changed; `aria-selected` still renders wherever a real tab panel exists. | [AFC-199](/AFC/issues/AFC-199) |
+| 1.1.0 | rev 4 | 2026-11-30 | **Typography refresh:** `--afc-font-serif` → Fraunces, `--afc-font-sans` → Figtree, `--afc-font-read` → Literata (all OFL 1.1), fallback stacks rewritten, §4 rewritten under the board's astryx direction; open decision #3 reframed from blocker to optional commercial upgrade. No colour, spacing, radii or motion token changed. Re-rendered AFC-1301 mockups + gates on [AFC-1304](/AFC/issues/AFC-1304). | [AFC-1304](/AFC/issues/AFC-1304) |
 
 ---
 
@@ -189,27 +209,82 @@ default there, not an afterthought. Nine dark pairs are asserted in CI.
 
 ## 4. Type
 
-### 4.1 The licence problem, stated plainly
+### 4.1 The three voices — Fraunces / Figtree / Literata (rev 4)
 
-Production loads **The Bohemian** (display serif), **Chronicle** (text), **Varche
-Caps** and **Eudoxus Sans**. All four are commercial licences. Reproducing them in a
-shared package the company cannot legally redistribute is not an option.
+**Board direction, verbatim (2026-11-30):** "The mockup is good, but the font
+family needs improvement, and if it's from the brand assets, it needs to be
+updated. You can use https://astryx.atmeta.com/ for inspiration." Borrow the
+feel, not the site: **modern, confident, high-craft, crisp hierarchy.** The AFC
+rules stay exactly as they are — ink/paper/gold ramps, pill-means-interactive
+shape grammar, real seals, the 4px spacing scale, the AFC motion tokens, the
+measured type ramp, and the wide-tracked uppercase label.
 
-The system therefore ships open substitutes and a one-token swap:
+**Where each choice comes from.** Astryx is Meta's open-source design-system
+site; its typography page is the decode of the reference. Its default interface
+family is **Figtree** — so adopting Figtree takes the reference's own workhorse,
+not an imitation of it. Its documented example of a custom display webfont is
+**Fraunces**, paired with a Georgia fallback — so Fraunces is the reference's
+own display voice. Astryx sets display text at **400 weight** with leading
+≈1.2 ("large text reads better with less leading") — already AFC's convention
+since the approved AFC-1301 mockups, now backed by the reference. Its four
+semantic weights (400 / 500 / 600 / 700) are identical to `--afc-weight-*`.
+And it insists every webfont is "paired with a real fallback stack
+(metric-similar system fonts plus a generic)" — the constraint this system
+already follows. The long-form voice has no astryx equivalent (Astryx has no
+reading serif), so it was chosen on reading ergonomics alone: **Literata** was
+designed for long-form screen reading, with optical sizes 7–72pt.
 
-| Role | Ships with | Licence | Swap target if AFC buys licences |
-| --- | --- | --- | --- |
-| Display | Playfair Display | OFL | The Bohemian |
-| Interface | Inter | OFL | Eudoxus Sans |
-| Long-form | Source Serif 4 | OFL | Chronicle |
+| Role | Face | Foundry · licence | Why this face | Commercial swap target |
+| --- | --- | --- | --- | --- |
+| Display `--afc-font-serif` | **Fraunces** | Undercase Type · **OFL 1.1** | Astryx's documented display example; optical sizes 9–144pt give it high-craft at hero scale and text-scale honesty below; a warm old-style serif that fits a heritage church modernising without dressing up as a magazine | The Bohemian (Alit Design, commercial) |
+| Interface `--afc-font-sans` | **Figtree** | Erik Kennedy · **OFL 1.1** | The astryx default UI face: geometric, open, confident at 11px tracked-uppercase labels and 16px body alike; not the over-exposed default-Inter look | Eudoxus Sans (production face, commercial) |
+| Long-form `--afc-font-read` | **Literata** | Type Together / Google · **OFL 1.1** | Built for sustained on-screen reading (Google Play Books' original face); sturdy, warm, excellent italics; optical sizes 7–72pt | Chronicle (Commercial Type, commercial) |
 
-Playfair Display is already in use in `flyers/aporeneur-2026-flyer.html`, and Inter is
-already in `convox/frontend`, so this introduces nothing new to the workspace.
+**Licence status, stated plainly.** All three shipped faces are **SIL Open Font
+License 1.1** — verified against the `google/fonts` repository, not assumed:
+Figtree (© 2022 The Figtree Project Authors), Fraunces (© 2018 Undercase Type),
+Literata (© 2017 The Literata Project Authors). OFL permits self-hosting, CDN
+delivery, embedding and subsetting, free of charge. **No board spend is
+required to ship this stack.** Production's commercial faces — The Bohemian,
+Chronicle, Varche Caps, Eudoxus Sans — remain unlicensed to AFC as far as any
+record here shows; **do not assume AFC holds a licence.** They stay in the
+fallback stacks as second entries, so a licensed install renders the original
+face locally, and remain named upgrades if the board ever chooses to buy:
 
-**Open question for the board:** does AFC hold a licence for The Bohemian / Chronicle?
-If yes, change `--afc-font-serif` and `--afc-font-read` and nothing else.
+- **The Bohemian** (display) — desktop licence from Alit Design / marketplaces
+  (historically ~US$15–25, confirm at purchase); a **webfont/embedding licence
+  must be requested separately** before any site use.
+- **Chronicle** (long-form) — Commercial Type: desktop licence per user, **web
+  licence per domain with monthly unique-visitor tiers, quote required**
+  (info@commercialtype.com); their EULA additionally prohibits third-party font
+  hosting and AI-training use — a real operational constraint on a church CMS.
 
-### 4.2 Scale and tracking
+**Delivery.** Both permitted paths, pick per consumer:
+
+```html
+<!-- CDN (what the AFC-1301 mockups use) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;1,7..72,400&display=swap" rel="stylesheet">
+```
+
+```css
+/* Self-hosted (WordPress themes, the portal): one @font-face per family,
+   files from fonts.google.com/download — OFL 1.1 permits redistribution. */
+@font-face { font-family:'Figtree';  src:url('/fonts/Figtree[wght].woff2') format('woff2');
+             font-weight:400 700; font-display:swap; }
+@font-face { font-family:'Fraunces'; src:url('/fonts/Fraunces[SOFT,WONK,opsz,wght].woff2') format('woff2');
+             font-weight:400; font-display:swap; }
+@font-face { font-family:'Literata'; src:url('/fonts/Literata[opsz,wght].woff2') format('woff2');
+             font-weight:400; font-display:swap; }
+```
+
+Weights loaded: **Figtree 400/500/600/700** (the full weight-token set),
+**Fraunces 400 + italic** (display is 400-only, per the astryx convention and
+the approved mockups), **Literata 400 + italic** (the reading voice and the
+footer motto). `font-display: swap` everywhere so fallback text never blanks.
+
+### 4.2 Scale and tracking (unchanged by rev 4)
 
 Type scale: 1.250 (major third) from `--afc-text-2xs 0.6875rem` to
 `--afc-text-4xl 4.875rem`. Two weights do most of the work: **400** and **500**
@@ -263,7 +338,8 @@ framework dependency.
 ### 6.1 Button anatomy
 
 Measured from production `.c_button_link`: pill radius, `letter-spacing:3px`,
-uppercase, 11px Inter, 16×28px padding, `transition: all .4s`. Minimum target
+uppercase, 11px interface face (`--afc-font-sans`, Figtree since rev 4), 16×28px padding,
+`transition: all .4s`. Minimum target
 `--afc-control-min` = **44px** in the default density, 32px in `compact`.
 
 The loading state swaps the label for a spinner **inside the same box** so nothing
@@ -459,7 +535,7 @@ reports the 24px WCAG 2.5.8 target-size floor, which the component layer enforce
 - [x] Available to all projects without a build step (CSS-first, six documented integration paths)
 - [x] **Board approval** — **granted 2026-10-06** for revision 2
 - [x] ~~Brand owner decision on the Africa for Christ emblem~~ — **closed in revision 2**: artwork supplied and installed, reconstruction deleted
-- [ ] **Board decision on font licensing** — outstanding; blocks publishing the system to Google Stitch
+- [ ] **Board decision on font licensing** — reframed by rev 4: the OFL stack ships free; buying The Bohemian / Chronicle back is now an optional upgrade (see §12.3), not a blocker. Blocks publishing the system to Google Stitch only if the board wants the commercial faces.
 
 ---
 
@@ -472,7 +548,7 @@ Still open — none of these block use of v1.0.0:
 
 0. ~~**Approve or reject the token set and component layer as v1.0.0.**~~ **Approved 2026-10-06.**
 2. **FCM seal background.** The AFCMF crest is a JPEG on opaque white with no alpha, the only mark in the set that cannot sit on a dark surface. Request a transparent PNG master from the department, or accept the `.afc-seal` plate as the permanent treatment.
-3. **Font licensing** — does AFC hold The Bohemian / Chronicle? If yes, a two-token swap. If no, the open substitutes stand permanently.
+3. **Font licensing — reframed by rev 4 (AFC-1304).** The shipped stack (Fraunces / Figtree / Literata) is fully OFL and needs no purchase. The Bohemian and Chronicle remain **optional paid upgrades**: The Bohemian needs a desktop + separate webfont licence from Alit Design; Chronicle needs a Commercial Type desktop + per-domain web licence (quote required). The open question is now "does the board want to buy the production faces back, or stand on the open stack?" — a spend decision, no longer a blocker.
 4. **Department axis** — confirm that a department may change its seal and accent but never the neutrals. This is the rule that keeps one organisation looking like one organisation across five sites.
 5. **WECA site remediation** — `apostolicfaithweca.org` runs stock Bootstrap 4 (`#007bff` primary, `#6c757d` body) with no brand colour applied to the UI. The logo is gold script over grey; the interface is default Bootstrap blue. Bridging that gap is a separate project, not a design-system change.
 6. **Attach `afc-design-system` to more agents.** The skill is live in the company library but only my own agent carries it; `skills/sync` returns 403 for MediaTech and Operations because I lack `agents:configure`. A CEO or CEO-assistant grant closes this. **Non-blocking** — the skill is installed and available, only the attachment is outstanding.
