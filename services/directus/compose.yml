@@ -113,22 +113,86 @@ services:
       EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD}
       EMAIL_SMTP_SECURE: "true"
       RATE_LIMITER_ENABLED: "true"
+    # AFC-535 least-privilege pattern (staging overlay parity): Directus is
+    # internal for the app path (web reaches it over the compose network at
+    # http://directus:8055). The loopback publish below exists ONLY for the
+    # operator to open the admin UI over an SSH tunnel
+    # (`ssh -L 8055:127.0.0.1:8055 <host>`) for token/Flow/event setup.
+    # Publishing 8055 to the host network, or routing it through Caddy,
+    # requires an explicit CTO sign-off — see the api block preconditions in
+    # the Caddyfile in this directory.
+    ports:
+      - "127.0.0.1:8055:8055"
     volumes:
       - uploads:/directus/uploads
       - ./extensions:/directus/extensions
 
   web:
-    build: ../../apps/web
+    # AFC-1283: the old `build: ../../apps/web` could not work — the
+    # Dockerfile header states it must build from the workspace root
+    # (pnpm-workspace.yaml, root lockfile, packages/shared). Mirror of the
+    # proven staging wiring (services/staging/compose.yml).
+    # SHA-proof (AFC-718): bake the commit SHA into the image; production
+    # builds from the verified registration line (see
+    # docs/runbooks/production-deploy.md), never from a bare main.
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
+    image: ${WEB_IMAGE:-afc-web:production}
     restart: unless-stopped
+    # Zero-downtime deploys: SIGTERM drains in-flight requests instead of
+    # cutting them; Caddy holds and retries (see the Caddyfile lb_try note).
+    stop_grace_period: 60s
     depends_on:
       deploy-region:
         condition: service_completed_successfully
       directus:
-        condition: service_started
+        # service_healthy, not service_started: sign-in and registration
+        # fetch Directus, and 503/502s against a still-migrating Directus
+        # are not an acceptable production boot state (staging overlay
+        # pattern, services/staging/compose.directus.yml).
+        condition: service_healthy
     environment:
-      NUXT_PUBLIC_DIRECTUS_URL: ${DIRECTUS_PUBLIC_URL}
+      # NAMES ONLY. Every value is a ${VAR} reference resolved from
+      # services/directus/.env on the host (mode 600, git-ignored). The
+      # previous 3-variable block predated the app's real runtime needs
+      # (nuxt.config.ts runtimeConfig): the app refuses to boot a session
+      # without NUXT_SESSION_SECRET and keeps registration closed without
+      # NUXT_DIRECTUS_PUBLIC_TOKEN.
+      NUXT_STUB_AUTH: "false"
+      NUXT_SESSION_SECRET: ${NUXT_SESSION_SECRET}
+      # Internal compose DNS — never localhost, never a public URL
+      # (staging README §7.1 rule).
+      NUXT_DIRECTUS_URL: http://directus:8055
+      NUXT_PUBLIC_DIRECTUS_URL: ${DIRECTUS_PUBLIC_URL:-}
       NUXT_DIRECTUS_SERVER_TOKEN: ${NUXT_DIRECTUS_SERVER_TOKEN}
+      NUXT_DIRECTUS_PUBLIC_TOKEN: ${NUXT_DIRECTUS_PUBLIC_TOKEN}
       NUXT_PUBLIC_SITE_URL: ${SITE_URL}
+      NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
+      # Admin-surface role/policy management (AFC-669, staging parity): the
+      # portal server logs in as the Directus administrator for those
+      # reads/writes. Names only; values resolve from the host .env.
+      DIRECTUS_ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL:-}
+      DIRECTUS_ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD:-}
+      # Legal-hold release path (AFC-243): absent means the release route
+      # answers 503. Provisioned out of band, never in the repo.
+      NUXT_LEGAL_HOLD_DATABASE_URL: ${NUXT_LEGAL_HOLD_DATABASE_URL:-}
+      NITRO_HOST: 0.0.0.0
+      NITRO_PORT: 3000
+    expose:
+      - '3000'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(''http://127.0.0.1:3000/api/health'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   caddy:
     image: caddy:2-alpine
@@ -154,6 +218,10 @@ services:
     depends_on:
       deploy-region:
         condition: service_completed_successfully
+      postgres:
+        # The backup script also self-waits (pg_isready loop) — this gate
+        # just prevents a pointless first-boot crash loop.
+        condition: service_healthy
     entrypoint: ["/bin/sh", "/backup/backup.sh"]
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD}

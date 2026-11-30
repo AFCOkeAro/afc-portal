@@ -1,0 +1,82 @@
+# AFC Church Portal — production Caddyfile (AFC-1283).
+#
+# Completes the production bundle referenced by services/directus/compose.yml
+# (the `caddy` service mounts this file). Until AFC-1283 it did not exist, so
+# the production stack could not boot past the caddy service.
+#
+# PATTERN (mirror of services/staging/Caddyfile, AFC-561): the http:// prefix
+# is load-bearing, not stylistic. TLS terminates at Cloudflare (proxied DNS,
+# Flexible mode); the origin never holds a certificate. A bare domain enables
+# Caddy automatic-HTTPS and its port-80 redirect loops back through Cloudflare
+# (staging outage 2026-10-20). Do not remove the prefix without terminating
+# TLS at the origin first.
+#
+# HOSTNAMES: the site labels below are CTO-chosen technical hostnames under
+# the board-confirmed domain afcokearo.org. DNS A/AAAA records (proxied,
+# orange cloud on) must exist in Cloudflare BEFORE first boot — Caddy answers
+# the Host header but Cloudflare is the only path in. To change a name,
+# replace that one site label and the matching DNS record; nothing else moves.
+#
+# DEVIATION from the infra-spec §4 Caddyfile outline, flagged for review: the
+# outline's api block carries a Caddy `rate_limit` directive. The stock
+# caddy:2-alpine image (what compose.yml pins) has no rate_limit module, so a
+# literal transcription of the outline fails to parse and takes Caddy — and
+# with it the whole site — down at first boot. The anonymous-write rate limit
+# is owned end-to-end by AFC-1285 at the application layer; a Caddy-level
+# zone would additionally need a custom image build (xcaddy + caddy-ratelimit)
+# or a Cloudflare WAF rule — a deploy-day decision, not a silent default.
+# The api block below is therefore shipped COMMENTED OUT, which also matches
+# the staging first-boot posture: Directus stays unreachable from the
+# internet; the operator reaches the admin UI through the loopback publish
+# over an SSH tunnel (compose.directus pattern, AFC-535 least privilege).
+
+http://portal.afcokearo.org {
+	encode gzip
+
+	reverse_proxy web:3000 {
+		# Zero-downtime deploys (mirror of staging): hold requests while the
+		# replacement container boots instead of answering 502. Registration
+		# submit is idempotent server-side (ticket code is Flow-assigned, not
+		# client-supplied), so a replayed POST cannot double-register a child.
+		lb_try_duration 60s
+		lb_try_interval 250ms
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}
+
+# Directus admin/API route — enable only when needed, restricted before use.
+#
+# Preconditions to uncommenting this block:
+#   1. A proxied DNS record for api.afcokearo.org pointing at this host.
+#   2. An allowlist: either a Caddy `client_ip` / `remote_ip` matcher (see
+#      below) or a Cloudflare Access policy in front of the hostname.
+#      Directus Studio authenticates every request, but it must still not be
+#      an open administrative surface to the internet (infra-spec §2:
+#      "IP-restricted or behind an access proxy").
+#   3. CTO sign-off recorded on the issue (same gate the staging api block
+#      required, see staging Caddyfile AFC-561 note).
+#
+# http://api.afcokearo.org {
+# 	encode gzip
+#
+# 	# Allowlist example — replace the ranges with the operator/office
+# 	# addresses, or use Cloudflare Access instead and leave Caddy open to
+# 	# Cloudflare only:
+# 	# @blocked not client_ip 203.0.113.0/24
+# 	# respond @blocked 403
+#
+# 	reverse_proxy directus:8055
+#
+# 	header {
+# 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+# 		X-Content-Type-Options "nosniff"
+# 		X-Frame-Options "DENY"
+# 		Referrer-Policy "strict-origin-when-cross-origin"
+# 	}
+# }
