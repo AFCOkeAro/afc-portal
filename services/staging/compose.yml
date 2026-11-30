@@ -63,6 +63,7 @@ services:
       NUXT_TICKET_FROM: ${NUXT_TICKET_FROM:-}
       # AFC-1283: lock the public registration page to one event.
       NUXT_PUBLIC_REGISTRATION_EVENT_ID: ${NUXT_PUBLIC_REGISTRATION_EVENT_ID:-}
+      NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:-}
       # Staging SHA-proof (AFC-718): runtime fallback for the build SHA the
       # image baked in above. Resolves from the host .env, same as every
       # other entry in this block; empty means the probe reports 'unknown'.
