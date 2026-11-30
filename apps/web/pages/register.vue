@@ -53,15 +53,18 @@ const blankForm = (): RegistrationFormInput => ({
 
 const form = reactive<RegistrationFormInput>(blankForm())
 
-// AFC-649 review fix 2: programme heroes link here with ?event=<id> so the
-// registrant lands on the right event instead of re-finding it. An unknown
-// id (or a non-public event, which the public feed never lists) falls back
-// to the picker — never a stuck invalid selection.
+// AFC-1283: the public landing path is a single-event registration. When the
+// landing page (or deploy config) names the event, the registrant is not asked
+// to choose one: the page locks that event and starts on the name step. An
+// unknown or non-public id still falls back to the picker — never a stuck
+// invalid selection.
 const route = useRoute()
-const preselectedEvent =
-  typeof route.query.event === 'string' && route.query.event.length > 0
-    ? route.query.event
-    : ''
+const config = useRuntimeConfig()
+const queryEvent =
+  typeof route.query.event === 'string' ? route.query.event.trim() : ''
+const configuredEvent = String(config.public.registrationEventId ?? '').trim()
+const preferredEvents = [queryEvent, configuredEvent].filter(Boolean)
+const eventLocked = ref(false)
 
 // Public event picker (AFC-631): same session-free /api/calendar/public feed
 // the public calendar page renders. Options are the public rows only.
@@ -80,22 +83,6 @@ const eventOptions = computed(() => [
   })),
 ])
 
-watch(
-  publicEvents,
-  (
-    feed: { data: Array<{ id: string; title: string; date: string }> } | null | undefined,
-  ) => {
-    if (!preselectedEvent || form.event) return
-    if (
-      (feed?.data ?? []).some(
-        (row: { id: string; title: string; date: string }) => row.id === preselectedEvent,
-      )
-    ) {
-      form.event = preselectedEvent
-    }
-  },
-  { immediate: true },
-)
 
 const submitting = ref(false)
 const submitted = ref<{ ticket_code: string | null; registration_status: string } | null>(
@@ -126,6 +113,28 @@ const STEPS = [
 ] as const
 const step = ref(1)
 const stepError = ref('')
+
+const lockedEventLabel = computed(() => {
+  const row = (publicEvents.value?.data ?? []).find((entry) => entry.id === form.event)
+  return row ? `${row.title} · ${row.date}` : 'Selected event'
+})
+
+watch(
+  publicEvents,
+  (feed: { data: Array<{ id: string; title: string; date: string }> } | null | undefined) => {
+    if (form.event) return
+    const rows = feed?.data ?? []
+    for (const candidate of preferredEvents) {
+      if (rows.some((row) => row.id === candidate)) {
+        form.event = candidate
+        eventLocked.value = true
+        if (step.value === 1) step.value = 2
+        return
+      }
+    }
+  },
+  { immediate: true },
+)
 
 function stepValid(next: number): boolean {
   if (next === 2 && !form.event) {
@@ -264,9 +273,16 @@ function collectFieldErrors(error: {
       </ol>
 
       <form class="space-y-5" novalidate @submit.prevent="submit">
-        <!-- Step 1: event -->
+        <!-- Step 1: event (locked when the landing page names the event) -->
         <div v-if="step === 1">
-          <UFormField label="Event" name="event" required :error="fieldErrors.event">
+          <div
+            v-if="eventLocked && form.event"
+            class="rounded-lg border border-gray-200 bg-gray-50 p-4"
+          >
+            <p class="text-sm text-gray-600">You are registering for</p>
+            <p class="mt-1 font-semibold">{{ lockedEventLabel }}</p>
+          </div>
+          <UFormField v-else label="Event" name="event" required :error="fieldErrors.event">
             <EntitySelect
               v-model="form.event"
               name="event"

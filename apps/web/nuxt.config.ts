@@ -188,6 +188,12 @@ export default defineNuxtConfig({
       appName: 'AFC Church Portal',
       /** Browser-visible Directus URL, for file links and the public form. */
       directusUrl: 'http://localhost:8055',
+      /**
+       * AFC-1283: the single event the public registration page is locked to
+       * when the landing page does not pass ?event=<id>. Empty keeps the
+       * legacy event picker (useful for multi-event deployments/tests).
+       */
+      registrationEventId: '',
     },
   },
 
