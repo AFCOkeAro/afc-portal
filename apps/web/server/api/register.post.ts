@@ -3,6 +3,12 @@ import type { EventRecord, RegistrationForm } from '@afc/shared'
 import { registrationFormSchema, toRegistrationPayload } from '@afc/shared'
 import { directusFetch } from '../utils/directus'
 import { isEventId } from '../utils/event-ids'
+import {
+  buildConfirmationEmail,
+  buildConfirmationSms,
+  resolveConfirmationRecipients,
+  sendRegistrationConfirmation,
+} from '../utils/registration-confirmation'
 
 /**
  * POST /api/register — the public event registration proxy.
@@ -166,17 +172,18 @@ export default defineEventHandler(async (event) => {
       }
       // Waitlisted rather than refused, per PRD §3.2. The status is set here on
       // the server; it is not a field the public form can send.
-      return createRegistration(event, publicToken, form, 'waitlisted')
+      return createRegistration(event, publicToken, form, eventRow, 'waitlisted')
     }
   }
 
-  return createRegistration(event, publicToken, form, 'pending')
+  return createRegistration(event, publicToken, form, eventRow, 'pending')
 })
 
 async function createRegistration(
   event: H3Event,
   publicToken: string,
   form: RegistrationForm,
+  eventRow: EventRecord,
   status: 'pending' | 'waitlisted',
 ) {
   const created = await directusFetch<RegistrationResponse>(
@@ -192,10 +199,37 @@ async function createRegistration(
     },
   )
 
+  // AFC-1286 confirmation hook: best-effort receipt with the ticket code +
+  // event details + guardian copy for minors. Runs server-side, AFTER the
+  // create succeeded, and never throws: a mail failure is reported in the
+  // `confirmation` field, never as a 500 over a good registration. No PII
+  // leaves in logs — the structured line carries the registration id,
+  // channel, outcome and reason only.
+  const recipients = resolveConfirmationRecipients(form)
+  const confirmationInput = {
+    registrationId: created.data.id,
+    registrantFirstName: form.registrant_first_name,
+    eventTitle: eventRow.title,
+    eventStartAt: eventRow.start_at,
+    eventLocation: eventRow.location,
+    ticketCode: created.data.ticket_code,
+    registrationStatus: status,
+    ageGroup: form.age_group,
+    guardianName: form.guardian_name ?? null,
+  }
+  const { confirmation } = await sendRegistrationConfirmation({
+    recipients,
+    email: buildConfirmationEmail(confirmationInput),
+    smsText: buildConfirmationSms(confirmationInput),
+    registrationId: created.data.id,
+    log: (line) => console.info(line),
+  })
+
   return {
     id: created.data.id,
     ticket_code: created.data.ticket_code,
     registration_status: created.data.registration_status,
+    confirmation,
   }
 }
 
@@ -225,6 +259,9 @@ async function loadPublicEvent(
       limit: 1,
       fields: [
         'id',
+        'title',
+        'start_at',
+        'location',
         'status',
         'visibility',
         'registration_visibility',
