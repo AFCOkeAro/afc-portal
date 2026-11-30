@@ -42,15 +42,23 @@ NEVER `down -v` — it deletes `pgdata` and `uploads`.
 
 | # | Input | Who | Status (2026-11-30) |
 |---|---|---|---|
-| 1 | Host + region: isolated CT `afc-production` on the existing Proxmox host (Hetzner Helsinki), `DEPLOY_REGION=FI:hel1` | Board/counsel | **Host DONE** (CT106 `afc-production`, region `FI:hel1`, per the launch runbook). **NDPA sign-off still open**: child PII sits in Finland; the board/DPO must accept the location (AFC-171) |
-| 2 | Production Turnstile site key + secret | Board (Cloudflare owner) | **OPEN — top item.** The live form still carries the always-pass test site key and the portal the test secret; an acceptance probe with a dummy token registered successfully. The existing DNS-only Cloudflare token cannot manage Turnstile widgets (403) — a dashboard/API token with Turnstile permission is required. Hand keys over via the Paperclip secret flow — never in a comment |
-| 3 | Mail identity: `events@afcokearo.org` for SMTP sender + the Directus admin address | Board | **Running, confirmation open.** The live stack sends as `YDD Lagos North <events@afcokearo.org>` via `mail.bluespace.com.ng:587`; confirm the sender and that the mailbox password is not shared with staging long-term |
+| 1 | Host + region: isolated CT `afc-production` on the existing Proxmox host (Hetzner Helsinki), `DEPLOY_REGION=FI:hel1` | Board/counsel | **DONE — NDPA sign-off received 2026-11-30** (board answer "Finland is fine" on card 026daa46). CT106 `afc-production`, region `FI:hel1`; AFC-171 can close with this sign-off |
+| 2 | Production Turnstile site key + secret | Board (Cloudflare owner) | **OPEN — top item.** The live form still carries the always-pass test site key (`AFC_TURNSTILE_SITE_KEY 1x00000000000000000000AA` in the WP `.htaccess` on CT114) and the portal the test secret; an acceptance probe with a dummy token registered successfully. The existing DNS-only Cloudflare token cannot manage Turnstile widgets (403) — a token with **Account → Turnstile → Edit** is required. Board direction 2026-11-30: "use the Cloudflare key to generate one" — the CTO run will create the widget as soon as a Turnstile-capable token (or the widget's sitekey+secret) lands in the Paperclip secret store bound to CTO runs — never in a comment. Application path verified: sitekey via CT114 SFTP `.htaccess`; secret via CT106 `.env` `NUXT_TURNSTILE_SECRET_KEY` + web restart (needs the production credential below) |
+| 3 | Mail identity: `events@afcokearo.org` for SMTP sender + the Directus admin address | Board | **DONE — confirmed 2026-11-30** (board answer "Email received": the acceptance-probe ticket mail for `YSTC26-FE5E7E` arrived in the `events@afcokearo.org` mailbox). Sender `YDD Lagos North <events@afcokearo.org>` via `mail.bluespace.com.ng:587` stands. Password-separation from staging remains a rotate-when-convenient hygiene item, not a launch gate |
 | 4 | DNS: proxied records for the production portal | Board (Cloudflare owner) | **DONE** — deployed as `afc.afcokearo.org` + `afc-api.afcokearo.org` (not the `portal.*` name proposed here), proxied to the edge CT114 `65.109.86.226` |
-| 5 | Capacity for YSTC26 | Board/event owner | **OPEN** — 500 is provisional; confirm the real cap before promotion |
+| 5 | Capacity for YSTC26 | Board/event owner | **DONE — confirmed 2026-11-30** (board answer "Yes" on card 026daa46): capacity stands at **500**, waitlist active; the event row already carries this value, no change needed |
 
 Registration on afcokearo.org is **live** (verified 2026-11-30 with
-acceptance probe `YSTC26-FE5E7E` — that test row must be deleted). Never
-point the production form at the
+acceptance probe `YSTC26-FE5E7E` — that test row must be deleted). The board
+approved the CTO-run acceptance path on 2026-11-30 ("Good and go ahead",
+card 026daa46): delete the probe row, verify the staff view shows it, verify
+check-in reads the ticket code. The remaining enabler is a **production
+credential in the Paperclip secret store bound to CTO runs** — either the
+CT106 root password (held at host `/root/afc-production-root.txt`) or the
+production Directus admin token (held at CT106 `/root/afc-production-secrets.json`,
+mode 600). Agent-run network position verified 2026-11-30: the run sandbox sits
+on the CT bridge (192.168.1.0/24) with CT105/CT106/CT114 SSH-SFTP reachable;
+CT106 credentials are the only missing piece. Never point the production form at the
 staging API — that would put real child PII in the staging database.
 
 ## 1. Provision the CT
