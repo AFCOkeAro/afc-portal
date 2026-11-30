@@ -42,7 +42,12 @@ zone to Full-Strict without issuing certificates for the `afc*` names first.
 - Compose: `services/staging/compose.yml` + `compose.directus.yml` in
   `/opt/afc-production`, project `afc-production`.
 - Directus 11.17.4, Postgres 16-alpine, Nuxt web, custom Caddy 2.10.
+- Bootstrapped from the staging compose (see gate 7): the `deploy-region` guard
+  is not in this boot path, and Directus currently connects as the cluster owner
+  `afc_portal`. The deployment region is physically `FI:hel1`.
 - Database: `afc_portal` / role `afc_portal`. Password rotated from staging.
+- Caddy registration backstop: 120/min global (the WordPress server posts from
+  one IP); per-client limiting is in the Nuxt route.
 - Event: `Youth Summit + Teen Camp 2026`
   - id `73e129f6-5bd3-48c2-a39f-52cc2fdd01e3`
   - slug `ystc26`
@@ -145,3 +150,13 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
    `/opt/afc-production/services/staging`. Move to `services/production` on the
    next maintenance window if desired; the compose project name and volumes do
    not change.
+7. **Production compose parity.** The live stack was bootstrapped from the
+   staging compose for speed. It therefore does not run the `deploy-region`
+   guard from `services/directus/compose.yml`, and Directus connects as the
+   cluster owner (`afc_portal`) rather than the least-privilege `directus_app`
+   role. The Caddy registration backstop was raised to 120/min because the
+   WordPress server posts from one source IP; per-client limiting remains in
+   the Nuxt route keyed on `CF-Connecting-IP`. Before general availability,
+   migrate to the spec compose with `DEPLOY_REGION=FI:hel1`, provision
+   `directus_app`, and use the production Caddy TLS pattern (Full Strict) only
+   after issuing certificates for the `afc*` names.
