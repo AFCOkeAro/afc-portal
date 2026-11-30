@@ -30,7 +30,7 @@
 # internet; the operator reaches the admin UI through the loopback publish
 # over an SSH tunnel (compose.directus pattern, AFC-535 least privilege).
 
-http://portal.afcokearo.org {
+http://afc.afcokearo.org {
 	encode gzip
 
 	reverse_proxy web:3000 {
@@ -53,7 +53,12 @@ http://portal.afcokearo.org {
 # Directus admin/API route — enable only when needed, restricted before use.
 #
 # Preconditions to uncommenting this block:
-#   1. A proxied DNS record for api.afcokearo.org pointing at this host.
+#   1. A proxied DNS record for afc-api.afcokearo.org pointing at this host.
+#      NOTE deployed reality (2026-11-30): the live stack exposes
+#      afc-api.afcokearo.org through the edge WITHOUT an allowlist — the
+#      parity migration must either keep this block commented and stay on
+#      the loopback publish, or land the allowlist below first. Do not
+#      carry the open exposure forward.
 #   2. An allowlist: either a Caddy `client_ip` / `remote_ip` matcher (see
 #      below) or a Cloudflare Access policy in front of the hostname.
 #      Directus Studio authenticates every request, but it must still not be
@@ -62,7 +67,7 @@ http://portal.afcokearo.org {
 #   3. CTO sign-off recorded on the issue (same gate the staging api block
 #      required, see staging Caddyfile AFC-561 note).
 #
-# http://api.afcokearo.org {
+# http://afc-api.afcokearo.org {
 # 	encode gzip
 #
 # 	# Allowlist example — replace the ranges with the operator/office

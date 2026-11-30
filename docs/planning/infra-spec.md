@@ -232,10 +232,11 @@ exists and deviates from this outline in two deliberate, reviewable ways:
    preconditions are written in the Caddyfile itself.
 
 Also per AFC-1283: the site labels in the shipped Caddyfile are
-`portal.afcokearo.org` (CTO-chosen technical hostname under the
-board-confirmed domain) with the Cloudflare-terminated `http://` origin
-pattern from AFC-561; this outline's `example.org` labels are the shape, not
-the decision.
+`afc.afcokearo.org` / `afc-api.afcokearo.org`, aligned 2026-11-30 with the
+names the live launch deployed (the earlier CTO-proposed label
+`portal.afcokearo.org` was not used), with the Cloudflare-terminated
+`http://` origin pattern from AFC-561; this outline's `example.org` labels
+are the shape, not the decision.
 
 ---
 

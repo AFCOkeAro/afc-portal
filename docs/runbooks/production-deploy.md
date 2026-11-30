@@ -1,9 +1,30 @@
 # Production first-boot runbook — Church Portal (AFC-1283)
 
-Owner: CTO. Parent: AFC-1283 (go-live). Status: **ready to execute, pending
-the human inputs in §0.** Staging remains the working registration path
-(`afc-staging.bluespace.ng`, SHA `74b4275`) until this runbook's acceptance
-(§14) passes on production.
+Owner: CTO. Parent: AFC-1283 (go-live). Status: **partially executed — see
+"Deployed reality" below.**
+
+## Deployed reality (2026-11-30)
+
+Production went live on 2026-11-30 through the parallel AFC-1283 work line
+(branch `afc-1250-email-qr-ics`; its launch record
+`docs/runbooks/afc-1283-production-launch.md` — merge pending). Verified
+live from outside the same day: `afc.afcokearo.org/api/health` → 200
+`directusConfigured:true` `registrationOpen:true` (SHA `74b4275`); the
+production event `73e129f6-…` carries real copy while staging's row with the
+same id keeps the synthetic text — separate databases confirmed; the
+WordPress form on `afcokearo.org/ystc26/` is live, event-locked (no picker),
+and posts via `admin-post.php` to
+`AFC_PORTAL_REGISTER_URL=https://afc.afcokearo.org/api/register`; one live
+acceptance probe returned ticket `YSTC26-FE5E7E` end-to-end (delete that test
+row). The `portal.afcokearo.org` name this runbook proposed was not used:
+the deployed names are `afc.afcokearo.org` (portal) and
+`afc-api.afcokearo.org` (Directus API/admin). What remains of §0: Turnstile
+keys, NDPA sign-off, mail confirmation, capacity — plus the debt gates the
+launch runbook records (compose parity, off-host backups, image tags, and
+the open Directus-admin exposure at `afc-api.afcokearo.org`). §1–§13 below
+record the intended first-boot path; the deployed stack bootstrapped from
+the staging compose instead, so treat them as the parity-migration target,
+not as history.
 
 This runbook assembles steps that already exist and are proven, in the order
 they must run. It does not restate them: the migration procedure is owned by
@@ -19,15 +40,17 @@ NEVER `down -v` — it deletes `pgdata` and `uploads`.
 
 ## 0. Preconditions — human inputs (blockers, in order)
 
-| # | Input | Who | Why it gates |
+| # | Input | Who | Status (2026-11-30) |
 |---|---|---|---|
-| 1 | Host + region: new isolated CT `afc-production` on the existing Proxmox host (Hetzner Helsinki), `DEPLOY_REGION=FI:hel1` | Board/counsel | Production holds child PII in Finland; NDPA processor-register entry and counsel must accept the location (AFC-171: the human with authority chooses; the boot guard enforces it) |
-| 2 | Production Turnstile site key + secret | Board (Cloudflare owner) | The staging test keys cannot go live; the WP landing form's bot gate must use production keys, handed via the Paperclip secret flow — never in a comment |
-| 3 | Mail identity: `events@afcokearo.org` for SMTP sender + the Directus admin address | Board | The ticket confirmation email and the Directus account need confirmed identities |
-| 4 | DNS: proxied A/AAAA records for `portal.afcokearo.org` (and `api.afcokearo.org` only if/when the Caddyfile api block is enabled) | Board (Cloudflare owner) | Cloudflare is the only path in; Caddy answers the Host header but nothing resolves without the record |
+| 1 | Host + region: isolated CT `afc-production` on the existing Proxmox host (Hetzner Helsinki), `DEPLOY_REGION=FI:hel1` | Board/counsel | **Host DONE** (CT106 `afc-production`, region `FI:hel1`, per the launch runbook). **NDPA sign-off still open**: child PII sits in Finland; the board/DPO must accept the location (AFC-171) |
+| 2 | Production Turnstile site key + secret | Board (Cloudflare owner) | **OPEN — top item.** The live form still carries the always-pass test site key and the portal the test secret; an acceptance probe with a dummy token registered successfully. The existing DNS-only Cloudflare token cannot manage Turnstile widgets (403) — a dashboard/API token with Turnstile permission is required. Hand keys over via the Paperclip secret flow — never in a comment |
+| 3 | Mail identity: `events@afcokearo.org` for SMTP sender + the Directus admin address | Board | **Running, confirmation open.** The live stack sends as `YDD Lagos North <events@afcokearo.org>` via `mail.bluespace.com.ng:587`; confirm the sender and that the mailbox password is not shared with staging long-term |
+| 4 | DNS: proxied records for the production portal | Board (Cloudflare owner) | **DONE** — deployed as `afc.afcokearo.org` + `afc-api.afcokearo.org` (not the `portal.*` name proposed here), proxied to the edge CT114 `65.109.86.226` |
+| 5 | Capacity for YSTC26 | Board/event owner | **OPEN** — 500 is provisional; confirm the real cap before promotion |
 
-Registration on afcokearo.org stays **closed** (pointing at nothing, not at
-staging) until §12–§14 complete. Never point the production form at the
+Registration on afcokearo.org is **live** (verified 2026-11-30 with
+acceptance probe `YSTC26-FE5E7E` — that test row must be deleted). Never
+point the production form at the
 staging API — that would put real child PII in the staging database.
 
 ## 1. Provision the CT
@@ -48,11 +71,13 @@ compose version` must print a v2 version before continuing.
 ## 3. DNS
 
 In the Cloudflare dashboard for `afcokearo.org`: proxied (orange cloud) A/AAAA
-records for `portal` → CT IPv4/IPv6. Same pattern as staging §0.1c. TLS
+records for the portal name → CT IPv4/IPv6. Same pattern as staging §0.1c. TLS
 terminates at Cloudflare; the origin never holds a certificate and the
 Caddyfile site blocks keep the `http://` prefix (AFC-561 — removing it caused
-the 2026-10-20 staging outage). Verify with `dig +short portal.afcokearo.org`
-answering the CT address.
+the 2026-10-20 staging outage). Verify with `dig +short afc.afcokearo.org`
+answering the edge address. Deployed 2026-11-30: `afc` + `afc-api` are
+proxied to the edge CT114 `65.109.86.226`, which nginx-routes to CT106 — an
+edge layer this section did not anticipate; see the launch runbook.
 
 ## 4. Configure the environment
 
@@ -178,13 +203,18 @@ up every test row.
 
 On the production WordPress host (afcokearo.org):
 
-1. Point the `/ystc26/` landing form action at
-   `https://portal.afcokearo.org/api/register` (the Nuxt SSR proxy — the only
-   anonymous write; validated by `registrationFormSchema`, written with the
-   public-role token).
-2. Set the **production** Turnstile site key in the form widget and the
-   secret in the WP-side verifier config. Both arrive via the Paperclip
-   secret flow (§0.2) — never in a comment, never in the repo.
+1. Point the form at the production portal. Deployed mechanism (2026-11-30):
+   the form posts to WP `admin-post.php`; the theme handler then posts
+   server-to-server to `AFC_PORTAL_REGISTER_URL`, set in the production
+   docroot `.htaccess` to `https://afc.afcokearo.org/api/register` (the Nuxt
+   SSR proxy — the only anonymous write; validated by
+   `registrationFormSchema`, written with the public-role token).
+2. Set the **production** Turnstile keys: the site key via
+   `AFC_TURNSTILE_SITE_KEY` in the docroot `.htaccess`, the secret via
+   `NUXT_TURNSTILE_SECRET_KEY` in the CT106 `.env` (then restart the web
+   container). Both arrive via the Paperclip secret flow — never in a
+   comment, never in the repo. The portal verifies the token; WordPress
+   only fails fast on an empty one.
 3. The form stays event-locked (no event picker): it submits the configured
    event id, matching the portal's locked `/register`.
 
@@ -196,6 +226,11 @@ Registration confirmation `page-register-confirmation`, Register). Until this
 step, afcokearo.org keeps serving the default theme and registration is not
 advertised anywhere.
 
+Deployed-reality note (2026-11-30): the live launch inverted this ordering —
+theme active and pages published while the test Turnstile key was still in
+place. Keep the original ordering for future events; for YSTC26 the exposure
+is recorded in §0 item 2 and closed by the key swap.
+
 ## 14. End-to-end acceptance (go/no-go)
 
 1. Two live-form test rows through `https://afcokearo.org/ystc26/` (the real
@@ -206,6 +241,13 @@ advertised anywhere.
 4. Delete both test rows. Then registration is **open**.
 5. Record the passed acceptance on AFC-1283 with the SHA from
    `/api/health`.
+
+Deployed-reality note (2026-11-30): probe 1 ran through the live form and
+issued ticket `YSTC26-FE5E7E` to the test mailbox; that row's deletion is
+pending production DB access. Still open: the second row (mobile,
+`guardian-teen` path), confirmation-email verification from the mailbox,
+staff-view + check-in resolution, and row cleanup. Do not mark §14 passed
+until all four close.
 
 ## 15. Rollback
 
