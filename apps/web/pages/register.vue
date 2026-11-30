@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { RegistrationForm, RegistrationFormInput } from '@afc/shared'
 import { registrationFormSchema, toRegistrationPayload } from '@afc/shared'
-import { ApiRequestError } from '~/composables/useApi'
 
 /**
  * Public event registration.
@@ -82,10 +81,12 @@ try {
 }
 const eventOptions = computed(() => [
   { label: 'Choose an event', value: '' },
-  ...(publicEvents.value?.data ?? []).map((row) => ({
-    label: `${row.title} · ${row.date}`,
-    value: row.id,
-  })),
+  ...(publicEvents.value?.data ?? []).map(
+    (row: { id: string; title: string; date: string }) => ({
+      label: `${row.title} · ${row.date}`,
+      value: row.id,
+    }),
+  ),
 ])
 
 const submitting = ref(false)
@@ -119,7 +120,9 @@ const step = ref(1)
 const stepError = ref('')
 
 const lockedEventLabel = computed(() => {
-  const row = (publicEvents.value?.data ?? []).find((entry) => entry.id === form.event)
+  const row = (publicEvents.value?.data ?? []).find(
+    (entry: { id: string; title: string; date: string }) => entry.id === form.event,
+  )
   return row ? `${row.title} · ${row.date}` : 'Selected event'
 })
 
@@ -197,19 +200,32 @@ async function submit() {
     // registrant produces is visible in the browser for anyone auditing the
     // allowlist.
     const payload = toRegistrationPayload(parsed.data as RegistrationForm)
-    const result = await $fetch<{
-      id: string
-      ticket_code: string | null
-      registration_status: string
-    }>('/api/register', { method: 'POST', body: payload })
-    submitted.value = result
-  } catch (cause) {
-    if (cause instanceof ApiRequestError) {
-      errorMessage.value = cause.message
-      fieldErrors.value = cause.fields
-    } else {
-      errorMessage.value = 'The registration could not be submitted.'
+    const response = await fetch('/api/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const body = (await response.json().catch(() => ({}))) as {
+      id?: string
+      ticket_code?: string | null
+      registration_status?: string
+      statusMessage?: string
+      message?: string
+      data?: { fields?: Record<string, string> }
     }
+    if (!response.ok) {
+      errorMessage.value =
+        body.statusMessage || body.message || 'The registration could not be submitted.'
+      fieldErrors.value = body.data?.fields ?? {}
+      return
+    }
+    submitted.value = {
+      id: String(body.id ?? ''),
+      ticket_code: body.ticket_code ?? null,
+      registration_status: body.registration_status ?? 'pending',
+    }
+  } catch {
+    errorMessage.value = 'The registration could not be submitted.'
   } finally {
     submitting.value = false
   }
