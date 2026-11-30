@@ -28,9 +28,8 @@ interface MemberProfileResponse {
   registrations: MemberRegistration[]
 }
 
-const { data, pending, error, refresh } = await useFetch<MemberProfileResponse>(
-  '/api/member/me',
-)
+const { data, pending, error, refresh } =
+  await useFetch<MemberProfileResponse>('/api/member/me')
 
 const name = computed(() => {
   const p = data.value?.profile
@@ -127,7 +126,9 @@ function statusLabel(value: string | null): string {
             :key="registration.id"
             class="rounded-lg border border-gray-200 p-4 dark:border-gray-800"
           >
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div
+              class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
+            >
               <div>
                 <p class="font-semibold">
                   {{ registration.event_title || 'Event registration' }}

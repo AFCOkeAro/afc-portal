@@ -362,12 +362,7 @@ export default defineEventHandler(async (event) => {
   const replay = await findDupeReplay(event, serverToken, form)
   if (replay) {
     if (membershipClaim) {
-      await linkRegistrationToPerson(
-        event,
-        serverToken,
-        replay.id,
-        membershipClaim.pid,
-      )
+      await linkRegistrationToPerson(event, serverToken, replay.id, membershipClaim.pid)
     }
     return { ...replay, replay: true as const }
   }
@@ -384,12 +379,7 @@ export default defineEventHandler(async (event) => {
     },
   )
   if (membershipClaim) {
-    await linkRegistrationToPerson(
-      event,
-      serverToken,
-      created.id,
-      membershipClaim.pid,
-    )
+    await linkRegistrationToPerson(event, serverToken, created.id, membershipClaim.pid)
   }
   return created
 })
@@ -722,7 +712,9 @@ async function resolveCreatedRegistration(
       // Retry; the final failure is the named 503 below, never a raw 500.
     }
     if (attempt < READBACK_ATTEMPTS - 1) {
-      await new Promise((resolve) => setTimeout(resolve, READBACK_DELAY_MS * (attempt + 1)))
+      await new Promise((resolve) =>
+        setTimeout(resolve, READBACK_DELAY_MS * (attempt + 1)),
+      )
     }
   }
   throw createError({
@@ -814,12 +806,9 @@ async function findNewestContactRegistration(
   form: RegistrationForm,
 ): Promise<RegistrationRow | null> {
   const wanted = publicDedupeKey(form.event, form)
-  const rows = await readDedupeCandidates(
-    event,
-    serverToken,
-    buildDedupeFilter(form),
-    ['-created_at'],
-  )
+  const rows = await readDedupeCandidates(event, serverToken, buildDedupeFilter(form), [
+    '-created_at',
+  ])
   for (const row of rows) {
     if (publicDedupeKey(form.event, row) !== wanted) continue
     return {

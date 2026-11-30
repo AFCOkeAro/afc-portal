@@ -79,7 +79,9 @@ interface BranchRow {
 let requestsSinceEviction = 0
 
 function normalizeEmail(value: string | null | undefined): string {
-  return String(value ?? '').trim().toLowerCase()
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
 }
 
 function normalizePhone(value: string | null | undefined): string {
@@ -146,8 +148,7 @@ async function verifyTurnstile(
     }
     return
   }
-  const token =
-    typeof body.turnstile_token === 'string' ? body.turnstile_token : ''
+  const token = typeof body.turnstile_token === 'string' ? body.turnstile_token : ''
   if (!token) {
     throw createError({
       statusCode: 400,
@@ -188,19 +189,14 @@ async function findPeople(
   if (email) clauses.push({ email: { _icontains: email } })
   if (phone.length >= 7) clauses.push({ phone: { _icontains: phone.slice(-7) } })
   const query = clauses.length > 0 ? { _or: clauses } : {}
-  const response = await directusFetch<{ data: PersonRow[] }>(
-    event,
-    '/items/people',
-    {
-      accessToken: serverToken,
-      query: {
-        filter: JSON.stringify(query),
-        fields:
-          'id,first_name,last_name,email,phone,date_of_birth,membership_status',
-        limit: 20,
-      },
+  const response = await directusFetch<{ data: PersonRow[] }>(event, '/items/people', {
+    accessToken: serverToken,
+    query: {
+      filter: JSON.stringify(query),
+      fields: 'id,first_name,last_name,email,phone,date_of_birth,membership_status',
+      limit: 20,
     },
-  )
+  })
   return response.data ?? []
 }
 
@@ -260,10 +256,7 @@ async function ensureMemberUser(
     accessToken: serverToken,
     query: {
       filter: JSON.stringify({
-        _or: [
-          { email: { _eq: email } },
-          { member_person: { _eq: personId } },
-        ],
+        _or: [{ email: { _eq: email } }, { member_person: { _eq: personId } }],
       }),
       fields: 'id,email,member_person',
       limit: 1,
@@ -377,9 +370,7 @@ export default defineEventHandler(async (event) => {
   const guardianPhone = form.guardian_phone
     ? normalizePhoneOrNull(form.guardian_phone)
     : null
-  const guardianEmail = form.guardian_email
-    ? normalizeEmail(form.guardian_email)
-    : ''
+  const guardianEmail = form.guardian_email ? normalizeEmail(form.guardian_email) : ''
   if (minor) {
     if (!form.guardian_name || form.guardian_name.trim().length < 2) {
       throw createError({

@@ -60,8 +60,7 @@ const form = reactive<RegistrationFormInput>(blankForm())
 // invalid selection.
 const route = useRoute()
 const config = useRuntimeConfig()
-const queryEvent =
-  typeof route.query.event === 'string' ? route.query.event.trim() : ''
+const queryEvent = typeof route.query.event === 'string' ? route.query.event.trim() : ''
 const configuredEvent = String(config.public.registrationEventId ?? '').trim()
 const preferredEvents = [queryEvent, configuredEvent].filter(Boolean)
 const eventLocked = ref(false)
@@ -82,7 +81,6 @@ const eventOptions = computed(() => [
     value: row.id,
   })),
 ])
-
 
 const submitting = ref(false)
 const submitted = ref<{ ticket_code: string | null; registration_status: string } | null>(
@@ -121,7 +119,9 @@ const lockedEventLabel = computed(() => {
 
 watch(
   publicEvents,
-  (feed: { data: Array<{ id: string; title: string; date: string }> } | null | undefined) => {
+  (
+    feed: { data: Array<{ id: string; title: string; date: string }> } | null | undefined,
+  ) => {
     if (form.event) return
     const rows = feed?.data ?? []
     for (const candidate of preferredEvents) {
@@ -282,7 +282,13 @@ function collectFieldErrors(error: {
             <p class="text-sm text-gray-600">You are registering for</p>
             <p class="mt-1 font-semibold">{{ lockedEventLabel }}</p>
           </div>
-          <UFormField v-else label="Event" name="event" required :error="fieldErrors.event">
+          <UFormField
+            v-else
+            label="Event"
+            name="event"
+            required
+            :error="fieldErrors.event"
+          >
             <EntitySelect
               v-model="form.event"
               name="event"

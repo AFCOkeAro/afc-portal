@@ -32,7 +32,14 @@
  */
 import { isPublicKioskLeaf } from '~/utils/kiosk-public'
 
-const PUBLIC_ROUTES = ['/', '/login', '/member/login', '/register', '/p', '/programmes'] as const
+const PUBLIC_ROUTES = [
+  '/',
+  '/login',
+  '/member/login',
+  '/register',
+  '/p',
+  '/programmes',
+] as const
 
 function isPublic(path: string): boolean {
   return (
@@ -60,8 +67,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
     // Members have a people link but no staff role. They use the member shell
     // and never load the staff capability matrix.
-    const isMember =
-      session.user.staffRole === 'none' && Boolean(session.user.personId)
+    const isMember = session.user.staffRole === 'none' && Boolean(session.user.personId)
 
     // A signed-in user has no business on the sign-in page. Sending them to the
     // dashboard rather than to `redirect` avoids a loop when `redirect` is

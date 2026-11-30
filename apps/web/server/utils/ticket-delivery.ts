@@ -299,7 +299,8 @@ function lagosDateParts(instant: Date): [number, number, number, number, number]
     minute: '2-digit',
     hour12: false,
   }).formatToParts(instant)
-  const get = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? '0')
+  const get = (type: string): number =>
+    Number(parts.find((p) => p.type === type)?.value ?? '0')
   return [get('year'), get('month'), get('day'), get('hour'), get('minute')]
 }
 
@@ -330,7 +331,8 @@ export function buildTicketCalendarLinks(input: {
   const start = parseInstant(input.startsAt) ?? new Date()
   const end = parseInstant(input.endsAt) ?? new Date(start.getTime() + 3600_000)
   const eventName = (input.eventName ?? '').trim() || 'the event'
-  const details = input.details ?? `Ticket for ${eventName}. Show the QR at the door or type the code.`
+  const details =
+    input.details ?? `Ticket for ${eventName}. Show the QR at the door or type the code.`
   const dates = `${toUtcCalendarStamp(start)}/${toUtcCalendarStamp(end)}`
   const google =
     'https://calendar.google.com/calendar/render?action=TEMPLATE' +
@@ -372,7 +374,10 @@ export function buildTicketIcsArgs(input: TicketCalendarInput): Record<string, u
     description,
     location: (input.location ?? '').trim() || undefined,
     uid: `${code}@ydd-lagos-north`,
-    organizer: { name: TICKET_ORGANIZER_NAME, email: (input.organizerEmail ?? '').trim() || undefined },
+    organizer: {
+      name: TICKET_ORGANIZER_NAME,
+      email: (input.organizerEmail ?? '').trim() || undefined,
+    },
     calName: eventName,
   }
   return args
@@ -385,10 +390,12 @@ export function buildTicketIcsArgs(input: TicketCalendarInput): Record<string, u
  * only post-processing; folding/escaping is the library's.
  */
 export function buildTicketIcs(input: TicketCalendarInput): string {
-  if (!isTicketCodeUsable(input.ticketCode)) throw new Error('ticket ics: ticket_code missing')
+  if (!isTicketCodeUsable(input.ticketCode))
+    throw new Error('ticket ics: ticket_code missing')
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error, value } = createEvent(buildTicketIcsArgs(input) as any)
-  if (error || !value) throw new Error(`ticket ics: ${error?.message ?? 'createEvent failed'}`)
+  if (error || !value)
+    throw new Error(`ticket ics: ${error?.message ?? 'createEvent failed'}`)
   return value
     .replace('DTSTART:', `DTSTART;TZID=${TICKET_EVENT_TIMEZONE}:`)
     .replace('DTEND:', `DTEND;TZID=${TICKET_EVENT_TIMEZONE}:`)
@@ -412,8 +419,10 @@ export function resolveTicketSend(input: {
   alreadySent: boolean
 }): { allowed: true } | { allowed: false; reason: TicketSendRefusal } {
   if (input.alreadySent) return { allowed: false, reason: 'already_sent' }
-  if (!isTicketCodeUsable(input.ticketCode)) return { allowed: false, reason: 'ticket_not_ready' }
-  if (!shouldSendTicketEmail(input.emailAddress)) return { allowed: false, reason: 'missing_recipient' }
+  if (!isTicketCodeUsable(input.ticketCode))
+    return { allowed: false, reason: 'ticket_not_ready' }
+  if (!shouldSendTicketEmail(input.emailAddress))
+    return { allowed: false, reason: 'missing_recipient' }
   return { allowed: true }
 }
 
@@ -469,7 +478,10 @@ export function buildTicketEmail(input: {
     `Please keep this ticket and take your seat.`
   const qr = ticketQrSvg(code)
   const pngUrl = ticketQrPngDataUrl(code)
-  const img = pngUrl !== '' ? `<img src="${pngUrl}" alt="Registration QR code" width="200" height="200"/>` : qr
+  const img =
+    pngUrl !== ''
+      ? `<img src="${pngUrl}" alt="Registration QR code" width="200" height="200"/>`
+      : qr
   const html =
     `<p>Hello ${escapeHtml(name)},</p>` +
     `<p>You are registered for ${escapeHtml(eventName)}.</p>` +
@@ -525,7 +537,11 @@ export function resolveTicketChannel(input: {
     return { channel: 'email', fallbackToEmail: true, reason: 'opted_out' }
   }
   if (recipient.isMinor && !recipient.guardianConsent) {
-    return { channel: 'email', fallbackToEmail: true, reason: 'minor_no_guardian_consent' }
+    return {
+      channel: 'email',
+      fallbackToEmail: true,
+      reason: 'minor_no_guardian_consent',
+    }
   }
   const phoneDigits = (recipient.phone ?? '').replace(/\D/g, '')
   if (phoneDigits.length < 7) {

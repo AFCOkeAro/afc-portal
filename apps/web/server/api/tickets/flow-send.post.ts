@@ -132,7 +132,9 @@ export default defineEventHandler(async (event) => {
   const code = row.ticket_code
   const status = row.registration_status
   const eventName = eventRow.title
-  const from = String(process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>')
+  const from = String(
+    process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
+  )
   const subject = `Your AFC Oke Aro ticket — ${code}`
 
   const html = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
