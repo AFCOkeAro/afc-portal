@@ -28,8 +28,33 @@ interface MemberProfileResponse {
   registrations: MemberRegistration[]
 }
 
-const { data, pending, error, refresh } =
-  await useFetch<MemberProfileResponse>('/api/member/me')
+const data = ref<MemberProfileResponse | null>(null)
+const pending = ref(true)
+const error = ref<Error | null>(null)
+
+async function load(): Promise<void> {
+  pending.value = true
+  error.value = null
+  try {
+    const headers: Record<string, string> = {}
+    if (import.meta.server) {
+      const cookie = useRequestHeaders(['cookie']).cookie
+      if (cookie) headers.cookie = cookie
+    }
+    const response = await fetch(new URL('/api/member/me', useRequestURL()), {
+      headers,
+    })
+    if (!response.ok) throw new Error('We could not load your member record.')
+    data.value = (await response.json()) as MemberProfileResponse
+  } catch (cause) {
+    error.value =
+      cause instanceof Error ? cause : new Error('We could not load your member record.')
+  } finally {
+    pending.value = false
+  }
+}
+
+await load()
 
 const name = computed(() => {
   const p = data.value?.profile
@@ -59,7 +84,7 @@ function statusLabel(value: string | null): string {
       <p class="mt-2 text-sm text-gray-500">
         {{ error.message }}
       </p>
-      <UButton class="mt-4" variant="outline" label="Try again" @click="refresh()" />
+      <UButton class="mt-4" variant="outline" label="Try again" @click="load()" />
     </UCard>
 
     <template v-else-if="data">
