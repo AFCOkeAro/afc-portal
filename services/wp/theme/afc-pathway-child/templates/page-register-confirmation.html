@@ -1,11 +1,36 @@
 <!-- wp:template-part {"slug":"header"} /-->
 <!-- wp:group {"layout":{"type":"constrained"}} -->
-<div class="wp-block-group"><!-- wp:heading {"level":1} --><h1>You’re registered.</h1><!-- /wp:heading -->
-<!-- wp:paragraph --><p>PATHWAY · Dec 25–28, 2026. Your place at the Youth Summit + Teen Camp is reserved. A confirmation with this reference will follow by SMS/WhatsApp.</p><!-- /wp:paragraph -->
+<div class="wp-block-group"><!-- wp:heading {"level":1} --><h1 id="afc-confirm-title">You’re registered.</h1><!-- /wp:heading -->
+<!-- wp:paragraph --><p id="afc-confirm-copy">PATHWAY · Dec 25–28, 2026. Your place at the Youth Summit + Teen Camp is reserved. A confirmation with this reference will follow by SMS/WhatsApp.</p><!-- /wp:paragraph -->
 <!-- wp:paragraph --><p><span class="afc-badge afc-badge--free">FREE — nothing to pay</span></p><!-- /wp:paragraph --></div>
 <!-- /wp:group -->
 <!-- wp:group {"layout":{"type":"constrained"}} -->
-<div class="wp-block-group"><!-- wp:heading {"level":2} --><h2>Your reference</h2><!-- /wp:heading --><!-- wp:paragraph --><p>Reference IDs are issued server-side by the portal (ticket_code). Sample format: <code>YSTC26-A7K2Q9</code>.</p><!-- /wp:paragraph -->
+<div class="wp-block-group"><!-- wp:heading {"level":2} --><h2>Your reference</h2><!-- /wp:heading --><!-- wp:html -->
+<p>Your reference: <strong id="afc-ticket-ref">YSTC26-A7K2Q9</strong></p>
+<script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var ref = params.get('ref');
+  var status = params.get('status') || 'success';
+  var refEl = document.getElementById('afc-ticket-ref');
+  var titleEl = document.getElementById('afc-confirm-title');
+  var copyEl = document.getElementById('afc-confirm-copy');
+  if (refEl && ref && /^YSTC26-[A-Z0-9]+$/.test(ref)) { refEl.textContent = ref; }
+  var states = {
+    waitlisted: ['You’re on the waitlist.', 'The event is full. We saved your details and will contact you if a place opens.'],
+    invalid: ['We couldn’t complete that registration.', 'Please check the form fields and try again.'],
+    'consent-required': ['Guardian consent is required.', 'A parent or guardian must confirm a teen registration.'],
+    closed: ['Registration is closed.', 'Please contact the church office if you need help.'],
+    error: ['Something went wrong.', 'Please try again in a moment.']
+  };
+  if (states[status] && titleEl && copyEl) {
+    titleEl.textContent = states[status][0];
+    copyEl.textContent = states[status][1];
+    document.querySelectorAll('.afc-badge--free').forEach(function (el) { el.style.display = 'none'; });
+  }
+})();
+</script>
+<!-- /wp:html -->
 <!-- wp:heading {"level":2} --><h2>What happens next</h2><!-- /wp:heading -->
 <!-- wp:list {"ordered":true} --><ol><li>Watch for confirmation — SMS/WhatsApp restates your reference ID; keep it for check-in.</li><li>Pack for residential camp — packing, pickup and consent details follow once the board confirms them (currently TBA). <span class="afc-badge afc-badge--tba">TBA</span></li><li>Invite someone — share the registration page; every place is free.</li></ol><!-- /wp:list -->
 <!-- wp:paragraph --><p><span class="afc-badge afc-badge--free">FREE — nothing to pay</span></p><!-- /wp:paragraph -->
