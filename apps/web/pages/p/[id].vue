@@ -25,9 +25,18 @@ interface PublicEvent {
 const route = useRoute()
 const id = String(route.params.id ?? '')
 
-const { data, pending, error } = await useAsyncData(`public-event-${id}`, () =>
-  $fetch<{ data: PublicEvent }>(`/api/public/events/${id}`),
-)
+const data = ref<{ data: PublicEvent } | null>(null)
+const pending = ref(true)
+const error = ref<Error | null>(null)
+try {
+  const response = await fetch(new URL(`/api/public/events/${id}`, useRequestURL()))
+  if (!response.ok) throw new Error('That event is not available.')
+  data.value = (await response.json()) as { data: PublicEvent }
+} catch (cause) {
+  error.value = cause instanceof Error ? cause : new Error('That event is not available.')
+} finally {
+  pending.value = false
+}
 
 const event = computed(() => data.value?.data ?? null)
 
