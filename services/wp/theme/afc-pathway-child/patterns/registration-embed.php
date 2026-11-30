@@ -29,6 +29,8 @@ $afc_site_key     = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_
 </p>
 <p><label for="afc-email">Email *</label><input id="afc-email" name="email" type="email" autocomplete="email" required="required" placeholder="you@example.com" /></p>
 <p><label for="afc-phone">Phone / WhatsApp *</label><input id="afc-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required="required" maxlength="20" title="Enter 11 digits; spaces are allowed." placeholder="0803 123 4567" /><small>11 digits; spaces are allowed. WhatsApp is preferred but any phone is welcome.</small></p>
+<p><label for="afc-password">Member password *</label><input id="afc-password" name="password" type="password" autocomplete="new-password" minlength="8" required="required" placeholder="At least 8 characters" /><small>You will use this to sign in to the member portal. Existing members can keep using their current password.</small></p>
+<p><label for="afc-password-confirm">Confirm password *</label><input id="afc-password-confirm" name="password_confirm" type="password" autocomplete="new-password" minlength="8" required="required" placeholder="Repeat the password" /></p>
 <p><label for="afc-dob">Date of birth *</label><input id="afc-dob" name="date_of_birth" type="date" required="required" /></p>
 <p><label for="afc-marital">Marital status *</label>
 <select id="afc-marital" name="marital_status" required="required">

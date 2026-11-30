@@ -217,6 +217,8 @@ function afc_handle_ystc_register() {
 	$guardian_email = isset( $_POST['guardian_email'] ) ? sanitize_email( wp_unslash( $_POST['guardian_email'] ) ) : '';
 	$guardian_consent = ! empty( $_POST['guardian_consent'] );
 	$turnstile      = isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : '';
+	$password        = isset( $_POST['password'] ) ? (string) wp_unslash( $_POST['password'] ) : '';
+	$password_confirm = isset( $_POST['password_confirm'] ) ? (string) wp_unslash( $_POST['password_confirm'] ) : '';
 
 	$age      = afc_age_from_dob( $dob );
 	$is_minor = null !== $age && $age < 18;
@@ -255,6 +257,9 @@ function afc_handle_ystc_register() {
 	if ( '' === $turnstile ) {
 		afc_registration_redirect( 'verification-failed' );
 	}
+	if ( strlen( $password ) < 8 || $password !== $password_confirm ) {
+		afc_registration_redirect( 'invalid' );
+	}
 
 	$event_id      = afc_registration_event_id();
 	$register_url  = afc_portal_register_url();
@@ -274,6 +279,7 @@ function afc_handle_ystc_register() {
 		'education_level'   => $education,
 		'employment_status' => $employment,
 		'occupation'        => $occupation,
+		'password'          => $password,
 		'consent_data'      => true,
 		'consent_media'     => $consent_media,
 		'guardian_name'     => $guardian_name,

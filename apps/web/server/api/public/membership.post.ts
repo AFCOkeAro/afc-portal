@@ -50,6 +50,7 @@ const schema = z.object({
   education_level: z.enum(EDUCATION),
   employment_status: z.enum(EMPLOYMENT),
   occupation: z.string().trim().max(200).optional().or(z.literal('')),
+  password: z.string().min(8).max(128).optional(),
   consent_data: z.literal(true),
   consent_media: z.boolean().default(false),
   guardian_name: z.string().trim().max(200).optional(),
@@ -232,6 +233,71 @@ async function createPerson(
   }
 }
 
+interface MemberAccountResult {
+  created: boolean
+  exists: boolean
+}
+
+/**
+ * Create the member's Directus login. The account carries the No Access role
+ * and staff_role none: the member portal reads through the server token and
+ * never needs a Directus grant. `person` is the link the member session uses
+ * to find its own record.
+ */
+async function ensureMemberUser(
+  event: H3Event,
+  serverToken: string,
+  personId: string,
+  email: string,
+  firstName: string,
+  lastName: string,
+  password: string | undefined,
+): Promise<MemberAccountResult> {
+  if (!password) return { created: false, exists: false }
+  const found = await directusFetch<{
+    data: Array<{ id: string; email: string | null; member_person: string | null }>
+  }>(event, '/users', {
+    accessToken: serverToken,
+    query: {
+      filter: JSON.stringify({
+        _or: [
+          { email: { _eq: email } },
+          { member_person: { _eq: personId } },
+        ],
+      }),
+      fields: 'id,email,member_person',
+      limit: 1,
+    },
+  })
+  if ((found.data ?? []).length > 0) return { created: false, exists: true }
+
+  try {
+    await directusFetch(event, '/users', {
+      method: 'POST',
+      accessToken: serverToken,
+      body: {
+        email,
+        password,
+        first_name: firstName,
+        last_name: lastName,
+        role: 'b9f6ca03-313f-533d-9315-851744a4b21d',
+        staff_role: 'none',
+        person: personId,
+        status: 'active',
+        email_notifications: true,
+      },
+    })
+    return { created: true, exists: false }
+  } catch {
+    throw createError({
+      statusCode: 502,
+      statusMessage:
+        'Your membership was saved, but the member login could not be created. Submit again to retry.',
+      data: { code: 'membership_account_failed' },
+    })
+  }
+}
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
   const serverToken = String(config.directusServerToken ?? '')
@@ -404,6 +470,15 @@ export default defineEventHandler(async (event) => {
       normalizeEmail(row.last_name) === normalizeEmail(form.last_name),
   )
   if (exact) {
+    const account = await ensureMemberUser(
+      event,
+      serverToken,
+      exact.id,
+      email,
+      form.first_name,
+      form.last_name,
+      form.password,
+    )
     return {
       data: {
         person_id: exact.id,
@@ -415,6 +490,8 @@ export default defineEventHandler(async (event) => {
         }),
         existing: true,
         age_group: ageGroupForAge(age),
+        account_created: account.created,
+        account_exists: account.exists,
       },
     }
   }
@@ -500,6 +577,16 @@ export default defineEventHandler(async (event) => {
     status: 'active',
   })
 
+  const account = await ensureMemberUser(
+    event,
+    serverToken,
+    createdId,
+    email,
+    form.first_name,
+    form.last_name,
+    form.password,
+  )
+
   return {
     data: {
       person_id: createdId,
@@ -511,6 +598,8 @@ export default defineEventHandler(async (event) => {
       }),
       existing: false,
       age_group: ageGroupForAge(age),
+      account_created: account.created,
+      account_exists: account.exists,
     },
   }
 })
