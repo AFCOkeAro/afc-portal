@@ -32,6 +32,15 @@ add_filter( 'body_class', function ( $classes ) {
 	return $classes;
 } );
 
+// /register/ is only the parent of /register/confirmation/. A direct visit
+// gets the one public form rather than a blank page.
+add_action( 'template_redirect', function () {
+	if ( is_page( 'register' ) ) {
+		wp_safe_redirect( home_url( '/ystc26/#register' ) );
+		exit;
+	}
+} );
+
 // Front-end helpers: badge + form primitives used by the shared patterns.
 add_action( 'wp_enqueue_scripts', function () {
 	wp_enqueue_style(
