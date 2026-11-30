@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { RegistrationForm, RegistrationFormInput } from '@afc/shared'
 import { registrationFormSchema, toRegistrationPayload } from '@afc/shared'
-import { ApiRequestError } from '~/composables/useApi'
 
 /**
  * Public event registration.
@@ -53,49 +52,42 @@ const blankForm = (): RegistrationFormInput => ({
 
 const form = reactive<RegistrationFormInput>(blankForm())
 
-// AFC-649 review fix 2: programme heroes link here with ?event=<id> so the
-// registrant lands on the right event instead of re-finding it. An unknown
-// id (or a non-public event, which the public feed never lists) falls back
-// to the picker — never a stuck invalid selection.
+// AFC-1283: the public landing path is a single-event registration. When the
+// landing page (or deploy config) names the event, the registrant is not asked
+// to choose one: the page locks that event and starts on the name step. An
+// unknown or non-public id still falls back to the picker — never a stuck
+// invalid selection.
 const route = useRoute()
-const preselectedEvent =
-  typeof route.query.event === 'string' && route.query.event.length > 0
-    ? route.query.event
-    : ''
+const config = useRuntimeConfig()
+const queryEvent = typeof route.query.event === 'string' ? route.query.event.trim() : ''
+const configuredEvent = String(config.public.registrationEventId ?? '').trim()
+const preferredEvents = [queryEvent, configuredEvent].filter(Boolean)
+const eventLocked = ref(false)
 
 // Public event picker (AFC-631): same session-free /api/calendar/public feed
 // the public calendar page renders. Options are the public rows only.
-const { data: publicEvents, pending: eventsPending } = await useAsyncData(
-  'register-public-events',
-  () =>
-    $fetch<{ data: Array<{ id: string; title: string; date: string }> }>(
-      '/api/calendar/public',
-    ),
-)
+interface PublicEventFeed {
+  data: Array<{ id: string; title: string; date: string }>
+}
+
+const publicEvents = ref<PublicEventFeed | null>(null)
+const eventsPending = ref(false)
+try {
+  const response = await fetch(new URL('/api/calendar/public', useRequestURL()))
+  if (!response.ok) throw new Error('public event feed unavailable')
+  publicEvents.value = (await response.json()) as PublicEventFeed
+} catch {
+  publicEvents.value = { data: [] }
+}
 const eventOptions = computed(() => [
   { label: 'Choose an event', value: '' },
-  ...(publicEvents.value?.data ?? []).map((row) => ({
-    label: `${row.title} · ${row.date}`,
-    value: row.id,
-  })),
+  ...(publicEvents.value?.data ?? []).map(
+    (row: { id: string; title: string; date: string }) => ({
+      label: `${row.title} · ${row.date}`,
+      value: row.id,
+    }),
+  ),
 ])
-
-watch(
-  publicEvents,
-  (
-    feed: { data: Array<{ id: string; title: string; date: string }> } | null | undefined,
-  ) => {
-    if (!preselectedEvent || form.event) return
-    if (
-      (feed?.data ?? []).some(
-        (row: { id: string; title: string; date: string }) => row.id === preselectedEvent,
-      )
-    ) {
-      form.event = preselectedEvent
-    }
-  },
-  { immediate: true },
-)
 
 const submitting = ref(false)
 const submitted = ref<{ ticket_code: string | null; registration_status: string } | null>(
@@ -126,6 +118,32 @@ const STEPS = [
 ] as const
 const step = ref(1)
 const stepError = ref('')
+
+const lockedEventLabel = computed(() => {
+  const row = (publicEvents.value?.data ?? []).find(
+    (entry: { id: string; title: string; date: string }) => entry.id === form.event,
+  )
+  return row ? `${row.title} · ${row.date}` : 'Selected event'
+})
+
+watch(
+  publicEvents,
+  (
+    feed: { data: Array<{ id: string; title: string; date: string }> } | null | undefined,
+  ) => {
+    if (form.event) return
+    const rows = feed?.data ?? []
+    for (const candidate of preferredEvents) {
+      if (rows.some((row) => row.id === candidate)) {
+        form.event = candidate
+        eventLocked.value = true
+        if (step.value === 1) step.value = 2
+        return
+      }
+    }
+  },
+  { immediate: true },
+)
 
 function stepValid(next: number): boolean {
   if (next === 2 && !form.event) {
@@ -176,23 +194,38 @@ async function submit() {
   }
 
   try {
-    // `toRegistrationPayload` is what the server route applies to its own copy.
-    // Running it here means the payload shape a registrant produces is visible in
-    // the browser for anyone auditing the allowlist.
+    // `toRegistrationPayload` shapes the browser copy for audit; the server
+    // route projects its own copy through `toWriterPayload` onto the writer
+    // allowlist. Running the shared projector here means the payload shape a
+    // registrant produces is visible in the browser for anyone auditing the
+    // allowlist.
     const payload = toRegistrationPayload(parsed.data as RegistrationForm)
-    const result = await $fetch<{
-      id: string
-      ticket_code: string | null
-      registration_status: string
-    }>('/api/register', { method: 'POST', body: payload })
-    submitted.value = result
-  } catch (cause) {
-    if (cause instanceof ApiRequestError) {
-      errorMessage.value = cause.message
-      fieldErrors.value = cause.fields
-    } else {
-      errorMessage.value = 'The registration could not be submitted.'
+    const response = await fetch('/api/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const body = (await response.json().catch(() => ({}))) as {
+      id?: string
+      ticket_code?: string | null
+      registration_status?: string
+      statusMessage?: string
+      message?: string
+      data?: { fields?: Record<string, string> }
     }
+    if (!response.ok) {
+      errorMessage.value =
+        body.statusMessage || body.message || 'The registration could not be submitted.'
+      fieldErrors.value = body.data?.fields ?? {}
+      return
+    }
+    submitted.value = {
+      id: String(body.id ?? ''),
+      ticket_code: body.ticket_code ?? null,
+      registration_status: body.registration_status ?? 'pending',
+    }
+  } catch {
+    errorMessage.value = 'The registration could not be submitted.'
   } finally {
     submitting.value = false
   }
@@ -262,9 +295,22 @@ function collectFieldErrors(error: {
       </ol>
 
       <form class="space-y-5" novalidate @submit.prevent="submit">
-        <!-- Step 1: event -->
+        <!-- Step 1: event (locked when the landing page names the event) -->
         <div v-if="step === 1">
-          <UFormField label="Event" name="event" required :error="fieldErrors.event">
+          <div
+            v-if="eventLocked && form.event"
+            class="rounded-lg border border-gray-200 bg-gray-50 p-4"
+          >
+            <p class="text-sm text-gray-600">You are registering for</p>
+            <p class="mt-1 font-semibold">{{ lockedEventLabel }}</p>
+          </div>
+          <UFormField
+            v-else
+            label="Event"
+            name="event"
+            required
+            :error="fieldErrors.event"
+          >
             <EntitySelect
               v-model="form.event"
               name="event"

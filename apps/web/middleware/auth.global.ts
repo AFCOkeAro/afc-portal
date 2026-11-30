@@ -32,7 +32,14 @@
  */
 import { isPublicKioskLeaf } from '~/utils/kiosk-public'
 
-const PUBLIC_ROUTES = ['/', '/login', '/register', '/p', '/programmes'] as const
+const PUBLIC_ROUTES = [
+  '/',
+  '/login',
+  '/member/login',
+  '/register',
+  '/p',
+  '/programmes',
+] as const
 
 function isPublic(path: string): boolean {
   return (
@@ -47,22 +54,43 @@ export default defineNuxtRouteMiddleware(async (to) => {
   try {
     const session = await auth.ensureSession()
 
+    const isMemberRoute = to.path === '/member' || to.path.startsWith('/member/')
+
     if (!session) {
       if (isPublic(to.path)) return
+      if (isMemberRoute) return navigateTo('/member/login', { replace: true })
       return navigateTo(
         { path: '/login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } },
         { replace: true },
       )
     }
 
+    // Members have a people link but no staff role. They use the member shell
+    // and never load the staff capability matrix.
+    const isMember = session.user.staffRole === 'none' && Boolean(session.user.personId)
+
     // A signed-in user has no business on the sign-in page. Sending them to the
     // dashboard rather than to `redirect` avoids a loop when `redirect` is
     // itself a login URL.
     if (to.path === '/login') {
-      const target =
-        typeof to.query.redirect === 'string' ? to.query.redirect : '/dashboard'
+      const target = isMember
+        ? '/member'
+        : typeof to.query.redirect === 'string'
+          ? to.query.redirect
+          : '/dashboard'
       return navigateTo(target, { replace: true })
     }
+
+    if (to.path === '/member/login') {
+      return navigateTo(isMember ? '/member' : '/dashboard', { replace: true })
+    }
+
+    if (isMember) {
+      if (isMemberRoute) return
+      return navigateTo('/member', { replace: true })
+    }
+
+    if (isMemberRoute) return navigateTo('/dashboard', { replace: true })
 
     // Load capabilities here rather than in each page: the guard and the
     // navigation then answer from the same payload, so a link can never appear

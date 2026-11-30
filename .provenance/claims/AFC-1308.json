@@ -1,0 +1,24 @@
+{
+  "issue": "AFC-1308",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Coder",
+  "claimedAt": "2026-11-30T12:00:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261126_0069_public_registration_create_policy.sql",
+    "services/directus/schema/migrations/20261126_0070_registration_capacity_gate.sql",
+    "services/directus/schema/migrations/20261127_0071_registration_capacity_gate_definer.sql",
+    "services/directus/schema/migrations/20261127_0072_revoke_public_create_writer_role.sql",
+    "services/directus/schema/migrations/20261127_0073_register_idempotency_field.sql",
+    "services/directus/schema/migrations/20261127_0074_ticket_email_sent_at.sql",
+    "services/directus/schema/migrations/20261128_0073_remove_public_reader_registrations_read.sql",
+    "tests/db/103_public_registration_hardening.sql",
+    "tests/db/104_public_reader_registrations_read_removal.sql",
+    "tests/db/104_public_registration_writer_hardening.sql",
+    ".provenance/claims/AFC-1308.json"
+  ],
+  "status": "R1 filed for the AFC-1307a slice-0 merge base: merging branch afc-1250-email-qr-ics (QR ticket email + registration confirmation hook, AFC-1286 PR #163 line, commits 3a8e026 and b058cdd) into the AFC-1308 execution branch. This claim attributes the MERGE ACT on this branch, not the authorship of the incoming files: each incoming compliance-path file was authored and claimed on its own issue on the source branch (0069/0070/0071/0072 under AFC-1240 and AFC-1222/AFC-1226/AFC-1230, 0073 register idempotency under AFC-1256, 0074 ticket_email_sent_at under AFC-1250, 20261128_0073 public-reader removal under AFC-1257, tests 103/104 under AFC-1222/AFC-1226/AFC-1240/AFC-1256/AFC-1257). The merge resolution (three files: docs/planning/infra-spec.md, services/directus/Caddyfile, services/directus/compose.yml) followed the CTO-written AFC-1308 brief and its CTO-verified merge dry-run: keep BOTH sides — the AFC-1283 production bundle topology (afc.* domains, Caddy routes) and the email/compose env additions, plus the AFC-1222 edge stanzas (admin off, 720h redacted access logs, XFF hygiene) that the merged compose caddy_logs volume references.",
+  "whatTheChangeActuallyDoes": "Brings the verified email QR + .ics ticket delivery path and the registration confirmation hook onto the AFC-1308 branch as the base for the live WhatsApp transport. No compliance-path file was modified in content by this merge: every path listed above enters the branch byte-identical to its afc-1250-email-qr-ics version. The only hand-written resolution content is in the three non-compliance files the CTO dry-run predicted (infra-spec, Caddyfile, compose.yml).",
+  "reviewBasis": "The merge design, conflict set, and resolution intent were specified and dry-run-verified in writing by MediaTech (CTO) on the AFC-1308 brief (slice 0). The merge commit carries Reviewed-by: MediaTech (CTO). Per the gate's reviewer designation the CTO is the named reviewer for a Coder compliance-path commit; the CTO's dry-run verified the conflict set is confined to the three resolved files, and the resolution followed the CTO's stated keep-both intent. Slices 1-5 of AFC-1308 (WhatsApp transport, wiring, broadcast swap) are NOT covered by this review basis and will carry their own claims/reviews as they land.",
+  "scopeOfTheClaim": "R1 for the merge commit on the AFC-1308 branch only. Not a review of the incoming migrations' semantics: those belong to their own issues' claims and the DB test suite. Not a licence: this claim exempts nothing from the retention-literal gate or the DB suite.",
+  "doesNotClaim": "A claim asserts authorship, not correctness. It is not a licence, it reviews nothing, and it cannot exempt any file from the retention-literal gate."
+}

@@ -88,9 +88,11 @@ function displayNameOf(row: Record<string, unknown>): string {
 }
 
 function loadEventTitle(): void {
-  $fetch<{ data: { title?: string } }>(`/api/public/events/${id}`)
-    .then((feed) => {
-      if (feed.data.title) eventTitle.value = feed.data.title
+  fetch(`/api/public/events/${id}`)
+    .then((response) => response.json())
+    .then((feed: { data?: { title?: string } }) => {
+      const title = feed?.data?.title
+      if (title) eventTitle.value = title
     })
     .catch(() => {
       /* Offline or unpublished: the badge falls back to 'Church event'. */
@@ -158,14 +160,34 @@ async function postCheckIn(query: {
   // server's terminal code (checkin_child, …), which lives nested at
   // error.data.data.code — the wrapper normalises that away. Same route,
   // same cookies, same gate; only the error shape is richer.
-  const response = await $fetch<{
-    data: Record<string, unknown>
-    meta: { already: boolean }
-  }>(`/api/events/${id}/check-in`, {
+  const response = await fetch(`/api/events/${id}/check-in`, {
     method: 'POST',
-    body: { ...query, mode: 'kiosk' },
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...query, mode: 'kiosk' }),
   })
-  return { data: response.data, already: response.meta.already }
+  const body = (await response.json().catch(() => ({}))) as {
+    data?: Record<string, unknown>
+    meta?: { already?: boolean }
+    statusMessage?: string
+    message?: string
+    code?: string
+  }
+  if (!response.ok) {
+    const error = new Error(
+      body.statusMessage || body.message || 'Check-in failed',
+    ) as Error & {
+      code?: string
+      statusCode?: number
+      data?: unknown
+      response?: { status: number; _data?: unknown }
+    }
+    error.code = body.code
+    error.statusCode = response.status
+    error.data = body.data ?? body
+    error.response = { status: response.status, _data: body }
+    throw error
+  }
+  return { data: body.data ?? {}, already: Boolean(body.meta?.already) }
 }
 
 /** HTTP status out of a $fetch failure (0 when there was no response). */
