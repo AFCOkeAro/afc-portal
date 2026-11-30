@@ -80,16 +80,32 @@ zone to Full-Strict without issuing certificates for the `afc*` names first.
 
 - Theme: `afc-pathway-child`, active on `afcokearo.org`.
 - Front page: page id 7 (`page-home`), `show_on_front=page`.
-- Event page: `/ystc26/` (`page-ystc26`), includes the registration pattern.
+- Event page: `/ystc26/` (`page-ystc26`), includes the two-step registration
+  pattern (`assets/registration.js` is enqueued only on this page).
 - Confirmation: `/register/confirmation/` (child of page id 10, `register`).
 - `.htaccess` on the production docroot sets:
   - `AFC_PORTAL_REGISTER_URL=https://afc.afcokearo.org/api/register`
   - `AFC_YSTC_REGISTRATION_OPEN=open`
   - `AFC_YSTC_EVENT_ID=73e129f6-5bd3-48c2-a39f-52cc2fdd01e3`
   - `AFC_TURNSTILE_SITE_KEY` (currently the Cloudflare always-pass test key)
+- Step 1 calls `POST /api/public/membership`; step 2 calls `POST /api/register`
+  with the signed membership token. The event route links
+  `event_registrations.person` after the seat is written.
+- Branch options are fetched from `GET /api/public/branches` (active branches,
+  id/name/code). The form submits the branch **code**; the membership API
+  resolves it to the branch UUID stored in `people.branch`.
+- Membership fields: first name, surname, sex (male/female), email,
+  phone/WhatsApp, DOB, marital status, branch, education
+  (secondary/undergraduate/postgraduate), category
+  (unemployed/employed/self_employed), profession/field of study, data consent,
+  optional media consent. Under-18s require guardian name, phone and consent;
+  the API creates/reuses a guardian `people` row and links it.
+- Duplicate policy: exact normalized email + phone + surname returns the
+  existing person and a fresh token; a partial match answers `409
+  membership_exists` without revealing which field matched.
 - WordPress stores no PII. The handler posts server-to-server to the portal and
   redirects with `status` and `ref`; the confirmation template renders the ref
-  from the query string and maps error/waitlist states.
+  from the query string and maps error/waitlist/membership states.
 - Rollback flag: set `AFC_YSTC_REGISTRATION_OPEN=closed` in `.htaccess` and
   reload Apache. No redeploy.
 
@@ -103,27 +119,29 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://afcokearo.org/
 curl -sS https://afcokearo.org/ystc26/ | grep -E 'afc-register|cf-turnstile'
 ```
 
-End-to-end (server-side, test Turnstile secret accepts any token):
+Branches and the public membership surface:
 
 ```sh
-pct exec 114 -- bash -lc '
-  cd /tmp
-  curl -sSL -c c.txt https://afcokearo.org/ystc26/ -o f.html
-  N=$(grep -oE "name=\"_wpnonce\" value=\"[^\"]+\"" f.html | head -1 | sed -E "s/.*value=\"([^\"]+)\".*/\1/")
-  curl -sS -i -b c.txt -X POST https://afcokearo.org/wp-admin/admin-post.php \
-    --data-urlencode action=afc_ystc_register --data-urlencode "_wpnonce=$N" \
-    --data-urlencode audience=youth-self --data-urlencode "full_name=Test User" \
-    --data-urlencode email=events@afcokearo.org --data-urlencode phone=08012345704 \
-    --data-urlencode cf-turnstile-response=XXXX.DUMMY.TOKEN
-'
+curl -sS https://afc.afcokearo.org/api/public/branches
+curl -sS -X POST https://afc.afcokearo.org/api/public/membership \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: manual-check' \
+  -d '{"first_name":"Test","last_name":"User","gender":"male","email":"events@afcokearo.org","phone":"08031234567","date_of_birth":"2000-01-01","marital_status":"single","branch_code":"OKE-ARO","education_level":"undergraduate","employment_status":"employed","occupation":"Tester","consent_data":true,"consent_media":false,"turnstile_token":"XXXX.DUMMY.TOKEN"}'
 ```
 
-Expect `302` to `/register/confirmation/?status=success&ref=YSTC26-…`, then
-`ticket_email_sent_at` set in `event_registrations`. Delete test rows afterwards:
+The full form is a browser flow: step 1 membership, step 2 event. A browser
+test should fill the step-1 fields, click **Continue to event registration**,
+wait for the Turnstile token, then click **Complete registration — free** and
+expect `302` to `/register/confirmation/?status=success&ref=YSTC26-…`.
+Afterwards `event_registrations.person` points at the created `people` row and
+`ticket_email_sent_at` is set.
+
+Cleanup of test rows (people deletes are retention-guarded; use a transaction
+that disables `people_no_delete` only for the identified test emails):
 
 ```sh
 docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
-  -c 'TRUNCATE event_registrations;'
+  -c 'delete from event_registrations where email like '"'"'events%@afcokearo.org'"'"';'
+# then the people cleanup with the retention trigger temporarily disabled
 ```
 
 ## Membership, group registration, member login (AFC-1282 follow-up)
@@ -134,13 +152,20 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
   Admin** account is branch-scoped and cannot see the area-wide YSTC26 event;
   use an **Area Admin** account for the registration team, or add a narrower
   dedicated role later.
-- **Branch-assisted membership is available now.** Log in, open
-  **Households → New household**, use **Add person** (up to 20), set the
-  membership status, and **Save family**. Public self-membership is not built.
-- **Member login is not enabled.** The phone-OTP routes exist but are hard-gated
-  by `NUXT_MEMBER_OTP_ENABLED=true` plus the AFC-478 SecurityEngineer re-review
-  and CTO approval; the route currently answers `503 member_otp_disabled`. There
-  is also no member OTP login page yet. Staff email/password login works.
+- **Public self-membership is built and live** as step 1 of `/ystc26/`:
+  `POST /api/public/membership` creates/finds the `people` row, then step 2
+  registers that person for the event. Branch-assisted membership still works
+  through **Households → New household** (up to 20 people, membership status,
+  **Save family**).
+- **Member email/password login is the next build.** Members have a `people`
+  record but no member account/login page yet. The public form collects email
+  and phone, so accounts can be provisioned once the member role and profile/QR
+  page exist.
+- **Member phone-OTP login is not enabled.** The OTP routes exist but are
+  hard-gated by `NUXT_MEMBER_OTP_ENABLED=true` plus the AFC-478
+  SecurityEngineer re-review and CTO approval; the route currently answers
+  `503 member_otp_disabled`. Email/password member login is the chosen path and
+  is the next build.
 - `admin@afcokearo.org` needed `staff_role='super_admin'`; without it the portal
   login returned 200 but the dashboard guard bounced back to `/login`. This is
   fixed and verified.
@@ -153,8 +178,10 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
    `afcokearo.org`, then restart the web container and update `.htaccess`:
    - `NUXT_TURNSTILE_SECRET_KEY` in CT106 `.env`
    - `AFC_TURNSTILE_SITE_KEY` in the production docroot `.htaccess`
-   The DNS-only Cloudflare token on CT300 cannot create/read Turnstile widgets
-   (403); a dashboard/API token with Turnstile permission is required.
+   The company `CF_API_TOKEN` is valid but currently lacks the Turnstile scope
+   (Cloudflare answers `403` on the Turnstile widgets API). Add
+   **Account → Turnstile → Edit** to that token, or create the widget in the
+   dashboard. The DNS-only token on CT300 is not sufficient.
 2. **Production SMTP identity.** Currently sends as
    `YDD Lagos North <events@afcokearo.org>` through
    `mail.bluespace.com.ng:587`. Confirm this mailbox is the intended production
@@ -185,7 +212,7 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
    under `/root/backups`, gzipped `pg_dump`. A pre-launch dump also exists at
    `/root/afc-production-db-<utc>.dump`. Configure S3/off-host copy before real
    registrations accumulate.
-9. **Public self-membership and member OTP login** need a product + security
-   decision. Group/branch-assisted membership works today through the household
-   wizard; member self-service login needs the AFC-478 gate lifted and a login
-   page built.
+9. **Member email/password login** is the remaining membership gap. Public
+   self-membership and event linking are live; members still need a member
+   account, a login/profile/QR page, password setup/reset, and least-privilege
+   member policies. Member OTP remains separately hard-gated (AFC-478).
