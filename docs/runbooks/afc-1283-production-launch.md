@@ -160,3 +160,7 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
    migrate to the spec compose with `DEPLOY_REGION=FI:hel1`, provision
    `directus_app`, and use the production Caddy TLS pattern (Full Strict) only
    after issuing certificates for the `afc*` names.
+8. **Automated off-host backups.** The spec `db-backup` service (S3) is not in
+   the staging compose, so it is not running. A pre-launch dump exists on CT106
+   at `/root/afc-production-db-<utc>.dump`; configure S3/off-host backups and a
+   schedule before real registrations accumulate.
