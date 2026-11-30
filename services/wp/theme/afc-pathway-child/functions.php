@@ -1,20 +1,28 @@
 <?php
 /**
- * AFC Pathway Child — functions.php (AFC-1209).
+ * AFC Pathway Child — functions.php (AFC-1209 / AFC-1210 / AFC-1243).
  *
  * What this file does (and does not do):
  * - Registers the shared pattern category + block styles. No page builders.
- * - Provides the server-side registration handler stub. The WP form POSTs to
+ * - Provides the server-side registration handler. The WP form POSTs to
  *   admin-post.php; this handler validates, then POSTs server-to-server to the
- *   portal staging endpoint (AFC_PORTAL_REGISTER_URL). WordPress never calls
- *   Directus directly and never holds the public token (AFC-1208 ADR §3).
- * - WP stores no PII: nothing is written to the database here. Nothing.
- *   The only state is the redirect to /register/confirmation with a
- *   server-issued reference (real reference comes from the portal's
- *   ticket_code; on transport failure the visitor sees the failure variant).
+ *   portal endpoint (AFC_PORTAL_REGISTER_URL). WordPress never calls Directus
+ *   directly and never holds a Directus token (AFC-1208 ADR §3).
+ * - Maps the WP audience form onto the portal's registration contract:
+ *   event, first/last name, email, phone, age group, guardian fields, Turnstile
+ *   token, and an idempotency key. The portal issues the ticket_code and sends
+ *   the confirmation email.
+ * - WP stores no PII: nothing is written to the database here. The only state
+ *   is the redirect to /register/confirmation with the portal ticket_code.
  *
  * Open/close: AFC_YSTC_REGISTRATION_OPEN=closed serves the closed notice.
  * This is the config-flag rollback path — not a redeploy.
+ *
+ * Config (host .htaccess / PHP-FPM env):
+ *   AFC_PORTAL_REGISTER_URL  https://afc.afcokearo.org/api/register
+ *   AFC_YSTC_REGISTRATION_OPEN  open|closed
+ *   AFC_YSTC_EVENT_ID        portal event UUID for this form
+ *   AFC_TURNSTILE_SITE_KEY   public Cloudflare Turnstile site key
  */
 
 add_filter( 'body_class', function ( $classes ) {
@@ -57,70 +65,131 @@ function afc_registration_is_open() {
 	return 'open' === strtolower( trim( (string) $flag ) );
 }
 
-// Server-side registration stub: audience selector (youth self / guardian for
-// teen) + guardian consent gate, then server-to-server POST to the portal.
-// FREE event: no payment fields are read, accepted, or forwarded — by design
-// there is nowhere to put them.
+function afc_registration_event_id() {
+	$id = getenv( 'AFC_YSTC_EVENT_ID' );
+	return is_string( $id ) ? trim( $id ) : '';
+}
+
+function afc_turnstile_site_key() {
+	$key = getenv( 'AFC_TURNSTILE_SITE_KEY' );
+	return is_string( $key ) ? trim( $key ) : '';
+}
+
+function afc_registration_redirect( $status, $ref = '' ) {
+	$args = array( 'status' => $status );
+	if ( '' !== $ref ) {
+		$args['ref'] = $ref;
+	}
+	wp_safe_redirect( add_query_arg( $args, home_url( '/register/confirmation/' ) ) );
+	exit;
+}
+
+// Server-side registration handler: audience + guardian gate, then
+// server-to-server POST to the portal. FREE event: no payment fields are read,
+// accepted, or forwarded — by design there is nowhere to put them.
 add_action( 'admin_post_nopriv_afc_ystc_register', 'afc_handle_ystc_register' );
 add_action( 'admin_post_afc_ystc_register', 'afc_handle_ystc_register' );
 
 function afc_handle_ystc_register() {
-	$confirm = home_url( '/register/confirmation/' );
 	if ( ! afc_registration_is_open() ) {
-		wp_safe_redirect( add_query_arg( 'status', 'closed', $confirm ) );
-		exit;
+		afc_registration_redirect( 'closed' );
 	}
 	check_admin_referer( 'afc_ystc_register' );
 
 	$audience = isset( $_POST['audience'] ) ? sanitize_key( wp_unslash( $_POST['audience'] ) ) : '';
 	if ( ! in_array( $audience, array( 'youth-self', 'guardian-teen' ), true ) ) {
-		wp_safe_redirect( add_query_arg( 'status', 'invalid', $confirm ) );
-		exit;
-	}
-	$name   = isset( $_POST['full_name'] ) ? sanitize_text_field( wp_unslash( $_POST['full_name'] ) ) : '';
-	$phone  = isset( $_POST['phone'] ) ? preg_replace( '/[^0-9]/', '', (string) wp_unslash( $_POST['phone'] ) ) : '';
-	$branch = isset( $_POST['branch'] ) ? sanitize_text_field( wp_unslash( $_POST['branch'] ) ) : '';
-	if ( '' === $name || 11 !== strlen( $phone ) ) {
-		wp_safe_redirect( add_query_arg( 'status', 'invalid', $confirm ) );
-		exit;
-	}
-	// Guardian path: consent checkbox is mandatory (portal enforces again).
-	if ( 'guardian-teen' === $audience && empty( $_POST['guardian_consent'] ) ) {
-		wp_safe_redirect( add_query_arg( 'status', 'consent-required', $confirm ) );
-		exit;
+		afc_registration_redirect( 'invalid' );
 	}
 
-	$portal = afc_portal_register_url();
-	if ( '' === $portal ) {
-		// Fail closed: no endpoint configured means registration is closed,
-		// never an open door that drops data.
-		wp_safe_redirect( add_query_arg( 'status', 'closed', $confirm ) );
-		exit;
+	$name  = isset( $_POST['full_name'] ) ? sanitize_text_field( wp_unslash( $_POST['full_name'] ) ) : '';
+	$email = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+	$phone = isset( $_POST['phone'] ) ? preg_replace( '/[^0-9]/', '', (string) wp_unslash( $_POST['phone'] ) ) : '';
+	if ( strlen( $name ) < 2 || '' === $email || ! is_email( $email ) || 11 !== strlen( $phone ) ) {
+		afc_registration_redirect( 'invalid' );
+	}
+
+	$is_teen = ( 'guardian-teen' === $audience );
+	$guardian_name  = isset( $_POST['guardian_name'] ) ? sanitize_text_field( wp_unslash( $_POST['guardian_name'] ) ) : '';
+	$guardian_phone = isset( $_POST['guardian_phone'] ) ? preg_replace( '/[^0-9]/', '', (string) wp_unslash( $_POST['guardian_phone'] ) ) : '';
+	$guardian_email = isset( $_POST['guardian_email'] ) ? sanitize_email( wp_unslash( $_POST['guardian_email'] ) ) : '';
+
+	if ( $is_teen ) {
+		if ( empty( $_POST['guardian_consent'] ) ) {
+			afc_registration_redirect( 'consent-required' );
+		}
+		if ( strlen( $guardian_name ) < 2 || 11 !== strlen( $guardian_phone ) ) {
+			afc_registration_redirect( 'invalid' );
+		}
+	}
+
+	// The portal enforces Turnstile when the deploy set a secret. Require the
+	// widget token here so a JS-disabled browser fails before a network call.
+	$turnstile = isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : '';
+	if ( '' === $turnstile ) {
+		afc_registration_redirect( 'invalid' );
+	}
+
+	$event_id = afc_registration_event_id();
+	$portal   = afc_portal_register_url();
+	if ( '' === $event_id || '' === $portal ) {
+		// Fail closed: no event/endpoint configured means registration is
+		// closed, never an open door that drops data.
+		afc_registration_redirect( 'closed' );
+	}
+
+	// Split the one "full name" field into the portal's two fields. A single
+	// word is kept as both halves so the required last-name field is never
+	// empty; the portal rejects empty first/last names.
+	$parts = preg_split( '/\s+/', trim( $name ), -1, PREG_SPLIT_NO_EMPTY );
+	$first = isset( $parts[0] ) ? $parts[0] : $name;
+	$last  = count( $parts ) > 1 ? implode( ' ', array_slice( $parts, 1 ) ) : $first;
+
+	$payload = array(
+		'event'                    => $event_id,
+		'registrant_first_name'    => $first,
+		'registrant_last_name'     => $last,
+		'email'                    => $email,
+		'phone'                    => $phone,
+		'age_group'                => $is_teen ? 'teen' : 'youth',
+		'guardian_consent'         => $is_teen ? true : false,
+		'medical_notes'            => '',
+		'allergies'                => '',
+		'emergency_contact_name'   => '',
+		'emergency_contact_phone'  => '',
+		'turnstile_token'          => $turnstile,
+	);
+	if ( $is_teen ) {
+		$payload['guardian_name']  = $guardian_name;
+		$payload['guardian_phone'] = $guardian_phone;
+		if ( '' !== $guardian_email && is_email( $guardian_email ) ) {
+			$payload['guardian_email'] = $guardian_email;
+		}
 	}
 
 	$response = wp_remote_post( $portal, array(
-		'timeout' => 15,
-		'headers' => array( 'Content-Type' => 'application/json' ),
-		'body'    => wp_json_encode( array(
-			'audience' => $audience,
-			'name'     => $name,
-			'phone'    => $phone,
-			'branch'   => $branch,
-			// No payment fields. No token. The portal issues ticket_code.
-		) ),
+		'timeout' => 20,
+		'headers' => array(
+			'Content-Type'    => 'application/json',
+			'Idempotency-Key' => wp_generate_uuid4(),
+		),
+		'body'    => wp_json_encode( $payload ),
 	) );
 	if ( is_wp_error( $response ) ) {
-		wp_safe_redirect( add_query_arg( 'status', 'error', $confirm ) );
-		exit;
+		afc_registration_redirect( 'error' );
 	}
-	$code = wp_remote_retrieve_response_code( $response );
-	if ( 200 !== (int) $code && 201 !== (int) $code ) {
-		$status = 409 === (int) $code ? 'waitlisted' : 'error';
-		wp_safe_redirect( add_query_arg( 'status', $status, $confirm ) );
-		exit;
+
+	$code = (int) wp_remote_retrieve_response_code( $response );
+	if ( 200 !== $code && 201 !== $code ) {
+		if ( 409 === $code ) {
+			afc_registration_redirect( 'waitlisted' );
+		}
+		if ( 400 === $code ) {
+			afc_registration_redirect( 'invalid' );
+		}
+		afc_registration_redirect( 'error' );
 	}
+
 	$body = json_decode( wp_remote_retrieve_body( $response ), true );
 	$ref  = is_array( $body ) && isset( $body['ticket_code'] ) ? sanitize_text_field( (string) $body['ticket_code'] ) : '';
-	wp_safe_redirect( add_query_arg( array( 'status' => 'success', 'ref' => $ref ), $confirm ) );
-	exit;
+	afc_registration_redirect( 'success', $ref );
 }
