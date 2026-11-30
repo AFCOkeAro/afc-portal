@@ -88,9 +88,11 @@ function displayNameOf(row: Record<string, unknown>): string {
 }
 
 function loadEventTitle(): void {
-  $fetch<{ data: { title?: string } }>(`/api/public/events/${id}`)
-    .then((feed) => {
-      if (feed.data.title) eventTitle.value = feed.data.title
+  fetch(`/api/public/events/${id}`)
+    .then((response) => response.json())
+    .then((feed: { data?: { title?: string } }) => {
+      const title = feed?.data?.title
+      if (title) eventTitle.value = title
     })
     .catch(() => {
       /* Offline or unpublished: the badge falls back to 'Church event'. */
