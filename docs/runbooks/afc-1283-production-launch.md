@@ -126,6 +126,25 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
   -c 'TRUNCATE event_registrations;'
 ```
 
+## Membership, group registration, member login (AFC-1282 follow-up)
+
+- **Branch-assisted group event registration is built and verified.** Log in,
+  open the event, go to **Registrations → Register group**. The modal takes a
+  group code, a branch, ticked branch members, and per-member rows. A **Branch
+  Admin** account is branch-scoped and cannot see the area-wide YSTC26 event;
+  use an **Area Admin** account for the registration team, or add a narrower
+  dedicated role later.
+- **Branch-assisted membership is available now.** Log in, open
+  **Households → New household**, use **Add person** (up to 20), set the
+  membership status, and **Save family**. Public self-membership is not built.
+- **Member login is not enabled.** The phone-OTP routes exist but are hard-gated
+  by `NUXT_MEMBER_OTP_ENABLED=true` plus the AFC-478 SecurityEngineer re-review
+  and CTO approval; the route currently answers `503 member_otp_disabled`. There
+  is also no member OTP login page yet. Staff email/password login works.
+- `admin@afcokearo.org` needed `staff_role='super_admin'`; without it the portal
+  login returned 200 but the dashboard guard bounced back to `/login`. This is
+  fixed and verified.
+
 ## Open go-live gates
 
 1. **Real Turnstile keys.** The production portal still uses the staging
@@ -166,3 +185,7 @@ docker exec afc-production-postgres-1 psql -U afc_portal -d afc_portal \
    under `/root/backups`, gzipped `pg_dump`. A pre-launch dump also exists at
    `/root/afc-production-db-<utc>.dump`. Configure S3/off-host copy before real
    registrations accumulate.
+9. **Public self-membership and member OTP login** need a product + security
+   decision. Group/branch-assisted membership works today through the household
+   wizard; member self-service login needs the AFC-478 gate lifted and a login
+   page built.
