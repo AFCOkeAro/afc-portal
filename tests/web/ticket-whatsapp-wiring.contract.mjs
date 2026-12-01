@@ -45,9 +45,8 @@ const {
   stubTicketWhatsappSendSeam,
   ticketWhatsappMetrics,
 } = await import('../../apps/web/server/utils/registration-confirmation.ts')
-const { WHATSAPP_MAX_SENDS_PER_MINUTE, resolveTicketChannel } = await import(
-  '../../apps/web/server/utils/ticket-delivery.ts'
-)
+const { WHATSAPP_MAX_SENDS_PER_MINUTE, resolveTicketChannel } =
+  await import('../../apps/web/server/utils/ticket-delivery.ts')
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => readFileSync(path.join(root, rel), 'utf8')
@@ -94,20 +93,31 @@ describe('resolveTicketChannel decisions stay pinned (no forked rules)', () => {
         template: approvedTemplate,
         sendsThisMinute: 0,
       }),
-      { channel: 'whatsapp', providerTemplateId: 'ticket_confirmation_wa', fallbackToEmail: false },
+      {
+        channel: 'whatsapp',
+        providerTemplateId: 'ticket_confirmation_wa',
+        fallbackToEmail: false,
+      },
     )
   })
 
   it('records each block reason exactly', () => {
     const cases = [
       [fullRecipient({ consentWhatsapp: false }), 'no_consent'],
-      [fullRecipient({ isMinor: true, guardianConsent: false }), 'minor_no_guardian_consent'],
+      [
+        fullRecipient({ isMinor: true, guardianConsent: false }),
+        'minor_no_guardian_consent',
+      ],
       [fullRecipient({ optedOut: true }), 'opted_out'],
       [fullRecipient({ phone: '12345' }), 'invalid_contact'],
     ]
     for (const [recipient, reason] of cases) {
       assert.deepEqual(
-        resolveTicketChannel({ recipient, template: approvedTemplate, sendsThisMinute: 0 }),
+        resolveTicketChannel({
+          recipient,
+          template: approvedTemplate,
+          sendsThisMinute: 0,
+        }),
         { channel: 'email', fallbackToEmail: true, reason },
       )
     }
@@ -241,7 +251,10 @@ describe('the WhatsApp hook: best-effort, counted, never a 500', () => {
     resetTicketWhatsappMetrics()
     const cases = [
       [fullRecipient({ consentWhatsapp: false }), 'no_consent'],
-      [fullRecipient({ isMinor: true, guardianConsent: false }), 'minor_no_guardian_consent'],
+      [
+        fullRecipient({ isMinor: true, guardianConsent: false }),
+        'minor_no_guardian_consent',
+      ],
       [fullRecipient({ optedOut: true }), 'opted_out'],
       [fullRecipient({ phone: '12345' }), 'invalid_contact'],
     ]
@@ -378,13 +391,19 @@ describe('register route: the WhatsApp leg rides the same gates, fail closed', (
     assert.match(src, /sendTicketWhatsappHook\(/)
     const emailAt = src.indexOf('sendRegistrationConfirmation({')
     const whatsappAt = src.indexOf('sendTicketWhatsappHook({')
-    assert.ok(emailAt >= 0 && whatsappAt > emailAt, 'the WhatsApp leg runs after the email leg')
+    assert.ok(
+      emailAt >= 0 && whatsappAt > emailAt,
+      'the WhatsApp leg runs after the email leg',
+    )
   })
 
   it('resolves the recipient from the form + person consent, no forked rules', () => {
     assert.match(src, /resolveTicketWhatsappRecipient\(form, personConsent\)/)
     assert.match(src, /readTicketWhatsappTemplate\(event, serverToken\)/)
-    assert.match(src, /readPersonWhatsappConsent\(event, serverToken, membershipClaim\.pid\)/)
+    assert.match(
+      src,
+      /readPersonWhatsappConsent\(event, serverToken, membershipClaim\.pid\)/,
+    )
   })
 
   it('reads the template and consent gates FAIL CLOSED on the server token', () => {

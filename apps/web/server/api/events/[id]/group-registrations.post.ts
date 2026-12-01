@@ -18,8 +18,12 @@ import {
   type PortalScope,
 } from '../../../utils/portal'
 import { requireEventArea } from '../../../utils/event-access'
+import { directusFetch } from '../../../utils/directus'
 import { confirmationTransportFor } from '../../../utils/registration-confirmation'
-import { resolveTicketChannel, type TicketRecipient } from '../../../utils/ticket-delivery'
+import {
+  resolveTicketChannel,
+  type TicketRecipient,
+} from '../../../utils/ticket-delivery'
 import {
   makeLiveWhatsappTransport,
   resolveWhatsappEnv,
@@ -202,6 +206,48 @@ export default defineEventHandler(async (event) => {
   }
 })
 
+/** F4: per-process minute window for group digest sends. */
+const digestMinuteWindow = { startedAtMs: 0, count: 0 }
+function digestSendsThisMinute(now = Date.now()): number {
+  if (now - digestMinuteWindow.startedAtMs >= 60_000) {
+    digestMinuteWindow.startedAtMs = now
+    digestMinuteWindow.count = 0
+  }
+  return digestMinuteWindow.count
+}
+function recordDigestSend(now = Date.now()): void {
+  digestSendsThisMinute(now)
+  digestMinuteWindow.count += 1
+}
+
+/** F3: read the digest template gate from message_templates, fail closed. */
+async function readDigestWhatsappTemplate(
+  event: H3Event,
+  serverToken: string,
+): Promise<{ approvalStatus: string | null; providerTemplateId: string | null } | null> {
+  try {
+    const response = await directusFetch<{
+      data: Array<{ approval_status: string | null; provider_template_id: string | null }>
+    }>(event, '/items/message_templates', {
+      method: 'GET',
+      accessToken: serverToken,
+      query: {
+        filter: { key: { _eq: 'group_digest_wa' } },
+        limit: 1,
+        fields: 'approval_status,provider_template_id',
+      },
+    })
+    const row = response.data[0]
+    if (!row) return null
+    return {
+      approvalStatus: row.approval_status ?? null,
+      providerTemplateId: row.provider_template_id ?? null,
+    }
+  } catch {
+    return null
+  }
+}
+
 /**
  * Resolve + send the group digest, swallowing every failure into a single
  * structured `group_digest` log line (event id, group code, member count,
@@ -268,15 +314,37 @@ async function sendGroupDigestBestEffort(
           subject: `Group registration digest — ${input.groupCode}`,
           text: digestText,
         })
-        logLine({ channel: 'email', outcome: 'sent', reason, memberCount: phoneless.length })
+        logLine({
+          channel: 'email',
+          outcome: 'sent',
+          reason,
+          memberCount: phoneless.length,
+        })
       } catch {
-        logLine({ channel: 'email', outcome: 'failed', reason: 'send_failed', memberCount: phoneless.length })
+        logLine({
+          channel: 'email',
+          outcome: 'failed',
+          reason: 'send_failed',
+          memberCount: phoneless.length,
+        })
       }
     }
 
     const env = resolveWhatsappEnv(useRuntimeConfig(event))
-    if (!env || env.templateNameDigest === '') {
+    if (!env) {
       await emailFallback('digest_template_unconfigured')
+      return
+    }
+    const serverToken = String(useRuntimeConfig(event).directusServerToken ?? '')
+    const template = serverToken
+      ? await readDigestWhatsappTemplate(event, serverToken)
+      : null
+    if (
+      !template ||
+      template.approvalStatus !== 'approved' ||
+      !template.providerTemplateId
+    ) {
+      await emailFallback('template_not_approved')
       return
     }
     const contact = input.actor.personId
@@ -301,33 +369,58 @@ async function sendGroupDigestBestEffort(
       // WHATSAPP_TEMPLATE_NAME_DIGEST only AFTER Meta approves it, so a
       // configured name is the deploy-side approval act (stated mapping,
       // not a forged DB read).
-      template: { approvalStatus: 'approved', providerTemplateId: env.templateNameDigest },
-      // One digest per batch: this message type keeps its own minute
-      // window; the provider-side ceilings still apply.
-      sendsThisMinute: 0,
+      template,
+      // F4: a real per-process minute window, shared by this message type.
+      sendsThisMinute: digestSendsThisMinute(),
     })
     if (decision.channel !== 'whatsapp') {
       await emailFallback(decision.reason)
       return
     }
-    const transport = makeLiveWhatsappTransport(env)
+    const transport = makeLiveWhatsappTransport(env, {
+      onOutcome: (outcome) => {
+        // F5: record the real async provider outcome (wamid or reason code).
+        logLine({
+          channel: 'whatsapp',
+          outcome: outcome.accepted ? 'sent' : 'failed',
+          reason: outcome.error,
+          memberCount: phoneless.length,
+        })
+      },
+    })
     const queued = transport.send({
       sendKey: `group-digest:${input.eventId}:${input.groupCode}`,
       channel: 'whatsapp',
       renderedText: digestText,
       to: recipient.phone ?? '',
-      templateName: env.templateNameDigest,
+      templateName: template.providerTemplateId,
       components: [{ type: 'body', parameters: [{ type: 'text', text: digestText }] }],
     })
     if (queued.accepted) {
-      logLine({ channel: 'whatsapp', outcome: 'queued', reason: null, memberCount: phoneless.length })
+      recordDigestSend()
+      logLine({
+        channel: 'whatsapp',
+        outcome: 'queued',
+        reason: null,
+        memberCount: phoneless.length,
+      })
     } else {
-      logLine({ channel: 'whatsapp', outcome: 'skipped', reason: 'transport_refused', memberCount: phoneless.length })
+      logLine({
+        channel: 'whatsapp',
+        outcome: 'skipped',
+        reason: 'transport_refused',
+        memberCount: phoneless.length,
+      })
     }
   } catch {
     // The whole leg is best-effort: an unexpected failure still leaves the
     // batch response intact and says so in one countable line.
-    logLine({ channel: 'email', outcome: 'failed', reason: 'digest_error', memberCount: -1 })
+    logLine({
+      channel: 'email',
+      outcome: 'failed',
+      reason: 'digest_error',
+      memberCount: -1,
+    })
   }
 }
 
@@ -358,15 +451,33 @@ async function readAssistantWhatsappConsent(
   personId: string,
 ): Promise<{ consentWhatsapp: boolean; optedOut: boolean } | null> {
   try {
-    const rows = await listItems<{ granted: boolean | null }>(event, scope, 'consent_records', {
-      filter: { person: { _eq: personId }, channel: { _eq: 'whatsapp' } },
-      sort: '-created_at',
-      fields: ['granted'],
-      limit: 1,
-    })
+    const rows = await listItems<{ granted: boolean | null }>(
+      event,
+      scope,
+      'consent_records',
+      {
+        filter: {
+          person: { _eq: personId },
+          channel: { _eq: 'whatsapp' },
+          // F2: channel opt-in only; an invite vouch or expired grant is not
+          // durable WhatsApp consent.
+          consent_type: { _eq: 'channel' },
+          _or: [
+            { expires_at: { _null: true } },
+            { expires_at: { _gt: new Date().toISOString() } },
+          ],
+        },
+        sort: '-created_at,-id',
+        fields: ['granted'],
+        limit: 1,
+      },
+    )
     const latest = rows.data[0] ?? null
     if (!latest) return null
-    return { consentWhatsapp: latest.granted === true, optedOut: latest.granted === false }
+    return {
+      consentWhatsapp: latest.granted === true,
+      optedOut: latest.granted === false,
+    }
   } catch {
     return null
   }

@@ -35,9 +35,8 @@ register(
   ),
 )
 
-const { buildGroupRegistrationDigestText, groupRegistrationsUrl } = await import(
-  '../../apps/web/server/utils/event-registration-completion.ts'
-)
+const { buildGroupRegistrationDigestText, groupRegistrationsUrl } =
+  await import('../../apps/web/server/utils/event-registration-completion.ts')
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => readFileSync(path.join(root, rel), 'utf8')

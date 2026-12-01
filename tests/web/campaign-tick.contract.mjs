@@ -117,7 +117,10 @@ describe('send-key idempotency (US-C2 AC2, US-C4 AC4)', () => {
 describe('kill switch (US-C5)', () => {
   it('paused campaigns and disabled channels hold within one tick', () => {
     assert.deepEqual(tickHold('paused', true), { held: true, reason: 'campaign_paused' })
-    assert.deepEqual(tickHold('active', false), { held: true, reason: 'channel_disabled' })
+    assert.deepEqual(tickHold('active', false), {
+      held: true,
+      reason: 'channel_disabled',
+    })
     assert.deepEqual(tickHold('active', true), { held: false, reason: null })
   })
 
@@ -138,10 +141,10 @@ describe('kill switch (US-C5)', () => {
 
 describe('template gate (US-C1 AC4)', () => {
   it('unapproved WhatsApp never runs; SMS stays free-form', () => {
-    assert.deepEqual(
-      templateAllowed('whatsapp', 'pending_provider', null),
-      { allowed: false, reason: 'template_not_approved' },
-    )
+    assert.deepEqual(templateAllowed('whatsapp', 'pending_provider', null), {
+      allowed: false,
+      reason: 'template_not_approved',
+    })
     assert.deepEqual(templateAllowed('whatsapp', 'approved', null).allowed, false)
     assert.deepEqual(templateAllowed('whatsapp', 'approved', 'meta-1').allowed, true)
     assert.deepEqual(templateAllowed('sms', 'draft', null).allowed, true)
@@ -269,7 +272,11 @@ describe('AFC-1307a: live WhatsApp transport swap (transport change only)', () =
     const live = {
       channel: 'whatsapp',
       sent: [],
-      send: (request) => ({ sendKey: request.sendKey, accepted: true, providerReference: '' }),
+      send: (request) => ({
+        sendKey: request.sendKey,
+        accepted: true,
+        providerReference: '',
+      }),
     }
     assert.equal(transportFor('whatsapp', live), live)
   })
@@ -281,7 +288,11 @@ describe('AFC-1307a: live WhatsApp transport swap (transport change only)', () =
       sent,
       send: (request) => {
         sent.push(request)
-        return { sendKey: request.sendKey, accepted: true, providerReference: `wa:${request.sendKey}` }
+        return {
+          sendKey: request.sendKey,
+          accepted: true,
+          providerReference: `wa:${request.sendKey}`,
+        }
       },
     }
     resetStubs()
@@ -312,9 +323,7 @@ describe('AFC-1307a: live WhatsApp transport swap (transport change only)', () =
   })
 
   it('the swap touched no rule: no env, no network, no transport import in the tick', () => {
-    const code = source
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\/\/.*/g, '')
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')
     // The comment block honestly points at where the live transport is
     // built; the CODE must not depend on it.
     assert.doesNotMatch(code, /whatsapp-transport|useRuntimeConfig/)

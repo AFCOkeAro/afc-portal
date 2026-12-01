@@ -32,7 +32,10 @@ import {
   ticketQrLink,
   type WhatsappEnv,
 } from '../utils/whatsapp-transport'
-import { TICKET_WHATSAPP_TEMPLATE_KEY, type TicketTemplateRef } from '../utils/ticket-delivery'
+import {
+  TICKET_WHATSAPP_TEMPLATE_KEY,
+  type TicketTemplateRef,
+} from '../utils/ticket-delivery'
 
 /**
  * POST /api/register — the public event registration proxy.
@@ -453,7 +456,9 @@ export default defineEventHandler(async (event) => {
     confirmation: confirmationInput,
     recipient: whatsappRecipient,
     template: templateRef ?? { approvalStatus: null, providerTemplateId: null },
-    qrLink: whatsappEnv ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code) : null,
+    qrLink: whatsappEnv
+      ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code)
+      : null,
     seam: whatsappSeam,
     log: (line) => console.info(line),
   })
@@ -1166,8 +1171,18 @@ async function readPersonWhatsappConsent(
         method: 'GET',
         accessToken: serverToken,
         query: {
-          filter: { person: { _eq: personId }, channel: { _eq: 'whatsapp' } },
-          sort: ['-created_at'],
+          filter: {
+            person: { _eq: personId },
+            channel: { _eq: 'whatsapp' },
+            // F2: a channel opt-in only; an invite vouch or an expired grant
+            // is not durable WhatsApp consent.
+            consent_type: { _eq: 'channel' },
+            _or: [
+              { expires_at: { _null: true } },
+              { expires_at: { _gt: new Date().toISOString() } },
+            ],
+          },
+          sort: ['-created_at', '-id'],
           limit: 1,
           fields: 'granted',
         },

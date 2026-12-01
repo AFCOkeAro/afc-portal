@@ -46,7 +46,15 @@ DECLARE
   v_approved  integer;
   v_cats      text[];
 BEGIN
-  SELECT count(*) INTO v_templates FROM message_templates;
+  -- 0078 later adds the two AFC-1307 WhatsApp rows; assert the original
+  -- integrations-addendum key set is present rather than a total count.
+  SELECT count(*) INTO v_templates FROM message_templates
+   WHERE key IN (
+     'visitor_welcome_wa','visitor_welcome_sms','visitor_weekly_checkin',
+     'visitor_service_reminder','dropoff_appointment','event_invitation',
+     'birthday_greeting','memory_verse','service_reminder','meeting_reminder',
+     'whatsapp_fallback_sms'
+   );
   PERFORM test_support.assert_true(v_templates = 11, 'comms',
     'eleven seeded templates (integrations-addendum §2 key set)');
 
@@ -286,8 +294,14 @@ END $$;
 DO $$
 BEGIN
   PERFORM test_support.assert_true(
-    (SELECT count(*) FROM message_templates) = 11, 'comms',
-    'rerun: still eleven templates (ON CONFLICT DO NOTHING, board edits intact)');
+    (SELECT count(*) FROM message_templates
+      WHERE key IN (
+        'visitor_welcome_wa','visitor_welcome_sms','visitor_weekly_checkin',
+        'visitor_service_reminder','dropoff_appointment','event_invitation',
+        'birthday_greeting','memory_verse','service_reminder','meeting_reminder',
+        'whatsapp_fallback_sms'
+      )) = 11, 'comms',
+    'rerun: still eleven seeded templates (ON CONFLICT DO NOTHING, board edits intact)');
   PERFORM test_support.assert_true(
     (SELECT count(*) FROM message_templates WHERE approval_status <> 'pending_provider') = 0, 'comms',
     'rerun: reseeding does not approve anything');

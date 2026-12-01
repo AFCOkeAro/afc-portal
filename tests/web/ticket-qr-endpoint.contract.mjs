@@ -31,7 +31,10 @@ describe('the public QR endpoint is a dumb renderer', () => {
     const src = codeOf(ROUTE)
     assert.doesNotMatch(src, /directus|listItems|findScopedItem|\$fetch|fetch\(/i)
     assert.match(src, /from 'h3'/)
-    assert.match(src, /import \{ ticketQrPng \} from '\.\.\/\.\.\/\.\.\/utils\/ticket-delivery'/)
+    assert.match(
+      src,
+      /import \{ ticketQrPng \} from '\.\.\/\.\.\/\.\.\/utils\/ticket-delivery'/,
+    )
     // Prove it by hand: the route file's only imports are h3 + the builder.
     const imports = read(ROUTE)
       .split('\n')

@@ -66,11 +66,16 @@
 http://afc.afcokearo.org {
 	encode gzip
 
+	reverse_proxy web:3000 {
 		# XFF hygiene (AFC-1226 H1): overwrite the chain with the immediate
 		# peer so a spoofed X-Forwarded-For never reaches the app or the
 		# logs. The register limiter keys on CF-Connecting-IP / socket and
 		# never trusts XFF either way.
 		header_up X-Forwarded-For {remote_host}
+		# Zero-downtime deploys (mirror of staging): hold requests while the
+		# replacement container boots instead of answering 502.
+		lb_try_duration 60s
+		lb_try_interval 250ms
 	}
 
 	header {

@@ -204,9 +204,7 @@ describe('Meta Cloud API payload shape', () => {
 })
 
 describe('async ticket send: structured outcomes, never throws (registration path)', () => {
-  const body = [
-    { type: 'body', parameters: [{ type: 'text', text: 'hello' }] },
-  ]
+  const body = [{ type: 'body', parameters: [{ type: 'text', text: 'hello' }] }]
 
   it('delivers: accepted, provider reference from the Meta wamid', async () => {
     const calls = []
@@ -219,7 +217,11 @@ describe('async ticket send: structured outcomes, never throws (registration pat
       components: body,
       fetchImpl: async (url, init) => {
         calls.push({ url, init })
-        return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'wamid-1' }] }) }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ messages: [{ id: 'wamid-1' }] }),
+        }
       },
     })
     assert.deepEqual(outcome, {
@@ -232,6 +234,8 @@ describe('async ticket send: structured outcomes, never throws (registration pat
     // Bearer token — no BSP anywhere.
     assert.equal(calls[0].url, 'https://graph.facebook.com/v21.0/test-phone-id/messages')
     assert.equal(calls[0].init.headers.Authorization, 'Bearer test-token')
+    // F1: every live send carries a timeout signal.
+    assert.ok(calls[0].init.signal instanceof AbortSignal)
     const sent = JSON.parse(calls[0].init.body)
     // The leading-0 national number became E.164 digits on the wire.
     assert.equal(sent.to, '2348031234567')
@@ -296,8 +300,14 @@ describe('async ticket send: structured outcomes, never throws (registration pat
       components: body,
       fetchImpl,
     }
-    assert.equal((await sendTicketWhatsappTemplate({ ...base, to: '123' })).error, 'invalid_recipient')
-    assert.equal((await sendTicketWhatsappTemplate({ ...base, templateName: '' })).error, 'missing_template')
+    assert.equal(
+      (await sendTicketWhatsappTemplate({ ...base, to: '123' })).error,
+      'invalid_recipient',
+    )
+    assert.equal(
+      (await sendTicketWhatsappTemplate({ ...base, templateName: '' })).error,
+      'missing_template',
+    )
     assert.equal(
       (await sendTicketWhatsappTemplate({ ...base, components: [] })).error,
       'empty_body',
@@ -316,7 +326,11 @@ describe('StubTransport-compatible live transport (the campaign tick swap)', () 
       channel: 'whatsapp',
       renderedText: '',
     })
-    assert.deepEqual(result, { sendKey: 'campaign:x', accepted: false, providerReference: '' })
+    assert.deepEqual(result, {
+      sendKey: 'campaign:x',
+      accepted: false,
+      providerReference: '',
+    })
     assert.equal(transport.outcomes[0].error, 'invalid_recipient')
   })
 
@@ -341,7 +355,12 @@ describe('StubTransport-compatible live transport (the campaign tick swap)', () 
     })
     await new Promise((resolve) => setTimeout(resolve, 0))
     assert.deepEqual(transport.outcomes, [
-      { sendKey: 'campaign:y', accepted: true, providerReference: 'wamid-9', error: null },
+      {
+        sendKey: 'campaign:y',
+        accepted: true,
+        providerReference: 'wamid-9',
+        error: null,
+      },
     ])
     assert.deepEqual(seen, transport.outcomes)
   })

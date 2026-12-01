@@ -436,7 +436,10 @@ describe('F3: capacity gate in the serialized path, data shape fixed', () => {
     const src = codeOf(ROUTE)
     assert.match(src, /isAtCapacity/)
     assert.match(src, /capacity: eventRow\.capacity/)
-    assert.match(src, /isAtCapacity\(event, tokens\.serverToken, form\.event, options\.capacity\)/)
+    assert.match(
+      src,
+      /isAtCapacity\(event, tokens\.serverToken, form\.event, options\.capacity\)/,
+    )
   })
 
   it('the route maps a trigger refusal to 409/waitlist, never a bare 502', () => {
@@ -852,10 +855,7 @@ describe('AFC-1256: create-only writer read-after-write (option 2)', () => {
   })
 
   it('keeps the writer grant create-only (no read added to satisfy the echo)', () => {
-    assert.doesNotMatch(
-      src,
-      /accessToken: writerToken[\s\S]{0,240}method: 'GET'/,
-    )
+    assert.doesNotMatch(src, /accessToken: writerToken[\s\S]{0,240}method: 'GET'/)
   })
 })
 

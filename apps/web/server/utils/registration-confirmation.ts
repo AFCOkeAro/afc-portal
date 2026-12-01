@@ -67,8 +67,6 @@
  */
 
 import {
-  TICKET_WHATSAPP_TEMPLATE_KEY,
-  WHATSAPP_MAX_SENDS_PER_MINUTE,
   resolveTicketChannel,
   type TicketBlockReason,
   type TicketRecipient,
@@ -596,13 +594,21 @@ export async function sendTicketWhatsappHook(input: {
     return { outcome: 'skipped', reason }
   }
   const seam = input.seam ?? stubTicketWhatsappSendSeam
-  const components = buildTicketWhatsappComponentsFor(input.confirmation, input.qrLink ?? null)
+  const components = buildTicketWhatsappComponentsFor(
+    input.confirmation,
+    input.qrLink ?? null,
+  )
   let result: WhatsappSendOutcome
   try {
     result = await seam.send({ to: input.recipient.phone ?? '', components })
   } catch {
     // A seam that throws is still a best-effort failure, never a 500.
-    result = { sendKey: '', accepted: false, providerReference: null, error: 'network_error' }
+    result = {
+      sendKey: '',
+      accepted: false,
+      providerReference: null,
+      error: 'network_error',
+    }
   }
   if (result.accepted) {
     ticketWhatsappMinuteWindow.count += 1

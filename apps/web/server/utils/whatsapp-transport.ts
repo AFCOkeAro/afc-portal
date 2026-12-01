@@ -48,7 +48,12 @@
  * this file touches.
  */
 
-import { stubWhatsapp, type StubSendRequest, type StubSendResult, type StubTransport } from './campaign-tick'
+import {
+  stubWhatsapp,
+  type StubSendRequest,
+  type StubSendResult,
+  type StubTransport,
+} from './campaign-tick'
 
 // ---------------------------------------------------------------------------
 // Env resolution. Names only — values live in the host .env, never here.
@@ -113,7 +118,9 @@ export function resolveWhatsappEnv(config: WhatsappRuntimeConfig): WhatsappEnv |
     templateNameTicket: trimmed(config.whatsappTemplateNameTicket, ''),
     templateNameDigest: trimmed(config.whatsappTemplateNameDigest, ''),
     templateLang: trimmed(config.whatsappTemplateLang, WHATSAPP_TEMPLATE_LANG_DEFAULT),
-    publicBaseUrl: String(config.public?.siteUrl ?? '').trim().replace(/\/+$/, ''),
+    publicBaseUrl: String(config.public?.siteUrl ?? '')
+      .trim()
+      .replace(/\/+$/, ''),
   }
 }
 
@@ -221,7 +228,9 @@ export function buildWhatsappTemplatePayload(input: {
 }
 
 /** Messages endpoint URL for the resolved env. Pure. */
-export function whatsappMessagesUrl(env: Pick<WhatsappEnv, 'apiVersion' | 'phoneNumberId'>) {
+export function whatsappMessagesUrl(
+  env: Pick<WhatsappEnv, 'apiVersion' | 'phoneNumberId'>,
+) {
   return `https://graph.facebook.com/v${env.apiVersion}/${env.phoneNumberId}/messages`
 }
 
@@ -240,16 +249,18 @@ export interface WhatsappSendOutcome {
 }
 
 export type WhatsappSendError =
-  | 'missing_template'
-  | 'invalid_recipient'
-  | 'empty_body'
-  | 'http_error'
-  | 'network_error'
+  'missing_template' | 'invalid_recipient' | 'empty_body' | 'http_error' | 'network_error'
 
 /** The fetch shape both send paths use (injectable for tests). */
 export type WhatsappFetch = (
   url: string,
-  init: { method: 'POST'; headers: Record<string, string>; body: string },
+  init: {
+    method: 'POST'
+    headers: Record<string, string>
+    body: string
+    /** F1: live sends are bounded; a Meta brownout must not hold registration. */
+    signal?: AbortSignal
+  },
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>
 
 // ---------------------------------------------------------------------------
@@ -267,14 +278,29 @@ export async function sendTicketWhatsappTemplate(input: {
 }): Promise<WhatsappSendOutcome> {
   const to = toE164Digits(input.to)
   if (to.length < 7) {
-    return { sendKey: input.sendKey, accepted: false, providerReference: null, error: 'invalid_recipient' }
+    return {
+      sendKey: input.sendKey,
+      accepted: false,
+      providerReference: null,
+      error: 'invalid_recipient',
+    }
   }
   if (input.templateName === '') {
-    return { sendKey: input.sendKey, accepted: false, providerReference: null, error: 'missing_template' }
+    return {
+      sendKey: input.sendKey,
+      accepted: false,
+      providerReference: null,
+      error: 'missing_template',
+    }
   }
   const hasBody = input.components.some((component) => component.type === 'body')
   if (!hasBody) {
-    return { sendKey: input.sendKey, accepted: false, providerReference: null, error: 'empty_body' }
+    return {
+      sendKey: input.sendKey,
+      accepted: false,
+      providerReference: null,
+      error: 'empty_body',
+    }
   }
   const payload = buildWhatsappTemplatePayload({
     to,
@@ -282,7 +308,8 @@ export async function sendTicketWhatsappTemplate(input: {
     language: input.language,
     components: input.components,
   })
-  const doFetch: WhatsappFetch = input.fetchImpl ?? (globalThis.fetch as unknown as WhatsappFetch)
+  const doFetch: WhatsappFetch =
+    input.fetchImpl ?? (globalThis.fetch as unknown as WhatsappFetch)
   let response: Awaited<ReturnType<WhatsappFetch>>
   try {
     response = await doFetch(whatsappMessagesUrl(input.env), {
@@ -292,14 +319,27 @@ export async function sendTicketWhatsappTemplate(input: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
+      // F1: do not let a provider brownout hold the anonymous registration
+      // response for undici's 300 s default. Abort maps to network_error.
+      signal: AbortSignal.timeout(5_000),
     })
   } catch {
-    return { sendKey: input.sendKey, accepted: false, providerReference: null, error: 'network_error' }
+    return {
+      sendKey: input.sendKey,
+      accepted: false,
+      providerReference: null,
+      error: 'network_error',
+    }
   }
   if (!response.ok) {
     // Never read the error body into a log line: Meta error payloads can echo
     // the recipient and message preview. The status travels as a count only.
-    return { sendKey: input.sendKey, accepted: false, providerReference: null, error: 'http_error' }
+    return {
+      sendKey: input.sendKey,
+      accepted: false,
+      providerReference: null,
+      error: 'http_error',
+    }
   }
   let providerReference: string | null = null
   try {
@@ -341,7 +381,10 @@ export interface LiveWhatsappTransport extends StubTransport {
 
 export function makeLiveWhatsappTransport(
   env: WhatsappEnv,
-  options: { fetchImpl?: WhatsappFetch; onOutcome?: (outcome: WhatsappSendOutcome) => void } = {},
+  options: {
+    fetchImpl?: WhatsappFetch
+    onOutcome?: (outcome: WhatsappSendOutcome) => void
+  } = {},
 ): LiveWhatsappTransport {
   const sent: StubSendResult[] = []
   const outcomes: WhatsappSendOutcome[] = []
@@ -351,7 +394,7 @@ export function makeLiveWhatsappTransport(
     outcomes,
     send(request: WhatsappCampaignSendRequest): StubSendResult {
       const to = toE164Digits(request.to ?? '')
-      const templateName = String(request.templateName ?? env.templateNameTicket).trim()
+      const templateName = String(request.templateName ?? '').trim()
       const components = request.components ?? []
       const localRefusal = (error: WhatsappSendError): StubSendResult => {
         const result: StubSendResult = {
@@ -360,7 +403,12 @@ export function makeLiveWhatsappTransport(
           providerReference: '',
         }
         sent.push(result)
-        outcomes.push({ sendKey: request.sendKey, accepted: false, providerReference: null, error })
+        outcomes.push({
+          sendKey: request.sendKey,
+          accepted: false,
+          providerReference: null,
+          error,
+        })
         options.onOutcome?.(outcomes[outcomes.length - 1]!)
         return result
       }
@@ -403,7 +451,10 @@ export function makeLiveWhatsappTransport(
  */
 export function whatsappTransportFor(
   config: WhatsappRuntimeConfig,
-  options: { fetchImpl?: WhatsappFetch; onOutcome?: (outcome: WhatsappSendOutcome) => void } = {},
+  options: {
+    fetchImpl?: WhatsappFetch
+    onOutcome?: (outcome: WhatsappSendOutcome) => void
+  } = {},
 ): StubTransport {
   const env = resolveWhatsappEnv(config)
   return env ? makeLiveWhatsappTransport(env, options) : stubWhatsapp

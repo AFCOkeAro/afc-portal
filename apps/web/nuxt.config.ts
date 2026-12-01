@@ -184,6 +184,7 @@ export default defineNuxtConfig({
      * wrong base would silently dead-end in a mailbox.
      */
     siteUrl: '',
+    /**
      * Meta WhatsApp Business Cloud API DIRECT (AFC-1307a, CTO ADR on
      * AFC-1307 — no BSP). Server-side only, never sent to the browser.
      * Compose maps these from the WHATSAPP_* names in the host .env
