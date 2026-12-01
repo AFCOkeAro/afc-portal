@@ -88,6 +88,14 @@ export const BUNDLE_PRESETS: BundlePreset[] = [
     scope: 'Own department rows. Server-enforced.',
   },
   {
+    id: 'registration_assistant',
+    label: 'Registration assistant',
+    description:
+      'Register people and check tickets for the branch only. No finance, exports or area-wide people read.',
+    staffRole: 'registration_assistant',
+    scope: "Only the assignee's branch. Server-enforced.",
+  },
+  {
     id: 'volunteer_support',
     label: 'Volunteer support',
     description: 'Assist modules without management actions.',

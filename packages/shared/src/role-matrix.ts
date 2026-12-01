@@ -46,7 +46,9 @@ const NONE: readonly PermissionAction[] = []
  * collection in the row and role in the column, so this is the same table
  * rotated.
  */
-const MATRIX: Readonly<Record<CollectionName, Readonly<Record<StaffRole, Cell>>>> = {
+const MATRIX: Readonly<
+  Record<CollectionName, Readonly<Partial<Record<StaffRole, Cell>>>>
+> = {
   [COLLECTIONS.branches]: {
     super_admin: [ALL, 'all'],
     area_admin: [R, 'all'],
@@ -55,6 +57,7 @@ const MATRIX: Readonly<Record<CollectionName, Readonly<Record<StaffRole, Cell>>>
     volunteer: [R, 'own_branch', 'own, minimal'],
     none: [NONE, 'none'],
     zone_admin: [R, 'own_zone'],
+    registration_assistant: [R, 'all', 'event/registration context only'],
   },
   [COLLECTIONS.departments]: {
     super_admin: [ALL, 'all'],
@@ -73,6 +76,7 @@ const MATRIX: Readonly<Record<CollectionName, Readonly<Record<StaffRole, Cell>>>
     volunteer: [R, 'own_branch', 'name/branch only, own'],
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
+    registration_assistant: [R, 'own_branch', 'branch lookup in the register modal'],
   },
   [COLLECTIONS.peopleDepartments]: {
     super_admin: [ALL, 'all'],
@@ -102,6 +106,7 @@ const MATRIX: Readonly<Record<CollectionName, Readonly<Record<StaffRole, Cell>>>
     // public. It is the only role with a read grant here.
     none: [R, 'public_only'],
     zone_admin: [CRU, 'own_zone'],
+    registration_assistant: [R, 'all', 'needs the area-wide YSTC26 event'],
   },
   // Invites (Slice 4). The §11 table predates this collection; grants mirror
   // the event it belongs to: area-wide for board, scoped CRU for zone/branch
@@ -130,6 +135,7 @@ const MATRIX: Readonly<Record<CollectionName, Readonly<Record<StaffRole, Cell>>>
     volunteer: [U, 'own_branch', 'check-in fields only, own; read not granted here'],
     none: [C, 'allowlisted_fields'],
     zone_admin: [ALL, 'own_zone'],
+    registration_assistant: [CRU, 'own_branch', 'register and check in own branch'],
   },
   [COLLECTIONS.attendanceSessions]: {
     super_admin: [ALL, 'all'],
@@ -1212,7 +1218,7 @@ const FIELD_RESTRICTIONS: Readonly<
 export function grantsForRole(role: StaffRole): Grant[] {
   const grants: Grant[] = []
   for (const [collection, byRole] of Object.entries(MATRIX) as Array<
-    [CollectionName, Record<StaffRole, Cell>]
+    [CollectionName, Partial<Record<StaffRole, Cell>>]
   >) {
     const cell = byRole[role]
     if (!cell || cell[0].length === 0) continue
