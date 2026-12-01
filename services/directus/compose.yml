@@ -113,6 +113,21 @@ services:
       EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD}
       EMAIL_SMTP_SECURE: "true"
       RATE_LIMITER_ENABLED: "true"
+    # AFC-1299: the web service depends_on directus with
+    # condition: service_healthy, but this service had no healthcheck, so
+    # `docker compose up web` failed with "dependency failed to start:
+    # container ... has no healthcheck". Directus exposes /server/health;
+    # probe it with the Node runtime already in the image.
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(''http://127.0.0.1:8055/server/health'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     # AFC-535 least-privilege pattern (staging overlay parity): Directus is
     # internal for the app path (web reaches it over the compose network at
     # http://directus:8055). The loopback publish below exists ONLY for the
