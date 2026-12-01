@@ -126,6 +126,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     title="Register walk-in"
     description="Phone and walk-in registrations are recorded by staff here; the ticket is assigned automatically."

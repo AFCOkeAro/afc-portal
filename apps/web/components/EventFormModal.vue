@@ -199,6 +199,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     :title="event ? 'Edit event' : 'Create event'"
     description="Area-wide events have no branch and are visible to every branch account."

@@ -97,6 +97,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     title="Record celebration"
     description="Birthdays and anniversaries recur yearly; shout-outs are one-off. New rows land as draft."

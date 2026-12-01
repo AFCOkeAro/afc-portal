@@ -1056,6 +1056,7 @@ await useAsyncData('admin-zones-branches', async () => {
       </UCard>
 
       <UModal
+        :dismissible="false"
         :open="editing !== null"
         title="Assign role & scope"
         :description="editing ? `For ${editing.email}` : ''"
@@ -1111,6 +1112,7 @@ await useAsyncData('admin-zones-branches', async () => {
       </UModal>
 
       <UModal
+        :dismissible="false"
         :open="adding"
         title="Add person"
         description="Invite a new person and decide their permission level and coverage. They receive a set-password email."

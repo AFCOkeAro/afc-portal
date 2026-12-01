@@ -230,6 +230,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     :title="visitor ? 'Edit visitor' : 'Record visitor intake'"
     description="Intake is available to volunteers; the follow-up queue needs a read grant."

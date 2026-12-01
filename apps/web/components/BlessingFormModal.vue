@@ -179,6 +179,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     title="Record blessings"
     description="All six blessing types on one screen, one count each. Save writes every entered type at once."

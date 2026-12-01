@@ -169,6 +169,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     :title="welfareCase ? 'Edit case' : 'Open welfare case'"
     description="Welfare is restricted to branch administrators, area administrators and the assigned owner."

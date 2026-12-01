@@ -176,7 +176,7 @@ const branchOptions = computed(() => [
         <UButton label="New group" icon="i-lucide-plus" @click="showCreate = true" />
       </div>
 
-      <UModal v-model:open="showCreate" title="New group">
+      <UModal :dismissible="false" v-model:open="showCreate" title="New group">
         <p class="text-sm text-gray-500">
           Groups are area-level member subsets (only Area HQ uses them). Departments
           themselves stay board-managed.

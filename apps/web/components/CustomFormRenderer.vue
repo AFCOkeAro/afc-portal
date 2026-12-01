@@ -148,6 +148,7 @@ onMounted(() => {
     </div>
 
     <UModal
+      :dismissible="false"
       :open="active !== null"
       title="Fill form"
       @update:open="

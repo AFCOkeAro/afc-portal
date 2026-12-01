@@ -95,6 +95,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     title="Plan a service"
     description="Sunday, midweek, special or camp. The roster is assigned after the service is planned."

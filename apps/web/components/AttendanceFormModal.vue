@@ -204,6 +204,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     title="Capture attendance"
     description="Male and female counts per category. The total is calculated for you."

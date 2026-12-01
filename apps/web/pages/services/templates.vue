@@ -217,6 +217,7 @@ async function submitPlan(): Promise<void> {
       </UCard>
 
       <UModal
+        :dismissible="false"
         :open="planId !== null"
         title="Plan a service from template"
         description="Pick a branch and a date — the template items are carried as notes."

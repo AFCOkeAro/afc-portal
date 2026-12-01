@@ -124,6 +124,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     :title="props.profile ? 'Edit youth profile' : 'Link youth profile'"
     description="Youth is a segment of the shared church database: link a person, never retype them."

@@ -876,6 +876,7 @@ watch([approvalsQuery, canApprove], () => {
     </section>
 
     <UModal
+      :dismissible="false"
       :open="editing !== null"
       title="Edit leave request"
       description="Only pending requests can be edited. The end date must be on or after the start date."

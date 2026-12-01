@@ -94,6 +94,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     :title="household ? 'Edit household' : 'Add household'"
     description="The branch controls who can see this record. Address only — no map pin yet."

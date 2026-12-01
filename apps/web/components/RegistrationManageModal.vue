@@ -124,6 +124,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     :title="`Manage ${registration?.person_name ?? 'registration'}`"
     description="Status moves follow the allowed edges; money is reconciled here, never online."
