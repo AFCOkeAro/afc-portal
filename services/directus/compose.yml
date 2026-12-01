@@ -225,7 +225,13 @@ services:
       - caddy_config:/config
 
   db-backup:
-    image: postgres:16-alpine
+    # AFC-1299: off-site push needs an AWS CLI, which postgres:16-alpine does
+    # not ship. The Dockerfile is postgres:16-alpine plus aws-cli, so the
+    # database tooling is unchanged and backup.sh's aws path can run.
+    build:
+      context: .
+      dockerfile: backup/Dockerfile
+    image: ${DB_BACKUP_IMAGE:-afc-db-backup:production}
     restart: unless-stopped
     depends_on:
       deploy-region:
@@ -243,6 +249,8 @@ services:
       S3_BUCKET: ${S3_BUCKET}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
     volumes:
       - ./backup:/backup:ro
       - backupdata:/backups
