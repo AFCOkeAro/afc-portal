@@ -43,11 +43,19 @@ add_action( 'template_redirect', function () {
 
 // Front-end helpers: badge + form primitives used by the shared patterns.
 add_action( 'wp_enqueue_scripts', function () {
+	// AFC-1304 rev 4: Fraunces / Figtree / Literata are self-hosted in this
+	// theme, so no visitor request touches a third-party font host.
+	wp_enqueue_style(
+		'afc-fonts',
+		get_stylesheet_directory_uri() . '/assets/afc-fonts.css',
+		array(),
+		'4.0.0'
+	);
 	wp_enqueue_style(
 		'afc-pathway-child',
 		get_stylesheet_directory_uri() . '/assets/afc.css',
-		array(),
-		'2.1.5'
+		array( 'afc-fonts' ),
+		'2.2.0'
 	);
 	if ( function_exists( 'is_page' ) && is_page( 'ystc26' ) ) {
 		wp_enqueue_script(
