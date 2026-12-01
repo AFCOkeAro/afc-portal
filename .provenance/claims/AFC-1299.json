@@ -7,8 +7,9 @@
     "services/directus/compose.yml",
     "services/directus/backup/Dockerfile",
     ".provenance/claims/AFC-1299.json",
-    "services/directus/Caddyfile"
+    "services/directus/Caddyfile",
+    ".github/workflows/ci.yml"
   ],
-  "status": "Owner/CTO directive 2026-12-01: create the SeaweedFS bucket/credentials, run the production parity window now, use judgement on migration reviews, and finish the stalled issues. This change adds aws-cli to the production db-backup image so backup.sh can actually push dumps to SeaweedFS instead of printing OFFSITE_PUSH_SKIPPED. No secret values are committed; S3_* stay in the host .env. Reviewer of record: MediaTech (CTO) by the owner directive recorded in the AFC-1299 thread.",
+  "status": "Owner/CTO directive 2026-12-01: create the SeaweedFS bucket/credentials, run the production parity window now, use judgement on migration reviews, and finish the stalled issues. This change adds aws-cli to the production db-backup image so backup.sh can actually push dumps to SeaweedFS instead of printing OFFSITE_PUSH_SKIPPED. No secret values are committed; S3_* stay in the host .env. Reviewer of record: MediaTech (CTO) by the owner directive recorded in the AFC-1299 thread. Adds the GHCR publish job so production can pull an immutable web image instead of building on the host (owner choice A).",
   "whatTheChangeActuallyDoes": "db-backup switches from the stock postgres:16-alpine image to a locally built postgres:16-alpine + aws-cli image. The pg_dump/prune logic and backup.sh are untouched. compose passes S3_REGION/AWS_DEFAULT_REGION (default us-east-1) so the aws CLI can sign requests against SeaweedFS. This is the missing tooling the backup script header said was a deploy-day decision."
 }
