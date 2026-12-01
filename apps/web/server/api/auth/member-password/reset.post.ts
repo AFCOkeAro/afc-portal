@@ -206,14 +206,19 @@ export default defineEventHandler(async (event) => {
       {
         method: 'PATCH',
         accessToken: serverToken,
-        query: {
-          filter: JSON.stringify({
-            token_hash: { _eq: tokenHash },
-            used_at: { _null: true },
-            expires_at: { _gt: nowIso },
-          }),
+        // Directus 11 batch update: the filter rides in the body's `query`,
+        // and the write rides in `data`. A URL-string filter returns 400
+        // ("value must contain at least one of [query, keys]").
+        body: {
+          data: { used_at: nowIso },
+          query: {
+            filter: {
+              token_hash: { _eq: tokenHash },
+              used_at: { _null: true },
+              expires_at: { _gt: nowIso },
+            },
+          },
         },
-        body: { used_at: nowIso },
       },
     )
   } catch {
