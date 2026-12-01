@@ -45,6 +45,9 @@ import {
   FALLBACK_WINDOW_HOURS,
   MARKETING_WEEKLY_CAP,
   BULK_APPROVAL_THRESHOLD,
+  stubEmail,
+  stubWhatsapp,
+  transportFor,
 } from '../../apps/web/server/utils/campaign-tick.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -255,5 +258,68 @@ describe('AFC-512: positive-reply classification is ephemeral (F8b)', () => {
     assert.match(source, /EPHEMERAL/)
     assert.match(source, /classifyPositiveReplyEphemeral/)
     assert.doesNotMatch(source, /positive_reply_body|reply_body/)
+  })
+})
+
+describe('AFC-1307a: live WhatsApp transport swap (transport change only)', () => {
+  it('transportFor keeps every channel honest: stubs unless a live transport is supplied', () => {
+    assert.equal(transportFor('whatsapp'), stubWhatsapp)
+    assert.equal(transportFor('sms'), stubSms)
+    assert.equal(transportFor('email'), stubEmail)
+    const live = {
+      channel: 'whatsapp',
+      sent: [],
+      send: (request) => ({ sendKey: request.sendKey, accepted: true, providerReference: '' }),
+    }
+    assert.equal(transportFor('whatsapp', live), live)
+  })
+
+  it('the tick honors sendKey idempotency against the live transport', () => {
+    const sent = []
+    const live = {
+      channel: 'whatsapp',
+      sent,
+      send: (request) => {
+        sent.push(request)
+        return { sendKey: request.sendKey, accepted: true, providerReference: `wa:${request.sendKey}` }
+      },
+    }
+    resetStubs()
+    const seen = new Set()
+    const input = () => ({
+      tickRunId: 'tick-live',
+      now: new Date('2026-10-20T12:00:00Z'),
+      due: [
+        dueRow({
+          enrollmentId: 'enr-w',
+          channel: 'whatsapp',
+          channelEnabled: true,
+          templateApproval: 'approved',
+          providerTemplateId: 'meta-1',
+        }),
+      ],
+      seenSendKeys: seen,
+      whatsappTransport: live,
+    })
+    const first = runCampaignTick(input())
+    assert.equal(first.queued.length, 1)
+    assert.equal(sent.length, 1)
+    assert.match(first.queued[0].providerReference, /^wa:campaign:/)
+    const replay = runCampaignTick(input())
+    assert.equal(replay.queued.length, 0)
+    assert.equal(replay.metrics.duplicatesSkipped, 1)
+    assert.equal(sent.length, 1, 'a replayed tick never re-sends to the provider')
+  })
+
+  it('the swap touched no rule: no env, no network, no transport import in the tick', () => {
+    const code = source
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*/g, '')
+    // The comment block honestly points at where the live transport is
+    // built; the CODE must not depend on it.
+    assert.doesNotMatch(code, /whatsapp-transport|useRuntimeConfig/)
+    assert.doesNotMatch(code, /fetch\(|process\.env/)
+    // The seam stays injectable: the tick takes the transport as input.
+    assert.match(code, /transportFor\(enrollment\.channel, input\.whatsappTransport\)/)
   })
 })

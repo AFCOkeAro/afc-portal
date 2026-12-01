@@ -30,9 +30,23 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
-import {
+import { register } from 'node:module'
+
+// AFC-1307a: this module now imports ./ticket-delivery and
+// ./whatsapp-transport extensionless (Nuxt-idiomatic); the hook maps them
+// so the real module resolves under Node type stripping.
+register(
+  pathToFileURL(
+    path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      'whatsapp-transport-resolve-hook.mjs',
+    ),
+  ),
+)
+
+const {
   buildConfirmationEmail,
   buildConfirmationSms,
   resolveConfirmationRecipients,
@@ -45,7 +59,7 @@ import {
   stubConfirmationSms,
   escapeConfirmationHtml,
   isMinorConfirmation,
-} from '../../apps/web/server/utils/registration-confirmation.ts'
+} = await import('../../apps/web/server/utils/registration-confirmation.ts')
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => readFileSync(path.join(root, rel), 'utf8')

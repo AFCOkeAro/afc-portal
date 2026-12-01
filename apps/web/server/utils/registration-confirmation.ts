@@ -66,6 +66,20 @@
  * literals, so `scripts/retention-literal-gate.sh` stays clean.
  */
 
+import {
+  TICKET_WHATSAPP_TEMPLATE_KEY,
+  WHATSAPP_MAX_SENDS_PER_MINUTE,
+  resolveTicketChannel,
+  type TicketBlockReason,
+  type TicketRecipient,
+  type TicketTemplateRef,
+} from './ticket-delivery'
+import {
+  buildTicketWhatsappComponents,
+  type WhatsappSendOutcome,
+  type WhatsappTemplateComponent,
+} from './whatsapp-transport'
+
 export type ConfirmationChannel = 'email' | 'sms'
 
 export type ConfirmationOutcome = 'sent' | 'failed' | 'skipped'
@@ -400,4 +414,216 @@ export async function sendRegistrationConfirmation(input: {
     )
     return { confirmation: 'failed', reason }
   }
+}
+
+// ---------------------------------------------------------------------------
+// WhatsApp ticket leg (AFC-1307a Slice 2). The board direction (AFC-1282,
+// 2026-11-30) — every registrant receives their QR + ticket code on
+// WhatsApp in addition to the email — rides the EXISTING gates: channel
+// decisions come from `resolveTicketChannel` (ticket-delivery.ts), never a
+// forked rule set. Best-effort like the email leg: a WhatsApp failure is
+// logged and counted, never an error state on the registration.
+// ---------------------------------------------------------------------------
+
+/** One send attempt per minute-window; resolveTicketChannel enforces the cap. */
+const ticketWhatsappMinuteWindow = { startedAtMs: 0, count: 0 }
+
+/** Countable outcomes, PII-free (same shape as confirmationMetrics). */
+export interface TicketWhatsappMetrics {
+  attempted: number
+  sent: number
+  failed: number
+  skipped: number
+  skippedByReason: Partial<Record<TicketBlockReason, number>>
+}
+
+export const ticketWhatsappMetrics: TicketWhatsappMetrics = {
+  attempted: 0,
+  sent: 0,
+  failed: 0,
+  skipped: 0,
+  skippedByReason: {},
+}
+
+export function resetTicketWhatsappMetrics(): void {
+  ticketWhatsappMetrics.attempted = 0
+  ticketWhatsappMetrics.sent = 0
+  ticketWhatsappMetrics.failed = 0
+  ticketWhatsappMetrics.skipped = 0
+  ticketWhatsappMetrics.skippedByReason = {}
+  ticketWhatsappMinuteWindow.startedAtMs = 0
+  ticketWhatsappMinuteWindow.count = 0
+}
+
+/** Sends recorded in the current 60_000 ms window (cap ceiling lives upstream). */
+function ticketWhatsappSendsThisMinute(now = Date.now()): number {
+  if (now - ticketWhatsappMinuteWindow.startedAtMs >= 60_000) {
+    ticketWhatsappMinuteWindow.startedAtMs = now
+    ticketWhatsappMinuteWindow.count = 0
+  }
+  return ticketWhatsappMinuteWindow.count
+}
+
+/** Structured `ticket_whatsapp` line: registration id, outcome, reason only. */
+export function formatTicketWhatsappLog(fields: {
+  registrationId: string
+  outcome: 'sent' | 'failed' | 'skipped'
+  reason: string | null
+}): string {
+  return JSON.stringify({
+    event: 'ticket_whatsapp',
+    registration_id: fields.registrationId,
+    outcome: fields.outcome,
+    reason: fields.reason,
+  })
+}
+
+/**
+ * The registrant's WhatsApp recipient facts. Minor rule (F2): a minor is
+ * contacted ONLY via the guardian contact — the registrant's own phone is
+ * never used for a minor. Consent comes from the person's comms consent
+ * records (comms_resolve_consent priority: opt-out first); a person-less
+ * public registration has no consent source, so `consentWhatsapp` is false
+ * and the leg records an honest `no_consent` skip. Guardian consent is the
+ * consent the registration itself recorded (form.guardian_consent).
+ */
+export function resolveTicketWhatsappRecipient(
+  form: {
+    phone?: unknown
+    guardian_phone?: unknown
+    age_group?: unknown
+    guardian_consent?: unknown
+  },
+  personConsent: { consentWhatsapp: boolean; optedOut: boolean } | null,
+): TicketRecipient {
+  const minor = isMinorConfirmation(form.age_group)
+  const phone = minor ? String(form.guardian_phone ?? '') : String(form.phone ?? '')
+  return {
+    phone,
+    consentWhatsapp: personConsent?.consentWhatsapp === true,
+    consentSms: false,
+    isMinor: minor,
+    guardianConsent: form.guardian_consent === true,
+    optedOut: personConsent?.optedOut === true,
+  }
+}
+
+/** Template components for the ticket message (see whatsapp-transport.ts). */
+export function buildTicketWhatsappComponentsFor(
+  input: ConfirmationInput,
+  qrLink: string | null,
+): WhatsappTemplateComponent[] {
+  return buildTicketWhatsappComponents({
+    registrantName: input.registrantFirstName,
+    eventName: input.eventTitle,
+    eventLine: eventLine(input),
+    ticketCode: String(input.ticketCode ?? '').trim(),
+    qrLink,
+  })
+}
+
+/** The transport seam the hook calls; injectable for tests. */
+export interface TicketWhatsappSendRequest {
+  /** Stored recipient phone (the hook passes the resolved channel phone). */
+  to: string
+  components: WhatsappTemplateComponent[]
+}
+
+export interface TicketWhatsappSendSeam {
+  send(request: TicketWhatsappSendRequest): Promise<WhatsappSendOutcome>
+}
+
+/**
+ * Recording stub for the seam (stub mode / default). Records instead of
+ * sending — exactly like the email/SMS stubs above — so the hook runs end
+ * to end before the credentials land and tests assert on recorded facts.
+ */
+export const stubTicketWhatsappSendSeam: TicketWhatsappSendSeam & {
+  recorded: TicketWhatsappSendRequest[]
+} = {
+  recorded: [],
+  send(request: TicketWhatsappSendRequest): Promise<WhatsappSendOutcome> {
+    stubTicketWhatsappSendSeam.recorded.push(request)
+    return Promise.resolve({
+      sendKey: '',
+      accepted: true,
+      providerReference: `stub:whatsapp:${stubTicketWhatsappSendSeam.recorded.length}`,
+      error: null,
+    })
+  },
+}
+
+export function resetStubTicketWhatsappSeam(): void {
+  stubTicketWhatsappSendSeam.recorded.length = 0
+}
+
+/**
+ * The WhatsApp leg of the registration confirmation. Resolves the channel
+ * with `resolveTicketChannel`, sends on the seam (live transport when the
+ * deploy configured it, recording stub otherwise), and records every skip
+ * reason. NEVER throws: the caller wraps nothing, a WhatsApp failure is a
+ * logged outcome, and the registration response is already guaranteed by
+ * the email leg.
+ */
+export async function sendTicketWhatsappHook(input: {
+  registrationId: string
+  confirmation: ConfirmationInput
+  recipient: TicketRecipient
+  template: TicketTemplateRef
+  qrLink?: string | null
+  seam?: TicketWhatsappSendSeam
+  log?: (line: string) => void
+}): Promise<{ outcome: 'sent' | 'failed' | 'skipped'; reason: string | null }> {
+  const emit = input.log ?? (() => {})
+  ticketWhatsappMetrics.attempted += 1
+  const decision = resolveTicketChannel({
+    recipient: input.recipient,
+    template: input.template,
+    sendsThisMinute: ticketWhatsappSendsThisMinute(),
+  })
+  if (decision.channel !== 'whatsapp') {
+    ticketWhatsappMetrics.skipped += 1
+    const reason = decision.reason
+    ticketWhatsappMetrics.skippedByReason[reason] =
+      (ticketWhatsappMetrics.skippedByReason[reason] ?? 0) + 1
+    emit(
+      formatTicketWhatsappLog({
+        registrationId: input.registrationId,
+        outcome: 'skipped',
+        reason,
+      }),
+    )
+    return { outcome: 'skipped', reason }
+  }
+  const seam = input.seam ?? stubTicketWhatsappSendSeam
+  const components = buildTicketWhatsappComponentsFor(input.confirmation, input.qrLink ?? null)
+  let result: WhatsappSendOutcome
+  try {
+    result = await seam.send({ to: input.recipient.phone ?? '', components })
+  } catch {
+    // A seam that throws is still a best-effort failure, never a 500.
+    result = { sendKey: '', accepted: false, providerReference: null, error: 'network_error' }
+  }
+  if (result.accepted) {
+    ticketWhatsappMinuteWindow.count += 1
+    ticketWhatsappMetrics.sent += 1
+    emit(
+      formatTicketWhatsappLog({
+        registrationId: input.registrationId,
+        outcome: 'sent',
+        reason: null,
+      }),
+    )
+    return { outcome: 'sent', reason: null }
+  }
+  ticketWhatsappMetrics.failed += 1
+  const reason = result.error ?? 'whatsapp_failed'
+  emit(
+    formatTicketWhatsappLog({
+      registrationId: input.registrationId,
+      outcome: 'failed',
+      reason,
+    }),
+  )
+  return { outcome: 'failed', reason }
 }

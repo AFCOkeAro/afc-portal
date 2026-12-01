@@ -1,6 +1,6 @@
 # Processor register — Church Portal
 
-**Issue:** [AFC-163](/AFC/issues/AFC-163) · **Parent:** [AFC-161](/AFC/issues/AFC-161) · **Revision 1** · **Date:** 2026-10-06
+**Issue:** [AFC-163](/AFC/issues/AFC-163) · **Parent:** [AFC-161](/AFC/issues/AFC-161) · **Revision 2** · **Date:** 2026-10-06 (rev 2026-12-01)
 **Sources:** [comms ADR](/AFC/issues/AFC-149#document-comms-adr) · [comms addenda change log](/AFC/issues/AFC-149#document-comms-addenda-changes) · [data-flow summary](/AFC/issues/AFC-164#document-data-flow-summary) · [NDPA checklist](/AFC/issues/AFC-149#document-ndpa-compliance-checklist) §4.7, §5 · [NDPA determination brief](/AFC/issues/AFC-162#document-ndpa-determination-brief)
 
 **Status: no processor has been engaged. No DPA has been executed. Nothing has been transferred.**
@@ -37,7 +37,7 @@ AFC has **no payroll and no named candidate** for the DPCO, per plan §1.2 (Sche
 
 GAID Art. 10(9) / Schedule 7 ¶7(1): **₦5,000 per engaged processor per 12 months**, for Ultra-High-Level controllers. Per the [determination brief](/AFC/issues/AFC-162#document-ndpa-determination-brief) §4.3, if AFC is exempt from registration as a Faith-Based Organisation under Guidance Notice ¶6(b), this per-processor fee may fall away with the class question. **It is not decided. Registering every row here is how the exposure gets sized before anyone signs anything.**
 
-**Register count: 11 processors. If the ₦5,000 fee applies to all of them, that is ₦55,000/year recurring**, on top of a Compliance Audit Return of up to **₦500,000/year**. Rows 3, 4, 5, 6 and 7 are marked *candidate* — they are processors the architecture *commits to* but that are not yet chosen, and cutting a candidate row is a real cost saving, not a cosmetic edit.
+**Register count: 11 processors. If the ₦5,000 fee applies to all of them, that is ₦55,000/year recurring**, on top of a Compliance Audit Return of up to **₦500,000/year**. Rows 3, 4, 5 and 7 are marked *candidate* — they are processors the architecture *commits to* but that are not yet chosen, and cutting a candidate row is a real cost saving, not a cosmetic edit. **P6 (Meta / WhatsApp Business Platform) left the candidate set on 2026-11-30: CHOSEN, direct Cloud API, no BSP (CTO ADR on [AFC-1307](/AFC/issues/AFC-1307)).**
 
 ---
 
@@ -121,25 +121,25 @@ GAID Art. 10(9) / Schedule 7 ¶7(1): **₦5,000 per engaged processor per 12 mon
 | **Purpose** | Outbound WhatsApp messaging via the Cloud API. The church owns the WABA and the number. |
 | **Processing location** | **Meta: US.** BSP: **DE / SI / US** depending on choice. |
 | **Sub-processors relied on** | **Meta** (platform), plus whatever the chosen BSP names. Both lists `UNVERIFIED`. |
-| **DPA status** | **`NOT ENGAGED`.** |
+| **DPA status** | **`NOT ENGAGED` — RESOLVED 2026-11-30: not engaged, by decision.** The CTO ADR on [AFC-1307](/AFC/issues/AFC-1307) chose the **Meta Cloud API direct** — no BSP sits in front of the church's WABA. The row deliberately stays in the register: a future board decision may swap the provider, and the portal's transport is behind an interface so re-engaging a BSP is a config + DPA change, not an architecture one. |
 | **Named owner** | **CEO** |
-| **Transfer mechanism** | **`BLOCKED — pending counsel`.** Two unresolved transfers stacked: to Meta and to the BSP. **Meta-side template approval lead time is a schedule dependency, not a compliance one** — templates must be provider-approved before first send, and that queue is outside our control. |
-| **Review date** | 2026-11-30 |
+| **Transfer mechanism** | **`BLOCKED — pending counsel` if a BSP is ever engaged.** With no BSP engaged, only the Meta transfer (P6) is live; the stacked second transfer this row warned about does not exist in the chosen architecture. **Meta-side template approval lead time is a schedule dependency, not a compliance one** — templates must be provider-approved before first send, and that queue is outside our control. |
+| **Review date** | 2026-11-30 · re-open only on a BSP swap decision |
 
 ### P6 — Meta (WhatsApp Business Platform)
 
 | Field | Value |
 | --- | --- |
 | **Processor** | **Meta Platforms Ireland Ltd.** |
-| **Role** | **Sub-processor of the BSP**, and a direct counterparty for the WABA. Registered separately because a single DPA with the BSP does not bind Meta. |
-| **Data subjects / data** | As P5. |
-| **Purpose** | WhatsApp Business Cloud API platform. |
+| **Role** | **Direct processor.** **CHOSEN 2026-11-30** (CTO ADR on [AFC-1307](/AFC/issues/AFC-1307)): the portal talks to the WhatsApp Business Cloud API directly, with **no BSP in front** — the church owns the WABA and the number. Registered separately from P5 so a future BSP re-engagement inherits an accurate Meta row. |
+| **Data subjects / data** | As P5: members, guardians, volunteers; phone number, template language, message content, delivery status, opt-out events. |
+| **Purpose** | **Registration QR / event-code delivery + event broadcasts** (AFC-1307a) under the existing consent/opt-out regime: the same gates the code enforces — explicit consent, guardian consent for minors, opt-out suppression, approved-template-only sends, a 20/min ceiling. |
 | **Processing location** | **US / IE.** |
 | **Sub-processors** | `UNVERIFIED`. |
-| **DPA status** | **`NOT ENGAGED`.** |
-| **Named owner** | **CEO** |
-| **Transfer mechanism** | **`BLOCKED — pending counsel`.** |
-| **Review date** | 2026-11-30 |
+| **DPA status** | **`CHOSEN` — not engaged.** No DPA executed and no send happens yet: the shipped code runs in **stub mode** (records sends, delivers nothing) until credentials land, and refuses every send without a Meta-approved template. |
+| **Named owner** | **CEO** (DPA) · **CTO** (transport surface) |
+| **Transfer mechanism** | **Mechanism decided: Cloud API over TLS; church-owned WABA + number; permanent system-user token stored via the secure credentials entry — never in code or logs.** The lawful cross-border transfer ground remains a counsel question (Q21) — choosing the mechanism does not answer the legal basis. |
+| **Review date** | 2026-11-30 (DPA before first live send) · then each SADPR cycle |
 
 ### P7 — Avatar resolution service
 
@@ -236,9 +236,9 @@ GAID Art. 10(9) / Schedule 7 ¶7(1): **₦5,000 per engaged processor per 12 mon
 | | Count |
 | --- | --- |
 | Processors in the register | **11** |
-| of which **named, not chosen** (candidate rows) | **5** — P2, P3, P5, P8, and the BSP half of P5/P6 |
-| of which **NOT ENGAGED** | **11 of 11** |
-| of which `BLOCKED — pending counsel` on transfer | **10 of 11** (P4 is not, while Termii holds NG traffic) |
+| of which **named, not chosen** (candidate rows) | **4** — P2, P3, P5, P8. **P6 (Meta / WhatsApp Business Platform) left this set on 2026-11-30: CHOSEN, direct Cloud API, no BSP (CTO ADR on [AFC-1307](/AFC/issues/AFC-1307)) — the "BSP half of P5/P6" candidate no longer exists.** |
+| of which **NOT ENGAGED** | **11 of 11** (P6 is chosen, not yet engaged: stub mode until credentials + DPA) |
+| of which `BLOCKED — pending counsel` on transfer | **10 of 11** (P4 is not, while Termii holds NG traffic; P6's mechanism is decided but its legal ground is still Q21) |
 | **Recurring exposure if the ₦5,000/processor fee applies** | **up to ₦55,000/yr**, on top of a CAR of up to ₦500,000/yr |
 
 **The decision this enables, and it is a real one:** five rows are candidates that no one has chosen. Each candidate row that gets dropped before go-live is **₦5,000/year saved** and one DPA negotiation removed. **The two rows worth thinking hardest about before anyone signs anything are P2 (backup) and P8 (monitoring)** — P2 because it carries the full dataset off-site and nobody has decided where, and P8 because we have not audited what our own logs contain.
@@ -288,7 +288,7 @@ The board's conditions on storing youth and camp data are **R1–R6**. This regi
 | G3 | **Hosting region value is unset.** *(Was: "region unpinned". Resolved on mechanism by AFC-171; the value is now a separate, smaller gap.)* | The region is now a declared required parameter — `DEPLOY_REGION` in `services/directus/.env.example` — with no default, and ADR "Pin the production hosting region" requires every document to refer to it rather than naming a location. That closes the *mechanism* gap: nothing can inherit a region by accident any more. **The value remains unset** because choosing one requires spending on a server and the board rejected both procurement approvals on 2026-10-06. | **CTO** — set the value when a production VPS is funded and purchased; then fill the two `Processing location` cells from the same variable and close this row. Until then the cells stay `UNDECIDED` and Q21 stays open. Priced on [AFC-171](/AFC/issues/AFC-171); the legal question is Q21 on [AFC-160](/AFC/issues/AFC-160). |
 | G4 | **Backup vendor undecided.** | Never specified. | **CEO** — choose between Hetzner Storage Box/OBJ and Backblaze B2. **Add one question to that evaluation:** does the vendor support *per-snapshot key deletion*? If yes, [ADR-0005](/AFC/issues/AFC-169#document-adr-0005-erasure-lag-is-the-backup-window) "Buy" becomes available and the ~90-day bound can be beaten. If no, we own the arithmetic in that ADR permanently. Cheapest possible probe, largest effect on the erasure answer. |
 | G5 | **Email provider undecided.** Board mandated SMTP transport, not a vendor. | — | **CEO** |
-| G6 | **WhatsApp BSP undecided.** | — | **CEO**; note Meta template-approval lead time is outside our control. |
+| G6 | **WhatsApp BSP undecided.** | — | **CLOSED 2026-11-30 (CTO ADR on [AFC-1307](/AFC/issues/AFC-1307)): BSP not engaged — direct Meta Cloud API chosen.** P6 records the chosen mechanism (Cloud API over TLS, church-owned WABA + number, system-user token via the secure credentials entry); P5 stays for a future swap. **Residual external dependency, still outside our control: Meta template-approval lead time** — templates must be Meta-approved before the first send, and the code refuses sends without a configured approved template, so this dependency gates the first live message, not the DPA. |
 | G7 | **Monitoring vendor undecided, and our own logs are unaudited.** | We do not know whether application logs contain identifying data. | **CTO** — audit log content. If identifying data is logged, that is a processor relationship we did not plan for. |
 | G8 | **Sub-processor lists `UNVERIFIED` on all 11 rows.** | Not obtained from any vendor. | **CEO** — request the current sub-processor list from each vendor as part of the DPA. Do not rely on a vendor's marketing page. |
 | G9 | **No processor has been engaged and no personal data exists.** | Nothing has been built. | — This is the reason the register is cheap to write and the reason it is worth writing now. |
