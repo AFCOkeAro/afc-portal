@@ -542,8 +542,8 @@ jobs:
           file: apps/web/Dockerfile
           push: true
           tags: |
-            ghcr.io/afcokea/afc-portal-web:sha-${{ github.sha }}
-            ghcr.io/afcokea/afc-portal-web:main
+            ghcr.io/afcokearo/afc-portal-web:sha-${{ github.sha }}
+            ghcr.io/afcokearo/afc-portal-web:main
           build-args: |
             NUXT_PUBLIC_BUILD_SHA=${{ github.sha }}
 
