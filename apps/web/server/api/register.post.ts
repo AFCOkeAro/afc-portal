@@ -26,6 +26,7 @@ import {
   sendTicketWhatsappHook,
   type TicketWhatsappSendSeam,
 } from '../utils/registration-confirmation'
+import { renderEmailTemplate } from '../utils/email-template'
 import {
   resolveWhatsappEnv,
   sendTicketWhatsappTemplate,
@@ -424,9 +425,31 @@ export default defineEventHandler(async (event) => {
     ageGroup: form.age_group,
     guardianName: form.guardian_name ?? null,
   }
+  const baseEmail = buildConfirmationEmail(confirmationInput)
+  const start = confirmationInput.eventStartAt
+    ? new Date(confirmationInput.eventStartAt).toLocaleString('en-NG', {
+        timeZone: 'Africa/Lagos',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+    : ''
+  const confirmationEmail = await renderEmailTemplate(
+    event,
+    serverToken,
+    'registration_confirmation_email',
+    {
+      name: confirmationInput.registrantFirstName,
+      event_title: confirmationInput.eventTitle,
+      event_line: [start, confirmationInput.eventLocation ?? '']
+        .filter(Boolean)
+        .join(' · '),
+      ticket_code: confirmationInput.ticketCode ?? 'pending',
+    },
+    baseEmail,
+  )
   const { confirmation } = await sendRegistrationConfirmation({
     recipients,
-    email: buildConfirmationEmail(confirmationInput),
+    email: confirmationEmail,
     smsText: buildConfirmationSms(confirmationInput),
     registrationId: created.id,
     log: (line) => console.info(line),

@@ -2,6 +2,7 @@ import { createError, defineEventHandler, getHeader, readBody } from 'h3'
 import nodemailer from 'nodemailer'
 import { directusFetch } from '../../utils/directus'
 import { buildTicketIcs, ticketQrPng } from '../../utils/ticket-delivery'
+import { renderEmailTemplate } from '../../utils/email-template'
 
 interface RegistrationRow {
   id: string
@@ -135,9 +136,9 @@ export default defineEventHandler(async (event) => {
   const from = String(
     process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
   )
-  const subject = `Your AFC Oke Aro ticket — ${code}`
+  const fallbackSubject = `Your AFC Oke Aro ticket — ${code}`
 
-  const html = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
+  const fallbackHtml = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
   <div style="max-width:600px;margin:0 auto;padding:24px;">
     <div style="background:#1A63B4;border-radius:16px 16px 0 0;padding:28px;color:#ffffff;">
       <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">AFC Oke Aro</div>
@@ -172,7 +173,7 @@ export default defineEventHandler(async (event) => {
   </div>
 </div>`
 
-  const text =
+  const fallbackText =
     `Hello ${name},\n\n` +
     `You are registered for ${eventName}.\n` +
     `Ticket code: ${code}\n` +
@@ -180,6 +181,28 @@ export default defineEventHandler(async (event) => {
     `Show the QR at the door, or type the ticket code if the camera cannot read it.\n` +
     `The attached ticket.ics adds the event to your calendar.\n\n` +
     `AFC Oke Aro\n`
+
+  const start = eventRow.start_at
+    ? new Date(eventRow.start_at).toLocaleString('en-NG', {
+        timeZone: 'Africa/Lagos',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+    : ''
+  const eventLine = [start, eventRow.location ?? ''].filter(Boolean).join(' · ')
+  const rendered = await renderEmailTemplate(
+    event,
+    String(useRuntimeConfig(event).directusServerToken ?? ''),
+    'ticket_confirmation_email',
+    {
+      name,
+      event_name: eventName,
+      event_line: eventLine,
+      ticket_code: code,
+      status,
+    },
+    { subject: fallbackSubject, html: fallbackHtml, text: fallbackText },
+  )
 
   const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
   const smtpPort = Number(process.env.NUXT_SMTP_PORT ?? 587)
@@ -204,9 +227,9 @@ export default defineEventHandler(async (event) => {
     await transporter.sendMail({
       from,
       to: row.email,
-      subject,
-      text,
-      html,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
       attachments: [
         {
           filename: 'ticket-qr.png',

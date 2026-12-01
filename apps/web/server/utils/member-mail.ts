@@ -1,4 +1,6 @@
 import nodemailer from 'nodemailer'
+import type { H3Event } from 'h3'
+import { renderEmailTemplate } from './email-template'
 
 /**
  * Member email transport (AFC-1314 item 2). The minimal nodemailer
@@ -45,15 +47,16 @@ function esc(value: unknown): string {
  * route uses to stamp the row — one value, stated once per email.
  */
 export async function sendMemberPasswordResetEmail(
+  event: H3Event,
   email: MemberPasswordResetEmail,
 ): Promise<void> {
   const from = String(
     process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
   )
   const name = esc(email.firstName || 'there')
-  const subject = 'Set your AFC member password'
+  const fallbackSubject = 'Set your AFC member password'
 
-  const html = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
+  const fallbackHtml = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
   <div style="max-width:600px;margin:0 auto;padding:24px;">
     <div style="background:#1A63B4;border-radius:16px 16px 0 0;padding:28px;color:#ffffff;">
       <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">AFC Oke Aro</div>
@@ -79,12 +82,20 @@ export async function sendMemberPasswordResetEmail(
   </div>
 </div>`
 
-  const text =
+  const fallbackText =
     `Hello ${name},\n\n` +
     `Set the password for your AFC member account with this link (works once, expires in 60 minutes):\n\n` +
     `${email.resetUrl}\n\n` +
     `If you did not request this, ignore this email.\n\n` +
     `AFC Oke Aro\n`
+
+  const rendered = await renderEmailTemplate(
+    event,
+    String(useRuntimeConfig(event).directusServerToken ?? ''),
+    'member_password_reset_email',
+    { first_name: email.firstName, reset_url: email.resetUrl },
+    { subject: fallbackSubject, html: fallbackHtml, text: fallbackText },
+  )
 
   const transporter = nodemailer.createTransport({
     host: String(process.env.NUXT_SMTP_HOST ?? ''),
@@ -96,5 +107,11 @@ export async function sendMemberPasswordResetEmail(
     },
   })
 
-  await transporter.sendMail({ from, to: email.to, subject, text, html })
+  await transporter.sendMail({
+    from,
+    to: email.to,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
+  })
 }

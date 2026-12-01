@@ -1,0 +1,30 @@
+{
+  "issue": "AFC-1328",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "apps/web/package.json",
+    "pnpm-lock.yaml",
+    "apps/web/types/mjml.d.ts",
+    "apps/web/server/utils/email-template.ts",
+    "apps/web/server/utils/message-template-admin.ts",
+    "apps/web/server/utils/member-mail.ts",
+    "apps/web/server/api/admin/message-templates/index.get.ts",
+    "apps/web/server/api/admin/message-templates/index.post.ts",
+    "apps/web/server/api/admin/message-templates/[id].patch.ts",
+    "apps/web/server/api/admin/message-templates/preview.post.ts",
+    "apps/web/server/api/tickets/flow-send.post.ts",
+    "apps/web/server/api/register.post.ts",
+    "apps/web/server/api/auth/member-password/request.post.ts",
+    "apps/web/pages/communications/templates.vue",
+    "services/directus/schema/migrations/20261202_0080_email_mjml_templates.sql",
+    "services/directus/schema/migrations/rollback/20261202_0080_email_mjml_templates.down.sql",
+    "tests/db/110_email_mjml_templates.sql",
+    "tests/web/template-management.contract.mjs",
+    ".provenance/claims/AFC-1328.json",
+    "tests/db/72_comms_consent.sql"
+  ],
+  "status": "Owner/CTO directive 2026-12-02: make the system and event-registration emails editable with an MJML-based designer and preview. Adds mjml/html columns and seeds ticket_confirmation_email, registration_confirmation_email and member_password_reset_email. The three send paths render the registry row with token substitution and fall back to the existing builders on missing/broken templates. The Templates page edits MJML source and compiles a live preview. Reviewer of record: MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Migration 0080 adds mjml and html to message_templates and seeds the three hardcoded emails with branded MJML. email-template.ts compiles MJML server-side, escapes tokens, and returns subject/html/text or the caller fallback. flow-send, register.post and member-mail use the registry keys; attachments/CID QR and the existing email guarantees remain. The admin template editor gains an MJML textarea and a compile-preview iframe; POST/PATCH compile and cache HTML; a preview endpoint compiles sample tokens. WhatsApp/SMS paths are unchanged."
+}

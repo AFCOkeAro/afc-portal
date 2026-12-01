@@ -1,3 +1,4 @@
+import { compileMjml } from '../../../utils/email-template'
 import {
   assertApprovedProvider,
   parseTemplateBody,
@@ -61,6 +62,19 @@ export default defineEventHandler(async (event) => {
   }
   assertApprovedProvider(merged)
 
+  let compiledHtml: string | null = null
+  if (input.channel === 'email' && input.mjml) {
+    try {
+      compiledHtml = compileMjml(input.mjml)
+    } catch {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'The MJML source could not be compiled',
+        data: { code: 'validation_error', fields: { mjml: 'Invalid MJML' } },
+      })
+    }
+  }
+
   const created = await directusFetch<{ data: Record<string, unknown> }>(
     event,
     '/items/message_templates',
@@ -73,6 +87,8 @@ export default defineEventHandler(async (event) => {
         category: input.category ?? 'operational',
         subject: input.subject ?? null,
         body: input.body,
+        mjml: input.channel === 'email' ? (input.mjml ?? null) : null,
+        html: compiledHtml,
         variables: input.variables ?? [],
         approval_status: merged.approval_status,
         provider_template_id: merged.provider_template_id,
