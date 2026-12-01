@@ -27,7 +27,10 @@ import { createEvent } from 'ics'
  * POST /api/events/[id]/check-in (exact ticket or single-name match,
  * typed fallback works when the camera cannot read the code).
  *
- * WhatsApp (integrations-spec §5): Meta Cloud API via BSP. Business-
+ * WhatsApp (integrations-spec §5, superseded by the CTO ADR on AFC-1307):
+ * Meta Cloud API DIRECT — no BSP. The BSP row in the NDPA processor
+ * register stays for a future swap; the transport behind an interface
+ * (whatsapp-transport.ts) keeps that swap config-only. Business-
  * initiated messages need a provider-approved template
  * (`approval_status = approved` + non-blank `provider_template_id`,
  * same gate as campaign-tick.ts `templateAllowed`). Consent is explicit
@@ -35,8 +38,9 @@ import { createEvent } from 'ics'
  * `comms_resolve_consent` / reachable.get.ts). Per-message cost is
  * recorded on the communications row; a WhatsApp refusal or send
  * failure falls back to email. Rate limits are honoured by the caller
- * (see WHATSAPP_MAX_SENDS_PER_MINUTE). No secrets in code: the BSP
- * token / phone-number id live only in env (see .env.example).
+ * (see WHATSAPP_MAX_SENDS_PER_MINUTE). No secrets in code: the Cloud API
+ * token / phone-number id live only in env (see .env.example —
+ * WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID).
  *
  * Retention-gate note: this file deals in counts only, never in quoted
  * duration strings, and the engine reads no table created here.

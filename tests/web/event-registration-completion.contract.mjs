@@ -19,8 +19,25 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
+import { register } from 'node:module'
+
+// AFC-1307a: the digest builders live in the real module, which imports
+// @afc/shared; the shared package ships extensionless TypeScript source,
+// so the hook maps those imports too.
+register(
+  pathToFileURL(
+    path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      'whatsapp-transport-resolve-hook.mjs',
+    ),
+  ),
+)
+
+const { buildGroupRegistrationDigestText, groupRegistrationsUrl } = await import(
+  '../../apps/web/server/utils/event-registration-completion.ts'
+)
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => readFileSync(path.join(root, rel), 'utf8')
@@ -299,8 +316,14 @@ describe('check-in: exact ticket or single name match, else disambiguate', () =>
 describe('staff create route: staff-only, allowlist, no client status', () => {
   const src = codeOf('apps/web/server/api/events/[id]/registrations.post.ts')
 
-  it('requires the event_registrations create grant', () => {
-    assert.match(src, /requireCan\(scope, 'event_registrations', 'create'\)/)
+  it('requires the event_registrations create grant (event-scoped area gate)', () => {
+    // The hardened line replaced the flat requireCan call with the
+    // event-scoped area gate; the create grant on the collection is still
+    // demanded, now scoped to the event's registration area.
+    assert.match(
+      src,
+      /requireEventArea\(event, scope, id, 'registration', \{\s*collection: 'event_registrations',\s*action: 'create',\s*\}\)/,
+    )
   })
 
   it('scopes the event before writing anything', () => {
@@ -351,8 +374,14 @@ describe('patch route: allowlisted fields, legal edges, reconciled money', () =>
 describe('check-in route: update grant, one query, no roster leak', () => {
   const src = codeOf('apps/web/server/api/events/[id]/check-in.post.ts')
 
-  it('lets the volunteer update grant check in without a read grant', () => {
-    assert.match(src, /requireCan\(scope, 'event_registrations', 'update'\)/)
+  it('lets the volunteer update grant check in (event-scoped area gate)', () => {
+    // The hardened line routes the update grant through the event-scoped
+    // area gate; volunteers still hold exactly the update grant the
+    // check-in write needs, nothing more.
+    assert.match(
+      src,
+      /requireEventArea\(event, scope, id, 'registration', \{\s*collection: 'event_registrations',\s*action: 'update',\s*\}\)/,
+    )
   })
 
   it('demands exactly one of ticket_code or name', () => {
@@ -378,8 +407,11 @@ describe('check-in route: update grant, one query, no roster leak', () => {
 describe('group route: validate-all-first, idempotent retry, honest partial failure', () => {
   const src = codeOf('apps/web/server/api/events/[id]/group-registrations.post.ts')
 
-  it('requires the create grant and a bounded batch', () => {
-    assert.match(src, /requireCan\(scope, 'event_registrations', 'create'\)/)
+  it('requires the create grant (event-scoped area gate) and a bounded batch', () => {
+    assert.match(
+      src,
+      /requireEventArea\(event, scope, id, 'registration', \{\s*collection: 'event_registrations',\s*action: 'create',\s*\}\)/,
+    )
     assert.match(src, /MAX_GROUP_MEMBERS/)
   })
 
@@ -625,5 +657,57 @@ describe('event routes: unreadable store fails named, never bare 500 (AFC-566)',
     assert.match(migration, /CREATE TABLE IF NOT EXISTS event_registrations/)
     assert.match(migration, /invite_eligible\s+boolean NOT NULL DEFAULT true/)
     assert.match(migration, /event_registrations_group_code_len/)
+  })
+})
+
+describe('AFC-1307a: group digest builder (phone-less members, pure)', () => {
+  it('lists every phone-less member with their code, or an honest pending line', () => {
+    const text = buildGroupRegistrationDigestText({
+      eventName: 'Youth Summit',
+      groupCode: 'GRP-7',
+      members: [
+        { name: 'Ada Obi', ticketCode: 'YS-ABC123' },
+        { name: '', ticketCode: null },
+      ],
+      registrationsUrl: 'https://portal.example/events/evt-1?tab=registrations',
+    })
+    assert.match(text, /Youth Summit/)
+    assert.match(text, /group GRP-7/)
+    assert.match(text, /without a phone number \(2\)/)
+    assert.match(text, /- Ada Obi — ticket code YS-ABC123/)
+    // Ticket codes are Flow-assigned AFTER the batch create, so a fresh row
+    // renders an explicit pending line instead of a blank or a guess.
+    assert.match(text, /- Member — ticket code pending, use the link below/)
+    assert.match(
+      text,
+      /Ticket codes and QR images: https:\/\/portal\.example\/events\/evt-1\?tab=registrations/,
+    )
+  })
+
+  it('degrades honestly when the event name or group code is missing', () => {
+    const text = buildGroupRegistrationDigestText({
+      eventName: '',
+      groupCode: '',
+      members: [{ name: 'Sam', ticketCode: null }],
+      registrationsUrl: 'u',
+    })
+    assert.match(text, /the event/)
+    assert.match(text, /group \(no code\)/)
+    assert.match(text, /ticket code pending/)
+  })
+
+  it('builds the staff registrations link from the public base URL', () => {
+    assert.equal(
+      groupRegistrationsUrl('https://portal.example/', 'evt 1'),
+      'https://portal.example/events/evt%201?tab=registrations',
+    )
+    assert.equal(groupRegistrationsUrl('', 'evt-1'), '/events/evt-1?tab=registrations')
+  })
+
+  it('stays pure: no env, no network, no store in the digest half', () => {
+    const src = codeOf(HELPER)
+    const digest = src.slice(src.indexOf('GroupDigestMember'))
+    assert.doesNotMatch(digest, /useRuntimeConfig|fetch\(|listItems|directus/i)
+    assert.match(read(HELPER), /Pure: no env, no network, no store/)
   })
 })
