@@ -197,6 +197,7 @@ services:
       AFC_RATE_LIMIT_MAX: ${AFC_RATE_LIMIT_MAX:-120}
       NUXT_PUBLIC_REGISTRATION_EVENT_ID: ${NUXT_PUBLIC_REGISTRATION_EVENT_ID:-}
       NUXT_PUBLIC_SITE_URL: ${SITE_URL}
+      NUXT_SITE_URL: ${SITE_URL}
       NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
       # Admin-surface role/policy management (AFC-669, staging parity): the
       # portal server logs in as the Directus administrator for those

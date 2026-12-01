@@ -1,0 +1,100 @@
+import nodemailer from 'nodemailer'
+
+/**
+ * Member email transport (AFC-1314 item 2). The minimal nodemailer
+ * transport copied from the ticket flow (api/tickets/flow-send.post.ts):
+ * same NUXT_SMTP_* env, same secure/port handling. Sender branding is
+ * consistent with the ticket email by construction — one env knob
+ * (NUXT_TICKET_FROM) with the same default, one visual language.
+ *
+ * The caller (api/auth/member-password/request.post.ts) builds the link and
+ * owns the token; this module never logs a recipient or a token. Delivery
+ * failures throw and the route answers the generic ack — a bounce is
+ * indistinguishable from a send, so there is nothing for a caller to learn.
+ */
+
+export interface MemberPasswordResetEmail {
+  to: string
+  firstName: string
+  resetUrl: string
+}
+
+/**
+ * True when the SMTP transport env is present (host + user + password, the
+ * same three flow-send.post.ts requires). Port and secure have defaults.
+ */
+export function memberMailTransportConfigured(): boolean {
+  return Boolean(
+    process.env.NUXT_SMTP_HOST &&
+    process.env.NUXT_SMTP_USER &&
+    process.env.NUXT_SMTP_PASSWORD,
+  )
+}
+
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+/**
+ * Send the member set-password email. The link is the caller's; the expiry
+ * copy (60 minutes) mirrors MEMBER_PASSWORD_RESET_EXPIRY_MINUTES, which the
+ * route uses to stamp the row — one value, stated once per email.
+ */
+export async function sendMemberPasswordResetEmail(
+  email: MemberPasswordResetEmail,
+): Promise<void> {
+  const from = String(
+    process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
+  )
+  const name = esc(email.firstName || 'there')
+  const subject = 'Set your AFC member password'
+
+  const html = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
+  <div style="max-width:600px;margin:0 auto;padding:24px;">
+    <div style="background:#1A63B4;border-radius:16px 16px 0 0;padding:28px;color:#ffffff;">
+      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">AFC Oke Aro</div>
+      <div style="font-size:26px;line-height:1.2;font-weight:700;margin-top:8px;">Member portal access</div>
+      <div style="font-size:14px;opacity:.9;margin-top:8px;">Set your password</div>
+    </div>
+    <div style="background:#ffffff;padding:28px;border:1px solid #E8F0FA;border-top:0;">
+      <p style="margin:0 0 16px;font-size:16px;">Hi ${name},</p>
+      <p style="margin:0 0 20px;font-size:16px;line-height:1.6;">Use the button below to set the password for your member account. The link works once and expires in 60 minutes.</p>
+      <div style="text-align:center;margin:0 0 20px;">
+        <a href="${esc(email.resetUrl)}" style="display:inline-block;background:#1A63B4;color:#ffffff;text-decoration:none;font-size:16px;font-weight:600;padding:14px 28px;border-radius:10px;">Set your password</a>
+      </div>
+      <div style="background:#F3F6FC;border-left:5px solid #F5BE00;border-radius:10px;padding:18px 20px;margin:0 0 24px;">
+        <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#525968;">If the button does not work</div>
+        <div style="font-size:14px;line-height:1.6;word-break:break-all;margin-top:6px;">Open this link: ${esc(email.resetUrl)}</div>
+      </div>
+      <p style="margin:0 0 8px;font-size:14px;line-height:1.6;">If you did not request this, you can ignore this email — nothing changes until the link is used.</p>
+      <p style="margin:0;font-size:14px;color:#525968;">Need help? Reply to this email or contact the church office.</p>
+    </div>
+    <div style="background:#29186B;border-radius:0 0 16px 16px;padding:18px 28px;color:#ffffff;font-size:12px;line-height:1.5;">
+      YDD Lagos North · events@afcokearo.org
+    </div>
+  </div>
+</div>`
+
+  const text =
+    `Hello ${name},\n\n` +
+    `Set the password for your AFC member account with this link (works once, expires in 60 minutes):\n\n` +
+    `${email.resetUrl}\n\n` +
+    `If you did not request this, ignore this email.\n\n` +
+    `AFC Oke Aro\n`
+
+  const transporter = nodemailer.createTransport({
+    host: String(process.env.NUXT_SMTP_HOST ?? ''),
+    port: Number(process.env.NUXT_SMTP_PORT ?? 587),
+    secure: String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() === 'true',
+    auth: {
+      user: String(process.env.NUXT_SMTP_USER ?? ''),
+      pass: String(process.env.NUXT_SMTP_PASSWORD ?? ''),
+    },
+  })
+
+  await transporter.sendMail({ from, to: email.to, subject, text, html })
+}

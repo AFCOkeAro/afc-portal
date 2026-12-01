@@ -99,17 +99,21 @@ export function publicRateLimitSize(): number {
  *
  * CDN-attested header first, socket peer second, XFF never: the header is
  * passed in (rather than read from the event) so the pure contract test can
- * drive it without Nitro.
+ * drive it without Nitro. `prefix` namespaces the bucket (AFC-1314): the
+ * member set-password route reuses this keying with its own prefix so its
+ * budget is not shared with the registration edge; the default keeps the
+ * historical 'register:' key byte-for-byte.
  */
 export function resolveRateLimitKey(
   headers: Record<string, string | string[] | undefined>,
   socketAddress?: string | null,
+  prefix: string = 'register',
 ): string {
   const cdn = firstHeaderValue(headers['cf-connecting-ip'])
-  if (cdn) return `register:${cdn.toLowerCase()}`
+  if (cdn) return `${prefix}:${cdn.toLowerCase()}`
   const socket = (socketAddress ?? '').trim()
-  if (socket) return `register:${socket.toLowerCase()}`
-  return 'register:unknown-client'
+  if (socket) return `${prefix}:${socket.toLowerCase()}`
+  return `${prefix}:unknown-client`
 }
 
 function firstHeaderValue(value: string | string[] | undefined): string {
@@ -134,7 +138,11 @@ export function checkPublicRateLimit(
     }
     const fresh: Bucket = { count: 1, resetAt: now + windowMs }
     buckets.set(key, fresh)
-    return { allowed: true, remaining: Math.max(0, maxRequests - 1), retryAfterMs: 0 }
+    return {
+      allowed: true,
+      remaining: Math.max(0, maxRequests - 1),
+      retryAfterMs: 0,
+    }
   }
   if (existing.count < maxRequests) {
     existing.count += 1

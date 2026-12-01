@@ -12,6 +12,12 @@
  * router's own redirect stub — if it were guarded, an anonymous visitor would be
  * sent to `/login` with a `redirect` of `/`, which is `/login` again, forever.
  *
+ * `/member/login` plus the two emailed member set-password pages
+ * (`/member/forgot`, `/member/reset`) are public together (AFC-1314): the
+ * set-password link in the email must land on a working page without a
+ * session, and the request page feeds it. The reset page itself carries the
+ * one-time token; the route guard never had a session to check there.
+ *
  * `/programmes` is listed because the signed-out programme detail
  * (`pages/programmes/[id].vue`, AFC-871 slice 2) must render without a
  * session; its data comes from the session-free public detail endpoint, which
@@ -36,6 +42,8 @@ const PUBLIC_ROUTES = [
   '/',
   '/login',
   '/member/login',
+  '/member/forgot',
+  '/member/reset',
   '/register',
   '/p',
   '/programmes',
@@ -60,7 +68,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
       if (isPublic(to.path)) return
       if (isMemberRoute) return navigateTo('/member/login', { replace: true })
       return navigateTo(
-        { path: '/login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } },
+        {
+          path: '/login',
+          query: to.fullPath === '/' ? {} : { redirect: to.fullPath },
+        },
         { replace: true },
       )
     }

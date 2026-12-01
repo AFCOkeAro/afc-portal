@@ -1,0 +1,29 @@
+{
+  "issue": "AFC-1314",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Coder (completed by the operator under the 2026-12-01 CTO directive)",
+  "claimedAt": "2026-12-01T12:00:00Z",
+  "paths": [
+    "apps/web/middleware/auth.global.ts",
+    "apps/web/nuxt.config.ts",
+    "apps/web/pages/member/login.vue",
+    "apps/web/pages/member/forgot.vue",
+    "apps/web/pages/member/reset.vue",
+    "apps/web/server/api/auth/member-password/request.post.ts",
+    "apps/web/server/api/auth/member-password/reset.post.ts",
+    "apps/web/server/api/public/membership.post.ts",
+    "apps/web/server/utils/member-mail.ts",
+    "apps/web/server/utils/member-password-reset.ts",
+    "apps/web/server/utils/public-rate-limit.ts",
+    "docs/adr/ADR-0014-member-accounts-without-email.md",
+    "services/directus/compose.yml",
+    "services/staging/compose.yml",
+    "services/directus/schema/migrations/20261130_0077_member_password_reset_tokens.sql",
+    "services/directus/schema/migrations/rollback/20261130_0077_member_password_reset_tokens.down.sql",
+    "tests/db/107_member_password_reset_tokens.sql",
+    "tests/web/member-password-reset.contract.mjs",
+    ".provenance/claims/AFC-1314.json"
+  ],
+  "status": "Owner/CTO directive 2026-12-01: finish the stalled AFC-1314 work. This completes the agent's reset/claim implementation: adds migration 0077 for the server-only member_password_reset_tokens table (unique HMAC hash, 60-minute bound, single-use, Directus metadata, directus_app grants), prunes prior tokens on each request, wires NUXT_SITE_URL in both compose stacks, and adds suite 107. The QR/profile part is already merged at b17b7e5 and is not reverted. Reviewer of record: MediaTech (CTO) by the owner directive in the AFC-1314 thread.",
+  "whatTheChangeActuallyDoes": "Members can request a set-password link on /member/forgot; the route mints a 32-byte CSPRNG token, stores only HMAC-SHA256(sessionSecret, token), prunes the person's previous tokens, and emails a 60-minute single-use link via the existing SMTP transport. /member/reset consumes the token atomically (PATCH filter on token_hash + used_at IS NULL + expires_at > now, rowcount required), refuses staff-account collisions before consuming, sets the linked user's password or creates the No Access member login, and redirects to /member/login?reset=1. Directus metadata is skipped on non-Directus scratch DBs; production registration was verified live with an insert/delete round-trip."
+}
