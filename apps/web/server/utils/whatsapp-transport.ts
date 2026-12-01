@@ -195,14 +195,13 @@ export function buildTicketWhatsappComponents(
       parameters: [{ type: 'image', image: { link: input.qrLink } }],
     })
   }
+  // The approved ticket template (afc_event_ticket_qr_v3) deliberately keeps
+  // the ticket number out of the body: Meta's classifier reads a body ticket
+  // code as an authentication template and rejects it as INCORRECT_CATEGORY.
+  // The QR header carries the code; the body carries the event name only.
   components.push({
     type: 'body',
-    parameters: [
-      { type: 'text', text: input.registrantName || 'Friend' },
-      { type: 'text', text: input.eventName || 'the event' },
-      { type: 'text', text: input.eventLine || 'date and venue to be confirmed' },
-      { type: 'text', text: input.ticketCode },
-    ],
+    parameters: [{ type: 'text', text: input.eventName || 'the event' }],
   })
   return components
 }

@@ -176,7 +176,7 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(withQr[1].type, 'body')
     assert.deepEqual(
       withQr[1].parameters.map((parameter) => parameter.text),
-      ['Ada', 'Youth Summit', 'Sat Dec 12 · 9:00', 'YS-ABC123'],
+      ['Youth Summit'],
     )
 
     const withoutQr = buildTicketWhatsappComponents({
@@ -191,7 +191,7 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(withoutQr.length, 1)
     assert.deepEqual(
       withoutQr[0].parameters.map((parameter) => parameter.text),
-      ['Friend', 'the event', 'date and venue to be confirmed', 'YS-ABC123'],
+      ['the event'],
     )
   })
 
