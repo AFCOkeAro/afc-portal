@@ -1,0 +1,21 @@
+{
+  "issue": "AFC-1327",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "apps/web/pages/communications/templates.vue",
+    "apps/web/server/api/admin/message-templates/index.get.ts",
+    "apps/web/server/api/admin/message-templates/index.post.ts",
+    "apps/web/server/api/admin/message-templates/[id].patch.ts",
+    "apps/web/server/utils/message-template-admin.ts",
+    "apps/web/utils/navigation.ts",
+    "services/directus/schema/migrations/20261202_0079_message_template_subject.sql",
+    "services/directus/schema/migrations/rollback/20261202_0079_message_template_subject.down.sql",
+    "tests/db/109_message_template_subject.sql",
+    "tests/web/template-management.contract.mjs",
+    ".provenance/claims/AFC-1327.json"
+  ],
+  "status": "Owner/CTO directive 2026-12-02: add a UI to manage existing email/WhatsApp/SMS templates with preview, edit and create. Area-admin API, live variable substitution, subject field for email, approval/provider-id guard for WhatsApp. The migration adds the subject column and Directus field metadata. Reviewer of record: MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Adds /communications/templates, linked from the Communications sidebar. It lists the full message_templates registry, filters by channel, and opens a modal editor with key/channel immutability, subject, body, comma-separated variables, approval status, provider template id and active flag. A live preview substitutes sample token values into a WhatsApp bubble, email card (with subject) or SMS block. The admin routes are area-gated and use the Directus admin token; approved WhatsApp rows require a provider id. Migration 0079 adds the nullable subject column and its Directus field metadata."
+}

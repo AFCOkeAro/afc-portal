@@ -470,6 +470,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Templates',
+    to: '/communications/templates',
+    icon: 'i-lucide-layout-template',
+    requires: ['communications', 'read'],
+    group: 'communications',
+    inSidebar: true,
+  },
+  {
     label: 'Delivery log',
     to: '/communications',
     icon: 'i-lucide-scroll-text',
