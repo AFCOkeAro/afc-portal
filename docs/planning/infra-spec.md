@@ -138,6 +138,8 @@ services:
       NUXT_PUBLIC_DIRECTUS_URL: ${DIRECTUS_PUBLIC_URL:-}
       NUXT_DIRECTUS_SERVER_TOKEN: ${NUXT_DIRECTUS_SERVER_TOKEN}
       NUXT_DIRECTUS_PUBLIC_TOKEN: ${NUXT_DIRECTUS_PUBLIC_TOKEN}
+      NUXT_DIRECTUS_WRITER_TOKEN: ${NUXT_DIRECTUS_WRITER_TOKEN}
+      NUXT_TURNSTILE_SECRET_KEY: ${NUXT_TURNSTILE_SECRET_KEY}
       NUXT_PUBLIC_SITE_URL: ${SITE_URL}
       NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
       DIRECTUS_ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL:-}
@@ -254,7 +256,9 @@ are the shape, not the decision.
 | `SITE_URL` | Frontend public URL |
 | `NUXT_PUBLIC_DIRECTUS_URL` | API base for the browser |
 | `NUXT_DIRECTUS_SERVER_TOKEN` | Server-side scoped token (SSR) |
-| `NUXT_DIRECTUS_PUBLIC_TOKEN` | Public-role token for the anonymous registration proxy (AFC-174; absent means registration is closed) |
+| `NUXT_DIRECTUS_PUBLIC_TOKEN` | Public-role token (unauthenticated reads: public event feed + register visibility check; no create on registrations since 0072) |
+| `NUXT_DIRECTUS_WRITER_TOKEN` | Server-held writer token (AFC-1226 G3, AFC-1230 F3: `registration_writer`, create-only writer allowlist; absent means POST /api/register answers 503 fail-closed) |
+| `NUXT_TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret (AFC-1222 F4, AFC-1230 F3; absent closes the public form in production) |
 | `NUXT_SESSION_SECRET` | Portal session-cookie seal; the app refuses to boot a session without it |
 | `NUXT_PUBLIC_BUILD_SHA` | Commit SHA baked into the image (AFC-718 SHA-proof) |
 | `WEB_IMAGE` | Image tag the deploy rolls back to |
@@ -280,6 +284,8 @@ are the shape, not the decision.
 | Targets | **RPO ≤ 24h**, **RTO ≤ 4h** |
 | Protection | Versioning/immutability on the backup bucket; separate credentials from app tokens |
 | Erasure | Append-only hash-chained `erasure_ledger` in object storage under object-lock, **never included in a `pg_dump`**. Promotion of a restored database is refused until the ledger is replayed and every erased identifier is absent. Rationale and arithmetic: [ADR-0005](/AFC/issues/AFC-169#document-adr-0005-erasure-lag-is-the-backup-window) |
+| Edge access logs (AFC-1222 F6) | Caddy `log` to `/var/log/caddy/*-access.log` (volume `caddy_logs`), `roll_size 100mb`, `roll_keep_for 720h` = **30 days**, then age out. Cookie/Authorization headers redacted at write. Staging logs to stdout (Docker collects); the 30-day rule is enforced by the prod file stanza. |
+| Directus history (AFC-1222 F6) | Scheduled prune of `directus_activity` + `directus_revisions` (which can embed child PII from registration edits) via `services/directus/bin/prune-directus-history.sh` — dry-run by default, `--apply` + `PRUNE_CONFIRM=prune` deletes. Default window 30 days (edge-log parity, floor 7). Operator-scheduled (cron), never automatic on deploy. |
 
 ---
 

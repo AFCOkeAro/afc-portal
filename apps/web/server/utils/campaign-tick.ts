@@ -336,6 +336,30 @@ export function stubTransportFor(channel: TickChannel): StubTransport {
   }
 }
 
+/**
+ * AFC-1307a Slice 3 — transport resolution with a live-transport seam.
+ * `whatsappTransport` is the LIVE transport when the deploy configured the
+ * Meta Cloud API env (built by the caller from resolved env — see
+ * whatsapp-transport.ts makeLiveWhatsappTransport / whatsappTransportFor);
+ * absent means no credentials landed and the recording stub keeps the tick
+ * honest. SMS/email stay on their stubs (Termii/SMTP swaps are their own
+ * procurement). Every tick RULE above is untouched: this changes which
+ * object receives a queued send, nothing else.
+ */
+export function transportFor(
+  channel: TickChannel,
+  whatsappTransport?: StubTransport,
+): StubTransport {
+  switch (channel) {
+    case 'whatsapp':
+      return whatsappTransport ?? stubWhatsapp
+    case 'sms':
+      return stubSms
+    case 'email':
+      return stubEmail
+  }
+}
+
 export function resetStubs(): void {
   for (const transport of [stubWhatsapp, stubSms, stubEmail]) {
     transport.sent.length = 0
@@ -354,6 +378,13 @@ export interface TickInput {
   now: Date
   due: DueEnrollment[]
   seenSendKeys: Set<string>
+  /**
+   * AFC-1307a Slice 3: the live WhatsApp transport when the deploy
+   * configured the Meta Cloud API env; absent (or stub mode) keeps the
+   * recording stub. Rules above do not consult this — only the final
+   * transport hand-off does.
+   */
+  whatsappTransport?: StubTransport
 }
 
 export interface TickResult {
@@ -447,7 +478,7 @@ export function runCampaignTick(input: TickInput): TickResult {
       }
       input.seenSendKeys.add(sendKey)
 
-      const result = stubTransportFor(enrollment.channel).send({
+      const result = transportFor(enrollment.channel, input.whatsappTransport).send({
         sendKey,
         channel: enrollment.channel,
         renderedText: '',

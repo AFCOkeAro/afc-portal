@@ -436,7 +436,10 @@ describe('F3: capacity gate in the serialized path, data shape fixed', () => {
     const src = codeOf(ROUTE)
     assert.match(src, /isAtCapacity/)
     assert.match(src, /capacity: eventRow\.capacity/)
-    assert.match(src, /isAtCapacity\(event, tokens\.serverToken, form\.event, options\.capacity\)/)
+    assert.match(
+      src,
+      /isAtCapacity\(event, tokens\.serverToken, form\.event, options\.capacity\)/,
+    )
   })
 
   it('the route maps a trigger refusal to 409/waitlist, never a bare 502', () => {
@@ -638,7 +641,7 @@ describe('F4: dedupe replay plus bot signal, sequenced honestly', () => {
     // The honeypot returns before any write path runs.
     assert.ok(
       src.lastIndexOf('isHoneypotFilled(rawBody)') <
-        src.lastIndexOf('return createWithRaceGuard'),
+        src.lastIndexOf('await createWithRaceGuard('),
     )
   })
 
@@ -839,7 +842,9 @@ describe('AFC-1256: create-only writer read-after-write (option 2)', () => {
   })
 
   it('orders the no-key fallback newest-first so an older sibling cannot win', () => {
-    assert.match(src, /\['-created_at'\]/)
+    // The sort literal is pinned formatter-tolerant: the array may be on one
+    // line or split across lines, but `created_at` must sort descending.
+    assert.match(src, /\[\s*'-created_at',?\s*\]/)
     assert.match(src, /buildDedupeFilter\(form\)/)
   })
 
@@ -850,10 +855,7 @@ describe('AFC-1256: create-only writer read-after-write (option 2)', () => {
   })
 
   it('keeps the writer grant create-only (no read added to satisfy the echo)', () => {
-    assert.doesNotMatch(
-      src,
-      /accessToken: writerToken[\s\S]{0,240}method: 'GET'/,
-    )
+    assert.doesNotMatch(src, /accessToken: writerToken[\s\S]{0,240}method: 'GET'/)
   })
 })
 

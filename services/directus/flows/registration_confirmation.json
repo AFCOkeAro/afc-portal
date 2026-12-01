@@ -1,0 +1,44 @@
+{
+  "name": "registration_confirmation",
+  "trigger": {
+    "type": "event",
+    "collection": "event_registrations",
+    "action": "create",
+    "notes": "Fires when a registration row is created on ANY path (public form, staff walk-in, group create). Content rules live in apps/web/server/utils/registration-confirmation.ts — the Flow owns delivery only, never message wording."
+  },
+  "conditions": [
+    "registration_status IN ('pending', 'waitlisted') — cancelled rows never confirm",
+    "Run AFTER the ticket-code assignment step so the message carries the real ticket_code, not null"
+  ],
+  "steps": [
+    {
+      "id": "resolve-recipient",
+      "name": "Resolve recipient",
+      "action": "registrant email wins; a minor (age_group child/teen/unknown) falls back to guardian_email; both empty ends the Flow as skipped:no_recipient with no error",
+      "failure": "never fails — an unresolvable recipient is a skip, not an error"
+    },
+    {
+      "id": "render",
+      "name": "Render receipt from template",
+      "action": "message_templates key registration_confirmation with variables {{first_name}} {{event_title}} {{event_date}} {{venue}} {{ticket_code}} {{status_line}} {{guardian_paragraph}}; guardian paragraph renders only for minors",
+      "failure": "missing template or missing ticket_code fails the step closed and logs failed:template_missing — no partial send"
+    },
+    {
+      "id": "send",
+      "name": "Send via SMTP (Resend free tier, Postmark if volume demands)",
+      "action": "comms.send through the Symfony Notifier worker over EMAIL_SMTP_* (send-only credential, secret_ref only); write communications + communication_recipients rows with source_kind = 'transactional'",
+      "failure": "queue + retry with idempotency key registration:{registration_id}; record failed with redacted error; NEVER carry email, phone, name, ticket code, or rendered text into logs or the recipient row error_detail beyond a redacted provider code"
+    },
+    {
+      "id": "report",
+      "name": "Log outcome",
+      "action": "structured registration_confirmation line: registration_id, channel, outcome, reason — ids and counts only, per integrations-addendum §7"
+    }
+  ],
+  "notes": [
+    "TRANSACTIONAL ONLY. One receipt per signup. No broadcast, drip, or marketing content passes through this Flow (adr-mautic-vs-in-app: no Mautic; Youth Summit / Teen Camp campaigns stay in-app per the same ADR).",
+    "Coexists with the inline Nuxt hook in apps/web/server/api/register.post.ts: the route sends best-effort at create time; this Flow is the durable delivery path once the Notifier worker owns sending. When this Flow deploys, keep exactly one sender — dedupe on registration:{registration_id} — so a registrant never gets two receipts.",
+    "SMS (Termii sender ID) is stubbed until procurement lands; the Flow sends email only until then.",
+    "No new service, secret, or dependency: SMTP via the existing Notifier worker and EMAIL_SMTP_* names already in services/directus/.env.example. Values via the Paperclip secret flow, never in this file."
+  ]
+}
