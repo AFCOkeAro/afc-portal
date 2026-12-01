@@ -38,6 +38,9 @@ const MARITAL = [
 const EDUCATION = ['secondary', 'undergraduate', 'postgraduate'] as const
 const EMPLOYMENT = ['unemployed', 'employed', 'self_employed'] as const
 
+/** The No Access role every member login carries (see ensureMemberUser). */
+const NO_ACCESS_ROLE = 'b9f6ca03-313f-533d-9315-851744a4b21d'
+
 const schema = z.object({
   first_name: z.string().trim().min(1).max(120),
   last_name: z.string().trim().min(1).max(120),
@@ -251,18 +254,43 @@ async function ensureMemberUser(
 ): Promise<MemberAccountResult> {
   if (!password) return { created: false, exists: false }
   const found = await directusFetch<{
-    data: Array<{ id: string; email: string | null; member_person: string | null }>
+    data: Array<{
+      id: string
+      email: string | null
+      role: string | null
+      staff_role: string | null
+      member_person: string | null
+    }>
   }>(event, '/users', {
     accessToken: serverToken,
     query: {
       filter: JSON.stringify({
         _or: [{ email: { _eq: email } }, { member_person: { _eq: personId } }],
       }),
-      fields: 'id,email,member_person',
+      fields: 'id,email,role,staff_role,member_person',
       limit: 1,
     },
   })
-  if ((found.data ?? []).length > 0) return { created: false, exists: true }
+  const existing = found.data?.[0]
+  if (existing) {
+    // AFC-1314 item 4: a staff-email collision must refuse, not silently
+    // set no password. The old shape returned account_exists and left the
+    // member unable to log in with the password they just typed — the
+    // message tells them who can sort it out, and the code matches the
+    // reset path (account_exists_contact_office).
+    if (
+      String(existing.staff_role ?? 'none') !== 'none' ||
+      String(existing.role ?? '') !== NO_ACCESS_ROLE
+    ) {
+      throw createError({
+        statusCode: 409,
+        statusMessage:
+          'This email already belongs to a staff account. Contact the church office to complete your membership.',
+        data: { code: 'account_exists_contact_office' },
+      })
+    }
+    return { created: false, exists: true }
+  }
 
   try {
     await directusFetch(event, '/users', {
@@ -273,7 +301,7 @@ async function ensureMemberUser(
         password,
         first_name: firstName,
         last_name: lastName,
-        role: 'b9f6ca03-313f-533d-9315-851744a4b21d',
+        role: NO_ACCESS_ROLE,
         staff_role: 'none',
         person: personId,
         status: 'active',

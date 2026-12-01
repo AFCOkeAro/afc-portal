@@ -3,11 +3,16 @@ import { ApiRequestError } from '~/composables/useApi'
 
 definePageMeta({ layout: 'auth' })
 
+const route = useRoute()
 const auth = useAuth()
 const email = ref('')
 const password = ref('')
 const submitting = ref(false)
 const errorMessage = ref<string | null>(null)
+
+// AFC-1314: the reset flow redirects here with ?reset=1 after a successful
+// set-password, so the member sees the next step instead of a bare form.
+const justReset = computed(() => route.query.reset === '1')
 
 async function submit() {
   submitting.value = true
@@ -32,6 +37,16 @@ async function submit() {
     <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
       Use the email and password you chose when you registered.
     </p>
+
+    <UAlert
+      v-if="justReset"
+      class="mt-4"
+      color="success"
+      variant="subtle"
+      icon="i-lucide-circle-check"
+      title="Your password is set"
+      description="Sign in with the password you just chose."
+    />
 
     <form class="mt-6 space-y-4" @submit.prevent="submit">
       <UFormField label="Email address" name="email" required>
@@ -74,6 +89,17 @@ async function submit() {
         trailing-icon="i-lucide-arrow-right"
       />
     </form>
+
+    <div class="mt-4 space-y-1 text-sm">
+      <p>
+        <NuxtLink to="/member/forgot" class="text-primary">Forgot password?</NuxtLink>
+      </p>
+      <p class="text-gray-500 dark:text-gray-400">
+        No password yet, or first time here?
+        <NuxtLink to="/member/forgot" class="text-primary">Set your password</NuxtLink>
+        — we email you a link.
+      </p>
+    </div>
 
     <p class="mt-6 text-sm text-gray-500">
       <NuxtLink to="/" class="text-primary">Back to the church site</NuxtLink>

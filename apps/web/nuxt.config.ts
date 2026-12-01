@@ -97,7 +97,10 @@ export default defineNuxtConfig({
         { name: 'theme-color', content: '#052e16' },
         { name: 'mobile-web-app-capable', content: 'yes' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
-        { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' },
+        {
+          name: 'apple-mobile-web-app-status-bar-style',
+          content: 'black-translucent',
+        },
         { name: 'apple-mobile-web-app-title', content: 'AFC Portal' },
         { name: 'msapplication-TileColor', content: '#052e16' },
         { name: 'msapplication-config', content: '/browserconfig.xml' },
@@ -173,6 +176,14 @@ export default defineNuxtConfig({
      * only. Absent means the public membership step is closed.
      */
     membershipTokenSecret: '',
+    /**
+     * Public base URL of the portal as reached from the internet
+     * (AFC-1314). Server-side only; used to build the emailed member
+     * set-password link. Absent means the member set-password email path
+     * is closed and the request route answers 503 — a link built from a
+     * wrong base would silently dead-end in a mailbox.
+     */
+    siteUrl: '',
     /** Signs the session cookie. Required in any environment but local dev. */
     sessionSecret: '',
     /**
@@ -215,7 +226,9 @@ export default defineNuxtConfig({
     '/api/**': { cors: false },
     // The worker script and manifest must revalidate, never stick behind an
     // edge cache: a stale worker or manifest poisons installability checks.
-    '/pwa-sw.js': { headers: { 'cache-control': 'public, max-age=0, must-revalidate' } },
+    '/pwa-sw.js': {
+      headers: { 'cache-control': 'public, max-age=0, must-revalidate' },
+    },
     '/manifest.webmanifest': {
       headers: { 'cache-control': 'public, max-age=0, must-revalidate' },
     },
