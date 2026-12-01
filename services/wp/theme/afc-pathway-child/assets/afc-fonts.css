@@ -1,0 +1,28 @@
+/* AFC self-hosted webfonts — AFC-1304 rev 4 (Fraunces / Figtree / Literata).
+   All three faces are SIL OFL 1.1. The woff2 files are variable fonts
+   (weight axis), downloaded once from Google Fonts and served from this
+   theme; no visitor request touches a third-party font host. */
+
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('fonts/figtree.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('fonts/fraunces.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Literata';
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url('fonts/literata.woff2') format('woff2');
+}
