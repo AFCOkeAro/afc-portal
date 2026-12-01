@@ -44,6 +44,7 @@ const blankForm = (): RegistrationFormInput => ({
   guardian_phone: '',
   guardian_email: '',
   guardian_consent: false,
+  consent_whatsapp: false,
   medical_notes: '',
   allergies: '',
   emergency_contact_name: '',
@@ -364,6 +365,16 @@ function collectFieldErrors(error: {
               placeholder="08012345678"
             />
           </UFormField>
+          <div class="sm:col-span-2">
+            <UCheckbox
+              v-model="form.consent_whatsapp"
+              name="consent_whatsapp"
+              label="Send my ticket and event updates to this WhatsApp number (optional)."
+            />
+            <p class="mt-1 text-xs text-gray-500">
+              For a minor, this uses the guardian phone and the guardian's consent.
+            </p>
+          </div>
         </div>
 
         <!-- Step 4: age -->
@@ -522,6 +533,10 @@ function collectFieldErrors(error: {
             <div>
               <dt class="text-gray-500">Guardian consent</dt>
               <dd>{{ form.guardian_consent ? 'Yes' : 'No' }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">WhatsApp updates</dt>
+              <dd>{{ form.consent_whatsapp ? 'Yes' : 'No' }}</dd>
             </div>
           </dl>
         </div>

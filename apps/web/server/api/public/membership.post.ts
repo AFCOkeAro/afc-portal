@@ -56,6 +56,8 @@ const schema = z.object({
   password: z.string().min(8).max(128).optional(),
   consent_data: z.literal(true),
   consent_media: z.boolean().default(false),
+  /** Public WhatsApp opt-in (AFC-1307). Optional; stored as a consent_records row. */
+  consent_whatsapp: z.boolean().default(false),
   guardian_name: z.string().trim().max(200).optional(),
   guardian_phone: z.string().trim().max(40).optional(),
   guardian_email: z.string().trim().email().max(255).optional().or(z.literal('')),
@@ -319,6 +321,44 @@ async function ensureMemberUser(
   }
 }
 
+/**
+ * Record the public form's WhatsApp opt-in (or explicit refusal) for this
+ * person. The event confirmation leg reads the latest unexpired channel row;
+ * fail closed if the write fails so an old grant cannot be reused.
+ */
+async function writeWhatsappConsent(
+  event: H3Event,
+  serverToken: string,
+  personId: string,
+  granted: boolean,
+  minor: boolean,
+  branchId: string,
+): Promise<void> {
+  try {
+    await directusFetch(event, '/items/consent_records', {
+      method: 'POST',
+      accessToken: serverToken,
+      body: {
+        person: personId,
+        channel: 'whatsapp',
+        granted,
+        consent_type: 'channel',
+        basis: granted ? (minor ? 'guardian' : 'explicit_opt_in') : 'not_applicable',
+        method: 'digital',
+        captured_at: new Date().toISOString(),
+        branch: branchId,
+      },
+    })
+  } catch {
+    throw createError({
+      statusCode: 502,
+      statusMessage:
+        'Your membership was saved, but the WhatsApp preference could not be stored. Submit again to retry.',
+      data: { code: 'membership_consent_failed' },
+    })
+  }
+}
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
   const serverToken = String(config.directusServerToken ?? '')
@@ -489,6 +529,14 @@ export default defineEventHandler(async (event) => {
       normalizeEmail(row.last_name) === normalizeEmail(form.last_name),
   )
   if (exact) {
+    await writeWhatsappConsent(
+      event,
+      serverToken,
+      exact.id,
+      form.consent_whatsapp,
+      minor,
+      branch.id,
+    )
     const account = await ensureMemberUser(
       event,
       serverToken,
@@ -595,6 +643,15 @@ export default defineEventHandler(async (event) => {
     consent_signed_at: nowIso,
     status: 'active',
   })
+
+  await writeWhatsappConsent(
+    event,
+    serverToken,
+    createdId,
+    form.consent_whatsapp,
+    minor,
+    branch.id,
+  )
 
   const account = await ensureMemberUser(
     event,

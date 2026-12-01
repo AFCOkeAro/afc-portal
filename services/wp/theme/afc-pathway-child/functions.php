@@ -220,6 +220,7 @@ function afc_handle_ystc_register() {
 	$occupation    = isset( $_POST['occupation'] ) ? sanitize_text_field( wp_unslash( $_POST['occupation'] ) ) : '';
 	$consent_data  = ! empty( $_POST['consent_data'] );
 	$consent_media = ! empty( $_POST['consent_media'] );
+	$consent_whatsapp = ! empty( $_POST['consent_whatsapp'] );
 	$guardian_name  = isset( $_POST['guardian_name'] ) ? sanitize_text_field( wp_unslash( $_POST['guardian_name'] ) ) : '';
 	$guardian_phone = isset( $_POST['guardian_phone'] ) ? afc_normalize_phone( wp_unslash( $_POST['guardian_phone'] ) ) : '';
 	$guardian_email = isset( $_POST['guardian_email'] ) ? sanitize_email( wp_unslash( $_POST['guardian_email'] ) ) : '';
@@ -290,6 +291,7 @@ function afc_handle_ystc_register() {
 		'password'          => $password,
 		'consent_data'      => true,
 		'consent_media'     => $consent_media,
+		'consent_whatsapp'  => $consent_whatsapp,
 		'guardian_name'     => $guardian_name,
 		'guardian_phone'    => $guardian_phone,
 		'guardian_email'    => $guardian_email,
