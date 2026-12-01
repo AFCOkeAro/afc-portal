@@ -4,10 +4,11 @@ The shared design system for **Apostolic Faith Church** — global, West & Centr
 Africa, the Youth Development department, AFCF campus fellowship, and every AFC
 surface built on top of them.
 
-**Status:** v1.0.1, **approved 2026-10-06** (v1.0.0), with the S-1 anchor-nav fix
-([AFC-199](/AFC/issues/AFC-199)). See
-[`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) §6.5 for the anchor-nav
-active-state contract and §12 for the open decisions.
+**Status:** v1.1.0 — rev 2 **approved 2026-10-06**, rev 3 S-1 anchor-nav fix
+([AFC-199](/AFC/issues/AFC-199)), rev 4 typography refresh
+([AFC-1304](/AFC/issues/AFC-1304)) **pending board approval of the new faces**.
+See [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) §4.1 for the type rationale,
+§6.5 for the anchor-nav active-state contract and §12 for the open decisions.
 
 > Nothing in this package should be merged into a production surface until the board
 > approves it.
@@ -65,6 +66,60 @@ that keeps four departments looking like one organisation.
 ```
 
 Default is `cozy` (44px controls).
+
+---
+
+## Type — the three voices (rev 4)
+
+Board direction 2026-11-30: improved font family, `astryx.atmeta.com` as the
+feel reference. All three faces are **SIL OFL 1.1** — self-hosting and CDN both
+free and permitted. Full rationale in
+[`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) §4.1.
+
+| Role | Token | Face | Fallback stack (in order) |
+| --- | --- | --- | --- |
+| Display | `--afc-font-serif` | **Fraunces** | The Bohemian → Playfair Display → Georgia → Times New Roman → serif |
+| Interface | `--afc-font-sans` | **Figtree** | Inter → system UI stack → sans-serif |
+| Long-form | `--afc-font-read` | **Literata** | Chronicle → Source Serif 4 → Georgia → serif |
+
+Weights in play: Figtree 400/500/600/700; Fraunces 400 (+ italic); Literata
+400 (+ italic). Display stays at **400 weight, leading 1.1** — the astryx
+convention and the approved mockups' convention. Tracking, ramp and the AFC
+label are unchanged (measured).
+
+```html
+<!-- CDN path (mockups) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;1,7..72,400&display=swap" rel="stylesheet">
+```
+
+The commercial production faces (The Bohemian, Chronicle) stay as the second
+entry of each serif stack: a licensed install renders them locally, and buying
+them back remains a named board option, never an assumption.
+
+### Fonts in WordPress
+
+The AFC WordPress themes (`wp-content/themes/bluespace`,
+`infra/wordpress/theme/convocx`) load the faces **in addition to** the two
+token stylesheets — enqueue order does not matter, only that both exist:
+
+```php
+// functions.php — CDN path
+wp_enqueue_style(
+    'afc-webfonts',
+    'https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;1,9..144,400&family=Literata:ital,opsz,wght@0,7..72,400;1,7..72,400&display=swap',
+    array(), null
+);
+```
+
+Self-hosted is equally permitted (OFL): drop the `woff2` files into
+`wp-content/themes/<theme>/fonts/`, register one `@font-face` per family with
+`font-display: swap`, or declare them via `theme.json` → `settings.typography.fontFamilies`.
+Self-hosting is the recommended path for the Oke Aro site: it removes the
+third-party request, keeps the fonts under the church's own origin, and is
+exactly what the OFL licence is for. Never ship a commercial face (The
+Bohemian, Chronicle) in a theme without a web licence on record.
 
 ---
 

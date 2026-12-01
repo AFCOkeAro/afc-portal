@@ -57,7 +57,8 @@ body.afc {
 .afc-num   { font-family: var(--afc-font-mono); font-variant-numeric: tabular-nums; }
 
 /* THE AFC label. Measured: apostolicfaith.org `.subtitle` —
-   12px / Inter / 400 / uppercase / letter-spacing 4px / #090b19.            */
+   12px / interface face (Figtree since rev 4) / 400 / uppercase /
+   letter-spacing 4px / #090b19.                                            */
 .afc-label {
   font-family: var(--afc-font-sans);
   font-size: var(--afc-text-xs);
@@ -156,7 +157,8 @@ html:has(.afc-topbar) { scroll-padding-top: calc(var(--afc-topbar-h) + var(--afc
 
 /* ==========================================================================
    3. BUTTON — measured from production .c_button_link
-   pill · uppercase · letter-spacing 3px · 11px Inter · white on azure
+   pill · uppercase · letter-spacing 3px · 11px interface face (Figtree
+   since rev 4) · white on azure
    ========================================================================== */
 .afc-btn {
   --afc-btn-bg: transparent;
