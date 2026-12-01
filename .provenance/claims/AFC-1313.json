@@ -1,0 +1,19 @@
+{
+  "issue": "AFC-1313",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-01)",
+  "claimedAt": "2026-12-01T12:00:00Z",
+  "paths": [
+    "packages/shared/src/auth.ts",
+    "packages/shared/src/role-matrix.ts",
+    "apps/web/server/utils/admin-catalog.ts",
+    "apps/web/server/utils/custom-grants.ts",
+    "apps/web/server/api/admin/users/[id].patch.ts",
+    "apps/web/server/api/admin/users/index.post.ts",
+    "apps/web/server/api/admin/registration-assistant/ensure.post.ts",
+    "apps/web/pages/admin/roles.vue",
+    ".provenance/claims/AFC-1313.json"
+  ],
+  "status": "Owner/CTO directive 2026-12-01: no new assistant account, but make it easy to make one an assistant from the admin UI. This adds the built-in registration_assistant role (events read, branches read, people own-branch read, event_registrations create/read/update; no finance/exports/delete), a Registration assistant bundle, and a one-click ensure endpoint that creates the Directus role + least-privilege policy + access link + permission rows. It creates no user account. Reviewer of record: MediaTech (CTO) by the owner directive.",
+  "whatTheChangeActuallyDoes": "The admin Roles page now shows a Registration assistant bundle. Clicking Assign people first calls POST /api/admin/registration-assistant/ensure, which idempotently creates the Directus role 'Registration Assistant', its app-access policy, the access link, and exactly the permission rows the registration desk needs, including the own-row directus_users read required for session bootstrap. The role is in the code matrix as registration_assistant (own-branch people and registrations, all-events read so the area-wide YSTC26 event is visible) and in the built-in display-name maps, so assignment and the custom-grant loader agree. No account is created; the admin still picks the person on the People tab."
+}

@@ -556,7 +556,28 @@ function openEditor(user: AdminUser): void {
   }
 }
 
-function assignBundle(bundle: BundleRow): void {
+const ensuringBundle = ref(false)
+
+async function assignBundle(bundle: BundleRow): Promise<void> {
+  actionError.value = ''
+  // The registration-assistant preset owns a dedicated Directus role. Create
+  // it (and its least-privilege policy) on first use, so an area admin never
+  // has to leave this page for the Directus Studio to make someone an
+  // assistant.
+  if (bundle.staffRole === 'registration_assistant') {
+    ensuringBundle.value = true
+    try {
+      await api.post('/api/admin/registration-assistant/ensure', {})
+      await reloadAll()
+    } catch (cause) {
+      actionError.value =
+        (cause as { message?: string }).message ??
+        'Could not prepare the registration assistant role'
+      ensuringBundle.value = false
+      return
+    }
+    ensuringBundle.value = false
+  }
   pendingBundle.value = bundle
   tab.value = 'people'
 }
@@ -729,6 +750,7 @@ await useAsyncData('admin-zones-branches', async () => {
               size="xs"
               color="neutral"
               variant="outline"
+              :loading="ensuringBundle && bundle.staffRole === 'registration_assistant'"
               @click="assignBundle(bundle)"
             />
           </template>
