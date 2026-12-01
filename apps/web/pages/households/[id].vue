@@ -587,6 +587,7 @@ const sections = computed(() => [
       />
 
       <UModal
+        :dismissible="false"
         :open="showLink"
         title="Link a member"
         description="Search active people, then link one into this household."

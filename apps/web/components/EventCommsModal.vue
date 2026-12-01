@@ -277,6 +277,7 @@ async function confirmSend(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     title="Message selected participants"
     :description="`Existing invitation path only — ${registrations.length} selected from ${eventTitle}.`"

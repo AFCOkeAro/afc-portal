@@ -332,6 +332,7 @@ function isOverdue(row: Record<string, unknown>): boolean {
     </UCard>
 
     <UModal
+      :dismissible="false"
       :open="showTemplate"
       title="New tasks from template"
       description="Pick a recurring checklist, a branch and a base date — every step becomes a task."

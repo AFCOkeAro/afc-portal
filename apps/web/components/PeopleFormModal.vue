@@ -141,6 +141,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     :title="person ? 'Edit person' : 'Add person'"
     description="The branch controls who can see this record."

@@ -322,7 +322,10 @@ async function save(): Promise<void> {
     </div>
 
     <UModal
+      :dismissible="false"
       :open="editorOpen"
+      class="sm:!max-w-6xl"
+      :ui="{ content: 'sm:max-w-6xl', body: 'max-h-[78vh] overflow-y-auto' }"
       :title="editing ? `Edit ${editing.key}` : 'New message template'"
       :description="
         editing
@@ -332,7 +335,7 @@ async function save(): Promise<void> {
       @update:open="editorOpen = $event"
     >
       <template #body>
-        <div class="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
+        <div class="grid gap-5 lg:grid-cols-2">
           <div class="grid gap-3">
             <div class="grid gap-3 sm:grid-cols-2">
               <UFormField label="Key" required>
@@ -471,7 +474,8 @@ async function save(): Promise<void> {
                   v-if="emailPreviewHtml"
                   :srcdoc="emailPreviewHtml"
                   title="Email preview"
-                  class="h-96 w-full border-0 bg-white"
+                  sandbox=""
+                  class="h-[34rem] w-full border-0 bg-white"
                 />
                 <p v-else class="whitespace-pre-wrap p-3">
                   {{ previewText || 'Compile the MJML to see the email preview.' }}

@@ -268,6 +268,7 @@ async function submit(): Promise<void> {
 
 <template>
   <UModal
+    :dismissible="false"
     :open="open"
     title="Register group"
     description="One code for the whole submission. Retrying the same code never duplicates members."

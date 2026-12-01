@@ -345,7 +345,7 @@ onMounted(() => {
       </ul>
     </section>
 
-    <UModal v-model:open="showNew" title="Open a funeral case">
+    <UModal :dismissible="false" v-model:open="showNew" title="Open a funeral case">
       <template #body>
         <div class="space-y-3">
           <UFormField label="Link a person (flips their status to deceased)">

@@ -401,6 +401,7 @@ function formatDate(value: string | null | undefined): string {
       </div>
 
       <UModal
+        :dismissible="false"
         :open="showLink"
         title="Link a member"
         description="Search active people, pick a junction role, then link."
@@ -457,6 +458,7 @@ function formatDate(value: string | null | undefined): string {
       </UModal>
 
       <UModal
+        :dismissible="false"
         :open="showGuideForm"
         :title="editingGuide ? 'Edit guide' : 'New guide'"
         description="Guides are ordered Markdown instructions for this department."

@@ -2819,6 +2819,7 @@ watch(
         @saved="refresh()"
       />
       <UModal
+        :dismissible="false"
         v-model:open="showExpenseForm"
         title="Record expense"
         description="Spend against this programme. The branch and zone are copied from the programme — never typed here."
