@@ -1,0 +1,49 @@
+# afc-pathway-child — DEPLOYED BASELINE MANIFEST (AFC-1303)
+#
+# Source of truth: the PRODUCTION WordPress server (https://afcokearo.org,
+#   FastPanel host CT114), directory /www/afcokearo.org/wp-content/themes/afc-pathway-child/.
+# Every file below was downloaded READ-ONLY via SFTP (sftp://192.168.1.119:2222)
+# on 2026-11-30. Nothing on the server was uploaded, edited, chmodded, or deleted.
+# Before this recovery, the deployed tree existed only on the server: the last
+# server updates (2026-11-26 / 2026-11-30) had no matching commits in git.
+#
+# Lines below are `sha256sum` format: <sha256>  <relative path>.
+# Verify this baseline any time with: sha256sum -c DEPLOYED-MANIFEST.txt
+# (run from services/wp/theme/afc-pathway-child/).
+#
+# Per-file server metadata at download time (size in bytes, server mtime):
+#   functions.php                             13550  Nov 30 19:59
+#   style.css                                   874  Nov 26 19:06
+#   theme.json                                 3556  Nov 26 19:06
+#   templates/page-home.html                  1823  Nov 26 14:32
+#   templates/page-ystc26.html                 527  Nov 26 19:13
+#   templates/page-register-confirmation.html 3631  Nov 30 18:57
+#   parts/header.html                          748  Nov 26 14:32
+#   parts/footer.html                         544  Nov 30 16:16
+#   assets/registration.js                    5341  Nov 30 18:46  (server owner: root)
+#   assets/afc.css                          14460  Nov 26 19:13
+#   patterns/final-cta.php                    1409  Nov 30 16:16
+#   patterns/event-meta-band.php              2770  Nov 26 14:32
+#   patterns/programme-accordion.php         2683  Nov 26 19:13
+#   patterns/tba-speakers.php                1095  Nov 26 14:32
+#   patterns/hero.php                        2078  Nov 26 14:32
+#   patterns/registration-embed.php           7447  Nov 30 19:59
+#   patterns/faq.php                          2634  Nov 26 14:32
+#
+a6902ef363c876394cb8f35d5f9540347b47dfcb6d4bae4a12bb9b048a5896ff  assets/afc.css
+3c1924c699b538fb07bb3b17e200743078c4e49b16f30dc4e119f7c08f7b57ad  assets/registration.js
+944634aea17484a2503a5a423af81f5a3ae9eb42d90821accfc8ce2265567ed2  functions.php
+75b4b3832a0bf9b9b39fdec067da59a4b81052e7de95cb678c016075067da99c  parts/footer.html
+faedae84c3b6f174d920def855b57467578e7b9cf45ac31d6bd2e13b056b0d36  parts/header.html
+a5e31bae8327f3c69adbcb2d92eaadf9f7f78b6cd24b5463f3f86e251b11366e  patterns/event-meta-band.php
+86683f08af8fdddaf18f3ca8e201f500fb3aa6b537d583afda4a447e79860340  patterns/faq.php
+ce7e7784077e58a8a106e2273f6d41985b428a1be57a3c793766a647f0ba9840  patterns/final-cta.php
+1d3b32cdd07c566fde2b9d9a545471421ea616158ef609f9a3de345ba3ca8219  patterns/hero.php
+cce22beb1fa9d24de584af7078383b4a3afc1ebfb5ad02a7d3e48318ac0479b8  patterns/programme-accordion.php
+33e287aedc22e3b385fc2a80d6481cf1dc621de83551a7c23b17eea9e027eef6  patterns/registration-embed.php
+9a16629562bfad359f5252a0d1df36cb580f6fe7bfb45600d830e37b6ceb4fa9  patterns/tba-speakers.php
+99452e2f727ce0335d393d860ec3867c7d2c1a3012e0c29b90d2c19504fe1a2e  style.css
+5265e091efed794bd3002114c95f61f6136e4d86725a335a171c4f593f3a21bb  templates/page-home.html
+9ea38a9249669b02ff31820c537bd6dd7df6a838c7cfed134b7d4d6ee84f75be  templates/page-register-confirmation.html
+c37793e2257d7e65d291acc3beaa095a793272dff2bbdee1ff5b44f82fe892a7  templates/page-ystc26.html
+68dc4236028f6c86f294cf97bec5ab5e0450c7a91c30fd33efe49d95dd9f31f9  theme.json
