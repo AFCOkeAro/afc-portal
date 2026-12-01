@@ -50,6 +50,14 @@ http://afc.afcokearo.org {
 	}
 }
 
+# Retired public API host. AFC-1299 cut production over to the loopback-only
+# Directus publish; this block makes the closure explicit rather than letting
+# an unknown Host fall through to Caddy's empty 200. Re-enable only with the
+# allowlist and sign-off below.
+http://afc-api.afcokearo.org {
+	respond 404
+}
+
 # Directus admin/API route — enable only when needed, restricted before use.
 #
 # Preconditions to uncommenting this block:
