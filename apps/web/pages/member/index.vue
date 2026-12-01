@@ -16,6 +16,7 @@ interface MemberProfile {
 interface MemberRegistration {
   id: string
   ticket_code: string | null
+  ticket_qr_data_url: string | null
   registration_status: string | null
   event_title: string | null
   event_start_at: string | null
@@ -172,13 +173,28 @@ function statusLabel(value: string | null): string {
                 {{ statusLabel(registration.registration_status) }}
               </UBadge>
             </div>
-            <div class="mt-4 rounded-md bg-gray-50 p-3 dark:bg-gray-900">
-              <p class="text-xs font-medium uppercase tracking-wide text-gray-500">
-                Ticket code
-              </p>
-              <p class="mt-1 font-mono text-lg font-semibold">
-                {{ registration.ticket_code || 'Pending' }}
-              </p>
+            <div
+              class="mt-4 flex flex-col gap-4 rounded-md bg-gray-50 p-3 dark:bg-gray-900 sm:flex-row sm:items-center"
+            >
+              <img
+                v-if="registration.ticket_qr_data_url"
+                :src="registration.ticket_qr_data_url"
+                alt="Ticket QR code"
+                width="132"
+                height="132"
+                class="rounded bg-white p-2"
+              />
+              <div>
+                <p class="text-xs font-medium uppercase tracking-wide text-gray-500">
+                  Ticket code
+                </p>
+                <p class="mt-1 font-mono text-lg font-semibold">
+                  {{ registration.ticket_code || 'Pending' }}
+                </p>
+                <p class="mt-1 text-xs text-gray-500">
+                  Show this QR at check-in. The same pass is in your ticket email.
+                </p>
+              </div>
             </div>
           </div>
         </div>
