@@ -173,6 +173,33 @@ export default defineNuxtConfig({
      * only. Absent means the public membership step is closed.
      */
     membershipTokenSecret: '',
+    /**
+     * Meta WhatsApp Business Cloud API DIRECT (AFC-1307a, CTO ADR on
+     * AFC-1307 — no BSP). Server-side only, never sent to the browser.
+     * Compose maps these from the WHATSAPP_* names in the host .env
+     * (services/directus/compose.yml, web service). Absent token or
+     * phone-number id means STUB MODE: every WhatsApp leg records its send
+     * instead of delivering it, so a deploy stays safe before the
+     * credentials land. See apps/web/server/utils/whatsapp-transport.ts.
+     */
+    whatsappToken: '',
+    /** WABA phone number id the messages endpoint is scoped to. */
+    whatsappPhoneNumberId: '',
+    /** Graph API version segment; empty pins 21.0 in code. */
+    whatsappApiVersion: '',
+    /**
+     * Meta-approved template names. Set only AFTER Meta approves the
+     * template — a configured name is the deploy-side approval act; empty
+     * means the send is refused `missing_template`, never a forged send.
+     */
+    whatsappTemplateNameTicket: '',
+    /**
+     * One-variable template for staff group digests (AFC-1307a Slice 2b);
+     * empty means digests fall back to the assistant's email.
+     */
+    whatsappTemplateNameDigest: '',
+    /** Template language code, e.g. en_US; empty pins en_US in code. */
+    whatsappTemplateLang: '',
     /** Signs the session cookie. Required in any environment but local dev. */
     sessionSecret: '',
     /**
@@ -200,6 +227,16 @@ export default defineNuxtConfig({
        * legacy event picker (useful for multi-event deployments/tests).
        */
       registrationEventId: '',
+      /**
+       * Public base URL of the portal (compose maps it from the deploy
+       * SITE_URL — no duplicate var). Server-side consumers build public
+       * links from it: the AFC-1307a QR image links inside WhatsApp
+       * template messages (Meta accepts an image only by public link) and
+       * the group-digest staff registrations link. Nothing secret here;
+       * empty means those links are omitted and the text ticket code stays
+       * the source of truth.
+       */
+      siteUrl: '',
     },
   },
 

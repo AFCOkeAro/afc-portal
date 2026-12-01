@@ -181,6 +181,18 @@ services:
       NUXT_MEMBERSHIP_TOKEN_SECRET: ${NUXT_MEMBERSHIP_TOKEN_SECRET:-}
       AFC_RATE_LIMIT_MAX: ${AFC_RATE_LIMIT_MAX:-120}
       NUXT_PUBLIC_REGISTRATION_EVENT_ID: ${NUXT_PUBLIC_REGISTRATION_EVENT_ID:-}
+      # WhatsApp Business Cloud API direct (AFC-1307a, CTO ADR on AFC-1307 —
+      # no BSP). Names only; values resolve from the host .env. Absent token
+      # or phone-number id = stub mode (records, never sends), so a deploy
+      # stays safe before the credentials land. See whatsapp-transport.ts.
+      NUXT_WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      NUXT_WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      NUXT_WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-}
+      # Set only after Meta approves the template; empty = refused, never
+      # a forged send.
+      NUXT_WHATSAPP_TEMPLATE_NAME_TICKET: ${WHATSAPP_TEMPLATE_NAME_TICKET:-}
+      NUXT_WHATSAPP_TEMPLATE_NAME_DIGEST: ${WHATSAPP_TEMPLATE_NAME_DIGEST:-}
+      NUXT_WHATSAPP_TEMPLATE_LANG: ${WHATSAPP_TEMPLATE_LANG:-}
       NUXT_PUBLIC_SITE_URL: ${SITE_URL}
       NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
       # Admin-surface role/policy management (AFC-669, staging parity): the

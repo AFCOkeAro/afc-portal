@@ -358,3 +358,57 @@ export function kioskCheckInRefusal(
   if (needsGuardian && row.guardian_consent !== true) return 'needs_guardian'
   return null
 }
+
+// ---------------------------------------------------------------------------
+// Group registration digest (AFC-1307a Slice 2b). Phone-less group members
+// cannot receive an individual ticket message — there is no number to send
+// to — so the batch sends ONE digest to the registering staff/assistant:
+// participant name + ticket code per phone-less member, plus the staff
+// registrations link where every ticket code and QR is viewable (the event
+// page's registrations tab, `?tab=registrations`, is route-query driven).
+//
+// Ticket codes are Flow-assigned AFTER the batch create (the confirmation
+// Flow runs after the ticket-code assignment step), so a fresh batch's
+// codes are null at digest time: the builder renders an explicit
+// "code pending — use the link" line rather than waiting or guessing.
+// Replay-skipped rows are NOT digest members (they were already digested
+// by their original batch).
+//
+// Pure: no env, no network, no store. The route owns channel resolution
+// and the best-effort send.
+// ---------------------------------------------------------------------------
+
+export interface GroupDigestMember {
+  name: string
+  /** Null until the ticket-code Flow has stamped the row. */
+  ticketCode: string | null
+}
+
+export function buildGroupRegistrationDigestText(input: {
+  eventName: string
+  groupCode: string
+  members: GroupDigestMember[]
+  registrationsUrl: string
+}): string {
+  const header =
+    `Group registration for ${input.eventName || 'the event'} — ` +
+    `group ${input.groupCode || '(no code)'}. ` +
+    `Members without a phone number (${input.members.length}):`
+  const lines = input.members.map((member) => {
+    const name = member.name.trim() || 'Member'
+    const code = (member.ticketCode ?? '').trim()
+    return code === ''
+      ? `- ${name} — ticket code pending, use the link below`
+      : `- ${name} — ticket code ${code}`
+  })
+  const footer =
+    `Ticket codes and QR images: ${input.registrationsUrl} ` +
+    `(registrations tab, group code ${input.groupCode || '(none)'}).`
+  return [header, ...lines, footer].join('\n')
+}
+
+/** Public staff link to the event's registrations tab (codes + QR view). */
+export function groupRegistrationsUrl(publicBaseUrl: string, eventId: string): string {
+  const base = publicBaseUrl.trim().replace(/\/+$/, '')
+  return `${base}/events/${encodeURIComponent(eventId)}?tab=registrations`
+}

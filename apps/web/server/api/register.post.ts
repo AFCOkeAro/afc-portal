@@ -17,6 +17,22 @@ import {
   parseAggregateCount,
   publicDedupeKey,
 } from '../utils/public-registration-guard'
+import {
+  buildConfirmationEmail,
+  buildConfirmationSms,
+  resolveConfirmationRecipients,
+  resolveTicketWhatsappRecipient,
+  sendRegistrationConfirmation,
+  sendTicketWhatsappHook,
+  type TicketWhatsappSendSeam,
+} from '../utils/registration-confirmation'
+import {
+  resolveWhatsappEnv,
+  sendTicketWhatsappTemplate,
+  ticketQrLink,
+  type WhatsappEnv,
+} from '../utils/whatsapp-transport'
+import { TICKET_WHATSAPP_TEMPLATE_KEY, type TicketTemplateRef } from '../utils/ticket-delivery'
 
 /**
  * POST /api/register — the public event registration proxy.
@@ -340,11 +356,14 @@ export default defineEventHandler(async (event) => {
   // the same status the event currently resolves to. Identical shape to a
   // real success, synthesized values, nothing written, no replay flag (it
   // never was a row) — a bot learns nothing a legitimate client doesn't.
+  // The `confirmation` field stays present ('skipped'): no row was written,
+  // so no receipt send could have happened either.
   if (isHoneypotFilled(rawBody)) {
     return {
       id: randomUUID(),
       ticket_code: null,
       registration_status: seatStatus,
+      confirmation: 'skipped' as const,
     }
   }
 
@@ -358,13 +377,15 @@ export default defineEventHandler(async (event) => {
   // reads none of it, so the lookup rides the server token and matches the
   // FULL key in code — a partial probe matches nothing and learns nothing.
   // A store error fails closed (503): the client retries with the same
-  // Idempotency-Key and the retry is safe.
+  // Idempotency-Key and the retry is safe. A replay sends NO new
+  // confirmation: the original create already sent it, and `confirmation:
+  // 'skipped'` keeps the response shape identical to a fresh success.
   const replay = await findDupeReplay(event, serverToken, form)
   if (replay) {
     if (membershipClaim) {
       await linkRegistrationToPerson(event, serverToken, replay.id, membershipClaim.pid)
     }
-    return { ...replay, replay: true as const }
+    return { ...replay, replay: true as const, confirmation: 'skipped' as const }
   }
 
   const created = await createWithRaceGuard(
@@ -381,7 +402,63 @@ export default defineEventHandler(async (event) => {
   if (membershipClaim) {
     await linkRegistrationToPerson(event, serverToken, created.id, membershipClaim.pid)
   }
-  return created
+
+  // AFC-1286 confirmation hook: best-effort receipt with the ticket code +
+  // event details + guardian copy for minors. Runs server-side, AFTER the
+  // create succeeded, and never throws: a mail failure is reported in the
+  // `confirmation` field, never as a 500 over a good registration. No PII
+  // leaves in logs — the structured line carries the registration id,
+  // channel, outcome and reason only.
+  const recipients = resolveConfirmationRecipients(form)
+  const confirmationInput = {
+    registrationId: created.id,
+    registrantFirstName: form.registrant_first_name,
+    eventTitle: eventRow.title,
+    eventStartAt: eventRow.start_at,
+    eventLocation: eventRow.location,
+    ticketCode: created.ticket_code,
+    registrationStatus: seatStatus,
+    ageGroup: form.age_group,
+    guardianName: form.guardian_name ?? null,
+  }
+  const { confirmation } = await sendRegistrationConfirmation({
+    recipients,
+    email: buildConfirmationEmail(confirmationInput),
+    smsText: buildConfirmationSms(confirmationInput),
+    registrationId: created.id,
+    log: (line) => console.info(line),
+  })
+
+  // AFC-1307a WhatsApp leg: same hook, same best-effort contract. The
+  // channel decision is `resolveTicketChannel` (ticket-delivery.ts) — every
+  // gate stays authoritative: template approval, consent, guardian consent
+  // for minors, opt-out, the 20/min ceiling. A skip or failure is logged and
+  // counted, never an error state on the registration. Both gate reads ride
+  // the server token and FAIL CLOSED: an unreadable template or consent
+  // store records `template_not_approved` / an unresolved-consent `skip`,
+  // never a send, and the deploy granting the server policy those reads is
+  // a CTO policy decision recorded outside this code (no grant is widened
+  // here to make the leg pass).
+  const whatsappEnv = resolveWhatsappEnv(useRuntimeConfig(event))
+  const templateRef = await readTicketWhatsappTemplate(event, serverToken)
+  const personConsent = membershipClaim
+    ? await readPersonWhatsappConsent(event, serverToken, membershipClaim.pid)
+    : null
+  const whatsappRecipient = resolveTicketWhatsappRecipient(form, personConsent)
+  const whatsappSeam = whatsappEnv
+    ? makeLiveTicketWhatsappSeam(whatsappEnv, created.id)
+    : undefined
+  await sendTicketWhatsappHook({
+    registrationId: created.id,
+    confirmation: confirmationInput,
+    recipient: whatsappRecipient,
+    template: templateRef ?? { approvalStatus: null, providerTemplateId: null },
+    qrLink: whatsappEnv ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code) : null,
+    seam: whatsappSeam,
+    log: (line) => console.info(line),
+  })
+
+  return { ...created, confirmation }
 })
 
 /**
@@ -1004,6 +1081,9 @@ async function loadPublicEvent(
         limit: 1,
         fields: [
           'id',
+          'title',
+          'start_at',
+          'location',
           'status',
           'visibility',
           'registration_visibility',
@@ -1026,6 +1106,106 @@ async function loadPublicEvent(
     })
   }
   return response.data[0] ?? null
+}
+
+/**
+ * Read the ticket WhatsApp template gate row (message_templates,
+ * TICKET_WHATSAPP_TEMPLATE_KEY) with the server token. Fail closed: an
+ * unreadable store or a missing row returns null and the WhatsApp leg
+ * records `template_not_approved` — an unreadable template gate is a
+ * closed gate, never an open one. The server policy holding no read grant
+ * on message_templates today has the same effect: the leg stays closed
+ * until the deploy grants it (a CTO policy decision, recorded outside this
+ * code — this route never widens a grant to make a send pass).
+ */
+async function readTicketWhatsappTemplate(
+  event: H3Event,
+  serverToken: string,
+): Promise<TicketTemplateRef | null> {
+  try {
+    const response = await directusFetch<{
+      data: Array<{ approval_status: string | null; provider_template_id: string | null }>
+    }>(event, '/items/message_templates', {
+      method: 'GET',
+      accessToken: serverToken,
+      query: {
+        filter: { key: { _eq: TICKET_WHATSAPP_TEMPLATE_KEY } },
+        limit: 1,
+        fields: 'approval_status,provider_template_id',
+      },
+    })
+    const row = response.data[0]
+    if (!row) return null
+    return {
+      approvalStatus: row.approval_status ?? null,
+      providerTemplateId: row.provider_template_id ?? null,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Read a person's CURRENT WhatsApp consent (consent_records, newest first —
+ * the comms_resolve_consent priority: the latest record decides, and a
+ * granted=false record is the opt-out). Fail closed: unreadable or absent
+ * records resolve to null, which the recipient builder maps to
+ * `consentWhatsapp: false` — an unresolved consent is no consent, and the
+ * leg records an honest `no_consent` skip.
+ */
+async function readPersonWhatsappConsent(
+  event: H3Event,
+  serverToken: string,
+  personId: string,
+): Promise<{ consentWhatsapp: boolean; optedOut: boolean } | null> {
+  try {
+    const response = await directusFetch<{ data: Array<{ granted: boolean | null }> }>(
+      event,
+      '/items/consent_records',
+      {
+        method: 'GET',
+        accessToken: serverToken,
+        query: {
+          filter: { person: { _eq: personId }, channel: { _eq: 'whatsapp' } },
+          sort: ['-created_at'],
+          limit: 1,
+          fields: 'granted',
+        },
+      },
+    )
+    const latest = response.data[0]
+    if (!latest) return null
+    return {
+      consentWhatsapp: latest.granted === true,
+      optedOut: latest.granted === false,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Live transport seam for the ticket WhatsApp leg (stub mode leaves this
+ * unset and the hook records on the stub seam instead). sendKey is the
+ * registration id — the communications log's idempotency key per existing
+ * comms patterns.
+ */
+function makeLiveTicketWhatsappSeam(
+  env: WhatsappEnv,
+  registrationId: string,
+): TicketWhatsappSendSeam {
+  return {
+    async send(request) {
+      return sendTicketWhatsappTemplate({
+        env,
+        sendKey: `ticket:${registrationId}`,
+        to: request.to,
+        templateName: env.templateNameTicket,
+        language: env.templateLang,
+        components: request.components,
+      })
+    },
+  }
 }
 
 function fieldErrors(error: { issues: Array<{ path: PropertyKey[]; message: string }> }) {

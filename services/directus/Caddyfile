@@ -1,4 +1,5 @@
-# AFC Church Portal — production Caddyfile (AFC-1283).
+# AFC Church Portal — production Caddyfile (AFC-1283 topology + AFC-1222
+# edge hardening; merged on the AFC-1307a line).
 #
 # Completes the production bundle referenced by services/directus/compose.yml
 # (the `caddy` service mounts this file). Until AFC-1283 it did not exist, so
@@ -17,6 +18,34 @@
 # the Host header but Cloudflare is the only path in. To change a name,
 # replace that one site label and the matching DNS record; nothing else moves.
 #
+# RATE LIMITING (AFC-1222 F1, keyed AFC-1226 H1). The infra-spec §4 outline
+# sketches a Caddy `rate_limit` directive. Stock `caddy:2-alpine`
+# ships no such directive: carrying the sketch here would fail the deploy at
+# config-load time. The public-registration limit is enforced at the Nuxt edge
+# instead (apps/web/server/utils/public-rate-limit.ts, per-IP token bucket
+# keyed on the CDN-attested CF-Connecting-IP or the socket peer — XFF is never
+# trusted for keying), which is also where the 429 + Retry-After answer is
+# shaped. A shared store (Redis) for multi-worker deploys is a CTO
+# deploy-topology decision; when it lands, this file still needs no
+# rate-limit block.
+#
+# XFF HYGIENE (AFC-1226 H1). The portal proxy overwrites X-Forwarded-For with
+# the immediate peer, so a rotating-XFF flood cannot smuggle a spoofed chain
+# past the edge into logs or any XFF reader. The register route does not
+# trust XFF either way; this stanza is log integrity, not a second control.
+# Residual, stated: CF-Connecting-IP passes through untouched (the route's
+# key needs it), so a client that bypasses the CDN and talks to this edge
+# directly can assert any CF-Connecting-IP it likes. Direct-to-origin
+# traffic is an operator firewall question (security groups / Cloudflare
+# Tunnel / allowlist), not something this stanza can attest.
+#
+# EDGE LOG RETENTION (AFC-1222 F6). Access logs roll at 100 MB and are kept
+# 720h (30 days), then age out — the caddy_logs volume in compose.yml makes
+# that retention outlive the container. Cookie/Authorization headers are
+# redacted at write; no edge log holds registration PII beyond the request
+# line. The scheduled history prune for Directus system tables is
+# services/directus/bin/prune-directus-history.sh.
+#
 # DEVIATION from the infra-spec §4 Caddyfile outline, flagged for review: the
 # outline's api block carries a Caddy `rate_limit` directive. The stock
 # caddy:2-alpine image (what compose.yml pins) has no rate_limit module, so a
@@ -30,16 +59,18 @@
 # internet; the operator reaches the admin UI through the loopback publish
 # over an SSH tunnel (compose.directus pattern, AFC-535 least privilege).
 
+{
+	admin off
+}
+
 http://afc.afcokearo.org {
 	encode gzip
 
-	reverse_proxy web:3000 {
-		# Zero-downtime deploys (mirror of staging): hold requests while the
-		# replacement container boots instead of answering 502. Registration
-		# submit is idempotent server-side (ticket code is Flow-assigned, not
-		# client-supplied), so a replayed POST cannot double-register a child.
-		lb_try_duration 60s
-		lb_try_interval 250ms
+		# XFF hygiene (AFC-1226 H1): overwrite the chain with the immediate
+		# peer so a spoofed X-Forwarded-For never reaches the app or the
+		# logs. The register limiter keys on CF-Connecting-IP / socket and
+		# never trusts XFF either way.
+		header_up X-Forwarded-For {remote_host}
 	}
 
 	header {
@@ -69,6 +100,21 @@ http://afc.afcokearo.org {
 #
 # http://afc-api.afcokearo.org {
 # 	encode gzip
+#
+# 	log {
+# 		output file /var/log/caddy/api-access.log {
+# 			roll_size 100mb
+# 			roll_keep 10
+# 			roll_keep_for 720h
+# 		}
+# 		format filter {
+# 			wrap json
+# 			fields {
+# 				request>headers>Cookie redact
+# 				request>headers>Authorization redact
+# 			}
+# 		}
+# 	}
 #
 # 	# Allowlist example — replace the ranges with the operator/office
 # 	# addresses, or use Cloudflare Access instead and leave Caddy open to

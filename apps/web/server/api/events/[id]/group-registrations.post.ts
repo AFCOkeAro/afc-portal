@@ -1,6 +1,9 @@
+import type { H3Event } from 'h3'
 import { registrationFormSchema } from '@afc/shared'
 import {
+  buildGroupRegistrationDigestText,
   groupMemberKey,
+  groupRegistrationsUrl,
   splitGroupReplay,
   toStaffPayload,
 } from '../../../utils/event-registration-completion'
@@ -12,8 +15,16 @@ import {
   listItems,
   resolveBranch,
   throwStoreUnavailable,
+  type PortalScope,
 } from '../../../utils/portal'
 import { requireEventArea } from '../../../utils/event-access'
+import { confirmationTransportFor } from '../../../utils/registration-confirmation'
+import { resolveTicketChannel, type TicketRecipient } from '../../../utils/ticket-delivery'
+import {
+  makeLiveWhatsappTransport,
+  resolveWhatsappEnv,
+  toE164Digits,
+} from '../../../utils/whatsapp-transport'
 
 /** Smallest defensible batch cap: keeps one request inside Directus limits. */
 const MAX_GROUP_MEMBERS = 50
@@ -56,7 +67,9 @@ export default defineEventHandler(async (event) => {
   let eventRow: Record<string, unknown>
   try {
     eventRow = await findScopedItem<Record<string, unknown>>(event, scope, 'events', id, {
-      fields: ['id', 'branch'],
+      // `title` feeds the AFC-1307a group digest line; scoped read of the
+      // same row the route already loads.
+      fields: ['id', 'branch', 'title'],
       scope: eventScopeFilter(scope),
     })
   } catch (error) {
@@ -163,6 +176,21 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // AFC-1307a Slice 2b — ONE digest per batch for the phone-less members,
+  // to the registering staff/assistant's WhatsApp (their own consent gates)
+  // with email fallback. Best-effort: a digest failure is logged, never an
+  // error state on the batch, and the response above is unchanged.
+  await sendGroupDigestBestEffort(event, scope, {
+    eventId: id,
+    eventTitle: String(eventRow.title ?? ''),
+    groupCode,
+    created,
+    actor: {
+      personId: scope.session.user.personId,
+      email: scope.session.user.email,
+    },
+  })
+
   return {
     data: created,
     meta: {
@@ -173,3 +201,173 @@ export default defineEventHandler(async (event) => {
     },
   }
 })
+
+/**
+ * Resolve + send the group digest, swallowing every failure into a single
+ * structured `group_digest` log line (event id, group code, member count,
+ * channel, outcome, reason — never member names or ticket codes).
+ * WhatsApp rides the assistant's OWN consent gates via
+ * `resolveTicketChannel` (no forked rules): latest consent_records row for
+ * their person decides consent/opt-out, an unreadable store resolves to
+ * no consent, and an unconfigured digest template (env
+ * WHATSAPP_TEMPLATE_NAME_DIGEST, set only after Meta approves it) falls
+ * back to email. The email leg rides the AFC-1286 recording transport —
+ * the assistant's session email needs no consent read.
+ */
+async function sendGroupDigestBestEffort(
+  event: H3Event,
+  scope: PortalScope,
+  input: {
+    eventId: string
+    eventTitle: string
+    groupCode: string
+    created: Array<Record<string, unknown>>
+    actor: { personId: string | null; email: string }
+  },
+): Promise<void> {
+  const logLine = (fields: {
+    channel: 'whatsapp' | 'email'
+    outcome: 'queued' | 'sent' | 'skipped' | 'failed'
+    reason: string | null
+    memberCount: number
+  }): void => {
+    console.info(
+      JSON.stringify({
+        event: 'group_digest',
+        event_id: input.eventId,
+        group_code: input.groupCode,
+        member_count: fields.memberCount,
+        channel: fields.channel,
+        outcome: fields.outcome,
+        reason: fields.reason,
+      }),
+    )
+  }
+  try {
+    const phoneless = input.created.filter(
+      (row) => toE164Digits(String(row.phone ?? '')).length < 7,
+    )
+    if (phoneless.length === 0) return
+    const digestText = buildGroupRegistrationDigestText({
+      eventName: input.eventTitle,
+      groupCode: input.groupCode,
+      members: phoneless.map((row) => ({
+        name: `${String(row.registrant_first_name ?? '')} ${String(row.registrant_last_name ?? '')}`.trim(),
+        ticketCode: typeof row.ticket_code === 'string' ? row.ticket_code : null,
+      })),
+      registrationsUrl: groupRegistrationsUrl(
+        String(useRuntimeConfig(event).public?.siteUrl ?? ''),
+        input.eventId,
+      ),
+    })
+
+    const emailFallback = async (reason: string | null): Promise<void> => {
+      try {
+        await confirmationTransportFor('email').send({
+          to: input.actor.email,
+          subject: `Group registration digest — ${input.groupCode}`,
+          text: digestText,
+        })
+        logLine({ channel: 'email', outcome: 'sent', reason, memberCount: phoneless.length })
+      } catch {
+        logLine({ channel: 'email', outcome: 'failed', reason: 'send_failed', memberCount: phoneless.length })
+      }
+    }
+
+    const env = resolveWhatsappEnv(useRuntimeConfig(event))
+    if (!env || env.templateNameDigest === '') {
+      await emailFallback('digest_template_unconfigured')
+      return
+    }
+    const contact = input.actor.personId
+      ? await readAssistantContact(event, scope, input.actor.personId)
+      : null
+    const consent = input.actor.personId
+      ? await readAssistantWhatsappConsent(event, scope, input.actor.personId)
+      : null
+    const recipient: TicketRecipient = {
+      phone: contact?.phone ?? null,
+      consentWhatsapp: consent?.consentWhatsapp === true,
+      consentSms: false,
+      isMinor: contact?.isMinor === true,
+      // An adult staff actor passes the minor rule trivially; a recorded
+      // minor actor honestly falls back (no guardian consent on file).
+      guardianConsent: contact?.isMinor !== true,
+      optedOut: consent?.optedOut === true,
+    }
+    const decision = resolveTicketChannel({
+      recipient,
+      // The digest template is env-wired: the operator sets
+      // WHATSAPP_TEMPLATE_NAME_DIGEST only AFTER Meta approves it, so a
+      // configured name is the deploy-side approval act (stated mapping,
+      // not a forged DB read).
+      template: { approvalStatus: 'approved', providerTemplateId: env.templateNameDigest },
+      // One digest per batch: this message type keeps its own minute
+      // window; the provider-side ceilings still apply.
+      sendsThisMinute: 0,
+    })
+    if (decision.channel !== 'whatsapp') {
+      await emailFallback(decision.reason)
+      return
+    }
+    const transport = makeLiveWhatsappTransport(env)
+    const queued = transport.send({
+      sendKey: `group-digest:${input.eventId}:${input.groupCode}`,
+      channel: 'whatsapp',
+      renderedText: digestText,
+      to: recipient.phone ?? '',
+      templateName: env.templateNameDigest,
+      components: [{ type: 'body', parameters: [{ type: 'text', text: digestText }] }],
+    })
+    if (queued.accepted) {
+      logLine({ channel: 'whatsapp', outcome: 'queued', reason: null, memberCount: phoneless.length })
+    } else {
+      logLine({ channel: 'whatsapp', outcome: 'skipped', reason: 'transport_refused', memberCount: phoneless.length })
+    }
+  } catch {
+    // The whole leg is best-effort: an unexpected failure still leaves the
+    // batch response intact and says so in one countable line.
+    logLine({ channel: 'email', outcome: 'failed', reason: 'digest_error', memberCount: -1 })
+  }
+}
+
+/** The acting staff member's own person contact, scoped read, fail closed. */
+async function readAssistantContact(
+  event: H3Event,
+  scope: PortalScope,
+  personId: string,
+): Promise<{ phone: string | null; isMinor: boolean } | null> {
+  try {
+    const rows = await listItems<{ phone: string | null; is_minor: boolean | null }>(
+      event,
+      scope,
+      'people',
+      { filter: { id: { _eq: personId } }, fields: ['phone', 'is_minor'], limit: 1 },
+    )
+    const row = rows.data[0] ?? null
+    return row ? { phone: row.phone ?? null, isMinor: row.is_minor === true } : null
+  } catch {
+    return null
+  }
+}
+
+/** The acting staff member's own WhatsApp consent, newest first, fail closed. */
+async function readAssistantWhatsappConsent(
+  event: H3Event,
+  scope: PortalScope,
+  personId: string,
+): Promise<{ consentWhatsapp: boolean; optedOut: boolean } | null> {
+  try {
+    const rows = await listItems<{ granted: boolean | null }>(event, scope, 'consent_records', {
+      filter: { person: { _eq: personId }, channel: { _eq: 'whatsapp' } },
+      sort: '-created_at',
+      fields: ['granted'],
+      limit: 1,
+    })
+    const latest = rows.data[0] ?? null
+    if (!latest) return null
+    return { consentWhatsapp: latest.granted === true, optedOut: latest.granted === false }
+  } catch {
+    return null
+  }
+}
