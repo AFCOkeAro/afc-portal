@@ -46,6 +46,26 @@ services:
       NUXT_PUBLIC_DIRECTUS_URL: ${NUXT_PUBLIC_DIRECTUS_URL:-}
       NUXT_DIRECTUS_SERVER_TOKEN: ${NUXT_DIRECTUS_SERVER_TOKEN:-}
       NUXT_DIRECTUS_PUBLIC_TOKEN: ${NUXT_DIRECTUS_PUBLIC_TOKEN:-}
+      # AFC-1256: server-only create-only writer token. Without it the new
+      # registration route fails closed with 503 registration_writer_unavailable.
+      NUXT_DIRECTUS_WRITER_TOKEN: ${NUXT_DIRECTUS_WRITER_TOKEN:-}
+      # AFC-1256: Turnstile secret. Without it NODE_ENV=production fails
+      # closed with 503 bot_verification_unavailable before any seat work.
+      NUXT_TURNSTILE_SECRET_KEY: ${NUXT_TURNSTILE_SECRET_KEY:-}
+      # AFC-1250: Flow-triggered ticket email transport. The SMTP values are
+      # the same mailbox Directus uses; the flow secret is server-only.
+      NUXT_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
+      NUXT_SMTP_PORT: ${EMAIL_SMTP_PORT:-}
+      NUXT_SMTP_USER: ${EMAIL_SMTP_USER:-}
+      NUXT_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD:-}
+      NUXT_SMTP_SECURE: ${EMAIL_SMTP_SECURE:-}
+      NUXT_TICKET_FLOW_SECRET: ${NUXT_TICKET_FLOW_SECRET:-}
+      NUXT_MEMBERSHIP_TOKEN_SECRET: ${NUXT_MEMBERSHIP_TOKEN_SECRET:-}
+      AFC_RATE_LIMIT_MAX: ${AFC_RATE_LIMIT_MAX:-60}
+      NUXT_TICKET_FROM: ${NUXT_TICKET_FROM:-}
+      # AFC-1283: lock the public registration page to one event.
+      NUXT_PUBLIC_REGISTRATION_EVENT_ID: ${NUXT_PUBLIC_REGISTRATION_EVENT_ID:-}
+      NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:-}
       # Staging SHA-proof (AFC-718): runtime fallback for the build SHA the
       # image baked in above. Resolves from the host .env, same as every
       # other entry in this block; empty means the probe reports 'unknown'.
@@ -61,8 +81,22 @@ services:
       # services/staging/.env (mode 600, git-ignored), never in the repo.
       # Absent means POST /api/legal-holds/:id/release answers 503.
       NUXT_LEGAL_HOLD_DATABASE_URL: ${NUXT_LEGAL_HOLD_DATABASE_URL:-}
+      # Demo seed/clear path (AFC-1086): connection string for the demo
+      # seed/clear identity. Staging-only: provisioned out of band in
+      # services/staging/.env (mode 600, git-ignored), never in the repo.
+      # Uses the afc_portal role (superuser on the staging database only),
+      # which is migrator-capable for the seed/clear scripts plus the audit
+      # row. Absent means POST /api/admin/demo/seed|clear answers 503.
+      # Never configure this in production.
+      NUXT_DEMO_DATABASE_URL: ${NUXT_DEMO_DATABASE_URL:-}
       NITRO_HOST: 0.0.0.0
       NITRO_PORT: 3000
+    volumes:
+      # Demo seed scripts beside the server (AFC-1086): the demo routes load
+      # services/directus/seeds/demo/*.sql from beside the server and refuse
+      # with 503 when absent. Mounts the reviewed scripts read-only from the
+      # deploy checkout; the server never writes here.
+      - ../../services/directus/seeds/demo:/app/services/directus/seeds/demo:ro
     expose:
       - '3000'
     healthcheck:
@@ -77,7 +111,14 @@ services:
       start_period: 20s
 
   caddy:
-    image: caddy:2-alpine
+    # AFC-1217: custom Caddy build with the rate_limit module.
+    # Rollback: comment the build block + afc-caddy image line, uncomment
+    # the stock image line, and restore the pre-AFC-1217 Caddyfile.
+    build:
+      context: ../..
+      dockerfile: services/staging/Dockerfile.caddy
+    image: afc-caddy:staging
+    # image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
       web:
