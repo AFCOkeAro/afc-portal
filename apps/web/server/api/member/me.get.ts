@@ -1,5 +1,6 @@
 import { directusFetch } from '../../utils/directus'
 import { readSession } from '../../utils/session'
+import { ticketQrPngDataUrl } from '../../utils/ticket-delivery'
 
 interface PersonRow {
   id: string
@@ -141,6 +142,7 @@ export default defineEventHandler(async (event) => {
       return {
         id: row.id,
         ticket_code: row.ticket_code,
+        ticket_qr_data_url: row.ticket_code ? ticketQrPngDataUrl(row.ticket_code) : null,
         registration_status: row.registration_status,
         event_title: eventRow?.title ?? null,
         event_start_at: eventRow?.start_at ?? null,
