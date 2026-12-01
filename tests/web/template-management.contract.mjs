@@ -42,6 +42,9 @@ describe('template management page', () => {
     assert.match(page, /form\.body/)
     assert.match(page, /form\.variablesText/)
     assert.match(page, /form\.provider_template_id/)
+    assert.match(page, /form\.mjml/)
+    assert.match(page, /message-templates\/preview/)
+    assert.match(page, /iframe/)
   })
 
   it('renders a live preview with sample variable substitution', () => {

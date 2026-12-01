@@ -32,6 +32,7 @@ export interface TemplateInput {
   category?: string
   subject?: string | null
   body?: string
+  mjml?: string
   variables?: string[]
   approval_status?: string
   provider_template_id?: string | null
@@ -46,6 +47,7 @@ export function parseTemplateBody(raw: Record<string, unknown>): TemplateInput {
   if (typeof raw.subject === 'string') out.subject = raw.subject.trim()
   if (raw.subject === null) out.subject = null
   if (typeof raw.body === 'string') out.body = raw.body
+  if (typeof raw.mjml === 'string') out.mjml = raw.mjml
   if (Array.isArray(raw.variables)) {
     out.variables = raw.variables
       .map((value) => String(value).trim())
@@ -95,6 +97,9 @@ export function validateTemplate(input: TemplateInput): void {
   }
   if (input.body !== undefined && input.body.length > 10_000) {
     fields.body = 'Body is too long (max 10,000 characters)'
+  }
+  if (input.mjml !== undefined && input.mjml.length > 100_000) {
+    fields.mjml = 'MJML source is too long (max 100,000 characters)'
   }
   if (
     input.subject !== undefined &&

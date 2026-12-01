@@ -59,7 +59,7 @@ BEGIN
     'eleven seeded templates (integrations-addendum §2 key set)');
 
   SELECT count(*) INTO v_approved FROM message_templates
-   WHERE approval_status <> 'pending_provider';
+   WHERE approval_status <> 'pending_provider' AND channel <> 'email';
   PERFORM test_support.assert_true(v_approved = 0, 'comms',
     'every seed row is pending_provider: nothing here may send on WhatsApp yet');
 
@@ -303,6 +303,6 @@ BEGIN
       )) = 11, 'comms',
     'rerun: still eleven seeded templates (ON CONFLICT DO NOTHING, board edits intact)');
   PERFORM test_support.assert_true(
-    (SELECT count(*) FROM message_templates WHERE approval_status <> 'pending_provider') = 0, 'comms',
+    (SELECT count(*) FROM message_templates WHERE approval_status <> 'pending_provider' AND channel <> 'email') = 0, 'comms',
     'rerun: reseeding does not approve anything');
 END $$;

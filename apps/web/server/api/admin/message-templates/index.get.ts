@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
       accessToken: token,
       query: {
         fields:
-          'id,key,channel,category,subject,approval_status,provider_template_id,body,variables,active,updated_at',
+          'id,key,channel,category,subject,approval_status,provider_template_id,body,mjml,html,variables,active,updated_at',
         sort: 'channel,key',
         limit: -1,
       },

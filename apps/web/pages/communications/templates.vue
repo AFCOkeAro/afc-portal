@@ -10,6 +10,28 @@
  */
 const api = useApi()
 
+const DEFAULT_MJML = `<mjml>
+  <mj-head><mj-title>AFC email</mj-title></mj-head>
+  <mj-body background-color="#F3F6FC" width="600px">
+    <mj-section background-color="#1A63B4" padding="28px" border-radius="16px 16px 0 0">
+      <mj-column>
+        <mj-text color="#ffffff" font-size="12px" letter-spacing="2px" text-transform="uppercase">AFC Oke Aro</mj-text>
+        <mj-text color="#ffffff" font-size="26px" font-weight="700">Email heading</mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-section background-color="#ffffff" padding="28px" border="1px solid #E8F0FA" border-top="0">
+      <mj-column>
+        <mj-text font-size="16px">Hello {{name}},</mj-text>
+        <mj-text font-size="16px" line-height="1.6">Your message goes here.</mj-text>
+        <mj-button href="https://afcokearo.org" background-color="#1A63B4" border-radius="10px">Open the portal</mj-button>
+      </mj-column>
+    </mj-section>
+    <mj-section background-color="#29186B" padding="18px 28px" border-radius="0 0 16px 16px">
+      <mj-column><mj-text color="#ffffff" font-size="12px">YDD Lagos North · events@afcokearo.org</mj-text></mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>`
+
 interface TemplateRow {
   id: string
   key: string
@@ -19,6 +41,7 @@ interface TemplateRow {
   approval_status: string
   provider_template_id: string | null
   body: string
+  mjml: string | null
   variables: string[] | null
   active: boolean
   updated_at: string | null
@@ -89,6 +112,7 @@ const form = reactive({
   category: 'operational',
   subject: '',
   body: '',
+  mjml: '',
   variablesText: '',
   approval_status: 'draft',
   provider_template_id: '',
@@ -102,6 +126,7 @@ function resetForm(): void {
   form.category = 'operational'
   form.subject = ''
   form.body = ''
+  form.mjml = DEFAULT_MJML
   form.variablesText = ''
   form.approval_status = 'draft'
   form.provider_template_id = ''
@@ -124,6 +149,7 @@ function openEdit(row: TemplateRow): void {
   form.category = row.category
   form.subject = row.subject ?? ''
   form.body = row.body
+  form.mjml = row.mjml ?? ''
   form.variablesText = (row.variables ?? []).join(', ')
   form.approval_status = row.approval_status
   form.provider_template_id = row.provider_template_id ?? ''
@@ -132,7 +158,11 @@ function openEdit(row: TemplateRow): void {
 }
 
 const tokens = computed(() => [
-  ...new Set([...form.body.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)].map((m) => m[1]!)),
+  ...new Set(
+    [...`${form.body}\n${form.mjml}`.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)].map(
+      (m) => m[1]!,
+    ),
+  ),
 ])
 
 const previewText = computed(() =>
@@ -149,6 +179,26 @@ const previewSubject = computed(() =>
   ),
 )
 
+const emailPreviewHtml = ref('')
+const compilingPreview = ref(false)
+
+async function compilePreview(): Promise<void> {
+  compilingPreview.value = true
+  saveError.value = ''
+  try {
+    const response = await api.post<{ html: string }>(
+      '/api/admin/message-templates/preview',
+      { mjml: form.mjml, sample },
+    )
+    emailPreviewHtml.value = response.html
+  } catch (cause) {
+    saveError.value =
+      (cause as { message?: string }).message ?? 'Could not compile the MJML preview'
+  } finally {
+    compilingPreview.value = false
+  }
+}
+
 async function save(): Promise<void> {
   saveError.value = ''
   saving.value = true
@@ -159,6 +209,7 @@ async function save(): Promise<void> {
       category: form.category,
       subject: form.subject || null,
       body: form.body,
+      mjml: form.channel === 'email' ? form.mjml : null,
       variables: form.variablesText
         .split(',')
         .map((value: string) => value.trim())
@@ -327,8 +378,20 @@ async function save(): Promise<void> {
               />
             </UFormField>
 
-            <UFormField label="Body" required>
-              <UTextarea v-model="form.body" :rows="8" class="w-full" />
+            <UFormField label="Body / plain-text fallback" required>
+              <UTextarea v-model="form.body" :rows="6" class="w-full" />
+            </UFormField>
+
+            <UFormField
+              v-if="form.channel === 'email'"
+              label="Email design (MJML)"
+              hint="MJML is compiled to responsive email HTML on save and preview."
+            >
+              <UTextarea
+                v-model="form.mjml"
+                :rows="14"
+                class="w-full font-mono text-xs"
+              />
             </UFormField>
 
             <UFormField
@@ -384,17 +447,36 @@ async function save(): Promise<void> {
               </p>
             </div>
 
-            <div
-              v-else-if="form.channel === 'email'"
-              class="overflow-hidden rounded-lg border bg-white text-sm text-gray-900 shadow-sm"
-            >
-              <div class="border-b bg-gray-100 px-3 py-2">
-                <p class="text-[11px] uppercase tracking-wide text-gray-500">Subject</p>
-                <p class="font-medium">{{ previewSubject }}</p>
+            <div v-else-if="form.channel === 'email'" class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[11px] uppercase tracking-wide text-gray-500">Email</p>
+                <UButton
+                  label="Compile preview"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-refresh-cw"
+                  :loading="compilingPreview"
+                  @click="compilePreview()"
+                />
               </div>
-              <p class="whitespace-pre-wrap p-3">
-                {{ previewText || 'Your email preview appears here.' }}
-              </p>
+              <div
+                class="overflow-hidden rounded-lg border bg-white text-sm text-gray-900 shadow-sm"
+              >
+                <div class="border-b bg-gray-100 px-3 py-2">
+                  <p class="text-[11px] uppercase tracking-wide text-gray-500">Subject</p>
+                  <p class="font-medium">{{ previewSubject }}</p>
+                </div>
+                <iframe
+                  v-if="emailPreviewHtml"
+                  :srcdoc="emailPreviewHtml"
+                  title="Email preview"
+                  class="h-96 w-full border-0 bg-white"
+                />
+                <p v-else class="whitespace-pre-wrap p-3">
+                  {{ previewText || 'Compile the MJML to see the email preview.' }}
+                </p>
+              </div>
             </div>
 
             <div v-else class="rounded-lg border bg-white p-3 text-sm text-gray-900">

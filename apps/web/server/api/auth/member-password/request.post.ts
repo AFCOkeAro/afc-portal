@@ -163,7 +163,7 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    await sendMemberPasswordResetEmail({
+    await sendMemberPasswordResetEmail(event, {
       to: email,
       firstName: person.first_name ?? '',
       resetUrl: `${siteUrl}/member/reset?token=${token}`,

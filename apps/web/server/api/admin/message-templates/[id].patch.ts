@@ -1,3 +1,4 @@
+import { compileMjml } from '../../../utils/email-template'
 import {
   assertApprovedProvider,
   parseTemplateBody,
@@ -83,12 +84,24 @@ export default defineEventHandler(async (event) => {
     'category',
     'subject',
     'body',
+    'mjml',
     'variables',
     'approval_status',
     'provider_template_id',
     'active',
   ] as const) {
     if (input[key] !== undefined) patch[key] = input[key]
+  }
+  if (existing.channel === 'email' && input.mjml !== undefined) {
+    try {
+      patch.html = compileMjml(input.mjml)
+    } catch {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'The MJML source could not be compiled',
+        data: { code: 'validation_error', fields: { mjml: 'Invalid MJML' } },
+      })
+    }
   }
   if (Object.keys(patch).length === 0) return { data: existing }
 
