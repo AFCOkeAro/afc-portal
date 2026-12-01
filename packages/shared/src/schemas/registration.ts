@@ -66,6 +66,8 @@ export const registrationFormSchema = z
       })
       .optional(),
     guardian_consent: z.boolean().default(false),
+    /** Optional public WhatsApp ticket-update opt-in (AFC-1307). */
+    consent_whatsapp: z.boolean().default(false),
 
     medical_notes: optionalNote(),
     allergies: optionalNote(),

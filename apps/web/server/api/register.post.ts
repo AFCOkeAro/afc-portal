@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { EventRecord, RegistrationForm } from '@afc/shared'
 import { PUBLIC_REGISTRATION_FIELDS, registrationFormSchema } from '@afc/shared'
 import { DirectusAuthError, directusFetch } from '../utils/directus'
@@ -444,9 +444,28 @@ export default defineEventHandler(async (event) => {
   // here to make the leg pass).
   const whatsappEnv = resolveWhatsappEnv(useRuntimeConfig(event))
   const templateRef = await readTicketWhatsappTemplate(event, serverToken)
-  const personConsent = membershipClaim
+  const preliminaryRecipient = resolveTicketWhatsappRecipient(form, null)
+  let personConsent = membershipClaim
     ? await readPersonWhatsappConsent(event, serverToken, membershipClaim.pid)
     : null
+  if (!membershipClaim && preliminaryRecipient.phone) {
+    // Event-only registration: record the public opt-in/refusal against the
+    // contact hash, then read it back. A failed write fails closed (no send).
+    const wrote = await writeContactWhatsappConsent(
+      event,
+      serverToken,
+      preliminaryRecipient.phone,
+      form.consent_whatsapp === true,
+      preliminaryRecipient.isMinor,
+    )
+    personConsent = wrote
+      ? await readContactWhatsappConsent(
+          event,
+          serverToken,
+          hashContactPhone(preliminaryRecipient.phone),
+        )
+      : null
+  }
   const whatsappRecipient = resolveTicketWhatsappRecipient(form, personConsent)
   const whatsappSeam = whatsappEnv
     ? makeLiveTicketWhatsappSeam(whatsappEnv, created.id)
@@ -1144,6 +1163,84 @@ async function readTicketWhatsappTemplate(
     return {
       approvalStatus: row.approval_status ?? null,
       providerTemplateId: row.provider_template_id ?? null,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Hash a contact phone exactly like the household wizard's consent row
+ * (sha256 over the trimmed number minus cosmetic separators), so an
+ * event-only opt-in can be resolved without a person row.
+ */
+function hashContactPhone(phone: string): string {
+  const normalised = phone.trim().replace(/[\s\-().]+/g, '')
+  return `sha256:${createHash('sha256').update(normalised, 'utf8').digest('hex')}`
+}
+
+/** Write the event-only WhatsApp consent row. Returns false on failure. */
+async function writeContactWhatsappConsent(
+  event: H3Event,
+  serverToken: string,
+  phone: string,
+  granted: boolean,
+  minor: boolean,
+): Promise<boolean> {
+  try {
+    await directusFetch(event, '/items/consent_records', {
+      method: 'POST',
+      accessToken: serverToken,
+      body: {
+        contact_hash: hashContactPhone(phone),
+        channel: 'whatsapp',
+        granted,
+        consent_type: 'channel',
+        basis: granted ? (minor ? 'guardian' : 'explicit_opt_in') : 'not_applicable',
+        method: 'digital',
+        captured_at: new Date().toISOString(),
+      },
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Read the latest unexpired channel consent for a contact hash. */
+async function readContactWhatsappConsent(
+  event: H3Event,
+  serverToken: string,
+  contactHash: string,
+): Promise<{ consentWhatsapp: boolean; optedOut: boolean } | null> {
+  try {
+    const response = await directusFetch<{ data: Array<{ granted: boolean | null }> }>(
+      event,
+      '/items/consent_records',
+      {
+        method: 'GET',
+        accessToken: serverToken,
+        query: {
+          filter: {
+            contact_hash: { _eq: contactHash },
+            channel: { _eq: 'whatsapp' },
+            consent_type: { _eq: 'channel' },
+            _or: [
+              { expires_at: { _null: true } },
+              { expires_at: { _gt: new Date().toISOString() } },
+            ],
+          },
+          sort: ['-created_at', '-id'],
+          limit: 1,
+          fields: 'granted',
+        },
+      },
+    )
+    const latest = response.data[0]
+    if (!latest) return null
+    return {
+      consentWhatsapp: latest.granted === true,
+      optedOut: latest.granted === false,
     }
   } catch {
     return null
