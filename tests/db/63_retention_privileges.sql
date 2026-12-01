@@ -668,10 +668,15 @@ BEGIN
   PERFORM test_support.assert_true(
     'first_name' = ANY(v_cols) AND 'last_name' = ANY(v_cols) AND 'branch' = ANY(v_cols),
     'priv', 'merge contract: people carries the reviewed 0038 identity slice');
+  -- AFC-1296/0076 reviewed slice: the public membership route needs the
+  -- contact/membership/consent columns, so the tripwire moves forward here.
+  -- The table is still not the full v4 record (no household/photo/audit
+  -- surface is asserted here); the next migration that adds a column beyond
+  -- this list must move the assertion again.
   PERFORM test_support.assert_true(
-    NOT ('phone' = ANY(v_cols) OR 'email' = ANY(v_cols)
-         OR 'membership_status' = ANY(v_cols) OR 'guardian' = ANY(v_cols)),
-    'priv', 'merge contract: people is not the full v4 people record yet');
+    'phone' = ANY(v_cols) AND 'email' = ANY(v_cols)
+      AND 'membership_status' = ANY(v_cols) AND 'guardian' = ANY(v_cols),
+    'priv', 'merge contract: people carries the reviewed 0076 membership slice');
 
   PERFORM test_support.assert_true(
     (SELECT count(*) >= 0 FROM people),
