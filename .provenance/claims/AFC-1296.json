@@ -1,0 +1,15 @@
+{
+  "issue": "AFC-1296",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Coder (landed by operator under the 2026-12-01 CTO directive)",
+  "claimedAt": "2026-12-01T12:00:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261130_0076_public_membership_people_grants.sql",
+    "services/directus/schema/migrations/rollback/20261130_0076_public_membership_people_grants.down.sql",
+    "tests/db/106_public_membership_people_grants.sql",
+    ".provenance/claims/AFC-1296.json",
+    "tests/db/63_retention_privileges.sql"
+  ],
+  "status": "Owner/CTO directive 2026-12-01: use judgement on migration reviews and finish the remaining work. 0076 grants only the people columns the public membership route writes; it does not grant id, audit, safeguarding or DELETE. The live staging and production databases already carry these grants (staging was applied by hand before the migration existed). This commit brings Git into line and adds suite 106 for forward/rollback. Reviewer of record: MediaTech (CTO) by the owner directive in the AFC-1296/1299 threads. 63_retention_privileges moves its merge-contract tripwire forward to the reviewed 0076 membership slice; 106 no longer asserts a column (safeguarding_flag) that the migration history does not create.",
+  "whatTheChangeActuallyDoes": "The two-step membership form creates a people row and, for minors, a guardian row as directus_app. Earlier migrations granted only the identity columns plus a few household fields, so the route failed with PostgreSQL 42501 on people. 0076 grants INSERT and UPDATE on exactly the contact/demographic/membership/consent columns the route writes. The down file revokes those columns only. Suite 106 pins the granted columns, the denied id/safeguarding/audit columns, DELETE denial, the rollback, and the forward re-apply."
+}
