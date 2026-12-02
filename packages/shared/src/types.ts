@@ -242,6 +242,10 @@ export interface Person {
   secondary_level?: string | null
   secondary_department?: string | null
   post_secondary_status?: string | null
+  post_secondary_level?: string | null
+  sunday_school_class?: string | null
+  sunday_school_class_updated_at?: string | null
+  education_class_as_of?: string | null
   undergraduate_level?: string | null
   admission_year?: number | null
   course_of_study?: string | null

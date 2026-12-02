@@ -75,6 +75,7 @@ const api = useApi()
 const permissions = usePermissions()
 const id = String(route.params.id)
 const showEdit = ref(false)
+const duplicating = ref(false)
 const showBlessingForm = ref(false)
 const showWalkinForm = ref(false)
 const showGroupForm = ref(false)
@@ -2028,6 +2029,24 @@ onMounted(() => {
   if (canExpenses.value) void loadExpenses()
 })
 
+async function duplicateEvent(): Promise<void> {
+  if (duplicating.value) return
+  duplicating.value = true
+  actionError.value = ''
+  try {
+    const response = await api.post<{
+      data: { id: string }
+      meta: { sessions_copied: number; sessions_error: string | null }
+    }>(`/api/events/${id}/duplicate`, {})
+    await router.push(`/events/${response.data.id}`)
+  } catch (cause) {
+    actionError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not copy that programme.'
+  } finally {
+    duplicating.value = false
+  }
+}
+
 async function afterRegistrationSaved(): Promise<void> {
   selectedRegs.value = new Set()
   await Promise.all([refresh(), loadRollups()])
@@ -2515,6 +2534,15 @@ watch(
             label="Edit programme"
             icon="i-lucide-pencil"
             @click="showEdit = true"
+          />
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            label="Duplicate"
+            icon="i-lucide-copy"
+            :loading="duplicating"
+            @click="duplicateEvent()"
           />
         </div>
       </div>

@@ -100,6 +100,29 @@ export const POST_SECONDARY_STATUS_LABELS: Record<PostSecondaryStatus, string> =
   processing_admission: 'Processing admission',
 }
 
+export const POST_SECONDARY_LEVELS = ['nd_1', 'nd_2', 'hnd_1', 'hnd_2'] as const
+export type PostSecondaryLevel = (typeof POST_SECONDARY_LEVELS)[number]
+export const POST_SECONDARY_LEVEL_LABELS: Record<PostSecondaryLevel, string> = {
+  nd_1: 'ND 1',
+  nd_2: 'ND 2',
+  hnd_1: 'HND 1',
+  hnd_2: 'HND 2',
+}
+
+export const SUNDAY_SCHOOL_CLASSES = [
+  'nursery',
+  'elementary',
+  'junior',
+  'senior',
+] as const
+export type SundaySchoolClassKey = (typeof SUNDAY_SCHOOL_CLASSES)[number]
+export const SUNDAY_SCHOOL_CLASS_LABELS: Record<SundaySchoolClassKey, string> = {
+  nursery: 'Nursery',
+  elementary: 'Elementary',
+  junior: 'Junior',
+  senior: 'Senior',
+}
+
 export const UNDERGRADUATE_LEVELS = ['100', '200', '300', '400', '500', '600'] as const
 export type UndergraduateLevel = (typeof UNDERGRADUATE_LEVELS)[number]
 
