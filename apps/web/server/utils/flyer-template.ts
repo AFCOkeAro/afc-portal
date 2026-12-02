@@ -6,12 +6,16 @@
  * defaults and the bounds here means the admin route, the ticket context and
  * the standalone flyer context all agree on the shape.
  */
-export const FLYER_DESIGNS = ['night', 'gold', 'light'] as const
+export const FLYER_DESIGNS = ['night', 'gold', 'light', 'custom'] as const
 export type FlyerDesign = (typeof FLYER_DESIGNS)[number]
 
 export interface FlyerTemplate {
   design: FlyerDesign
   backgroundUrl: string
+  /** Custom palette; ignored by the three built-in designs. */
+  accentColor: string
+  backgroundColor: string
+  inkColor: string
   /** Top-left strap line; the logo sits on its right. */
   headerText: string
   /** Optional logo image (data URL or https). Empty uses the church seal. */
@@ -33,6 +37,12 @@ function text(value: unknown, fallback: string, max: number): string {
   if (typeof value !== 'string') return fallback
   const trimmed = value.replace(/\s+/g, ' ').trim()
   return (trimmed || fallback).slice(0, max)
+}
+
+function color(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback
+  const hex = value.trim()
+  return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toUpperCase() : fallback
 }
 
 function background(value: unknown): string {
@@ -61,6 +71,9 @@ export function normalizeFlyerTemplate(
   return {
     design,
     backgroundUrl: background(raw.backgroundUrl),
+    accentColor: color(raw.accentColor, '#F5BE00'),
+    backgroundColor: color(raw.backgroundColor, '#090B19'),
+    inkColor: color(raw.inkColor, '#FFFFFF'),
     headerText: text(raw.headerText, 'APOSTOLIC FAITH CHURCH · OKE ARO · PATHWAY', 120),
     logoUrl: background(raw.logoUrl),
     headline: text(raw.headline, 'I’m attending', 80),

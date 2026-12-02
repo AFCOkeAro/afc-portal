@@ -49,6 +49,7 @@ const TABS = [
   { id: 'tasks', label: 'Tasks', icon: 'i-lucide-square-kanban' },
   { id: 'expenses', label: 'Expenses', icon: 'i-lucide-receipt' },
   { id: 'speakers', label: 'Speakers', icon: 'i-lucide-mic' },
+  { id: 'devices', label: 'Devices', icon: 'i-lucide-tablet' },
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
@@ -439,6 +440,220 @@ const canExpenses = computed(() => permissions.can(COLLECTIONS.eventExpenses, 'r
 /* Speakers tab (AFC-843): bookings, hidden without the grant. */
 const canSpeakers = computed(() => permissions.can(COLLECTIONS.eventSpeakers, 'read'))
 
+/* Devices tab (AFC-985 Phase 2): the kiosk/scanner registry. Every self-service
+ * check-in names its device; a volunteer sees the live devices but cannot
+ * enroll or retire one. */
+type DeviceKind = 'kiosk' | 'station' | 'scanner'
+type DeviceScope = 'event' | 'branch'
+interface EventDeviceRow {
+  id: string
+  event: string
+  branch: string | null
+  label: string
+  kind: DeviceKind
+  scope: DeviceScope
+  status: 'active' | 'retired'
+  credential_issued_at: string | null
+  last_seen_at: string | null
+  created_at: string
+  retired_at: string | null
+}
+const canDevices = computed(() => permissions.can(COLLECTIONS.eventDevices, 'read'))
+const canManageDevices = computed(() =>
+  permissions.can(COLLECTIONS.eventDevices, 'create'),
+)
+const devices = ref<EventDeviceRow[]>([])
+const devicesLoading = ref(false)
+const deviceError = ref('')
+const deviceNotice = ref('')
+const showDeviceForm = ref(false)
+const deviceSaving = ref(false)
+const deviceFieldError = ref('')
+const deviceForm = reactive<{ label: string; kind: DeviceKind; scope: DeviceScope }>({
+  label: '',
+  kind: 'kiosk',
+  scope: 'event',
+})
+const deviceKindOptions = [
+  { label: 'Kiosk — self check-in', value: 'kiosk' },
+  { label: 'Scanner — self check-in', value: 'scanner' },
+  { label: 'Station — staff sign-in', value: 'station' },
+]
+const deviceScopeOptions = [
+  { label: 'This event only', value: 'event' },
+  { label: 'Branch — any event', value: 'branch' },
+]
+const showDeviceCredential = ref(false)
+const deviceCredential = ref<{ label: string; path: string } | null>(null)
+const deviceCredentialCopied = ref(false)
+const deviceToRetire = ref<EventDeviceRow | null>(null)
+const deviceRetiring = ref(false)
+const deviceReenrolling = ref<string | null>(null)
+
+const activeDeviceCount = computed(
+  () => devices.value.filter((row: EventDeviceRow) => row.status === 'active').length,
+)
+const retiredDeviceCount = computed(
+  () => devices.value.filter((row: EventDeviceRow) => row.status === 'retired').length,
+)
+const deviceCredentialUrl = computed(() => {
+  if (!deviceCredential.value) return ''
+  const origin = typeof window === 'undefined' ? '' : window.location.origin
+  return `${origin}${deviceCredential.value.path}`
+})
+
+function formatDeviceWhen(value: string | null): string {
+  if (!value) return '—'
+  const when = new Date(value)
+  if (Number.isNaN(when.getTime())) return '—'
+  return when.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function deviceKindLabel(kind: DeviceKind): string {
+  return kind === 'station' ? 'Station' : kind === 'scanner' ? 'Scanner' : 'Kiosk'
+}
+
+function deviceScopeLabel(row: EventDeviceRow): string {
+  return row.scope === 'branch' ? 'Branch · any event' : 'This event only'
+}
+
+async function loadDevices(): Promise<void> {
+  if (!canDevices.value || devicesLoading.value) return
+  devicesLoading.value = true
+  deviceError.value = ''
+  try {
+    const response = await api.get<{ data: EventDeviceRow[] }>(
+      `/api/events/${id}/devices`,
+    )
+    devices.value = response.data
+  } catch (cause) {
+    deviceError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not load the check-in devices'
+  } finally {
+    devicesLoading.value = false
+  }
+}
+
+function openDeviceForm(): void {
+  deviceForm.label = ''
+  deviceForm.kind = 'kiosk'
+  deviceForm.scope = 'event'
+  deviceFieldError.value = ''
+  deviceError.value = ''
+  showDeviceForm.value = true
+}
+
+async function enrollDevice(): Promise<void> {
+  deviceFieldError.value = ''
+  deviceError.value = ''
+  const label = deviceForm.label.trim()
+  if (!label) {
+    deviceFieldError.value = 'Give the device a label the report will show'
+    return
+  }
+  deviceSaving.value = true
+  try {
+    const response = await api.post<{
+      data: {
+        device: EventDeviceRow
+        credential: string | null
+        kioskPath: string | null
+      }
+    }>(`/api/events/${id}/devices`, {
+      label,
+      kind: deviceForm.kind,
+      scope: deviceForm.scope,
+    })
+    showDeviceForm.value = false
+    await loadDevices()
+    if (response.data.kioskPath) {
+      deviceCredential.value = {
+        label: response.data.device.label,
+        path: response.data.kioskPath,
+      }
+      deviceCredentialCopied.value = false
+      showDeviceCredential.value = true
+      deviceNotice.value = ''
+    } else {
+      deviceNotice.value =
+        'Station enrolled. Staff sign in at the desk; no device credential is issued.'
+    }
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    deviceFieldError.value =
+      error.fields?.label ?? error.message ?? 'Could not enroll that device'
+  } finally {
+    deviceSaving.value = false
+  }
+}
+
+async function copyDeviceCredential(): Promise<void> {
+  if (!deviceCredentialUrl.value) return
+  try {
+    await navigator.clipboard.writeText(deviceCredentialUrl.value)
+    deviceCredentialCopied.value = true
+  } catch {
+    deviceCredentialCopied.value = false
+    deviceError.value = 'Copy the link from the box below.'
+  }
+}
+
+async function retireDevice(): Promise<void> {
+  const row = deviceToRetire.value
+  if (!row) return
+  deviceRetiring.value = true
+  deviceError.value = ''
+  try {
+    await api.post(`/api/events/${id}/devices/${row.id}/retire`, {})
+    deviceToRetire.value = null
+    deviceNotice.value = `${row.label} retired. It cannot check anyone in from now.`
+    await loadDevices()
+  } catch (cause) {
+    deviceError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not retire that device'
+  } finally {
+    deviceRetiring.value = false
+  }
+}
+
+async function reenrollDevice(row: EventDeviceRow): Promise<void> {
+  deviceReenrolling.value = row.id
+  deviceError.value = ''
+  deviceNotice.value = ''
+  try {
+    const response = await api.post<{
+      data: {
+        device: EventDeviceRow
+        credential: string | null
+        kioskPath: string | null
+      }
+    }>(`/api/events/${id}/devices/${row.id}/re-enroll`, {})
+    await loadDevices()
+    if (response.data.kioskPath) {
+      deviceCredential.value = {
+        label: response.data.device.label,
+        path: response.data.kioskPath,
+      }
+      deviceCredentialCopied.value = false
+      showDeviceCredential.value = true
+    } else {
+      deviceNotice.value = 'Station re-enrolled. No device credential is issued.'
+    }
+  } catch (cause) {
+    deviceError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not re-enroll that device'
+  } finally {
+    deviceReenrolling.value = null
+  }
+}
+
 /*
  * Attendance capture reads service_type_definitions. Roles without that
  * read (registration assistant is the live example) must not see the
@@ -465,8 +680,11 @@ watch(
 
 /* Flyer tab (AFC-1345): the per-event flyer template is admin-only. */
 interface FlyerTemplateForm {
-  design: 'night' | 'gold' | 'light'
+  design: 'night' | 'gold' | 'light' | 'custom'
   backgroundUrl: string
+  accentColor: string
+  backgroundColor: string
+  inkColor: string
   headerText: string
   logoUrl: string
   headline: string
@@ -483,10 +701,14 @@ const flyerDesigns = [
   { label: 'Night — navy and gold', value: 'night' },
   { label: 'Gold', value: 'gold' },
   { label: 'Light', value: 'light' },
+  { label: 'Custom colours', value: 'custom' },
 ]
 const flyer = reactive<FlyerTemplateForm>({
   design: 'night',
   backgroundUrl: '',
+  accentColor: '#F5BE00',
+  backgroundColor: '#090B19',
+  inkColor: '#FFFFFF',
   headerText: 'APOSTOLIC FAITH CHURCH · OKE ARO · PATHWAY',
   logoUrl: '',
   headline: 'I’m attending',
@@ -503,6 +725,24 @@ const flyerLoading = ref(false)
 const flyerError = ref('')
 const flyerNotice = ref('')
 const flyerLoaded = ref(false)
+
+const flyerPreview = computed(() => {
+  if (flyer.design === 'custom') {
+    return {
+      bg: flyer.backgroundColor || '#090B19',
+      ink: flyer.inkColor || '#FFFFFF',
+      accent: flyer.accentColor || '#F5BE00',
+      muted: '#9CA3AF',
+    }
+  }
+  if (flyer.design === 'gold') {
+    return { bg: '#1A1200', ink: '#FFF8E1', accent: '#FFC928', muted: '#F3E3B0' }
+  }
+  if (flyer.design === 'light') {
+    return { bg: '#F7F3E8', ink: '#14131A', accent: '#A97B00', muted: '#5B5666' }
+  }
+  return { bg: '#090B19', ink: '#FFFFFF', accent: '#F5BE00', muted: '#D4DDEE' }
+})
 
 async function loadFlyer(): Promise<void> {
   if (!canManageFlyer.value || flyerLoading.value) return
@@ -621,6 +861,7 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
     (entry) =>
       (entry.id !== 'expenses' || canExpenses.value) &&
       (entry.id !== 'speakers' || canSpeakers.value) &&
+      (entry.id !== 'devices' || canDevices.value) &&
       (entry.id !== 'flyer' || canManageFlyer.value),
   ),
 )
@@ -637,6 +878,7 @@ watch(
   tab,
   (next: TabId) => {
     if (next === 'checkin') void loadHandouts()
+    if (next === 'devices' && canDevices.value) void loadDevices()
     if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
   },
   { immediate: true },
@@ -3039,6 +3281,271 @@ watch(
       </section>
 
       <!-- REPORTS -->
+      <!-- DEVICES (AFC-985 Phase 2): the kiosk/scanner registry. -->
+      <section v-if="tab === 'devices'" aria-label="Check-in devices" class="mt-4">
+        <UCard>
+          <template #header>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="text-base font-semibold">Check-in devices</h2>
+                <p class="mt-1 text-sm text-gray-500">
+                  Every self-service check-in names the device that performed it. A
+                  retired device stops immediately; the check-ins it already recorded keep
+                  their history.
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-gray-500">
+                  {{ activeDeviceCount }} active · {{ retiredDeviceCount }} retired
+                </span>
+                <UButton
+                  v-if="canManageDevices"
+                  icon="i-lucide-plus"
+                  label="Enroll device"
+                  @click="openDeviceForm()"
+                />
+              </div>
+            </div>
+          </template>
+
+          <UAlert
+            v-if="!canManageDevices"
+            color="info"
+            variant="subtle"
+            class="mb-3"
+            description="Read only: a branch admin enrolls and retires devices."
+          />
+          <UAlert
+            v-if="deviceError"
+            color="error"
+            variant="subtle"
+            class="mb-3"
+            :description="deviceError"
+          />
+          <UAlert
+            v-if="deviceNotice"
+            color="success"
+            variant="subtle"
+            class="mb-3"
+            :description="deviceNotice"
+          />
+
+          <p v-if="devicesLoading" class="py-6 text-center text-sm text-gray-500">
+            Loading devices…
+          </p>
+          <p
+            v-else-if="devices.length === 0"
+            class="rounded-lg border border-dashed border-gray-200 py-8 text-center text-sm text-gray-500 dark:border-gray-700"
+          >
+            No devices enrolled yet. Enroll the kiosk or scanner that will perform self
+            check-in.
+          </p>
+          <div v-else class="overflow-x-auto">
+            <table class="min-w-full text-sm">
+              <thead>
+                <tr
+                  class="text-left text-xs font-semibold uppercase tracking-wide text-gray-500"
+                >
+                  <th class="px-3 py-2">Label</th>
+                  <th class="px-3 py-2">Kind</th>
+                  <th class="px-3 py-2">Usable at</th>
+                  <th class="px-3 py-2">Status</th>
+                  <th class="px-3 py-2">Last seen</th>
+                  <th class="px-3 py-2">Credential</th>
+                  <th class="px-3 py-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="row in devices"
+                  :key="row.id"
+                  class="border-t border-gray-100 align-top dark:border-gray-800"
+                >
+                  <td class="px-3 py-2 font-medium">{{ row.label }}</td>
+                  <td class="px-3 py-2">{{ deviceKindLabel(row.kind) }}</td>
+                  <td class="px-3 py-2">{{ deviceScopeLabel(row) }}</td>
+                  <td class="px-3 py-2">
+                    <span
+                      :class="[
+                        'rounded-full px-2 py-0.5 text-xs font-medium',
+                        row.status === 'active'
+                          ? 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
+                          : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300',
+                      ]"
+                    >
+                      {{ row.status === 'active' ? 'Active' : 'Retired' }}
+                    </span>
+                  </td>
+                  <td class="px-3 py-2">{{ formatDeviceWhen(row.last_seen_at) }}</td>
+                  <td class="px-3 py-2 text-xs text-gray-500">
+                    <span v-if="row.kind === 'station'"
+                      >Staff sign-in · no device credential</span
+                    >
+                    <span v-else-if="row.status === 'retired'">
+                      Revoked {{ formatDeviceWhen(row.retired_at) }}
+                    </span>
+                    <span v-else
+                      >Issued {{ formatDeviceWhen(row.credential_issued_at) }}</span
+                    >
+                  </td>
+                  <td class="px-3 py-2 text-right">
+                    <UButton
+                      v-if="canManageDevices && row.status === 'active'"
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      label="Retire"
+                      @click="deviceToRetire = row"
+                    />
+                    <UButton
+                      v-else-if="canManageDevices"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      label="Re-enroll"
+                      :loading="deviceReenrolling === row.id"
+                      @click="reenrollDevice(row)"
+                    />
+                    <span v-else class="text-xs text-gray-400">Read only</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mt-3 text-xs text-gray-500">
+            A device credential is shown once at enrollment. It is stored as a hash and
+            cannot be retrieved later; re-enroll to issue a new one.
+          </p>
+        </UCard>
+
+        <UModal
+          v-model:open="showDeviceForm"
+          title="Enroll a device"
+          description="Name the device and choose whether it is usable only at this event or anywhere in the branch."
+        >
+          <template #body>
+            <form class="space-y-4" novalidate @submit.prevent="enrollDevice()">
+              <UAlert
+                v-if="deviceFieldError"
+                color="error"
+                variant="subtle"
+                :description="deviceFieldError"
+              />
+              <UFormField
+                label="Label"
+                required
+                hint="What the check-in report will show."
+              >
+                <UInput
+                  v-model="deviceForm.label"
+                  maxlength="120"
+                  placeholder="Kiosk — north door"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Kind">
+                <USelect
+                  v-model="deviceForm.kind"
+                  :items="deviceKindOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Usable at">
+                <USelect
+                  v-model="deviceForm.scope"
+                  :items="deviceScopeOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <p class="text-xs text-gray-500">
+                Enrolling issues a credential once. Copy the kiosk link at that moment; it
+                cannot be shown again.
+              </p>
+              <div class="flex justify-end gap-2">
+                <UButton
+                  color="neutral"
+                  variant="ghost"
+                  label="Cancel"
+                  @click="showDeviceForm = false"
+                />
+                <UButton type="submit" label="Enroll" :loading="deviceSaving" />
+              </div>
+            </form>
+          </template>
+        </UModal>
+
+        <UModal
+          v-model:open="showDeviceCredential"
+          :dismissible="false"
+          title="Device enrolled"
+        >
+          <template #body>
+            <div class="space-y-3">
+              <p class="text-sm">
+                Open this link on
+                <strong>{{ deviceCredential?.label }}</strong
+                >. It is shown once; store it on the device now.
+              </p>
+              <UInput
+                :model-value="deviceCredentialUrl"
+                readonly
+                class="w-full font-mono text-xs"
+              />
+              <UAlert
+                color="warning"
+                variant="subtle"
+                description="Anyone holding this link can check attendees in for this event. Retire the device if it is lost."
+              />
+            </div>
+          </template>
+          <template #footer>
+            <div class="flex w-full justify-end gap-2">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                label="Close"
+                @click="showDeviceCredential = false"
+              />
+              <UButton
+                icon="i-lucide-copy"
+                :label="deviceCredentialCopied ? 'Copied' : 'Copy link'"
+                @click="copyDeviceCredential()"
+              />
+            </div>
+          </template>
+        </UModal>
+
+        <UModal
+          :open="deviceToRetire !== null"
+          title="Retire this device?"
+          @update:open="deviceToRetire = $event ? deviceToRetire : null"
+        >
+          <template #body>
+            <p class="text-sm">
+              Retire <strong>{{ deviceToRetire?.label }}</strong
+              >? From the moment you confirm, it stops checking anyone in. Check-ins it
+              already recorded keep their check-in and their device.
+            </p>
+          </template>
+          <template #footer>
+            <div class="flex w-full justify-end gap-2">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                label="Keep it active"
+                @click="deviceToRetire = null"
+              />
+              <UButton
+                color="error"
+                label="Yes, retire it"
+                :loading="deviceRetiring"
+                @click="retireDevice()"
+              />
+            </div>
+          </template>
+        </UModal>
+      </section>
+
       <section v-if="tab === 'reports'" aria-label="Reports" class="mt-4">
         <div class="flex flex-wrap items-center gap-1">
           <div
@@ -3707,6 +4214,36 @@ watch(
               <UFormField label="Design">
                 <USelect v-model="flyer.design" :items="flyerDesigns" class="w-full" />
               </UFormField>
+              <div
+                v-if="flyer.design === 'custom'"
+                class="grid gap-3 rounded-xl border border-gray-200 p-3 sm:grid-cols-3 dark:border-gray-700"
+              >
+                <UFormField label="Background">
+                  <input
+                    v-model="flyer.backgroundColor"
+                    type="color"
+                    class="h-9 w-full cursor-pointer rounded border border-gray-200 bg-transparent dark:border-gray-700"
+                  />
+                </UFormField>
+                <UFormField label="Main text">
+                  <input
+                    v-model="flyer.inkColor"
+                    type="color"
+                    class="h-9 w-full cursor-pointer rounded border border-gray-200 bg-transparent dark:border-gray-700"
+                  />
+                </UFormField>
+                <UFormField label="Accent">
+                  <input
+                    v-model="flyer.accentColor"
+                    type="color"
+                    class="h-9 w-full cursor-pointer rounded border border-gray-200 bg-transparent dark:border-gray-700"
+                  />
+                </UFormField>
+                <p class="text-xs text-gray-500 sm:col-span-3">
+                  The accent colours the title, header and registration line. Keep enough
+                  contrast between the main text and the background.
+                </p>
+              </div>
               <UFormField
                 label="Background image"
                 hint="JPG, PNG or WebP, up to 10 MB. Rendered to 1080×1080."
@@ -3796,7 +4333,8 @@ watch(
                 Preview
               </p>
               <div
-                class="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-xl border border-gray-200 bg-[#090B19] text-white"
+                class="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-xl border border-gray-200"
+                :style="{ backgroundColor: flyerPreview.bg, color: flyerPreview.ink }"
               >
                 <img
                   v-if="flyer.backgroundUrl"
@@ -3807,7 +4345,8 @@ watch(
                 <div class="relative flex h-full flex-col p-4">
                   <div class="flex items-start justify-between gap-2">
                     <p
-                      class="text-[10px] font-semibold uppercase tracking-wide text-amber-400"
+                      class="text-[10px] font-semibold uppercase tracking-wide"
+                      :style="{ color: flyerPreview.accent }"
                     >
                       {{ flyer.headerText }}
                     </p>
@@ -3819,14 +4358,23 @@ watch(
                     />
                   </div>
                   <p class="mt-2 text-lg font-semibold">{{ flyer.headline }}</p>
-                  <p class="text-2xl font-bold text-amber-400">{{ flyer.title }}</p>
-                  <p class="mt-1 text-xs text-gray-300">{{ flyer.subtitle }}</p>
+                  <p class="text-2xl font-bold" :style="{ color: flyerPreview.accent }">
+                    {{ flyer.title }}
+                  </p>
+                  <p class="mt-1 text-xs" :style="{ color: flyerPreview.muted }">
+                    {{ flyer.subtitle }}
+                  </p>
                   <div class="mt-auto space-y-1">
                     <p class="text-xs">{{ flyer.footer1 }}</p>
-                    <p class="text-xs font-semibold text-amber-400">
+                    <p
+                      class="text-xs font-semibold"
+                      :style="{ color: flyerPreview.accent }"
+                    >
                       {{ flyer.footer2 }}
                     </p>
-                    <p class="text-[10px] text-gray-400">{{ flyer.footer3 }}</p>
+                    <p class="text-[10px]" :style="{ color: flyerPreview.muted }">
+                      {{ flyer.footer3 }}
+                    </p>
                   </div>
                 </div>
               </div>

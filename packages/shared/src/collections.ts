@@ -20,6 +20,8 @@ export const COLLECTIONS = {
   eventRegistrations: 'event_registrations',
   /** Per-event expense records (AFC-801). One row per recorded spend. */
   eventExpenses: 'event_expenses',
+  /** Kiosk/scanner registry with one-time device credentials (AFC-985 Phase 2). */
+  eventDevices: 'event_devices',
   /** Per-event budget lines (AFC-825). Append-only; latest row per category wins. */
   eventBudgets: 'event_budgets',
   /** Spend taxonomy (AFC-825). Seeded with the 0044 eight + other; area admins extend it. */
