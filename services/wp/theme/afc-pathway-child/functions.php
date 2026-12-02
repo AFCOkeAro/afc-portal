@@ -643,6 +643,16 @@ function afc_handle_ystc_register() {
 		'turnstile_token'   => $turnstile,
 	);
 
+	// The portal schema treats an absent optional field as "not supplied".
+	// Drop the form's empty-string sentinels so an unused education sub-field
+	// cannot fail an otherwise complete registration.
+	$membership_payload = array_filter(
+		$membership_payload,
+		static function ( $value ) {
+			return '' !== $value && null !== $value;
+		}
+	);
+
 	$membership_response = afc_post_json( afc_portal_membership_url(), $membership_payload, wp_generate_uuid4() );
 	if ( is_wp_error( $membership_response ) ) {
 		afc_registration_redirect( 'error' );
@@ -655,7 +665,14 @@ function afc_handle_ystc_register() {
 		afc_registration_redirect( 'membership-exists' );
 	}
 	if ( 400 === $membership_code ) {
-		afc_registration_redirect( 'invalid' );
+		$membership_body = json_decode( wp_remote_retrieve_body( $membership_response ), true );
+		$fields = array();
+		if ( isset( $membership_body['data']['fields'] ) && is_array( $membership_body['data']['fields'] ) ) {
+			$fields = array_keys( $membership_body['data']['fields'] );
+		}
+		// Field names only; no values and no personal data.
+		error_log( 'afc_registration_membership_invalid fields=' . implode( ',', array_map( 'sanitize_key', $fields ) ) );
+		afc_registration_redirect( 'invalid', implode( ',', array_map( 'sanitize_key', $fields ) ) );
 	}
 	if ( 200 !== $membership_code && 201 !== $membership_code ) {
 		afc_registration_redirect( 'event-error' );
