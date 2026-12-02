@@ -504,7 +504,10 @@ const activeStations = computed(() =>
 )
 const stationOptions = computed(() => [
   { label: 'No station', value: '' },
-  ...activeStations.value.map((row: EventDeviceRow) => ({ label: row.label, value: row.id })),
+  ...activeStations.value.map((row: EventDeviceRow) => ({
+    label: row.label,
+    value: row.id,
+  })),
 ])
 const deviceCredentialUrl = computed(() => {
   if (!deviceCredential.value) return ''

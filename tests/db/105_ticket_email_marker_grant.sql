@@ -232,9 +232,7 @@ BEGIN
         AND c.table_name = 'event_registrations'
         AND has_column_privilege('directus_app', 'public.event_registrations',
           c.column_name, 'UPDATE')),
-    (SELECT string_agg(f, ',' ORDER BY f)
-       FROM unnest(string_to_array(v_upd, ',')) AS f
-      WHERE f <> 'ticket_email_sent_at'),
+    (SELECT array_to_string(array_remove(string_to_array(v_upd, ','), 'ticket_email_sent_at'), ',')),
     'ticket-email-marker',
     'rollback: the UPDATE set returns to exactly 0021 (25) + idempotency_key -- nothing else moved');
   PERFORM test_support.assert_raises('directus_app',
