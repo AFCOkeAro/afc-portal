@@ -87,6 +87,16 @@ describe('env resolution: names only, stub mode when unset', () => {
     )
   })
 
+  it('normalizes a numeric API version so Graph gets v27.0, not v27', () => {
+    const env = resolveWhatsappEnv({
+      whatsappToken: 't',
+      whatsappPhoneNumberId: 'p',
+      whatsappApiVersion: 27,
+    })
+    assert.equal(env.apiVersion, '27.0')
+    assert.equal(whatsappMessagesUrl(env), 'https://graph.facebook.com/v27.0/p/messages')
+  })
+
   it('pins the defaults the CTO ADR requires (version, language, no template)', () => {
     assert.equal(WHATSAPP_API_VERSION_DEFAULT, '21.0')
     assert.equal(WHATSAPP_TEMPLATE_LANG_DEFAULT, 'en_US')
