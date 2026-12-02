@@ -1,6 +1,6 @@
 <?php
 /**
- * Title: AFC Modern Confirmation
+ * Title: Apostolic Faith Church Modern Confirmation
  * Slug: afc-pathway-child/modern-confirmation
  * Categories: afc
  * Description: PATHWAY registration confirmation — modern ticket card, add-to-calendar, friend invitations (WhatsApp deep link / email), and a client-side shareable flyer. The ticket code in the URL is the bearer key; the page reads only safe event facts.
@@ -79,7 +79,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
               <h2 class="afc-h2">Invite someone.</h2>
             </div>
           </div>
-          <p class="afc-body">Add a friend’s name and phone and/or email. Choose how WhatsApp is sent: <strong>My WhatsApp</strong> opens your own app with the message ready; <strong>Church WhatsApp</strong> sends an approved AFC template from the church. Email is sent by the church. Every invitation is signed by <strong id="afc-inviter-name">you</strong>.</p>
+          <p class="afc-body">Add a friend’s name and phone and/or email. Choose how WhatsApp is sent: <strong>My WhatsApp</strong> opens your own app with the message ready; <strong>Church WhatsApp</strong> sends an approved Apostolic Faith Church template from the church. Email is sent by the church. Every invitation is signed by <strong id="afc-inviter-name">you</strong>.</p>
 
           <div class="invite-channel" role="radiogroup" aria-label="WhatsApp sending method">
             <label class="afc-choice">
@@ -95,7 +95,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
             <input type="checkbox" id="afc-invite-consent">
             <span class="afc-choice__text">I have my friend’s permission to send this WhatsApp invitation. <span class="afc-choice__hint">Required for Church WhatsApp.</span></span>
           </label>
-          <p class="afc-meta" id="afc-invite-mode-note">My WhatsApp opens your app with the message ready. Church WhatsApp sends an approved AFC template from the church.</p>
+          <p class="afc-meta" id="afc-invite-mode-note">My WhatsApp opens your app with the message ready. Church WhatsApp sends an approved Apostolic Faith Church template from the church.</p>
 
           <div class="invite-list" id="afc-invite-rows"></div>
 
@@ -197,7 +197,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
           </div>
           <ol class="next-steps">
             <li><span class="afc-steps__num">1</span><p>Watch for your confirmation email. It repeats your ticket code and includes a calendar file.</p></li>
-            <li><span class="afc-steps__num">2</span><p>Bring the QR or the ticket code to check-in on Dec 25 at the Church Auditorium, Oke Aro.</p></li>
+            <li><span class="afc-steps__num">2</span><p>Bring the QR or the ticket code to check-in on Dec 25 at the Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro.</p></li>
             <li><span class="afc-steps__num">3</span><p>Invite a friend. Every place is free, and a guardian consents for anyone under 18.</p></li>
           </ol>
         </section>
@@ -212,7 +212,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
             <p class="afc-h3" id="afc-event-title" style="margin:0 0 var(--afc-space-4)">Youth Summit + Teen Camp 2026 — PATHWAY</p>
             <dl class="rail-facts">
               <div><dt class="afc-label afc-label--muted">Dates</dt><dd id="afc-event-date">Dec 25–28, 2026</dd></div>
-              <div><dt class="afc-label afc-label--muted">Where</dt><dd id="afc-event-location">Church Auditorium, Oke Aro</dd></div>
+              <div><dt class="afc-label afc-label--muted">Where</dt><dd id="afc-event-location">Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro</dd><dd class="afc-meta">11-17, Folashade Campbell Avenue, Off Matogun Road, Oke Aro, Ogun, Nigeria</dd></div>
               <div><dt class="afc-label afc-label--muted">Fee</dt><dd>Free — no fees</dd></div>
             </dl>
           </div>

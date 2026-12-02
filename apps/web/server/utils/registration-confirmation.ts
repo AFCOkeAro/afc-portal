@@ -205,7 +205,7 @@ export function buildConfirmationSms(input: ConfirmationInput): string {
   const minor = isMinorConfirmation(input.ageGroup)
     ? ' Guardian: accompany the child to the venue.'
     : ''
-  return `AFC ${input.eventTitle} (${date}): ticket ${ticket}. ${statusLine(input.registrationStatus)}${minor}`.slice(
+  return `Apostolic Faith Church ${input.eventTitle} (${date}): ticket ${ticket}. ${statusLine(input.registrationStatus)}${minor}`.slice(
     0,
     480,
   )

@@ -92,7 +92,7 @@ function printBadge(): void {
   display: inline-flex;
   align-items: center;
 }
-/* Pills mean interactive (AFC design system); 44px minimum target. */
+/* Pills mean interactive (Apostolic Faith Church design system); 44px minimum target. */
 .badge-print__button {
   border-radius: var(--afc-radius-pill, 999px);
   background: var(--afc-action-600, blue);

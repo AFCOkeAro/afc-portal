@@ -10,7 +10,7 @@ const user = computed(() => auth.user.value)
     >
       <div class="mx-auto flex max-w-4xl items-center justify-between gap-4 p-4">
         <NuxtLink to="/member" class="font-semibold text-gray-900 dark:text-white">
-          AFC Member
+          Apostolic Faith Church Member
         </NuxtLink>
         <div class="flex items-center gap-3">
           <span class="hidden text-sm text-gray-500 sm:inline">

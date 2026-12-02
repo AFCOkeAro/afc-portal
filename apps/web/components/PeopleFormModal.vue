@@ -39,7 +39,7 @@ const empty = (): PersonFormInput => ({
 
 const form = reactive<PersonFormInput>(empty())
 
-// AFC collects two genders only. No "Unspecified" / "Prefer not to say".
+// Apostolic Faith Church collects two genders only. No "Unspecified" / "Prefer not to say".
 const genderOptions = [
   { label: 'Female', value: 'female' },
   { label: 'Male', value: 'male' },

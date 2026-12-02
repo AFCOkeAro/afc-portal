@@ -1,9 +1,9 @@
 <?php
 /**
- * Title: AFC Modern Home
+ * Title: Apostolic Faith Church Modern Home
  * Slug: afc-pathway-child/modern-home
  * Categories: afc
- * Description: Modern AFC Oke Aro landing page from the AFC-1301 mockups and the AFC-1304 rev 4 type system. The page is static copy with in-page anchors; registration and the event programme live on /ystc26/.
+ * Description: Modern Apostolic Faith Church, Oke Aro landing page from the AFC-1301 mockups and the AFC-1304 rev 4 type system. The page is static copy with in-page anchors; registration and the event programme live on /ystc26/.
  */
 $main = <<<'HTML'
 <main id="main">
@@ -35,7 +35,7 @@ $main = <<<'HTML'
     <div class="band__head">
       <p class="afc-label">Service times · Oke Aro</p>
       <h2 class="afc-h2" id="services-title">Join us this Sunday</h2>
-      <p class="afc-lede">Church Auditorium, Oke Aro. Come as you are — someone will welcome you at the door and show you where to sit. Service times are confirmed with the church office — call ahead if you are travelling from outside Oke Aro.</p>
+      <p class="afc-lede">Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro — 11-17, Folashade Campbell Avenue, Off Matogun Road, Oke Aro, Ogun, Nigeria. Come as you are — someone will welcome you at the door and show you where to sit. Service times are confirmed with the church office — call ahead if you are travelling from outside Oke Aro.</p>
     </div>
     <div class="afc-grid afc-grid--3">
       <div class="service-card">
@@ -89,7 +89,7 @@ $main = <<<'HTML'
         </div>
       </div>
       <figure class="photo-frame">
-        <div class="photo-plate" role="img" aria-label="The choir and orchestra at AFC Oke Aro">
+        <div class="photo-plate" role="img" aria-label="The choir and orchestra at Apostolic Faith Church, Oke Aro">
           <div class="photo-plate__inner">
             <span class="photo-plate__glyph" aria-hidden="true">
               <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
@@ -97,7 +97,7 @@ $main = <<<'HTML'
             <p class="afc-label afc-label--muted photo-plate__label">Choir &amp; orchestra</p>
             <p class="photo-plate__dir">The choir and orchestra minister in nearly every service — a tradition that goes back to 1918.</p>
           </div>
-          <span class="photo-plate__chip">AFC Oke Aro</span>
+          <span class="photo-plate__chip">Apostolic Faith Church, Oke Aro</span>
         </div>
         <figcaption>The choir and orchestra lead worship in nearly every service — a tradition that goes back to 1918.</figcaption>
       </figure>
@@ -116,7 +116,7 @@ $main = <<<'HTML'
         <p class="hero__lede" style="margin-top:var(--afc-space-5)">One combined residential programme for teenagers, youth, and young adults. Four days of Word, skills, identity, and community.</p>
         <ul class="event-meta">
           <li>Dec 25–28, 2026</li>
-          <li>Church Auditorium, Oke Aro <span class="tbc">venue proposed</span></li>
+          <li>Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro<br /><span class="afc-meta">11-17, Folashade Campbell Avenue, Off Matogun Road, Oke Aro, Ogun, Nigeria</span></li>
           <li>Residential · four days</li>
         </ul>
         <span class="badge--free">Free — no fees, no payment step</span>
@@ -127,7 +127,7 @@ $main = <<<'HTML'
         <p id="programme-note" class="band__note" style="margin-top:var(--afc-space-5); color:var(--afc-text-on-dark-muted)">The full day-by-day programme, FAQ, and what-to-bring list live on the event page.</p>
       </div>
       <figure class="photo-frame">
-        <div class="photo-plate photo-plate--dark" role="img" aria-label="Camp meeting at the AFC Oke Aro tabernacle">
+        <div class="photo-plate photo-plate--dark" role="img" aria-label="Camp meeting at the Apostolic Faith Church, Oke Aro tabernacle">
           <div class="photo-plate__inner">
             <span class="photo-plate__glyph" aria-hidden="true">
               <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>

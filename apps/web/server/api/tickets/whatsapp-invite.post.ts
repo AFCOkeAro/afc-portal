@@ -190,7 +190,9 @@ export default defineEventHandler(async (event) => {
           },
           {
             type: 'text',
-            text: eventRow.location || 'Church Auditorium, Oke Aro',
+            text:
+              eventRow.location ||
+              'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro',
           },
         ],
       },

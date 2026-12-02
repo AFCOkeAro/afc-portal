@@ -3122,7 +3122,7 @@ watch(
                   <p
                     class="text-[10px] font-semibold uppercase tracking-wide text-amber-400"
                   >
-                    AFC Oke Aro · Pathway
+                    Apostolic Faith Church, Oke Aro · Pathway
                   </p>
                   <p class="mt-2 text-lg font-semibold">{{ flyer.headline }}</p>
                   <p class="text-2xl font-bold text-amber-400">{{ flyer.title }}</p>

@@ -8,7 +8,7 @@
  */
 useHead({
   titleTemplate: (title) =>
-    title ? `${title} · AFC Church Portal` : 'AFC Church Portal',
+    title ? `${title} · Apostolic Faith Church Portal` : 'Apostolic Faith Church Portal',
 })
 </script>
 

@@ -1,6 +1,6 @@
 <?php
 /**
- * Title: AFC Hero
+ * Title: Apostolic Faith Church Hero
  * Slug: afc-pathway-child/hero
  * Categories: afc
  * Description: PATHWAY hero with Isaiah 30:21, dates, FREE pill, register CTA. No speaker names.
@@ -9,7 +9,7 @@
 <!-- wp:cover {"dimRatio":80,"overlayColor":"ink","minHeight":420,"align":"full"} -->
 <div class="wp-block-cover alignfull" style="min-height:420px"><div class="wp-block-cover__inner-container">
 <!-- wp:paragraph {"fontSize":"small","style":{"typography":{"letterSpacing":"0.25em","textTransform":"uppercase"},"color":{"text":"#FFE9A3"}}} -->
-<p class="has-small-font-size" style="color:#FFE9A3;letter-spacing:0.25em;text-transform:uppercase">Dec 25–28, 2026 · Church Auditorium, Oke Aro (proposed) · Residential</p>
+<p class="has-small-font-size" style="color:#FFE9A3;letter-spacing:0.25em;text-transform:uppercase">Dec 25–28, 2026 · Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro · Residential<br />11-17, Folashade Campbell Avenue, Off Matogun Road, Oke Aro, Ogun, Nigeria</p>
 <!-- /wp:paragraph -->
 <!-- wp:heading {"level":1,"style":{"color":{"text":"#FFFFFF"},"typography":{"fontSize":"clamp(2.6rem,1.8rem + 4vw,4.2rem)"}}} -->
 <h1 style="color:#FFFFFF">PATHWAY</h1>

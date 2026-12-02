@@ -18,7 +18,7 @@
           class="flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
         >
           <UIcon name="i-lucide-church" class="size-6 text-primary-500" />
-          <span class="font-semibold">AFC Church Portal</span>
+          <span class="font-semibold">Apostolic Faith Church Portal</span>
         </NuxtLink>
         <UButton
           to="/login"

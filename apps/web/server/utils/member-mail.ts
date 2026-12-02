@@ -54,12 +54,12 @@ export async function sendMemberPasswordResetEmail(
     process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
   )
   const name = esc(email.firstName || 'there')
-  const fallbackSubject = 'Set your AFC member password'
+  const fallbackSubject = 'Set your Apostolic Faith Church member password'
 
   const fallbackHtml = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
   <div style="max-width:600px;margin:0 auto;padding:24px;">
     <div style="background:#1A63B4;border-radius:16px 16px 0 0;padding:28px;color:#ffffff;">
-      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">AFC Oke Aro</div>
+      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">Apostolic Faith Church, Oke Aro</div>
       <div style="font-size:26px;line-height:1.2;font-weight:700;margin-top:8px;">Member portal access</div>
       <div style="font-size:14px;opacity:.9;margin-top:8px;">Set your password</div>
     </div>
@@ -84,10 +84,10 @@ export async function sendMemberPasswordResetEmail(
 
   const fallbackText =
     `Hello ${name},\n\n` +
-    `Set the password for your AFC member account with this link (works once, expires in 60 minutes):\n\n` +
+    `Set the password for your Apostolic Faith Church member account with this link (works once, expires in 60 minutes):\n\n` +
     `${email.resetUrl}\n\n` +
     `If you did not request this, ignore this email.\n\n` +
-    `AFC Oke Aro\n`
+    `Apostolic Faith Church, Oke Aro\n`
 
   const rendered = await renderEmailTemplate(
     event,

@@ -1,5 +1,5 @@
 /**
- * Nuxt 3 configuration for the AFC Church Portal.
+ * Nuxt 3 configuration for the Apostolic Faith Church Portal.
  *
  * Two things here are deliberate and should not be "tidied":
  *
@@ -101,7 +101,7 @@ export default defineNuxtConfig({
           name: 'apple-mobile-web-app-status-bar-style',
           content: 'black-translucent',
         },
-        { name: 'apple-mobile-web-app-title', content: 'AFC Portal' },
+        { name: 'apple-mobile-web-app-title', content: 'Apostolic Faith Church Portal' },
         { name: 'msapplication-TileColor', content: '#052e16' },
         { name: 'msapplication-config', content: '/browserconfig.xml' },
       ],
@@ -229,7 +229,7 @@ export default defineNuxtConfig({
      */
     memberOtpEnabled: false,
     public: {
-      appName: 'AFC Church Portal',
+      appName: 'Apostolic Faith Church Portal',
       /** Browser-visible Directus URL, for file links and the public form. */
       directusUrl: 'http://localhost:8055',
       /**
