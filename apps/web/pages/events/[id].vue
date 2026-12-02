@@ -52,12 +52,7 @@ const TABS = [
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
-const REPORT_SUBTABS = [
-  'Attendance & units',
-  'Feedback',
-  'Blessings',
-  'Testimonies',
-] as const
+const REPORT_SUBTABS = ['Attendance', 'Feedback', 'Blessings', 'Testimonies'] as const
 
 const route = useRoute()
 const router = useRouter()
@@ -397,7 +392,7 @@ function handoutHref(item: HandoutItem): string {
 }
 
 const rollups = ref<RegistrationRollups | null>(null)
-const reportSubtab = ref<(typeof REPORT_SUBTABS)[number]>('Attendance & units')
+const reportSubtab = ref<(typeof REPORT_SUBTABS)[number]>('Attendance')
 
 /* Overview reach card (moved from Reports): invitations per channel and
  * flyer generations for this programme, both scope-filtered server-side. */
@@ -456,7 +451,7 @@ const canAttendance = computed(() =>
 const reportSubtabs = computed(() =>
   canAttendance.value
     ? REPORT_SUBTABS
-    : REPORT_SUBTABS.filter((sub) => sub !== 'Attendance & units'),
+    : REPORT_SUBTABS.filter((sub) => sub !== 'Attendance'),
 )
 watch(
   canAttendance,
@@ -1305,10 +1300,6 @@ const attendanceBreakdownTotals = computed(() =>
     { male: 0, female: 0, total: 0 },
   ),
 )
-const unitTypeItems = computed(() =>
-  unitTypes.value.map((row: UnitServiceType) => ({ label: row.label, value: row.key })),
-)
-
 const unitSessionItems = computed(() =>
   unitSessions.value.map((row: UnitSessionRow) => ({
     label: `${row.session_date} · ${row.session_name}${
@@ -1508,7 +1499,7 @@ watch(
     if (
       canAttendance.value &&
       nextTab === 'reports' &&
-      nextSub === 'Attendance & units' &&
+      nextSub === 'Attendance' &&
       !unitLoaded.value
     )
       void loadUnitData()
@@ -3068,7 +3059,7 @@ watch(
         </div>
 
         <UCard class="mt-3">
-          <template v-if="reportSubtab === 'Attendance & units'">
+          <template v-if="reportSubtab === 'Attendance'">
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 class="text-sm font-semibold">
@@ -3352,200 +3343,6 @@ watch(
                   </tr>
                 </tbody>
               </table>
-            </div>
-          </template>
-
-          <template v-else-if="reportSubtab === 'Unit reports'">
-            <div v-if="unitLoading" class="py-6 text-center text-sm text-gray-500">
-              Loading sessions…
-            </div>
-            <div v-else>
-              <table v-if="unitSessions.length > 0" class="w-full text-left text-sm">
-                <thead>
-                  <tr class="border-b border-gray-200 dark:border-gray-800">
-                    <th class="py-2 pr-2 font-medium">Date</th>
-                    <th class="py-2 pr-2 font-medium">Session</th>
-                    <th class="py-2 text-right font-medium">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="session in unitSessions"
-                    :key="session.id"
-                    class="border-b border-gray-100 dark:border-gray-800"
-                  >
-                    <td class="py-2 pr-2">{{ session.session_date }}</td>
-                    <td class="py-2 pr-2">{{ session.session_name }}</td>
-                    <td class="py-2 text-right tabular-nums">
-                      {{ unitDisplayTotal(session) ?? '—' }}
-                    </td>
-                  </tr>
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td class="py-2 pr-2 font-semibold" colspan="2">Total</td>
-                    <td class="py-2 text-right font-semibold tabular-nums">
-                      {{ unitTotal }}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-              <div v-else>
-                <p class="text-sm text-gray-500">
-                  No sessions recorded for this programme yet.
-                </p>
-                <UButton
-                  v-if="canEdit"
-                  class="mt-2"
-                  size="sm"
-                  color="neutral"
-                  variant="outline"
-                  label="Open programme settings"
-                  icon="i-lucide-settings"
-                  @click="showEdit = true"
-                />
-              </div>
-              <div
-                v-if="canEdit"
-                class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"
-              >
-                <h3 class="text-sm font-semibold">Record headcount</h3>
-                <UFormField
-                  v-if="unitSessions.length > 0"
-                  label="Session (optional — pick from this programme's list)"
-                >
-                  <USelect
-                    :model-value="unitSessionId"
-                    :items="unitSessionItems"
-                    class="w-full"
-                    @update:model-value="unitPickSession(String($event))"
-                  />
-                </UFormField>
-                <div class="mt-2 grid gap-2 sm:grid-cols-3">
-                  <UFormField label="Session date">
-                    <UInput
-                      v-model="unitDate"
-                      type="date"
-                      class="w-full"
-                      :disabled="unitSessionId !== ''"
-                    />
-                  </UFormField>
-                  <UFormField label="Service type">
-                    <USelect
-                      :model-value="unitType"
-                      :items="unitTypeItems"
-                      class="w-full"
-                      :disabled="unitSessionId !== ''"
-                      @update:model-value="unitPickType(String($event))"
-                    />
-                  </UFormField>
-                  <UFormField label="Session name">
-                    <UInput
-                      v-model="unitName"
-                      type="text"
-                      class="w-full"
-                      :disabled="unitSessionId !== ''"
-                    />
-                  </UFormField>
-                </div>
-                <div v-if="unitCats.length > 0" class="mt-2 grid gap-2 sm:grid-cols-2">
-                  <div v-for="category in unitCats" :key="category">
-                    <UFormField>
-                      <template #label>
-                        <span class="mr-auto">{{ unitCatLabel(category) }}</span>
-                        <UButton
-                          size="xs"
-                          color="neutral"
-                          variant="ghost"
-                          icon="i-lucide-x"
-                          :aria-label="`Remove ${unitCatLabel(category)} row`"
-                          @click="unitRemoveCategory(category)"
-                        />
-                      </template>
-                      <div class="flex gap-2">
-                        <UInput
-                          :model-value="unitCounts[category]?.male ?? null"
-                          type="number"
-                          min="0"
-                          :placeholder="unitSplit ? 'Male' : 'Count'"
-                          class="w-full"
-                          @update:model-value="
-                            unitCounts[category] = {
-                              male: $event === null ? null : Number($event),
-                              female: unitCounts[category]?.female ?? null,
-                            }
-                          "
-                        />
-                        <UInput
-                          v-if="unitSplit"
-                          :model-value="unitCounts[category]?.female ?? null"
-                          type="number"
-                          min="0"
-                          placeholder="Female"
-                          class="w-full"
-                          @update:model-value="
-                            unitCounts[category] = {
-                              male: unitCounts[category]?.male ?? null,
-                              female: $event === null ? null : Number($event),
-                            }
-                          "
-                        />
-                      </div>
-                    </UFormField>
-                  </div>
-                </div>
-                <p
-                  v-if="unitMessage !== ''"
-                  class="mt-2 text-sm"
-                  :class="unitIsError ? 'text-red-600' : 'text-green-700'"
-                >
-                  {{ unitMessage }}
-                </p>
-                <div
-                  v-if="unitAddableCats.length > 0"
-                  class="mt-2 flex flex-wrap items-end gap-2"
-                >
-                  <UFormField label="Add a row" class="min-w-48 flex-1">
-                    <USelect
-                      :model-value="''"
-                      :items="unitAddableItems"
-                      placeholder="Choose a category…"
-                      class="w-full"
-                      @update:model-value="unitAddCategory(String($event))"
-                    />
-                  </UFormField>
-                  <UFormField
-                    v-if="unitCats.includes('other')"
-                    label="Describe Other"
-                    class="min-w-48 flex-1"
-                  >
-                    <UInput
-                      v-model="unitOtherLabel"
-                      placeholder="e.g. Ushers"
-                      class="w-full"
-                    />
-                  </UFormField>
-                </div>
-                <div
-                  v-else-if="unitCats.includes('other')"
-                  class="mt-2 grid gap-2 sm:grid-cols-2"
-                >
-                  <UFormField label="Describe Other">
-                    <UInput
-                      v-model="unitOtherLabel"
-                      placeholder="e.g. Ushers"
-                      class="w-full"
-                    />
-                  </UFormField>
-                </div>
-                <UButton
-                  class="mt-2"
-                  label="Save headcount"
-                  icon="i-lucide-save"
-                  :loading="unitSaving"
-                  @click="submitUnitCapture"
-                />
-              </div>
             </div>
           </template>
 
