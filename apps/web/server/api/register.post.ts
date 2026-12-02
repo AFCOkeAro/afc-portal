@@ -36,10 +36,12 @@ import {
   resolveWhatsappEnv,
   sendTicketWhatsappTemplate,
   ticketQrLink,
+  uploadTicketQrMedia,
   type WhatsappEnv,
 } from '../utils/whatsapp-transport'
 import {
   TICKET_WHATSAPP_TEMPLATE_KEY,
+  ticketQrPng,
   type TicketTemplateRef,
 } from '../utils/ticket-delivery'
 
@@ -509,6 +511,17 @@ export default defineEventHandler(async (event) => {
   const whatsappSeam = whatsappEnv
     ? makeLiveTicketWhatsappSeam(whatsappEnv, created.id)
     : undefined
+  const ticketCode = String(created.ticket_code ?? '').trim()
+  // Prefer an uploaded media id over a public link: it removes CDN/fetch
+  // variables from the header image and is the fallback for Meta 131053.
+  const qrMediaId =
+    whatsappEnv && ticketCode
+      ? await uploadTicketQrMedia(
+          whatsappEnv,
+          ticketQrPng(ticketCode, 16),
+          ticketCode,
+        ).catch(() => null)
+      : null
   await sendTicketWhatsappHook({
     registrationId: created.id,
     confirmation: confirmationInput,
@@ -517,6 +530,7 @@ export default defineEventHandler(async (event) => {
     qrLink: whatsappEnv
       ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code)
       : null,
+    qrMediaId,
     seam: whatsappSeam,
     log: (line) => console.info(line),
   })
