@@ -12,7 +12,9 @@
     "services/wp/theme/afc-pathway-child/functions.php",
     "services/wp/theme/afc-pathway-child/templates/page-register-confirmation.html",
     "tests/web/confirmation-share.contract.mjs",
-    ".provenance/claims/AFC-1330.json"
+    ".provenance/claims/AFC-1330.json",
+    "apps/web/server/utils/public-cors.ts",
+    "apps/web/server/api/tickets/email-invite.options.ts"
   ],
   "status": "Owner directive 2026-12-02: make the registration confirmation page follow the modern AFC theme and add friend invitations, calendar links and a shareable profile/flyer generator. WhatsApp invites use the inviter's own wa.me deep link with a signed message (no Meta template approval); email invites go through the portal SMTP from events@afcokearo.org and are signed from the registration name. The flyer is generated entirely in the browser with canvas, with download and WhatsApp/Instagram/Facebook/TikTok/X/LinkedIn/Telegram share actions. Reviewer of record: MediaTech (CTO).",
   "whatTheChangeActuallyDoes": "Adds a public context endpoint keyed by ticket code that returns only the registrant name, status and event facts, and a public email-invite endpoint that validates the code, rate-limits by IP and code, reads the inviter name from the registration, and sends a branded invitation through the existing SMTP. Replaces the old block confirmation template with a modern pattern using the shared header/footer, ticket QR, .ics and Google Calendar links, repeatable invite rows with country-code phones, and a client-side canvas flyer with photo/name/role, live preview, download, native share and social buttons. Adds a confirmation-only CSS layer and JS asset; no photo or invitee contact is uploaded except the explicit email request."

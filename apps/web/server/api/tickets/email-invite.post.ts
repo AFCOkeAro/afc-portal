@@ -2,6 +2,7 @@ import { createError, defineEventHandler, readBody, setHeader } from 'h3'
 import { emailSchema } from '@afc/shared'
 import nodemailer from 'nodemailer'
 import { directusFetch } from '../../utils/directus'
+import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
 
 interface RegistrationRow {
@@ -38,6 +39,7 @@ function esc(value: string): string {
  * server; the inviter's email/phone is never read.
  */
 export default defineEventHandler(async (event) => {
+  applyPublicCors(event)
   const body = await readBody<Record<string, unknown>>(event)
   const code = typeof body.code === 'string' ? body.code.trim() : ''
   const inviteeName =

@@ -113,6 +113,24 @@ describe('public confirmation API', () => {
     assert.doesNotMatch(route, /inviter_name.*body|body.*inviter_name/)
   })
 
+  it('allows the WordPress confirmation origin to call the public routes', () => {
+    const cors = read('apps/web/server/utils/public-cors.ts')
+    assert.match(cors, /https:\/\/afcokearo\.org/)
+    assert.match(cors, /https:\/\/staging\.afcokearo\.org/)
+    assert.match(cors, /Access-Control-Allow-Origin/)
+    assert.match(
+      read('apps/web/server/api/tickets/context.get.ts'),
+      /applyPublicCors\(event\)/,
+    )
+    assert.match(
+      read('apps/web/server/api/tickets/email-invite.post.ts'),
+      /applyPublicCors\(event\)/,
+    )
+    assert.ok(
+      existsSync(path.join(root, 'apps/web/server/api/tickets/email-invite.options.ts')),
+    )
+  })
+
   it('serves the existing calendar and QR endpoints from the confirmation page', () => {
     assert.ok(
       existsSync(path.join(root, 'apps/web/server/api/tickets/ics/[code].get.ts')),
