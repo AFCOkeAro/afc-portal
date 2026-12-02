@@ -169,7 +169,23 @@ export default defineEventHandler(async (event) => {
       limit: 1,
     },
   )
-  const definition = definitions.data[0]
+  let definition = definitions.data[0]
+  // Programme-only schedule types (panel, talk, Q&A) have no church-service
+  // split definition. Record their headcount against the event defaults, the
+  // same category set the attendance form renders.
+  if (!definition && effectiveType !== 'event') {
+    const fallback = await listItems<DefinitionRow>(
+      event,
+      scope,
+      'service_type_definitions',
+      {
+        filter: { key: { _eq: 'event' }, status: { _eq: 'active' } },
+        fields: ['id', 'key', 'categories'],
+        limit: 1,
+      },
+    )
+    definition = fallback.data[0]
+  }
   if (!definition) {
     throw createError({
       statusCode: 400,
