@@ -13,7 +13,9 @@
     "services/wp/theme/afc-pathway-child/assets/confirmation.js",
     "services/wp/theme/afc-pathway-child/assets/afc-confirmation.css",
     "tests/web/whatsapp-invite-cloud.contract.mjs",
-    ".provenance/claims/AFC-1344.json"
+    ".provenance/claims/AFC-1344.json",
+    "apps/web/server/utils/whatsapp-transport.ts",
+    "tests/web/whatsapp-transport.contract.mjs"
   ],
   "status": "Owner directive 2026-12-02: create and operate an approved `afc_event_invite` WhatsApp template, and let the confirmation page switch between the church WhatsApp Cloud API and the inviter's personal WhatsApp deep link. The Cloud path is gated on the approved template row; personal remains the fallback. The inviter name is read from the ticket registration, never the request body. Reviewer of record: MediaTech (CTO).",
   "whatTheChangeActuallyDoes": "Submits the Meta template `afc_event_invite` and adds migration 0081 with the `event_invite_wa` row (pending_provider until approval). Adds a CORS-enabled public POST /api/tickets/whatsapp-invite that validates the ticket code, rate-limits, reads the approved template row, composes the five body variables and sends through the existing Cloud transport; refuses template_not_approved otherwise. The context route reports whatsapp_invite_available. The confirmation page gains a My WhatsApp / Church WhatsApp radio switch and a friend-permission checkbox; personal uses wa.me, Cloud calls the new route, with a clear fallback when the template is pending."

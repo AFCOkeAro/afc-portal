@@ -111,10 +111,15 @@ export function resolveWhatsappEnv(config: WhatsappRuntimeConfig): WhatsappEnv |
     const text = String(value ?? '').trim()
     return text === '' ? fallback : text
   }
+  // Runtime config can coerce a numeric env value (27.0 -> 27). Graph API
+  // versions need the decimal segment; without it Meta answers 400 with an
+  // unsupported-version error. Pin the segment here, not in every caller.
+  const rawApiVersion = trimmed(config.whatsappApiVersion, WHATSAPP_API_VERSION_DEFAULT)
+  const apiVersion = rawApiVersion.includes('.') ? rawApiVersion : `${rawApiVersion}.0`
   return {
     token,
     phoneNumberId,
-    apiVersion: trimmed(config.whatsappApiVersion, WHATSAPP_API_VERSION_DEFAULT),
+    apiVersion,
     templateNameTicket: trimmed(config.whatsappTemplateNameTicket, ''),
     templateNameDigest: trimmed(config.whatsappTemplateNameDigest, ''),
     templateLang: trimmed(config.whatsappTemplateLang, WHATSAPP_TEMPLATE_LANG_DEFAULT),
