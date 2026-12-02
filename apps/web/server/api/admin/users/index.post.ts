@@ -31,6 +31,7 @@ const BUILT_IN_ROLE_NAMES: Record<string, string> = {
   zone_admin: 'Zone Admin',
   branch_admin: 'Branch Admin',
   registration_assistant: 'Registration Assistant',
+  registration_desk: 'Registration Desk',
   department_leader: 'Department Leader',
   volunteer: 'Volunteer',
   none: 'No Access',

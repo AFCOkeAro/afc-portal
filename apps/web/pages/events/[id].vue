@@ -1077,6 +1077,67 @@ const unitTotal = computed(() =>
     0,
   ),
 )
+
+/**
+ * Event attendance breakdown by sex and age band (owner feedback 2026-12-02).
+ * Ticket check-in is the event-level truth; Unit reports owns the session
+ * headcount captures. Facilitators are identified by participant type before
+ * the age band so a speaker is not double-counted as Youth/Adult.
+ */
+interface AttendanceBreakdownRow {
+  label: string
+  male: number
+  female: number
+  total: number
+}
+
+const attendanceBreakdown = computed<AttendanceBreakdownRow[]>(() => {
+  const rows: AttendanceBreakdownRow[] = [
+    { label: 'Children', male: 0, female: 0, total: 0 },
+    { label: 'Teenagers', male: 0, female: 0, total: 0 },
+    { label: 'Youth', male: 0, female: 0, total: 0 },
+    { label: 'Adult (Senior Friends)', male: 0, female: 0, total: 0 },
+    { label: 'Facilitator', male: 0, female: 0, total: 0 },
+    { label: 'Unspecified', male: 0, female: 0, total: 0 },
+  ]
+  const byLabel = new Map(rows.map((row) => [row.label, row]))
+  for (const registration of event.value?.registrations ?? []) {
+    if (registration.registration_status !== 'attended') continue
+    const category = registration.participant_category ?? 'participant'
+    let label = 'Unspecified'
+    if (category === 'speaker' || category === 'volunteer') {
+      label = 'Facilitator'
+    } else if (category === 'senior_friend' || registration.age_group === 'adult') {
+      label = 'Adult (Senior Friends)'
+    } else if (registration.age_group === 'child') {
+      label = 'Children'
+    } else if (registration.age_group === 'teen') {
+      label = 'Teenagers'
+    } else if (registration.age_group === 'youth') {
+      label = 'Youth'
+    }
+    const row = byLabel.get(label)
+    if (!row) continue
+    if (registration.gender === 'male') row.male += 1
+    else if (registration.gender === 'female') row.female += 1
+    row.total += 1
+  }
+  return rows
+})
+
+const attendanceBreakdownTotals = computed(() =>
+  attendanceBreakdown.value.reduce(
+    (
+      totals: { male: number; female: number; total: number },
+      row: AttendanceBreakdownRow,
+    ) => ({
+      male: totals.male + row.male,
+      female: totals.female + row.female,
+      total: totals.total + row.total,
+    }),
+    { male: 0, female: 0, total: 0 },
+  ),
+)
 const unitTypeItems = computed(() =>
   unitTypes.value.map((row: UnitServiceType) => ({ label: row.label, value: row.key })),
 )
@@ -1084,7 +1145,9 @@ const unitTypeItems = computed(() =>
 const unitSessionItems = computed(() => [
   { label: 'New session — enter details below', value: '' },
   ...unitSessions.value.map((row: UnitSessionRow) => ({
-    label: `${row.session_date} · ${row.session_name}`,
+    label: `${row.session_date} · ${row.session_name}${
+      unitDisplayTotal(row) !== null ? ' · recorded' : ''
+    }`,
     value: String(row.id),
   })),
 ])
@@ -2733,185 +2796,65 @@ watch(
 
         <UCard class="mt-3">
           <template v-if="reportSubtab === 'Attendance'">
-            <div v-if="unitLoading" class="py-6 text-center text-sm text-gray-500">
-              Loading sessions…
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold">
+                  Event attendance by sex and age band
+                </h3>
+                <p class="text-xs text-gray-500">
+                  Based on ticket check-ins. Session-level headcounts live in Unit
+                  reports.
+                </p>
+              </div>
+              <UBadge color="neutral" variant="subtle">
+                {{ attendanceBreakdownTotals.total }} checked in
+              </UBadge>
             </div>
-            <div v-else>
-              <table v-if="unitSessions.length > 0" class="w-full text-left text-sm">
+            <div class="mt-3 overflow-x-auto">
+              <table class="min-w-full text-left text-sm">
                 <thead>
                   <tr class="border-b border-gray-200 dark:border-gray-800">
-                    <th class="py-2 pr-2 font-medium">Date</th>
-                    <th class="py-2 pr-2 font-medium">Session</th>
+                    <th class="py-2 pr-2 font-medium">Group</th>
+                    <th class="py-2 pr-2 text-right font-medium">Male</th>
+                    <th class="py-2 pr-2 text-right font-medium">Female</th>
                     <th class="py-2 text-right font-medium">Total</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr
-                    v-for="session in unitSessions"
-                    :key="session.id"
+                    v-for="row in attendanceBreakdown"
+                    :key="row.label"
                     class="border-b border-gray-100 dark:border-gray-800"
                   >
-                    <td class="py-2 pr-2">{{ session.session_date }}</td>
-                    <td class="py-2 pr-2">{{ session.session_name }}</td>
-                    <td class="py-2 text-right tabular-nums">
-                      {{ unitDisplayTotal(session) ?? '—' }}
-                    </td>
+                    <td class="py-2 pr-2">{{ row.label }}</td>
+                    <td class="py-2 pr-2 text-right tabular-nums">{{ row.male }}</td>
+                    <td class="py-2 pr-2 text-right tabular-nums">{{ row.female }}</td>
+                    <td class="py-2 text-right tabular-nums">{{ row.total }}</td>
                   </tr>
                 </tbody>
                 <tfoot>
-                  <tr>
-                    <td class="py-2 pr-2 font-semibold" colspan="2">Total</td>
-                    <td class="py-2 text-right font-semibold tabular-nums">
-                      {{ unitTotal }}
+                  <tr class="font-semibold">
+                    <td class="py-2 pr-2">Total</td>
+                    <td class="py-2 pr-2 text-right tabular-nums">
+                      {{ attendanceBreakdownTotals.male }}
+                    </td>
+                    <td class="py-2 pr-2 text-right tabular-nums">
+                      {{ attendanceBreakdownTotals.female }}
+                    </td>
+                    <td class="py-2 text-right tabular-nums">
+                      {{ attendanceBreakdownTotals.total }}
                     </td>
                   </tr>
                 </tfoot>
               </table>
-              <p v-else class="text-sm text-gray-500">
-                No sessions recorded for this programme yet.
-              </p>
-              <div
-                v-if="canEdit"
-                class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"
-              >
-                <h3 class="text-sm font-semibold">Record headcount</h3>
-                <UFormField
-                  v-if="unitSessions.length > 0"
-                  label="Session (optional — pick from this programme's list)"
-                >
-                  <USelect
-                    :model-value="unitSessionId"
-                    :items="unitSessionItems"
-                    class="w-full"
-                    @update:model-value="unitPickSession(String($event))"
-                  />
-                </UFormField>
-                <div class="mt-2 grid gap-2 sm:grid-cols-3">
-                  <UFormField label="Session date">
-                    <UInput
-                      v-model="unitDate"
-                      type="date"
-                      class="w-full"
-                      :disabled="unitSessionId !== ''"
-                    />
-                  </UFormField>
-                  <UFormField label="Service type">
-                    <USelect
-                      :model-value="unitType === '' ? 'event' : unitType"
-                      :items="unitTypeItems"
-                      class="w-full"
-                      :disabled="unitSessionId !== ''"
-                      @update:model-value="unitPickType(String($event))"
-                    />
-                  </UFormField>
-                  <UFormField label="Session name">
-                    <UInput
-                      v-model="unitName"
-                      type="text"
-                      class="w-full"
-                      :disabled="unitSessionId !== ''"
-                    />
-                  </UFormField>
-                </div>
-                <div v-if="unitCats.length > 0" class="mt-2 grid gap-2 sm:grid-cols-2">
-                  <div v-for="category in unitCats" :key="category">
-                    <UFormField>
-                      <template #label>
-                        <span class="mr-auto">{{ unitCatLabel(category) }}</span>
-                        <UButton
-                          size="xs"
-                          color="neutral"
-                          variant="ghost"
-                          icon="i-lucide-x"
-                          :aria-label="`Remove ${unitCatLabel(category)} row`"
-                          @click="unitRemoveCategory(category)"
-                        />
-                      </template>
-                      <div class="flex gap-2">
-                        <UInput
-                          :model-value="unitCounts[category]?.male ?? null"
-                          type="number"
-                          min="0"
-                          :placeholder="unitSplit ? 'Male' : 'Count'"
-                          class="w-full"
-                          @update:model-value="
-                            unitCounts[category] = {
-                              male: $event === null ? null : Number($event),
-                              female: unitCounts[category]?.female ?? null,
-                            }
-                          "
-                        />
-                        <UInput
-                          v-if="unitSplit"
-                          :model-value="unitCounts[category]?.female ?? null"
-                          type="number"
-                          min="0"
-                          placeholder="Female"
-                          class="w-full"
-                          @update:model-value="
-                            unitCounts[category] = {
-                              male: unitCounts[category]?.male ?? null,
-                              female: $event === null ? null : Number($event),
-                            }
-                          "
-                        />
-                      </div>
-                    </UFormField>
-                  </div>
-                </div>
-                <p
-                  v-if="unitMessage !== ''"
-                  class="mt-2 text-sm"
-                  :class="unitIsError ? 'text-red-600' : 'text-green-700'"
-                >
-                  {{ unitMessage }}
-                </p>
-                <div
-                  v-if="unitAddableCats.length > 0"
-                  class="mt-2 flex flex-wrap items-end gap-2"
-                >
-                  <UFormField label="Add a row" class="min-w-48 flex-1">
-                    <USelect
-                      :model-value="''"
-                      :items="unitAddableItems"
-                      placeholder="Choose a category…"
-                      class="w-full"
-                      @update:model-value="unitAddCategory(String($event))"
-                    />
-                  </UFormField>
-                  <UFormField
-                    v-if="unitCats.includes('other')"
-                    label="Describe Other"
-                    class="min-w-48 flex-1"
-                  >
-                    <UInput
-                      v-model="unitOtherLabel"
-                      placeholder="e.g. Ushers"
-                      class="w-full"
-                    />
-                  </UFormField>
-                </div>
-                <div
-                  v-else-if="unitCats.includes('other')"
-                  class="mt-2 grid gap-2 sm:grid-cols-2"
-                >
-                  <UFormField label="Describe Other">
-                    <UInput
-                      v-model="unitOtherLabel"
-                      placeholder="e.g. Ushers"
-                      class="w-full"
-                    />
-                  </UFormField>
-                </div>
-                <UButton
-                  class="mt-2"
-                  label="Save headcount"
-                  icon="i-lucide-save"
-                  :loading="unitSaving"
-                  @click="submitUnitCapture"
-                />
-              </div>
             </div>
+            <p
+              v-if="attendanceBreakdownTotals.total === 0"
+              class="mt-3 text-sm text-gray-500"
+            >
+              No one has been checked in yet. Use the Check-in tab to mark registrations
+              attended.
+            </p>
           </template>
 
           <template v-else-if="reportSubtab === 'Blessings'">

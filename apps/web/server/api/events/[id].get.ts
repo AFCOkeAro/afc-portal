@@ -163,12 +163,16 @@ export default defineEventHandler(async (event): Promise<EventDetail> => {
     // filters would hide a visitor whose branch is null, so this one lookup
     // rides the server token and returns no name/contact field.
     const people = await directusFetch<{
-      data: Array<{ id: string; person_type: string | null }>
+      data: Array<{
+        id: string
+        person_type: string | null
+        gender: 'male' | 'female' | 'unspecified' | null
+      }>
     }>(event, '/items/people', {
       accessToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
       query: {
         filter: JSON.stringify({ id: { _in: personIds } }),
-        fields: 'id,person_type',
+        fields: 'id,person_type,gender',
         limit: -1,
       },
     }).catch(() => null)
@@ -177,10 +181,17 @@ export default defineEventHandler(async (event): Promise<EventDetail> => {
         .filter((person) => person.person_type === 'visitor')
         .map((person) => String(person.id)),
     )
+    const genders = new Map(
+      (people?.data ?? []).map((person) => [String(person.id), person.gender]),
+    )
     registrations = registrations.map((registration) => ({
       ...registration,
       visitor:
         typeof registration.person === 'string' && visitorIds.has(registration.person),
+      gender:
+        typeof registration.person === 'string'
+          ? (genders.get(registration.person) ?? null)
+          : null,
     }))
   }
 

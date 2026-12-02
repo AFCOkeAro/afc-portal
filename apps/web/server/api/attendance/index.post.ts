@@ -62,6 +62,8 @@ export default defineEventHandler(async (event) => {
         end_time: form.end_time ?? null,
         venue: form.venue ?? null,
         speaker: form.speaker ?? null,
+        public_visible: form.public_visible,
+        requires_checkout: form.requires_checkout,
         headcount_men: form.headcount_men,
         headcount_women: form.headcount_women,
         headcount_children: form.headcount_children,

@@ -25,6 +25,8 @@ const FIELDS = [
   'headcount_men',
   'headcount_women',
   'headcount_children',
+  'public_visible',
+  'requires_checkout',
   'recorded_by',
   'recorded_at',
 ]
@@ -35,7 +37,12 @@ export default defineEventHandler(async (event) => {
 
   const query = getQuery(event)
   const page = Math.max(1, Number(query.page) || 1)
-  const limit = Math.min(100, Math.max(1, Number(query.limit) || 25))
+  // Event Schedule/Reports ask for every session with limit=-1. Clamping
+  // that to 1 silently hid all but one session (owner report 2026-12-02).
+  const limit =
+    String(query.limit ?? '') === '-1'
+      ? -1
+      : Math.min(100, Math.max(1, Number(query.limit) || 25))
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
   const branch = typeof query.branch === 'string' ? query.branch : undefined

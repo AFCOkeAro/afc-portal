@@ -15,6 +15,7 @@ export const STAFF_ROLES = [
   'zone_admin',
   'branch_admin',
   'registration_assistant',
+  'registration_desk',
   'department_leader',
   'volunteer',
   'none',

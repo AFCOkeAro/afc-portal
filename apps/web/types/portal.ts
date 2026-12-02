@@ -224,6 +224,8 @@ export interface RegistrationRow extends EventRegistration {
   person_name: string | null
   /** AFC-1355: derived from the linked person's person_type. */
   visitor?: boolean
+  /** Linked person's sex, for the attendance breakdown. */
+  gender?: 'male' | 'female' | 'unspecified' | null
 }
 
 export interface EventRow extends EventRecord {
