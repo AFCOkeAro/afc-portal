@@ -47,13 +47,11 @@ const form = reactive({
 })
 
 const genderItems = [
-  { label: 'Select…', value: '' },
   { label: 'Male', value: 'male' },
   { label: 'Female', value: 'female' },
 ]
 
 const maritalItems = [
-  { label: 'Select…', value: '' },
   { label: 'Single', value: 'single' },
   { label: 'Married', value: 'married' },
   { label: 'Widowed', value: 'widowed' },
