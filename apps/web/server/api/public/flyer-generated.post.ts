@@ -27,7 +27,17 @@ const CHANNELS = new Set([
  */
 export default defineEventHandler(async (event) => {
   applyPublicCors(event)
-  const body = await readBody<Record<string, unknown>>(event)
+  // The confirmation page sends a CORS-safelisted text/plain body so a
+  // cross-origin beacon does not trigger a preflight (the public routes have
+  // no OPTIONS handler). Accept either the parsed object or the JSON string.
+  const raw = await readBody<Record<string, unknown> | string>(event)
+  let body: Record<string, unknown>
+  try {
+    body =
+      typeof raw === 'string' ? (JSON.parse(raw) as Record<string, unknown>) : (raw ?? {})
+  } catch {
+    throw createError({ statusCode: 400, statusMessage: 'A valid event is required' })
+  }
   const key = String(body?.event ?? '').trim()
   const channel = String(body?.channel ?? 'download').trim()
   if (!key || (!UUID.test(key) && !SLUG.test(key)) || !CHANNELS.has(channel)) {
