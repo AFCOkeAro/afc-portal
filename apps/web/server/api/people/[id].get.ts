@@ -181,12 +181,14 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
   const timeline: PersonTimelineItem[] = []
 
   const [attendance, registrations, visitorRows, welfareRows] = await Promise.all([
-    listItems<AttendanceRecordRow>(event, scope, 'attendance_records', {
-      filter: { person: { _eq: id } },
-      fields: ['id', 'session', 'attendance_category', 'recorded_at'],
-      sort: '-recorded_at',
-      limit: 25,
-    }),
+    can(scope, 'attendance_records', 'read')
+      ? listItems<AttendanceRecordRow>(event, scope, 'attendance_records', {
+          filter: { person: { _eq: id } },
+          fields: ['id', 'session', 'attendance_category', 'recorded_at'],
+          sort: '-recorded_at',
+          limit: 25,
+        })
+      : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 25 } }),
     can(scope, 'events', 'read')
       ? listItems<RegistrationRow>(event, scope, 'event_registrations', {
           filter: mergeFilters({ person: { _eq: id } }, scopeFilter(scope)),
