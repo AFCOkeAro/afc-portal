@@ -40,6 +40,7 @@ const TABS = [
   { id: 'reports', label: 'Reports', icon: 'i-lucide-chart-column' },
   { id: 'schedule', label: 'Schedule', icon: 'i-lucide-calendar-days' },
   { id: 'materials', label: 'Resources', icon: 'i-lucide-folder-open' },
+  { id: 'flyer', label: 'Flyer', icon: 'i-lucide-image' },
   { id: 'tasks', label: 'Tasks', icon: 'i-lucide-square-kanban' },
   { id: 'expenses', label: 'Expenses', icon: 'i-lucide-receipt' },
   { id: 'speakers', label: 'Speakers', icon: 'i-lucide-mic' },
@@ -236,6 +237,115 @@ const selectedRegs = ref<Set<string>>(new Set())
 const canExpenses = computed(() => permissions.can(COLLECTIONS.eventExpenses, 'read'))
 /* Speakers tab (AFC-843): bookings, hidden without the grant. */
 const canSpeakers = computed(() => permissions.can(COLLECTIONS.eventSpeakers, 'read'))
+
+/* Flyer tab (AFC-1345): the per-event flyer template is admin-only. */
+interface FlyerTemplateForm {
+  design: 'night' | 'gold' | 'light'
+  backgroundUrl: string
+  headline: string
+  title: string
+  subtitle: string
+  footer1: string
+  footer2: string
+  footer3: string
+}
+const canManageFlyer = computed(() => permissions.can(COLLECTIONS.events, 'update'))
+const flyerDesigns = [
+  { label: 'Night — navy and gold', value: 'night' },
+  { label: 'Gold', value: 'gold' },
+  { label: 'Light', value: 'light' },
+]
+const flyer = reactive<FlyerTemplateForm>({
+  design: 'night',
+  backgroundUrl: '',
+  headline: 'I’m attending',
+  title: 'PATHWAY',
+  subtitle: '',
+  footer1: 'Free entry · All are welcome',
+  footer2: 'Register: afcokearo.org/ystc26',
+  footer3: '#PATHWAY2026',
+})
+const flyerSaving = ref(false)
+const flyerLoading = ref(false)
+const flyerError = ref('')
+const flyerNotice = ref('')
+const flyerLoaded = ref(false)
+
+async function loadFlyer(): Promise<void> {
+  if (!canManageFlyer.value || flyerLoading.value) return
+  flyerLoading.value = true
+  flyerError.value = ''
+  try {
+    const response = await api.get<{ data: { flyer: FlyerTemplateForm } }>(
+      `/api/events/${id}/flyer`,
+    )
+    Object.assign(flyer, response.data.flyer)
+    flyerLoaded.value = true
+  } catch (cause) {
+    flyerError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not load the flyer template.'
+  } finally {
+    flyerLoading.value = false
+  }
+}
+
+function pickFlyerBackground(input: EventTarget | null): void {
+  const file = (input as HTMLInputElement | null)?.files?.[0]
+  if (!file) return
+  if (file.size > 10 * 1024 * 1024) {
+    flyerError.value = 'Choose a background under 10 MB.'
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => {
+    const image = new Image()
+    image.onload = () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1080
+      canvas.height = 1080
+      const context = canvas.getContext('2d')
+      if (!context) return
+      const scale = Math.max(1080 / image.width, 1080 / image.height)
+      const drawWidth = image.width * scale
+      const drawHeight = image.height * scale
+      context.drawImage(
+        image,
+        (1080 - drawWidth) / 2,
+        (1080 - drawHeight) / 2,
+        drawWidth,
+        drawHeight,
+      )
+      flyer.backgroundUrl = canvas.toDataURL('image/jpeg', 0.82)
+      flyerError.value = ''
+    }
+    image.src = String(reader.result)
+  }
+  reader.readAsDataURL(file)
+}
+
+async function saveFlyer(): Promise<void> {
+  flyerSaving.value = true
+  flyerError.value = ''
+  flyerNotice.value = ''
+  try {
+    const response = await api.patch<{ data: { flyer: FlyerTemplateForm } }>(
+      `/api/events/${id}/flyer`,
+      { ...flyer },
+    )
+    Object.assign(flyer, response.data.flyer)
+    flyerNotice.value = 'Flyer template saved.'
+  } catch (cause) {
+    flyerError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not save the flyer template.'
+  } finally {
+    flyerSaving.value = false
+  }
+}
+
 const canRecordExpenses = computed(
   () =>
     canExpenses.value &&
@@ -265,6 +375,7 @@ watch(
   tab,
   (next: TabId) => {
     if (next === 'checkin') void loadHandouts()
+    if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
   },
   { immediate: true },
 )
@@ -2917,6 +3028,117 @@ watch(
         list/book/move/withdraw cycle; scope is enforced server-side. -->
       <section v-if="tab === 'speakers'" aria-label="Programme speakers" class="mt-4">
         <SpeakerManager :event-id="id" :can-manage="canManageSpeakers" />
+      </section>
+
+      <!-- FLYER (AFC-1345): admin-controlled template for the public flyer -->
+      <section v-if="tab === 'flyer'" aria-label="Event flyer" class="mt-4">
+        <UAlert
+          v-if="!canManageFlyer"
+          color="warning"
+          variant="subtle"
+          title="Flyer template not available"
+          description="Your role does not hold the event update grant."
+        />
+        <UCard v-else>
+          <template #header>
+            <div>
+              <h2 class="text-base font-semibold">Flyer template</h2>
+              <p class="mt-1 text-sm text-gray-500">
+                Set the design, background and text once for this event. Registrants only
+                add their photo and name.
+              </p>
+            </div>
+          </template>
+          <div class="grid gap-5 lg:grid-cols-2">
+            <div class="grid gap-3">
+              <UFormField label="Design">
+                <USelect v-model="flyer.design" :items="flyerDesigns" class="w-full" />
+              </UFormField>
+              <UFormField
+                label="Background image"
+                hint="JPG, PNG or WebP, up to 10 MB. Rendered to 1080×1080."
+              >
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                  @change="pickFlyerBackground($event.target)"
+                />
+                <UButton
+                  v-if="flyer.backgroundUrl"
+                  class="mt-2"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  label="Remove background"
+                  @click="flyer.backgroundUrl = ''"
+                />
+              </UFormField>
+              <UFormField label="Headline">
+                <UInput v-model="flyer.headline" maxlength="80" class="w-full" />
+              </UFormField>
+              <UFormField label="Title">
+                <UInput v-model="flyer.title" maxlength="60" class="w-full" />
+              </UFormField>
+              <UFormField label="Subtitle">
+                <UInput v-model="flyer.subtitle" maxlength="140" class="w-full" />
+              </UFormField>
+              <UFormField label="Footer line 1">
+                <UInput v-model="flyer.footer1" maxlength="120" class="w-full" />
+              </UFormField>
+              <UFormField label="Footer line 2">
+                <UInput v-model="flyer.footer2" maxlength="120" class="w-full" />
+              </UFormField>
+              <UFormField label="Footer line 3">
+                <UInput v-model="flyer.footer3" maxlength="120" class="w-full" />
+              </UFormField>
+              <div class="flex items-center gap-2">
+                <UButton label="Save flyer" :loading="flyerSaving" @click="saveFlyer()" />
+                <span v-if="flyerNotice" class="text-sm text-green-600">{{
+                  flyerNotice
+                }}</span>
+              </div>
+              <UAlert
+                v-if="flyerError"
+                color="error"
+                variant="subtle"
+                :description="flyerError"
+              />
+            </div>
+            <div>
+              <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Preview
+              </p>
+              <div
+                class="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-xl border border-gray-200 bg-[#090B19] text-white"
+              >
+                <img
+                  v-if="flyer.backgroundUrl"
+                  :src="flyer.backgroundUrl"
+                  alt=""
+                  class="absolute inset-0 h-full w-full object-cover opacity-80"
+                />
+                <div class="relative flex h-full flex-col p-4">
+                  <p
+                    class="text-[10px] font-semibold uppercase tracking-wide text-amber-400"
+                  >
+                    AFC Oke Aro · Pathway
+                  </p>
+                  <p class="mt-2 text-lg font-semibold">{{ flyer.headline }}</p>
+                  <p class="text-2xl font-bold text-amber-400">{{ flyer.title }}</p>
+                  <p class="mt-1 text-xs text-gray-300">{{ flyer.subtitle }}</p>
+                  <div class="mt-auto space-y-1">
+                    <p class="text-xs">{{ flyer.footer1 }}</p>
+                    <p class="text-xs font-semibold text-amber-400">
+                      {{ flyer.footer2 }}
+                    </p>
+                    <p class="text-[10px] text-gray-400">{{ flyer.footer3 }}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </UCard>
       </section>
 
       <!-- Modals (unchanged) -->

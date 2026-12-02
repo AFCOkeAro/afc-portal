@@ -147,7 +147,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
               <h2 class="afc-h2">Make your flyer.</h2>
             </div>
           </div>
-          <p class="afc-body">Add your photo and name, then download or share. Pick a design or upload your own background. Everything stays in your browser and is never uploaded. <a id="afc-flyer-public-link" href="/register/confirmation/">Create a flyer anytime</a> — the page stays open until the event ends.</p>
+          <p class="afc-body">Add your photo and name, then download or share. The event team sets the design and text. Everything stays in your browser and is never uploaded. <a id="afc-flyer-public-link" href="/register/confirmation/">Create a flyer anytime</a> — the page stays open until the event ends.</p>
 
           <div class="flyer-grid">
             <div class="flyer-preview">
@@ -159,19 +159,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
                 <input class="afc-input afc-input--file" id="afc-flyer-photo" type="file" accept="image/jpeg,image/png,image/webp">
                 <p class="afc-field__help">JPG, PNG or WebP · max 10 MB · a clear portrait works best.</p>
               </div>
-              <div class="afc-field">
-                <label class="afc-field__label" for="afc-flyer-design">Design</label>
-                <select class="afc-input" id="afc-flyer-design">
-                  <option value="night">Night — navy and gold</option>
-                  <option value="gold">Gold</option>
-                  <option value="light">Light</option>
-                </select>
-              </div>
-              <div class="afc-field">
-                <label class="afc-field__label" for="afc-flyer-bg">Background image <span class="afc-field__optional">optional</span></label>
-                <input class="afc-input afc-input--file" id="afc-flyer-bg" type="file" accept="image/jpeg,image/png,image/webp">
-                <p class="afc-field__help">Upload a designed background; your photo, name and details sit on top.</p>
-              </div>
+
               <div class="afc-field">
                 <label class="afc-field__label" for="afc-flyer-name">Your name <span class="afc-field__req">*</span></label>
                 <input class="afc-input" id="afc-flyer-name" type="text" maxlength="70" placeholder="Your name">

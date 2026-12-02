@@ -2,6 +2,7 @@ import { createError, defineEventHandler, getQuery, setHeader } from 'h3'
 import { directusFetch } from '../../utils/directus'
 import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
+import { normalizeFlyerTemplate } from '../../utils/flyer-template'
 
 interface EventRow {
   id: string
@@ -12,6 +13,7 @@ interface EventRow {
   location: string | null
   status: string
   visibility: string
+  flyer: unknown
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -54,7 +56,7 @@ export default defineEventHandler(async (event) => {
     query: {
       filter: UUID.test(key) ? { id: { _eq: key } } : { slug: { _eq: key } },
       limit: 1,
-      fields: 'id,slug,title,start_at,end_at,location,status,visibility',
+      fields: 'id,slug,title,start_at,end_at,location,status,visibility,flyer',
     },
   })
   const row = response.data?.[0]
@@ -74,6 +76,7 @@ export default defineEventHandler(async (event) => {
         end_at: row.end_at,
         location: row.location ?? '',
       },
+      flyer: normalizeFlyerTemplate(row.flyer, row.title),
       open: !ended,
     },
   }

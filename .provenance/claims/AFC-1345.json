@@ -1,0 +1,22 @@
+{
+  "issue": "AFC-1345",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Operator (Board directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261202_0082_event_flyer_template.sql",
+    "apps/web/server/utils/flyer-template.ts",
+    "apps/web/server/api/events/[id]/flyer.get.ts",
+    "apps/web/server/api/events/[id]/flyer.patch.ts",
+    "apps/web/server/api/tickets/context.get.ts",
+    "apps/web/server/api/tickets/flyer-context.get.ts",
+    "apps/web/pages/events/[id].vue",
+    "services/wp/theme/afc-pathway-child/patterns/modern-confirmation.php",
+    "services/wp/theme/afc-pathway-child/assets/confirmation.js",
+    "services/wp/theme/afc-pathway-child/assets/afc-confirmation.css",
+    ".provenance/claims/AFC-1345.json"
+  ],
+  "status": "Board directive 2026-12-02: the flyer design and background upload become an admin feature in the staff event portal; the admin can edit the text drawn on the flyer; registrants only add their photo and name on the public page.",
+  "basis": "AFC-1345. The public confirmation page exposed design/background controls to every registrant, and the static flyer text could not be changed per event. A nullable events.flyer jsonb stores the admin template; the public context returns it; the public page no longer changes design or background.",
+  "verification": "Migration is additive only (ADD COLUMN IF NOT EXISTS) and grants column-scoped INSERT/UPDATE to directus_app. Admin routes require events:update (or the event collaborator overview area). The public routes return only the template fields, no registrant data. Typecheck/build/lint run in CI."
+}

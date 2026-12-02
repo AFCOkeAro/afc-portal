@@ -281,6 +281,7 @@
     if (!flyerOnly && inviteCard) inviteCard.hidden = false
     if (flyerCard) flyerCard.hidden = false
     setPublicFlyerLink(data.event && data.event.slug)
+    applyFlyerTemplate(data.flyer)
     prefillFlyer()
     if (!flyerOnly) addInviteRow()
   }
@@ -550,6 +551,16 @@
   var seal = null
   var backgroundImage = null
   var design = (designSelect && designSelect.value) || 'night'
+  // Admin-controlled copy (AFC-1345). The event portal sets these; the public
+  // page only adds the photo and name.
+  var flyerText = {
+    headline: 'I’m attending',
+    title: 'PATHWAY',
+    subtitle: '',
+    footer1: 'Free entry · All are welcome',
+    footer2: 'Register: afcokearo.org/ystc26',
+    footer3: '#PATHWAY2026',
+  }
   if (canvas && sealUrl) {
     seal = new Image()
     seal.onload = function () {
@@ -708,16 +719,17 @@
 
     ctx.fillStyle = palette.ink
     ctx.font = '400 58px Fraunces, Georgia, serif'
-    ctx.fillText('I’m attending', 84, 162)
+    ctx.fillText(flyerText.headline, 84, 162)
 
     ctx.fillStyle = palette.accent
     ctx.font = '400 90px Fraunces, Georgia, serif'
-    ctx.fillText('PATHWAY', 84, 246)
+    ctx.fillText(flyerText.title, 84, 246)
 
-    var subtitleSize = fitText(ctx, eventTitle, 900, 28, 'Figtree, Arial, sans-serif')
+    var subtitleText = flyerText.subtitle || eventTitle
+    var subtitleSize = fitText(ctx, subtitleText, 900, 28, 'Figtree, Arial, sans-serif')
     ctx.fillStyle = palette.muted
     ctx.font = '400 ' + subtitleSize + 'px Figtree, Arial, sans-serif'
-    ctx.fillText(eventTitle, 88, 292)
+    ctx.fillText(subtitleText, 88, 292)
 
     // Square portrait plate (the flyer itself is square, 1080 × 1080).
     var px = 84
@@ -798,15 +810,15 @@
 
     ctx.fillStyle = palette.ink
     ctx.font = '400 32px Figtree, Arial, sans-serif'
-    ctx.fillText('Free entry · All are welcome', 84, 882)
+    ctx.fillText(flyerText.footer1, 84, 882)
 
     ctx.fillStyle = palette.accent
     ctx.font = '600 30px Figtree, Arial, sans-serif'
-    ctx.fillText('Register: afcokearo.org/ystc26', 84, 938)
+    ctx.fillText(flyerText.footer2, 84, 938)
 
     ctx.fillStyle = palette.muted
     ctx.font = '400 24px Figtree, Arial, sans-serif'
-    ctx.fillText('#PATHWAY2026', 84, 992)
+    ctx.fillText(flyerText.footer3, 84, 992)
 
     if (seal) {
       ctx.fillStyle = 'rgba(255,255,255,0.94)'
@@ -816,6 +828,49 @@
       var sealHeight = (seal.height / seal.width) * sealWidth
       ctx.drawImage(seal, 871, 52 + (84 - sealHeight) / 2, sealWidth, sealHeight)
     }
+  }
+
+  function loadFlyerBackground(url) {
+    var image = new Image()
+    image.crossOrigin = 'anonymous'
+    image.onload = function () {
+      backgroundImage = image
+      drawFlyer()
+    }
+    image.src = url
+  }
+
+  function applyFlyerTemplate(template) {
+    if (!template || typeof template !== 'object') return
+    if (
+      template.design === 'night' ||
+      template.design === 'gold' ||
+      template.design === 'light'
+    ) {
+      design = template.design
+    }
+    if (typeof template.headline === 'string' && template.headline.trim()) {
+      flyerText.headline = template.headline
+    }
+    if (typeof template.title === 'string' && template.title.trim()) {
+      flyerText.title = template.title
+    }
+    if (typeof template.subtitle === 'string') {
+      flyerText.subtitle = template.subtitle
+    }
+    if (typeof template.footer1 === 'string' && template.footer1.trim()) {
+      flyerText.footer1 = template.footer1
+    }
+    if (typeof template.footer2 === 'string' && template.footer2.trim()) {
+      flyerText.footer2 = template.footer2
+    }
+    if (typeof template.footer3 === 'string' && template.footer3.trim()) {
+      flyerText.footer3 = template.footer3
+    }
+    if (typeof template.backgroundUrl === 'string' && template.backgroundUrl) {
+      loadFlyerBackground(template.backgroundUrl)
+    }
+    drawFlyer()
   }
 
   function prefillFlyer() {
