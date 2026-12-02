@@ -1003,6 +1003,12 @@ const canRecordExpenses = computed(
 const expenseAmountVisible = computed(() =>
   permissions.isFieldVisible(COLLECTIONS.eventExpenses, 'amount'),
 )
+/**
+ * The event row loads after the tab watcher below; keep the registration mode
+ * in a plain ref so the immediate `tab` evaluation does not read `event`
+ * before its `useAsyncData` declaration (TDZ on the kiosk child route).
+ */
+const eventRegistrationMode = ref<'list' | 'none'>('list')
 const shownTabs = computed<(typeof TABS)[number][]>(() =>
   TABS.filter(
     (entry) =>
@@ -1010,7 +1016,7 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
       (entry.id !== 'speakers' || canSpeakers.value) &&
       (entry.id !== 'devices' || canDevices.value) &&
       (entry.id !== 'flyer' || canManageFlyer.value) &&
-      (entry.id !== 'registrations' || event.value?.registration_mode !== 'none'),
+      (entry.id !== 'registrations' || eventRegistrationMode.value !== 'none'),
   ),
 )
 
@@ -1044,6 +1050,8 @@ const {
   error,
   refresh,
 } = await useAsyncData(`event-${id}`, () => api.get<EventDetail>(`/api/events/${id}`))
+eventRegistrationMode.value =
+  (event.value?.registration_mode as 'list' | 'none' | undefined) ?? 'list'
 
 const branches = await useAsyncData('events-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
