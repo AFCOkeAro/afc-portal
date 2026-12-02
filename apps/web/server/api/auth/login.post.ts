@@ -45,7 +45,7 @@ export default defineEventHandler(async (event) => {
   const session: AuthSession = {
     user,
     issuedAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString(),
+    expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
   }
   await writeSession(event, { accessToken, refreshToken, session })
 

@@ -149,7 +149,11 @@ function openEdit(row: TemplateRow): void {
   form.category = row.category
   form.subject = row.subject ?? ''
   form.body = row.body
-  form.mjml = row.mjml ?? ''
+  // Rows created before the MJML column existed have `mjml = null`. Opening
+  // one gave an empty editor, so "Compile preview" posted `mjml: ''` and the
+  // route answered 400. Start email templates from the same default the "New"
+  // flow uses; never invent MJML for WhatsApp/SMS.
+  form.mjml = row.mjml ?? (row.channel === 'email' ? DEFAULT_MJML : '')
   form.variablesText = (row.variables ?? []).join(', ')
   form.approval_status = row.approval_status
   form.provider_template_id = row.provider_template_id ?? ''
@@ -183,8 +187,12 @@ const emailPreviewHtml = ref('')
 const compilingPreview = ref(false)
 
 async function compilePreview(): Promise<void> {
-  compilingPreview.value = true
   saveError.value = ''
+  if (form.mjml.trim() === '') {
+    saveError.value = 'Add MJML source before compiling a preview.'
+    return
+  }
+  compilingPreview.value = true
   try {
     const response = await api.post<{ html: string }>(
       '/api/admin/message-templates/preview',
