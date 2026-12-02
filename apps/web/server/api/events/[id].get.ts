@@ -1,4 +1,5 @@
 import type { BlessingRow, EventDetail, RegistrationRow } from '../../../types/portal'
+import { directusFetch } from '../../utils/directus'
 import {
   branchNames,
   can,
@@ -157,18 +158,22 @@ export default defineEventHandler(async (event): Promise<EventDetail> => {
     ),
   ]
   if (personIds.length > 0 && can(scope, 'people', 'read')) {
-    const people = await listItems<{ id: string; person_type: string | null }>(
-      event,
-      scope,
-      'people',
-      {
-        filter: { id: { _in: personIds } },
-        fields: ['id', 'person_type'],
-        limit: personIds.length,
+    // Narrow derived read: only the person_type flag for people already
+    // linked to a registration the caller can see. Branch-scoped people
+    // filters would hide a visitor whose branch is null, so this one lookup
+    // rides the server token and returns no name/contact field.
+    const people = await directusFetch<{
+      data: Array<{ id: string; person_type: string | null }>
+    }>(event, '/items/people', {
+      accessToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
+      query: {
+        filter: JSON.stringify({ id: { _in: personIds } }),
+        fields: 'id,person_type',
+        limit: -1,
       },
-    )
+    }).catch(() => null)
     const visitorIds = new Set(
-      people.data
+      (people?.data ?? [])
         .filter((person) => person.person_type === 'visitor')
         .map((person) => String(person.id)),
     )
