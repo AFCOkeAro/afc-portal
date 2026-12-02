@@ -253,6 +253,12 @@
             : data.status
     }
     if (fallbackEl) fallbackEl.hidden = true
+    if (data.open === false) {
+      if (titleEl) titleEl.textContent = 'This event has ended.'
+      if (copyEl) copyEl.textContent = 'The flyer creator closed when the event ended.'
+      var flyerControls = document.querySelector('.flyer-controls')
+      if (flyerControls) flyerControls.hidden = true
+    }
     updateCalendar()
     if (!flyerOnly && inviteCard) inviteCard.hidden = false
     if (flyerCard) flyerCard.hidden = false
@@ -1069,6 +1075,12 @@
       var willOpen = calendarMenu.hidden
       calendarMenu.hidden = !willOpen
       calendarToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false')
+    })
+    calendarMenu.querySelectorAll('a').forEach(function (link) {
+      link.addEventListener('click', function () {
+        calendarMenu.hidden = true
+        calendarToggle.setAttribute('aria-expanded', 'false')
+      })
     })
     document.addEventListener('click', function (event) {
       if (calendarMenu.hidden) return
