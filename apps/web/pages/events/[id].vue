@@ -3091,9 +3091,8 @@ watch(
         <UCard>
           <div class="flex flex-col gap-2 lg:flex-row">
             <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
-              <UInput
+              <SearchInput
                 v-model="regSearch"
-                icon="i-lucide-search"
                 placeholder="Search name, reg no, phone or email"
                 aria-label="Search registrations"
                 class="w-full min-w-0 sm:flex-1"
