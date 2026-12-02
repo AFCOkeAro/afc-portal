@@ -276,6 +276,20 @@ const MATRIX: Readonly<
   },
   // Event speakers (AFC-843): programme admin content, same hands as the
   // other event registers. No finance amounts, no FIELD_RESTRICTIONS entry.
+  // Kiosk/scanner registry (AFC-985 Phase 2): branch admins enroll and
+  // retire; volunteers and the desk roles see which device is live and when
+  // it was last used, and cannot issue or revoke a credential.
+  [COLLECTIONS.eventDevices]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [CRU, 'own_branch'],
+    department_leader: [R, 'assigned_branches'],
+    volunteer: [R, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [CRU, 'own_zone'],
+    registration_assistant: [R, 'own_branch'],
+    registration_desk: [R, 'own_branch'],
+  },
   [COLLECTIONS.eventSpeakers]: {
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],

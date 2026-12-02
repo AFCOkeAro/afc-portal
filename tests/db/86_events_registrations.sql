@@ -377,6 +377,8 @@ ALTER TABLE event_collaborators DROP CONSTRAINT IF EXISTS event_collaborators_ev
 ALTER TABLE event_resources DROP CONSTRAINT IF EXISTS event_resources_session_fkey;
 -- AFC-1400: 0085 links flyer generations to events; park its FK too.
 ALTER TABLE event_flyer_generations DROP CONSTRAINT IF EXISTS event_flyer_generations_event_fkey;
+-- AFC-985 phase 2: 0096 links the device registry to events; park its FK too.
+ALTER TABLE event_devices DROP CONSTRAINT IF EXISTS event_devices_event_fkey;
 -- AFC-1400: 0084 links a speaker booking to its roster registration; park that FK too.
 ALTER TABLE event_speakers DROP CONSTRAINT IF EXISTS event_speakers_registration_fkey;
 \i services/directus/schema/migrations/rollback/20261020_0023_attendance_sessions.down.sql
@@ -426,6 +428,10 @@ SET ROLE directus_migrator;
 
 \i services/directus/schema/migrations/20261028_0045_event_budgets.sql
 RESET ROLE;
+
+-- AFC-985 phase 2: restore the device registry's event link (and the
+-- check-in attribution columns on the fresh 0021 register).
+\i services/directus/schema/migrations/20261202_0096_event_devices.sql
 
 \i services/directus/schema/migrations/20261020_0023_attendance_sessions.sql
 

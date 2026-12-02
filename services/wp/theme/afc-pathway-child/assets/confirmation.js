@@ -679,6 +679,11 @@
   var nameWrap = false
   var roleWrap = false
   var design = (designSelect && designSelect.value) || 'night'
+  var customColors = {
+    accent: '#F5BE00',
+    background: '#090B19',
+    ink: '#FFFFFF',
+  }
   // Admin-controlled copy (AFC-1345). The event portal sets these; the public
   // page only adds the photo and name.
   var flyerText = {
@@ -772,7 +777,35 @@
     }
   }
 
+  function normalizeHex(value, fallback) {
+    var hex = typeof value === 'string' ? value.trim() : ''
+    return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toUpperCase() : fallback
+  }
+
+  function hexToRgba(hex, alpha) {
+    var value = String(hex || '').replace('#', '')
+    if (!/^[0-9a-fA-F]{6}$/.test(value)) value = 'FFFFFF'
+    var r = parseInt(value.slice(0, 2), 16)
+    var g = parseInt(value.slice(2, 4), 16)
+    var b = parseInt(value.slice(4, 6), 16)
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')'
+  }
+
   function designPalette() {
+    if (design === 'custom') {
+      return {
+        bg: customColors.background,
+        ink: customColors.ink,
+        muted: hexToRgba(customColors.ink, 0.72),
+        accent: customColors.accent,
+        plate1: hexToRgba(customColors.accent, 0.14),
+        plate2: hexToRgba(customColors.accent, 0.24),
+        grid: hexToRgba(customColors.accent, 0.1),
+        scrim: 'rgba(0,0,0,0.45)',
+        placeholderInk: hexToRgba(customColors.ink, 0.38),
+        placeholderDot: hexToRgba(customColors.ink, 0.16),
+      }
+    }
     if (design === 'gold') {
       return {
         bg: '#1A1200',
@@ -1054,9 +1087,18 @@
     if (
       template.design === 'night' ||
       template.design === 'gold' ||
-      template.design === 'light'
+      template.design === 'light' ||
+      template.design === 'custom'
     ) {
       design = template.design
+    }
+    if (template.design === 'custom') {
+      customColors.accent = normalizeHex(template.accentColor, customColors.accent)
+      customColors.background = normalizeHex(
+        template.backgroundColor,
+        customColors.background,
+      )
+      customColors.ink = normalizeHex(template.inkColor, customColors.ink)
     }
     if (typeof template.headline === 'string' && template.headline.trim()) {
       flyerText.headline = template.headline
