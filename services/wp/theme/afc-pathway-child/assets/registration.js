@@ -39,6 +39,7 @@
   var addressSearch = document.getElementById('afc-address-search')
   var addressHelp = document.getElementById('afc-address-help')
   var addressResults = document.getElementById('afc-address-results')
+  var googleAddressWrap = document.getElementById('afc-google-address')
   var addressTimer = null
   var addressSeq = 0
   var turnstileEl = document.getElementById('afc-turnstile')
@@ -442,7 +443,9 @@
       })
   }
 
-  if (addressSearch && addressResults) {
+  function enablePhotonFallback() {
+    if (!addressSearch || !addressResults) return
+    addressSearch.hidden = false
     addressSearch.addEventListener('input', function () {
       clearTimeout(addressTimer)
       addressTimer = setTimeout(searchAddressFallback, 450)
@@ -453,20 +456,108 @@
     addressSearch.addEventListener('focus', function () {
       addressResults.hidden = true
     })
+    if (addressHelp) {
+      addressHelp.textContent =
+        'Start typing and pick a suggestion from OpenStreetMap, or type the address below. Country defaults to Nigeria.'
+    }
+  }
+
+  function googleComponent(components, type) {
+    for (var i = 0; i < (components || []).length; i += 1) {
+      if ((components[i].types || []).indexOf(type) !== -1) {
+        return components[i].longText || components[i].shortText || ''
+      }
+    }
+    return ''
+  }
+
+  function fillAddressFromGoogleNew(place) {
+    if (!place) return
+    var components = place.addressComponents || []
+    setAddressValue('afc-house-number', googleComponent(components, 'street_number'))
+    setAddressValue('afc-street', googleComponent(components, 'route'))
+    setAddressValue('afc-lga', googleComponent(components, 'administrative_area_level_2'))
+    setAddressValue(
+      'afc-city',
+      googleComponent(components, 'locality') ||
+        googleComponent(components, 'postal_town') ||
+        googleComponent(components, 'administrative_area_level_3')
+    )
+    setAddressValue('afc-state', googleComponent(components, 'administrative_area_level_1'))
+    setAddressValue('afc-country', googleComponent(components, 'country') || 'Nigeria')
+    var label = place.formattedAddress || ''
+    var display = place.displayName || ''
+    if (display && display !== googleComponent(components, 'route')) {
+      setAddressValue('afc-landmark', display)
+    }
+    if (addressSearch) addressSearch.value = label
+    if (place.location) {
+      var lat = document.getElementById('afc-address-latitude')
+      var lng = document.getElementById('afc-address-longitude')
+      if (lat) lat.value = place.location.lat()
+      if (lng) lng.value = place.location.lng()
+    }
+    hideAddressResults()
+    if (addressHelp) {
+      addressHelp.textContent =
+        'Address filled from Google Maps. Check each line and add a bus stop or landmark if useful.'
+    }
   }
 
   window.afcInitPlaces = function () {
-    if (!addressSearch || !window.google || !window.google.maps || !window.google.maps.places) {
+    if (!addressSearch || !window.google || !window.google.maps) {
+      enablePhotonFallback()
       return
     }
-    var autocomplete = new window.google.maps.places.Autocomplete(addressSearch, {
-      types: ['address'],
-      componentRestrictions: { country: 'ng' },
-      fields: ['address_components', 'formatted_address', 'geometry', 'name'],
-    })
-    autocomplete.addListener('place_changed', function () {
-      fillAddressFromPlace(autocomplete.getPlace())
-    })
+    var places = window.google.maps.places
+    if (places && typeof places.PlaceAutocompleteElement === 'function') {
+      // Places API (New). The key project uses the new API, so the legacy
+      // Autocomplete widget is not available.
+      addressSearch.hidden = true
+      hideAddressResults()
+      if (googleAddressWrap) googleAddressWrap.hidden = false
+      var widget = new places.PlaceAutocompleteElement({
+        includedRegionCodes: ['ng'],
+      })
+      widget.id = 'afc-google-place-autocomplete'
+      widget.addEventListener('gmp-select', function (event) {
+        var prediction = event.placePrediction
+        if (!prediction || !prediction.toPlace) return
+        var place = prediction.toPlace()
+        Promise.resolve(
+          place.fetchFields({
+            fields: ['addressComponents', 'formattedAddress', 'location', 'displayName'],
+          })
+        )
+          .then(function () {
+            fillAddressFromGoogleNew(place)
+          })
+          .catch(function () {
+            if (addressHelp) {
+              addressHelp.textContent =
+                'Google could not read that address. Type the address below.'
+            }
+          })
+      })
+      if (googleAddressWrap) googleAddressWrap.appendChild(widget)
+      if (addressHelp) {
+        addressHelp.textContent =
+          'Start typing and pick a Google address suggestion, or type the address below.'
+      }
+      return
+    }
+    if (places && typeof places.Autocomplete === 'function') {
+      var autocomplete = new places.Autocomplete(addressSearch, {
+        types: ['address'],
+        componentRestrictions: { country: 'ng' },
+        fields: ['address_components', 'formatted_address', 'geometry', 'name'],
+      })
+      autocomplete.addListener('place_changed', function () {
+        fillAddressFromPlace(autocomplete.getPlace())
+      })
+      return
+    }
+    enablePhotonFallback()
   }
 
   var mapsConfig = window.afcRegistration || {}
@@ -479,9 +570,11 @@
     mapsScript.async = true
     mapsScript.defer = true
     document.head.appendChild(mapsScript)
-  } else if (addressHelp) {
-    addressHelp.textContent =
-      'Start typing and pick a suggestion from OpenStreetMap, or type the address below. Country defaults to Nigeria.'
+    setTimeout(function () {
+      if (!window.google || !window.google.maps) enablePhotonFallback()
+    }, 4000)
+  } else {
+    enablePhotonFallback()
   }
 
   // "Create your flyer" on the event page: derive the event slug from the
