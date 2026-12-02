@@ -1,0 +1,26 @@
+{
+  "issue": "AFC-1300",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "services/wp/theme/afc-pathway-child/assets/afc-modern.css",
+    "services/wp/theme/afc-pathway-child/assets/registration.js",
+    "services/wp/theme/afc-pathway-child/assets/img/afc-seal-jtlw.png",
+    "services/wp/theme/afc-pathway-child/assets/img/afc-seal-apostolic-faith.png",
+    "services/wp/theme/afc-pathway-child/assets/img/afc-seal-weca.png",
+    "services/wp/theme/afc-pathway-child/assets/img/afc-seal-youth.png",
+    "services/wp/theme/afc-pathway-child/assets/img/afc-seal-afcf.png",
+    "services/wp/theme/afc-pathway-child/assets/img/afc-seal-afc4c.png",
+    "services/wp/theme/afc-pathway-child/functions.php",
+    "services/wp/theme/afc-pathway-child/inc/modern-chrome.php",
+    "services/wp/theme/afc-pathway-child/patterns/modern-home.php",
+    "services/wp/theme/afc-pathway-child/patterns/modern-registration.php",
+    "services/wp/theme/afc-pathway-child/templates/page-home.html",
+    "services/wp/theme/afc-pathway-child/templates/page-ystc26.html",
+    "tests/web/wp-modern-theme.contract.mjs",
+    ".provenance/claims/AFC-1300.json"
+  ],
+  "status": "Owner directive 2026-12-02: wake AFC-1300 and implement the approved AFC-1301/AFC-1304 WordPress design, then close the issue. The home page is rebuilt from the approved landing mockup and the event page from the registration mockup. The work uses the existing self-hosted Fraunces/Figtree/Literata faces, local AFC seal assets, and the existing membership-first server handler. Service times and the Oke Aro venue remain marked for board confirmation. Reviewer of record: MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Replaces the old block-template home and event page with two PHP patterns and a dedicated modern CSS layer. The home page has the approved hero, services, about, PATHWAY, ministries and new-here sections plus a local seal footer. The event page has the event rail, a two-step membership-first form, guardian and health sections, Turnstile, a four-day programme and FAQ. The form keeps every existing field name and the admin-post handler, now also forwarding branch, allergies, medical notes and emergency contacts to the portal. The modern CSS is loaded only on the home and ystc26 pages; every other page keeps the existing styles. No new third-party fonts or images."
+}

@@ -25,9 +25,14 @@
  *   AFC_TURNSTILE_SITE_KEY   public Cloudflare Turnstile site key
  */
 
+require_once get_stylesheet_directory() . '/inc/modern-chrome.php';
+
 add_filter( 'body_class', function ( $classes ) {
 	if ( function_exists( 'wp_get_environment_type' ) && 'staging' === wp_get_environment_type() ) {
 		$classes[] = 'afc-staging';
+	}
+	if ( function_exists( 'is_front_page' ) && ( is_front_page() || is_page( 'ystc26' ) ) ) {
+		$classes[] = 'afc';
 	}
 	return $classes;
 } );
@@ -51,18 +56,31 @@ add_action( 'wp_enqueue_scripts', function () {
 		array(),
 		'4.0.0'
 	);
-	wp_enqueue_style(
-		'afc-pathway-child',
-		get_stylesheet_directory_uri() . '/assets/afc.css',
-		array( 'afc-fonts' ),
-		'2.2.0'
-	);
+	// AFC-1300: the home and event pages use the modern public layer; every
+	// other page (including the confirmation page) keeps the original styles.
+	$afc_modern = ( function_exists( 'is_front_page' ) && is_front_page() )
+		|| ( function_exists( 'is_page' ) && is_page( 'ystc26' ) );
+	if ( $afc_modern ) {
+		wp_enqueue_style(
+			'afc-modern',
+			get_stylesheet_directory_uri() . '/assets/afc-modern.css',
+			array( 'afc-fonts' ),
+			'1.0.0'
+		);
+	} else {
+		wp_enqueue_style(
+			'afc-pathway-child',
+			get_stylesheet_directory_uri() . '/assets/afc.css',
+			array( 'afc-fonts' ),
+			'2.2.0'
+		);
+	}
 	if ( function_exists( 'is_page' ) && is_page( 'ystc26' ) ) {
 		wp_enqueue_script(
 			'afc-registration',
 			get_stylesheet_directory_uri() . '/assets/registration.js',
 			array(),
-			'1.0.0',
+			'2.0.0',
 			true
 		);
 	}
@@ -218,6 +236,10 @@ function afc_handle_ystc_register() {
 	$education     = isset( $_POST['education_level'] ) ? sanitize_key( wp_unslash( $_POST['education_level'] ) ) : '';
 	$employment    = isset( $_POST['employment_status'] ) ? sanitize_key( wp_unslash( $_POST['employment_status'] ) ) : '';
 	$occupation    = isset( $_POST['occupation'] ) ? sanitize_text_field( wp_unslash( $_POST['occupation'] ) ) : '';
+	$allergies     = isset( $_POST['allergies'] ) ? sanitize_textarea_field( wp_unslash( $_POST['allergies'] ) ) : '';
+	$medical_notes = isset( $_POST['medical_notes'] ) ? sanitize_textarea_field( wp_unslash( $_POST['medical_notes'] ) ) : '';
+	$emergency_name  = isset( $_POST['emergency_contact_name'] ) ? sanitize_text_field( wp_unslash( $_POST['emergency_contact_name'] ) ) : '';
+	$emergency_phone = isset( $_POST['emergency_contact_phone'] ) ? afc_normalize_phone( wp_unslash( $_POST['emergency_contact_phone'] ) ) : '';
 	$consent_data  = ! empty( $_POST['consent_data'] );
 	$consent_media = ! empty( $_POST['consent_media'] );
 	$consent_whatsapp = ! empty( $_POST['consent_whatsapp'] );
@@ -332,14 +354,15 @@ function afc_handle_ystc_register() {
 		'phone'                    => $phone,
 		'date_of_birth'            => $dob,
 		'age_group'                => $age_group,
+		'branch'                   => $branch_code,
 		'guardian_consent'         => $is_minor ? true : false,
 		'guardian_name'            => $is_minor ? $guardian_name : '',
 		'guardian_phone'           => $is_minor ? $guardian_phone : '',
 		'guardian_email'           => $is_minor ? $guardian_email : '',
-		'medical_notes'            => '',
-		'allergies'                => '',
-		'emergency_contact_name'   => '',
-		'emergency_contact_phone'  => '',
+		'medical_notes'            => $medical_notes,
+		'allergies'                => $allergies,
+		'emergency_contact_name'   => $emergency_name,
+		'emergency_contact_phone'  => $emergency_phone,
 		'membership_token'         => $membership_token,
 	);
 
