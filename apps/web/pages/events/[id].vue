@@ -2262,23 +2262,6 @@ watch(
 
         <CollaboratorsCard :event-id="id" :can-manage="canEdit" class="mt-4" />
 
-        <!-- Review item 4: reference panels we cannot fold — named, not silent. -->
-        <UCard class="mt-4">
-          <template #header
-            ><h2 class="text-sm font-semibold">Breakdowns not shown</h2></template
-          >
-          <p class="text-sm text-gray-600 dark:text-gray-300">
-            Gender, marital status, membership status, mode of attendance,
-            education/career, class, role and position splits from the reference need
-            fields registrations do not collect — they are omitted rather than guessed.
-            Members-versus-guests needs a person-membership join the detail route
-            deliberately does not make. The area drill-down needs zone names behind the
-            zones read grant; report coverage needs the unit-report form model;
-            check-ins-by-event needs an event filter on attendance sessions. Each is a
-            named follow-up with its own scoping decision, not a silent drop.
-          </p>
-        </UCard>
-
         <!-- AFC-871 slice 2: per-section visibility + programme content. -->
         <div v-if="canEdit && event" class="mt-4">
           <EventSectionEditors :event="event" @refreshed="refresh" />
@@ -2290,8 +2273,11 @@ watch(
           <template #header>
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 class="text-sm font-semibold">Visitors and invitations</h2>
-                <p class="text-xs text-gray-500">Scoped by your area, zone and branch.</p>
+                <h2 class="text-sm font-semibold">Public reach and invitations</h2>
+                <p class="text-xs text-gray-500">
+                  Invite people, manage visitors and see invitation and flyer counts for
+                  this programme. Scoped by your area, zone and branch.
+                </p>
               </div>
               <div class="flex flex-wrap gap-2">
                 <UButton
