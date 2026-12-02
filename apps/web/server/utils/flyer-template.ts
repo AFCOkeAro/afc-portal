@@ -12,12 +12,19 @@ export type FlyerDesign = (typeof FLYER_DESIGNS)[number]
 export interface FlyerTemplate {
   design: FlyerDesign
   backgroundUrl: string
+  /** Top-left strap line; the logo sits on its right. */
+  headerText: string
+  /** Optional logo image (data URL or https). Empty uses the church seal. */
+  logoUrl: string
   headline: string
   title: string
   subtitle: string
   footer1: string
   footer2: string
   footer3: string
+  /** Let long registrant names/roles wrap instead of shrinking to one line. */
+  nameWrap: boolean
+  roleWrap: boolean
 }
 
 const MAX_BACKGROUND_BYTES = 2_500_000
@@ -54,12 +61,16 @@ export function normalizeFlyerTemplate(
   return {
     design,
     backgroundUrl: background(raw.backgroundUrl),
+    headerText: text(raw.headerText, 'APOSTOLIC FAITH CHURCH · OKE ARO · PATHWAY', 120),
+    logoUrl: background(raw.logoUrl),
     headline: text(raw.headline, 'I’m attending', 80),
     title: text(raw.title, 'PATHWAY', 60),
     subtitle: text(raw.subtitle, fallbackSubtitle, 140),
     footer1: text(raw.footer1, 'Free entry · All are welcome', 120),
     footer2: text(raw.footer2, 'Register: afcokearo.org/ystc26', 120),
     footer3: text(raw.footer3, '#PATHWAY2026', 120),
+    nameWrap: raw.nameWrap === true,
+    roleWrap: raw.roleWrap === true,
   }
 }
 

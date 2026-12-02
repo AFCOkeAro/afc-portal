@@ -7,13 +7,10 @@ import {
   findScopedItem,
   getPortalScope,
   listItems,
-  mergeFilters,
   requireCan,
-  scopeFilter,
   stripHiddenMany,
   throwStoreUnavailable,
   visibleFields,
-  zoneScopeFilter,
 } from '../../utils/portal'
 
 const EVENT_FIELDS = [
@@ -201,20 +198,13 @@ export default defineEventHandler(async (event): Promise<EventDetail> => {
 
   // US-E1 blessings surface: blessings recorded against this event appear
   // on the event page, with counts linking to the underlying records.
-  // Gated on blessings:read; the event scope bounds the read, and the
-  // branch/zone predicate below keeps a cross-branch blessing recorded
-  // against a shared event out of a narrower session (fail-closed).
+  // Gated on blessings:read; the event row was already scope-checked above,
+  // so its blessings are read by event id. An event-wide blessing may have no
+  // branch (0093), which a branch predicate here would hide.
   let blessings: BlessingRow[] = []
   if (can(scope, 'blessings', 'read')) {
     const linked = await listItems<BlessingRow>(event, scope, 'blessings', {
-      filter: mergeFilters(
-        { event: { _eq: id } },
-        scope.isArea
-          ? undefined
-          : scope.zoneIds.length > 0
-            ? zoneScopeFilter(scope)
-            : scopeFilter(scope),
-      ),
+      filter: { event: { _eq: id } },
       fields: BLESSING_FIELDS,
       sort: 'blessing_type,service_date',
       limit: -1,
