@@ -445,7 +445,8 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
   TABS.filter(
     (entry) =>
       (entry.id !== 'expenses' || canExpenses.value) &&
-      (entry.id !== 'speakers' || canSpeakers.value),
+      (entry.id !== 'speakers' || canSpeakers.value) &&
+      (entry.id !== 'flyer' || canManageFlyer.value),
   ),
 )
 
