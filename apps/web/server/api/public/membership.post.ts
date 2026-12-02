@@ -101,6 +101,20 @@ const schema = z.object({
   other_area: z.string().trim().max(160).optional().or(z.literal('')),
   other_branch: z.string().trim().max(160).optional().or(z.literal('')),
   education_level: z.enum(EDUCATION),
+  primary_level: z
+    .enum([
+      'basic_1',
+      'basic_2',
+      'basic_3',
+      'basic_4',
+      'basic_5',
+      'basic_6',
+      'basic_7',
+      'basic_8',
+      'basic_9',
+    ])
+    .optional(),
+  secondary_level: z.enum(['upper_basic_1', 'upper_basic_2', 'upper_basic_3']).optional(),
   secondary_department: z.enum(SECONDARY_DEPARTMENTS).optional(),
   post_secondary_status: z.enum(POST_SECONDARY_STATUSES).optional(),
   undergraduate_level: z.enum(UNDERGRADUATE_LEVELS).optional(),
@@ -613,6 +627,26 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  if (form.education_level === 'primary' && !form.primary_level) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Choose the primary class',
+      data: {
+        code: 'invalid_membership',
+        fields: { primary_level: 'Choose Basic 1–9' },
+      },
+    })
+  }
+  if (form.education_level === 'secondary' && !form.secondary_level) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Choose the secondary class',
+      data: {
+        code: 'invalid_membership',
+        fields: { secondary_level: 'Choose Upper Basic 1–3' },
+      },
+    })
+  }
   if (form.education_level === 'secondary' && !form.secondary_department) {
     throw createError({
       statusCode: 400,
@@ -684,6 +718,8 @@ export default defineEventHandler(async (event) => {
     years_experience: form.years_experience ?? null,
     employment_status: form.employment_status,
     education_level: form.education_level,
+    primary_level: form.primary_level ?? null,
+    secondary_level: form.secondary_level ?? null,
     secondary_department: form.secondary_department ?? null,
     post_secondary_status: form.post_secondary_status ?? null,
     undergraduate_level: form.undergraduate_level ?? null,

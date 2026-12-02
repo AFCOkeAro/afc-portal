@@ -55,6 +55,8 @@ const PERSON_FIELDS = [
   'years_experience',
   'employment_status',
   'education_level',
+  'primary_level',
+  'secondary_level',
   'secondary_department',
   'post_secondary_status',
   'undergraduate_level',

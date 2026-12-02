@@ -1956,3 +1956,41 @@ body.afc .next-steps { padding: 0; }
 @media (max-width: 30rem) {
   .afc-phone { grid-template-columns: 1fr; }
 }
+
+/* AFC-1355 address search: Google Places when a key is configured, and an
+   OpenStreetMap/Photon fallback so the field is never a dead input. */
+.afc-address-results {
+  position: relative;
+  z-index: 30;
+  margin-top: var(--afc-space-2);
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--afc-ink-50);
+  border-radius: var(--afc-radius-md);
+  background: var(--afc-paper-0);
+  box-shadow: 0 12px 28px rgba(9, 11, 25, 0.12);
+}
+.afc-address-results button {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--afc-ink-50);
+  background: transparent;
+  color: var(--afc-ink-900);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.afc-address-results button:last-child { border-bottom: 0; }
+.afc-address-results button:hover,
+.afc-address-results button:focus-visible {
+  background: var(--afc-paper-100);
+  outline: none;
+}
+.afc-address-results__meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--afc-ink-400);
+  font-size: var(--afc-text-xs);
+}

@@ -468,6 +468,8 @@ function afc_handle_ystc_register() {
 	$other_area    = isset( $_POST['other_area'] ) ? sanitize_text_field( wp_unslash( $_POST['other_area'] ) ) : '';
 	$other_branch  = isset( $_POST['other_branch'] ) ? sanitize_text_field( wp_unslash( $_POST['other_branch'] ) ) : '';
 	$education     = isset( $_POST['education_level'] ) ? sanitize_key( wp_unslash( $_POST['education_level'] ) ) : '';
+	$primary_level = isset( $_POST['primary_level'] ) ? sanitize_key( wp_unslash( $_POST['primary_level'] ) ) : '';
+	$secondary_level = isset( $_POST['secondary_level'] ) ? sanitize_key( wp_unslash( $_POST['secondary_level'] ) ) : '';
 	$secondary_department = isset( $_POST['secondary_department'] ) ? sanitize_key( wp_unslash( $_POST['secondary_department'] ) ) : '';
 	$post_secondary_status = isset( $_POST['post_secondary_status'] ) ? sanitize_key( wp_unslash( $_POST['post_secondary_status'] ) ) : '';
 	$undergraduate_level = isset( $_POST['undergraduate_level'] ) ? sanitize_key( wp_unslash( $_POST['undergraduate_level'] ) ) : '';
@@ -523,8 +525,11 @@ function afc_handle_ystc_register() {
 			: true );
 
 	$education_valid = true;
-	if ( 'secondary' === $education ) {
-		$education_valid = in_array( $secondary_department, array( 'art', 'commercial', 'science' ), true );
+	if ( 'primary' === $education ) {
+		$education_valid = in_array( $primary_level, array( 'basic_1', 'basic_2', 'basic_3', 'basic_4', 'basic_5', 'basic_6', 'basic_7', 'basic_8', 'basic_9' ), true );
+	} elseif ( 'secondary' === $education ) {
+		$education_valid = in_array( $secondary_level, array( 'upper_basic_1', 'upper_basic_2', 'upper_basic_3' ), true )
+			&& in_array( $secondary_department, array( 'art', 'commercial', 'science' ), true );
 	} elseif ( 'post_secondary' === $education ) {
 		$education_valid = in_array( $post_secondary_status, array( 'awaiting_result', 'processing_admission' ), true );
 	} elseif ( 'undergraduate' === $education ) {
@@ -603,6 +608,8 @@ function afc_handle_ystc_register() {
 		'other_area'        => $other_area,
 		'other_branch'      => $other_branch,
 		'education_level'   => $education,
+		'primary_level'     => $primary_level,
+		'secondary_level'   => $secondary_level,
 		'secondary_department' => $secondary_department,
 		'post_secondary_status' => $post_secondary_status,
 		'undergraduate_level' => $undergraduate_level,

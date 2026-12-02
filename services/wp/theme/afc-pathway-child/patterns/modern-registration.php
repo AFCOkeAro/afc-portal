@@ -192,6 +192,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             <div class="afc-field">
               <label class="afc-field__label" for="afc-address-search">Find your address <span class="afc-field__optional">optional</span></label>
               <input class="afc-input" id="afc-address-search" type="text" autocomplete="off" placeholder="Start typing a place or street">
+              <div class="afc-address-results" id="afc-address-results" role="listbox" aria-label="Address suggestions" hidden></div>
               <p class="afc-field__help" id="afc-address-help">Pick a suggestion to fill the address, or type it below. Country defaults to Nigeria.</p>
             </div>
           </div>
@@ -295,11 +296,11 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
               <select class="afc-select" id="afc-education" name="education_level" required="required">
                 <option value="">Select education</option>
                 <option value="none">None</option>
-                <option value="primary">Primary (Basic 1–9)</option>
-                <option value="secondary">Secondary (Upper Basic 1–3)</option>
-                <option value="post_secondary">Post Secondary (Awaiting result / Processing admission)</option>
-                <option value="undergraduate">Undergraduate (Level 100–600)</option>
-                <option value="post_tertiary">Post Tertiary (Graduate / NYSC / Post-graduate)</option>
+                <option value="primary">Primary</option>
+                <option value="secondary">Secondary</option>
+                <option value="post_secondary">Post Secondary</option>
+                <option value="undergraduate">Undergraduate</option>
+                <option value="post_tertiary">Post Tertiary</option>
               </select>
             </div>
             <div class="afc-field">
@@ -313,7 +314,34 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
           </div>
 
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)" id="afc-primary-wrap" hidden>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-primary-level">Primary class <span class="afc-field__req">*</span></label>
+              <select class="afc-select" id="afc-primary-level" name="primary_level">
+                <option value="">Select class</option>
+                <option value="basic_1">Basic 1</option>
+                <option value="basic_2">Basic 2</option>
+                <option value="basic_3">Basic 3</option>
+                <option value="basic_4">Basic 4</option>
+                <option value="basic_5">Basic 5</option>
+                <option value="basic_6">Basic 6</option>
+                <option value="basic_7">Basic 7</option>
+                <option value="basic_8">Basic 8</option>
+                <option value="basic_9">Basic 9</option>
+              </select>
+            </div>
+          </div>
+
           <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)" id="afc-secondary-wrap" hidden>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-secondary-level">Secondary class <span class="afc-field__req">*</span></label>
+              <select class="afc-select" id="afc-secondary-level" name="secondary_level">
+                <option value="">Select class</option>
+                <option value="upper_basic_1">Upper Basic 1</option>
+                <option value="upper_basic_2">Upper Basic 2</option>
+                <option value="upper_basic_3">Upper Basic 3</option>
+              </select>
+            </div>
             <div class="afc-field">
               <label class="afc-field__label" for="afc-secondary-department">Secondary department <span class="afc-field__req">*</span></label>
               <select class="afc-select" id="afc-secondary-department" name="secondary_department">
