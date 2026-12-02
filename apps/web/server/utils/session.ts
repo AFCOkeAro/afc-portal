@@ -49,7 +49,7 @@ function portalSession(event: H3Event) {
     password: sessionPassword(event),
     // Sealed cookies cannot be read by the client, so the lifetime is enforced
     // here and by `authSessionSchema` on the way out, not by the browser.
-    maxAge: 60 * 60 * 8,
+    maxAge: 60 * 60 * 24,
     cookie: {
       httpOnly: true,
       sameSite: 'lax',

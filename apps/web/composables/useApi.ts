@@ -122,7 +122,27 @@ function toApiRequestError(cause: unknown, method: string, path: string): Error 
   const response = (cause as { response?: { status?: number; _data?: unknown } })
     ?.response
   const status = response?.status ?? 0
-  const data = response?._data as Partial<ApiError['error']> | undefined
+  // Nitro serialises `createError({ statusMessage, data })` as
+  // `{ statusCode, statusMessage, data: { code, fields } }`. Reading `_data`
+  // directly therefore missed both the `code` and the human message, and every
+  // server 4xx/5xx was reported as "POST /path failed (400)". Unwrap the
+  // envelope and carry `statusMessage` through as the message.
+  const body = response?._data as
+    | { statusMessage?: string; message?: string; data?: unknown }
+    | undefined
+  const nested =
+    body?.data && typeof body.data === 'object' && !Array.isArray(body.data)
+      ? (body.data as Record<string, unknown>)
+      : undefined
+  const data: Partial<ApiError['error']> | undefined = body
+    ? ({
+        ...(nested ?? {}),
+        message:
+          (typeof nested?.message === 'string' ? nested.message : undefined) ??
+          (typeof body.statusMessage === 'string' ? body.statusMessage : undefined) ??
+          (typeof body.message === 'string' ? body.message : undefined),
+      } as Partial<ApiError['error']>)
+    : undefined
 
   if (status === 401) {
     return new ApiRequestError(401, {

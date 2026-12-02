@@ -83,6 +83,99 @@ const checkinIsError = ref(false)
 /** People checked in on this device, this session (client-side only). */
 const deviceCheckins = ref<Array<{ name: string; at: string }>>([])
 
+/**
+ * Camera QR scanning for check-in. Uses the browser's native BarcodeDetector
+ * (Chrome/Edge/Android). Browsers without it keep the manual ticket-code entry
+ * and get a plain explanation instead of a dead black square.
+ */
+const scannerVideo = ref<HTMLVideoElement | null>(null)
+const scannerActive = ref(false)
+const scannerError = ref('')
+let scannerStream: MediaStream | null = null
+let scannerTimer: ReturnType<typeof setTimeout> | null = null
+
+function extractTicketCode(raw: string): string {
+  const text = raw.trim()
+  const urlMatch =
+    text.match(/\/tickets\/qr\/([^/?#]+)/i) ??
+    text.match(/\/api\/tickets\/qr\/([^/?#]+)/i)
+  if (urlMatch?.[1]) return decodeURIComponent(urlMatch[1])
+  return /^[A-Za-z0-9-]{4,64}$/.test(text) ? text : ''
+}
+
+function stopScanner(): void {
+  scannerActive.value = false
+  if (scannerTimer !== null) {
+    clearTimeout(scannerTimer)
+    scannerTimer = null
+  }
+  if (scannerStream) {
+    for (const track of scannerStream.getTracks()) track.stop()
+    scannerStream = null
+  }
+  if (scannerVideo.value) scannerVideo.value.srcObject = null
+}
+
+async function startScanner(): Promise<void> {
+  scannerError.value = ''
+  const Detector = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect: (v: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> } }).BarcodeDetector
+  if (!Detector) {
+    scannerError.value =
+      'This browser cannot scan QR codes. Type the ticket code below instead.'
+    return
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    scannerError.value = 'No camera is available. Type the ticket code below instead.'
+    return
+  }
+  try {
+    scannerStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' },
+    })
+    // The <video> only exists once `scannerActive` is true, so flip it and
+    // wait for Vue to render before attaching the stream.
+    scannerActive.value = true
+    await nextTick()
+    const video = scannerVideo.value
+    if (!video) {
+      stopScanner()
+      return
+    }
+    video.srcObject = scannerStream
+    await video.play()
+    const detector = new Detector({ formats: ['qr_code'] })
+    const tick = async (): Promise<void> => {
+      if (!scannerActive.value) return
+      const frame = scannerVideo.value
+      if (frame) {
+        try {
+          const codes = await detector.detect(frame)
+          const code = codes.map((c) => extractTicketCode(c.rawValue)).find(Boolean)
+          if (code) {
+            stopScanner()
+            checkinTicket.value = code
+            await checkIn()
+            return
+          }
+        } catch {
+          // A frame the detector cannot read is normal; keep scanning.
+        }
+      }
+      scannerTimer = setTimeout(tick, 250)
+    }
+    void tick()
+  } catch {
+    scannerError.value =
+      'Camera access was blocked or unavailable. Type the ticket code below instead.'
+    stopScanner()
+  }
+}
+
+watch(checkinMode, (mode) => {
+  if (mode !== 'scan') stopScanner()
+})
+onBeforeUnmount(stopScanner)
+
 interface HandoutItem {
   id: string
   title: string
@@ -1833,15 +1926,51 @@ watch(
             <UCard v-if="canUpdateRegistrations">
               <div v-if="checkinMode === 'scan'">
                 <div
-                  class="flex aspect-square items-center justify-center rounded-xl bg-black text-white"
-                  aria-label="QR scanner placeholder"
+                  v-if="scannerActive"
+                  class="relative overflow-hidden rounded-xl bg-black"
+                  aria-label="QR scanner camera"
+                >
+                  <video
+                    ref="scannerVideo"
+                    class="aspect-square w-full object-cover"
+                    muted
+                    playsinline
+                  />
+                  <div
+                    class="pointer-events-none absolute inset-0 flex items-center justify-center"
+                  >
+                    <div class="h-2/3 w-2/3 rounded-2xl border-2 border-white/80" />
+                  </div>
+                </div>
+                <div
+                  v-else
+                  class="flex aspect-square items-center justify-center rounded-xl bg-black px-4 text-white"
+                  aria-label="QR scanner"
                 >
                   <div class="text-center">
                     <UIcon name="i-lucide-scan-line" class="size-16 opacity-80" />
                     <p class="mt-2 text-xs opacity-70">
-                      Camera scanning is not on this device — type the ticket code below.
+                      {{ scannerError || 'Point the camera at the ticket QR to check in.' }}
                     </p>
                   </div>
+                </div>
+                <div class="mt-3 flex gap-2">
+                  <UButton
+                    v-if="!scannerActive"
+                    class="flex-1"
+                    label="Start camera"
+                    icon="i-lucide-camera"
+                    @click="startScanner()"
+                  />
+                  <UButton
+                    v-else
+                    class="flex-1"
+                    label="Stop camera"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-square"
+                    @click="stopScanner()"
+                  />
                 </div>
                 <UInput
                   v-model="checkinTicket"

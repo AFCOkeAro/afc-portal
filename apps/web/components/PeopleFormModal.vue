@@ -24,7 +24,7 @@ const empty = (): PersonFormInput => ({
   last_name: '',
   preferred_name: '',
   other_names: '',
-  gender: 'unspecified',
+  gender: undefined,
   date_of_birth: '',
   phone: '',
   email: '',
@@ -39,8 +39,8 @@ const empty = (): PersonFormInput => ({
 
 const form = reactive<PersonFormInput>(empty())
 
+// AFC collects two genders only. No "Unspecified" / "Prefer not to say".
 const genderOptions = [
-  { label: 'Unspecified', value: 'unspecified' },
   { label: 'Female', value: 'female' },
   { label: 'Male', value: 'male' },
 ]
@@ -84,7 +84,9 @@ watch(
         last_name: person.last_name,
         preferred_name: person.preferred_name ?? '',
         other_names: person.other_names ?? '',
-        gender: person.gender,
+        // Legacy rows can carry `unspecified`; surface an empty choice rather
+        // than a value the form no longer offers.
+        gender: person.gender === 'unspecified' ? undefined : person.gender,
         date_of_birth: person.date_of_birth ?? '',
         phone: person.phone ?? '',
         email: person.email ?? '',
@@ -176,7 +178,12 @@ async function submit(): Promise<void> {
 
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField label="Gender" :error="fieldErrors.gender">
-            <USelect v-model="form.gender" :items="genderOptions" class="w-full" />
+            <USelect
+              v-model="form.gender"
+              :items="genderOptions"
+              placeholder="Select gender"
+              class="w-full"
+            />
           </UFormField>
           <UFormField label="Membership" :error="fieldErrors.membership_status">
             <USelect

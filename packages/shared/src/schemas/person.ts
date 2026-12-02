@@ -13,7 +13,10 @@ import { z } from 'zod'
 import { dateSchema, optionalNote, optionalText, phoneSchema } from './common'
 import { personExtensionSchema } from './youth'
 
-const GENDERS = ['male', 'female', 'unspecified'] as const
+// AFC forms collect two genders only. The database may still carry legacy
+// `unspecified` rows; those are read as-is but cannot be chosen or written
+// through the person form again.
+const GENDERS = ['male', 'female'] as const
 
 /** Single authority for member statuses (AFC-771 reuses it in the wizard). */
 export const MEMBERSHIP_STATUSES = [
@@ -31,7 +34,7 @@ export const personFormSchema = z.object({
   last_name: z.string().trim().min(1, 'Last name is required').max(120),
   preferred_name: optionalText(120),
   other_names: optionalText(255),
-  gender: z.enum(GENDERS).default('unspecified'),
+  gender: z.enum(GENDERS).optional(),
   date_of_birth: dateSchema
     .optional()
     .transform((value) => (value === '' ? undefined : value)),

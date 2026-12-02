@@ -387,7 +387,6 @@ function collectFieldErrors(error: {
                 { label: 'Youth', value: 'youth' },
                 { label: 'Teen', value: 'teen' },
                 { label: 'Child', value: 'child' },
-                { label: 'Prefer not to say', value: 'unknown' },
               ]"
               class="w-full"
             />
