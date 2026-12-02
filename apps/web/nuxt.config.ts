@@ -211,6 +211,12 @@ export default defineNuxtConfig({
     whatsappTemplateNameDigest: '',
     /** Template language code, e.g. en_US; empty pins en_US in code. */
     whatsappTemplateLang: '',
+    /** Meta app secret for X-Hub-Signature-256 webhook verification. */
+    whatsappAppSecret: '',
+    /** Echo token for Meta's GET webhook verification. */
+    whatsappVerifyToken: '',
+    /** Shared-secret callback-URL fallback until the app secret is in env. */
+    whatsappWebhookPathToken: '',
     /** Signs the session cookie. Required in any environment but local dev. */
     sessionSecret: '',
     /**

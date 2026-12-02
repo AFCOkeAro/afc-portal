@@ -75,6 +75,9 @@ services:
       NUXT_WHATSAPP_TEMPLATE_NAME_TICKET: ${WHATSAPP_TEMPLATE_NAME_TICKET:-}
       NUXT_WHATSAPP_TEMPLATE_NAME_DIGEST: ${WHATSAPP_TEMPLATE_NAME_DIGEST:-}
       NUXT_WHATSAPP_TEMPLATE_LANG: ${WHATSAPP_TEMPLATE_LANG:-}
+      NUXT_WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      NUXT_WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      NUXT_WHATSAPP_WEBHOOK_PATH_TOKEN: ${WHATSAPP_WEBHOOK_PATH_TOKEN:-}
       # Staging SHA-proof (AFC-718): runtime fallback for the build SHA the
       # image baked in above. Resolves from the host .env, same as every
       # other entry in this block; empty means the probe reports 'unknown'.
