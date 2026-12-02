@@ -1,7 +1,11 @@
 import { COLLECTIONS } from '@afc/shared'
 import { directusAdminToken } from '../../../../../utils/directus-admin'
 import { directusFetch } from '../../../../../utils/directus'
-import { DEVICE_SAFE_FIELDS, type DeviceRow } from '../../../../../utils/device-auth'
+import {
+  DEVICE_SAFE_FIELDS,
+  safeDevice,
+  type DeviceRow,
+} from '../../../../../utils/device-auth'
 import {
   eventScopeFilter,
   findScopedItem,
@@ -55,7 +59,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'device_not_found' },
       })
     }
-    if (row.status === 'retired') return { data: row }
+    if (row.status === 'retired') return { data: safeDevice(row) }
 
     const updated = await directusFetch<{ data: DeviceRow }>(
       event,
@@ -71,7 +75,7 @@ export default defineEventHandler(async (event) => {
         },
       },
     )
-    return { data: updated.data }
+    return { data: safeDevice(updated.data) }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'event_devices', '0096')

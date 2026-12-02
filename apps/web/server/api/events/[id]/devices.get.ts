@@ -1,7 +1,11 @@
 import { COLLECTIONS } from '@afc/shared'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
-import { DEVICE_SAFE_FIELDS, type DeviceRow } from '../../../utils/device-auth'
+import {
+  DEVICE_SAFE_FIELDS,
+  safeDevice,
+  type DeviceRow,
+} from '../../../utils/device-auth'
 import {
   eventScopeFilter,
   findScopedItem,
@@ -49,7 +53,7 @@ export default defineEventHandler(async (event) => {
         },
       },
     )
-    return { data: response.data }
+    return { data: response.data.map(safeDevice) }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'event_devices', '0096')

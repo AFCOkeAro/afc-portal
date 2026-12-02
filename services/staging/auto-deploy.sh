@@ -93,6 +93,16 @@ else
   log "no new migrations"
 fi
 
+# Directus caches the database schema in memory. A migration that adds a table
+# or column is invisible to the API until the cache is cleared; do it here so a
+# deploy never needs a manual Directus restart. Best effort: the web deploy
+# below is still the primary gate, and an unchanged schema makes this a no-op.
+if [ "${#MIGRATIONS[@]}" -gt 0 ]; then
+  log "refreshing Directus schema cache"
+  bash "$REPO/scripts/directus-schema-refresh.sh" staging-directus-1 "$ENV_FILE" \
+    || log "WARN: Directus schema refresh failed; check the container before using new tables"
+fi
+
 # Marker first: compose interpolates the host .env value both as the
 # build arg AND as the live container value, so the new SHA must be in
 # place before build+recreate. restore_marker (above) covers failures.

@@ -5,6 +5,7 @@ import {
   DEVICE_SAFE_FIELDS,
   hashDeviceToken,
   newDeviceToken,
+  safeDevice,
   type DeviceRow,
 } from '../../../../../utils/device-auth'
 import {
@@ -87,7 +88,7 @@ export default defineEventHandler(async (event) => {
     )
     return {
       data: {
-        device: updated.data,
+        device: safeDevice(updated.data),
         credential,
         kioskPath: credential
           ? `/events/${id}/kiosk#device=${encodeURIComponent(credential)}`
