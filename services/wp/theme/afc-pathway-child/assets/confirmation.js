@@ -742,14 +742,27 @@
     )
   }
 
-  function fitText(ctx, text, maxWidth, startSize, fontFamily) {
+  function fitText(ctx, text, maxWidth, startSize, fontFamily, minSize) {
+    var floor = minSize || 28
     var size = startSize
-    do {
+    while (size > floor) {
       ctx.font = '400 ' + size + 'px ' + fontFamily
-      if (ctx.measureText(text).width <= maxWidth) break
+      if (ctx.measureText(text).width <= maxWidth) return size
       size -= 2
-    } while (size > 28)
-    return size
+    }
+    ctx.font = '400 ' + floor + 'px ' + fontFamily
+    return floor
+  }
+
+  function truncateLine(ctx, text, maxWidth, fontSize, fontFamily) {
+    var value = String(text || '')
+    if (ctx.measureText(value).width <= maxWidth) return value
+    var ellipsis = String.fromCharCode(8230)
+    while (value.length > 0) {
+      value = value.slice(0, -1)
+      if (ctx.measureText(value + ellipsis).width <= maxWidth) return value + ellipsis
+    }
+    return ellipsis
   }
 
   function wrapLines(ctx, text, maxWidth, fontSize, fontFamily, maxLines) {
@@ -772,17 +785,23 @@
     return lines.length <= maxLines ? lines : null
   }
 
-  function fitWrapped(ctx, text, maxWidth, startSize, fontFamily, maxLines) {
+  function fitWrapped(ctx, text, maxWidth, startSize, fontFamily, maxLines, minSize) {
+    var floor = minSize || 20
     var size = startSize
-    while (size >= 20) {
+    while (size >= floor) {
       var lines = wrapLines(ctx, text, maxWidth, size, fontFamily, maxLines)
       if (lines) return { size: size, lines: lines }
       size -= 2
     }
-    return {
-      size: 20,
-      lines: wrapLines(ctx, text, maxWidth, 20, fontFamily, 99) || [String(text || '')],
-    }
+    var fallback = wrapLines(ctx, text, maxWidth, floor, fontFamily, 99) || [
+      String(text || ''),
+    ]
+    if (fallback.length > maxLines) fallback = fallback.slice(0, maxLines)
+    ctx.font = '400 ' + floor + 'px ' + fontFamily
+    fallback = fallback.map(function (line) {
+      return truncateLine(ctx, line, maxWidth, floor, fontFamily)
+    })
+    return { size: floor, lines: fallback }
   }
 
   function normalizeHex(value, fallback) {
@@ -931,24 +950,81 @@
       740,
       24,
       'Figtree, Arial, sans-serif',
+      18,
     )
     ctx.fillStyle = palette.accent
     ctx.font = '600 ' + headerSize + 'px Figtree, Arial, sans-serif'
-    ctx.fillText(flyerText.headerText, 84, 78)
+    var headerValue = flyerText.headerText
+    if (ctx.measureText(headerValue).width > 740) {
+      headerValue = truncateLine(
+        ctx,
+        headerValue,
+        740,
+        headerSize,
+        'Figtree, Arial, sans-serif',
+      )
+    }
+    ctx.fillText(headerValue, 84, 78)
 
+    var headlineSize = fitText(
+      ctx,
+      flyerText.headline,
+      912,
+      58,
+      'Fraunces, Georgia, serif',
+      28,
+    )
     ctx.fillStyle = palette.ink
-    ctx.font = '400 58px Fraunces, Georgia, serif'
-    ctx.fillText(flyerText.headline, 84, 162)
+    ctx.font = '400 ' + headlineSize + 'px Fraunces, Georgia, serif'
+    var headlineValue = flyerText.headline
+    if (ctx.measureText(headlineValue).width > 912) {
+      headlineValue = truncateLine(
+        ctx,
+        headlineValue,
+        912,
+        headlineSize,
+        'Fraunces, Georgia, serif',
+      )
+    }
+    ctx.fillText(headlineValue, 84, 162)
 
+    var titleSize = fitText(ctx, flyerText.title, 912, 90, 'Fraunces, Georgia, serif', 42)
     ctx.fillStyle = palette.accent
-    ctx.font = '400 90px Fraunces, Georgia, serif'
-    ctx.fillText(flyerText.title, 84, 246)
+    ctx.font = '400 ' + titleSize + 'px Fraunces, Georgia, serif'
+    var titleValue = flyerText.title
+    if (ctx.measureText(titleValue).width > 912) {
+      titleValue = truncateLine(
+        ctx,
+        titleValue,
+        912,
+        titleSize,
+        'Fraunces, Georgia, serif',
+      )
+    }
+    ctx.fillText(titleValue, 84, 246)
 
     var subtitleText = flyerText.subtitle || eventTitle
-    var subtitleSize = fitText(ctx, subtitleText, 900, 28, 'Figtree, Arial, sans-serif')
+    var subtitleSize = fitText(
+      ctx,
+      subtitleText,
+      908,
+      28,
+      'Figtree, Arial, sans-serif',
+      18,
+    )
     ctx.fillStyle = palette.muted
     ctx.font = '400 ' + subtitleSize + 'px Figtree, Arial, sans-serif'
-    ctx.fillText(subtitleText, 88, 292)
+    var subtitleValue = subtitleText
+    if (ctx.measureText(subtitleValue).width > 908) {
+      subtitleValue = truncateLine(
+        ctx,
+        subtitleValue,
+        908,
+        subtitleSize,
+        'Figtree, Arial, sans-serif',
+      )
+    }
+    ctx.fillText(subtitleValue, 88, 292)
 
     // Square portrait plate (the flyer itself is square, 1080 × 1080).
     var px = 84
@@ -982,98 +1058,120 @@
     roundRect(ctx, px, py, pw, ph, 24)
     ctx.stroke()
 
+    // Right-hand text column. Keep the page margin identical on both sides:
+    // the plate starts at 84 and the column ends at 996 (1080 - 84).
     var colX = 556
     var colW = 440
+    var colRight = colX + colW
+    var textY = 410
 
-    var roleY = 478
+    var nameFont = 'Fraunces, Georgia, serif'
+    var nameFit
     if (nameWrap) {
-      var nameFit = fitWrapped(ctx, name, colW, 46, 'Fraunces, Georgia, serif', 2)
-      ctx.fillStyle = palette.ink
-      ctx.font = '400 ' + nameFit.size + 'px Fraunces, Georgia, serif'
-      nameFit.lines.forEach(function (line, index) {
-        ctx.fillText(line, colX, 410 + index * 46)
-      })
-      roleY = 410 + nameFit.lines.length * 46 + 12
+      nameFit = fitWrapped(ctx, name, colW, 46, nameFont, 2, 18)
     } else {
-      var nameSize = fitText(ctx, name, colW, 54, 'Fraunces, Georgia, serif')
-      ctx.fillStyle = palette.ink
-      ctx.font = '400 ' + nameSize + 'px Fraunces, Georgia, serif'
-      ctx.fillText(name, colX, 432)
+      var singleNameSize = fitText(ctx, name, colW, 54, nameFont, 18)
+      ctx.font = '400 ' + singleNameSize + 'px ' + nameFont
+      nameFit =
+        ctx.measureText(name).width <= colW
+          ? { size: singleNameSize, lines: [name] }
+          : fitWrapped(ctx, name, colW, 46, nameFont, 2, 18)
     }
+    ctx.fillStyle = palette.ink
+    ctx.font = '400 ' + nameFit.size + 'px ' + nameFont
+    nameFit.lines.forEach(function (line, index) {
+      ctx.fillText(line, colX, textY + index * nameFit.size)
+    })
+    textY += nameFit.lines.length * nameFit.size + 12
 
+    var roleFont = 'Figtree, Arial, sans-serif'
+    var roleFit
     if (roleWrap) {
-      var roleFit = fitWrapped(ctx, role, colW, 22, 'Figtree, Arial, sans-serif', 2)
-      ctx.fillStyle = palette.muted
-      ctx.font = '400 ' + roleFit.size + 'px Figtree, Arial, sans-serif'
-      roleFit.lines.forEach(function (line, index) {
-        ctx.fillText(line, colX + 2, roleY + index * 24)
-      })
+      roleFit = fitWrapped(ctx, role, colW, 22, roleFont, 2, 14)
     } else {
-      var roleSize = fitText(ctx, role, colW, 28, 'Figtree, Arial, sans-serif')
-      ctx.fillStyle = palette.muted
-      ctx.font = '400 ' + roleSize + 'px Figtree, Arial, sans-serif'
-      ctx.fillText(role, colX + 2, roleY)
+      var singleRoleSize = fitText(ctx, role, colW, 28, roleFont, 16)
+      ctx.font = '400 ' + singleRoleSize + 'px ' + roleFont
+      roleFit =
+        ctx.measureText(role).width <= colW
+          ? { size: singleRoleSize, lines: [role] }
+          : fitWrapped(ctx, role, colW, 20, roleFont, 2, 14)
     }
+    ctx.fillStyle = palette.muted
+    ctx.font = '400 ' + roleFit.size + 'px ' + roleFont
+    roleFit.lines.forEach(function (line, index) {
+      ctx.fillText(line, colX, textY + index * (roleFit.size + 2))
+    })
+    textY += roleFit.lines.length * (roleFit.size + 2) + 14
 
     ctx.strokeStyle = palette.accent
     ctx.lineWidth = 2
     ctx.beginPath()
-    ctx.moveTo(colX, 512)
-    ctx.lineTo(colX + colW, 512)
+    ctx.moveTo(colX, textY)
+    ctx.lineTo(colRight, textY)
     ctx.stroke()
+    textY += 30
+
+    function drawFact(value, color, startSize, maxLines, minSize) {
+      var fit = fitWrapped(
+        ctx,
+        value,
+        colW,
+        startSize,
+        'Figtree, Arial, sans-serif',
+        maxLines,
+        minSize,
+      )
+      ctx.fillStyle = color
+      ctx.font = '400 ' + fit.size + 'px Figtree, Arial, sans-serif'
+      fit.lines.forEach(function (line, index) {
+        ctx.fillText(line, colX, textY + index * (fit.size + 2))
+      })
+      textY += fit.lines.length * (fit.size + 2) + 6
+    }
 
     if (flyerText.showDate !== false) {
-      var dateValue = flyerText.dateText || eventDate
-      var dateSize = fitText(ctx, dateValue, colW, 26, 'Figtree, Arial, sans-serif')
-      ctx.fillStyle = palette.ink
-      ctx.font = '400 ' + dateSize + 'px Figtree, Arial, sans-serif'
-      ctx.fillText(dateValue, colX, 556)
+      drawFact(flyerText.dateText || eventDate, palette.ink, 26, 2, 16)
     }
-
     if (flyerText.showLocation !== false) {
-      var locationValue = flyerText.locationText || location
-      var locationSize = fitText(
-        ctx,
-        locationValue,
-        colW,
-        26,
-        'Figtree, Arial, sans-serif',
-      )
-      ctx.fillStyle = palette.muted
-      ctx.font = '400 ' + locationSize + 'px Figtree, Arial, sans-serif'
-      ctx.fillText(locationValue, colX, 596)
+      drawFact(flyerText.locationText || location, palette.muted, 24, 2, 14)
     }
-
     if (flyerText.showFreeEntry !== false) {
-      ctx.fillStyle = palette.accent
-      ctx.font = '600 24px Figtree, Arial, sans-serif'
-      ctx.fillText(flyerText.freeText || 'Free entry', colX, 644)
+      drawFact(flyerText.freeText || 'Free entry', palette.accent, 24, 2, 14)
     }
-
     if (flyerText.showInviteLine !== false) {
-      ctx.fillStyle = palette.muted
-      ctx.font = '400 24px Figtree, Arial, sans-serif'
-      ctx.fillText(flyerText.inviteText || 'Come and bring a friend.', colX, 700)
+      drawFact(
+        flyerText.inviteText || 'Come and bring a friend.',
+        palette.muted,
+        22,
+        2,
+        14,
+      )
     }
 
+    // The footer rule moves only if the facts genuinely need the space; the
+    // page margin remains 84 on both sides.
+    var footerRuleY = Math.max(820, textY + 12)
     ctx.strokeStyle = palette.accent
     ctx.lineWidth = 2
     ctx.beginPath()
-    ctx.moveTo(84, 820)
-    ctx.lineTo(996, 820)
+    ctx.moveTo(84, footerRuleY)
+    ctx.lineTo(996, footerRuleY)
     ctx.stroke()
 
-    ctx.fillStyle = palette.ink
-    ctx.font = '400 32px Figtree, Arial, sans-serif'
-    ctx.fillText(flyerText.footer1, 84, 882)
+    function drawFooterLine(text, color, startSize, weight, y) {
+      var size = fitText(ctx, text, 912, startSize, 'Figtree, Arial, sans-serif', 16)
+      ctx.fillStyle = color
+      ctx.font = (weight || '400') + ' ' + size + 'px Figtree, Arial, sans-serif'
+      var value = text
+      if (ctx.measureText(value).width > 912) {
+        value = truncateLine(ctx, value, 912, size, 'Figtree, Arial, sans-serif')
+      }
+      ctx.fillText(value, 84, y)
+    }
 
-    ctx.fillStyle = palette.accent
-    ctx.font = '600 30px Figtree, Arial, sans-serif'
-    ctx.fillText(flyerText.footer2, 84, 938)
-
-    ctx.fillStyle = palette.muted
-    ctx.font = '400 24px Figtree, Arial, sans-serif'
-    ctx.fillText(flyerText.footer3, 84, 992)
+    drawFooterLine(flyerText.footer1, palette.ink, 32, '400', 882)
+    drawFooterLine(flyerText.footer2, palette.accent, 30, '600', 938)
+    drawFooterLine(flyerText.footer3, palette.muted, 24, '400', 992)
 
     var mark = logoImage || seal
     if (mark && mark.width > 0 && mark.height > 0) {
