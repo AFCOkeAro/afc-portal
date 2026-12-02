@@ -192,6 +192,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             <div class="afc-field">
               <label class="afc-field__label" for="afc-address-search">Find your address <span class="afc-field__optional">optional</span></label>
               <input class="afc-input" id="afc-address-search" type="text" autocomplete="off" placeholder="Start typing a place or street">
+              <div class="afc-google-address" id="afc-google-address" hidden></div>
               <div class="afc-address-results" id="afc-address-results" role="listbox" aria-label="Address suggestions" hidden></div>
               <p class="afc-field__help" id="afc-address-help">Pick a suggestion to fill the address, or type it below. Country defaults to Nigeria.</p>
             </div>

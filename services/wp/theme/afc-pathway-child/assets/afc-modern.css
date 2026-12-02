@@ -1994,3 +1994,13 @@ body.afc .next-steps { padding: 0; }
   color: var(--afc-ink-400);
   font-size: var(--afc-text-xs);
 }
+
+
+/* Places API (New) widget. The web component owns its inner input; the
+   wrapper only needs to occupy the field width. */
+.afc-google-address { margin-top: var(--afc-space-2); }
+.afc-google-address gmp-place-autocomplete,
+.afc-google-address .gmp-place-autocomplete {
+  width: 100%;
+  display: block;
+}
