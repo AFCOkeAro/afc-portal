@@ -171,12 +171,17 @@ export interface WhatsappTemplateComponentsInput {
   ticketCode: string
   /** Public QR PNG link; absent means no header image component. */
   qrLink?: string | null
+  /** Uploaded Cloud API media id; preferred over the link when present. */
+  qrMediaId?: string | null
 }
 
 export type WhatsappTemplateComponent =
   | {
       type: 'header'
-      parameters: Array<{ type: 'image'; image: { link: string } }>
+      parameters: Array<{
+        type: 'image'
+        image: { link: string } | { id: string }
+      }>
     }
   | {
       type: 'body'
@@ -194,7 +199,12 @@ export function buildTicketWhatsappComponents(
   input: WhatsappTemplateComponentsInput,
 ): WhatsappTemplateComponent[] {
   const components: WhatsappTemplateComponent[] = []
-  if (input.qrLink) {
+  if (input.qrMediaId) {
+    components.push({
+      type: 'header',
+      parameters: [{ type: 'image', image: { id: input.qrMediaId } }],
+    })
+  } else if (input.qrLink) {
     components.push({
       type: 'header',
       parameters: [{ type: 'image', image: { link: input.qrLink } }],
@@ -209,6 +219,50 @@ export function buildTicketWhatsappComponents(
     parameters: [{ type: 'text', text: input.eventName || 'the event' }],
   })
   return components
+}
+
+/**
+ * Upload the ticket QR to the Cloud API media endpoint and return its id.
+ *
+ * A template header can carry either a public link or an uploaded media id.
+ * The media upload path removes every CDN/fetch variable (Cloudflare, HEAD
+ * probes, MIME sniffing) from delivery and is the fallback for error 131053.
+ * Failure is non-fatal: the caller keeps the link header.
+ */
+export async function uploadTicketQrMedia(
+  env: WhatsappEnv,
+  png: Uint8Array,
+  ticketCode: string,
+): Promise<string | null> {
+  if (png.length === 0) return null
+  try {
+    const form = new FormData()
+    form.append('messaging_product', 'whatsapp')
+    form.append('type', 'image/png')
+    const bytes = png.buffer.slice(
+      png.byteOffset,
+      png.byteOffset + png.byteLength,
+    ) as ArrayBuffer
+    form.append(
+      'file',
+      new Blob([bytes], { type: 'image/png' }),
+      `ticket-${ticketCode.replace(/[^A-Za-z0-9._-]/g, '_')}.png`,
+    )
+    const response = await fetch(
+      `https://graph.facebook.com/v${env.apiVersion}/${env.phoneNumberId}/media`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.token}` },
+        body: form,
+        signal: AbortSignal.timeout(15_000),
+      },
+    )
+    if (!response.ok) return null
+    const body = (await response.json()) as { id?: unknown }
+    return typeof body.id === 'string' && body.id.trim() !== '' ? body.id : null
+  } catch {
+    return null
+  }
 }
 
 /** The full Cloud API messages payload for a template send. Pure. */

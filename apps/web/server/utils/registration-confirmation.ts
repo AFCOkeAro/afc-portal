@@ -510,6 +510,7 @@ export function resolveTicketWhatsappRecipient(
 export function buildTicketWhatsappComponentsFor(
   input: ConfirmationInput,
   qrLink: string | null,
+  qrMediaId?: string | null,
 ): WhatsappTemplateComponent[] {
   return buildTicketWhatsappComponents({
     registrantName: input.registrantFirstName,
@@ -517,6 +518,7 @@ export function buildTicketWhatsappComponentsFor(
     eventLine: eventLine(input),
     ticketCode: String(input.ticketCode ?? '').trim(),
     qrLink,
+    qrMediaId,
   })
 }
 
@@ -569,6 +571,7 @@ export async function sendTicketWhatsappHook(input: {
   recipient: TicketRecipient
   template: TicketTemplateRef
   qrLink?: string | null
+  qrMediaId?: string | null
   seam?: TicketWhatsappSendSeam
   log?: (line: string) => void
 }): Promise<{ outcome: 'sent' | 'failed' | 'skipped'; reason: string | null }> {
@@ -597,6 +600,7 @@ export async function sendTicketWhatsappHook(input: {
   const components = buildTicketWhatsappComponentsFor(
     input.confirmation,
     input.qrLink ?? null,
+    input.qrMediaId ?? null,
   )
   let result: WhatsappSendOutcome
   try {

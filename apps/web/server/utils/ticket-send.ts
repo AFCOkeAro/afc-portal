@@ -9,6 +9,7 @@ import {
   sendTicketWhatsappTemplate,
   ticketQrLink,
   toE164Digits,
+  uploadTicketQrMedia,
 } from './whatsapp-transport'
 
 /**
@@ -318,12 +319,18 @@ export async function sendTicketWhatsappDelivery(
     })
   }
   const template = await readApprovedTicketWhatsappTemplate(event)
+  const qrMediaId = await uploadTicketQrMedia(
+    env,
+    ticketQrPng(row.ticket_code, 16),
+    row.ticket_code,
+  )
   const components = buildTicketWhatsappComponents({
     registrantName: ticketRegistrationName(row),
     eventName: eventRow.title,
     eventLine: [eventRow.start_at, eventRow.location ?? ''].filter(Boolean).join(' · '),
     ticketCode: row.ticket_code,
     qrLink: ticketQrLink(env.publicBaseUrl, row.ticket_code),
+    qrMediaId,
   })
   const outcome = await sendTicketWhatsappTemplate({
     env,
