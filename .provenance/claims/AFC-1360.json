@@ -1,0 +1,17 @@
+{
+  "issue": "AFC-1360",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261202_0092_session_checkouts.sql",
+    "services/directus/schema/migrations/rollback/20261202_0092_session_checkouts.down.sql",
+    "apps/web/server/api/events/[id]/checkouts.get.ts",
+    "apps/web/server/api/events/[id]/checkout.post.ts",
+    "apps/web/server/api/events/[id]/sessions.get.ts",
+    "apps/web/pages/events/[id].vue",
+    ".provenance/claims/AFC-1360.json"
+  ],
+  "status": "Owner request: outdoor session return tracking. Reviewer of record MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Adds attendance_session_checkouts (append-only, unique per session+registration), GET /api/events/:id/checkouts for checked-in/returned/not-returned, POST /api/events/:id/checkout by ticket code, and a Return check card on Check-in for sessions flagged requires_checkout. The sessions endpoint now returns public_visible and requires_checkout."
+}

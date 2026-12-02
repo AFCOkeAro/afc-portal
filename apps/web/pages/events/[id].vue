@@ -102,6 +102,8 @@ const checkinSessions = ref<
     session_name: string
     session_date: string
     session_type: string
+    public_visible: boolean
+    requires_checkout: boolean
   }>
 >([])
 
@@ -119,6 +121,84 @@ const checkinSessionOptions = computed(() => [
     }),
   ),
 ])
+
+const selectedCheckinSession = computed(
+  () =>
+    checkinSessions.value.find(
+      (session: { id: string }) => String(session.id) === checkinSession.value,
+    ) ?? null,
+)
+const checkinRequiresCheckout = computed(
+  () => selectedCheckinSession.value?.requires_checkout === true,
+)
+
+interface ReturnCheckData {
+  session: { id: string; name: string; requires_checkout: boolean }
+  checked_in: number
+  checked_out: number
+  not_returned: Array<{
+    id: string
+    name: string
+    ticket_code: string | null
+    phone: string | null
+  }>
+}
+const returnCheck = ref<ReturnCheckData | null>(null)
+const returnCheckLoading = ref(false)
+const returnCheckTicket = ref('')
+const returnCheckSaving = ref(false)
+const returnCheckMessage = ref('')
+const returnCheckError = ref(false)
+
+async function loadReturnCheck(): Promise<void> {
+  if (!checkinRequiresCheckout.value) {
+    returnCheck.value = null
+    return
+  }
+  returnCheckLoading.value = true
+  returnCheckError.value = false
+  try {
+    const response = await api.get<{ data: ReturnCheckData }>(
+      `/api/events/${id}/checkouts`,
+      { query: { session: checkinSession.value } },
+    )
+    returnCheck.value = response.data
+  } catch (cause) {
+    returnCheck.value = null
+    returnCheckError.value = true
+    returnCheckMessage.value =
+      (cause as { message?: string }).message ?? 'Could not load the return check.'
+  } finally {
+    returnCheckLoading.value = false
+  }
+}
+
+async function submitReturnCheck(): Promise<void> {
+  const ticket = returnCheckTicket.value.trim()
+  if (ticket === '') return
+  returnCheckSaving.value = true
+  returnCheckMessage.value = ''
+  try {
+    await api.post(`/api/events/${id}/checkout`, {
+      session: checkinSession.value,
+      ticket_code: ticket,
+    })
+    returnCheckTicket.value = ''
+    returnCheckMessage.value = 'Return recorded.'
+    returnCheckError.value = false
+    await loadReturnCheck()
+  } catch (cause) {
+    returnCheckError.value = true
+    returnCheckMessage.value =
+      (cause as { message?: string }).message ?? 'Could not record the return.'
+  } finally {
+    returnCheckSaving.value = false
+  }
+}
+
+watch(checkinSession, () => {
+  void loadReturnCheck()
+})
 
 async function loadCheckinSessions(): Promise<void> {
   try {
@@ -2686,6 +2766,89 @@ watch(
               description="Your role does not hold the registration update grant."
             />
           </div>
+
+          <UCard v-if="checkinRequiresCheckout">
+            <template #header>
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">Return check</h2>
+                  <p class="text-xs text-gray-500">
+                    {{ selectedCheckinSession?.session_name }} — mark attendees back from
+                    this outdoor / off-site session.
+                  </p>
+                </div>
+                <UBadge color="warning" variant="subtle">Check-out</UBadge>
+              </div>
+            </template>
+            <div v-if="returnCheckLoading" class="py-4 text-center text-sm text-gray-500">
+              Loading return check…
+            </div>
+            <div v-else-if="returnCheck">
+              <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-900">
+                  <p class="text-lg font-bold tabular-nums">
+                    {{ returnCheck.checked_in }}
+                  </p>
+                  <p class="text-xs text-gray-500">Checked in</p>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-900">
+                  <p class="text-lg font-bold tabular-nums">
+                    {{ returnCheck.checked_out }}
+                  </p>
+                  <p class="text-xs text-gray-500">Returned</p>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-900">
+                  <p class="text-lg font-bold tabular-nums">
+                    {{ returnCheck.not_returned.length }}
+                  </p>
+                  <p class="text-xs text-gray-500">Not returned</p>
+                </div>
+              </div>
+              <div class="mt-3 flex flex-col gap-2 sm:flex-row">
+                <UInput
+                  v-model="returnCheckTicket"
+                  placeholder="Ticket code"
+                  class="font-mono"
+                  :disabled="returnCheckSaving"
+                  @keyup.enter="submitReturnCheck()"
+                />
+                <UButton
+                  label="Mark returned"
+                  icon="i-lucide-log-in"
+                  :loading="returnCheckSaving"
+                  @click="submitReturnCheck()"
+                />
+              </div>
+              <p
+                v-if="returnCheckMessage"
+                class="mt-2 text-sm"
+                :class="returnCheckError ? 'text-red-600' : 'text-green-700'"
+              >
+                {{ returnCheckMessage }}
+              </p>
+              <ul
+                v-if="returnCheck.not_returned.length > 0"
+                class="mt-3 max-h-56 divide-y divide-gray-100 overflow-y-auto text-sm dark:divide-gray-800"
+              >
+                <li
+                  v-for="person in returnCheck.not_returned"
+                  :key="person.id"
+                  class="flex justify-between gap-2 py-2"
+                >
+                  <span class="min-w-0">
+                    <span class="block truncate font-medium">{{ person.name }}</span>
+                    <span class="block truncate text-xs text-gray-500">
+                      {{ person.ticket_code || 'No ticket code' }}
+                    </span>
+                  </span>
+                  <UBadge color="warning" variant="subtle">Out</UBadge>
+                </li>
+              </ul>
+              <p v-else class="mt-3 text-sm text-green-700">
+                Everyone is back from this session.
+              </p>
+            </div>
+          </UCard>
 
           <UCard>
             <template #header
