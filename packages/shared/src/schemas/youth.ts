@@ -333,6 +333,20 @@ export const personExtensionSchema = z.object({
       'post_tertiary',
     ])
     .optional(),
+  primary_level: z
+    .enum([
+      'basic_1',
+      'basic_2',
+      'basic_3',
+      'basic_4',
+      'basic_5',
+      'basic_6',
+      'basic_7',
+      'basic_8',
+      'basic_9',
+    ])
+    .optional(),
+  secondary_level: z.enum(['upper_basic_1', 'upper_basic_2', 'upper_basic_3']).optional(),
   secondary_department: z.enum(['art', 'commercial', 'science']).optional(),
   post_secondary_status: z.enum(['awaiting_result', 'processing_admission']).optional(),
   undergraduate_level: z.enum(['100', '200', '300', '400', '500', '600']).optional(),

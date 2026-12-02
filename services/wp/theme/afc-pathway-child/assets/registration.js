@@ -31,12 +31,16 @@
   var otherAreaInput = document.getElementById('afc-other-area')
   var otherBranchInput = document.getElementById('afc-other-branch')
   var educationSelect = document.getElementById('afc-education')
+  var primaryWrap = document.getElementById('afc-primary-wrap')
   var secondaryWrap = document.getElementById('afc-secondary-wrap')
   var postSecondaryWrap = document.getElementById('afc-post-secondary-wrap')
   var undergraduateWrap = document.getElementById('afc-undergraduate-wrap')
   var postTertiaryWrap = document.getElementById('afc-post-tertiary-wrap')
   var addressSearch = document.getElementById('afc-address-search')
   var addressHelp = document.getElementById('afc-address-help')
+  var addressResults = document.getElementById('afc-address-results')
+  var addressTimer = null
+  var addressSeq = 0
   var turnstileEl = document.getElementById('afc-turnstile')
   var sitekey = turnstileEl ? turnstileEl.getAttribute('data-sitekey') : ''
   var turnstileToken = ''
@@ -145,10 +149,12 @@
 
   function syncEducation() {
     var level = educationSelect ? educationSelect.value : ''
+    if (primaryWrap) primaryWrap.hidden = level !== 'primary'
     if (secondaryWrap) secondaryWrap.hidden = level !== 'secondary'
     if (postSecondaryWrap) postSecondaryWrap.hidden = level !== 'post_secondary'
     if (undergraduateWrap) undergraduateWrap.hidden = level !== 'undergraduate'
     if (postTertiaryWrap) postTertiaryWrap.hidden = level !== 'post_tertiary'
+    setRequired(primaryWrap, level === 'primary')
     setRequired(secondaryWrap, level === 'secondary')
     setRequired(postSecondaryWrap, level === 'post_secondary')
     setRequired(undergraduateWrap, level === 'undergraduate')
@@ -322,6 +328,133 @@
     }
   }
 
+  function photonLabel(props) {
+    var parts = []
+    var seen = {}
+    ;[props.name, props.street, props.city || props.locality, props.county, props.state, props.country].forEach(function (part) {
+      var value = String(part || '').trim()
+      if (!value || seen[value.toLowerCase()]) return
+      seen[value.toLowerCase()] = true
+      parts.push(value)
+    })
+    return parts.join(', ')
+  }
+
+  function hideAddressResults() {
+    if (!addressResults) return
+    addressResults.hidden = true
+    addressResults.innerHTML = ''
+  }
+
+  function fillAddressFromPhoton(feature) {
+    if (!feature || !feature.properties) return
+    var props = feature.properties
+    var street = String(props.street || '').trim()
+    var name = String(props.name || '').trim()
+    var isStreet = props.osm_key === 'highway' || props.type === 'street'
+    if (!street && isStreet) street = name
+    setAddressValue('afc-house-number', String(props.housenumber || '').trim())
+    setAddressValue('afc-street', street)
+    setAddressValue('afc-lga', String(props.county || props.district || '').trim())
+    setAddressValue(
+      'afc-city',
+      String(props.city || props.locality || props.district || '').trim()
+    )
+    setAddressValue('afc-state', String(props.state || '').trim())
+    setAddressValue('afc-country', String(props.country || 'Nigeria').trim())
+    if (name && !isStreet) setAddressValue('afc-landmark', name)
+    if (feature.geometry && feature.geometry.coordinates) {
+      var lng = document.getElementById('afc-address-longitude')
+      var lat = document.getElementById('afc-address-latitude')
+      if (lng) lng.value = feature.geometry.coordinates[0]
+      if (lat) lat.value = feature.geometry.coordinates[1]
+    }
+    if (addressSearch) addressSearch.value = photonLabel(props)
+    hideAddressResults()
+    if (addressHelp) {
+      addressHelp.textContent =
+        'Address filled from OpenStreetMap. Check each line and add a bus stop or landmark if useful.'
+    }
+  }
+
+  function renderAddressResults(features) {
+    if (!addressResults) return
+    addressResults.innerHTML = ''
+    if (!features.length) {
+      var empty = document.createElement('button')
+      empty.type = 'button'
+      empty.disabled = true
+      empty.textContent = 'No match. Type the address below.'
+      addressResults.appendChild(empty)
+      addressResults.hidden = false
+      return
+    }
+    features.forEach(function (feature) {
+      var props = feature.properties || {}
+      var button = document.createElement('button')
+      button.type = 'button'
+      button.setAttribute('role', 'option')
+      var label = photonLabel(props)
+      button.textContent = label || 'Unnamed place'
+      var meta = document.createElement('span')
+      meta.className = 'afc-address-results__meta'
+      meta.textContent = [props.postcode, props.country].filter(Boolean).join(' · ')
+      if (meta.textContent) button.appendChild(meta)
+      button.addEventListener('mousedown', function (event) {
+        event.preventDefault()
+      })
+      button.addEventListener('click', function () {
+        fillAddressFromPhoton(feature)
+      })
+      addressResults.appendChild(button)
+    })
+    addressResults.hidden = false
+  }
+
+  function searchAddressFallback() {
+    if (!addressSearch || !addressResults) return
+    var query = addressSearch.value.trim()
+    if (query.length < 3) {
+      hideAddressResults()
+      return
+    }
+    var seq = ++addressSeq
+    fetch(
+      'https://photon.komoot.io/api/?q=' +
+        encodeURIComponent(query) +
+        '&limit=6&lang=en&lat=6.7&lon=3.3'
+    )
+      .then(function (response) {
+        if (!response.ok) throw new Error('address lookup failed')
+        return response.json()
+      })
+      .then(function (body) {
+        if (seq !== addressSeq) return
+        renderAddressResults((body && body.features) || [])
+      })
+      .catch(function () {
+        if (seq !== addressSeq) return
+        if (addressHelp) {
+          addressHelp.textContent =
+            'Address search is unavailable. Type the address below; country defaults to Nigeria.'
+        }
+        hideAddressResults()
+      })
+  }
+
+  if (addressSearch && addressResults) {
+    addressSearch.addEventListener('input', function () {
+      clearTimeout(addressTimer)
+      addressTimer = setTimeout(searchAddressFallback, 450)
+    })
+    addressSearch.addEventListener('blur', function () {
+      setTimeout(hideAddressResults, 180)
+    })
+    addressSearch.addEventListener('focus', function () {
+      addressResults.hidden = true
+    })
+  }
+
   window.afcInitPlaces = function () {
     if (!addressSearch || !window.google || !window.google.maps || !window.google.maps.places) {
       return
@@ -348,7 +481,7 @@
     document.head.appendChild(mapsScript)
   } else if (addressHelp) {
     addressHelp.textContent =
-      'Type the address below. Country defaults to Nigeria.'
+      'Start typing and pick a suggestion from OpenStreetMap, or type the address below. Country defaults to Nigeria.'
   }
 
   // "Create your flyer" on the event page: derive the event slug from the

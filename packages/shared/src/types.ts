@@ -236,6 +236,8 @@ export interface Person {
   years_experience?: number | null
   employment_status?: string | null
   education_level?: string | null
+  primary_level?: string | null
+  secondary_level?: string | null
   secondary_department?: string | null
   post_secondary_status?: string | null
   undergraduate_level?: string | null

@@ -39,11 +39,47 @@ export type EducationLevel = (typeof EDUCATION_LEVELS)[number]
 
 export const EDUCATION_LEVEL_LABELS: Record<EducationLevel, string> = {
   none: 'None',
-  primary: 'Primary (Basic 1–9)',
-  secondary: 'Secondary (Upper Basic 1–3)',
-  post_secondary: 'Post Secondary (Awaiting result / Processing admission)',
-  undergraduate: 'Undergraduate (Level 100–600)',
-  post_tertiary: 'Post Tertiary (Graduate / NYSC / Post-graduate)',
+  primary: 'Primary',
+  secondary: 'Secondary',
+  post_secondary: 'Post Secondary',
+  undergraduate: 'Undergraduate',
+  post_tertiary: 'Post Tertiary',
+}
+
+export const PRIMARY_LEVELS = [
+  'basic_1',
+  'basic_2',
+  'basic_3',
+  'basic_4',
+  'basic_5',
+  'basic_6',
+  'basic_7',
+  'basic_8',
+  'basic_9',
+] as const
+export type PrimaryLevel = (typeof PRIMARY_LEVELS)[number]
+export const PRIMARY_LEVEL_LABELS: Record<PrimaryLevel, string> = {
+  basic_1: 'Basic 1',
+  basic_2: 'Basic 2',
+  basic_3: 'Basic 3',
+  basic_4: 'Basic 4',
+  basic_5: 'Basic 5',
+  basic_6: 'Basic 6',
+  basic_7: 'Basic 7',
+  basic_8: 'Basic 8',
+  basic_9: 'Basic 9',
+}
+
+export const SECONDARY_LEVELS = [
+  'upper_basic_1',
+  'upper_basic_2',
+  'upper_basic_3',
+] as const
+export type SecondaryLevel = (typeof SECONDARY_LEVELS)[number]
+export const SECONDARY_LEVEL_LABELS: Record<SecondaryLevel, string> = {
+  upper_basic_1: 'Upper Basic 1',
+  upper_basic_2: 'Upper Basic 2',
+  upper_basic_3: 'Upper Basic 3',
 }
 
 export const SECONDARY_DEPARTMENTS = ['art', 'commercial', 'science'] as const

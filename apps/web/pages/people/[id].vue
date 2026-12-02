@@ -6,7 +6,9 @@ import {
   MEMBER_ORIGIN_LABELS,
   POST_SECONDARY_STATUS_LABELS,
   POST_TERTIARY_STATUS_LABELS,
+  PRIMARY_LEVEL_LABELS,
   SECONDARY_DEPARTMENT_LABELS,
+  SECONDARY_LEVEL_LABELS,
   type EducationLevel,
   type MaritalStatus,
   type MemberOrigin,
@@ -94,6 +96,15 @@ const profileRows = computed(() => {
   const origin = row.member_origin
     ? (MEMBER_ORIGIN_LABELS[row.member_origin as MemberOrigin] ?? row.member_origin)
     : ''
+  const primaryLevel = row.primary_level
+    ? (PRIMARY_LEVEL_LABELS[row.primary_level as keyof typeof PRIMARY_LEVEL_LABELS] ??
+      row.primary_level)
+    : ''
+  const secondaryLevel = row.secondary_level
+    ? (SECONDARY_LEVEL_LABELS[
+        row.secondary_level as keyof typeof SECONDARY_LEVEL_LABELS
+      ] ?? row.secondary_level)
+    : ''
   const secondary = row.secondary_department
     ? (SECONDARY_DEPARTMENT_LABELS[row.secondary_department as SecondaryDepartment] ??
       row.secondary_department)
@@ -137,6 +148,8 @@ const profileRows = computed(() => {
     },
     { label: 'Category', value: text(row.employment_status).replace(/_/g, ' ') },
     { label: 'Education level', value: education },
+    { label: 'Primary class', value: primaryLevel },
+    { label: 'Secondary class', value: secondaryLevel },
     { label: 'Secondary department', value: secondary },
     { label: 'Post-secondary status', value: postSecondary },
     { label: 'Undergraduate level', value: text(row.undergraduate_level) },

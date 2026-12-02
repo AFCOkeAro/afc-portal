@@ -11,7 +11,11 @@ import {
   POST_SECONDARY_STATUS_LABELS,
   POST_TERTIARY_STATUSES,
   POST_TERTIARY_STATUS_LABELS,
+  PRIMARY_LEVELS,
+  PRIMARY_LEVEL_LABELS,
   SECONDARY_DEPARTMENTS,
+  SECONDARY_LEVELS,
+  SECONDARY_LEVEL_LABELS,
   SECONDARY_DEPARTMENT_LABELS,
   UNDERGRADUATE_LEVELS,
   personFormSchema,
@@ -56,6 +60,8 @@ const empty = (): PersonFormInput => ({
   occupation: '',
   years_experience: undefined,
   education_level: undefined,
+  primary_level: undefined,
+  secondary_level: undefined,
   secondary_department: undefined,
   post_secondary_status: undefined,
   undergraduate_level: undefined,
@@ -98,6 +104,14 @@ const educationOptions = EDUCATION_LEVELS.map((value) => ({
 }))
 const memberOriginOptions = MEMBER_ORIGINS.map((value) => ({
   label: MEMBER_ORIGIN_LABELS[value],
+  value,
+}))
+const primaryLevelOptions = PRIMARY_LEVELS.map((value) => ({
+  label: PRIMARY_LEVEL_LABELS[value],
+  value,
+}))
+const secondaryLevelOptions = SECONDARY_LEVELS.map((value) => ({
+  label: SECONDARY_LEVEL_LABELS[value],
   value,
 }))
 const secondaryDepartmentOptions = SECONDARY_DEPARTMENTS.map((value) => ({
@@ -177,6 +191,8 @@ watch(
         occupation: person.occupation ?? '',
         years_experience: person.years_experience ?? undefined,
         education_level: (person.education_level ?? undefined) as never,
+        primary_level: (person.primary_level ?? undefined) as never,
+        secondary_level: (person.secondary_level ?? undefined) as never,
         secondary_department: (person.secondary_department ?? undefined) as never,
         post_secondary_status: (person.post_secondary_status ?? undefined) as never,
         undergraduate_level: (person.undergraduate_level ?? undefined) as never,
@@ -383,10 +399,29 @@ async function submit(): Promise<void> {
           />
         </UFormField>
 
+        <div v-if="form.education_level === 'primary'" class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Primary class" :error="fieldErrors.primary_level">
+            <USelect
+              v-model="form.primary_level"
+              :items="primaryLevelOptions"
+              placeholder="Select class"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
         <div
           v-if="form.education_level === 'secondary'"
           class="grid gap-4 sm:grid-cols-2"
         >
+          <UFormField label="Secondary class" :error="fieldErrors.secondary_level">
+            <USelect
+              v-model="form.secondary_level"
+              :items="secondaryLevelOptions"
+              placeholder="Select class"
+              class="w-full"
+            />
+          </UFormField>
           <UFormField
             label="Secondary department"
             :error="fieldErrors.secondary_department"
