@@ -1,0 +1,30 @@
+{
+  "issue": "AFC-1367",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (Owner directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "packages/shared/src/profile-completeness.ts",
+    "packages/shared/src/index.ts",
+    "apps/web/types/member-profile.ts",
+    "apps/web/components/MemberProfileForm.vue",
+    "apps/web/components/RegistrationGroupModal.vue",
+    "apps/web/pages/member/index.vue",
+    "apps/web/pages/member/profile.vue",
+    "apps/web/server/api/member/me.get.ts",
+    "apps/web/server/api/member/me.patch.ts",
+    "apps/web/server/api/member/events/[id]/register.post.ts",
+    "apps/web/server/api/public/membership.post.ts",
+    "apps/web/server/api/register.post.ts",
+    "apps/web/server/api/events/[id]/group-registrations.post.ts",
+    "services/directus/schema/migrations/20261202_0097_people_profile_verification.sql",
+    "services/directus/schema/migrations/rollback/20261202_0097_people_profile_verification.down.sql",
+    "services/wp/theme/afc-pathway-child/assets/confirmation.js",
+    "services/wp/theme/afc-pathway-child/assets/registration.js",
+    "services/wp/theme/afc-pathway-child/functions.php",
+    "services/wp/theme/afc-pathway-child/patterns/modern-registration.php",
+    ".provenance/claims/AFC-1367.json"
+  ],
+  "status": "Owner directive: phase 2 profile gate and annual check; group registration participant checklist.",
+  "whatTheChangeActuallyDoes": "Requires house number, street, LGA, city, state and country on membership; blocks event registration for incomplete profiles; forces members to /member/profile when fields are missing or the yearly check is due; stores profile_verified_at; and replaces group manual rows with a branch participant checkbox list that links person records."
+}

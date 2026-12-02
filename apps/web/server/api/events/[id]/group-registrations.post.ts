@@ -13,7 +13,9 @@ import {
   findScopedItem,
   getPortalScope,
   listItems,
+  mergeFilters,
   resolveBranch,
+  scopeFilter,
   throwStoreUnavailable,
   type PortalScope,
 } from '../../../utils/portal'
@@ -103,6 +105,8 @@ export default defineEventHandler(async (event) => {
 
   const validMembers: Array<Record<string, unknown>> = []
   const memberErrors: Record<string, string> = {}
+  const memberPersonIds: Array<string | null> = []
+  const requestedPersonIds = new Set<string>()
   ;(members as Array<Record<string, unknown>>).forEach((member, index) => {
     const parsed = registrationFormSchema.safeParse({ ...(member as object), event: id })
     if (!parsed.success) {
@@ -113,12 +117,44 @@ export default defineEventHandler(async (event) => {
       return
     }
     const branch = resolveBranch(scope, parsed.data.branch, { allowAreaWide: true })
+    const personId =
+      typeof member.person_id === 'string' && member.person_id.trim()
+        ? member.person_id.trim()
+        : null
+    if (personId) requestedPersonIds.add(personId)
+    memberPersonIds.push(personId)
     validMembers.push({
       ...toStaffPayload(parsed.data),
       event: id,
       branch: branch ?? eventRow.branch ?? null,
       group_code: groupCode,
     })
+  })
+
+  // Link directory rows the staff picked, but only rows this session may read.
+  // A stale or out-of-scope id is dropped rather than failing the batch: the
+  // registration itself is still valid and the name/contact are carried on it.
+  let linkablePersonIds = new Set<string>()
+  if (requestedPersonIds.size > 0) {
+    try {
+      const people = await listItems<{ id: string }>(event, scope, 'people', {
+        filter: mergeFilters(
+          { id: { _in: [...requestedPersonIds] } },
+          scopeFilter(scope),
+        ),
+        fields: ['id'],
+        limit: -1,
+      })
+      linkablePersonIds = new Set(people.data.map((row) => String(row.id)))
+    } catch (error) {
+      if ((error as { statusCode?: number })?.statusCode) throw error
+      throwStoreUnavailable(error, 'people_store', '0021')
+    }
+  }
+  memberPersonIds.forEach((personId, index) => {
+    const row = validMembers[index]
+    if (!row) return
+    row.person = personId && linkablePersonIds.has(personId) ? personId : null
   })
   if (Object.keys(memberErrors).length > 0) {
     throw createError({

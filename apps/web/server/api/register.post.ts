@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { EventRecord, RegistrationForm } from '@afc/shared'
 import {
   canonicalPhoneDigits,
+  missingProfileFields,
   PUBLIC_REGISTRATION_FIELDS,
   registrationFormSchema,
 } from '@afc/shared'
@@ -259,6 +260,36 @@ export default defineEventHandler(async (event) => {
           'The membership and event details do not match. Go back and check the email and phone.',
         data: { code: 'membership_mismatch' },
       })
+    }
+    // The membership token is issued only after the public form saved the
+    // person, but tokens issued before the complete-address rule can still be
+    // presented. Refuse here too so an old token cannot register an
+    // incomplete record.
+    const person = await directusFetch<{ data: Record<string, unknown> | null }>(
+      event,
+      `/items/people/${membershipClaim.pid}`,
+      {
+        accessToken: serverToken,
+        query: {
+          fields:
+            'id,first_name,last_name,gender,date_of_birth,phone,email,address_house_number,address_street,address_lga,address_city,address_state,address_country',
+        },
+      },
+    ).catch(() => null)
+    if (person?.data) {
+      const missing = missingProfileFields(person.data)
+      if (missing.length > 0) {
+        throw createError({
+          statusCode: 409,
+          statusMessage:
+            'Complete your address before confirming the event registration. Sign in to your member record to finish it.',
+          data: {
+            code: 'profile_incomplete',
+            missing_fields: missing,
+            profile_url: '/member/profile',
+          },
+        })
+      }
     }
   }
   if (!membershipClaim || !membershipClaim.tv) {

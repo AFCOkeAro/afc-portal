@@ -1,3 +1,4 @@
+import { isProfileVerificationDue, missingProfileFields } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
 import { readSession } from '../../utils/session'
 import { ticketQrPngDataUrl } from '../../utils/ticket-delivery'
@@ -6,12 +7,57 @@ interface PersonRow {
   id: string
   first_name: string | null
   last_name: string | null
+  preferred_name: string | null
+  other_names: string | null
+  gender: string | null
+  date_of_birth: string | null
   email: string | null
   phone: string | null
+  alternate_phone: string | null
   branch: string | null
   membership_status: string | null
   member_since: string | null
+  marital_status: string | null
+  address_house_number: string | null
+  address_street: string | null
+  address_bus_stop: string | null
+  address_landmark: string | null
+  address_lga: string | null
+  address_city: string | null
+  address_state: string | null
+  address_country: string | null
+  address_latitude: number | null
+  address_longitude: number | null
+  profile_verified_at: string | null
 }
+
+const PERSON_FIELDS = [
+  'id',
+  'first_name',
+  'last_name',
+  'preferred_name',
+  'other_names',
+  'gender',
+  'date_of_birth',
+  'email',
+  'phone',
+  'alternate_phone',
+  'branch',
+  'membership_status',
+  'member_since',
+  'marital_status',
+  'address_house_number',
+  'address_street',
+  'address_bus_stop',
+  'address_landmark',
+  'address_lga',
+  'address_city',
+  'address_state',
+  'address_country',
+  'address_latitude',
+  'address_longitude',
+  'profile_verified_at',
+].join(',')
 
 interface BranchRow {
   id: string
@@ -67,13 +113,16 @@ export default defineEventHandler(async (event) => {
     `/items/people/${personId}`,
     {
       accessToken: serverToken,
-      query: {
-        fields:
-          'id,first_name,last_name,email,phone,branch,membership_status,member_since',
-      },
+      query: { fields: PERSON_FIELDS },
     },
   )
   const person = personResponse.data
+  if (!person) {
+    throw createError({ statusCode: 404, statusMessage: 'Member record not found' })
+  }
+
+  const missingFields = missingProfileFields(person as unknown as Record<string, unknown>)
+  const verificationDue = isProfileVerificationDue(person.profile_verified_at)
 
   let branchName: string | null = null
   let branchCode: string | null = null
@@ -161,12 +210,35 @@ export default defineEventHandler(async (event) => {
       id: person.id,
       first_name: person.first_name,
       last_name: person.last_name,
+      preferred_name: person.preferred_name,
+      other_names: person.other_names,
+      gender: person.gender,
+      date_of_birth: person.date_of_birth,
       email: person.email,
       phone: person.phone,
+      alternate_phone: person.alternate_phone,
       membership_status: person.membership_status,
       member_since: person.member_since,
+      marital_status: person.marital_status,
       branch_name: branchName,
       branch_code: branchCode,
+      address_house_number: person.address_house_number,
+      address_street: person.address_street,
+      address_bus_stop: person.address_bus_stop,
+      address_landmark: person.address_landmark,
+      address_lga: person.address_lga,
+      address_city: person.address_city,
+      address_state: person.address_state,
+      address_country: person.address_country,
+      address_latitude: person.address_latitude,
+      address_longitude: person.address_longitude,
+      profile_verified_at: person.profile_verified_at,
+    },
+    profile_status: {
+      complete: missingFields.length === 0,
+      missing_fields: missingFields,
+      verification_due: verificationDue,
+      needs_update: missingFields.length > 0 || verificationDue,
     },
     open_events: openEvents.map((row) => ({
       id: row.id,

@@ -299,6 +299,12 @@
     guardian_name: 'guardian name',
     guardian_phone: 'guardian phone',
     guardian_consent: 'guardian consent',
+    address_house_number: 'house number',
+    address_street: 'street',
+    address_lga: 'LGA',
+    address_city: 'city or town',
+    address_state: 'state',
+    address_country: 'country',
   }
 
   function invalidFieldLabels(ref) {

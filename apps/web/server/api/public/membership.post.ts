@@ -146,14 +146,17 @@ const schema = z.object({
     z.coerce.number().int().min(0).max(80).optional(),
   ),
   alternate_phone: z.string().trim().max(40).optional().or(z.literal('')),
-  address_house_number: z.string().trim().max(120).optional().or(z.literal('')),
-  address_street: z.string().trim().max(200).optional().or(z.literal('')),
+  // Owner rule 2026-12-02: a complete address is required before membership.
+  // Bus stop and landmark stay optional; they help a driver, but the house
+  // number + street + LGA + city + state + country identify the member.
+  address_house_number: z.string().trim().min(1, 'House number is required').max(120),
+  address_street: z.string().trim().min(1, 'Street is required').max(200),
   address_bus_stop: z.string().trim().max(200).optional().or(z.literal('')),
   address_landmark: z.string().trim().max(200).optional().or(z.literal('')),
-  address_lga: z.string().trim().max(120).optional().or(z.literal('')),
-  address_city: z.string().trim().max(120).optional().or(z.literal('')),
-  address_state: z.string().trim().max(120).optional().or(z.literal('')),
-  address_country: z.string().trim().max(80).optional().or(z.literal('')),
+  address_lga: z.string().trim().min(1, 'LGA is required').max(120),
+  address_city: z.string().trim().min(1, 'City or town is required').max(120),
+  address_state: z.string().trim().min(1, 'State is required').max(120),
+  address_country: z.string().trim().min(1, 'Country is required').max(80),
   address_latitude: z.preprocess(
     (value) => (value === '' || value === null ? undefined : value),
     z.coerce.number().min(-90).max(90).optional(),
@@ -727,6 +730,9 @@ export default defineEventHandler(async (event) => {
 
   const profileFields: Record<string, unknown> = {
     address: readableAddress || null,
+    // The submission itself is the member's confirmation: they just filled
+    // the record, so the next annual prompt is due in a year, not immediately.
+    profile_verified_at: new Date().toISOString(),
     other_names: form.other_names?.trim() || null,
     alternate_phone: alternatePhone,
     marital_status: form.marital_status,
