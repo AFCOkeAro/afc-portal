@@ -68,7 +68,7 @@ $afc_site_key     = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_
 <p><label for="afc-occupation">Profession / Field of study</label><input id="afc-occupation" name="occupation" type="text" maxlength="200" placeholder="e.g. Teacher, Undergraduate, Business" /></p>
 <fieldset class="afc-consent">
 <legend>Consent</legend>
-<label><input type="checkbox" name="consent_data" value="1" required="required" /> I consent to Apostolic Faith Church storing and using these details for membership and event administration. *</label>
+<label><input type="checkbox" name="consent_data" value="1" required="required" /> I consent to Apostolic Faith Church storing and using these details for membership and event administration. Read our <a href="<?php echo esc_url( home_url( '/privacy-policy/' ) ); ?>">Privacy Policy</a>. *</label>
 <label><input type="checkbox" name="consent_media" value="1" /> I consent to photographs or video at church events. <span>(optional)</span></label>
 <label><input type="checkbox" name="consent_whatsapp" value="1" /> Send my ticket and event updates to this WhatsApp number. <span>(optional)</span></label>
 </fieldset>
