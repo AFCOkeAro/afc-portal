@@ -31,7 +31,10 @@ add_filter( 'body_class', function ( $classes ) {
 	if ( function_exists( 'wp_get_environment_type' ) && 'staging' === wp_get_environment_type() ) {
 		$classes[] = 'afc-staging';
 	}
-	if ( function_exists( 'is_front_page' ) && ( is_front_page() || is_page( 'ystc26' ) ) ) {
+	if (
+		function_exists( 'is_front_page' )
+		&& ( is_front_page() || is_page( 'ystc26' ) || is_page( 'confirmation' ) )
+	) {
 		$classes[] = 'afc';
 	}
 	return $classes;
@@ -56,10 +59,10 @@ add_action( 'wp_enqueue_scripts', function () {
 		array(),
 		'4.0.0'
 	);
-	// AFC-1300: the home and event pages use the modern public layer; every
-	// other page (including the confirmation page) keeps the original styles.
+	// AFC-1300/1330: the home, event and confirmation pages use the modern
+	// public layer; every other page keeps the original styles.
 	$afc_modern = ( function_exists( 'is_front_page' ) && is_front_page() )
-		|| ( function_exists( 'is_page' ) && is_page( 'ystc26' ) );
+		|| ( function_exists( 'is_page' ) && is_page( array( 'ystc26', 'confirmation' ) ) );
 	if ( $afc_modern ) {
 		wp_enqueue_style(
 			'afc-modern',
@@ -81,6 +84,21 @@ add_action( 'wp_enqueue_scripts', function () {
 			get_stylesheet_directory_uri() . '/assets/registration.js',
 			array(),
 			'2.0.0',
+			true
+		);
+	}
+	if ( function_exists( 'is_page' ) && is_page( 'confirmation' ) ) {
+		wp_enqueue_style(
+			'afc-confirmation',
+			get_stylesheet_directory_uri() . '/assets/afc-confirmation.css',
+			array( 'afc-modern' ),
+			'1.0.0'
+		);
+		wp_enqueue_script(
+			'afc-confirmation',
+			get_stylesheet_directory_uri() . '/assets/confirmation.js',
+			array(),
+			'1.0.0',
 			true
 		);
 	}

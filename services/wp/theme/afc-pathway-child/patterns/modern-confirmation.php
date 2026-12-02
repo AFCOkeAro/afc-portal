@@ -1,0 +1,203 @@
+<?php
+/**
+ * Title: AFC Modern Confirmation
+ * Slug: afc-pathway-child/modern-confirmation
+ * Categories: afc
+ * Description: PATHWAY registration confirmation — modern ticket card, add-to-calendar, friend invitations (WhatsApp deep link / email), and a client-side shareable flyer. The ticket code in the URL is the bearer key; the page reads only safe event facts.
+ */
+$afc_api  = function_exists( 'afc_portal_base_url' ) ? afc_portal_base_url() : 'https://afc.afcokearo.org';
+$afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
+?>
+<!-- wp:html -->
+<?php echo afc_modern_header( '/', '/ystc26/#register' ); ?>
+
+<main id="main">
+<div class="confirm-page" id="afc-confirmation"
+  data-api="<?php echo esc_url( $afc_api ); ?>"
+  data-event-url="<?php echo esc_url( home_url( '/ystc26/#register' ) ); ?>"
+  data-seal="<?php echo esc_url( $afc_seal ); ?>">
+
+  <div class="page-head confirm-head">
+    <div class="page-head__inner">
+      <p class="afc-label">PATHWAY · registration confirmation</p>
+      <h1 id="afc-confirm-title">You’re registered.</h1>
+      <p class="page-head__lead" id="afc-confirm-copy">Your place at the Youth Summit + Teen Camp 2026 is reserved. Keep your ticket code for check-in.</p>
+      <div class="confirm-ticket-strip">
+        <span class="afc-label afc-label--muted">Ticket code</span>
+        <strong id="afc-ticket-ref">—</strong>
+        <button type="button" class="afc-btn afc-btn--secondary afc-btn--sm" id="afc-copy-code">Copy code</button>
+        <span class="afc-badge afc-badge--info" id="afc-ticket-status">Confirmed</span>
+      </div>
+      <p class="afc-meta" id="afc-confirm-fallback">If your code does not appear, open the link in your confirmation email.</p>
+    </div>
+  </div>
+
+  <div class="afc-container confirm-body">
+    <div class="confirm-grid">
+      <div class="confirm-main">
+
+        <section class="confirm-card" id="afc-ticket-card" data-requires-ticket>
+          <div class="confirm-card__head">
+            <div>
+              <p class="afc-label afc-label--muted">Your ticket</p>
+              <h2 class="afc-h2">Show this at the door.</h2>
+            </div>
+            <span class="afc-badge afc-badge--free">Free</span>
+          </div>
+          <div class="confirm-ticket-grid">
+            <div class="confirm-qr">
+              <img id="afc-confirm-qr" alt="Your PATHWAY ticket QR code" width="220" height="220" hidden>
+              <div class="confirm-qr__placeholder" id="afc-qr-placeholder">QR loads with your code</div>
+            </div>
+            <div class="confirm-ticket-copy">
+              <p class="afc-label afc-label--muted">Ticket code</p>
+              <p class="confirm-code" id="afc-ticket-code">—</p>
+              <p class="afc-body">Keep this code. It is also in your confirmation email, and it is the only thing you need at check-in if the camera cannot read the QR.</p>
+              <div class="confirm-actions">
+                <a class="afc-btn afc-btn--primary" id="afc-calendar-link" href="#">Add to calendar (.ics)</a>
+                <a class="afc-btn afc-btn--secondary" id="afc-google-calendar" href="#" target="_blank" rel="noopener">Google Calendar</a>
+                <a class="afc-btn afc-btn--ghost" href="/ystc26/">Event page</a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="confirm-card" id="afc-invite-card" data-requires-ticket hidden>
+          <div class="confirm-card__head">
+            <div>
+              <p class="afc-label afc-label--muted">Bring a friend</p>
+              <h2 class="afc-h2">Invite someone.</h2>
+            </div>
+          </div>
+          <p class="afc-body">Add a friend’s name and phone and/or email. WhatsApp opens your own WhatsApp with the message ready to send; email is sent by the church. Every invitation is signed by <strong id="afc-inviter-name">you</strong>.</p>
+
+          <div class="invite-list" id="afc-invite-rows"></div>
+
+          <template id="afc-invite-row-template">
+            <div class="invite-row">
+              <div class="invite-row__top">
+                <div class="afc-field">
+                  <label class="afc-field__label">Friend’s name <span class="afc-field__req">*</span></label>
+                  <input class="afc-input" data-field="name" type="text" maxlength="120" placeholder="Friend’s full name">
+                </div>
+                <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" data-action="remove">Remove</button>
+              </div>
+              <div class="invite-row__grid">
+                <div class="afc-field">
+                  <label class="afc-field__label">Phone / WhatsApp</label>
+                  <div class="afc-phone">
+                    <select class="afc-select afc-phone__code" data-field="country" aria-label="Friend’s country code">
+                      <?php foreach ( afc_phone_countries() as $afc_code => $afc_label ) : ?>
+                        <option value="<?php echo esc_attr( $afc_code ); ?>" <?php selected( '+234', $afc_code ); ?>><?php echo esc_html( $afc_label ); ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                    <input class="afc-input" data-field="phone" type="tel" inputmode="tel" maxlength="15" placeholder="803 123 4567">
+                  </div>
+                </div>
+                <div class="afc-field">
+                  <label class="afc-field__label">Email</label>
+                  <input class="afc-input" data-field="email" type="email" maxlength="255" placeholder="friend@example.com">
+                </div>
+              </div>
+              <div class="invite-row__actions">
+                <button type="button" class="afc-btn afc-btn--primary" data-action="whatsapp">Send WhatsApp</button>
+                <button type="button" class="afc-btn afc-btn--secondary" data-action="email">Send email</button>
+                <span class="invite-row__status" role="status"></span>
+              </div>
+            </div>
+          </template>
+
+          <div class="confirm-actions">
+            <button type="button" class="afc-btn afc-btn--secondary" id="afc-add-invite">Add another friend</button>
+            <button type="button" class="afc-btn afc-btn--ghost" id="afc-email-all">Email everyone with an address</button>
+          </div>
+          <p class="afc-meta">WhatsApp invites open in your WhatsApp; email invites are sent by the church.</p>
+        </section>
+
+        <section class="confirm-card" id="afc-flyer-card" data-requires-ticket hidden>
+          <div class="confirm-card__head">
+            <div>
+              <p class="afc-label afc-label--muted">Share the moment</p>
+              <h2 class="afc-h2">Make your flyer.</h2>
+            </div>
+          </div>
+          <p class="afc-body">Add your photo and name, then download or share. Your photo stays in your browser and is never uploaded.</p>
+
+          <div class="flyer-grid">
+            <div class="flyer-preview">
+              <canvas id="afc-flyer-canvas" width="1080" height="1350" aria-label="Your PATHWAY flyer preview"></canvas>
+            </div>
+            <div class="flyer-controls">
+              <div class="afc-field">
+                <label class="afc-field__label" for="afc-flyer-photo">Your photo</label>
+                <input class="afc-input afc-input--file" id="afc-flyer-photo" type="file" accept="image/jpeg,image/png,image/webp">
+                <p class="afc-field__help">JPG, PNG or WebP · max 10 MB · a clear portrait works best.</p>
+              </div>
+              <div class="afc-field">
+                <label class="afc-field__label" for="afc-flyer-name">Your name <span class="afc-field__req">*</span></label>
+                <input class="afc-input" id="afc-flyer-name" type="text" maxlength="70" placeholder="Your name">
+              </div>
+              <div class="afc-field">
+                <label class="afc-field__label" for="afc-flyer-role">Role or company <span class="afc-field__optional">optional</span></label>
+                <input class="afc-input" id="afc-flyer-role" type="text" maxlength="70" placeholder="e.g. Youth, Oke Aro branch">
+              </div>
+              <div class="confirm-actions">
+                <button type="button" class="afc-btn afc-btn--primary" id="afc-flyer-download">Download flyer</button>
+                <button type="button" class="afc-btn afc-btn--secondary" id="afc-flyer-share">Share flyer</button>
+              </div>
+              <div class="flyer-social" aria-label="Share your flyer">
+                <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" data-share="whatsapp">WhatsApp</button>
+                <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" data-share="instagram">Instagram</button>
+                <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" data-share="facebook">Facebook</button>
+                <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" data-share="tiktok">TikTok</button>
+                <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" data-share="x">X</button>
+                <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" data-share="linkedin">LinkedIn</button>
+                <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" data-share="telegram">Telegram</button>
+                <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" id="afc-copy-caption">Copy caption</button>
+              </div>
+              <p class="afc-meta" id="afc-flyer-status" role="status"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="confirm-card" id="afc-next-card">
+          <div class="confirm-card__head">
+            <div>
+              <p class="afc-label afc-label--muted">Next</p>
+              <h2 class="afc-h2">What happens next.</h2>
+            </div>
+          </div>
+          <ol class="next-steps">
+            <li><span class="afc-steps__num">1</span><p>Watch for your confirmation email. It repeats your ticket code and includes a calendar file.</p></li>
+            <li><span class="afc-steps__num">2</span><p>Bring the QR or the ticket code to check-in on Dec 25 at the Church Auditorium, Oke Aro.</p></li>
+            <li><span class="afc-steps__num">3</span><p>Invite a friend. Every place is free, and a guardian consents for anyone under 18.</p></li>
+          </ol>
+        </section>
+      </div>
+
+      <aside class="confirm-rail" aria-label="Event summary">
+        <div class="afc-card afc-card--flush rail-card">
+          <div class="afc-card__head">
+            <p class="afc-label afc-label--muted">You are registered for</p>
+          </div>
+          <div class="afc-card__body">
+            <p class="afc-h3" id="afc-event-title" style="margin:0 0 var(--afc-space-4)">Youth Summit + Teen Camp 2026 — PATHWAY</p>
+            <dl class="rail-facts">
+              <div><dt class="afc-label afc-label--muted">Dates</dt><dd id="afc-event-date">Dec 25–28, 2026</dd></div>
+              <div><dt class="afc-label afc-label--muted">Where</dt><dd id="afc-event-location">Church Auditorium, Oke Aro</dd></div>
+              <div><dt class="afc-label afc-label--muted">Fee</dt><dd>Free — no fees</dd></div>
+            </dl>
+          </div>
+        </div>
+        <div class="afc-card rail-card">
+          <p class="afc-label afc-label--muted" style="margin:0 0 var(--afc-space-3)">Need help?</p>
+          <p class="afc-body" style="font-size:var(--afc-text-sm); color:var(--afc-text-secondary)">Write to <!--email_off--><a class="afc-link afc-link--tall" href="mailto:events@afcokearo.org">events@afcokearo.org</a><!--/email_off--> — or ask an usher after any Sunday service.</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+</main>
+
+<?php echo afc_modern_footer( '/' ); ?>
+<!-- /wp:html -->

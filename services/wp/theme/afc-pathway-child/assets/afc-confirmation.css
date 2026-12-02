@@ -1,0 +1,221 @@
+/* AFC PATHWAY confirmation page (AFC-1330). Loaded after afc-modern.css. */
+
+.confirm-head {
+  background:
+    radial-gradient(42rem 24rem at 12% 120%, rgba(245, 190, 0, 0.18), transparent 70%),
+    radial-gradient(36rem 22rem at 100% 0%, rgba(26, 99, 180, 0.28), transparent 72%),
+    var(--afc-bg-inverse);
+  color: var(--afc-text-on-dark);
+  border-bottom: 1px solid var(--afc-border-inverse);
+}
+.confirm-head .afc-label {
+  color: var(--afc-text-on-dark-muted);
+}
+.confirm-head h1 {
+  color: var(--afc-paper-50);
+}
+.page-head__lead {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--afc-text-on-dark-muted);
+  font-size: var(--afc-text-md);
+  line-height: var(--afc-leading-relaxed);
+}
+.confirm-ticket-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--afc-space-3);
+  padding: var(--afc-space-4) var(--afc-space-5);
+  border: 1px solid var(--afc-border-inverse);
+  border-radius: var(--afc-radius-lg);
+  background: rgba(255, 255, 255, 0.06);
+  width: fit-content;
+  max-width: 100%;
+}
+.confirm-ticket-strip strong {
+  font-family: var(--afc-font-mono);
+  font-size: var(--afc-text-lg);
+  letter-spacing: 0.12em;
+  color: var(--afc-gold-300);
+}
+
+.confirm-body {
+  padding-block: var(--afc-space-8);
+}
+.confirm-grid {
+  display: grid;
+  gap: var(--afc-space-6);
+}
+.confirm-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--afc-space-5);
+  min-width: 0;
+}
+.confirm-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--afc-space-4);
+  min-width: 0;
+}
+@media (min-width: 64rem) {
+  .confirm-grid {
+    grid-template-columns: minmax(0, 1.25fr) minmax(18rem, 0.65fr);
+    align-items: start;
+  }
+  .confirm-rail {
+    position: sticky;
+    top: calc(var(--afc-topbar-h) + var(--afc-space-4));
+  }
+}
+
+.confirm-card {
+  background: var(--afc-bg-surface);
+  border: 1px solid var(--afc-border-subtle);
+  border-radius: var(--afc-radius-lg);
+  padding: var(--afc-space-6);
+  box-shadow: var(--afc-shadow-sm);
+}
+.confirm-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--afc-space-3);
+  margin-bottom: var(--afc-space-5);
+}
+.confirm-card__head .afc-h2 {
+  margin: 0;
+}
+
+.confirm-ticket-grid {
+  display: grid;
+  gap: var(--afc-space-5);
+  align-items: center;
+}
+@media (min-width: 40rem) {
+  .confirm-ticket-grid {
+    grid-template-columns: 15rem minmax(0, 1fr);
+  }
+}
+.confirm-qr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 15rem;
+  padding: var(--afc-space-4);
+  border: 1px solid var(--afc-border-subtle);
+  border-radius: var(--afc-radius-md);
+  background: var(--afc-bg-inset);
+}
+.confirm-qr img {
+  display: block;
+  width: 13.75rem;
+  height: 13.75rem;
+  border-radius: var(--afc-radius-sm);
+  background: var(--afc-paper-0);
+}
+.confirm-qr__placeholder {
+  color: var(--afc-text-muted);
+  font-size: var(--afc-text-sm);
+  text-align: center;
+}
+.confirm-code {
+  margin: 0 0 var(--afc-space-3);
+  font-family: var(--afc-font-mono);
+  font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2rem);
+  letter-spacing: 0.12em;
+  color: var(--afc-ink-900);
+}
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--afc-space-2);
+  margin-top: var(--afc-space-4);
+}
+
+.invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--afc-space-4);
+  margin-top: var(--afc-space-5);
+}
+.invite-row {
+  padding: var(--afc-space-4);
+  border: 1px solid var(--afc-border-subtle);
+  border-radius: var(--afc-radius-md);
+  background: var(--afc-bg-inset);
+}
+.invite-row__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--afc-space-3);
+}
+.invite-row__top .afc-field {
+  flex: 1 1 auto;
+}
+.invite-row__grid {
+  display: grid;
+  gap: var(--afc-space-4);
+  margin-top: var(--afc-space-3);
+}
+@media (min-width: 48rem) {
+  .invite-row__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.invite-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--afc-space-2);
+  margin-top: var(--afc-space-3);
+}
+.invite-row__status {
+  font-size: var(--afc-text-sm);
+  color: var(--afc-status-success);
+}
+.invite-row__status:empty {
+  display: none;
+}
+
+.flyer-grid {
+  display: grid;
+  gap: var(--afc-space-6);
+  align-items: start;
+}
+@media (min-width: 56rem) {
+  .flyer-grid {
+    grid-template-columns: minmax(16rem, 0.8fr) minmax(0, 1fr);
+  }
+}
+.flyer-preview {
+  border: 1px solid var(--afc-border-subtle);
+  border-radius: var(--afc-radius-md);
+  padding: var(--afc-space-3);
+  background: var(--afc-bg-inset);
+}
+.flyer-preview canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--afc-radius-sm);
+  background: var(--afc-ink-900);
+}
+.flyer-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--afc-space-4);
+  min-width: 0;
+}
+.flyer-social {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--afc-space-2);
+  margin-top: var(--afc-space-2);
+}
+.afc-input--file {
+  padding: var(--afc-space-2);
+}

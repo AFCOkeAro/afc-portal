@@ -1,0 +1,780 @@
+/**
+ * AFC PATHWAY confirmation page (AFC-1330).
+ *
+ * Reads the ticket code/status from the redirect, loads safe event facts from
+ * the portal, then powers:
+ *  - ticket QR + .ics / Google Calendar links
+ *  - friend invitations (WhatsApp deep link from the inviter's own phone,
+ *    email through the portal SMTP)
+ *  - the client-side flyer generator and social share buttons.
+ *
+ * No photo or invitee contact is sent anywhere except the explicit email
+ * invite request. The ticket code is never logged.
+ */
+;(function () {
+  var root = document.getElementById('afc-confirmation')
+  if (!root) return
+
+  var api = (root.dataset.api || '').replace(/\/+$/, '')
+  var eventUrl = root.dataset.eventUrl || window.location.origin + '/ystc26/#register'
+  var sealUrl = root.dataset.seal || ''
+  var params = new URLSearchParams(window.location.search)
+  var code = (params.get('ref') || '').trim()
+  var status = params.get('status') || 'success'
+  var hasCode = /^[A-Za-z0-9._-]{1,64}$/.test(code)
+  var context = null
+  var inviterName = ''
+
+  var titleEl = document.getElementById('afc-confirm-title')
+  var copyEl = document.getElementById('afc-confirm-copy')
+  var codeEls = [
+    document.getElementById('afc-ticket-ref'),
+    document.getElementById('afc-ticket-code'),
+  ]
+  var statusEl = document.getElementById('afc-ticket-status')
+  var codeStrip = document.querySelector('.confirm-ticket-strip')
+  var fallbackEl = document.getElementById('afc-confirm-fallback')
+  var ticketCard = document.getElementById('afc-ticket-card')
+  var inviteCard = document.getElementById('afc-invite-card')
+  var flyerCard = document.getElementById('afc-flyer-card')
+  var qrImg = document.getElementById('afc-confirm-qr')
+  var qrPlaceholder = document.getElementById('afc-qr-placeholder')
+  var calendarLink = document.getElementById('afc-calendar-link')
+  var googleLink = document.getElementById('afc-google-calendar')
+  var eventTitleEl = document.getElementById('afc-event-title')
+  var eventDateEl = document.getElementById('afc-event-date')
+  var eventLocationEl = document.getElementById('afc-event-location')
+  var inviterEl = document.getElementById('afc-inviter-name')
+  var inviteRows = document.getElementById('afc-invite-rows')
+  var inviteTemplate = document.getElementById('afc-invite-row-template')
+
+  var states = {
+    success: [
+      'You’re registered.',
+      'Your place at the Youth Summit + Teen Camp 2026 is reserved. Keep your ticket code for check-in.',
+    ],
+    waitlisted: [
+      'You’re on the waitlist.',
+      'The event is full. We saved your details and will contact you if a place opens.',
+    ],
+    invalid: [
+      'We couldn’t complete that registration.',
+      'Please check the form fields and try again, or contact the church office.',
+    ],
+    'consent-required': [
+      'Guardian consent is required.',
+      'A parent or guardian must confirm a teen registration.',
+    ],
+    closed: [
+      'Registration is closed.',
+      'Please contact the church office if you need help.',
+    ],
+    'membership-exists': [
+      'You may already be a member.',
+      'Contact the church office so we can link your existing record and finish the event registration.',
+    ],
+    'verification-failed': [
+      'Verification did not pass.',
+      'Please reload the page and complete the verification again.',
+    ],
+    'event-error': [
+      'Your membership was saved, but the event place was not confirmed.',
+      'Please try again; your membership details will be reused.',
+    ],
+    error: ['Something went wrong.', 'Please try again in a moment.'],
+  }
+
+  function showStatus(el, message, isError) {
+    if (!el) return
+    el.textContent = message || ''
+    el.hidden = !message
+    if (el.classList.contains('invite-row__status')) {
+      el.style.color = isError ? 'var(--afc-danger-600)' : 'var(--afc-status-success)'
+    }
+  }
+
+  function setCode(value) {
+    codeEls.forEach(function (el) {
+      if (el) el.textContent = value || '—'
+    })
+  }
+
+  function hideTicketSections() {
+    document.querySelectorAll('[data-requires-ticket]').forEach(function (el) {
+      el.hidden = true
+    })
+    if (codeStrip) codeStrip.hidden = true
+  }
+
+  function showTicketSections() {
+    if (ticketCard) ticketCard.hidden = false
+  }
+
+  function formatDate(value) {
+    if (!value) return ''
+    var date = new Date(value)
+    if (isNaN(date.getTime())) return ''
+    return date.toLocaleDateString('en-NG', {
+      timeZone: 'Africa/Lagos',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
+  }
+
+  function formatDateRange(start, end) {
+    var s = formatDate(start)
+    var e = formatDate(end)
+    if (!s) return 'Dec 25–28, 2026'
+    if (!e || s === e) return s
+    return s + ' – ' + e
+  }
+
+  function escapeHtml(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+  }
+
+  function calendarDate(value) {
+    var date = new Date(value)
+    if (isNaN(date.getTime())) return ''
+    return date
+      .toISOString()
+      .replace(/[-:]/g, '')
+      .replace(/\.\d{3}/, '')
+  }
+
+  function updateCalendar() {
+    if (!hasCode) return
+    if (calendarLink) {
+      calendarLink.href = api + '/api/tickets/ics/' + encodeURIComponent(code)
+    }
+    if (!context || !googleLink) return
+    var start = context.event.start_at
+    var end = context.event.end_at
+    if (!start) return
+    var startDate = calendarDate(start)
+    var endDate = calendarDate(end)
+    if (!endDate) {
+      var endDateObj = new Date(start)
+      endDateObj.setHours(endDateObj.getHours() + 3)
+      endDate = calendarDate(endDateObj)
+    }
+    var text = context.event.title
+    var details = 'PATHWAY — Youth Summit + Teen Camp 2026. Free. Register at ' + eventUrl
+    var query =
+      '?action=TEMPLATE&text=' +
+      encodeURIComponent(text) +
+      '&dates=' +
+      encodeURIComponent(startDate + '/' + endDate) +
+      '&details=' +
+      encodeURIComponent(details) +
+      '&location=' +
+      encodeURIComponent(context.event.location || 'Church Auditorium, Oke Aro')
+    googleLink.href = 'https://calendar.google.com/calendar/render' + query
+  }
+
+  function applyContext(data) {
+    context = data
+    inviterName = (data.inviter_name || '').trim()
+    if (inviterEl) inviterEl.textContent = inviterName || 'you'
+    if (eventTitleEl) eventTitleEl.textContent = data.event.title
+    if (eventDateEl)
+      eventDateEl.textContent = formatDateRange(data.event.start_at, data.event.end_at)
+    if (eventLocationEl)
+      eventLocationEl.textContent = data.event.location || 'Church Auditorium, Oke Aro'
+    if (statusEl) {
+      statusEl.textContent =
+        data.status === 'confirmed' || data.status === 'pending'
+          ? 'Confirmed'
+          : data.status
+    }
+    if (fallbackEl) fallbackEl.hidden = true
+    updateCalendar()
+    if (inviteCard) inviteCard.hidden = false
+    if (flyerCard) flyerCard.hidden = false
+    prefillFlyer()
+    addInviteRow()
+  }
+
+  function loadContext() {
+    if (!hasCode || !api) return
+    fetch(api + '/api/tickets/context?code=' + encodeURIComponent(code), {
+      headers: { Accept: 'application/json' },
+    })
+      .then(function (response) {
+        if (!response.ok) throw new Error('context unavailable')
+        return response.json()
+      })
+      .then(function (body) {
+        if (body && body.data) applyContext(body.data)
+      })
+      .catch(function () {
+        if (fallbackEl) {
+          fallbackEl.textContent =
+            'We could not load your ticket details. Refresh the page or use the link in your confirmation email.'
+          fallbackEl.hidden = false
+        }
+        // The flyer only needs public event copy, so it can still work.
+        if (flyerCard) flyerCard.hidden = false
+        prefillFlyer()
+        drawFlyer()
+      })
+  }
+
+  function combinePhone(country, local) {
+    var countryDigits = String(country || '+234').replace(/\D/g, '')
+    var localDigits = String(local || '').replace(/\D/g, '')
+    if (!localDigits) return ''
+    if (localDigits.indexOf('00') === 0) localDigits = localDigits.slice(2)
+    if (
+      localDigits.indexOf(countryDigits) === 0 &&
+      localDigits.length >= countryDigits.length + 7
+    ) {
+      return localDigits
+    }
+    if (localDigits.charAt(0) === '0') localDigits = localDigits.slice(1)
+    return countryDigits + localDigits
+  }
+
+  function inviteLine(name) {
+    var event = context ? context.event : null
+    var eventName = event ? event.title : 'PATHWAY — Youth Summit + Teen Camp 2026'
+    var date = event ? formatDateRange(event.start_at, event.end_at) : 'Dec 25–28, 2026'
+    var location = event
+      ? event.location || 'Church Auditorium, Oke Aro'
+      : 'Church Auditorium, Oke Aro'
+    var who = inviterName || 'A friend'
+    return (
+      'Hi ' +
+      (name || 'there') +
+      ',\n\n' +
+      who +
+      ' invited you to ' +
+      eventName +
+      '.\n' +
+      date +
+      ' · ' +
+      location +
+      '\nFree — no fees.\n\n' +
+      'Register here: ' +
+      eventUrl +
+      '\n\n— ' +
+      who
+    )
+  }
+
+  function rowValue(row, field) {
+    var input = row.querySelector('[data-field="' + field + '"]')
+    return input ? input.value.trim() : ''
+  }
+
+  function inviteWhatsapp(row) {
+    var name = rowValue(row, 'name')
+    var country = rowValue(row, 'country')
+    var phone = combinePhone(country, rowValue(row, 'phone'))
+    var status = row.querySelector('.invite-row__status')
+    if (!name) return showStatus(status, 'Add your friend’s name first.', true)
+    if (phone.length < 8) return showStatus(status, 'Add a valid WhatsApp number.', true)
+    var message = inviteLine(name)
+    window.open(
+      'https://wa.me/' + phone + '?text=' + encodeURIComponent(message),
+      '_blank',
+      'noopener',
+    )
+    showStatus(status, 'WhatsApp opened with your invitation ready to send.', false)
+  }
+
+  function inviteEmail(row) {
+    var name = rowValue(row, 'name')
+    var email = rowValue(row, 'email')
+    var status = row.querySelector('.invite-row__status')
+    var button = row.querySelector('[data-action="email"]')
+    if (!name) return showStatus(status, 'Add your friend’s name first.', true)
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+      return showStatus(status, 'Add a valid email address.', true)
+    if (!api) return showStatus(status, 'Invitations are not available right now.', true)
+    if (button) button.disabled = true
+    showStatus(status, 'Sending…', false)
+    fetch(api + '/api/tickets/email-invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        code: code,
+        invitee_name: name,
+        invitee_email: email,
+      }),
+    })
+      .then(function (response) {
+        if (!response.ok) throw new Error('send failed')
+        return response.json()
+      })
+      .then(function () {
+        showStatus(status, 'Email sent to ' + email + '.', false)
+      })
+      .catch(function () {
+        showStatus(status, 'The email could not be sent. Try again shortly.', true)
+      })
+      .finally(function () {
+        if (button) button.disabled = false
+      })
+  }
+
+  function addInviteRow() {
+    if (!inviteTemplate || !inviteRows) return
+    var row = inviteTemplate.content.firstElementChild.cloneNode(true)
+    row.querySelector('[data-action="remove"]').addEventListener('click', function () {
+      row.remove()
+    })
+    row.querySelector('[data-action="whatsapp"]').addEventListener('click', function () {
+      inviteWhatsapp(row)
+    })
+    row.querySelector('[data-action="email"]').addEventListener('click', function () {
+      inviteEmail(row)
+    })
+    inviteRows.appendChild(row)
+  }
+
+  function emailEveryone() {
+    var rows = inviteRows ? Array.prototype.slice.call(inviteRows.children) : []
+    rows.reduce(function (chain, row) {
+      return chain.then(function () {
+        return new Promise(function (resolve) {
+          var email = rowValue(row, 'email')
+          if (!email) return resolve()
+          inviteEmail(row)
+          setTimeout(resolve, 900)
+        })
+      })
+    }, Promise.resolve())
+  }
+
+  // --- Flyer generator ----------------------------------------------------
+
+  var canvas = document.getElementById('afc-flyer-canvas')
+  var photoInput = document.getElementById('afc-flyer-photo')
+  var nameInput = document.getElementById('afc-flyer-name')
+  var roleInput = document.getElementById('afc-flyer-role')
+  var flyerStatus = document.getElementById('afc-flyer-status')
+  var photo = null
+  var seal = null
+  if (canvas && sealUrl) {
+    seal = new Image()
+    seal.onload = function () {
+      drawFlyer()
+    }
+    seal.src = sealUrl
+  }
+
+  function roundRect(ctx, x, y, width, height, radius) {
+    ctx.beginPath()
+    ctx.moveTo(x + radius, y)
+    ctx.arcTo(x + width, y, x + width, y + height, radius)
+    ctx.arcTo(x + width, y + height, x, y + height, radius)
+    ctx.arcTo(x, y + height, x, y, radius)
+    ctx.arcTo(x, y, x + width, y, radius)
+    ctx.closePath()
+  }
+
+  function drawImageCover(ctx, image, x, y, width, height) {
+    var scale = Math.max(width / image.width, height / image.height)
+    var drawWidth = image.width * scale
+    var drawHeight = image.height * scale
+    ctx.drawImage(
+      image,
+      x + (width - drawWidth) / 2,
+      y + (height - drawHeight) / 2,
+      drawWidth,
+      drawHeight,
+    )
+  }
+
+  function fitText(ctx, text, maxWidth, startSize, fontFamily) {
+    var size = startSize
+    do {
+      ctx.font = '400 ' + size + 'px ' + fontFamily
+      if (ctx.measureText(text).width <= maxWidth) break
+      size -= 2
+    } while (size > 28)
+    return size
+  }
+
+  function drawFlyer() {
+    if (!canvas) return
+    var ctx = canvas.getContext('2d')
+    var width = canvas.width
+    var height = canvas.height
+    var name = (nameInput ? nameInput.value.trim() : '') || 'Your name'
+    var role =
+      (roleInput ? roleInput.value.trim() : '') ||
+      'PATHWAY · Youth Summit + Teen Camp 2026'
+    var eventTitle =
+      (context && context.event && context.event.title) ||
+      'PATHWAY — Youth Summit + Teen Camp 2026'
+    var eventDate = context
+      ? formatDateRange(context.event.start_at, context.event.end_at)
+      : 'Dec 25–28, 2026'
+    var location =
+      (context && context.event && context.event.location) || 'Church Auditorium, Oke Aro'
+
+    ctx.clearRect(0, 0, width, height)
+    ctx.fillStyle = '#090B19'
+    ctx.fillRect(0, 0, width, height)
+
+    var gold = ctx.createRadialGradient(160, 1230, 20, 160, 1230, 680)
+    gold.addColorStop(0, 'rgba(245,190,0,0.36)')
+    gold.addColorStop(1, 'rgba(245,190,0,0)')
+    ctx.fillStyle = gold
+    ctx.fillRect(0, 0, width, height)
+
+    var blue = ctx.createRadialGradient(940, 90, 10, 940, 90, 620)
+    blue.addColorStop(0, 'rgba(26,99,180,0.50)')
+    blue.addColorStop(1, 'rgba(26,99,180,0)')
+    ctx.fillStyle = blue
+    ctx.fillRect(0, 0, width, height)
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'
+    ctx.lineWidth = 1
+    for (var x = 60; x < width; x += 90) {
+      ctx.beginPath()
+      ctx.moveTo(x, 0)
+      ctx.lineTo(x, height)
+      ctx.stroke()
+    }
+    for (var y = 90; y < height; y += 90) {
+      ctx.beginPath()
+      ctx.moveTo(0, y)
+      ctx.lineTo(width, y)
+      ctx.stroke()
+    }
+
+    ctx.fillStyle = '#F5BE00'
+    ctx.font = '600 24px Figtree, Arial, sans-serif'
+    ctx.fillText('AFC OKE ARO · PATHWAY', 84, 104)
+
+    ctx.fillStyle = '#FFFFFF'
+    ctx.font = '400 98px Fraunces, Georgia, serif'
+    ctx.fillText('I’m attending', 84, 220)
+    ctx.fillStyle = '#F5BE00'
+    ctx.font = '400 126px Fraunces, Georgia, serif'
+    ctx.fillText('PATHWAY', 84, 342)
+
+    ctx.fillStyle = '#D4DDEE'
+    ctx.font = '400 34px Figtree, Arial, sans-serif'
+    ctx.fillText('Youth Summit + Teen Camp 2026', 88, 398)
+
+    // Photo / portrait plate.
+    var px = 84
+    var py = 456
+    var pw = 912
+    var ph = 500
+    ctx.save()
+    roundRect(ctx, px, py, pw, ph, 28)
+    ctx.clip()
+    if (photo) {
+      drawImageCover(ctx, photo, px, py, pw, ph)
+    } else {
+      var plate = ctx.createLinearGradient(px, py, px + pw, py + ph)
+      plate.addColorStop(0, '#1E2029')
+      plate.addColorStop(1, '#29186B')
+      ctx.fillStyle = plate
+      ctx.fillRect(px, py, pw, ph)
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'
+      ctx.beginPath()
+      ctx.arc(px + pw / 2, py + ph / 2 - 30, 110, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'
+      ctx.font = '400 130px Fraunces, Georgia, serif'
+      ctx.textAlign = 'center'
+      var initials = name
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map(function (part) {
+          return part.charAt(0).toUpperCase()
+        })
+        .join('')
+      ctx.fillText(initials || 'AFC', px + pw / 2, py + ph / 2 + 35)
+      ctx.textAlign = 'left'
+    }
+    ctx.restore()
+    ctx.strokeStyle = 'rgba(245,190,0,0.8)'
+    ctx.lineWidth = 3
+    roundRect(ctx, px, py, pw, ph, 28)
+    ctx.stroke()
+
+    var nameSize = fitText(ctx, name, 860, 70, 'Fraunces, Georgia, serif')
+    ctx.fillStyle = '#FFFFFF'
+    ctx.font = '400 ' + nameSize + 'px Fraunces, Georgia, serif'
+    ctx.fillText(name, 84, 1068)
+
+    var roleSize = fitText(ctx, role, 860, 34, 'Figtree, Arial, sans-serif')
+    ctx.fillStyle = '#A8B0C4'
+    ctx.font = '400 ' + roleSize + 'px Figtree, Arial, sans-serif'
+    ctx.fillText(role, 88, 1122)
+
+    ctx.strokeStyle = 'rgba(245,190,0,0.8)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(84, 1168)
+    ctx.lineTo(996, 1168)
+    ctx.stroke()
+
+    ctx.fillStyle = '#D4DDEE'
+    ctx.font = '400 30px Figtree, Arial, sans-serif'
+    ctx.fillText(eventDate + ' · ' + location, 84, 1222)
+    ctx.fillStyle = '#F5BE00'
+    ctx.font = '600 28px Figtree, Arial, sans-serif'
+    ctx.fillText('Free · afcokearo.org/ystc26', 84, 1290)
+
+    if (seal) {
+      ctx.fillStyle = 'rgba(255,255,255,0.94)'
+      roundRect(ctx, 810, 1188, 186, 132, 18)
+      ctx.fill()
+      var sealWidth = 154
+      var sealHeight = (seal.height / seal.width) * sealWidth
+      ctx.drawImage(seal, 826, 1200 + (100 - sealHeight) / 2, sealWidth, sealHeight)
+    }
+  }
+
+  function prefillFlyer() {
+    if (nameInput && !nameInput.value && inviterName) nameInput.value = inviterName
+    drawFlyer()
+  }
+
+  function flyerCaption() {
+    return (
+      'I’m attending PATHWAY — Youth Summit + Teen Camp 2026, Dec 25–28 at Church Auditorium, Oke Aro. It’s free. Join me: ' +
+      eventUrl
+    )
+  }
+
+  function flyerFilename() {
+    var base = ((nameInput && nameInput.value) || 'afc-pathway').trim()
+    return (
+      'afc-pathway-' +
+      base
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') +
+      '.png'
+    )
+  }
+
+  function downloadFlyer() {
+    if (!canvas) return
+    canvas.toBlob(function (blob) {
+      if (!blob) return
+      var url = URL.createObjectURL(blob)
+      var link = document.createElement('a')
+      link.href = url
+      link.download = flyerFilename()
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(function () {
+        URL.revokeObjectURL(url)
+      }, 1000)
+      showStatus(flyerStatus, 'Flyer downloaded.', false)
+    }, 'image/png')
+  }
+
+  function copyCaption() {
+    var text = flyerCaption()
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () {
+          showStatus(flyerStatus, 'Caption copied.', false)
+        },
+        function () {
+          showStatus(flyerStatus, 'Copy the caption from the preview.', false)
+        },
+      )
+    } else {
+      showStatus(flyerStatus, 'Select the caption text to copy it.', false)
+    }
+  }
+
+  function nativeShareFlyer() {
+    if (!canvas) return
+    canvas.toBlob(function (blob) {
+      if (!blob) return
+      var file = new File([blob], flyerFilename(), { type: 'image/png' })
+      var payload = {
+        files: [file],
+        title: 'PATHWAY — Youth Summit + Teen Camp 2026',
+        text: flyerCaption(),
+      }
+      if (navigator.canShare && navigator.canShare(payload) && navigator.share) {
+        navigator.share(payload).catch(function () {})
+      } else {
+        downloadFlyer()
+        copyCaption()
+        showStatus(
+          flyerStatus,
+          'Flyer downloaded and caption copied. Attach it in your social app.',
+          false,
+        )
+      }
+    }, 'image/png')
+  }
+
+  function shareTo(network) {
+    var text = flyerCaption()
+    var url = eventUrl
+    if (network === 'whatsapp') {
+      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener')
+      return
+    }
+    if (network === 'facebook') {
+      window.open(
+        'https://www.facebook.com/sharer/sharer.php?u=' +
+          encodeURIComponent(url) +
+          '&quote=' +
+          encodeURIComponent(text),
+        '_blank',
+        'noopener',
+      )
+      return
+    }
+    if (network === 'x') {
+      window.open(
+        'https://twitter.com/intent/tweet?text=' +
+          encodeURIComponent(text) +
+          '&url=' +
+          encodeURIComponent(url),
+        '_blank',
+        'noopener',
+      )
+      return
+    }
+    if (network === 'linkedin') {
+      window.open(
+        'https://www.linkedin.com/sharing/share-offsite/?url=' + encodeURIComponent(url),
+        '_blank',
+        'noopener',
+      )
+      return
+    }
+    if (network === 'telegram') {
+      window.open(
+        'https://t.me/share/url?url=' +
+          encodeURIComponent(url) +
+          '&text=' +
+          encodeURIComponent(text),
+        '_blank',
+        'noopener',
+      )
+      return
+    }
+    if (network === 'instagram' || network === 'tiktok') {
+      downloadFlyer()
+      copyCaption()
+      var target =
+        network === 'instagram'
+          ? 'https://www.instagram.com/'
+          : 'https://www.tiktok.com/upload'
+      window.open(target, '_blank', 'noopener')
+      showStatus(
+        flyerStatus,
+        'Flyer downloaded and caption copied. Attach it in ' +
+          (network === 'instagram' ? 'Instagram' : 'TikTok') +
+          '.',
+        false,
+      )
+    }
+  }
+
+  // --- Wire the page ------------------------------------------------------
+
+  if (states[status] && titleEl && copyEl) {
+    titleEl.textContent = states[status][0]
+    copyEl.textContent = states[status][1]
+  }
+
+  if (hasCode) {
+    setCode(code)
+    if (qrImg) {
+      qrImg.src = api + '/api/tickets/qr/' + encodeURIComponent(code)
+      qrImg.hidden = false
+      if (qrPlaceholder) qrPlaceholder.hidden = true
+    }
+    updateCalendar()
+    showTicketSections()
+    loadContext()
+  } else {
+    hideTicketSections()
+    if (fallbackEl) {
+      fallbackEl.textContent =
+        'We could not find a ticket code in this link. Open the link in your confirmation email or contact the church office.'
+      fallbackEl.hidden = false
+    }
+  }
+
+  if (status !== 'success' && status !== 'waitlisted') {
+    hideTicketSections()
+  }
+
+  var copyCode = document.getElementById('afc-copy-code')
+  if (copyCode) {
+    copyCode.addEventListener('click', function () {
+      if (!hasCode) return
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(function () {
+          copyCode.textContent = 'Copied'
+          setTimeout(function () {
+            copyCode.textContent = 'Copy code'
+          }, 1600)
+        })
+      }
+    })
+  }
+
+  var addInvite = document.getElementById('afc-add-invite')
+  if (addInvite) addInvite.addEventListener('click', addInviteRow)
+  var emailAll = document.getElementById('afc-email-all')
+  if (emailAll) emailAll.addEventListener('click', emailEveryone)
+
+  if (photoInput) {
+    photoInput.addEventListener('change', function () {
+      var file = photoInput.files && photoInput.files[0]
+      if (!file) return
+      if (file.size > 10 * 1024 * 1024) {
+        showStatus(flyerStatus, 'Choose a photo under 10 MB.', true)
+        return
+      }
+      var reader = new FileReader()
+      reader.onload = function () {
+        var image = new Image()
+        image.onload = function () {
+          photo = image
+          drawFlyer()
+        }
+        image.src = String(reader.result)
+      }
+      reader.readAsDataURL(file)
+    })
+  }
+  if (nameInput) nameInput.addEventListener('input', drawFlyer)
+  if (roleInput) roleInput.addEventListener('input', drawFlyer)
+
+  var download = document.getElementById('afc-flyer-download')
+  if (download) download.addEventListener('click', downloadFlyer)
+  var share = document.getElementById('afc-flyer-share')
+  if (share) share.addEventListener('click', nativeShareFlyer)
+  var copyCaptionButton = document.getElementById('afc-copy-caption')
+  if (copyCaptionButton) copyCaptionButton.addEventListener('click', copyCaption)
+  document.querySelectorAll('[data-share]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      shareTo(button.getAttribute('data-share'))
+    })
+  })
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(drawFlyer)
+  }
+  drawFlyer()
+})()
