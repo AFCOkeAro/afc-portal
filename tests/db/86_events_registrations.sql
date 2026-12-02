@@ -375,6 +375,10 @@ ALTER TABLE event_testimonies DROP CONSTRAINT IF EXISTS event_testimonies_event_
 ALTER TABLE event_collaborators DROP CONSTRAINT IF EXISTS event_collaborators_event_fkey;
 -- AFC-883: 0061 links event_resources to sessions the same way; park its FK too.
 ALTER TABLE event_resources DROP CONSTRAINT IF EXISTS event_resources_session_fkey;
+-- AFC-1400: 0085 links flyer generations to events; park its FK too.
+ALTER TABLE event_flyer_generations DROP CONSTRAINT IF EXISTS event_flyer_generations_event_fkey;
+-- AFC-1400: 0084 links a speaker booking to its roster registration; park that FK too.
+ALTER TABLE event_speakers DROP CONSTRAINT IF EXISTS event_speakers_registration_fkey;
 \i services/directus/schema/migrations/rollback/20261020_0023_attendance_sessions.down.sql
 
 DO $$
@@ -446,6 +450,12 @@ ALTER TABLE event_collaborators ADD CONSTRAINT event_collaborators_event_fkey
 -- AFC-883: re-add the parked 0061 session FK now sessions are back.
 ALTER TABLE event_resources ADD CONSTRAINT event_resources_session_fkey
   FOREIGN KEY (session_id) REFERENCES attendance_sessions(id) ON DELETE SET NULL;
+-- AFC-1400: re-add the parked 0085 event FK now events is back.
+ALTER TABLE event_flyer_generations ADD CONSTRAINT event_flyer_generations_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
+-- AFC-1400: re-add the parked 0084 registration FK now the roster is back.
+ALTER TABLE event_speakers ADD CONSTRAINT event_speakers_registration_fkey
+  FOREIGN KEY (registration) REFERENCES event_registrations(id) ON DELETE SET NULL;
 
 -- The 0023 re-apply above recreates attendance_sessions/attendance_records
 -- bare: 0023 predates the scope layers, so the re-created tables lack the

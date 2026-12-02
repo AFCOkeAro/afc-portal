@@ -45,6 +45,25 @@ export default defineEventHandler(async (event) => {
     if (!parsed.success) throwValidation(parsed.error)
     const form = parsed.data
 
+    // The linked speaker must be a booking on this same event; a bare uuid
+    // could otherwise point at another programme's speaker.
+    if (form.speaker) {
+      const speaker = await findScopedItem<{ id: string; event: string }>(
+        event,
+        scope,
+        'event_speakers',
+        form.speaker,
+        { fields: ['id', 'event'] },
+      )
+      if (String(speaker.event) !== String(session.event)) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'That speaker is booked for a different programme',
+          data: { code: 'speaker_event_mismatch' },
+        })
+      }
+    }
+
     const created = await createItem<Record<string, unknown>>(
       event,
       scope,
@@ -58,6 +77,7 @@ export default defineEventHandler(async (event) => {
         position: form.position,
         duration_minutes: form.duration_minutes ?? null,
         notes: form.notes ?? null,
+        speaker: form.speaker ?? null,
         created_by: scope.session.user.id,
       },
     )

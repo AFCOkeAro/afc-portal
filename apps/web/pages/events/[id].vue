@@ -36,7 +36,6 @@ const TABS = [
   { id: 'overview', label: 'Overview', icon: 'i-lucide-layout-grid' },
   { id: 'registrations', label: 'Registrations', icon: 'i-lucide-users' },
   { id: 'checkin', label: 'Check-in', icon: 'i-lucide-scan-line' },
-  { id: 'attendance', label: 'Attendance', icon: 'i-lucide-clipboard-list' },
   { id: 'reports', label: 'Reports', icon: 'i-lucide-chart-column' },
   { id: 'schedule', label: 'Schedule', icon: 'i-lucide-calendar-days' },
   { id: 'materials', label: 'Resources', icon: 'i-lucide-folder-open' },
@@ -47,7 +46,13 @@ const TABS = [
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
-const REPORT_SUBTABS = ['Unit reports', 'Feedback', 'Blessings', 'Testimonies'] as const
+const REPORT_SUBTABS = [
+  'Unit reports',
+  'Attendance',
+  'Feedback',
+  'Blessings',
+  'Testimonies',
+] as const
 
 const route = useRoute()
 const router = useRouter()
@@ -117,6 +122,12 @@ function stopScanner(): void {
   if (scannerVideo.value) scannerVideo.value.srcObject = null
 }
 
+type JsQrDecoder = (
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+) => { data: string } | null
+
 async function startScanner(): Promise<void> {
   scannerError.value = ''
   const Detector = (
@@ -126,14 +137,23 @@ async function startScanner(): Promise<void> {
       }
     }
   ).BarcodeDetector
-  if (!Detector) {
-    scannerError.value =
-      'This browser cannot scan QR codes. Type the ticket code below instead.'
-    return
-  }
   if (!navigator.mediaDevices?.getUserMedia) {
     scannerError.value = 'No camera is available. Type the ticket code below instead.'
     return
+  }
+  // Chrome/Edge/Android expose a native decoder; Safari and Firefox do not.
+  // Fall back to the bundled jsQR decoder so a phone camera works everywhere,
+  // not just on the browser that happens to implement BarcodeDetector.
+  let jsQr: JsQrDecoder | null = null
+  if (!Detector) {
+    try {
+      const module = await import('jsqr')
+      jsQr = (module.default ?? module) as unknown as JsQrDecoder
+    } catch {
+      scannerError.value =
+        'This browser cannot scan QR codes. Type the ticket code below instead.'
+      return
+    }
   }
   try {
     scannerStream = await navigator.mediaDevices.getUserMedia({
@@ -150,14 +170,26 @@ async function startScanner(): Promise<void> {
     }
     video.srcObject = scannerStream
     await video.play()
-    const detector = new Detector({ formats: ['qr_code'] })
+    const detector = Detector ? new Detector({ formats: ['qr_code'] }) : null
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d', { willReadFrequently: true })
     const tick = async (): Promise<void> => {
       if (!scannerActive.value) return
       const frame = scannerVideo.value
-      if (frame) {
+      if (frame && frame.readyState >= 2 && frame.videoWidth > 0) {
         try {
-          const codes = await detector.detect(frame)
-          const code = codes.map((c) => extractTicketCode(c.rawValue)).find(Boolean)
+          let raw = ''
+          if (detector) {
+            const codes = await detector.detect(frame)
+            raw = codes.map((c) => c.rawValue).find((value) => value !== '') ?? ''
+          } else if (jsQr && context) {
+            canvas.width = frame.videoWidth
+            canvas.height = frame.videoHeight
+            context.drawImage(frame, 0, 0, canvas.width, canvas.height)
+            const image = context.getImageData(0, 0, canvas.width, canvas.height)
+            raw = jsQr(image.data, image.width, image.height)?.data ?? ''
+          }
+          const code = extractTicketCode(raw)
           if (code) {
             stopScanner()
             checkinTicket.value = code
@@ -165,7 +197,7 @@ async function startScanner(): Promise<void> {
             return
           }
         } catch {
-          // A frame the detector cannot read is normal; keep scanning.
+          // A frame the decoder cannot read is normal; keep scanning.
         }
       }
       scannerTimer = setTimeout(tick, 250)
@@ -221,6 +253,33 @@ function handoutHref(item: HandoutItem): string {
 const rollups = ref<RegistrationRollups | null>(null)
 const reportSubtab = ref<(typeof REPORT_SUBTABS)[number]>('Unit reports')
 
+/* Overview reach card (moved from Reports): invitations per channel and
+ * flyer generations for this programme, both scope-filtered server-side. */
+interface InviteStats {
+  total: number
+  whatsapp: number
+  sms: number
+  auto: number
+  flyers: number
+}
+const inviteStats = ref<InviteStats>({
+  total: 0,
+  whatsapp: 0,
+  sms: 0,
+  auto: 0,
+  flyers: 0,
+})
+async function loadInviteStats(): Promise<void> {
+  try {
+    const response = await api.get<{ data: InviteStats }>(
+      `/api/events/${id}/invite-stats`,
+    )
+    inviteStats.value = response.data
+  } catch {
+    // Reach is a convenience panel; a failed read leaves the zeros.
+  }
+}
+
 /* Registrations tab state (AFC-649 §C): filter bar + bulk select. */
 const regSearch = ref('')
 const regStatus = ref('all')
@@ -250,12 +309,15 @@ const canAttendance = computed(() =>
 const reportSubtabs = computed(() =>
   canAttendance.value
     ? REPORT_SUBTABS
-    : REPORT_SUBTABS.filter((sub) => sub !== 'Unit reports'),
+    : REPORT_SUBTABS.filter((sub) => sub !== 'Unit reports' && sub !== 'Attendance'),
 )
 watch(
   canAttendance,
   (allowed: boolean) => {
-    if (!allowed && reportSubtab.value === 'Unit reports') {
+    if (
+      !allowed &&
+      (reportSubtab.value === 'Unit reports' || reportSubtab.value === 'Attendance')
+    ) {
       reportSubtab.value = 'Feedback'
     }
   },
@@ -383,8 +445,7 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
   TABS.filter(
     (entry) =>
       (entry.id !== 'expenses' || canExpenses.value) &&
-      (entry.id !== 'speakers' || canSpeakers.value) &&
-      (entry.id !== 'attendance' || canAttendance.value),
+      (entry.id !== 'speakers' || canSpeakers.value),
   ),
 )
 
@@ -680,6 +741,58 @@ function toggleOne(rowId: string): void {
   if (next.has(rowId)) next.delete(rowId)
   else next.add(rowId)
   selectedRegs.value = next
+}
+
+/* Mass ticket-status change for the selected registrations. Each row goes
+ * through the single-registration route so the legal-transition rules and the
+ * audit trail stay in one place; rows that cannot move are counted, not
+ * silently skipped. */
+const bulkStatus = ref<'pending' | 'confirmed' | 'attended' | 'waitlisted' | 'cancelled'>(
+  'confirmed',
+)
+const bulkStatusOptions = [
+  { label: 'Confirmed', value: 'confirmed' },
+  { label: 'Attended', value: 'attended' },
+  { label: 'Waitlisted', value: 'waitlisted' },
+  { label: 'Cancelled', value: 'cancelled' },
+  { label: 'Pending', value: 'pending' },
+]
+const bulkUpdating = ref(false)
+const bulkMessage = ref('')
+const registrationStatusLabel: Record<string, string> = {
+  pending: 'Pending',
+  confirmed: 'Confirmed',
+  attended: 'Attended',
+  waitlisted: 'Waitlisted',
+  cancelled: 'Cancelled',
+  no_show: 'No show',
+}
+
+async function updateSelectedStatus(): Promise<void> {
+  const ids = [...selectedRegs.value]
+  if (ids.length === 0) return
+  bulkUpdating.value = true
+  bulkMessage.value = ''
+  let updated = 0
+  let skipped = 0
+  try {
+    for (const rowId of ids) {
+      try {
+        await api.patch(`/api/events/registrations/${rowId}`, {
+          registration_status: bulkStatus.value,
+        })
+        updated += 1
+      } catch (cause) {
+        if (cause instanceof ApiRequestError) skipped += 1
+        else throw cause
+      }
+    }
+    bulkMessage.value = `${updated} updated${skipped ? `, ${skipped} skipped` : ''}.`
+    selectedRegs.value = new Set()
+    await refresh()
+  } finally {
+    bulkUpdating.value = false
+  }
 }
 
 /** Rows currently selected for comms (script-side so the template stays typeless). */
@@ -1055,14 +1168,19 @@ async function submitUnitCapture(): Promise<void> {
 watch(
   [tab, reportSubtab],
   ([nextTab, nextSub]: [TabId, (typeof REPORT_SUBTABS)[number]]) => {
-    if (nextTab === 'attendance' && !unitLoaded.value) void loadUnitData()
-    if (nextTab === 'reports' && nextSub === 'Unit reports' && !unitLoaded.value)
+    if (
+      canAttendance.value &&
+      nextTab === 'reports' &&
+      (nextSub === 'Unit reports' || nextSub === 'Attendance') &&
+      !unitLoaded.value
+    )
       void loadUnitData()
   },
 )
 
 onMounted(() => {
   void loadRollups()
+  void loadInviteStats()
 })
 
 async function afterRegistrationSaved(): Promise<void> {
@@ -1809,6 +1927,68 @@ watch(
         <div v-if="canEdit && event" class="mt-4">
           <EventSectionEditors :event="event" @refreshed="refresh" />
         </div>
+        <!-- Visitors, invitations and flyer reach (moved from Reports).
+          A single reach panel on the overview: the three management links
+          plus invitation counts per channel and generated flyers. -->
+        <UCard class="mt-4">
+          <template #header>
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">Visitors and invitations</h2>
+                <p class="text-xs text-gray-500">Scoped by your area, zone and branch.</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-mail-plus"
+                  label="Invite someone"
+                  :to="`/events/${event.id}/invite`"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-users"
+                  label="Manage visitors"
+                  :to="`/visitors?event=${event.id}`"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-send"
+                  label="Sent invitations"
+                  :to="`/invites?event=${event.id}`"
+                />
+              </div>
+            </div>
+          </template>
+          <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <StatCard
+              label="Invitations"
+              :value="String(inviteStats.total)"
+              hint="All channels"
+            />
+            <StatCard
+              label="WhatsApp"
+              :value="String(inviteStats.whatsapp)"
+              hint="Church WhatsApp"
+            />
+            <StatCard label="SMS" :value="String(inviteStats.sms)" hint="Text messages" />
+            <StatCard
+              label="Other / auto"
+              :value="String(inviteStats.auto)"
+              hint="Link or automatic"
+            />
+            <StatCard
+              label="Flyers generated"
+              :value="String(inviteStats.flyers)"
+              hint="Downloaded or shared"
+            />
+          </div>
+        </UCard>
       </section>
 
       <!-- REGISTRATIONS -->
@@ -1913,7 +2093,7 @@ watch(
                   <th class="px-3 py-2 font-medium">Phone</th>
                   <th class="px-3 py-2 font-medium">Branch</th>
                   <th class="px-3 py-2 font-medium">Registered</th>
-                  <th class="px-3 py-2 font-medium">Check-in</th>
+                  <th class="px-3 py-2 font-medium">Ticket status</th>
                   <th v-if="canUpdateRegistrations" class="px-3 py-2">
                     <span class="sr-only">Actions</span>
                   </th>
@@ -1952,9 +2132,8 @@ watch(
                       variant="subtle"
                     >
                       {{
-                        registration.registration_status === 'attended'
-                          ? 'Checked in'
-                          : 'Not yet'
+                        registrationStatusLabel[registration.registration_status] ??
+                        registration.registration_status
                       }}
                     </UBadge>
                   </td>
@@ -1977,7 +2156,23 @@ watch(
             <p class="text-xs text-gray-500">
               {{ selectedRegs.size }} of {{ filteredRegs.length }} selected
             </p>
-            <span class="ml-auto flex gap-2">
+            <p v-if="bulkMessage" class="text-xs text-green-600">{{ bulkMessage }}</p>
+            <span class="ml-auto flex flex-wrap items-center gap-2">
+              <USelect
+                v-model="bulkStatus"
+                :items="bulkStatusOptions"
+                size="sm"
+                aria-label="Ticket status for selected registrations"
+              />
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="outline"
+                label="Update selected"
+                :loading="bulkUpdating"
+                :disabled="selectedRegs.size === 0"
+                @click="updateSelectedStatus()"
+              />
               <UButton
                 v-if="canCreateRegistrations"
                 size="sm"
@@ -2235,195 +2430,6 @@ watch(
         </div>
       </section>
 
-      <!-- ATTENDANCE (AFC-806): own event tab for session headcount capture.
-        Staging feedback: capture was buried in Reports > Unit reports and the
-        event flow missed the children category. This tab reuses the unit
-        capture state (same endpoint, same 409 semantics) and defaults the
-        service type to `event`; unitPickType guarantees `children` is offered
-        for events even against a stale definition. Reports > Unit reports is
-        kept for back-compat. -->
-      <section v-if="tab === 'attendance'" aria-label="Attendance" class="mt-4">
-        <div v-if="unitLoading" class="py-6 text-center text-sm text-gray-500">
-          Loading sessions…
-        </div>
-        <div v-else>
-          <table v-if="unitSessions.length > 0" class="w-full text-left text-sm">
-            <thead>
-              <tr class="border-b border-gray-200 dark:border-gray-800">
-                <th class="py-2 pr-2 font-medium">Date</th>
-                <th class="py-2 pr-2 font-medium">Session</th>
-                <th class="py-2 text-right font-medium">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="session in unitSessions"
-                :key="session.id"
-                class="border-b border-gray-100 dark:border-gray-800"
-              >
-                <td class="py-2 pr-2">{{ session.session_date }}</td>
-                <td class="py-2 pr-2">{{ session.session_name }}</td>
-                <td class="py-2 text-right tabular-nums">
-                  {{ unitDisplayTotal(session) ?? '—' }}
-                </td>
-              </tr>
-            </tbody>
-            <tfoot>
-              <tr>
-                <td class="py-2 pr-2 font-semibold" colspan="2">Total</td>
-                <td class="py-2 text-right font-semibold tabular-nums">
-                  {{ unitTotal }}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-          <p v-else class="text-sm text-gray-500">
-            No sessions recorded for this programme yet.
-          </p>
-          <div
-            v-if="canEdit"
-            class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"
-          >
-            <h3 class="text-sm font-semibold">Record headcount</h3>
-            <UFormField
-              v-if="unitSessions.length > 0"
-              label="Session (optional — pick from this programme's list)"
-            >
-              <USelect
-                :model-value="unitSessionId"
-                :items="unitSessionItems"
-                class="w-full"
-                @update:model-value="unitPickSession(String($event))"
-              />
-            </UFormField>
-            <div class="mt-2 grid gap-2 sm:grid-cols-3">
-              <UFormField label="Session date">
-                <UInput
-                  v-model="unitDate"
-                  type="date"
-                  class="w-full"
-                  :disabled="unitSessionId !== ''"
-                />
-              </UFormField>
-              <UFormField label="Service type">
-                <USelect
-                  :model-value="unitType === '' ? 'event' : unitType"
-                  :items="unitTypeItems"
-                  class="w-full"
-                  :disabled="unitSessionId !== ''"
-                  @update:model-value="unitPickType(String($event))"
-                />
-              </UFormField>
-              <UFormField label="Session name">
-                <UInput
-                  v-model="unitName"
-                  type="text"
-                  class="w-full"
-                  :disabled="unitSessionId !== ''"
-                />
-              </UFormField>
-            </div>
-            <div v-if="unitCats.length > 0" class="mt-2 grid gap-2 sm:grid-cols-2">
-              <div v-for="category in unitCats" :key="category">
-                <UFormField>
-                  <template #label>
-                    <span class="mr-auto">{{ unitCatLabel(category) }}</span>
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-lucide-x"
-                      :aria-label="`Remove ${unitCatLabel(category)} row`"
-                      @click="unitRemoveCategory(category)"
-                    />
-                  </template>
-                  <div class="flex gap-2">
-                    <UInput
-                      :model-value="unitCounts[category]?.male ?? null"
-                      type="number"
-                      min="0"
-                      :placeholder="unitSplit ? 'Male' : 'Count'"
-                      class="w-full"
-                      @update:model-value="
-                        unitCounts[category] = {
-                          male: $event === null ? null : Number($event),
-                          female: unitCounts[category]?.female ?? null,
-                        }
-                      "
-                    />
-                    <UInput
-                      v-if="unitSplit"
-                      :model-value="unitCounts[category]?.female ?? null"
-                      type="number"
-                      min="0"
-                      placeholder="Female"
-                      class="w-full"
-                      @update:model-value="
-                        unitCounts[category] = {
-                          male: unitCounts[category]?.male ?? null,
-                          female: $event === null ? null : Number($event),
-                        }
-                      "
-                    />
-                  </div>
-                </UFormField>
-              </div>
-            </div>
-            <p
-              v-if="unitMessage !== ''"
-              class="mt-2 text-sm"
-              :class="unitIsError ? 'text-red-600' : 'text-green-700'"
-            >
-              {{ unitMessage }}
-            </p>
-            <div
-              v-if="unitAddableCats.length > 0"
-              class="mt-2 flex flex-wrap items-end gap-2"
-            >
-              <UFormField label="Add a row" class="min-w-48 flex-1">
-                <USelect
-                  :model-value="''"
-                  :items="unitAddableItems"
-                  placeholder="Choose a category…"
-                  class="w-full"
-                  @update:model-value="unitAddCategory(String($event))"
-                />
-              </UFormField>
-              <UFormField
-                v-if="unitCats.includes('other')"
-                label="Describe Other"
-                class="min-w-48 flex-1"
-              >
-                <UInput
-                  v-model="unitOtherLabel"
-                  placeholder="e.g. Ushers"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
-            <div
-              v-else-if="unitCats.includes('other')"
-              class="mt-2 grid gap-2 sm:grid-cols-2"
-            >
-              <UFormField label="Describe Other">
-                <UInput
-                  v-model="unitOtherLabel"
-                  placeholder="e.g. Ushers"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
-            <UButton
-              class="mt-2"
-              label="Save headcount"
-              icon="i-lucide-save"
-              :loading="unitSaving"
-              @click="submitUnitCapture"
-            />
-          </div>
-        </div>
-      </section>
-
       <!-- REPORTS -->
       <section v-if="tab === 'reports'" aria-label="Reports" class="mt-4">
         <div class="flex flex-wrap items-center gap-1">
@@ -2455,7 +2461,189 @@ watch(
         </div>
 
         <UCard class="mt-3">
-          <template v-if="reportSubtab === 'Blessings'">
+          <template v-if="reportSubtab === 'Attendance'">
+            <div v-if="unitLoading" class="py-6 text-center text-sm text-gray-500">
+              Loading sessions…
+            </div>
+            <div v-else>
+              <table v-if="unitSessions.length > 0" class="w-full text-left text-sm">
+                <thead>
+                  <tr class="border-b border-gray-200 dark:border-gray-800">
+                    <th class="py-2 pr-2 font-medium">Date</th>
+                    <th class="py-2 pr-2 font-medium">Session</th>
+                    <th class="py-2 text-right font-medium">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="session in unitSessions"
+                    :key="session.id"
+                    class="border-b border-gray-100 dark:border-gray-800"
+                  >
+                    <td class="py-2 pr-2">{{ session.session_date }}</td>
+                    <td class="py-2 pr-2">{{ session.session_name }}</td>
+                    <td class="py-2 text-right tabular-nums">
+                      {{ unitDisplayTotal(session) ?? '—' }}
+                    </td>
+                  </tr>
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td class="py-2 pr-2 font-semibold" colspan="2">Total</td>
+                    <td class="py-2 text-right font-semibold tabular-nums">
+                      {{ unitTotal }}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+              <p v-else class="text-sm text-gray-500">
+                No sessions recorded for this programme yet.
+              </p>
+              <div
+                v-if="canEdit"
+                class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"
+              >
+                <h3 class="text-sm font-semibold">Record headcount</h3>
+                <UFormField
+                  v-if="unitSessions.length > 0"
+                  label="Session (optional — pick from this programme's list)"
+                >
+                  <USelect
+                    :model-value="unitSessionId"
+                    :items="unitSessionItems"
+                    class="w-full"
+                    @update:model-value="unitPickSession(String($event))"
+                  />
+                </UFormField>
+                <div class="mt-2 grid gap-2 sm:grid-cols-3">
+                  <UFormField label="Session date">
+                    <UInput
+                      v-model="unitDate"
+                      type="date"
+                      class="w-full"
+                      :disabled="unitSessionId !== ''"
+                    />
+                  </UFormField>
+                  <UFormField label="Service type">
+                    <USelect
+                      :model-value="unitType === '' ? 'event' : unitType"
+                      :items="unitTypeItems"
+                      class="w-full"
+                      :disabled="unitSessionId !== ''"
+                      @update:model-value="unitPickType(String($event))"
+                    />
+                  </UFormField>
+                  <UFormField label="Session name">
+                    <UInput
+                      v-model="unitName"
+                      type="text"
+                      class="w-full"
+                      :disabled="unitSessionId !== ''"
+                    />
+                  </UFormField>
+                </div>
+                <div v-if="unitCats.length > 0" class="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div v-for="category in unitCats" :key="category">
+                    <UFormField>
+                      <template #label>
+                        <span class="mr-auto">{{ unitCatLabel(category) }}</span>
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-x"
+                          :aria-label="`Remove ${unitCatLabel(category)} row`"
+                          @click="unitRemoveCategory(category)"
+                        />
+                      </template>
+                      <div class="flex gap-2">
+                        <UInput
+                          :model-value="unitCounts[category]?.male ?? null"
+                          type="number"
+                          min="0"
+                          :placeholder="unitSplit ? 'Male' : 'Count'"
+                          class="w-full"
+                          @update:model-value="
+                            unitCounts[category] = {
+                              male: $event === null ? null : Number($event),
+                              female: unitCounts[category]?.female ?? null,
+                            }
+                          "
+                        />
+                        <UInput
+                          v-if="unitSplit"
+                          :model-value="unitCounts[category]?.female ?? null"
+                          type="number"
+                          min="0"
+                          placeholder="Female"
+                          class="w-full"
+                          @update:model-value="
+                            unitCounts[category] = {
+                              male: unitCounts[category]?.male ?? null,
+                              female: $event === null ? null : Number($event),
+                            }
+                          "
+                        />
+                      </div>
+                    </UFormField>
+                  </div>
+                </div>
+                <p
+                  v-if="unitMessage !== ''"
+                  class="mt-2 text-sm"
+                  :class="unitIsError ? 'text-red-600' : 'text-green-700'"
+                >
+                  {{ unitMessage }}
+                </p>
+                <div
+                  v-if="unitAddableCats.length > 0"
+                  class="mt-2 flex flex-wrap items-end gap-2"
+                >
+                  <UFormField label="Add a row" class="min-w-48 flex-1">
+                    <USelect
+                      :model-value="''"
+                      :items="unitAddableItems"
+                      placeholder="Choose a category…"
+                      class="w-full"
+                      @update:model-value="unitAddCategory(String($event))"
+                    />
+                  </UFormField>
+                  <UFormField
+                    v-if="unitCats.includes('other')"
+                    label="Describe Other"
+                    class="min-w-48 flex-1"
+                  >
+                    <UInput
+                      v-model="unitOtherLabel"
+                      placeholder="e.g. Ushers"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+                <div
+                  v-else-if="unitCats.includes('other')"
+                  class="mt-2 grid gap-2 sm:grid-cols-2"
+                >
+                  <UFormField label="Describe Other">
+                    <UInput
+                      v-model="unitOtherLabel"
+                      placeholder="e.g. Ushers"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+                <UButton
+                  class="mt-2"
+                  label="Save headcount"
+                  icon="i-lucide-save"
+                  :loading="unitSaving"
+                  @click="submitUnitCapture"
+                />
+              </div>
+            </div>
+          </template>
+
+          <template v-else-if="reportSubtab === 'Blessings'">
             <div class="mb-3 flex items-center justify-between">
               <p class="text-sm text-gray-500">
                 {{ event.blessings_total }} total · {{ event.blessings.length }} records
@@ -2715,42 +2903,6 @@ watch(
           <template v-else>
             <TestimonyList :event-id="id" />
           </template>
-        </UCard>
-
-        <!-- Visitor invitation + management (AFC-649 §F) -->
-        <UCard class="mt-4">
-          <template #header
-            ><h2 class="text-sm font-semibold">Visitors and invitations</h2>
-            <p class="text-xs text-gray-500">
-              Scoped by your area, zone and branch.
-            </p></template
-          >
-          <div class="flex flex-wrap gap-2">
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-mail-plus"
-              label="Invite someone"
-              :to="`/events/${event.id}/invite`"
-            />
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-users"
-              label="Manage visitors"
-              :to="`/visitors?event=${event.id}`"
-            />
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-send"
-              label="Sent invitations"
-              :to="`/invites?event=${event.id}`"
-            />
-          </div>
         </UCard>
       </section>
 
@@ -3052,7 +3204,11 @@ watch(
       <!-- AFC-843: booked vs pending at a glance. SpeakerManager owns the
         list/book/move/withdraw cycle; scope is enforced server-side. -->
       <section v-if="tab === 'speakers'" aria-label="Programme speakers" class="mt-4">
-        <SpeakerManager :event-id="id" :can-manage="canManageSpeakers" />
+        <SpeakerManager
+          :event-id="id"
+          :event-slug="event.slug ?? id"
+          :can-manage="canManageSpeakers"
+        />
       </section>
 
       <!-- FLYER (AFC-1345): admin-controlled template for the public flyer -->

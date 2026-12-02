@@ -344,7 +344,13 @@ export default defineEventHandler(async (event) => {
   // full event answers 409 here without writing; an unreadable count falls
   // through to the write path and lets the trigger decide, rather than
   // refusing a registration the data layer would have accepted.
-  let seatStatus: 'pending' | 'waitlisted' = 'pending'
+  // A free event confirms at sign-up. A paid event stays pending until the
+  // payment is reconciled, which is the only reason this route ever parked a
+  // place. Capacity overflow still wins and becomes waitlisted below.
+  let seatStatus: 'pending' | 'confirmed' | 'waitlisted' =
+    eventRow.payments_enabled && Number(eventRow.fee_amount ?? 0) > 0
+      ? 'pending'
+      : 'confirmed'
   if (eventRow.capacity !== null) {
     const taken = await readTakenSeats(event, serverToken, eventRow.id).catch(() => null)
     if (taken !== null && taken >= eventRow.capacity) {
@@ -621,7 +627,7 @@ async function createWithRaceGuard(
   event: H3Event,
   tokens: { writerToken: string; serverToken: string },
   form: RegistrationForm,
-  status: 'pending' | 'waitlisted',
+  status: 'pending' | 'confirmed' | 'waitlisted',
   options: {
     waitlistEnabled: boolean
     idempotencyKey: string | null
@@ -805,7 +811,7 @@ async function createRegistration(
   writerToken: string,
   serverToken: string,
   form: RegistrationForm,
-  status: 'pending' | 'waitlisted',
+  status: 'pending' | 'confirmed' | 'waitlisted',
   idempotencyKey: string | null,
 ): Promise<RegistrationRow> {
   const created = await directusFetch<RegistrationResponse | null>(

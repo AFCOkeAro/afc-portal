@@ -113,6 +113,10 @@ END $$;
 
 \i services/directus/schema/migrations/20261028_0050_session_activities.sql
 
+-- AFC-1400: 0083 builds on this table (the speaker link). The rollback above
+-- rebuilt the table bare, so re-apply the later additive slice.
+\i services/directus/schema/migrations/20261202_0083_session_activity_speaker.sql
+
 DO $$
 BEGIN
   PERFORM test_support.assert_true(

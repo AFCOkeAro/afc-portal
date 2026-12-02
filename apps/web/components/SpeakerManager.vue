@@ -10,6 +10,7 @@ import { SPEAKER_STATUSES } from '@afc/shared'
  */
 interface Props {
   eventId: string
+  eventSlug: string
   canManage: boolean
 }
 
@@ -26,6 +27,10 @@ interface SpeakerBooking {
   status: string
   special_requests: string | null
   bio: string | null
+  email: string | null
+  phone: string | null
+  sex: string | null
+  registration: string | null
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -49,6 +54,35 @@ const newBooking = ref({
 const bookingSaving = ref(false)
 const bookingError = ref('')
 const actionError = ref('')
+const linkPending = ref(false)
+const linkNotice = ref('')
+
+/**
+ * Private speaker-registration link. The URL is signed server-side (event id
+ * + session secret), so it can be shared with speakers but cannot be forged
+ * from the event slug alone.
+ */
+async function copySpeakerLink(): Promise<void> {
+  linkPending.value = true
+  linkNotice.value = ''
+  try {
+    const response = await api.get<{ data: { url: string } }>(
+      `/api/events/${props.eventId}/speaker-link`,
+    )
+    const url = response.data.url
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+      linkNotice.value = 'Speaker link copied.'
+    } else {
+      linkNotice.value = url
+    }
+  } catch (cause) {
+    linkNotice.value =
+      (cause as { message?: string }).message ?? 'Could not build the speaker link.'
+  } finally {
+    linkPending.value = false
+  }
+}
 
 const bookedCount = computed(
   () =>
@@ -145,9 +179,23 @@ onMounted(() => {
 
 <template>
   <div>
-    <p class="mb-3 text-sm text-gray-500">
-      {{ bookedCount }} booked · {{ pendingCount }} pending · {{ bookings.length }} total
-    </p>
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      <p class="text-sm text-gray-500">
+        {{ bookedCount }} booked · {{ pendingCount }} pending ·
+        {{ bookings.length }} total
+      </p>
+      <UButton
+        v-if="props.canManage"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-link"
+        label="Copy speaker registration link"
+        :loading="linkPending"
+        @click="copySpeakerLink"
+      />
+      <span v-if="linkNotice" class="text-xs text-green-700">{{ linkNotice }}</span>
+    </div>
     <p v-if="bookingsPending" class="text-sm text-gray-500">Loading speakers…</p>
     <p v-else-if="bookingsError !== ''" class="text-sm text-red-600">
       {{ bookingsError }}
@@ -190,6 +238,14 @@ onMounted(() => {
           </button>
         </template>
         <div v-if="openBooking === booking.id" class="text-sm">
+          <p
+            v-if="booking.email || booking.phone || booking.sex"
+            class="mb-1 flex flex-wrap gap-x-4 text-gray-600"
+          >
+            <span v-if="booking.sex" class="capitalize">{{ booking.sex }}</span>
+            <span v-if="booking.phone">{{ booking.phone }}</span>
+            <span v-if="booking.email">{{ booking.email }}</span>
+          </p>
           <p v-if="booking.special_requests" class="text-gray-600">
             Special requests: {{ booking.special_requests }}
           </p>

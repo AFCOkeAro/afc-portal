@@ -47,6 +47,7 @@ const PUBLIC_ROUTES = [
   '/register',
   '/p',
   '/programmes',
+  '/speaker',
 ] as const
 
 function isPublic(path: string): boolean {
