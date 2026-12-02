@@ -79,7 +79,23 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
               <h2 class="afc-h2">Invite someone.</h2>
             </div>
           </div>
-          <p class="afc-body">Add a friend’s name and phone and/or email. WhatsApp opens your own WhatsApp with the message ready to send; email is sent by the church. Every invitation is signed by <strong id="afc-inviter-name">you</strong>.</p>
+          <p class="afc-body">Add a friend’s name and phone and/or email. Choose how WhatsApp is sent: <strong>My WhatsApp</strong> opens your own app with the message ready; <strong>Church WhatsApp</strong> sends an approved AFC template from the church. Email is sent by the church. Every invitation is signed by <strong id="afc-inviter-name">you</strong>.</p>
+
+          <div class="invite-channel" role="radiogroup" aria-label="WhatsApp sending method">
+            <label class="afc-choice">
+              <input type="radio" name="afc-invite-api" value="personal" checked>
+              <span class="afc-choice__text">My WhatsApp <span class="afc-choice__hint">Opens your app with the message ready</span></span>
+            </label>
+            <label class="afc-choice">
+              <input type="radio" name="afc-invite-api" value="cloud" id="afc-invite-api-cloud" disabled>
+              <span class="afc-choice__text">Church WhatsApp <span class="afc-choice__hint" id="afc-invite-cloud-hint">Checking availability…</span></span>
+            </label>
+          </div>
+          <label class="afc-choice invite-consent">
+            <input type="checkbox" id="afc-invite-consent">
+            <span class="afc-choice__text">I have my friend’s permission to send this WhatsApp invitation. <span class="afc-choice__hint">Required for Church WhatsApp.</span></span>
+          </label>
+          <p class="afc-meta" id="afc-invite-mode-note">My WhatsApp opens your app with the message ready. Church WhatsApp sends an approved AFC template from the church.</p>
 
           <div class="invite-list" id="afc-invite-rows"></div>
 
@@ -121,7 +137,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
             <button type="button" class="afc-btn afc-btn--secondary" id="afc-add-invite">Add another friend</button>
             <button type="button" class="afc-btn afc-btn--ghost" id="afc-email-all">Email everyone with an address</button>
           </div>
-          <p class="afc-meta">WhatsApp invites open in your WhatsApp; email invites are sent by the church.</p>
+          <p class="afc-meta">Personal WhatsApp opens your app; Church WhatsApp sends from AFC. Email invites are sent by the church.</p>
         </section>
 
         <section class="confirm-card" id="afc-flyer-card" data-requires-ticket hidden>
