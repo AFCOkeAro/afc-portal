@@ -46,6 +46,7 @@
   var sitekey = turnstileEl ? turnstileEl.getAttribute('data-sitekey') : ''
   var turnstileToken = ''
   var turnstileWidget = null
+  var submitting = false
 
   function showAlert(message) {
     if (!alertEl) return
@@ -262,18 +263,144 @@
     })
   }
 
-  form.addEventListener('submit', function (event) {
+  /**
+   * Friendly field names for the portal's 400 response. The server returns a
+   * comma-separated field list in `ref`; the form stays on the page with the
+   * user's values and names what needs attention.
+   */
+  var INVALID_FIELD_LABELS = {
+    first_name: 'your name',
+    last_name: 'your name',
+    other_names: 'your other names',
+    gender: 'gender',
+    email: 'email address',
+    phone: 'phone number',
+    date_of_birth: 'date of birth',
+    marital_status: 'marital status',
+    member_origin: 'how you are joining',
+    branch_code: 'branch',
+    other_area: 'area',
+    other_branch: 'branch',
+    education_level: 'education level',
+    primary_level: 'primary class',
+    secondary_level: 'secondary class',
+    secondary_department: 'secondary department',
+    post_secondary_status: 'post-secondary status',
+    undergraduate_level: 'level',
+    admission_year: 'admission year',
+    course_of_study: 'course of study',
+    institution: 'institution',
+    graduation_year: 'graduation year',
+    post_tertiary_status: 'post-tertiary status',
+    employment_status: 'employment category',
+    occupation: 'profession',
+    password: 'password',
+    consent_data: 'consent',
+    guardian_name: 'guardian name',
+    guardian_phone: 'guardian phone',
+    guardian_consent: 'guardian consent',
+  }
+
+  function invalidFieldLabels(ref) {
+    var labels = []
+    String(ref || '')
+      .split(',')
+      .map(function (field) {
+        return field.trim()
+      })
+      .filter(Boolean)
+      .forEach(function (field) {
+        var label = INVALID_FIELD_LABELS[field]
+        if (label && labels.indexOf(label) === -1) labels.push(label)
+      })
+    return labels
+  }
+
+  function showSubmissionFailure(status, ref) {
+    var message = ''
+    if (status === 'invalid') {
+      var labels = invalidFieldLabels(ref)
+      message = labels.length
+        ? 'Please check: ' + labels.join(', ') + '.'
+        : 'Please check the highlighted fields and try again.'
+    } else if (status === 'verification-failed') {
+      message = 'Verification did not pass. Please complete the check again.'
+    } else if (status === 'membership-exists') {
+      message =
+        'You may already be a member. Contact the church office so we can link your existing record.'
+    } else if (status === 'closed') {
+      message = 'Registration is closed. Please contact the church office.'
+    } else if (status === 'event-error') {
+      message =
+        'Your membership was saved, but the event place was not confirmed. Sign in at afc.afcokearo.org/member/login to finish.'
+    } else if (status === 'waitlisted') {
+      message = 'The event is full. You are on the waitlist.'
+    } else {
+      message = 'Something went wrong. Please try again.'
+    }
+    showStatus(message, status === 'waitlisted' ? 'warn' : 'error')
+  }
+
+  function resetTurnstile() {
+    turnstileToken = ''
+    var field = form.querySelector('input[name="cf-turnstile-response"]')
+    if (field) field.value = ''
+    if (turnstileWidget !== null && window.turnstile && window.turnstile.reset) {
+      window.turnstile.reset(turnstileWidget)
+    }
+  }
+
+  form.addEventListener('submit', async function (event) {
+    event.preventDefault()
+    if (submitting) return
     var field = form.querySelector('input[name="cf-turnstile-response"]')
     var value = turnstileToken || (field && field.value) || ''
     if (sitekey && !value) {
-      event.preventDefault()
       showStatus(
         'Please wait for the verification check to finish, then try again. If it does not appear, reload the page.',
         'error',
       )
       return
     }
+    submitting = true
+    var submitButton = form.querySelector('[type="submit"]')
+    if (submitButton) submitButton.disabled = true
     showStatus('Submitting your membership and event registration…', 'info')
+    try {
+      var data = new FormData(form)
+      if (sitekey && value) data.set('cf-turnstile-response', value)
+      var response = await fetch(form.action, {
+        method: 'POST',
+        body: data,
+        credentials: 'same-origin',
+        redirect: 'follow',
+        headers: { Accept: 'text/html' },
+      })
+      var finalUrl = response.url || ''
+      var status = ''
+      var ref = ''
+      try {
+        var parsed = new URL(finalUrl, window.location.origin)
+        status = parsed.searchParams.get('status') || ''
+        ref = parsed.searchParams.get('ref') || ''
+      } catch (_error) {
+        status = ''
+      }
+      if (status === 'success' || status === 'waitlisted') {
+        window.location.assign(finalUrl)
+        return
+      }
+      showSubmissionFailure(status, ref)
+      resetTurnstile()
+    } catch (_error) {
+      showStatus(
+        'We could not reach the church office. Check your connection and try again.',
+        'error',
+      )
+    } finally {
+      submitting = false
+      if (submitButton) submitButton.disabled = false
+    }
   })
 
   window.afcTurnstileCallback = function (value) {
