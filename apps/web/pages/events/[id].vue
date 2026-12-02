@@ -1067,6 +1067,13 @@ const activeRegs = computed(() =>
   ),
 )
 
+/** People already on this event, so the group tick-list can disable them. */
+const registeredPersonIds = computed(() =>
+  activeRegs.value
+    .map((row: RegistrationRow) => row.person)
+    .filter((person: string | null): person is string => Boolean(person)),
+)
+
 const overTime = computed<Array<[string, number]>>(() => {
   const buckets = new Map<string, number>()
   for (const row of activeRegs.value) {
@@ -4614,6 +4621,7 @@ watch(
         :event-id="event.id"
         :branches="branches.data.value ?? []"
         :event-branch="event.branch"
+        :registered-person-ids="registeredPersonIds"
         @saved="afterRegistrationSaved()"
       />
       <EventCommsModal
