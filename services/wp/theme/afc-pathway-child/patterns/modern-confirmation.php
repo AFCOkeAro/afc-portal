@@ -29,6 +29,9 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
         <span class="afc-badge afc-badge--info" id="afc-ticket-status">Confirmed</span>
       </div>
       <p class="afc-meta" id="afc-confirm-fallback">If your code does not appear, open the link in your confirmation email.</p>
+      <p id="afc-membership-continue" hidden style="margin-top:var(--afc-space-3)">
+        <a class="afc-btn afc-btn--primary" href="https://afc.afcokearo.org/member/login">Sign in to finish event registration</a>
+      </p>
     </div>
   </div>
 

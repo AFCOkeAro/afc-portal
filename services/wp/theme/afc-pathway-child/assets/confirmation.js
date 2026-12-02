@@ -84,6 +84,7 @@
   var inviteCloudHint = document.getElementById('afc-invite-cloud-hint')
   var inviteConsent = document.getElementById('afc-invite-consent')
   var inviteModeNote = document.getElementById('afc-invite-mode-note')
+  var membershipContinue = document.getElementById('afc-membership-continue')
 
   /**
    * Friendly names for the portal's field keys (AFC-1350). The server returns
@@ -1308,6 +1309,9 @@
   if (states[status] && titleEl && copyEl) {
     titleEl.textContent = states[status][0]
     copyEl.textContent = states[status][1]
+    if (membershipContinue) {
+      membershipContinue.hidden = status !== 'event-error'
+    }
     if (status === 'invalid') {
       var labels = invalidFieldLabels(params.get('ref'))
       if (labels.length > 0) {

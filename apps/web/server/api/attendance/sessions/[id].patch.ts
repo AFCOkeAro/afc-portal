@@ -34,6 +34,21 @@ export default defineEventHandler(async (event) => {
     const parsed = attendanceSessionSchedulePatchSchema.safeParse(await readBody(event))
     if (!parsed.success) throwValidation(parsed.error)
     const form = parsed.data
+    if (
+      form.start_time !== undefined &&
+      form.end_time !== undefined &&
+      form.start_time !== null &&
+      form.end_time !== null &&
+      form.start_time !== '' &&
+      form.end_time !== '' &&
+      form.end_time < form.start_time
+    ) {
+      throwValidation({
+        issues: [
+          { path: ['end_time'], message: 'End time must be after the start time' },
+        ],
+      })
+    }
 
     const patch: Record<string, unknown> = {}
     if (form.session_date !== undefined) patch.session_date = form.session_date
