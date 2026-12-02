@@ -1,42 +1,7 @@
 <script setup lang="ts">
+import type { MemberProfileResponse } from '~/types/member-profile'
+
 definePageMeta({ layout: 'member' })
-
-interface MemberProfile {
-  id: string
-  first_name: string | null
-  last_name: string | null
-  email: string | null
-  phone: string | null
-  membership_status: string | null
-  member_since: string | null
-  branch_name: string | null
-  branch_code: string | null
-}
-
-interface MemberRegistration {
-  id: string
-  ticket_code: string | null
-  ticket_qr_data_url: string | null
-  registration_status: string | null
-  event_title: string | null
-  event_start_at: string | null
-  event_end_at: string | null
-  event_location: string | null
-}
-
-interface MemberOpenEvent {
-  id: string
-  title: string
-  start_at: string | null
-  end_at: string | null
-  location: string | null
-}
-
-interface MemberProfileResponse {
-  profile: MemberProfile
-  registrations: MemberRegistration[]
-  open_events: MemberOpenEvent[]
-}
 
 const api = useApi()
 const data = ref<MemberProfileResponse | null>(null)
@@ -59,6 +24,12 @@ async function load(): Promise<void> {
     })
     if (!response.ok) throw new Error('We could not load your member record.')
     data.value = (await response.json()) as MemberProfileResponse
+    // Owner rule: a member missing a required profile field, or due the
+    // annual check, finishes it before using the rest of the member portal.
+    if (data.value.profile_status?.needs_update) {
+      await navigateTo('/member/profile', { replace: true })
+      return
+    }
   } catch (cause) {
     error.value =
       cause instanceof Error ? cause : new Error('We could not load your member record.')
@@ -130,9 +101,18 @@ function statusLabel(value: string | null): string {
               <span v-if="data.profile.phone"> · {{ data.profile.phone }}</span>
             </p>
           </div>
-          <UBadge color="primary" variant="subtle">
-            {{ statusLabel(data.profile.membership_status) }}
-          </UBadge>
+          <div class="flex items-center gap-2">
+            <UButton
+              size="sm"
+              variant="outline"
+              label="Update my details"
+              icon="i-lucide-user-pen"
+              to="/member/profile"
+            />
+            <UBadge color="primary" variant="subtle">
+              {{ statusLabel(data.profile.membership_status) }}
+            </UBadge>
+          </div>
         </div>
 
         <dl class="mt-6 grid gap-4 sm:grid-cols-3">

@@ -1,4 +1,5 @@
 import { createError, defineEventHandler, readBody } from 'h3'
+import { missingProfileFields } from '@afc/shared'
 import { directusFetch } from '../../../../utils/directus'
 import { readSession } from '../../../../utils/session'
 import {
@@ -17,6 +18,14 @@ interface PersonRow {
   date_of_birth: string | null
   branch: string | null
   guardian: string | null
+  gender: string | null
+  address_house_number: string | null
+  address_street: string | null
+  address_lga: string | null
+  address_city: string | null
+  address_state: string | null
+  address_country: string | null
+  profile_verified_at: string | null
 }
 
 interface EventRow {
@@ -95,7 +104,8 @@ export default defineEventHandler(async (event) => {
     directusFetch<{ data: PersonRow }>(event, `/items/people/${personId}`, {
       accessToken: serverToken,
       query: {
-        fields: 'id,first_name,last_name,email,phone,date_of_birth,branch,guardian',
+        fields:
+          'id,first_name,last_name,email,phone,date_of_birth,branch,guardian,gender,address_house_number,address_street,address_lga,address_city,address_state,address_country,profile_verified_at',
       },
     }),
     directusFetch<{ data: EventRow }>(event, `/items/events/${eventId}`, {
@@ -110,6 +120,19 @@ export default defineEventHandler(async (event) => {
   const eventRow = eventResponse.data
   if (!person) {
     throw createError({ statusCode: 404, statusMessage: 'Member record not found' })
+  }
+  const missing = missingProfileFields(person as unknown as Record<string, unknown>)
+  if (missing.length > 0) {
+    throw createError({
+      statusCode: 409,
+      statusMessage:
+        'Complete your profile before registering for an event. Your details are saved as you go.',
+      data: {
+        code: 'profile_incomplete',
+        missing_fields: missing,
+        profile_url: '/member/profile',
+      },
+    })
   }
   if (!eventRow || eventRow.registration_visibility !== 'public') {
     throw createError({ statusCode: 404, statusMessage: 'That event is not available' })

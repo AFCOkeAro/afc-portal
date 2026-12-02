@@ -1,0 +1,72 @@
+/**
+ * Profile completeness and annual verification.
+ *
+ * The owner's rule (2026-12-02): a member cannot submit a membership or an
+ * event registration until the record carries a complete address, and a member
+ * whose record is missing a required field is asked to finish it before using
+ * the member portal. The same rule drives the yearly "is this still correct?"
+ * check.
+ *
+ * Keep the required-field list here rather than in each route: the member
+ * portal, the public membership route, the public event route and the staff
+ * group route must agree on what "complete" means, or a member can be blocked
+ * in one place and allowed in another.
+ */
+
+export interface ProfileFieldIssue {
+  key: string
+  label: string
+}
+
+/**
+ * Fields a member record must carry. Bus stop and landmark stay optional:
+ * they help a driver find a house, but many members do not know them and the
+ * postal address is still identifiable without them.
+ */
+export const REQUIRED_PROFILE_FIELDS = [
+  { key: 'first_name', label: 'First name' },
+  { key: 'last_name', label: 'Last name' },
+  { key: 'gender', label: 'Gender' },
+  { key: 'date_of_birth', label: 'Date of birth' },
+  { key: 'phone', label: 'Phone number' },
+  { key: 'email', label: 'Email address' },
+  { key: 'address_house_number', label: 'House number' },
+  { key: 'address_street', label: 'Street' },
+  { key: 'address_lga', label: 'LGA' },
+  { key: 'address_city', label: 'City / town' },
+  { key: 'address_state', label: 'State' },
+  { key: 'address_country', label: 'Country' },
+] as const
+
+/** Trimmed text; null/undefined/whitespace all count as missing. */
+function present(value: unknown): boolean {
+  if (value === null || value === undefined) return false
+  return String(value).trim().length > 0
+}
+
+/** The required fields that are not filled on this row. */
+export function missingProfileFields(row: Record<string, unknown>): ProfileFieldIssue[] {
+  return REQUIRED_PROFILE_FIELDS.filter((field) => !present(row[field.key])).map(
+    (field) => ({ ...field }),
+  )
+}
+
+export function isProfileComplete(row: Record<string, unknown>): boolean {
+  return missingProfileFields(row).length === 0
+}
+
+/**
+ * A member confirms the record once a year. Null means "never confirmed", so
+ * every existing member is asked once on the first sign-in after this ships.
+ */
+export function isProfileVerificationDue(
+  verifiedAt: string | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!verifiedAt) return true
+  const verified = Date.parse(verifiedAt)
+  if (Number.isNaN(verified)) return true
+  const next = new Date(verified)
+  next.setUTCFullYear(next.getUTCFullYear() + 1)
+  return now >= next.getTime()
+}

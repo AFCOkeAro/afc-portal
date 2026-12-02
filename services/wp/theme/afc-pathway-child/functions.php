@@ -610,6 +610,32 @@ function afc_handle_ystc_register() {
 		afc_registration_redirect( 'invalid' );
 	}
 
+	// Owner rule 2026-12-02: a complete address is required before a
+	// membership can be submitted. Bus stop and landmark stay optional. Name
+	// the empty fields in `ref` so the confirmation page lists them.
+	$missing_address = array();
+	if ( '' === trim( $address_house_number ) ) {
+		$missing_address[] = 'address_house_number';
+	}
+	if ( '' === trim( $address_street ) ) {
+		$missing_address[] = 'address_street';
+	}
+	if ( '' === trim( $address_lga ) ) {
+		$missing_address[] = 'address_lga';
+	}
+	if ( '' === trim( $address_city ) ) {
+		$missing_address[] = 'address_city';
+	}
+	if ( '' === trim( $address_state ) ) {
+		$missing_address[] = 'address_state';
+	}
+	if ( '' === trim( $address_country ) ) {
+		$missing_address[] = 'address_country';
+	}
+	if ( ! empty( $missing_address ) ) {
+		afc_registration_redirect( 'invalid', implode( ',', $missing_address ) );
+	}
+
 	if ( '' !== $alternate_phone && ! afc_phone_is_valid( $alternate_phone ) ) {
 		afc_registration_redirect( 'invalid' );
 	}

@@ -21,7 +21,9 @@
   var params = new URLSearchParams(window.location.search)
   var code = (params.get('ref') || '').trim()
   var status = params.get('status') || 'success'
-  var hasCode = /^[A-Za-z0-9._-]{1,64}$/.test(code)
+  // On a validation failure the same `ref` query carries the field list, not a
+  // ticket code. Never render that as a ticket.
+  var hasCode = status !== 'invalid' && /^[A-Za-z0-9._-]{1,64}$/.test(code)
   var eventSlug = (params.get('event') || '').trim()
   var flyerOnly = !hasCode && /^[a-z0-9-]{1,80}$/i.test(eventSlug)
   var context = null
@@ -122,6 +124,12 @@
     guardian_name: 'guardian name',
     guardian_phone: 'guardian phone',
     guardian_consent: 'guardian consent',
+    address_house_number: 'house number',
+    address_street: 'street',
+    address_lga: 'LGA',
+    address_city: 'city or town',
+    address_state: 'state',
+    address_country: 'country',
   }
 
   function invalidFieldLabels(ref) {

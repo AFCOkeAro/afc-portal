@@ -159,7 +159,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             <span class="form-section__num" aria-hidden="true">2</span>
             <div>
               <h2 class="form-section__title" id="afc-sec2-title">How we reach you</h2>
-              <p class="form-section__hint">Your ticket code and event updates go to this address.</p>
+              <p class="form-section__hint">Your ticket code and event updates go to this address. A complete home address is required.</p>
             </div>
           </div>
           <div class="afc-field-grid afc-field-grid--2">
@@ -198,18 +198,18 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
               <input class="afc-input" id="afc-address-search" type="text" autocomplete="off" placeholder="Start typing a place or street">
               <div class="afc-google-address" id="afc-google-address" hidden></div>
               <div class="afc-address-results" id="afc-address-results" role="listbox" aria-label="Address suggestions" hidden></div>
-              <p class="afc-field__help" id="afc-address-help">Pick a suggestion to fill the address, or type it below. Country defaults to Nigeria.</p>
+              <p class="afc-field__help" id="afc-address-help">Pick a suggestion to fill the address, or type it below. A complete address is required; country defaults to Nigeria.</p>
             </div>
           </div>
 
           <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)">
             <div class="afc-field">
-              <label class="afc-field__label" for="afc-house-number">House number</label>
-              <input class="afc-input" id="afc-house-number" name="address_house_number" type="text" maxlength="120" placeholder="e.g. 11-17">
+              <label class="afc-field__label" for="afc-house-number">House number <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-house-number" name="address_house_number" type="text" maxlength="120" required="required" placeholder="e.g. 11-17">
             </div>
             <div class="afc-field">
-              <label class="afc-field__label" for="afc-street">Street</label>
-              <input class="afc-input" id="afc-street" name="address_street" type="text" maxlength="200" placeholder="e.g. Folashade Campbell Avenue">
+              <label class="afc-field__label" for="afc-street">Street <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-street" name="address_street" type="text" maxlength="200" required="required" placeholder="e.g. Folashade Campbell Avenue">
             </div>
             <div class="afc-field">
               <label class="afc-field__label" for="afc-bus-stop">Nearest bus stop</label>
@@ -220,20 +220,20 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
               <input class="afc-input" id="afc-landmark" name="address_landmark" type="text" maxlength="200" placeholder="e.g. Beside the filling station">
             </div>
             <div class="afc-field">
-              <label class="afc-field__label" for="afc-lga">LGA</label>
-              <input class="afc-input" id="afc-lga" name="address_lga" type="text" maxlength="120" placeholder="Local government area">
+              <label class="afc-field__label" for="afc-lga">LGA <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-lga" name="address_lga" type="text" maxlength="120" required="required" placeholder="Local government area">
             </div>
             <div class="afc-field">
-              <label class="afc-field__label" for="afc-city">City / Town</label>
-              <input class="afc-input" id="afc-city" name="address_city" type="text" maxlength="120" placeholder="City or town">
+              <label class="afc-field__label" for="afc-city">City / Town <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-city" name="address_city" type="text" maxlength="120" required="required" placeholder="City or town">
             </div>
             <div class="afc-field">
-              <label class="afc-field__label" for="afc-state">State</label>
-              <input class="afc-input" id="afc-state" name="address_state" type="text" maxlength="120" placeholder="State">
+              <label class="afc-field__label" for="afc-state">State <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-state" name="address_state" type="text" maxlength="120" required="required" placeholder="State">
             </div>
             <div class="afc-field">
-              <label class="afc-field__label" for="afc-country">Country</label>
-              <input class="afc-input" id="afc-country" name="address_country" type="text" maxlength="80" value="Nigeria">
+              <label class="afc-field__label" for="afc-country">Country <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-country" name="address_country" type="text" maxlength="80" required="required" value="Nigeria">
             </div>
           </div>
           <input type="hidden" id="afc-address-latitude" name="address_latitude" value="">
