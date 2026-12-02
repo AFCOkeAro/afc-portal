@@ -22,6 +22,15 @@ export interface FlyerTemplate {
   footer1: string
   footer2: string
   footer3: string
+  /** Event facts on the right side of the flyer. */
+  showDate: boolean
+  showLocation: boolean
+  showFreeEntry: boolean
+  showInviteLine: boolean
+  dateText: string
+  locationText: string
+  freeText: string
+  inviteText: string
   /** Let long registrant names/roles wrap instead of shrinking to one line. */
   nameWrap: boolean
   roleWrap: boolean
@@ -69,6 +78,15 @@ export function normalizeFlyerTemplate(
     footer1: text(raw.footer1, 'Free entry · All are welcome', 120),
     footer2: text(raw.footer2, 'Register: afcokearo.org/ystc26', 120),
     footer3: text(raw.footer3, '#PATHWAY2026', 120),
+    showDate: raw.showDate !== false,
+    showLocation: raw.showLocation !== false,
+    showFreeEntry: raw.showFreeEntry !== false,
+    showInviteLine: raw.showInviteLine !== false,
+    dateText: typeof raw.dateText === 'string' ? raw.dateText.slice(0, 80) : '',
+    locationText:
+      typeof raw.locationText === 'string' ? raw.locationText.slice(0, 120) : '',
+    freeText: typeof raw.freeText === 'string' ? raw.freeText.slice(0, 80) : '',
+    inviteText: typeof raw.inviteText === 'string' ? raw.inviteText.slice(0, 120) : '',
     nameWrap: raw.nameWrap === true,
     roleWrap: raw.roleWrap === true,
   }

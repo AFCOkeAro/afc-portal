@@ -475,6 +475,14 @@ interface FlyerTemplateForm {
   footer1: string
   footer2: string
   footer3: string
+  showDate: boolean
+  showLocation: boolean
+  showFreeEntry: boolean
+  showInviteLine: boolean
+  dateText: string
+  locationText: string
+  freeText: string
+  inviteText: string
   nameWrap: boolean
   roleWrap: boolean
 }
@@ -1511,6 +1519,7 @@ onMounted(() => {
   void loadInviteStats()
   void loadCheckinSessions()
   if (canAttendance.value) void loadUnitData()
+  if (canExpenses.value) void loadExpenses()
 })
 
 async function afterRegistrationSaved(): Promise<void> {
@@ -1580,6 +1589,24 @@ const expenseCategoryOptions = computed(() =>
  * Displayed total. It IS the sum of the listed rows (AFC-801 totals parity:
  * no separate endpoint, the contract pins sum(amounts) === total).
  */
+const expenseBreakdown = computed(() => {
+  const buckets = new Map<string, number>()
+  for (const row of expenses.value) {
+    const key = expenseCategoryLabel(row)
+    buckets.set(key, (buckets.get(key) ?? 0) + Number(row.amount ?? 0))
+  }
+  return [...buckets.entries()].sort(
+    (a: [string, number], b: [string, number]) => b[1] - a[1],
+  )
+})
+
+const expenseBreakdownPeak = computed(() =>
+  expenseBreakdown.value.reduce(
+    (peak: number, [, amount]: [string, number]) => Math.max(peak, amount),
+    0,
+  ),
+)
+
 const expenseTotal = computed(() =>
   expenses.value.reduce(
     (sum: number, row: ExpenseRow) => sum + Number(row.amount ?? 0),
@@ -2190,6 +2217,71 @@ watch(
             </li>
           </ul>
         </UCard>
+
+        <div v-if="canExpenses" class="mt-4 grid gap-4 xl:grid-cols-2">
+          <UCard>
+            <template #header>
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">Expenses by category</h2>
+                  <p class="text-xs text-gray-500">Recorded spend for this programme.</p>
+                </div>
+                <UBadge color="neutral" variant="subtle">
+                  {{ formatMoney(expenseTotal) }} {{ event.currency ?? '' }}
+                </UBadge>
+              </div>
+            </template>
+            <EmptyState
+              v-if="expenseBreakdown.length === 0"
+              title="No expenses yet"
+              description="Recorded expenses will appear here by category."
+            />
+            <div v-else class="space-y-2">
+              <div
+                v-for="[label, amount] in expenseBreakdown"
+                :key="label"
+                class="text-xs"
+              >
+                <div class="flex justify-between gap-2">
+                  <span class="truncate">{{ label }}</span>
+                  <span class="tabular-nums">{{ formatMoney(amount) }}</span>
+                </div>
+                <div class="mt-1 h-1.5 rounded bg-gray-100 dark:bg-gray-800">
+                  <div
+                    class="h-1.5 rounded bg-primary-900"
+                    :style="{
+                      width: `${Math.max(
+                        4,
+                        (amount / Math.max(1, expenseBreakdownPeak)) * 100,
+                      )}%`,
+                    }"
+                  />
+                </div>
+              </div>
+            </div>
+          </UCard>
+
+          <UCard>
+            <template #header>
+              <h2 class="text-sm font-semibold">Downloads and shares</h2>
+              <p class="text-xs text-gray-500">
+                Flyer downloads/shares and resources published for this programme.
+              </p>
+            </template>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-2xl font-bold tabular-nums">{{ inviteStats.flyers }}</p>
+                <p class="text-xs text-gray-500">Flyer downloads / shares</p>
+              </div>
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-2xl font-bold tabular-nums">
+                  {{ event.resources?.length ?? 0 }}
+                </p>
+                <p class="text-xs text-gray-500">Resources published</p>
+              </div>
+            </div>
+          </UCard>
+        </div>
 
         <UCard class="mt-4">
           <template #header>
@@ -3778,6 +3870,49 @@ watch(
               <UFormField label="Footer line 3">
                 <UInput v-model="flyer.footer3" maxlength="120" class="w-full" />
               </UFormField>
+              <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+                <p
+                  class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                >
+                  Right-side event details
+                </p>
+                <div class="grid gap-2 sm:grid-cols-2">
+                  <UCheckbox v-model="flyer.showDate" label="Show date" />
+                  <UCheckbox v-model="flyer.showLocation" label="Show venue" />
+                  <UCheckbox v-model="flyer.showFreeEntry" label="Show free entry" />
+                  <UCheckbox v-model="flyer.showInviteLine" label="Show invite line" />
+                </div>
+                <UFormField v-if="flyer.showDate" label="Date text override" class="mt-2">
+                  <UInput
+                    v-model="flyer.dateText"
+                    maxlength="80"
+                    placeholder="Leave blank to use the event date"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField
+                  v-if="flyer.showLocation"
+                  label="Venue text override"
+                  class="mt-2"
+                >
+                  <UInput
+                    v-model="flyer.locationText"
+                    maxlength="120"
+                    placeholder="Leave blank to use the event venue"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField
+                  v-if="flyer.showFreeEntry"
+                  label="Free entry line"
+                  class="mt-2"
+                >
+                  <UInput v-model="flyer.freeText" maxlength="80" class="w-full" />
+                </UFormField>
+                <UFormField v-if="flyer.showInviteLine" label="Invite line" class="mt-2">
+                  <UInput v-model="flyer.inviteText" maxlength="120" class="w-full" />
+                </UFormField>
+              </div>
               <div class="flex items-center gap-2">
                 <UButton label="Save flyer" :loading="flyerSaving" @click="saveFlyer()" />
                 <span v-if="flyerNotice" class="text-sm text-green-600">{{
@@ -3821,6 +3956,22 @@ watch(
                   <p class="mt-2 text-lg font-semibold">{{ flyer.headline }}</p>
                   <p class="text-2xl font-bold text-amber-400">{{ flyer.title }}</p>
                   <p class="mt-1 text-xs text-gray-300">{{ flyer.subtitle }}</p>
+                  <div class="mt-2 space-y-0.5 text-[10px]">
+                    <p v-if="flyer.showDate" class="truncate">
+                      {{ flyer.dateText || formatDay(event.start_at) }}
+                    </p>
+                    <p v-if="flyer.showLocation" class="truncate text-gray-300">
+                      {{
+                        flyer.locationText || event.location || 'Venue to be confirmed'
+                      }}
+                    </p>
+                    <p v-if="flyer.showFreeEntry" class="truncate text-amber-400">
+                      {{ flyer.freeText || 'Free entry' }}
+                    </p>
+                    <p v-if="flyer.showInviteLine" class="truncate text-gray-300">
+                      {{ flyer.inviteText || 'Come and bring a friend.' }}
+                    </p>
+                  </div>
                   <div class="mt-auto space-y-1">
                     <p class="text-xs">{{ flyer.footer1 }}</p>
                     <p class="text-xs font-semibold text-amber-400">
