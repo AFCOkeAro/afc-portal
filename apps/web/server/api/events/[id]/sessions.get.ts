@@ -35,12 +35,15 @@ export default defineEventHandler(async (event) => {
       session_name: string
       session_date: string
       session_type: string
+      public_visible: boolean
+      requires_checkout: boolean
     }>
   }>(event, '/items/attendance_sessions', {
     accessToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
     query: {
       filter: JSON.stringify({ event: { _eq: id } }),
-      fields: 'id,session_name,session_date,session_type',
+      fields:
+        'id,session_name,session_date,session_type,public_visible,requires_checkout',
       sort: 'session_date,session_name',
       limit: -1,
     },
