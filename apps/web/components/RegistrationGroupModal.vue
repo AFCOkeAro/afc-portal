@@ -69,6 +69,7 @@ interface BranchMember {
   email: string
   dateOfBirth: string
   ageGroup: string
+  branchId: string
 }
 
 const members = ref<GroupMember[]>([])
@@ -110,7 +111,7 @@ const effectiveBranch = computed(() =>
 const branchLabel = computed(
   () =>
     props.branches.find((row) => row.id === effectiveBranch.value)?.name ??
-    (effectiveBranch.value ? 'Selected branch' : 'the event branch'),
+    (effectiveBranch.value ? 'Selected branch' : 'all branches in your scope'),
 )
 
 /* Branch participant list: the primary way a group is built. */
@@ -166,12 +167,14 @@ async function loadBranchMembers(): Promise<void> {
   branchMembers.value = []
   memberSearch.value = ''
   const branchId = effectiveBranch.value
-  if (!branchId) return
   membersPending.value = true
   membersError.value = ''
   try {
+    // Area-wide events have no branch of their own. Fall back to every person
+    // in the staff member's scope so the tick-list is still the starting point;
+    // each selected row keeps its own branch.
     const result = await api.get<{ data: Record<string, unknown>[] }>('/api/people', {
-      query: { branch: branchId, limit: 200 },
+      query: branchId ? { branch: branchId, limit: 200 } : { limit: 200 },
     })
     branchMembers.value = (result.data ?? []).map((row: Record<string, unknown>) => {
       const dateOfBirth = String(row.date_of_birth ?? '')
@@ -182,6 +185,7 @@ async function loadBranchMembers(): Promise<void> {
         email: String(row.email ?? ''),
         dateOfBirth,
         ageGroup: ageGroupForDob(dateOfBirth),
+        branchId: String(row.branch ?? ''),
       }
     })
   } catch (cause) {
@@ -204,7 +208,7 @@ function toggleParticipant(person: BranchMember, on: boolean): void {
       email: person.email,
       date_of_birth: person.dateOfBirth,
       age_group: person.ageGroup,
-      branch: BATCH_BRANCH,
+      branch: person.branchId || BATCH_BRANCH,
       personId: person.id,
     })
     return
@@ -410,17 +414,10 @@ async function submit(): Promise<void> {
             {{ membersError }}
           </p>
           <p
-            v-else-if="!effectiveBranch"
-            class="text-sm text-gray-500 dark:text-gray-400"
-          >
-            Choose a branch above to load its participant list, or add someone manually
-            below.
-          </p>
-          <p
             v-else-if="branchMembers.length === 0"
             class="text-sm text-gray-500 dark:text-gray-400"
           >
-            This branch has no members in the directory yet.
+            No members are visible in this scope yet. Add someone manually below.
           </p>
           <ul v-else class="max-h-80 space-y-1 overflow-y-auto">
             <li
