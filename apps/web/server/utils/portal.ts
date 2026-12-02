@@ -407,6 +407,31 @@ export function throwStoreUnavailable(
   })
 }
 
+/**
+ * Event-scoped registers whose Directus policy does not model their row
+ * scope cleanly (event_budgets has no branch/zone column, and several newer
+ * event collections were never added to the policies). The portal route is
+ * the access control for these: it checks the capability, applies the event
+ * scope predicate and requests only the visible fields. Reads and writes run
+ * with the server token so the route can serve the register instead of
+ * returning a misleading 403 from a policy that cannot express the scope.
+ *
+ * Collections whose Directus policy does model the rows (events, people,
+ * registrations, device credentials) keep the session token.
+ */
+const SERVER_TOKEN_EVENT_REGISTERS = new Set([
+  'event_budgets',
+  'event_expenses',
+  'event_resources',
+  'event_speakers',
+])
+
+function storeTokenFor(event: H3Event, scope: PortalScope, collection: string): string {
+  if (!SERVER_TOKEN_EVENT_REGISTERS.has(collection)) return scope.token
+  const config = useRuntimeConfig(event)
+  return String(config.directusServerToken ?? '') || scope.token
+}
+
 export async function listItems<T>(
   event: H3Event,
   scope: PortalScope,
@@ -430,7 +455,10 @@ export async function listItems<T>(
   const response = await directusFetch<{
     data: T[]
     meta?: { filter_count?: number; total_count?: number }
-  }>(event, `/items/${collection}`, { accessToken: scope.token, query })
+  }>(event, `/items/${collection}`, {
+    accessToken: storeTokenFor(event, scope, collection),
+    query,
+  })
 
   const total =
     response.meta?.filter_count ?? response.meta?.total_count ?? response.data.length
@@ -469,7 +497,7 @@ export async function createItem<T>(
 ): Promise<T> {
   const response = await directusFetch<{ data: T }>(event, `/items/${collection}`, {
     method: 'POST',
-    accessToken: scope.token,
+    accessToken: storeTokenFor(event, scope, collection),
     body,
   })
   return response.data
@@ -488,7 +516,7 @@ export async function deleteItem(
 ): Promise<void> {
   await directusFetch(event, `/items/${collection}/${id}`, {
     method: 'DELETE',
-    accessToken: scope.token,
+    accessToken: storeTokenFor(event, scope, collection),
   })
 }
 
@@ -501,7 +529,7 @@ export async function updateItem<T>(
 ): Promise<T> {
   const response = await directusFetch<{ data: T }>(event, `/items/${collection}/${id}`, {
     method: 'PATCH',
-    accessToken: scope.token,
+    accessToken: storeTokenFor(event, scope, collection),
     body,
   })
   return response.data
