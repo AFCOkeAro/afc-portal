@@ -62,6 +62,7 @@ export const attendanceSessionFormSchema = z.object({
   speaker: optionalText(36),
   public_visible: z.boolean().default(true),
   requires_checkout: z.boolean().default(false),
+  summary: optionalNote(4000),
 })
 
 export type AttendanceSessionForm = z.infer<typeof attendanceSessionFormSchema>

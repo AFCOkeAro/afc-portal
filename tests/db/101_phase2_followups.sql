@@ -10,6 +10,7 @@
 \i services/directus/schema/migrations/20261203_0099_resource_visibility.sql
 \i services/directus/schema/migrations/20261203_0100_recurring_events.sql
 \i services/directus/schema/migrations/20261203_0101_whatsapp_ticket_template_v4.sql
+\i services/directus/schema/migrations/20261203_0103_resource_roles_jsonb.sql
 
 -- ---------------------------------------------------------------------------
 -- 101.1  DEVICE PAIRING. A pending kiosk has no credential; an active one
@@ -147,13 +148,13 @@ BEGIN
   INSERT INTO event_resources (event, title, source_type, kind, url,
                                status, visibility, allowed_roles)
     VALUES (v_event, 'Public link', 'link', 'document', 'https://example.test',
-            'approved', 'public', '{}');
+            'approved', 'public', '[]'::jsonb);
 
   BEGIN
     INSERT INTO event_resources (event, title, source_type, kind, url,
                                  status, visibility, allowed_roles)
       VALUES (v_event, 'Bad roles', 'link', 'document', 'https://example.test',
-              'approved', 'public', ARRAY['branch_admin']);
+              'approved', 'public', '["branch_admin"]'::jsonb);
     v_got := NULL;
   EXCEPTION WHEN check_violation THEN
     v_got := SQLSTATE;
@@ -164,13 +165,13 @@ BEGIN
   INSERT INTO event_resources (event, title, source_type, kind, url,
                                status, visibility, allowed_roles)
     VALUES (v_event, 'Role-limited', 'link', 'document', 'https://example.test',
-            'approved', 'roles', ARRAY['branch_admin']);
+            'approved', 'roles', '["branch_admin"]'::jsonb);
 
   BEGIN
     INSERT INTO event_resources (event, title, source_type, kind, url,
                                  status, visibility, allowed_roles)
       VALUES (v_event, 'Role-limited without roles', 'link', 'document',
-              'https://example.test', 'approved', 'roles', '{}');
+              'https://example.test', 'approved', 'roles', '[]'::jsonb);
     v_got := NULL;
   EXCEPTION WHEN check_violation THEN
     v_got := SQLSTATE;

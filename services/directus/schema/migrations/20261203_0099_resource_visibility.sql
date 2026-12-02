@@ -15,7 +15,7 @@
 ALTER TABLE event_resources
   ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'public';
 ALTER TABLE event_resources
-  ADD COLUMN IF NOT EXISTS allowed_roles text[] NOT NULL DEFAULT '{}';
+  ADD COLUMN IF NOT EXISTS allowed_roles jsonb NOT NULL DEFAULT '[]'::jsonb;
 
 ALTER TABLE event_resources
   DROP CONSTRAINT IF EXISTS event_resources_visibility_check;
@@ -28,8 +28,8 @@ ALTER TABLE event_resources
 ALTER TABLE event_resources
   ADD CONSTRAINT event_resources_roles_pair
   CHECK (
-    (visibility = 'roles' AND cardinality(allowed_roles) > 0)
-    OR (visibility <> 'roles' AND cardinality(allowed_roles) = 0)
+    (visibility = 'roles' AND jsonb_array_length(allowed_roles) > 0)
+    OR (visibility <> 'roles' AND jsonb_array_length(allowed_roles) = 0)
   );
 
 CREATE INDEX IF NOT EXISTS event_resources_visibility_idx
