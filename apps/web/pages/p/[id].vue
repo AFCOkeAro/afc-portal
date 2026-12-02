@@ -20,6 +20,15 @@ interface PublicEvent {
   start_at: string | null
   end_at: string | null
   branch_name: string | null
+  schedule: Array<{
+    id: string
+    session_name: string
+    session_date: string
+    start_time: string | null
+    end_time: string | null
+    venue: string | null
+    speaker: string | null
+  }> | null
 }
 
 const route = useRoute()
@@ -39,6 +48,45 @@ try {
 }
 
 const event = computed(() => data.value?.data ?? null)
+
+type PublicScheduleSession = NonNullable<PublicEvent['schedule']>[number]
+
+const scheduleDays = computed(() => {
+  const sessions = event.value?.schedule ?? []
+  const days = [
+    ...new Set(sessions.map((session: PublicScheduleSession) => session.session_date)),
+  ]
+  return days.sort()
+})
+const scheduleDay = ref('')
+watch(
+  scheduleDays,
+  (days: string[]) => {
+    if (days.length > 0 && !days.includes(scheduleDay.value)) {
+      scheduleDay.value = days[0] ?? ''
+    }
+  },
+  { immediate: true },
+)
+const visibleSchedule = computed(() =>
+  (event.value?.schedule ?? []).filter(
+    (session: PublicScheduleSession) => session.session_date === scheduleDay.value,
+  ),
+)
+
+function dayLabel(value: string): string {
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  })
+}
+
+function timeLabel(value: string | null): string {
+  return value ? value.slice(0, 5) : ''
+}
 
 /* Fan feedback (AFC-828 phase 2): session-free submit through the
  * public proxy route. The server re-checks visibility + published
@@ -216,6 +264,56 @@ function formatDate(value: string | null): string {
       <p v-if="event.summary" class="mt-4 whitespace-pre-line text-gray-700">
         {{ event.summary }}
       </p>
+      <section
+        v-if="scheduleDays.length > 0"
+        aria-label="Programme schedule"
+        class="mt-8"
+      >
+        <h2 class="text-lg font-semibold">Programme schedule</h2>
+        <div
+          class="mt-3 flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+          role="tablist"
+          aria-label="Schedule days"
+        >
+          <button
+            v-for="day in scheduleDays"
+            :key="day"
+            type="button"
+            role="tab"
+            :aria-selected="scheduleDay === day"
+            class="shrink-0 rounded-lg px-3 py-2 text-sm"
+            :class="
+              scheduleDay === day
+                ? 'bg-gray-900 font-medium text-white dark:bg-gray-100 dark:text-gray-900'
+                : 'text-gray-600 dark:text-gray-300'
+            "
+            @click="scheduleDay = day"
+          >
+            {{ dayLabel(day) }}
+          </button>
+        </div>
+        <ul class="mt-3 space-y-2">
+          <li
+            v-for="session in visibleSchedule"
+            :key="session.id"
+            class="rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-mono text-xs text-gray-500">
+                {{ timeLabel(session.start_time)
+                }}<template v-if="session.end_time">
+                  –{{ timeLabel(session.end_time) }}</template
+                >
+              </span>
+              <span class="font-medium">{{ session.session_name }}</span>
+              <span v-if="session.venue" class="text-xs text-gray-500">
+                · {{ session.venue }}
+              </span>
+            </div>
+          </li>
+        </ul>
+      </section>
+
       <section
         aria-label="Share your feedback"
         class="mt-10 rounded-xl border border-gray-200 p-5 dark:border-gray-800"

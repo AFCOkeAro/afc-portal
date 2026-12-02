@@ -2004,3 +2004,55 @@ body.afc .next-steps { padding: 0; }
   width: 100%;
   display: block;
 }
+
+
+/* Public multi-day schedule tabs (AFC-1361). */
+.afc-schedule { margin-top: var(--afc-space-5); }
+.afc-schedule__tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid var(--afc-ink-50);
+  border-radius: var(--afc-radius-lg);
+  background: var(--afc-paper-0);
+}
+.afc-schedule__tab {
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--afc-radius-md);
+  background: transparent;
+  color: var(--afc-ink-400);
+  font: inherit;
+  font-size: var(--afc-text-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.afc-schedule__tab.is-active {
+  background: var(--afc-blue-950);
+  color: #ffffff;
+  font-weight: 600;
+}
+.afc-schedule__days { margin-top: var(--afc-space-4); }
+.afc-schedule__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.afc-schedule__item {
+  display: flex;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--afc-ink-50);
+  border-radius: var(--afc-radius-md);
+  background: var(--afc-paper-0);
+}
+.afc-schedule__time {
+  flex: 0 0 92px;
+  color: var(--afc-ink-400);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--afc-text-xs);
+}
+.afc-schedule__title { margin: 0; font-weight: 600; color: var(--afc-ink-900); }
+.afc-schedule__meta { margin: 2px 0 0; color: var(--afc-ink-400); font-size: var(--afc-text-xs); }
+@media (max-width: 640px) {
+  .afc-schedule__item { flex-direction: column; gap: 4px; }
+  .afc-schedule__time { flex: none; }
+}

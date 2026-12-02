@@ -575,56 +575,12 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
     <div class="band__head">
       <p class="afc-label afc-label--muted">PATHWAY · programme</p>
       <h2 class="afc-h2" id="programme-title">Four days, end to end.</h2>
-      <p class="afc-lede">Arrival on Friday, the summit on Saturday, worship and community on Sunday, and the farewell on Monday. Times are confirmed by the youth team before camp.</p>
+      <p class="afc-lede">Pick a day to see the sessions. Times and rooms are confirmed by the youth team before camp.</p>
     </div>
-    <div class="afc-grid afc-grid--3">
-      <div class="mini-card">
-        <h3>Fri Dec 25 · Arrival</h3>
-        <ul class="rail-list">
-          <li><strong>15:00</strong> — Check-in &amp; settling in</li>
-          <li><strong>17:00</strong> — Prayer room &amp; welcome</li>
-          <li><strong>18:30</strong> — Article review “What is Holiness”</li>
-          <li><strong>20:00</strong> — Dinner &amp; fellowship</li>
-          <li><strong>21:00</strong> — Movie night</li>
-          <li><strong>23:00</strong> — Lights out</li>
-        </ul>
-      </div>
-      <div class="mini-card">
-        <h3>Sat Dec 26 · Summit day</h3>
-        <ul class="rail-list">
-          <li><strong>06:00</strong> — Morning prayer &amp; devotionals</li>
-          <li><strong>09:00</strong> — Keynotes for youth and teens</li>
-          <li><strong>11:00</strong> — Financial wisdom</li>
-          <li><strong>14:00</strong> — Career &amp; identity breakouts</li>
-          <li><strong>16:30</strong> — Sport, pitch, Bible competition</li>
-          <li><strong>21:00</strong> — Prayer meetings</li>
-        </ul>
-      </div>
-      <div class="mini-card">
-        <h3>Sun Dec 27 · Worship</h3>
-        <ul class="rail-list">
-          <li><strong>06:00</strong> — Morning cry &amp; outreach</li>
-          <li><strong>09:00</strong> — Sunday school &amp; devotional service</li>
-          <li><strong>15:00</strong> — Flash evangelism</li>
-          <li><strong>19:00</strong> — Night of music &amp; talent show</li>
-        </ul>
-      </div>
-    </div>
-    <div class="afc-grid afc-grid--3" style="margin-top:var(--afc-space-5)">
-      <div class="mini-card">
-        <h3>Mon Dec 28 · Close</h3>
-        <ul class="rail-list">
-          <li><strong>06:00</strong> — Morning prayer &amp; exercise</li>
-          <li><strong>09:00</strong> — Farewell programme &amp; departure</li>
-        </ul>
-      </div>
-      <div class="mini-card">
-        <h3>What to bring</h3>
-        <p>Your Bible and notebook, toiletries, bedding for four days, modest clothing, and your ticket code. Leave valuables at home.</p>
-      </div>
-      <div class="mini-card">
-        <h3>Need help?</h3>
-        <p>Write to <!--email_off--><a class="afc-link" href="mailto:events@afcokearo.org">events@afcokearo.org</a><!--/email_off--> or ask an usher after any Sunday service.</p>
+    <div class="afc-schedule" id="afc-schedule" data-event="ystc26" data-api="<?php echo esc_url( afc_portal_base_url() ); ?>">
+      <div class="afc-schedule__tabs" id="afc-schedule-tabs" role="tablist" aria-label="Programme days"></div>
+      <div class="afc-schedule__days" id="afc-schedule-days">
+        <p class="afc-body">Loading the programme…</p>
       </div>
     </div>
   </div>
