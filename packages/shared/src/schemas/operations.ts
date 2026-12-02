@@ -30,6 +30,12 @@ const SESSION_TYPES = [
   'workshop',
   'worship',
   'other',
+  // Narrative/programme sub-sessions (board 2026-12-03).
+  'article_review',
+  'interactive',
+  'prayer_session',
+  'keynote',
+  'movie',
 ] as const
 
 /**
@@ -79,6 +85,7 @@ export const attendanceSessionSchedulePatchSchema = z.object({
   speaker: clearableText(36),
   public_visible: z.boolean().optional(),
   requires_checkout: z.boolean().optional(),
+  summary: clearableText(4000),
 })
 export type AttendanceSessionSchedulePatch = z.infer<
   typeof attendanceSessionSchedulePatchSchema
@@ -330,6 +337,22 @@ export const RESOURCE_STATUSES = ['pending', 'approved', 'rejected'] as const
  * mirror the 0054 link-or-upload CHECK, so the error points at the form.
  * New items always open pending; approval is a separate PATCH.
  */
+/** Resource access classes (0099). */
+export const RESOURCE_VISIBILITIES = ['public', 'staff', 'roles', 'managers'] as const
+
+/** Staff roles that a 'roles' resource can name. */
+export const RESOURCE_ROLES = [
+  'super_admin',
+  'area_admin',
+  'zone_admin',
+  'branch_admin',
+  'department_leader',
+  'volunteer',
+  'registration_assistant',
+  'registration_desk',
+  'none',
+] as const
+
 export const resourceFormSchema = z
   .object({
     speaker: z.string().trim().max(36).optional(),
@@ -339,6 +362,8 @@ export const resourceFormSchema = z
     kind: z.enum(RESOURCE_KINDS),
     url: z.string().trim().max(2000).optional(),
     file_id: z.string().trim().max(36).optional(),
+    visibility: z.enum(RESOURCE_VISIBILITIES).default('public'),
+    allowed_roles: z.array(z.enum(RESOURCE_ROLES)).max(9).default([]),
   })
   .refine(
     (form) =>
@@ -347,6 +372,15 @@ export const resourceFormSchema = z
     {
       message: 'A link needs its URL; an upload needs its file — never both',
       path: ['url'],
+    },
+  )
+  .refine(
+    (form) =>
+      (form.visibility === 'roles' && form.allowed_roles.length > 0) ||
+      (form.visibility !== 'roles' && form.allowed_roles.length === 0),
+    {
+      message: 'Choose at least one role for a role-limited resource',
+      path: ['allowed_roles'],
     },
   )
 
@@ -359,6 +393,8 @@ export const resourcePatchSchema = z.object({
   kind: z.enum(RESOURCE_KINDS).optional(),
   url: optionalText(2000),
   file_id: optionalText(36),
+  visibility: z.enum(RESOURCE_VISIBILITIES).optional(),
+  allowed_roles: z.array(z.enum(RESOURCE_ROLES)).max(9).optional(),
 })
 
 export type ResourcePatch = z.infer<typeof resourcePatchSchema>

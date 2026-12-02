@@ -108,12 +108,12 @@ ON CONFLICT (id) DO NOTHING;
 DO $$
 BEGIN
   PERFORM test_support.assert_true(
-    (SELECT count(*) FROM service_type_definitions) = 18,
-    'attendance', 'eighteen seeded service types (11 church + 7 programme)');
+    (SELECT count(*) FROM service_type_definitions) = 23,
+    'attendance', 'twenty-three seeded service types (11 church + 7 programme + 5 narrative)');
 
   PERFORM test_support.assert_equals(
     (SELECT string_agg(key, ',' ORDER BY key) FROM service_type_definitions),
-    'breakout,camp,department,devotional,elementary,event,midweek,other,panel,q_and_a,revival_service,special,sunday_school,sunday_service,talk,workshop,worship,youth_service',
+    'article_review,breakout,camp,department,devotional,elementary,event,interactive,keynote,midweek,movie,other,panel,prayer_session,q_and_a,revival_service,special,sunday_school,sunday_service,talk,workshop,worship,youth_service',
     'attendance', 'the seeded key set is the §3.1 list plus the programme formats');
 
   PERFORM test_support.assert_true(
@@ -152,8 +152,8 @@ END $$;
 DO $$
 BEGIN
   PERFORM test_support.assert_true(
-    (SELECT count(*) FROM service_type_definitions) = 18,
-    'attendance', 'rerun: still eighteen service types');
+    (SELECT count(*) FROM service_type_definitions) = 23,
+    'attendance', 'rerun: still twenty-three service types');
 
   -- The backfill fired during the rerun: session A maps five legacy columns,
   -- session B maps two (the rest are NULL), session C maps none (all NULL).

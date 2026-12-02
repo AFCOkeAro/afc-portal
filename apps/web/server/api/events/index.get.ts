@@ -34,6 +34,12 @@ const EVENT_FIELDS = [
   'age_max',
   'visibility',
   'status',
+  'series_id',
+  'is_series',
+  'recurrence',
+  'recurrence_until',
+  'registration_mode',
+  'feedback_enabled',
 ]
 
 interface RegistrationCountRow {
@@ -53,6 +59,7 @@ export default defineEventHandler(async (event) => {
   const branch = typeof query.branch === 'string' ? query.branch : undefined
   const eventType = typeof query.event_type === 'string' ? query.event_type : undefined
   const status = typeof query.status === 'string' ? query.status : undefined
+  const seriesId = typeof query.series_id === 'string' ? query.series_id : undefined
   const when = query.when === 'past' ? 'past' : query.when === 'all' ? 'all' : 'upcoming'
   const now = new Date().toISOString()
 
@@ -72,6 +79,7 @@ export default defineEventHandler(async (event) => {
         branch ? { branch: { _eq: branch } } : undefined,
         eventType ? { event_type: { _eq: eventType } } : undefined,
         status ? { status: { _eq: status } } : undefined,
+        seriesId ? { series_id: { _eq: seriesId } } : undefined,
         eventScopeFilter(scope),
       ),
       fields: EVENT_FIELDS,

@@ -47,11 +47,11 @@ DO $$
 BEGIN
   PERFORM test_support.assert_equals(
     (SELECT string_agg(key, ',' ORDER BY sort) FROM expense_categories),
-    'venue,feeding,transport,publicity,honorarium,equipment,welfare,other',
+    'venue,feeding,transport,publicity,honorarium,resources,admin_secretariat,equipment,welfare,other',
     'budgets', '45.2: seeded keys in order');
   PERFORM test_support.assert_equals(
     (SELECT string_agg(label, ',' ORDER BY sort) FROM expense_categories),
-    'Venue,Feeding,Transport,Publicity,Honorarium,Equipment,Welfare,Other',
+    'Venue,Feeding,Transportation,Publicity,Honorarium and Gift,Resources,Admin and Secretariat,Equipment,Welfare,Other',
     'budgets', '45.2: seeded labels in order');
   PERFORM test_support.assert_true(
     (SELECT count(*) = 0 FROM expense_categories WHERE NOT active),
@@ -174,6 +174,15 @@ END $$;
 -- 45.6  ROLLBACK. The SHIPPED down script refuses with rows present and
 -- succeeds emptied (restoring the eight-way CHECK); re-apply restores.
 -- ---------------------------------------------------------------------------
+-- 0098 adds two non-seed spend categories. 0045's down refuses to shrink
+-- under a live key; park them before the rollback probe and restore 0098
+-- after the forward is back.
+DELETE FROM event_budgets WHERE category_key IN ('resources', 'admin_secretariat');
+DELETE FROM expense_categories
+ WHERE key IN ('resources', 'admin_secretariat')
+   AND NOT EXISTS (SELECT 1 FROM event_expenses e
+                    WHERE e.category = expense_categories.key);
+
 DO $test$
 DECLARE
   v_event uuid;
@@ -216,12 +225,13 @@ END $$;
 ALTER TABLE IF EXISTS event_expenses OWNER TO directus_migrator;
 SET ROLE directus_migrator;
 \i services/directus/schema/migrations/20261028_0045_event_budgets.sql
+\i services/directus/schema/migrations/20261203_0098_budget_defaults_and_sub_sessions.sql
 RESET ROLE;
 
 DO $$
 BEGIN
   PERFORM test_support.assert_true(
     to_regclass('public.event_budgets') IS NOT NULL
-    AND (SELECT count(*) FROM expense_categories) = 8,
-    'budgets', '45.6: re-apply restores both registers with seeds');
+    AND (SELECT count(*) FROM expense_categories) = 10,
+    'budgets', '45.6: re-apply restores the seeds plus the 0098 categories');
 END $$;

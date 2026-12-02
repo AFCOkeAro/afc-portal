@@ -65,7 +65,11 @@ export default defineEventHandler(async (event) => {
       method: 'GET',
       accessToken: publicToken,
       query: {
-        filter: { id: { _eq: id }, visibility: { _eq: 'public' } },
+        filter: {
+          id: { _eq: id },
+          visibility: { _eq: 'public' },
+          is_series: { _eq: false },
+        },
         fields: 'id,status,branch',
         limit: 1,
       },

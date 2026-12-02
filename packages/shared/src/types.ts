@@ -320,6 +320,13 @@ export interface EventRecord {
   speakers: Array<Record<string, unknown>>
   resources: Array<Record<string, unknown>>
   schedule: Array<Record<string, unknown>>
+  /** Recurring series (0100). */
+  series_id?: string | null
+  is_series?: boolean
+  recurrence?: 'none' | 'weekly' | 'monthly'
+  recurrence_until?: string | null
+  registration_mode?: 'list' | 'none'
+  feedback_enabled?: boolean
 }
 
 export type RegistrationStatus =

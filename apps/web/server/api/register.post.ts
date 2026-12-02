@@ -329,6 +329,16 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Recurring/series occurrences can deliberately have no registration list.
+  // They still collect feedback and attendance, but no public seat is created.
+  if (eventRow.registration_mode === 'none') {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'This event does not require registration',
+      data: { code: 'registration_not_required' },
+    })
+  }
+
   if (
     eventRow.registration_opens_at &&
     Date.parse(eventRow.registration_opens_at) > Date.now()
@@ -1229,6 +1239,7 @@ async function loadPublicEvent(
         filter: {
           id: { _eq: eventId },
           visibility: { _eq: 'public' },
+          is_series: { _eq: false },
         },
         limit: 1,
         fields: [
@@ -1247,6 +1258,8 @@ async function loadPublicEvent(
           'age_min',
           'age_max',
           'collect_medical',
+          'registration_mode',
+          'feedback_enabled',
         ].join(','),
       },
     })

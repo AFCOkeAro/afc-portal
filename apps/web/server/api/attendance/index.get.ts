@@ -27,6 +27,7 @@ const FIELDS = [
   'headcount_children',
   'public_visible',
   'requires_checkout',
+  'summary',
   'recorded_by',
   'recorded_at',
 ]

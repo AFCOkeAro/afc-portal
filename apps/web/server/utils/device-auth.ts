@@ -28,11 +28,13 @@ export interface DeviceRow {
   label: string
   kind: DeviceKind
   scope: DeviceScope
-  status: 'active' | 'retired'
+  status: 'pending' | 'active' | 'retired'
   credential_issued_at?: string | null
   last_seen_at?: string | null
   retired_at?: string | null
   created_at?: string
+  pairing_expires_at?: string | null
+  paired_at?: string | null
 }
 
 /** Fields safe to return to the portal: never the hash. */
@@ -48,6 +50,8 @@ export const DEVICE_SAFE_FIELDS = [
   'last_seen_at',
   'created_at',
   'retired_at',
+  'pairing_expires_at',
+  'paired_at',
 ] as const
 
 /** The portal-visible shape. Never carries the credential hash or actor id. */
@@ -64,6 +68,8 @@ export function safeDevice(row: DeviceRow): DeviceRow {
     last_seen_at: row.last_seen_at ?? null,
     created_at: row.created_at,
     retired_at: row.retired_at ?? null,
+    pairing_expires_at: row.pairing_expires_at ?? null,
+    paired_at: row.paired_at ?? null,
   }
 }
 
@@ -73,6 +79,21 @@ export function newDeviceToken(): string {
 
 export function hashDeviceToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
+}
+
+/** The short-lived code the admin QR carries; never stored in plaintext. */
+export function newPairingCode(): string {
+  return `afcpair_${randomBytes(24).toString('base64url')}`
+}
+
+export function hashPairingCode(code: string): string {
+  return createHash('sha256').update(code).digest('hex')
+}
+
+export const PAIRING_TTL_MINUTES = 15
+
+export function pairingExpiry(now = Date.now()): string {
+  return new Date(now + PAIRING_TTL_MINUTES * 60_000).toISOString()
 }
 
 function refused(reason: string): never {

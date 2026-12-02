@@ -46,6 +46,7 @@ export default defineEventHandler(async (event) => {
         filter: {
           event: { _eq: id },
           status: { _eq: 'approved' },
+          visibility: { _eq: 'public' },
           ...(session === '' ? {} : { session_id: { _eq: session } }),
         },
         fields: FIELDS,

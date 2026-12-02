@@ -92,6 +92,9 @@ $afc_site_key     = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_
 <?php if ( '' !== $afc_site_key ) : ?>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 <div id="afc-turnstile" class="cf-turnstile" data-sitekey="<?php echo esc_attr( $afc_site_key ); ?>" data-theme="light"></div>
+<p id="afc-turnstile-help" class="afc-help" hidden>
+Verification not loading? <button type="button" id="afc-turnstile-retry" class="afc-link-button">Retry verification</button>. If it still fails, open this page in Chrome or Safari.
+</p>
 <?php endif; ?>
 <p id="afc-form-status" role="alert" hidden></p>
 <p><button type="button" class="wp-element-button is-style-outline" id="afc-step2-back">Back</button> <button type="submit" class="wp-element-button" id="afc-submit">Complete registration — free</button></p>

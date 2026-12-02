@@ -47,6 +47,10 @@ function empty() {
     visibility: 'branch',
     status: 'draft',
     description: '',
+    registration_mode: 'list',
+    feedback_enabled: false,
+    recurrence: 'none',
+    recurrence_until: '',
   }
 }
 
@@ -141,6 +145,10 @@ watch(
         age_max: row.age_max ?? '',
         visibility: row.visibility,
         status: row.status,
+        registration_mode: row.registration_mode ?? 'list',
+        feedback_enabled: row.feedback_enabled === true,
+        recurrence: row.recurrence ?? 'none',
+        recurrence_until: row.recurrence_until ?? '',
       })
     }
   },
@@ -329,6 +337,55 @@ async function submit(): Promise<void> {
               <UFormField label="Maximum age" :error="fieldErrors.age_max">
                 <UInput v-model="form.age_max" type="number" min="0" class="w-full" />
               </UFormField>
+            </div>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <UFormField
+                label="Registration list"
+                :error="fieldErrors.registration_mode"
+              >
+                <USelect
+                  v-model="form.registration_mode"
+                  :items="[
+                    { label: 'Collect registrations', value: 'list' },
+                    { label: 'No registration list', value: 'none' },
+                  ]"
+                  class="w-full"
+                />
+              </UFormField>
+              <UCheckbox
+                v-model="form.feedback_enabled"
+                label="Collect public feedback"
+              />
+            </div>
+            <div
+              v-if="!event"
+              class="grid gap-4 rounded-xl border border-gray-200 p-3 sm:grid-cols-2 dark:border-gray-800"
+            >
+              <UFormField label="Recurring event" :error="fieldErrors.recurrence">
+                <USelect
+                  v-model="form.recurrence"
+                  :items="[
+                    { label: 'One-off', value: 'none' },
+                    { label: 'Weekly', value: 'weekly' },
+                    { label: 'Monthly', value: 'monthly' },
+                  ]"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                v-if="form.recurrence !== 'none'"
+                label="Repeat until"
+                :error="fieldErrors.recurrence_until"
+              >
+                <UInput v-model="form.recurrence_until" type="date" class="w-full" />
+              </UFormField>
+              <p
+                v-if="form.recurrence !== 'none'"
+                class="text-xs text-gray-500 sm:col-span-2"
+              >
+                Creates one event per occurrence. The series container stays staff-only;
+                each occurrence can collect feedback, attendance and minutes.
+              </p>
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
               <UCheckbox

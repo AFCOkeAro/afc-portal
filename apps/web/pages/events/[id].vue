@@ -11,6 +11,7 @@ import type {
   BranchSummary,
   BudgetRow,
   EventDetail,
+  EventRow,
   ExpenseRow,
   RegistrationRow,
 } from '~/types/portal'
@@ -53,7 +54,13 @@ const TABS = [
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
-const REPORT_SUBTABS = ['Attendance', 'Feedback', 'Blessings', 'Testimonies'] as const
+const REPORT_SUBTABS = [
+  'Attendance',
+  'Feedback',
+  'Blessings',
+  'Summary',
+  'Testimonies',
+] as const
 
 const route = useRoute()
 const router = useRouter()
@@ -119,8 +126,30 @@ const checkinSessions = ref<
     session_type: string
     public_visible: boolean
     requires_checkout: boolean
+    summary: string | null
+    headcount_total: number | null
   }>
 >([])
+
+const summarySessions = computed(() =>
+  [...checkinSessions.value].sort((a, b) =>
+    `${a.session_date} ${a.session_name}`.localeCompare(
+      `${b.session_date} ${b.session_name}`,
+    ),
+  ),
+)
+const generalSummary = computed(() =>
+  summarySessions.value
+    .map((session: (typeof checkinSessions.value)[number]) => {
+      const heading = `${session.session_name || 'Session'} · ${formatDay(session.session_date)}`
+      const attendance =
+        session.headcount_total === null || session.headcount_total === undefined
+          ? ''
+          : `Attendance: ${session.headcount_total}\n`
+      return `${heading}\n${attendance}${session.summary?.trim() || 'No summary recorded yet.'}`
+    })
+    .join('\n\n'),
+)
 
 const checkinSessionOptions = computed(() => [
   { label: 'Arrival (accreditation)', value: 'arrival' },
@@ -453,16 +482,21 @@ interface EventDeviceRow {
   label: string
   kind: DeviceKind
   scope: DeviceScope
-  status: 'active' | 'retired'
+  status: 'pending' | 'active' | 'retired'
   credential_issued_at: string | null
   last_seen_at: string | null
   created_at: string
   retired_at: string | null
+  pairing_expires_at: string | null
+  paired_at: string | null
 }
 const canDevices = computed(() => permissions.can(COLLECTIONS.eventDevices, 'read'))
 const canManageDevices = computed(() =>
   permissions.can(COLLECTIONS.eventDevices, 'create'),
 )
+const seriesOccurrences = ref<EventRow[]>([])
+const seriesLoading = ref(false)
+
 const devices = ref<EventDeviceRow[]>([])
 const devicesLoading = ref(false)
 const deviceError = ref('')
@@ -484,15 +518,25 @@ const deviceScopeOptions = [
   { label: 'This event only', value: 'event' },
   { label: 'Branch — any event', value: 'branch' },
 ]
-const showDeviceCredential = ref(false)
-const deviceCredential = ref<{ label: string; path: string } | null>(null)
-const deviceCredentialCopied = ref(false)
+const showDevicePairing = ref(false)
+const devicePairing = ref<{
+  label: string
+  code: string
+  path: string
+  qrSvg: string
+  expiresAt: string | null
+} | null>(null)
+const devicePairingCopied = ref(false)
 const deviceToRetire = ref<EventDeviceRow | null>(null)
 const deviceRetiring = ref(false)
 const deviceReenrolling = ref<string | null>(null)
+const devicePairingFor = ref<string | null>(null)
 
 const activeDeviceCount = computed(
   () => devices.value.filter((row: EventDeviceRow) => row.status === 'active').length,
+)
+const pendingDeviceCount = computed(
+  () => devices.value.filter((row: EventDeviceRow) => row.status === 'pending').length,
 )
 const retiredDeviceCount = computed(
   () => devices.value.filter((row: EventDeviceRow) => row.status === 'retired').length,
@@ -509,11 +553,16 @@ const stationOptions = computed(() => [
     value: row.id,
   })),
 ])
-const deviceCredentialUrl = computed(() => {
-  if (!deviceCredential.value) return ''
+const devicePairingUrl = computed(() => {
+  if (!devicePairing.value) return ''
   const origin = typeof window === 'undefined' ? '' : window.location.origin
-  return `${origin}${deviceCredential.value.path}`
+  return `${origin}${devicePairing.value.path}`
 })
+const devicePairingImage = computed(() =>
+  devicePairing.value?.qrSvg
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(devicePairing.value.qrSvg)}`
+    : '',
+)
 
 function formatDeviceWhen(value: string | null): string {
   if (!value) return '—'
@@ -533,6 +582,34 @@ function deviceKindLabel(kind: DeviceKind): string {
 
 function deviceScopeLabel(row: EventDeviceRow): string {
   return row.scope === 'branch' ? 'Branch · any event' : 'This event only'
+}
+
+function deviceStatusLabel(row: EventDeviceRow): string {
+  return row.status === 'active'
+    ? 'Active'
+    : row.status === 'pending'
+      ? 'Awaiting pairing'
+      : 'Retired'
+}
+
+async function loadSeriesOccurrences(): Promise<void> {
+  if (!event.value?.is_series) {
+    seriesOccurrences.value = []
+    return
+  }
+  seriesLoading.value = true
+  try {
+    const response = await api.get<{ data: EventRow[] }>('/api/events', {
+      query: { series_id: id, when: 'all', limit: 100 },
+    })
+    seriesOccurrences.value = (response.data ?? []).sort((a, b) =>
+      String(a.start_at).localeCompare(String(b.start_at)),
+    )
+  } catch {
+    seriesOccurrences.value = []
+  } finally {
+    seriesLoading.value = false
+  }
 }
 
 async function loadDevices(): Promise<void> {
@@ -576,8 +653,9 @@ async function enrollDevice(): Promise<void> {
     const response = await api.post<{
       data: {
         device: EventDeviceRow
-        credential: string | null
-        kioskPath: string | null
+        pairingCode: string | null
+        pairingPath: string | null
+        pairingQrSvg: string | null
       }
     }>(`/api/events/${id}/devices`, {
       label,
@@ -586,13 +664,16 @@ async function enrollDevice(): Promise<void> {
     })
     showDeviceForm.value = false
     await loadDevices()
-    if (response.data.kioskPath) {
-      deviceCredential.value = {
+    if (response.data.pairingPath && response.data.pairingCode) {
+      devicePairing.value = {
         label: response.data.device.label,
-        path: response.data.kioskPath,
+        code: response.data.pairingCode,
+        path: response.data.pairingPath,
+        qrSvg: response.data.pairingQrSvg ?? '',
+        expiresAt: response.data.device.pairing_expires_at,
       }
-      deviceCredentialCopied.value = false
-      showDeviceCredential.value = true
+      devicePairingCopied.value = false
+      showDevicePairing.value = true
       deviceNotice.value = ''
     } else {
       deviceNotice.value =
@@ -607,14 +688,47 @@ async function enrollDevice(): Promise<void> {
   }
 }
 
-async function copyDeviceCredential(): Promise<void> {
-  if (!deviceCredentialUrl.value) return
+async function copyDevicePairing(): Promise<void> {
+  if (!devicePairingUrl.value) return
   try {
-    await navigator.clipboard.writeText(deviceCredentialUrl.value)
-    deviceCredentialCopied.value = true
+    await navigator.clipboard.writeText(devicePairingUrl.value)
+    devicePairingCopied.value = true
   } catch {
-    deviceCredentialCopied.value = false
+    devicePairingCopied.value = false
     deviceError.value = 'Copy the link from the box below.'
+  }
+}
+
+async function showPairingFor(row: EventDeviceRow): Promise<void> {
+  devicePairingFor.value = row.id
+  deviceError.value = ''
+  deviceNotice.value = ''
+  try {
+    const response = await api.post<{
+      data: {
+        device: EventDeviceRow
+        pairingCode: string | null
+        pairingPath: string | null
+        pairingQrSvg: string | null
+      }
+    }>(`/api/events/${id}/devices/${row.id}/pairing`, {})
+    await loadDevices()
+    if (response.data.pairingPath && response.data.pairingCode) {
+      devicePairing.value = {
+        label: response.data.device.label,
+        code: response.data.pairingCode,
+        path: response.data.pairingPath,
+        qrSvg: response.data.pairingQrSvg ?? '',
+        expiresAt: response.data.device.pairing_expires_at,
+      }
+      devicePairingCopied.value = false
+      showDevicePairing.value = true
+    }
+  } catch (cause) {
+    deviceError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not issue a pairing code'
+  } finally {
+    devicePairingFor.value = null
   }
 }
 
@@ -644,18 +758,22 @@ async function reenrollDevice(row: EventDeviceRow): Promise<void> {
     const response = await api.post<{
       data: {
         device: EventDeviceRow
-        credential: string | null
-        kioskPath: string | null
+        pairingCode: string | null
+        pairingPath: string | null
+        pairingQrSvg: string | null
       }
     }>(`/api/events/${id}/devices/${row.id}/re-enroll`, {})
     await loadDevices()
-    if (response.data.kioskPath) {
-      deviceCredential.value = {
+    if (response.data.pairingPath && response.data.pairingCode) {
+      devicePairing.value = {
         label: response.data.device.label,
-        path: response.data.kioskPath,
+        code: response.data.pairingCode,
+        path: response.data.pairingPath,
+        qrSvg: response.data.pairingQrSvg ?? '',
+        expiresAt: response.data.device.pairing_expires_at,
       }
-      deviceCredentialCopied.value = false
-      showDeviceCredential.value = true
+      devicePairingCopied.value = false
+      showDevicePairing.value = true
     } else {
       deviceNotice.value = 'Station re-enrolled. No device credential is issued.'
     }
@@ -891,7 +1009,8 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
       (entry.id !== 'expenses' || canExpenses.value) &&
       (entry.id !== 'speakers' || canSpeakers.value) &&
       (entry.id !== 'devices' || canDevices.value) &&
-      (entry.id !== 'flyer' || canManageFlyer.value),
+      (entry.id !== 'flyer' || canManageFlyer.value) &&
+      (entry.id !== 'registrations' || event.value?.registration_mode !== 'none'),
   ),
 )
 
@@ -1794,10 +1913,62 @@ watch(
       !unitLoaded.value
     )
       void loadUnitData()
+    if (nextTab === 'reports' && nextSub === 'Summary') void loadCheckinSessions()
   },
 )
 
+function escapeReportHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    const map: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }
+    return map[character] ?? character
+  })
+}
+
+function printSummary(): void {
+  const rows = summarySessions.value
+    .map((session: (typeof checkinSessions.value)[number]) => {
+      const title = escapeReportHtml(
+        `${session.session_name || 'Session'} · ${formatDay(session.session_date)}`,
+      )
+      const attendance =
+        session.headcount_total === null || session.headcount_total === undefined
+          ? ''
+          : `<p class="meta">Attendance: ${session.headcount_total}</p>`
+      return `<section><h2>${title}</h2>${attendance}<p>${escapeReportHtml(
+        session.summary?.trim() || 'No summary recorded yet.',
+      ).replace(/\n/g, '<br>')}</p></section>`
+    })
+    .join('')
+  const win = window.open('', '_blank', 'width=900,height=700')
+  if (!win) return
+  win.document.write(
+    `<!doctype html><html><head><title>${escapeReportHtml(
+      String(event.value?.title ?? 'Event'),
+    )} — summary</title><style>body{font-family:Arial,sans-serif;color:#111;margin:36px;line-height:1.55}h1{font-size:22px}h2{font-size:16px;margin:0 0 4px}.meta{color:#555;font-size:12px;margin:0 0 6px}section{margin:0 0 18px;page-break-inside:avoid}p{margin:0}</style></head><body><h1>${escapeReportHtml(
+      String(event.value?.title ?? 'Event'),
+    )}</h1>${rows}</body></html>`,
+  )
+  win.document.close()
+  win.focus()
+  win.print()
+}
+
+async function copyGeneralSummary(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(generalSummary.value)
+  } catch {
+    /* The report is visible; the user can select it. */
+  }
+}
+
 onMounted(() => {
+  void loadSeriesOccurrences()
   void loadRollups()
   void loadInviteStats()
   void loadCheckinSessions()
@@ -1904,7 +2075,7 @@ const budgetsPending = ref(false)
 const budgetError = ref('')
 const budgetFieldErrors = ref<Record<string, string>>({})
 const budgetSaving = ref(false)
-const budgetForm = ref({ category_key: 'venue', amount: '', notes: '' })
+const budgetForm = ref({ category_key: 'feeding', amount: '', notes: '' })
 const newCategory = ref({ key: '', label: '' })
 const categorySaving = ref(false)
 const categoryError = ref('')
@@ -1940,26 +2111,33 @@ const budgetVariance = computed(() => {
           key: value,
           label: value.charAt(0).toUpperCase() + value.slice(1),
         }))
-  return cats.map((cat: { key: string; label: string }) => {
-    const planned = budgets.value.find(
-      (row: BudgetRow) => String(row.category_key) === cat.key,
+  return cats
+    .map((cat: { key: string; label: string }) => {
+      const planned = budgets.value.find(
+        (row: BudgetRow) => String(row.category_key) === cat.key,
+      )
+      const budget = planned ? Number(planned.amount ?? 0) : null
+      const actual = actualByCat.get(cat.key) ?? 0
+      return {
+        key: cat.key,
+        label: cat.label,
+        budget,
+        actual,
+        left: budget === null ? null : budget - actual,
+        pct:
+          budget === null || budget <= 0
+            ? actual > 0
+              ? 100
+              : 0
+            : Math.min(100, Math.round((actual / budget) * 100)),
+      }
+    })
+    .filter(
+      (line: { key: string; budget: number | null; actual: number }) =>
+        ['feeding', 'publicity', 'transport'].includes(line.key) ||
+        line.budget !== null ||
+        line.actual > 0,
     )
-    const budget = planned ? Number(planned.amount ?? 0) : null
-    const actual = actualByCat.get(cat.key) ?? 0
-    return {
-      key: cat.key,
-      label: cat.label,
-      budget,
-      actual,
-      left: budget === null ? null : budget - actual,
-      pct:
-        budget === null || budget <= 0
-          ? actual > 0
-            ? 100
-            : 0
-          : Math.min(100, Math.round((actual / budget) * 100)),
-    }
-  })
 })
 
 async function submitBudget(): Promise<void> {
@@ -2314,6 +2492,24 @@ watch(
         title="Not on the public page yet"
         description="This programme is marked public but not published — it will not appear on the public page, calendar or registration picker until published. Change the status above."
       />
+      <UAlert
+        v-if="event.is_series"
+        class="mt-4"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-repeat"
+        title="Recurring series"
+        description="This is the staff-only series container. Open an occurrence to manage its attendance, minutes, feedback and reports."
+      />
+      <UAlert
+        v-else-if="event.registration_mode === 'none'"
+        class="mt-4"
+        color="info"
+        variant="subtle"
+        icon="i-lucide-user-x"
+        title="No registration list"
+        description="This occurrence collects public feedback, attendance and minutes, but no registrations."
+      />
 
       <!-- 7 tabs -->
       <nav aria-label="Programme sections" class="mt-4">
@@ -2335,11 +2531,71 @@ watch(
           >
             <UIcon :name="entry.icon" class="size-4" />{{ entry.label }}
           </button>
+          <NuxtLink
+            v-if="canDevices"
+            :to="`/events/${id}/kiosk`"
+            target="_blank"
+            rel="noopener"
+            class="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2.5 text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+          >
+            <UIcon name="i-lucide-tablet-smartphone" class="size-4" />Kiosk
+          </NuxtLink>
         </div>
       </nav>
 
       <!-- OVERVIEW -->
       <section v-if="tab === 'overview'" aria-label="Programme overview" class="mt-4">
+        <UCard v-if="event.is_series" class="mb-4">
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">Series occurrences</h2>
+                <p class="text-xs text-gray-500">
+                  Each occurrence has its own attendance, minutes, feedback and reports.
+                </p>
+              </div>
+              <UBadge color="info" variant="subtle">
+                {{ seriesOccurrences.length }} occurrence{{
+                  seriesOccurrences.length === 1 ? '' : 's'
+                }}
+              </UBadge>
+            </div>
+          </template>
+          <p v-if="seriesLoading" class="py-4 text-sm text-gray-500">
+            Loading occurrences…
+          </p>
+          <p
+            v-else-if="seriesOccurrences.length === 0"
+            class="py-4 text-sm text-gray-500"
+          >
+            No occurrences were generated for this series.
+          </p>
+          <ul v-else class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+            <li
+              v-for="occurrence in seriesOccurrences"
+              :key="occurrence.id"
+              class="flex flex-wrap items-center gap-2 py-2"
+            >
+              <NuxtLink
+                :to="`/events/${occurrence.id}`"
+                class="min-w-0 flex-1 truncate font-medium text-primary-600 hover:underline"
+              >
+                {{ occurrence.title }}
+              </NuxtLink>
+              <span class="text-xs text-gray-500">{{
+                formatDay(occurrence.start_at)
+              }}</span>
+              <UBadge color="neutral" variant="subtle">{{ occurrence.status }}</UBadge>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                label="Reports"
+                :to="`/events/${occurrence.id}?tab=reports`"
+              />
+            </li>
+          </ul>
+        </UCard>
         <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
           At a glance
           <span class="float-right">
@@ -3426,7 +3682,6 @@ watch(
         </div>
       </section>
 
-      <!-- REPORTS -->
       <!-- DEVICES (AFC-985 Phase 2): the kiosk/scanner registry. -->
       <section v-if="tab === 'devices'" aria-label="Check-in devices" class="mt-4">
         <UCard>
@@ -3442,8 +3697,18 @@ watch(
               </div>
               <div class="flex items-center gap-2">
                 <span class="text-xs text-gray-500">
-                  {{ activeDeviceCount }} active · {{ retiredDeviceCount }} retired
+                  {{ activeDeviceCount }} active · {{ pendingDeviceCount }} awaiting ·
+                  {{ retiredDeviceCount }} retired
                 </span>
+                <UButton
+                  v-if="canDevices"
+                  :to="`/events/${id}/kiosk`"
+                  target="_blank"
+                  icon="i-lucide-tablet-smartphone"
+                  label="Open kiosk"
+                  color="neutral"
+                  variant="outline"
+                />
                 <UButton
                   v-if="canManageDevices"
                   icon="i-lucide-plus"
@@ -3516,10 +3781,12 @@ watch(
                         'rounded-full px-2 py-0.5 text-xs font-medium',
                         row.status === 'active'
                           ? 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
-                          : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300',
+                          : row.status === 'pending'
+                            ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+                            : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300',
                       ]"
                     >
-                      {{ row.status === 'active' ? 'Active' : 'Retired' }}
+                      {{ deviceStatusLabel(row) }}
                     </span>
                   </td>
                   <td class="px-3 py-2">{{ formatDeviceWhen(row.last_seen_at) }}</td>
@@ -3527,31 +3794,48 @@ watch(
                     <span v-if="row.kind === 'station'"
                       >Staff sign-in · no device credential</span
                     >
+                    <span v-else-if="row.status === 'pending'">
+                      Awaiting pairing · code expires
+                      {{ formatDeviceWhen(row.pairing_expires_at) }}
+                    </span>
                     <span v-else-if="row.status === 'retired'">
                       Revoked {{ formatDeviceWhen(row.retired_at) }}
                     </span>
-                    <span v-else
-                      >Issued {{ formatDeviceWhen(row.credential_issued_at) }}</span
-                    >
+                    <span v-else>
+                      Paired
+                      {{ formatDeviceWhen(row.paired_at ?? row.credential_issued_at) }}
+                    </span>
                   </td>
                   <td class="px-3 py-2 text-right">
-                    <UButton
-                      v-if="canManageDevices && row.status === 'active'"
-                      size="xs"
-                      color="error"
-                      variant="ghost"
-                      label="Retire"
-                      @click="deviceToRetire = row"
-                    />
-                    <UButton
-                      v-else-if="canManageDevices"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      label="Re-enroll"
-                      :loading="deviceReenrolling === row.id"
-                      @click="reenrollDevice(row)"
-                    />
+                    <template v-if="canManageDevices">
+                      <UButton
+                        v-if="row.status === 'pending'"
+                        size="xs"
+                        color="primary"
+                        variant="ghost"
+                        icon="i-lucide-qr-code"
+                        label="Pairing QR"
+                        :loading="devicePairingFor === row.id"
+                        @click="showPairingFor(row)"
+                      />
+                      <UButton
+                        v-else-if="row.status === 'retired'"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        label="Re-enroll"
+                        :loading="deviceReenrolling === row.id"
+                        @click="reenrollDevice(row)"
+                      />
+                      <UButton
+                        v-if="row.status !== 'retired'"
+                        size="xs"
+                        color="error"
+                        variant="ghost"
+                        label="Retire"
+                        @click="deviceToRetire = row"
+                      />
+                    </template>
                     <span v-else class="text-xs text-gray-400">Read only</span>
                   </td>
                 </tr>
@@ -3559,8 +3843,9 @@ watch(
             </table>
           </div>
           <p class="mt-3 text-xs text-gray-500">
-            A device credential is shown once at enrollment. It is stored as a hash and
-            cannot be retrieved later; re-enroll to issue a new one.
+            A kiosk or scanner is paired by scanning a one-time QR; a station is active
+            immediately. The credential is stored only as a hash and is never shown again.
+            Retire a lost device and re-enroll it to issue a new pairing code.
           </p>
         </UCard>
 
@@ -3596,6 +3881,15 @@ watch(
                   class="w-full"
                 />
               </UFormField>
+              <p class="-mt-2 text-xs text-gray-500">
+                {{
+                  deviceForm.kind === 'station'
+                    ? 'Station: a staffed desk. Staff sign in and check people in; no device credential is issued.'
+                    : deviceForm.kind === 'scanner'
+                      ? 'Scanner: a self-service QR station. Same check-in flow as a kiosk, optimised for scanning a ticket QR.'
+                      : 'Kiosk: a self-service tablet. Attendees check themselves in and print a badge.'
+                }}
+              </p>
               <UFormField label="Usable at">
                 <USelect
                   v-model="deviceForm.scope"
@@ -3604,8 +3898,9 @@ watch(
                 />
               </UFormField>
               <p class="text-xs text-gray-500">
-                Enrolling issues a credential once. Copy the kiosk link at that moment; it
-                cannot be shown again.
+                A kiosk or scanner is created awaiting pairing. Show its one-time QR and
+                scan it from the device; the code expires in 15 minutes. A station is
+                active immediately.
               </p>
               <div class="flex justify-end gap-2">
                 <UButton
@@ -3621,26 +3916,35 @@ watch(
         </UModal>
 
         <UModal
-          v-model:open="showDeviceCredential"
+          v-model:open="showDevicePairing"
           :dismissible="false"
-          title="Device enrolled"
+          title="Pair this device"
         >
           <template #body>
             <div class="space-y-3">
               <p class="text-sm">
-                Open this link on
-                <strong>{{ deviceCredential?.label }}</strong
-                >. It is shown once; store it on the device now.
+                On <strong>{{ devicePairing?.label }}</strong
+                >, open the kiosk and choose <strong>Scan pairing QR</strong>. Scan this
+                code from the device:
+              </p>
+              <img
+                v-if="devicePairingImage"
+                :src="devicePairingImage"
+                alt="One-time pairing QR code"
+                class="mx-auto h-56 w-56 rounded-lg border border-gray-200 bg-white p-2"
+              />
+              <p class="text-center text-xs text-gray-500">
+                Or open this link on the device:
               </p>
               <UInput
-                :model-value="deviceCredentialUrl"
+                :model-value="devicePairingUrl"
                 readonly
                 class="w-full font-mono text-xs"
               />
               <UAlert
                 color="warning"
                 variant="subtle"
-                description="Anyone holding this link can check attendees in for this event. Retire the device if it is lost."
+                :description="`This code is one-time and expires ${formatDeviceWhen(devicePairing?.expiresAt ?? null)}. If it expires, choose Pairing QR again.`"
               />
             </div>
           </template>
@@ -3650,12 +3954,12 @@ watch(
                 color="neutral"
                 variant="ghost"
                 label="Close"
-                @click="showDeviceCredential = false"
+                @click="showDevicePairing = false"
               />
               <UButton
                 icon="i-lucide-copy"
-                :label="deviceCredentialCopied ? 'Copied' : 'Copy link'"
-                @click="copyDeviceCredential()"
+                :label="devicePairingCopied ? 'Copied' : 'Copy link'"
+                @click="copyDevicePairing()"
               />
             </div>
           </template>
@@ -4012,6 +4316,74 @@ watch(
           <template v-else-if="reportSubtab === 'Feedback'">
             <FeedbackList :event-id="id" />
           </template>
+          <template v-else-if="reportSubtab === 'Summary'">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold">Session summaries</h3>
+                <p class="text-xs text-gray-500">
+                  Notes captured in Schedule → Edit session. The combined report follows
+                  the session list.
+                </p>
+              </div>
+              <div class="flex gap-2">
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-copy"
+                  label="Copy report"
+                  @click="copyGeneralSummary()"
+                />
+                <UButton
+                  size="sm"
+                  icon="i-lucide-printer"
+                  label="Print / PDF"
+                  @click="printSummary()"
+                />
+              </div>
+            </div>
+            <p v-if="summarySessions.length === 0" class="mt-3 text-sm text-gray-500">
+              No sessions yet.
+            </p>
+            <div v-else class="mt-3 space-y-3">
+              <div
+                v-for="session in summarySessions"
+                :key="session.id"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <div class="flex flex-wrap items-baseline gap-2">
+                  <h4 class="font-medium">{{ session.session_name || 'Session' }}</h4>
+                  <span class="text-xs text-gray-500">
+                    {{ formatDay(session.session_date) }} · {{ session.session_type }}
+                  </span>
+                  <span
+                    v-if="
+                      session.headcount_total !== null &&
+                      session.headcount_total !== undefined
+                    "
+                    class="ml-auto text-xs text-gray-500"
+                  >
+                    Attendance: {{ session.headcount_total }}
+                  </span>
+                </div>
+                <p
+                  class="mt-1 whitespace-pre-wrap text-sm"
+                  :class="session.summary ? '' : 'text-gray-400'"
+                >
+                  {{ session.summary || 'No summary recorded yet.' }}
+                </p>
+              </div>
+            </div>
+            <div
+              v-if="summarySessions.length > 0"
+              class="mt-4 rounded-lg bg-gray-50 p-3 dark:bg-gray-900"
+            >
+              <h4 class="text-sm font-semibold">Combined general report</h4>
+              <pre class="mt-2 whitespace-pre-wrap font-sans text-sm">{{
+                generalSummary
+              }}</pre>
+            </div>
+          </template>
           <template v-else>
             <TestimonyList :event-id="id" />
           </template>
@@ -4101,6 +4473,10 @@ watch(
           spend. Bars read actual/budget; revision = record again. -->
         <UCard class="mb-3">
           <h3 class="text-sm font-semibold">Budget vs actual</h3>
+          <p class="mt-1 text-xs text-gray-500">
+            Feeding, Publicity and Transportation are the default lines. Pick another
+            category in the form below to add it.
+          </p>
           <p v-if="budgetError" class="mt-1 text-xs text-red-600 dark:text-red-400">
             {{ budgetError }}
           </p>

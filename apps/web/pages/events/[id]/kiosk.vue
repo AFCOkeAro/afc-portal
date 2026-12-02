@@ -38,7 +38,7 @@ import {
   useKioskOutbox,
 } from '~/composables/useKioskOutbox'
 
-definePageMeta({ layout: 'public' })
+definePageMeta({ layout: 'kiosk' })
 
 type Stage = 'idle' | 'confirm' | 'sending' | 'done'
 type Tab = 'ticket' | 'name'
@@ -66,6 +66,17 @@ const result = ref<DoneResult | null>(null)
 const deviceRefused = ref(false)
 const deviceRefusalMessage = ref('')
 const deviceToken = ref('')
+const pairState = ref<'checking' | 'needs-pair' | 'ready'>('checking')
+const pairError = ref('')
+const pairCodeInput = ref('')
+const pairBusy = ref(false)
+const pairScanning = ref(false)
+const pairVideo = ref<HTMLVideoElement | null>(null)
+let pairStream: MediaStream | null = null
+let pairFrame: number | null = null
+let pairDecoder:
+  ((data: Uint8ClampedArray, w: number, h: number) => { data?: string } | null) | null =
+  null
 const syncMessage = ref('')
 const eventTitle = ref('Church event')
 let clearTimer: ReturnType<typeof setTimeout> | null = null
@@ -154,8 +165,162 @@ function readDeviceToken(): string {
   return stored
 }
 
+function readPairCode(): string {
+  const raw = window.location.hash.replace(/^#/, '')
+  if (!raw) return ''
+  return new URLSearchParams(raw).get('pair')?.trim() ?? ''
+}
+
+function stripPairHash(): void {
+  if (!window.location.hash.includes('pair=')) return
+  window.history.replaceState(null, '', window.location.pathname + window.location.search)
+}
+
+async function exchangePairing(rawCode: string): Promise<boolean> {
+  const code = String(rawCode ?? '').trim()
+  if (!code) return false
+  pairBusy.value = true
+  pairError.value = ''
+  try {
+    const response = await fetch(`/api/events/${id}/devices/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    })
+    const body = (await response.json().catch(() => ({}))) as {
+      data?: { credential?: string }
+      statusMessage?: string
+      message?: string
+    }
+    if (!response.ok) {
+      pairError.value =
+        body.statusMessage ||
+        body.message ||
+        'That pairing code is not valid or has expired. Ask for a new QR.'
+      return false
+    }
+    const credential = String(body.data?.credential ?? '')
+    if (!credential) {
+      pairError.value = 'The portal did not return a device credential.'
+      return false
+    }
+    try {
+      localStorage.setItem(DEVICE_KEY, credential)
+    } catch {
+      /* Private mode: this page load still works. */
+    }
+    deviceToken.value = credential
+    stripPairHash()
+    pairCodeInput.value = ''
+    pairState.value = 'ready'
+    return true
+  } catch {
+    pairError.value = 'Could not reach the portal. Check the connection and try again.'
+    return false
+  } finally {
+    pairBusy.value = false
+  }
+}
+
+function extractPairCode(value: string): string {
+  const text = String(value ?? '').trim()
+  if (!text) return ''
+  try {
+    const url = new URL(text)
+    const hash = new URLSearchParams(url.hash.replace(/^#/, ''))
+    return hash.get('pair')?.trim() || url.searchParams.get('pair')?.trim() || ''
+  } catch {
+    return text
+  }
+}
+
+async function decodePairFrame(data: Uint8ClampedArray, width: number, height: number) {
+  if (!pairDecoder) {
+    const module = await import('jsqr')
+    pairDecoder = module.default ?? module
+  }
+  return pairDecoder ? pairDecoder(data, width, height) : null
+}
+
+function stopPairScan(): void {
+  pairScanning.value = false
+  if (pairFrame !== null) {
+    cancelAnimationFrame(pairFrame)
+    pairFrame = null
+  }
+  if (pairVideo.value) pairVideo.value.srcObject = null
+  if (pairStream) {
+    for (const track of pairStream.getTracks()) track.stop()
+    pairStream = null
+  }
+}
+
+async function scanPairFrame(): Promise<void> {
+  if (!pairScanning.value) return
+  const video = pairVideo.value
+  if (video && video.readyState >= 2 && video.videoWidth > 0) {
+    const width = video.videoWidth
+    const height = video.videoHeight
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (context) {
+      context.drawImage(video, 0, 0, width, height)
+      const image = context.getImageData(0, 0, width, height)
+      const found = await decodePairFrame(image.data, width, height)
+      const code = extractPairCode(found?.data ?? '')
+      if (code) {
+        stopPairScan()
+        await exchangePairing(code)
+        return
+      }
+    }
+  }
+  pairFrame = requestAnimationFrame(() => {
+    void scanPairFrame()
+  })
+}
+
+async function startPairScan(): Promise<void> {
+  pairError.value = ''
+  if (!navigator.mediaDevices?.getUserMedia) {
+    pairError.value = 'This browser cannot open the camera. Type the pairing code below.'
+    return
+  }
+  try {
+    pairStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' },
+      audio: false,
+    })
+    pairScanning.value = true
+    await nextTick()
+    if (pairVideo.value) {
+      pairVideo.value.srcObject = pairStream
+      await pairVideo.value.play()
+    }
+    void scanPairFrame()
+  } catch {
+    pairError.value = 'Could not open the camera. Type the pairing code below.'
+    stopPairScan()
+  }
+}
+
+async function initPairing(): Promise<void> {
+  const stored = readDeviceToken()
+  if (stored) {
+    deviceToken.value = stored
+    pairState.value = 'ready'
+    return
+  }
+  const code = readPairCode()
+  if (code && (await exchangePairing(code))) return
+  if (code) pairError.value = 'That pairing link is no longer valid. Ask for a new QR.'
+  pairState.value = 'needs-pair'
+}
+
 onMounted(() => {
-  deviceToken.value = readDeviceToken()
+  void initPairing()
 })
 
 /** The one-row query the confirm screen sends — exactly one of the two. */
@@ -429,8 +594,73 @@ function handleOnline(): void {
       {{ syncMessage }}
     </p>
 
+    <!-- Pairing: no credential on this tablet yet. -->
+    <section v-if="pairState === 'checking'" class="kiosk__body" aria-live="polite">
+      <p class="kiosk__big">Checking this kiosk…</p>
+      <p class="kiosk__muted">Looking for a saved device credential.</p>
+    </section>
+
+    <section
+      v-else-if="pairState === 'needs-pair'"
+      class="kiosk__body"
+      aria-live="polite"
+    >
+      <div class="kiosk__prompt">
+        <p class="kiosk__big">Pair this kiosk</p>
+        <p class="kiosk__muted">
+          Scan the one-time QR from Devices → Enroll device, or type the code below.
+        </p>
+      </div>
+      <video
+        v-if="pairScanning"
+        ref="pairVideo"
+        class="kiosk__video"
+        playsinline
+        muted
+      ></video>
+      <button
+        type="button"
+        class="kiosk__btn kiosk__btn--primary"
+        :disabled="pairBusy || pairScanning"
+        @click="startPairScan"
+      >
+        Scan pairing QR
+      </button>
+      <button
+        v-if="pairScanning"
+        type="button"
+        class="kiosk__btn kiosk__btn--ghost"
+        @click="stopPairScan"
+      >
+        Stop camera
+      </button>
+      <label class="kiosk__label" for="kiosk-pair-code">Or type the pairing code</label>
+      <input
+        id="kiosk-pair-code"
+        v-model="pairCodeInput"
+        class="kiosk__input"
+        type="text"
+        autocomplete="off"
+        placeholder="afcpair_…"
+        @keyup.enter="exchangePairing(pairCodeInput)"
+      />
+      <button
+        type="button"
+        class="kiosk__btn kiosk__btn--primary"
+        :disabled="pairBusy || !pairCodeInput.trim()"
+        @click="exchangePairing(pairCodeInput)"
+      >
+        {{ pairBusy ? 'Pairing…' : 'Pair this kiosk' }}
+      </button>
+      <p v-if="pairError" class="kiosk__error" role="alert">{{ pairError }}</p>
+      <p class="kiosk__muted">
+        A pairing code is one-time and expires after 15 minutes. This kiosk has no staff
+        login.
+      </p>
+    </section>
+
     <!-- Amber device state: this tablet holds no check-in grant. -->
-    <section v-if="deviceRefused" class="kiosk__body" aria-live="polite">
+    <section v-else-if="deviceRefused" class="kiosk__body" aria-live="polite">
       <div class="kiosk__state kiosk__state--warn">
         <h2>
           <span aria-hidden="true">! </span>This tablet cannot check anyone in today
@@ -451,7 +681,7 @@ function handleOnline(): void {
     </section>
 
     <!-- Idle / attract (Kiosk 1). -->
-    <section v-else-if="stage === 'idle'" class="kiosk__body">
+    <section v-else-if="pairState === 'ready' && stage === 'idle'" class="kiosk__body">
       <div class="kiosk__prompt">
         <p class="kiosk__big">Check yourself in</p>
         <p class="kiosk__muted">Type your ticket code, or search your name</p>
@@ -781,6 +1011,21 @@ function handleOnline(): void {
   padding: 0 var(--afc-space-3);
   font-size: var(--afc-text-lg);
   width: 100%;
+}
+.kiosk__video {
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  border-radius: var(--afc-radius-md);
+  background: #000;
+}
+.kiosk__error {
+  margin: 0;
+  padding: var(--afc-space-2) var(--afc-space-3);
+  border-radius: var(--afc-radius-md);
+  background: #fef3f2;
+  color: #b42318;
+  font-size: var(--afc-text-sm);
 }
 .kiosk__code {
   font-size: 26px;

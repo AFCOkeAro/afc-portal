@@ -46,6 +46,9 @@
   var sitekey = turnstileEl ? turnstileEl.getAttribute('data-sitekey') : ''
   var turnstileToken = ''
   var turnstileWidget = null
+  var turnstileHelp = document.getElementById('afc-turnstile-help')
+  var turnstileRetry = document.getElementById('afc-turnstile-retry')
+  var turnstileAttempts = 0
   var submitting = false
 
   function showAlert(message) {
@@ -347,6 +350,10 @@
     showStatus(message, status === 'waitlisted' ? 'warn' : 'error')
   }
 
+  function showTurnstileHelp(visible) {
+    if (turnstileHelp) turnstileHelp.hidden = !visible
+  }
+
   function resetTurnstile() {
     turnstileToken = ''
     var field = form.querySelector('input[name="cf-turnstile-response"]')
@@ -356,14 +363,26 @@
     }
   }
 
+  function retryTurnstile() {
+    turnstileAttempts = 0
+    turnstileToken = ''
+    turnstileWidget = null
+    if (turnstileEl) turnstileEl.innerHTML = ''
+    showTurnstileHelp(false)
+    showStatus('Loading the verification check…', 'info')
+    renderTurnstile()
+  }
+
   form.addEventListener('submit', async function (event) {
     event.preventDefault()
     if (submitting) return
     var field = form.querySelector('input[name="cf-turnstile-response"]')
     var value = turnstileToken || (field && field.value) || ''
     if (sitekey && !value) {
+      showTurnstileHelp(true)
+      if (turnstileEl) turnstileEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
       showStatus(
-        'Please wait for the verification check to finish, then try again. If it does not appear, reload the page.',
+        'The verification check has not finished. Tap “Retry verification” below, or open this page in Chrome or Safari.',
         'error',
       )
       return
@@ -411,11 +430,14 @@
 
   window.afcTurnstileCallback = function (value) {
     turnstileToken = value
+    showTurnstileHelp(false)
     showStatus('', '')
   }
   window.afcTurnstileError = function () {
+    turnstileToken = ''
+    showTurnstileHelp(true)
     showStatus(
-      'Verification could not load. Please reload the page and try again.',
+      'Verification could not load. Tap “Retry verification”, or open this page in Chrome or Safari.',
       'error',
     )
   }
@@ -444,12 +466,11 @@
       'afc-city',
       component(components, 'locality') ||
         component(components, 'postal_town') ||
-        component(components, 'administrative_area_level_3')
+        component(components, 'administrative_area_level_3'),
     )
     setAddressValue('afc-state', component(components, 'administrative_area_level_1'))
     setAddressValue('afc-country', component(components, 'country') || 'Nigeria')
-    var landmark =
-      place.name && place.name !== addressSearch.value ? place.name : ''
+    var landmark = place.name && place.name !== addressSearch.value ? place.name : ''
     if (landmark) setAddressValue('afc-landmark', landmark)
     if (place.geometry && place.geometry.location) {
       var lat = document.getElementById('afc-address-latitude')
@@ -458,14 +479,22 @@
       if (lng) lng.value = place.geometry.location.lng()
     }
     if (addressHelp) {
-      addressHelp.textContent = 'Address filled from Google. Check each line and add a landmark or bus stop if useful.'
+      addressHelp.textContent =
+        'Address filled from Google. Check each line and add a landmark or bus stop if useful.'
     }
   }
 
   function photonLabel(props) {
     var parts = []
     var seen = {}
-    ;[props.name, props.street, props.city || props.locality, props.county, props.state, props.country].forEach(function (part) {
+    ;[
+      props.name,
+      props.street,
+      props.city || props.locality,
+      props.county,
+      props.state,
+      props.country,
+    ].forEach(function (part) {
       var value = String(part || '').trim()
       if (!value || seen[value.toLowerCase()]) return
       seen[value.toLowerCase()] = true
@@ -492,7 +521,7 @@
     setAddressValue('afc-lga', String(props.county || props.district || '').trim())
     setAddressValue(
       'afc-city',
-      String(props.city || props.locality || props.district || '').trim()
+      String(props.city || props.locality || props.district || '').trim(),
     )
     setAddressValue('afc-state', String(props.state || '').trim())
     setAddressValue('afc-country', String(props.country || 'Nigeria').trim())
@@ -556,7 +585,7 @@
     fetch(
       'https://photon.komoot.io/api/?q=' +
         encodeURIComponent(query) +
-        '&limit=6&lang=en&lat=6.7&lon=3.3'
+        '&limit=6&lang=en&lat=6.7&lon=3.3',
     )
       .then(function (response) {
         if (!response.ok) throw new Error('address lookup failed')
@@ -614,9 +643,12 @@
       'afc-city',
       googleComponent(components, 'locality') ||
         googleComponent(components, 'postal_town') ||
-        googleComponent(components, 'administrative_area_level_3')
+        googleComponent(components, 'administrative_area_level_3'),
     )
-    setAddressValue('afc-state', googleComponent(components, 'administrative_area_level_1'))
+    setAddressValue(
+      'afc-state',
+      googleComponent(components, 'administrative_area_level_1'),
+    )
     setAddressValue('afc-country', googleComponent(components, 'country') || 'Nigeria')
     var label = place.formattedAddress || ''
     var display = place.displayName || ''
@@ -660,7 +692,7 @@
         Promise.resolve(
           place.fetchFields({
             fields: ['addressComponents', 'formattedAddress', 'location', 'displayName'],
-          })
+          }),
         )
           .then(function () {
             fillAddressFromGoogleNew(place)
@@ -717,26 +749,48 @@
     var pathParts = window.location.pathname.split('/').filter(Boolean)
     var eventSlug = pathParts.length ? pathParts[pathParts.length - 1] : ''
     if (eventSlug) {
-      flyerLink.href =
-        '/register/confirmation/?event=' + encodeURIComponent(eventSlug)
+      flyerLink.href = '/register/confirmation/?event=' + encodeURIComponent(eventSlug)
     }
   }
 
   function renderTurnstile() {
     if (turnstileWidget !== null || !turnstileEl || !sitekey) return
     if (!window.turnstile) {
+      turnstileAttempts += 1
+      if (turnstileAttempts > 40) {
+        showTurnstileHelp(true)
+        showStatus(
+          'Verification could not load. Tap “Retry verification”, or open this page in Chrome or Safari.',
+          'error',
+        )
+        return
+      }
       setTimeout(renderTurnstile, 250)
       return
     }
     turnstileWidget = window.turnstile.render(turnstileEl, {
       sitekey: sitekey,
       theme: 'light',
+      size: 'flexible',
+      retry: 'auto',
+      'refresh-expired': 'auto',
+      'refresh-timeout': 'auto',
       callback: window.afcTurnstileCallback,
       'error-callback': window.afcTurnstileError,
       'expired-callback': function () {
         turnstileToken = ''
+        showTurnstileHelp(true)
+      },
+      'timeout-callback': function () {
+        turnstileToken = ''
+        showTurnstileHelp(true)
       },
     })
+    showTurnstileHelp(false)
+  }
+
+  if (turnstileRetry) {
+    turnstileRetry.addEventListener('click', retryTurnstile)
   }
 
   // Public multi-day schedule (AFC-1361). Sessions come from the portal's
@@ -813,8 +867,7 @@
         button.type = 'button'
         button.setAttribute('role', 'tab')
         button.setAttribute('aria-selected', day === scheduleDay ? 'true' : 'false')
-        button.className =
-          'afc-schedule__tab' + (day === scheduleDay ? ' is-active' : '')
+        button.className = 'afc-schedule__tab' + (day === scheduleDay ? ' is-active' : '')
         button.textContent = scheduleDayLabel(day)
         button.addEventListener('click', function () {
           scheduleDay = day
@@ -858,8 +911,7 @@
         })
         .catch(function () {
           if (daysEl) {
-            daysEl.textContent =
-              'The programme could not load. Please try again shortly.'
+            daysEl.textContent = 'The programme could not load. Please try again shortly.'
           }
         })
     } else if (scheduleApi && scheduleSlug) {
@@ -873,11 +925,9 @@
         })
         .catch(function () {
           if (daysEl) {
-            daysEl.textContent =
-              'The programme could not load. Please try again shortly.'
+            daysEl.textContent = 'The programme could not load. Please try again shortly.'
           }
         })
     }
   }
-
 })()

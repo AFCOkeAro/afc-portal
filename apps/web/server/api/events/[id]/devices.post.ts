@@ -3,11 +3,13 @@ import { z } from 'zod'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
 import {
-  hashDeviceToken,
-  newDeviceToken,
+  hashPairingCode,
+  newPairingCode,
+  pairingExpiry,
   safeDevice,
   type DeviceRow,
 } from '../../../utils/device-auth'
+import { qrSvgForText } from '../../../utils/qr'
 import {
   eventScopeFilter,
   findScopedItem,
@@ -26,9 +28,10 @@ const enrollSchema = z.object({
 /**
  * POST /api/events/:id/devices — enroll a kiosk, scanner or station.
  *
- * The credential is generated here and returned once. Only its SHA-256 hash is
- * written, so the portal cannot show it again; re-enroll issues a new one. A
- * Station is a staff-sign-in surface and holds no credential by design.
+ * A kiosk/scanner is created `pending` and gets a one-time pairing code. The
+ * admin shows its QR; the kiosk scans it and exchanges the code for the
+ * credential. Only the credential's SHA-256 hash is ever stored. A Station is
+ * a staff-sign-in surface and holds no credential by design.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -52,7 +55,7 @@ export default defineEventHandler(async (event) => {
     )
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
-    throwStoreUnavailable(error, 'event_store', '0096')
+    throwStoreUnavailable(error, 'event_store', '0097')
   }
   const branch =
     typeof parent.branch === 'string' && parent.branch !== '' ? parent.branch : null
@@ -65,8 +68,8 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const credential = form.kind === 'station' ? null : newDeviceToken()
-  const now = new Date().toISOString()
+  const pairingCode = form.kind === 'station' ? null : newPairingCode()
+  const expiry = pairingCode ? pairingExpiry() : null
   try {
     const accessToken = await directusAdminToken(event)
     const created = await directusFetch<{ data: DeviceRow }>(
@@ -81,9 +84,12 @@ export default defineEventHandler(async (event) => {
           label: form.label,
           kind: form.kind,
           scope: form.scope,
-          status: 'active',
-          credential_hash: credential ? hashDeviceToken(credential) : null,
-          credential_issued_at: credential ? now : null,
+          status: pairingCode ? 'pending' : 'active',
+          credential_hash: null,
+          credential_issued_at: null,
+          pairing_code_hash: pairingCode ? hashPairingCode(pairingCode) : null,
+          pairing_expires_at: expiry,
+          paired_at: null,
           created_by: scope.session.user.id,
         },
       },
@@ -91,10 +97,11 @@ export default defineEventHandler(async (event) => {
     return {
       data: {
         device: safeDevice(created.data),
-        credential,
-        kioskPath: credential
-          ? `/events/${id}/kiosk#device=${encodeURIComponent(credential)}`
+        pairingCode,
+        pairingPath: pairingCode
+          ? `/events/${id}/kiosk#pair=${encodeURIComponent(pairingCode)}`
           : null,
+        pairingQrSvg: pairingCode ? qrSvgForText(pairingCode) : null,
       },
     }
   } catch (error) {
@@ -107,6 +114,6 @@ export default defineEventHandler(async (event) => {
       })
     }
     if ((error as { statusCode?: number })?.statusCode) throw error
-    throwStoreUnavailable(error, 'event_devices', '0096')
+    throwStoreUnavailable(error, 'event_devices', '0097')
   }
 })

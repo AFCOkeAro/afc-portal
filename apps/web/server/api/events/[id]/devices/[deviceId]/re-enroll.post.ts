@@ -3,11 +3,13 @@ import { directusAdminToken } from '../../../../../utils/directus-admin'
 import { directusFetch } from '../../../../../utils/directus'
 import {
   DEVICE_SAFE_FIELDS,
-  hashDeviceToken,
-  newDeviceToken,
+  hashPairingCode,
+  newPairingCode,
+  pairingExpiry,
   safeDevice,
   type DeviceRow,
 } from '../../../../../utils/device-auth'
+import { qrSvgForText } from '../../../../../utils/qr'
 import {
   eventScopeFilter,
   findScopedItem,
@@ -18,10 +20,12 @@ import {
 
 /**
  * POST /api/events/:id/devices/:deviceId/re-enroll — reactivate a retired
- * device and issue a fresh credential.
+ * device.
  *
- * The old hash is gone; the new plaintext is returned once, exactly like first
- * enrollment. A station is reactivated without a credential.
+ * A station returns to active immediately (staff sign-in, no credential). A
+ * kiosk/scanner returns to `pending` with a fresh one-time pairing code; the
+ * old credential is gone and the new one is issued only when the device scans
+ * the QR.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -69,7 +73,7 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    const credential = row.kind === 'station' ? null : newDeviceToken()
+    const code = row.kind === 'station' ? null : newPairingCode()
     const updated = await directusFetch<{ data: DeviceRow }>(
       event,
       `/items/event_devices/${deviceId}`,
@@ -77,9 +81,12 @@ export default defineEventHandler(async (event) => {
         method: 'PATCH',
         accessToken,
         body: {
-          status: 'active',
-          credential_hash: credential ? hashDeviceToken(credential) : null,
-          credential_issued_at: credential ? new Date().toISOString() : null,
+          status: code ? 'pending' : 'active',
+          credential_hash: null,
+          credential_issued_at: null,
+          pairing_code_hash: code ? hashPairingCode(code) : null,
+          pairing_expires_at: code ? pairingExpiry() : null,
+          paired_at: null,
           retired_at: null,
           retired_by: null,
           last_seen_at: null,
@@ -89,10 +96,9 @@ export default defineEventHandler(async (event) => {
     return {
       data: {
         device: safeDevice(updated.data),
-        credential,
-        kioskPath: credential
-          ? `/events/${id}/kiosk#device=${encodeURIComponent(credential)}`
-          : null,
+        pairingCode: code,
+        pairingPath: code ? `/events/${id}/kiosk#pair=${encodeURIComponent(code)}` : null,
+        pairingQrSvg: code ? qrSvgForText(code) : null,
       },
     }
   } catch (error) {
@@ -105,6 +111,6 @@ export default defineEventHandler(async (event) => {
       })
     }
     if ((error as { statusCode?: number })?.statusCode) throw error
-    throwStoreUnavailable(error, 'event_devices', '0096')
+    throwStoreUnavailable(error, 'event_devices', '0097')
   }
 })

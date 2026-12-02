@@ -98,6 +98,8 @@ export default defineEventHandler(async (event) => {
         url: form.source_type === 'link' ? (form.url?.trim() ?? null) : null,
         file_id: form.source_type === 'upload' ? (form.file_id ?? null) : null,
         session_id: sessionId,
+        visibility: form.visibility,
+        allowed_roles: form.allowed_roles,
         status: 'pending',
         created_by: scope.session.user.id,
       },

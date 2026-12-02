@@ -394,7 +394,12 @@ END $$;
 \i services/directus/schema/migrations/rollback/20261025_0044_event_expenses.down.sql
 
 -- AFC-825: event_budgets.event is RESTRICT on events, so the 0045 register
--- reverses here -- after the expenses drop, before the events drop.
+-- reverses here -- after the expenses drop, before the events drop. 0098
+-- adds two non-seed spend categories; 0045's down refuses to shrink under a
+-- live key, so park them (nothing references them here) and restore 0098
+-- after the register is back.
+DELETE FROM event_budgets WHERE category_key IN ('resources', 'admin_secretariat');
+DELETE FROM expense_categories WHERE key IN ('resources', 'admin_secretariat');
 \i services/directus/schema/migrations/rollback/20261028_0045_event_budgets.down.sql
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
@@ -427,6 +432,7 @@ SET ROLE directus_migrator;
 \i services/directus/schema/migrations/20261025_0044_event_expenses.sql
 
 \i services/directus/schema/migrations/20261028_0045_event_budgets.sql
+
 RESET ROLE;
 
 -- AFC-985 phase 2: restore the device registry's event link (and the
@@ -437,6 +443,10 @@ RESET ROLE;
 
 -- AFC-1400: restore the 0088 schedule detail after the bare 0023 re-apply.
 \i services/directus/schema/migrations/20261202_0088_session_schedule_details.sql
+
+-- Restore the 0098 spend categories and programme types (after 0023/0088
+-- rebuilt attendance_sessions; 0098 widens its session_type CHECK).
+\i services/directus/schema/migrations/20261203_0098_budget_defaults_and_sub_sessions.sql
 
 -- AFC-826: re-add the parked 0050 FK now the sessions register is back.
 ALTER TABLE session_activities ADD CONSTRAINT session_activities_session_fkey

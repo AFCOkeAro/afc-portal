@@ -102,9 +102,19 @@ services:
       ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL}
       ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD}
       PUBLIC_URL: ${DIRECTUS_PUBLIC_URL}
-      STORAGE_LOCATIONS: local
+      # Storage is local by default. Set STORAGE_LOCATIONS=s3 and the
+      # STORAGE_S3_* values to move new uploads to a bucket. Existing files
+      # stay in the local volume unless they are migrated separately.
+      STORAGE_LOCATIONS: ${STORAGE_LOCATIONS:-local}
       STORAGE_LOCAL_DRIVER: local
       STORAGE_LOCAL_ROOT: /directus/uploads
+      STORAGE_S3_DRIVER: s3
+      STORAGE_S3_KEY: ${STORAGE_S3_KEY:-}
+      STORAGE_S3_SECRET: ${STORAGE_S3_SECRET:-}
+      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
+      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-}
+      STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
+      STORAGE_S3_FORCE_PATH_STYLE: ${STORAGE_S3_FORCE_PATH_STYLE:-false}
       EMAIL_TRANSPORT: smtp
       EMAIL_FROM: ${EMAIL_FROM}
       EMAIL_SMTP_HOST: ${EMAIL_SMTP_HOST}

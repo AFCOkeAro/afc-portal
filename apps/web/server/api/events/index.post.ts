@@ -8,6 +8,24 @@ import {
   throwValidation,
 } from '../../utils/portal'
 
+const MAX_OCCURRENCES = 52
+
+function addRecurrence(date: Date, recurrence: 'weekly' | 'monthly'): Date {
+  const next = new Date(date)
+  if (recurrence === 'weekly') {
+    next.setUTCDate(next.getUTCDate() + 7)
+    return next
+  }
+  const day = next.getUTCDate()
+  next.setUTCDate(1)
+  next.setUTCMonth(next.getUTCMonth() + 1)
+  const lastDay = new Date(
+    Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
+  ).getUTCDate()
+  next.setUTCDate(Math.min(day, lastDay))
+  return next
+}
+
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'events', 'create')
@@ -16,17 +34,85 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
-  // AFC-566: the create hits the 0021 event register. A missing table
-  // surfaces as DirectusAuthError — map it to the named store error, never
-  // a bare 500. Deliberate 4xx (validation) passes through untouched.
   const branch = resolveBranch(scope, form.branch, { allowAreaWide: true })
-  try {
-    const created = await createItem<Record<string, unknown>>(event, scope, 'events', {
-      ...toEventPayload({ ...form, branch: branch ?? undefined }),
-      registration_open: form.status === 'published',
-    })
+  const base = toEventPayload({ ...form, branch: branch ?? undefined })
+  const registrationOpen =
+    form.registration_mode === 'none' ? false : form.status === 'published'
 
-    return { data: { ...created, id: String(created.id) } }
+  try {
+    if (form.recurrence === 'none') {
+      const created = await createItem<Record<string, unknown>>(event, scope, 'events', {
+        ...base,
+        is_series: false,
+        series_id: null,
+        registration_open: registrationOpen,
+      })
+      return { data: { ...created, id: String(created.id) } }
+    }
+
+    // A series is a parent container plus one ordinary event row per
+    // occurrence. The parent is hidden from the public feed; the occurrences
+    // are what attendees and reports see.
+    const parent = await createItem<Record<string, unknown>>(event, scope, 'events', {
+      ...base,
+      is_series: true,
+      series_id: null,
+      // The container is staff-only; occurrences carry the public visibility.
+      visibility: 'internal',
+      recurrence: form.recurrence,
+      recurrence_until: form.recurrence_until,
+      registration_mode: 'none',
+      feedback_enabled: false,
+      registration_open: false,
+    })
+    const parentId = String(parent.id)
+
+    const start = new Date(form.start_at)
+    const durationMs = new Date(form.end_at).getTime() - start.getTime()
+    const until = new Date(`${form.recurrence_until}T23:59:59.999Z`)
+    let expected = 0
+    let probe = new Date(start)
+    while (probe.getTime() <= until.getTime()) {
+      expected += 1
+      probe = addRecurrence(probe, form.recurrence)
+    }
+    if (expected > MAX_OCCURRENCES) {
+      throwValidation({
+        issues: [
+          {
+            path: ['recurrence_until'],
+            message: `A series can create at most ${MAX_OCCURRENCES} occurrences at once`,
+          },
+        ],
+      })
+    }
+    let cursor = new Date(start)
+    let created = 0
+    while (cursor.getTime() <= until.getTime()) {
+      const occurrenceStart = new Date(cursor)
+      const occurrenceEnd = new Date(cursor.getTime() + durationMs)
+      await createItem<Record<string, unknown>>(event, scope, 'events', {
+        ...base,
+        start_at: occurrenceStart.toISOString(),
+        end_at: occurrenceEnd.toISOString(),
+        is_series: false,
+        series_id: parentId,
+        recurrence: 'none',
+        recurrence_until: null,
+        registration_mode: form.registration_mode,
+        feedback_enabled: form.feedback_enabled,
+        registration_open: registrationOpen,
+      })
+      created += 1
+      cursor = addRecurrence(cursor, form.recurrence)
+    }
+    return {
+      data: {
+        ...parent,
+        id: parentId,
+        occurrences_created: created,
+      },
+    }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'event_store', '0021')

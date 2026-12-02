@@ -482,3 +482,23 @@ details.wp-block-details > .wp-block-list {
   padding: 0 16px 16px 2.1rem;
 }
 details.wp-block-details > .wp-block-list li { line-height: 1.5; }
+
+/* Turnstile recovery (mobile): the retry control is a real button, not a link
+   that relies on JavaScript back-navigation. */
+.afc-help {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #5b5666;
+}
+.afc-link-button {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: #1a63b4;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

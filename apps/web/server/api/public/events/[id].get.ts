@@ -88,6 +88,10 @@ const PUBLIC_DETAIL_FIELDS = [
   'resources',
   'schedule',
   'branch',
+  'registration_mode',
+  'feedback_enabled',
+  'recurrence',
+  'series_id',
 ].join(',')
 
 async function loadBranchNames(
@@ -173,6 +177,7 @@ export default defineEventHandler(async (event: H3Event) => {
           id: { _eq: resolvedId },
           visibility: { _eq: 'public' },
           status: { _eq: 'published' },
+          is_series: { _eq: false },
         },
         limit: 1,
         fields: PUBLIC_DETAIL_FIELDS,

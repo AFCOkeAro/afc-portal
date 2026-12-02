@@ -33,8 +33,11 @@ export default defineEventHandler(async (event) => {
   // unreadable store to the named error, never a bare 500; deliberate 4xx
   // (scope 404s, validation) pass through.
   try {
-    await findScopedItem(event, scope, 'events', id, {
-      fields: ['id'],
+    const existing = await findScopedItem<{
+      id: string
+      registration_mode?: string | null
+    }>(event, scope, 'events', id, {
+      fields: ['id', 'registration_mode'],
       scope: eventScopeFilter(scope),
     })
 
@@ -48,7 +51,11 @@ export default defineEventHandler(async (event) => {
         scope,
         'events',
         id,
-        { status: body.status, registration_open: body.status === 'published' },
+        {
+          status: body.status,
+          registration_open:
+            existing.registration_mode === 'none' ? false : body.status === 'published',
+        },
       )
       return { data: updated }
     }
@@ -64,7 +71,8 @@ export default defineEventHandler(async (event) => {
       id,
       {
         ...toEventPayload({ ...form, branch: branch ?? undefined }),
-        registration_open: form.status === 'published',
+        registration_open:
+          form.registration_mode === 'none' ? false : form.status === 'published',
       },
     )
     return { data: updated }
