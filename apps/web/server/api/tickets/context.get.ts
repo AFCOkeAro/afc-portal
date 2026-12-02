@@ -1,5 +1,6 @@
 import { createError, defineEventHandler, getQuery, setHeader } from 'h3'
 import { directusFetch } from '../../utils/directus'
+import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
 
 interface RegistrationRow {
@@ -29,6 +30,7 @@ interface EventRow {
  * notes or guardian contact is read or returned.
  */
 export default defineEventHandler(async (event) => {
+  applyPublicCors(event)
   const raw = getQuery(event).code
   const code = typeof raw === 'string' ? raw.trim() : ''
   if (!code || code.length > 64 || !/^[A-Za-z0-9._-]+$/.test(code)) {
