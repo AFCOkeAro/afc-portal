@@ -34,7 +34,9 @@ export default defineEventHandler(async (event) => {
       scope,
       'event_resources',
       id,
-      { fields: ['id', 'event', 'status', 'source_type'] },
+      {
+        fields: ['id', 'event', 'status', 'source_type', 'visibility', 'allowed_roles'],
+      },
     )
     await findScopedItem(event, scope, 'events', String(existing.event), {
       fields: ['id'],
@@ -63,6 +65,48 @@ export default defineEventHandler(async (event) => {
           decided_by: scope.session.user.id,
           decided_at: new Date().toISOString(),
         },
+      )
+      return { data: updated }
+    }
+
+    // Access changes are allowed after approval: tightening a live resource
+    // must not require deleting and re-sharing it. Other draft fields stay
+    // pending-only.
+    if (body.visibility !== undefined || body.allowed_roles !== undefined) {
+      const access = resourcePatchSchema.safeParse(body)
+      if (!access.success) throwValidation(access.error)
+      const nextVisibility =
+        access.data.visibility ?? String(existing.visibility ?? 'public')
+      const currentRoles = Array.isArray(existing.allowed_roles)
+        ? existing.allowed_roles.map(String)
+        : []
+      const nextRoles = access.data.allowed_roles ?? currentRoles
+      if (nextVisibility === 'roles' && nextRoles.length === 0) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'Choose at least one role for a role-limited resource',
+          data: {
+            code: 'validation_error',
+            fields: { allowed_roles: 'Choose at least one role' },
+          },
+        })
+      }
+      if (nextVisibility !== 'roles' && nextRoles.length > 0) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'Only a role-limited resource names roles',
+          data: {
+            code: 'validation_error',
+            fields: { allowed_roles: 'Clear the roles for this visibility' },
+          },
+        })
+      }
+      const updated = await updateItem<Record<string, unknown>>(
+        event,
+        scope,
+        'event_resources',
+        id,
+        { visibility: nextVisibility, allowed_roles: nextRoles },
       )
       return { data: updated }
     }

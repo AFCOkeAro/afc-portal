@@ -39,6 +39,7 @@ export default defineEventHandler(async (event) => {
           event: { _eq: id },
           file_id: { _eq: file },
           status: { _eq: 'approved' },
+          visibility: { _eq: 'public' },
         },
         fields: 'id',
         limit: 1,

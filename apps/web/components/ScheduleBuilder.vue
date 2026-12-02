@@ -31,6 +31,7 @@ interface ScheduleSession {
   speaker: string | null
   public_visible: boolean
   requires_checkout: boolean
+  summary: string | null
 }
 
 interface ProgrammeItem {
@@ -50,6 +51,12 @@ interface ScheduleSpeaker {
   name: string
 }
 
+interface ConcurrentRow {
+  name: string
+  venue: string
+  speaker: string
+}
+
 const SESSION_TYPE_OPTIONS = [
   'event',
   'breakout',
@@ -58,6 +65,11 @@ const SESSION_TYPE_OPTIONS = [
   'q_and_a',
   'workshop',
   'worship',
+  'article_review',
+  'interactive',
+  'prayer_session',
+  'keynote',
+  'movie',
   'sunday_service',
   'midweek',
   'camp',
@@ -73,6 +85,11 @@ const SESSION_TYPE_LABELS: Record<string, string> = {
   q_and_a: 'Q&A',
   workshop: 'Workshop',
   worship: 'Worship',
+  article_review: 'Article Review',
+  interactive: 'Interactive session',
+  prayer_session: 'Prayer session',
+  keynote: 'Keynote',
+  movie: 'Movie',
   sunday_service: 'Sunday service',
   midweek: 'Midweek',
   camp: 'Camp',
@@ -117,11 +134,24 @@ function blankSession() {
     speaker: '',
     public_visible: true,
     requires_checkout: false,
+    summary: '',
   }
 }
 const newSession = ref(blankSession())
 const sessionSaving = ref(false)
 const sessionError = ref('')
+const concurrentForm = reactive({
+  session_date: '',
+  start_time: '',
+  end_time: '',
+  session_type: 'breakout',
+})
+const concurrentRows = ref([
+  { name: '', venue: '', speaker: '' },
+  { name: '', venue: '', speaker: '' },
+])
+const concurrentSaving = ref(false)
+const concurrentError = ref('')
 const editingSession = ref<string | null>(null)
 const editForm = ref(blankSession())
 const editSaving = ref(false)
@@ -245,6 +275,83 @@ async function loadSessions(): Promise<void> {
       (cause as { message?: string }).message ?? 'Could not load sessions'
   } finally {
     sessionsPending.value = false
+  }
+}
+
+function addConcurrentRow(): void {
+  concurrentRows.value.push({ name: '', venue: '', speaker: '' })
+}
+
+function removeConcurrentRow(index: number): void {
+  if (concurrentRows.value.length <= 1) return
+  concurrentRows.value.splice(index, 1)
+}
+
+async function createConcurrentSessions(): Promise<void> {
+  concurrentError.value = ''
+  if (concurrentForm.session_date === '') {
+    concurrentError.value = 'Choose the date the sessions run on.'
+    return
+  }
+  if (
+    concurrentForm.start_time !== '' &&
+    concurrentForm.end_time !== '' &&
+    concurrentForm.end_time < concurrentForm.start_time
+  ) {
+    concurrentError.value = 'End time must be the same as or after the start time.'
+    return
+  }
+  const rows = concurrentRows.value
+    .map((row: ConcurrentRow) => ({
+      ...row,
+      name: row.name.trim(),
+      venue: row.venue.trim(),
+    }))
+    .filter((row: ConcurrentRow) => row.name !== '' || row.venue !== '')
+  if (rows.length === 0) {
+    concurrentError.value = 'Add at least one session name.'
+    return
+  }
+  if (rows.some((row: ConcurrentRow) => row.name === '')) {
+    concurrentError.value = 'Every row needs a session name.'
+    return
+  }
+  concurrentSaving.value = true
+  try {
+    for (const row of rows) {
+      await api.post('/api/attendance', {
+        event: props.eventId,
+        session_date: concurrentForm.session_date,
+        session_type: concurrentForm.session_type,
+        session_name: row.name,
+        ...(concurrentForm.start_time === ''
+          ? {}
+          : { start_time: concurrentForm.start_time }),
+        ...(concurrentForm.end_time === '' ? {} : { end_time: concurrentForm.end_time }),
+        ...(row.venue === '' ? {} : { venue: row.venue }),
+        ...(row.speaker === '' ? {} : { speaker: row.speaker }),
+        public_visible: true,
+        requires_checkout: false,
+        headcount_men: 0,
+        headcount_women: 0,
+        headcount_children: 0,
+      })
+    }
+    concurrentRows.value = [
+      { name: '', venue: '', speaker: '' },
+      { name: '', venue: '', speaker: '' },
+    ]
+    concurrentForm.session_date = ''
+    concurrentForm.start_time = ''
+    concurrentForm.end_time = ''
+    await loadSessions()
+  } catch (cause) {
+    concurrentError.value =
+      (cause as { message?: string }).message ??
+      'Some sessions were created before the error — check the list.'
+    await loadSessions()
+  } finally {
+    concurrentSaving.value = false
   }
 }
 
@@ -415,6 +522,7 @@ function beginEdit(session: ScheduleSession): void {
     speaker: session.speaker ?? '',
     public_visible: session.public_visible !== false,
     requires_checkout: session.requires_checkout === true,
+    summary: session.summary ?? '',
   }
 }
 
@@ -449,6 +557,7 @@ async function saveSession(id: string): Promise<void> {
       speaker: editForm.value.speaker === '' ? null : editForm.value.speaker,
       public_visible: editForm.value.public_visible,
       requires_checkout: editForm.value.requires_checkout,
+      summary: editForm.value.summary.trim() === '' ? null : editForm.value.summary,
     })
     editingSession.value = null
     await loadSessions()
@@ -598,6 +707,19 @@ onMounted(() => {
               label="Outdoor / off-site — track return check-out"
             />
           </div>
+          <UFormField
+            label="Session summary"
+            hint="Used by Reports → Summary and the combined event report."
+            class="mt-2"
+          >
+            <UTextarea
+              v-model="editForm.summary"
+              :rows="3"
+              maxlength="4000"
+              placeholder="What happened in this session?"
+              class="w-full"
+            />
+          </UFormField>
           <div class="mt-2 flex flex-wrap items-center gap-2">
             <UButton
               size="sm"
@@ -823,6 +945,79 @@ onMounted(() => {
       </datalist>
       <p v-if="sessionError !== ''" class="mt-2 text-sm text-red-600">
         {{ sessionError }}
+      </p>
+    </UCard>
+
+    <UCard v-if="props.canEdit" class="mt-4">
+      <template #header>
+        <h3 class="font-semibold">Add concurrent sessions</h3>
+        <p class="text-xs text-gray-500">
+          Same date and time; give each breakout its own name and venue.
+        </p>
+      </template>
+      <div class="grid gap-2 sm:grid-cols-4">
+        <UFormField label="Date">
+          <UInput v-model="concurrentForm.session_date" type="date" class="w-full" />
+        </UFormField>
+        <UFormField label="Starts">
+          <UInput v-model="concurrentForm.start_time" type="time" class="w-full" />
+        </UFormField>
+        <UFormField label="Ends">
+          <UInput v-model="concurrentForm.end_time" type="time" class="w-full" />
+        </UFormField>
+        <UFormField label="Type">
+          <USelect
+            v-model="concurrentForm.session_type"
+            :items="
+              SESSION_TYPE_OPTIONS.map((type: string) => ({
+                label: sessionTypeLabel(type),
+                value: type,
+              }))
+            "
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+      <div class="mt-3 space-y-2">
+        <div
+          v-for="(row, index) in concurrentRows"
+          :key="index"
+          class="grid gap-2 sm:grid-cols-[1.2fr_1fr_1fr_auto]"
+        >
+          <UInput v-model="row.name" placeholder="Session name" class="w-full" />
+          <UInput
+            v-model="row.venue"
+            list="schedule-venues"
+            placeholder="Venue / room"
+            class="w-full"
+          />
+          <USelect v-model="row.speaker" :items="speakerOptions" class="w-full" />
+          <UButton
+            icon="i-lucide-trash-2"
+            color="neutral"
+            variant="ghost"
+            :disabled="concurrentRows.length <= 1"
+            @click="removeConcurrentRow(index)"
+          />
+        </div>
+      </div>
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <UButton
+          label="Add another row"
+          icon="i-lucide-plus"
+          color="neutral"
+          variant="outline"
+          @click="addConcurrentRow"
+        />
+        <UButton
+          label="Create sessions"
+          icon="i-lucide-calendar-plus"
+          :loading="concurrentSaving"
+          @click="createConcurrentSessions"
+        />
+      </div>
+      <p v-if="concurrentError !== ''" class="mt-2 text-sm text-red-600">
+        {{ concurrentError }}
       </p>
     </UCard>
   </div>

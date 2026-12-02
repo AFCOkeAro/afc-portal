@@ -24,6 +24,8 @@ export const EXPENSE_CATEGORIES = [
   'honorarium',
   'equipment',
   'welfare',
+  'resources',
+  'admin_secretariat',
   'other',
 ] as const
 

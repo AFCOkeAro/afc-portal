@@ -70,6 +70,9 @@ export default defineEventHandler(async (event) => {
         body: {
           status: 'retired',
           credential_hash: null,
+          pairing_code_hash: null,
+          pairing_expires_at: null,
+          paired_at: null,
           retired_at: new Date().toISOString(),
           retired_by: scope.session.user.id,
         },

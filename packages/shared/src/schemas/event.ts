@@ -6,7 +6,13 @@
  * form submit a service that ends before it starts.
  */
 import { z } from 'zod'
-import { dateTimeSchema, moneySchema, optionalNote, optionalText } from './common'
+import {
+  dateSchema,
+  dateTimeSchema,
+  moneySchema,
+  optionalNote,
+  optionalText,
+} from './common'
 
 const EVENT_TYPES = [
   'service',
@@ -78,6 +84,12 @@ export const eventFormSchema = z
     speakers_visibility: z.enum(SECTION_VISIBILITIES).default('private'),
     resources_visibility: z.enum(SECTION_VISIBILITIES).default('private'),
     schedule_visibility: z.enum(SECTION_VISIBILITIES).default('private'),
+    /** Recurring series (0100). The parent is created by the route. */
+    recurrence: z.enum(['none', 'weekly', 'monthly']).default('none'),
+    recurrence_until: dateSchema.optional(),
+    /** 'none' means no registration list, but feedback and attendance still apply. */
+    registration_mode: z.enum(['list', 'none']).default('list'),
+    feedback_enabled: z.boolean().default(false),
     /**
      * AFC-871 slice 2: programme section content (staff-managed jsonb
      * arrays). Optional so existing drafts validate and older staff forms
@@ -114,6 +126,23 @@ export const eventFormSchema = z
           code: z.ZodIssueCode.custom,
           path: ['age_max'],
           message: 'The maximum age must not be below the minimum age',
+        })
+      }
+    }
+    if (form.recurrence !== 'none' && !form.recurrence_until) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['recurrence_until'],
+        message: 'Choose the date the series ends',
+      })
+    }
+    if (form.recurrence_until) {
+      const startDay = new Date(form.start_at).toISOString().slice(0, 10)
+      if (form.recurrence_until < startDay) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['recurrence_until'],
+          message: 'The series must end on or after its first occurrence',
         })
       }
     }
@@ -186,6 +215,10 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     speakers_visibility: form.speakers_visibility,
     resources_visibility: form.resources_visibility,
     schedule_visibility: form.schedule_visibility,
+    recurrence: form.recurrence,
+    recurrence_until: form.recurrence_until ?? null,
+    registration_mode: form.registration_mode,
+    feedback_enabled: form.feedback_enabled,
     // AFC-871 slice 2: only send section arrays the form actually carries,
     // so an older staff form that knows nothing about sections cannot wipe
     // them to [] by omitting the keys.

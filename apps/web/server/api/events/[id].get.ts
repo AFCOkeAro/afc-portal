@@ -45,6 +45,12 @@ const EVENT_FIELDS = [
   'speakers',
   'resources',
   'schedule',
+  'series_id',
+  'is_series',
+  'recurrence',
+  'recurrence_until',
+  'registration_mode',
+  'feedback_enabled',
 ]
 
 const REGISTRATION_FIELDS = [

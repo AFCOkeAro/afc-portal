@@ -76,6 +76,7 @@ export default defineEventHandler(
     const eventFilter: Record<string, unknown> = {
       visibility: { _eq: 'public' },
       status: { _eq: 'published' },
+      is_series: { _eq: false },
     }
     if (filters.date_from) eventFilter.start_at = { _gte: filters.date_from }
     if (filters.date_to) {

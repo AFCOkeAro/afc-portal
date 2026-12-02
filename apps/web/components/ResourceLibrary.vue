@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RESOURCE_KINDS } from '@afc/shared'
+import { RESOURCE_KINDS, RESOURCE_ROLES } from '@afc/shared'
 
 /**
  * Resource library (AFC-844): the approved shelf plus the approval queue.
@@ -30,6 +30,8 @@ interface LibraryItem {
   url: string | null
   file_id: string | null
   status: string
+  visibility: string | null
+  allowed_roles: string[] | null
 }
 
 interface SessionOption {
@@ -64,7 +66,21 @@ const newItem = ref({
   url: '',
   speaker: '',
   session: '',
+  visibility: 'public',
+  allowed_roles: [] as string[],
 })
+const VISIBILITY_OPTIONS = [
+  { label: 'Public — appears on the event page', value: 'public' },
+  { label: 'All staff', value: 'staff' },
+  { label: 'Managers only', value: 'managers' },
+  { label: 'Specific roles', value: 'roles' },
+]
+const ROLE_OPTIONS = RESOURCE_ROLES.map((role: string) => ({
+  label: role
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (letter: string) => letter.toUpperCase()),
+  value: role,
+}))
 const sessionOptions = ref<SessionOption[]>([])
 const sessionFilter = ref('')
 const pickedFile = ref<File | null>(null)
@@ -75,6 +91,26 @@ const actionError = ref('')
 
 function kindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind
+}
+
+function visibilityLabel(item: LibraryItem): string {
+  const value = item.visibility ?? 'public'
+  if (value === 'roles') {
+    const roles = (item.allowed_roles ?? []).map((role) =>
+      String(role).replace(/_/g, ' '),
+    )
+    return roles.length > 0 ? `Roles: ${roles.join(', ')}` : 'Specific roles'
+  }
+  if (value === 'staff') return 'All staff'
+  if (value === 'managers') return 'Managers only'
+  return 'Public'
+}
+
+function toggleRole(role: string, checked: boolean): void {
+  const next = new Set(newItem.value.allowed_roles)
+  if (checked) next.add(role)
+  else next.delete(role)
+  newItem.value.allowed_roles = [...next]
 }
 
 function itemHref(item: LibraryItem): string {
@@ -188,6 +224,9 @@ async function addItem(): Promise<void> {
       ...(fileId ? { file_id: fileId } : {}),
       ...(newItem.value.speaker === '' ? {} : { speaker: newItem.value.speaker }),
       ...(newItem.value.session === '' ? {} : { session: newItem.value.session }),
+      visibility: newItem.value.visibility,
+      allowed_roles:
+        newItem.value.visibility === 'roles' ? newItem.value.allowed_roles : [],
     })
     newItem.value = {
       title: '',
@@ -196,6 +235,8 @@ async function addItem(): Promise<void> {
       url: '',
       speaker: '',
       session: '',
+      visibility: 'public',
+      allowed_roles: [],
     }
     pickedFile.value = null
     pickedName.value = ''
@@ -271,6 +312,12 @@ onMounted(() => {
           class="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
         >
           <UBadge color="neutral" variant="subtle">{{ kindLabel(item.kind) }}</UBadge>
+          <UBadge
+            :color="(item.visibility ?? 'public') === 'public' ? 'neutral' : 'warning'"
+            variant="subtle"
+          >
+            {{ visibilityLabel(item) }}
+          </UBadge>
           <UBadge v-if="item.session_name" color="info" variant="subtle">{{
             item.session_name
           }}</UBadge>
@@ -380,6 +427,25 @@ onMounted(() => {
             {{ pickedName }}
           </p>
         </UFormField>
+        <UFormField label="Who can see it">
+          <USelect
+            v-model="newItem.visibility"
+            :items="VISIBILITY_OPTIONS"
+            class="w-full"
+          />
+        </UFormField>
+        <div v-if="newItem.visibility === 'roles'" class="sm:col-span-2">
+          <p class="mb-1 text-sm font-medium">Allowed roles</p>
+          <div class="grid gap-1 sm:grid-cols-3">
+            <UCheckbox
+              v-for="role in ROLE_OPTIONS"
+              :key="role.value"
+              :model-value="newItem.allowed_roles.includes(role.value)"
+              :label="role.label"
+              @update:model-value="toggleRole(role.value, $event)"
+            />
+          </div>
+        </div>
         <UFormField label="Shared by (speaker)" class="sm:col-span-2">
           <USelect
             v-model="newItem.speaker"
