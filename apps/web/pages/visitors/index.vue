@@ -136,6 +136,41 @@ const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
+const sortKey = ref('visit_date')
+const sortDir = ref<'asc' | 'desc'>('desc')
+
+function toggleSort(key: string): void {
+  if (sortKey.value === key) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortKey.value = key
+    sortDir.value = 'asc'
+  }
+}
+
+const sortedRows = computed(() => {
+  const dir = sortDir.value === 'asc' ? 1 : -1
+  const value = (row: VisitorRow): string => {
+    switch (sortKey.value) {
+      case 'name':
+        return name(row).toLowerCase()
+      case 'branch':
+        return (row.branch_name ?? '').toLowerCase()
+      case 'age_group':
+        return String(row.age_group ?? '')
+      case 'follow_up':
+        return row.next_follow_up_date ?? ''
+      case 'status':
+        return String(row.status ?? '')
+      default:
+        return row.visit_date ?? ''
+    }
+  }
+  return [...rows.value].sort(
+    (a: VisitorRow, b: VisitorRow) => value(a).localeCompare(value(b)) * dir,
+  )
+})
+
 const statusOptions = [
   { label: 'Open follow-ups', value: 'open' },
   { label: 'New', value: 'new' },
@@ -273,18 +308,54 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Visitor</th>
-                <th class="px-3 py-2 font-medium">Visit</th>
-                <th class="px-3 py-2 font-medium">Branch</th>
-                <th class="px-3 py-2 font-medium">Age group</th>
-                <th class="px-3 py-2 font-medium">Follow-up</th>
-                <th class="px-3 py-2 font-medium">Status</th>
+                <SortableTh
+                  label="Visitor"
+                  sort-key="name"
+                  :active-key="sortKey"
+                  :direction="sortDir"
+                  @sort="toggleSort"
+                />
+                <SortableTh
+                  label="Visit"
+                  sort-key="visit_date"
+                  :active-key="sortKey"
+                  :direction="sortDir"
+                  @sort="toggleSort"
+                />
+                <SortableTh
+                  label="Branch"
+                  sort-key="branch"
+                  :active-key="sortKey"
+                  :direction="sortDir"
+                  @sort="toggleSort"
+                />
+                <SortableTh
+                  label="Age group"
+                  sort-key="age_group"
+                  :active-key="sortKey"
+                  :direction="sortDir"
+                  @sort="toggleSort"
+                />
+                <SortableTh
+                  label="Follow-up"
+                  sort-key="follow_up"
+                  :active-key="sortKey"
+                  :direction="sortDir"
+                  @sort="toggleSort"
+                />
+                <SortableTh
+                  label="Status"
+                  sort-key="status"
+                  :active-key="sortKey"
+                  :direction="sortDir"
+                  @sort="toggleSort"
+                />
                 <th class="px-3 py-2"><span class="sr-only">Open</span></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr
-                v-for="visitor in rows"
+                v-for="visitor in sortedRows"
                 :key="visitor.id"
                 class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >

@@ -52,6 +52,42 @@ const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
+const sortKey = ref('name')
+const sortDir = ref<'asc' | 'desc'>('asc')
+
+function toggleSort(key: string): void {
+  if (sortKey.value === key) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortKey.value = key
+    sortDir.value = 'asc'
+  }
+}
+
+const sortedRows = computed(() => {
+  const dir = sortDir.value === 'asc' ? 1 : -1
+  const value = (row: HouseholdRow): string | number => {
+    switch (sortKey.value) {
+      case 'branch':
+        return (row.branch_name ?? '').toLowerCase()
+      case 'members':
+        return Number(row.member_count ?? 0)
+      case 'wedding_date':
+        return row.wedding_date ?? ''
+      default:
+        return (row.name ?? '').toLowerCase()
+    }
+  }
+  return [...rows.value].sort((a: HouseholdRow, b: HouseholdRow) => {
+    const left = value(a)
+    const right = value(b)
+    if (typeof left === 'number' && typeof right === 'number') {
+      return (left - right) * dir
+    }
+    return String(left).localeCompare(String(right)) * dir
+  })
+})
+
 const branches = await useAsyncData('households-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
@@ -132,16 +168,40 @@ function formatDate(value: string | null | undefined): string {
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Household</th>
-              <th class="px-3 py-2 font-medium">Branch</th>
-              <th class="px-3 py-2 font-medium">Members</th>
-              <th class="px-3 py-2 font-medium">Wedding date</th>
+              <SortableTh
+                label="Household"
+                sort-key="name"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                label="Branch"
+                sort-key="branch"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                label="Members"
+                sort-key="members"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                label="Wedding date"
+                sort-key="wedding_date"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="toggleSort"
+              />
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
             <tr
-              v-for="household in rows"
+              v-for="household in sortedRows"
               :key="household.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
