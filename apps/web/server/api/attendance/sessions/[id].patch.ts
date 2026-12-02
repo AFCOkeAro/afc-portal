@@ -1,0 +1,94 @@
+import { attendanceSessionSchedulePatchSchema } from '@afc/shared'
+import {
+  findScopedItem,
+  getPortalScope,
+  requireCan,
+  throwStoreUnavailable,
+  throwValidation,
+  updateItem,
+} from '../../../utils/portal'
+
+/**
+ * PATCH /api/attendance/sessions/:id — edit the schedule detail of one
+ * session (type, name, date, start/end time, venue, speaker) without touching
+ * its capture counts. The type is deliberately editable: a programme can
+ * change from "talk" to "panel" after the line-up moves.
+ */
+export default defineEventHandler(async (event) => {
+  const scope = await getPortalScope(event)
+  requireCan(scope, 'attendance_sessions', 'update')
+
+  const id = getRouterParam(event, 'id')
+  if (!id)
+    throw createError({ statusCode: 400, statusMessage: 'A session id is required' })
+
+  try {
+    const session = await findScopedItem<{ id: string; event: string | null }>(
+      event,
+      scope,
+      'attendance_sessions',
+      id,
+      { fields: ['id', 'event'] },
+    )
+
+    const parsed = attendanceSessionSchedulePatchSchema.safeParse(await readBody(event))
+    if (!parsed.success) throwValidation(parsed.error)
+    const form = parsed.data
+
+    const patch: Record<string, unknown> = {}
+    if (form.session_date !== undefined) patch.session_date = form.session_date
+    if (form.session_type !== undefined) patch.session_type = form.session_type
+    if (form.session_name !== undefined) patch.session_name = form.session_name
+    if (form.start_time !== undefined)
+      patch.start_time = form.start_time === '' ? null : form.start_time
+    if (form.end_time !== undefined)
+      patch.end_time = form.end_time === '' ? null : form.end_time
+    if (form.venue !== undefined) patch.venue = form.venue === '' ? null : form.venue
+    if (form.speaker !== undefined)
+      patch.speaker = form.speaker === '' ? null : form.speaker
+
+    if (Object.keys(patch).length === 0) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Nothing to update',
+        data: { code: 'validation_error' },
+      })
+    }
+
+    if (typeof patch.speaker === 'string' && patch.speaker !== '') {
+      if (!session.event) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'This session is not linked to a programme',
+          data: { code: 'speaker_without_event' },
+        })
+      }
+      const speaker = await findScopedItem<{ id: string; event: string }>(
+        event,
+        scope,
+        'event_speakers',
+        patch.speaker,
+        { fields: ['id', 'event'] },
+      )
+      if (String(speaker.event) !== String(session.event)) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'That speaker is booked for a different programme',
+          data: { code: 'speaker_event_mismatch' },
+        })
+      }
+    }
+
+    const updated = await updateItem<Record<string, unknown>>(
+      event,
+      scope,
+      'attendance_sessions',
+      id,
+      patch,
+    )
+    return { data: updated }
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) throw error
+    throwStoreUnavailable(error, 'attendance_store', '0088')
+  }
+})

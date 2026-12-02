@@ -429,6 +429,9 @@ RESET ROLE;
 
 \i services/directus/schema/migrations/20261020_0023_attendance_sessions.sql
 
+-- AFC-1400: restore the 0088 schedule detail after the bare 0023 re-apply.
+\i services/directus/schema/migrations/20261202_0088_session_schedule_details.sql
+
 -- AFC-826: re-add the parked 0050 FK now the sessions register is back.
 ALTER TABLE session_activities ADD CONSTRAINT session_activities_session_fkey
   FOREIGN KEY (session) REFERENCES attendance_sessions(id) ON DELETE CASCADE;

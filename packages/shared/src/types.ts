@@ -398,6 +398,13 @@ export type AttendanceSessionType =
   | 'youth_service'
   | 'revival_service'
   | 'special'
+  | 'breakout'
+  | 'panel'
+  | 'talk'
+  | 'q_and_a'
+  | 'workshop'
+  | 'worship'
+  | 'other'
 
 export interface AttendanceSession {
   id: string
@@ -411,6 +418,10 @@ export interface AttendanceSession {
   service: string | null
   event: string | null
   session_name: string
+  start_time: string | null
+  end_time: string | null
+  venue: string | null
+  speaker: string | null
   headcount_total: number | null
   headcount_men: number | null
   headcount_women: number | null
