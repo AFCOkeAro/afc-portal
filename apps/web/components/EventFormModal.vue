@@ -242,7 +242,7 @@ async function submit(): Promise<void> {
         </div>
 
         <UFormField label="Summary" :error="fieldErrors.summary">
-          <UInput v-model="form.summary" class="w-full" />
+          <UTextarea v-model="form.summary" :rows="3" class="w-full" />
         </UFormField>
 
         <div class="grid gap-4 sm:grid-cols-2">
