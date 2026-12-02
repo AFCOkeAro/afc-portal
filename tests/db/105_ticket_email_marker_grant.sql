@@ -114,9 +114,10 @@ DO $$
 DECLARE
   -- The complete UPDATE ceiling for directus_app on
   -- event_registrations after 0075: 0021's 25 named columns +
-  -- 0070's idempotency_key + the marker (27). Alphabetical, pinned
-  -- exactly, so a widening fails here and a lost grant fails here.
-  v_upd text := 'age_group,allergies,amount_expected,amount_paid,branch,consent_signed_at,date_of_birth,email,emergency_contact_name,emergency_contact_phone,group_code,guardian_consent,guardian_email,guardian_name,guardian_phone,idempotency_key,medical_notes,payment_reference,payment_status,person,phone,registrant_first_name,registrant_last_name,registration_status,source,ticket_code,ticket_email_sent_at';
+  -- 0070's idempotency_key + the marker + 0096's three check-in
+  -- attribution columns (30). Alphabetical, pinned exactly, so a widening
+  -- fails here and a lost grant fails here.
+  v_upd text := 'age_group,allergies,amount_expected,amount_paid,branch,check_in_device,check_in_method,checked_in_at,checked_in_by,consent_signed_at,date_of_birth,email,emergency_contact_name,emergency_contact_phone,group_code,guardian_consent,guardian_email,guardian_name,guardian_phone,idempotency_key,medical_notes,payment_reference,payment_status,person,phone,registrant_first_name,registrant_last_name,registration_status,source,ticket_code,ticket_email_sent_at';
   -- The INSERT ceiling: 0021's 26 named columns + idempotency_key.
   -- No marker: the column is server-stamped through the PATCH after a
   -- successful send, never an insert field.
@@ -143,7 +144,7 @@ BEGIN
         AND has_column_privilege('directus_app', 'public.event_registrations',
           c.column_name, 'UPDATE')),
     v_upd, 'ticket-email-marker',
-    'the UPDATE set is exactly 0021 (25) + idempotency_key (0070) + ticket_email_sent_at (0075)');
+    'the UPDATE set is exactly 0021 (25) + idempotency_key (0070) + ticket_email_sent_at (0075) + check-in attribution (0096)');
 
   -- Exact INSERT column set: no marker, no widening.
   PERFORM test_support.assert_equals(
@@ -208,7 +209,7 @@ END $$;
 
 DO $$
 DECLARE
-  v_upd text := 'age_group,allergies,amount_expected,amount_paid,branch,consent_signed_at,date_of_birth,email,emergency_contact_name,emergency_contact_phone,group_code,guardian_consent,guardian_email,guardian_name,guardian_phone,idempotency_key,medical_notes,payment_reference,payment_status,person,phone,registrant_first_name,registrant_last_name,registration_status,source,ticket_code,ticket_email_sent_at';
+  v_upd text := 'age_group,allergies,amount_expected,amount_paid,branch,check_in_device,check_in_method,checked_in_at,checked_in_by,consent_signed_at,date_of_birth,email,emergency_contact_name,emergency_contact_phone,group_code,guardian_consent,guardian_email,guardian_name,guardian_phone,idempotency_key,medical_notes,payment_reference,payment_status,person,phone,registrant_first_name,registrant_last_name,registration_status,source,ticket_code,ticket_email_sent_at';
 BEGIN
   PERFORM test_support.assert_true(
     NOT has_column_privilege('directus_app', 'public.event_registrations',
@@ -231,9 +232,7 @@ BEGIN
         AND c.table_name = 'event_registrations'
         AND has_column_privilege('directus_app', 'public.event_registrations',
           c.column_name, 'UPDATE')),
-    (SELECT string_agg(f, ',' ORDER BY f)
-       FROM unnest(string_to_array(v_upd, ',')) AS f
-      WHERE f <> 'ticket_email_sent_at'),
+    (SELECT array_to_string(array_remove(string_to_array(v_upd, ','), 'ticket_email_sent_at'), ',')),
     'ticket-email-marker',
     'rollback: the UPDATE set returns to exactly 0021 (25) + idempotency_key -- nothing else moved');
   PERFORM test_support.assert_raises('directus_app',
@@ -249,7 +248,7 @@ END $$;
 
 DO $$
 DECLARE
-  v_upd text := 'age_group,allergies,amount_expected,amount_paid,branch,consent_signed_at,date_of_birth,email,emergency_contact_name,emergency_contact_phone,group_code,guardian_consent,guardian_email,guardian_name,guardian_phone,idempotency_key,medical_notes,payment_reference,payment_status,person,phone,registrant_first_name,registrant_last_name,registration_status,source,ticket_code,ticket_email_sent_at';
+  v_upd text := 'age_group,allergies,amount_expected,amount_paid,branch,check_in_device,check_in_method,checked_in_at,checked_in_by,consent_signed_at,date_of_birth,email,emergency_contact_name,emergency_contact_phone,group_code,guardian_consent,guardian_email,guardian_name,guardian_phone,idempotency_key,medical_notes,payment_reference,payment_status,person,phone,registrant_first_name,registrant_last_name,registration_status,source,ticket_code,ticket_email_sent_at';
 BEGIN
   PERFORM test_support.assert_true(
     has_column_privilege('directus_app', 'public.event_registrations',

@@ -9,8 +9,12 @@ import {
   listItems,
   throwStoreUnavailable,
   updateItem,
+  type PortalScope,
 } from '../../../utils/portal'
 import { requireEventArea } from '../../../utils/event-access'
+import { directusAdminToken } from '../../../utils/directus-admin'
+import { directusFetch } from '../../../utils/directus'
+import { resolveDeviceForEvent, touchDevice } from '../../../utils/device-auth'
 
 const CHECKIN_FIELDS = [
   'id',
@@ -26,6 +30,10 @@ const CHECKIN_FIELDS = [
   'age_group',
   'date_of_birth',
   'guardian_consent',
+  'checked_in_at',
+  'check_in_method',
+  'check_in_device',
+  'checked_in_by',
 ]
 
 /**
@@ -40,26 +48,41 @@ const CHECKIN_FIELDS = [
  * Checking in an already-attended row is idempotent, not an error.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
   const id = getRouterParam(event, 'id')
   if (!id)
     throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
 
-  await requireEventArea(event, scope, id, 'registration', {
-    collection: 'event_registrations',
-    action: 'update',
-  })
-  // AFC-566: scope-gate + roster read below hit 0021 registers.
-  // Unreadable store → named error, never a bare 500; the deliberate
-  // check-in 400/404/409s below pass through untouched.
-  try {
-    await findScopedItem(event, scope, 'events', id, {
-      fields: ['id'],
-      scope: eventScopeFilter(scope),
+  // Two ways in: a staff session, or an enrolled device credential. The
+  // device path is resolved BEFORE any registrant is looked up, so a retired
+  // or foreign device learns nothing about who is attending. A valid device
+  // still goes through the same kiosk (child/consent) gate below.
+  const deviceToken = String(getHeader(event, 'x-afc-device-token') ?? '').trim()
+  const device = deviceToken ? await resolveDeviceForEvent(event, id, deviceToken) : null
+
+  let scope: PortalScope
+  if (device) {
+    // The device is the authorization. All reads/writes below run with the
+    // server administrator token, scoped explicitly to this event.
+    scope = { token: await directusAdminToken(event) } as PortalScope
+    await touchDevice(event, device.id)
+  } else {
+    scope = await getPortalScope(event)
+    await requireEventArea(event, scope, id, 'registration', {
+      collection: 'event_registrations',
+      action: 'update',
     })
-  } catch (error) {
-    if ((error as { statusCode?: number })?.statusCode) throw error
-    throwStoreUnavailable(error, 'event_store', '0021')
+    // AFC-566: scope-gate + roster read below hit 0021 registers.
+    // Unreadable store → named error, never a bare 500; the deliberate
+    // check-in 400/404/409s below pass through untouched.
+    try {
+      await findScopedItem(event, scope, 'events', id, {
+        fields: ['id'],
+        scope: eventScopeFilter(scope),
+      })
+    } catch (error) {
+      if ((error as { statusCode?: number })?.statusCode) throw error
+      throwStoreUnavailable(error, 'event_store', '0021')
+    }
   }
 
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
@@ -110,7 +133,14 @@ export default defineEventHandler(async (event) => {
 
   const row = resolution.row as Record<string, unknown>
   if (row.registration_status === 'attended') {
-    return { data: { ...row, id: String(row.id) }, meta: { already: true } }
+    return {
+      data: { ...row, id: String(row.id) },
+      meta: {
+        already: true,
+        method: device ? 'kiosk' : 'staff',
+        device: device?.label ?? null,
+      },
+    }
   }
   if (row.registration_status === 'cancelled') {
     throw createError({
@@ -124,7 +154,7 @@ export default defineEventHandler(async (event) => {
   // kiosk check-in records nothing (wireframe S3 K5/K6). Staffed desks send
   // no mode and are unaffected — an usher may still check in a child or take
   // consent at the desk. This narrows the kiosk path only; it grants nothing.
-  if (String(body.mode ?? '') === 'kiosk') {
+  if (device || String(body.mode ?? '') === 'kiosk') {
     const refusal = kioskCheckInRefusal(row)
     if (refusal === 'child') {
       throw createError({
@@ -149,15 +179,61 @@ export default defineEventHandler(async (event) => {
       })
     }
   }
+  // A staff check-in may name the station it was performed at. The station is
+  // validated as an active Station for this event before the write, so a stale
+  // or foreign id cannot be attributed to the row.
+  let station: { id: string; label: string } | null = null
+  if (!device && String(body.station ?? '').trim() !== '') {
+    const accessToken = await directusAdminToken(event)
+    const rows = await directusFetch<{ data: Array<{ id: string; label: string }> }>(
+      event,
+      '/items/event_devices',
+      {
+        accessToken,
+        query: {
+          filter: {
+            id: { _eq: String(body.station).trim() },
+            event: { _eq: id },
+            kind: { _eq: 'station' },
+            status: { _eq: 'active' },
+          },
+          fields: 'id,label',
+          limit: 1,
+        },
+      },
+    )
+    station = rows.data[0] ?? null
+    if (!station) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'That check-in station is not active for this event',
+        data: { code: 'station_refused' },
+      })
+    }
+  }
   try {
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,
       'event_registrations',
       String(row.id),
-      { registration_status: 'attended' },
+      {
+        registration_status: 'attended',
+        checked_in_at: new Date().toISOString(),
+        check_in_method: device ? 'kiosk' : 'staff',
+        check_in_device: device ? device.id : (station?.id ?? null),
+        checked_in_by: device ? null : scope.session.user.id,
+      },
     )
-    return { data: { ...updated, id: String(updated.id) }, meta: { already: false } }
+    if (station) await touchDevice(event, station.id)
+    return {
+      data: { ...updated, id: String(updated.id) },
+      meta: {
+        already: false,
+        method: device ? 'kiosk' : 'staff',
+        device: device?.label ?? station?.label ?? null,
+      },
+    }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'event_store', '0021')

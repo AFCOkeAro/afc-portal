@@ -7,7 +7,8 @@
 -- half of the US-A1..A4 promise -- the half a crafted HTTP request cannot
 -- change:
 --
---   71.1  seed          -- eleven service_type_definitions (§3.1 key set);
+--   71.1  seed          -- eighteen service_type_definitions (§3.1 key set
+--                           plus the seven programme formats);
 --                         every category key in every definition is a legal
 --                         attendance_counts category (the capture form can only
 --                         offer what the child table can store); the
@@ -107,13 +108,13 @@ ON CONFLICT (id) DO NOTHING;
 DO $$
 BEGIN
   PERFORM test_support.assert_true(
-    (SELECT count(*) FROM service_type_definitions) = 11,
-    'attendance', 'eleven seeded service types');
+    (SELECT count(*) FROM service_type_definitions) = 18,
+    'attendance', 'eighteen seeded service types (11 church + 7 programme)');
 
   PERFORM test_support.assert_equals(
     (SELECT string_agg(key, ',' ORDER BY key) FROM service_type_definitions),
-    'camp,department,devotional,elementary,event,midweek,revival_service,special,sunday_school,sunday_service,youth_service',
-    'attendance', 'the seeded key set is exactly the §3.1 list');
+    'breakout,camp,department,devotional,elementary,event,midweek,other,panel,q_and_a,revival_service,special,sunday_school,sunday_service,talk,workshop,worship,youth_service',
+    'attendance', 'the seeded key set is the §3.1 list plus the programme formats');
 
   PERFORM test_support.assert_true(
     (SELECT count(*) FROM service_type_definitions WHERE status <> 'active') = 0,
@@ -151,8 +152,8 @@ END $$;
 DO $$
 BEGIN
   PERFORM test_support.assert_true(
-    (SELECT count(*) FROM service_type_definitions) = 11,
-    'attendance', 'rerun: still eleven service types');
+    (SELECT count(*) FROM service_type_definitions) = 18,
+    'attendance', 'rerun: still eighteen service types');
 
   -- The backfill fired during the rerun: session A maps five legacy columns,
   -- session B maps two (the rest are NULL), session C maps none (all NULL).

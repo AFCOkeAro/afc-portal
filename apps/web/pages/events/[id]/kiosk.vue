@@ -64,6 +64,8 @@ const nameInput = ref('')
 const stage = ref<Stage>('idle')
 const result = ref<DoneResult | null>(null)
 const deviceRefused = ref(false)
+const deviceRefusalMessage = ref('')
+const deviceToken = ref('')
 const syncMessage = ref('')
 const eventTitle = ref('Church event')
 let clearTimer: ReturnType<typeof setTimeout> | null = null
@@ -117,6 +119,45 @@ function scheduleAutoClear(): void {
   clearTimer = setTimeout(startOver, 12000)
 }
 
+/**
+ * The one-time device credential arrives in the URL fragment (never the
+ * query, so it is not sent to the server in a request line or proxy log).
+ * It is moved into this tablet's localStorage and stripped from the address
+ * bar; later check-ins send it as a header.
+ */
+const DEVICE_KEY = `afc.kiosk.device.v1.${id}`
+
+function readDeviceToken(): string {
+  let stored = ''
+  try {
+    stored = localStorage.getItem(DEVICE_KEY) ?? ''
+  } catch {
+    stored = ''
+  }
+  const raw = window.location.hash.replace(/^#/, '')
+  if (raw) {
+    const fromHash = new URLSearchParams(raw).get('device')?.trim() ?? ''
+    if (fromHash) {
+      try {
+        localStorage.setItem(DEVICE_KEY, fromHash)
+      } catch {
+        /* Private mode: the link still works for this page load. */
+      }
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search,
+      )
+      return fromHash
+    }
+  }
+  return stored
+}
+
+onMounted(() => {
+  deviceToken.value = readDeviceToken()
+})
+
 /** The one-row query the confirm screen sends — exactly one of the two. */
 function currentQuery(): { ticket_code?: string; name?: string } | null {
   const ticket = ticketInput.value.trim()
@@ -160,9 +201,12 @@ async function postCheckIn(query: {
   // server's terminal code (checkin_child, …), which lives nested at
   // error.data.data.code — the wrapper normalises that away. Same route,
   // same cookies, same gate; only the error shape is richer.
+  if (!deviceToken.value) deviceToken.value = readDeviceToken()
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (deviceToken.value) headers['x-afc-device-token'] = deviceToken.value
   const response = await fetch(`/api/events/${id}/check-in`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ ...query, mode: 'kiosk' }),
   })
   const body = (await response.json().catch(() => ({}))) as {
@@ -252,8 +296,14 @@ async function confirmCheckIn(): Promise<void> {
   } catch (cause) {
     const status = failureStatus(cause)
     if (status === 401 || status === 403) {
-      // This tablet holds no check-in grant: amber device state, and the
-      // intent stays pending for a grant-holding replay — never dropped.
+      // This tablet holds no check-in grant, or its credential was retired:
+      // amber device state, and the intent stays pending for a grant-holding
+      // replay — never dropped.
+      const code = extractCheckInCode(cause)
+      deviceRefusalMessage.value =
+        code === 'device_refused'
+          ? 'This device is not enrolled for this event. Please go to the welcome desk.'
+          : 'This tablet is not signed in. Please go to the welcome desk.'
       deviceRefused.value = true
       stage.value = 'idle'
       return
@@ -386,7 +436,8 @@ function handleOnline(): void {
           <span aria-hidden="true">! </span>This tablet cannot check anyone in today
         </h2>
         <p>
-          Please go to the <strong>usherer's desk</strong>. An usherer can check you in by
+          {{ deviceRefusalMessage }}
+          Please go to the <strong>welcome desk</strong>; an usher can check you in by
           name.
         </p>
       </div>
@@ -609,7 +660,7 @@ function handleOnline(): void {
     </section>
 
     <footer class="kiosk__foot">
-      <span>No staff login on this device</span>
+      <span>{{ deviceToken ? 'Enrolled kiosk' : 'No staff login on this device' }}</span>
       <span>No bulk roster on this screen</span>
     </footer>
   </main>
