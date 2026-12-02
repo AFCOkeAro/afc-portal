@@ -39,6 +39,12 @@ ALTER TABLE people
   ADD COLUMN IF NOT EXISTS other_area varchar(160),
   ADD COLUMN IF NOT EXISTS other_branch varchar(160);
 
+-- The legacy education CHECK predates the new ladder. Drop it before the
+-- value conversion, then re-add the wider set once the rows are mapped.
+ALTER TABLE people DROP CONSTRAINT IF EXISTS people_education_level_valid;
+UPDATE people SET education_level = 'post_tertiary'
+ WHERE education_level = 'postgraduate';
+
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -90,6 +96,11 @@ BEGIN
       CHECK (member_origin IN ('member','other_area','visitor'));
   END IF;
 END $$;
+
+ALTER TABLE people DROP CONSTRAINT IF EXISTS people_education_level_valid;
+ALTER TABLE people ADD CONSTRAINT people_education_level_valid
+  CHECK (education_level IS NULL OR education_level IN
+    ('none', 'primary', 'secondary', 'post_secondary', 'undergraduate', 'post_tertiary'));
 
 COMMENT ON COLUMN people.alternate_phone IS
   'AFC-1355: optional second phone/WhatsApp number from the membership form.';
@@ -218,7 +229,3 @@ AFC Oke Aro',
   true
 )
 ON CONFLICT (key) DO NOTHING;
-
--- Existing legacy education value maps into the new ladder.
-UPDATE people SET education_level = 'post_tertiary'
- WHERE education_level = 'postgraduate';
