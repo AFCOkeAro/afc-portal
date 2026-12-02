@@ -133,7 +133,7 @@ describe('detail shell (§A): hero plus 6 tabs', () => {
     assert.match(src, /canAttendance/)
     assert.match(src, /serviceTypeDefinitions/)
     assert.match(src, /reportSubtabs/)
-    assert.match(src, /entry\.id !== 'attendance' \|\| canAttendance\.value/)
+    assert.match(src, /entry\.id !== 'flyer' \|\| canManageFlyer\.value/)
   })
 
   it('tabs deep-link through ?tab=', () => {
