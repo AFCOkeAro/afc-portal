@@ -256,12 +256,7 @@ async function submit(): Promise<void> {
 
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField label="Phone" :error="fieldErrors.phone">
-            <UInput
-              v-model="form.phone"
-              type="tel"
-              class="w-full"
-              placeholder="08012345678"
-            />
+            <PhoneInput v-model="form.phone" name="phone" placeholder="803 123 4567" />
           </UFormField>
           <UFormField label="Email" :error="fieldErrors.email">
             <UInput v-model="form.email" type="email" class="w-full" />

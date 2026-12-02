@@ -18,7 +18,7 @@ export interface MembershipClaim {
   pid: string
   /** lower-cased email captured in step 1 */
   email: string
-  /** normalized 11-digit phone captured in step 1 */
+  /** canonical E.164 digits (no +) captured in step 1 */
   phone: string
   /** Turnstile was verified before this token was issued */
   tv: boolean

@@ -51,7 +51,7 @@ const wizardPhoneSchema = z
   .string()
   .trim()
   .refine((value) => value === '' || phoneSchema.safeParse(value).success, {
-    message: 'Expected a Nigerian mobile number',
+    message: 'Enter a valid phone number with country code',
   })
   .optional()
 

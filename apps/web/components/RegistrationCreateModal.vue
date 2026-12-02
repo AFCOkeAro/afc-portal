@@ -160,12 +160,7 @@ async function submit(): Promise<void> {
 
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField label="Phone" :error="fieldErrors.phone">
-            <UInput
-              v-model="form.phone"
-              type="tel"
-              class="w-full"
-              placeholder="08012345678"
-            />
+            <PhoneInput v-model="form.phone" name="phone" placeholder="803 123 4567" />
           </UFormField>
           <UFormField label="Email" :error="fieldErrors.email">
             <UInput v-model="form.email" type="email" class="w-full" />
@@ -191,7 +186,11 @@ async function submit(): Promise<void> {
             <UInput v-model="form.guardian_name" class="w-full" />
           </UFormField>
           <UFormField label="Guardian phone" :error="fieldErrors.guardian_phone">
-            <UInput v-model="form.guardian_phone" type="tel" class="w-full" />
+            <PhoneInput
+              v-model="form.guardian_phone"
+              name="guardian_phone"
+              placeholder="803 123 4567"
+            />
           </UFormField>
         </div>
 
@@ -224,7 +223,11 @@ async function submit(): Promise<void> {
               label="Emergency phone"
               :error="fieldErrors.emergency_contact_phone"
             >
-              <UInput v-model="form.emergency_contact_phone" type="tel" class="w-full" />
+              <PhoneInput
+                v-model="form.emergency_contact_phone"
+                name="emergency_contact_phone"
+                placeholder="803 123 4567"
+              />
             </UFormField>
           </div>
         </template>

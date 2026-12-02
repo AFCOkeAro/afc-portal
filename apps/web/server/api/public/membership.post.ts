@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { canonicalPhoneDigits, normalizePhoneE164 } from '@afc/shared'
 import { z } from 'zod'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
 import { signMembershipToken } from '../../utils/membership-token'
@@ -89,17 +90,9 @@ function normalizeEmail(value: string | null | undefined): string {
     .toLowerCase()
 }
 
-function normalizePhone(value: string | null | undefined): string {
-  let digits = String(value ?? '').replace(/\D/g, '')
-  if (digits.length === 13 && digits.startsWith('234')) {
-    digits = '0' + digits.slice(3)
-  }
-  return digits
-}
-
+/** Stored E.164 shape, or null when the number is not usable. */
 function normalizePhoneOrNull(value: string | null | undefined): string | null {
-  const digits = normalizePhone(value)
-  return digits.length === 11 && digits.startsWith('0') ? digits : null
+  return normalizePhoneE164(value)
 }
 
 function ageFromDob(value: string): number | null {
@@ -552,7 +545,7 @@ export default defineEventHandler(async (event) => {
         membership_token: signMembershipToken(event, {
           pid: exact.id,
           email,
-          phone,
+          phone: canonicalPhoneDigits(phone),
           tv: true,
         }),
         existing: true,
@@ -669,7 +662,7 @@ export default defineEventHandler(async (event) => {
       membership_token: signMembershipToken(event, {
         pid: createdId,
         email,
-        phone,
+        phone: canonicalPhoneDigits(phone),
         tv: true,
       }),
       existing: false,

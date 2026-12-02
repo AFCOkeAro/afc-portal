@@ -1943,3 +1943,16 @@ body.afc .next-steps { padding: 0; }
   letter-spacing: var(--afc-track-tight);
   color: var(--afc-text-primary);
 }
+
+/* Country-code phone fields (AFC-1300 follow-up). NG +234 is the default. */
+.afc-phone {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: var(--afc-space-2);
+  align-items: start;
+}
+.afc-phone .afc-select,
+.afc-phone .afc-input { min-width: 0; }
+@media (max-width: 30rem) {
+  .afc-phone { grid-template-columns: 1fr; }
+}

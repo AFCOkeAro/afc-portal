@@ -358,12 +358,7 @@ function collectFieldErrors(error: {
             <UInput v-model="form.email" type="email" class="w-full" />
           </UFormField>
           <UFormField label="Phone" name="phone" :error="fieldErrors.phone">
-            <UInput
-              v-model="form.phone"
-              type="tel"
-              class="w-full"
-              placeholder="08012345678"
-            />
+            <PhoneInput v-model="form.phone" name="phone" placeholder="803 123 4567" />
           </UFormField>
           <div class="sm:col-span-2">
             <UCheckbox
@@ -430,7 +425,11 @@ function collectFieldErrors(error: {
                 name="guardian_phone"
                 :error="fieldErrors.guardian_phone"
               >
-                <UInput v-model="form.guardian_phone" type="tel" class="w-full" />
+                <PhoneInput
+                  v-model="form.guardian_phone"
+                  name="guardian_phone"
+                  placeholder="803 123 4567"
+                />
               </UFormField>
             </div>
 
@@ -489,10 +488,10 @@ function collectFieldErrors(error: {
                 name="emergency_contact_phone"
                 :error="fieldErrors.emergency_contact_phone"
               >
-                <UInput
+                <PhoneInput
                   v-model="form.emergency_contact_phone"
-                  type="tel"
-                  class="w-full"
+                  name="emergency_contact_phone"
+                  placeholder="803 123 4567"
                 />
               </UFormField>
             </div>

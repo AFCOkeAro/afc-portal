@@ -18,6 +18,8 @@
  *     route has no group_code, so the key is (event, name, best contact).
  */
 
+import { canonicalPhoneDigits } from '@afc/shared'
+
 export interface CapacityAggregateResponse {
   data?: Array<{ count?: unknown }>
   meta?: Record<string, unknown>
@@ -65,6 +67,16 @@ export function normalizePublicContact(value: unknown): string {
 }
 
 /**
+ * Canonical phone identity for dedupe and consent lookups. A number entered
+ * as 0803…, 234803… or +234 803… is the same subscriber and must produce the
+ * same key.
+ */
+export function normalizePublicPhone(value: unknown): string {
+  const digits = canonicalPhoneDigits(String(value ?? ''))
+  return digits.length >= 7 ? digits : ''
+}
+
+/**
  * Dedupe key for one public registration: (event, name, best contact).
  * Phone wins when present, else email, else the name alone — the same
  * precedence as groupMemberKey, minus the group_code the public route
@@ -81,7 +93,7 @@ export function publicDedupeKey(
 ): string {
   const name = `${normalizePublicContact(member.registrant_first_name)}|${normalizePublicContact(member.registrant_last_name)}`
   const contact =
-    normalizePublicContact(member.phone) ||
+    normalizePublicPhone(member.phone) ||
     normalizePublicContact(member.email) ||
     'no-contact'
   return [String(eventId), name, contact].join(':')

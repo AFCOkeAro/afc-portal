@@ -41,7 +41,7 @@ export const registrationFormSchema = z
       .string()
       .trim()
       .refine((value) => value === '' || phoneSchema.safeParse(value).success, {
-        message: 'Expected a Nigerian mobile number',
+        message: 'Enter a valid phone number with country code',
       })
       .optional(),
     date_of_birth: dateSchema
@@ -55,7 +55,7 @@ export const registrationFormSchema = z
       .string()
       .trim()
       .refine((value) => value === '' || phoneSchema.safeParse(value).success, {
-        message: 'Expected a Nigerian mobile number',
+        message: 'Enter a valid phone number with country code',
       })
       .optional(),
     guardian_email: z
@@ -76,7 +76,7 @@ export const registrationFormSchema = z
       .string()
       .trim()
       .refine((value) => value === '' || phoneSchema.safeParse(value).success, {
-        message: 'Expected a Nigerian mobile number',
+        message: 'Enter a valid phone number with country code',
       })
       .optional(),
   })

@@ -529,10 +529,10 @@ watch(secretaryLocationId, (id: string) => {
             />
           </UFormField>
           <UFormField label="Contact phone">
-            <UInput
+            <PhoneInput
               v-model="newLocation.contact_phone"
-              placeholder="e.g. 0803…"
-              class="w-full"
+              name="contact_phone"
+              placeholder="803 123 4567"
             />
           </UFormField>
           <UFormField label="Address" class="sm:col-span-2">

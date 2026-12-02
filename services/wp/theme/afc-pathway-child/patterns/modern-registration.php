@@ -147,8 +147,15 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
             <div class="afc-field">
               <label class="afc-field__label" for="afc-phone">Phone / WhatsApp <span class="afc-field__req">*</span></label>
-              <input class="afc-input" id="afc-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required="required" maxlength="20" pattern="[0-9 +()-]{7,20}" title="Enter 11 digits; spaces are allowed." placeholder="0803 123 4567">
-              <p class="afc-field__help">Nigerian mobile, e.g. 0803 123 4567. WhatsApp is fine.</p>
+              <div class="afc-phone">
+                <select class="afc-select afc-phone__code" id="afc-phone-country" name="phone_country" aria-label="Country code">
+                  <?php foreach ( afc_phone_countries() as $afc_code => $afc_label ) : ?>
+                    <option value="<?php echo esc_attr( $afc_code ); ?>" <?php selected( '+234', $afc_code ); ?>><?php echo esc_html( $afc_label ); ?></option>
+                  <?php endforeach; ?>
+                </select>
+                <input class="afc-input" id="afc-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required="required" maxlength="15" pattern="[0-9 ]{6,14}" title="Enter the local number without the country code." placeholder="803 123 4567">
+              </div>
+              <p class="afc-field__help">Country code defaults to NG +234. Enter the local number without the country code. WhatsApp is fine.</p>
             </div>
           </div>
         </section>
@@ -265,7 +272,14 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
             <div class="afc-field">
               <label class="afc-field__label" for="afc-guardian-phone">Guardian phone <span class="afc-field__req">*</span></label>
-              <input class="afc-input" id="afc-guardian-phone" name="guardian_phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="0803 123 4567">
+              <div class="afc-phone">
+                <select class="afc-select afc-phone__code" id="afc-guardian-phone-country" name="guardian_phone_country" aria-label="Guardian country code">
+                  <?php foreach ( afc_phone_countries() as $afc_code => $afc_label ) : ?>
+                    <option value="<?php echo esc_attr( $afc_code ); ?>" <?php selected( '+234', $afc_code ); ?>><?php echo esc_html( $afc_label ); ?></option>
+                  <?php endforeach; ?>
+                </select>
+                <input class="afc-input" id="afc-guardian-phone" name="guardian_phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" pattern="[0-9 ]{6,14}" placeholder="803 123 4567">
+              </div>
             </div>
           </div>
           <div class="afc-field">
@@ -319,7 +333,14 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
             <div class="afc-field">
               <label class="afc-field__label" for="afc-emergency-phone">Emergency phone <span class="afc-field__optional">optional</span></label>
-              <input class="afc-input" id="afc-emergency-phone" name="emergency_contact_phone" type="tel" inputmode="tel" maxlength="20" placeholder="0803 123 4567">
+              <div class="afc-phone">
+                <select class="afc-select afc-phone__code" id="afc-emergency-phone-country" name="emergency_contact_phone_country" aria-label="Emergency contact country code">
+                  <?php foreach ( afc_phone_countries() as $afc_code => $afc_label ) : ?>
+                    <option value="<?php echo esc_attr( $afc_code ); ?>" <?php selected( '+234', $afc_code ); ?>><?php echo esc_html( $afc_label ); ?></option>
+                  <?php endforeach; ?>
+                </select>
+                <input class="afc-input" id="afc-emergency-phone" name="emergency_contact_phone" type="tel" inputmode="tel" maxlength="15" pattern="[0-9 ]{6,14}" placeholder="803 123 4567">
+              </div>
             </div>
           </div>
         </section>

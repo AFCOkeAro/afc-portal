@@ -174,12 +174,79 @@ function afc_get_branches() {
 	return $branches;
 }
 
-function afc_normalize_phone( $raw ) {
-	$digits = preg_replace( '/[^0-9]/', '', (string) $raw );
-	if ( 13 === strlen( $digits ) && 0 === strpos( $digits, '234' ) ) {
-		$digits = '0' . substr( $digits, 3 );
+/**
+ * Country dial codes offered by the public phone fields. NG +234 is the
+ * default and the first option. The same short list ships in the portal
+ * PhoneInput component so a number means the same thing on both surfaces.
+ */
+function afc_phone_countries() {
+	return array(
+		'+234' => 'NG +234',
+		'+233' => 'GH +233',
+		'+254' => 'KE +254',
+		'+27'  => 'ZA +27',
+		'+225' => 'CI +225',
+		'+237' => 'CM +237',
+		'+221' => 'SN +221',
+		'+256' => 'UG +256',
+		'+255' => 'TZ +255',
+		'+260' => 'ZM +260',
+		'+263' => 'ZW +263',
+		'+267' => 'BW +267',
+		'+264' => 'NA +264',
+		'+44'  => 'GB +44',
+		'+353' => 'IE +353',
+		'+1'   => 'US/CA +1',
+		'+61'  => 'AU +61',
+		'+64'  => 'NZ +64',
+		'+971' => 'AE +971',
+		'+966' => 'SA +966',
+		'+974' => 'QA +974',
+		'+91'  => 'IN +91',
+		'+63'  => 'PH +63',
+		'+86'  => 'CN +86',
+		'+49'  => 'DE +49',
+		'+33'  => 'FR +33',
+		'+31'  => 'NL +31',
+		'+39'  => 'IT +39',
+		'+34'  => 'ES +34',
+		'+351' => 'PT +351',
+		'+46'  => 'SE +46',
+		'+47'  => 'NO +47',
+		'+45'  => 'DK +45',
+		'+41'  => 'CH +41',
+		'+55'  => 'BR +55',
+	);
+}
+
+/**
+ * Combine a selected dial code and a national number into E.164.
+ * A number that already carries the country code is accepted as-is; the
+ * national trunk zero is stripped before the code is prepended.
+ */
+function afc_combine_phone( $country, $local ) {
+	$country = preg_replace( '/[^0-9]/', '', (string) $country );
+	$local   = preg_replace( '/[^0-9]/', '', (string) $local );
+	if ( '' === $local ) {
+		return '';
 	}
-	return $digits;
+	if ( '' === $country ) {
+		$country = '234';
+	}
+	if ( 0 === strpos( $local, '00' ) ) {
+		$local = substr( $local, 2 );
+	}
+	if ( 0 === strpos( $local, $country ) && strlen( $local ) >= strlen( $country ) + 7 ) {
+		return '+' . $local;
+	}
+	if ( 0 === strpos( $local, '0' ) ) {
+		$local = substr( $local, 1 );
+	}
+	return '+' . $country . $local;
+}
+
+function afc_phone_is_valid( $phone ) {
+	return is_string( $phone ) && 1 === preg_match( '/^\+\d{7,15}$/', $phone );
 }
 
 function afc_age_from_dob( $dob ) {
@@ -229,7 +296,8 @@ function afc_handle_ystc_register() {
 	$last          = isset( $_POST['last_name'] ) ? sanitize_text_field( wp_unslash( $_POST['last_name'] ) ) : '';
 	$gender        = isset( $_POST['gender'] ) ? sanitize_key( wp_unslash( $_POST['gender'] ) ) : '';
 	$email         = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
-	$phone         = isset( $_POST['phone'] ) ? afc_normalize_phone( wp_unslash( $_POST['phone'] ) ) : '';
+	$phone_country = isset( $_POST['phone_country'] ) ? sanitize_text_field( wp_unslash( $_POST['phone_country'] ) ) : '+234';
+	$phone         = afc_combine_phone( $phone_country, isset( $_POST['phone'] ) ? wp_unslash( $_POST['phone'] ) : '' );
 	$dob           = isset( $_POST['date_of_birth'] ) ? sanitize_text_field( wp_unslash( $_POST['date_of_birth'] ) ) : '';
 	$marital       = isset( $_POST['marital_status'] ) ? sanitize_key( wp_unslash( $_POST['marital_status'] ) ) : '';
 	$branch_code   = isset( $_POST['branch_code'] ) ? sanitize_text_field( wp_unslash( $_POST['branch_code'] ) ) : '';
@@ -239,12 +307,14 @@ function afc_handle_ystc_register() {
 	$allergies     = isset( $_POST['allergies'] ) ? sanitize_textarea_field( wp_unslash( $_POST['allergies'] ) ) : '';
 	$medical_notes = isset( $_POST['medical_notes'] ) ? sanitize_textarea_field( wp_unslash( $_POST['medical_notes'] ) ) : '';
 	$emergency_name  = isset( $_POST['emergency_contact_name'] ) ? sanitize_text_field( wp_unslash( $_POST['emergency_contact_name'] ) ) : '';
-	$emergency_phone = isset( $_POST['emergency_contact_phone'] ) ? afc_normalize_phone( wp_unslash( $_POST['emergency_contact_phone'] ) ) : '';
+	$emergency_phone_country = isset( $_POST['emergency_contact_phone_country'] ) ? sanitize_text_field( wp_unslash( $_POST['emergency_contact_phone_country'] ) ) : '+234';
+	$emergency_phone = afc_combine_phone( $emergency_phone_country, isset( $_POST['emergency_contact_phone'] ) ? wp_unslash( $_POST['emergency_contact_phone'] ) : '' );
 	$consent_data  = ! empty( $_POST['consent_data'] );
 	$consent_media = ! empty( $_POST['consent_media'] );
 	$consent_whatsapp = ! empty( $_POST['consent_whatsapp'] );
 	$guardian_name  = isset( $_POST['guardian_name'] ) ? sanitize_text_field( wp_unslash( $_POST['guardian_name'] ) ) : '';
-	$guardian_phone = isset( $_POST['guardian_phone'] ) ? afc_normalize_phone( wp_unslash( $_POST['guardian_phone'] ) ) : '';
+	$guardian_phone_country = isset( $_POST['guardian_phone_country'] ) ? sanitize_text_field( wp_unslash( $_POST['guardian_phone_country'] ) ) : '+234';
+	$guardian_phone = afc_combine_phone( $guardian_phone_country, isset( $_POST['guardian_phone'] ) ? wp_unslash( $_POST['guardian_phone'] ) : '' );
 	$guardian_email = isset( $_POST['guardian_email'] ) ? sanitize_email( wp_unslash( $_POST['guardian_email'] ) ) : '';
 	$guardian_consent = ! empty( $_POST['guardian_consent'] );
 	$turnstile      = isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : '';
@@ -264,7 +334,7 @@ function afc_handle_ystc_register() {
 		! in_array( $gender, array( 'male', 'female' ), true ) ||
 		'' === $email ||
 		! is_email( $email ) ||
-		11 !== strlen( $phone ) ||
+		! afc_phone_is_valid( $phone ) ||
 		null === $age ||
 		! in_array( $marital, $allowed_marital, true ) ||
 		'' === $branch_code ||
@@ -275,10 +345,17 @@ function afc_handle_ystc_register() {
 		afc_registration_redirect( 'invalid' );
 	}
 
+	if ( '' !== $guardian_phone && ! afc_phone_is_valid( $guardian_phone ) ) {
+		afc_registration_redirect( 'invalid' );
+	}
+	if ( '' !== $emergency_phone && ! afc_phone_is_valid( $emergency_phone ) ) {
+		afc_registration_redirect( 'invalid' );
+	}
+
 	if ( $is_minor ) {
 		if (
 			strlen( $guardian_name ) < 2 ||
-			11 !== strlen( $guardian_phone ) ||
+			! afc_phone_is_valid( $guardian_phone ) ||
 			! $guardian_consent
 		) {
 			afc_registration_redirect( 'invalid' );

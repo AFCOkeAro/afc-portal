@@ -8,7 +8,15 @@ const emit = defineEmits<{ refreshed: [] }>()
 const api = useApi()
 
 type FieldType =
-  'text' | 'date' | 'textarea' | 'switch' | 'select' | 'answers' | 'lines' | 'numbers'
+  | 'text'
+  | 'phone'
+  | 'date'
+  | 'textarea'
+  | 'switch'
+  | 'select'
+  | 'answers'
+  | 'lines'
+  | 'numbers'
 interface FieldDef {
   name: string
   label: string
@@ -45,7 +53,7 @@ const FIELD_DEFS: Record<string, FieldDef[]> = {
     { name: 'area', label: 'Area', type: 'text' },
     { name: 'address', label: 'Address', type: 'textarea' },
     { name: 'date_of_birth', label: 'Date of birth', type: 'date' },
-    { name: 'phone', label: 'Phone', type: 'text' },
+    { name: 'phone', label: 'Phone', type: 'phone' },
     { name: 'profession', label: 'Profession', type: 'text' },
     { name: 'workplace', label: 'Place of work', type: 'text' },
     { name: 'salary', label: 'Monthly salary / income', type: 'text' },
@@ -60,7 +68,7 @@ const FIELD_DEFS: Record<string, FieldDef[]> = {
     { name: 'lga', label: 'LGA', type: 'text' },
     { name: 'state', label: 'State', type: 'text' },
     { name: 'date_of_birth', label: 'Date of birth', type: 'date' },
-    { name: 'phone', label: 'Phone', type: 'text' },
+    { name: 'phone', label: 'Phone', type: 'phone' },
     { name: 'email', label: 'Email', type: 'text' },
     { name: 'health', label: 'Health condition', type: 'textarea' },
     { name: 'remarks', label: 'Remarks', type: 'textarea' },
@@ -70,7 +78,7 @@ const FIELD_DEFS: Record<string, FieldDef[]> = {
     { name: 'first_name', label: 'First name', type: 'text' },
     { name: 'other_name', label: 'Other name', type: 'text' },
     { name: 'sex', label: 'Sex', type: 'select', options: ['male', 'female'] },
-    { name: 'phone', label: 'Phone', type: 'text' },
+    { name: 'phone', label: 'Phone', type: 'phone' },
     {
       name: 'status',
       label: 'Status',
@@ -444,8 +452,15 @@ await loadForms()
 
       <div v-for="def in FIELD_DEFS[formKey]" :key="def.name" class="grid gap-1">
         <UFormField :label="def.label" :hint="def.hint">
+          <PhoneInput
+            v-if="def.type === 'phone'"
+            :model-value="String(getPath(def.name) ?? '')"
+            :name="String(def.name)"
+            placeholder="803 123 4567"
+            @update:model-value="onFieldInput(def.name, $event)"
+          />
           <UInput
-            v-if="def.type === 'text' || def.type === 'date'"
+            v-else-if="def.type === 'text' || def.type === 'date'"
             :model-value="String(getPath(def.name) ?? '')"
             :type="def.type === 'date' ? 'date' : 'text'"
             class="w-full"

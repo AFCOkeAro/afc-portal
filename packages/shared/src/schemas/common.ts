@@ -56,14 +56,44 @@ export const optionalText = (max = 255) =>
 /** As `optionalText`, but the column is a `text` and has no length cap. */
 export const optionalNote = () => optionalText(4000)
 
-/** Lagos Nigerian mobile numbers, accepted with or without the country code. */
+/**
+ * Canonical digits for a phone number: punctuation is stripped, a leading
+ * `00` international prefix becomes a bare country code, and a Nigerian
+ * 11-digit leading-0 number becomes 234-prefixed. The result carries no `+`
+ * so comparisons and WhatsApp's digits-only recipient are stable.
+ */
+export function canonicalPhoneDigits(value: string | null | undefined): string {
+  let digits = String(value ?? '').replace(/\D/g, '')
+  if (digits.startsWith('00')) digits = digits.slice(2)
+  if (digits.length === 11 && digits.startsWith('0')) {
+    digits = `234${digits.slice(1)}`
+  }
+  return digits
+}
+
+/** E.164-shaped string for storage/display, or null when 7–15 digits were not supplied. */
+export function normalizePhoneE164(value: string | null | undefined): string | null {
+  const digits = canonicalPhoneDigits(value)
+  return digits.length >= 7 && digits.length <= 15 ? `+${digits}` : null
+}
+
+/**
+ * Phone numbers with an explicit country code, or a Nigerian national number.
+ * The form sends country code + local number, and this accepts both that
+ * shape and old local-only rows. The output is normalised to a leading `+`
+ * so one subscriber number has one stored shape.
+ */
 export const phoneSchema = z
   .string()
   .trim()
-  .regex(
-    /^(\+?234|0)[789][01]\d{8}$/,
-    'Expected a Nigerian mobile number, for example 08012345678',
-  )
+  .transform((value) => {
+    const cleaned = value.replace(/[\s\-().]/g, '')
+    return cleaned.startsWith('00') ? `+${cleaned.slice(2)}` : cleaned
+  })
+  .refine((value) => /^(\+?[1-9]\d{6,14}|0[789][01]\d{8})$/.test(value), {
+    message: 'Expected a phone number with country code, for example +2348012345678',
+  })
+  .transform((value) => normalizePhoneE164(value) ?? value)
 
 export const emailSchema = z.string().trim().email()
 

@@ -120,6 +120,8 @@ describe('recipient + link helpers (pure)', () => {
     assert.equal(toE164Digits('08031234567'), '2348031234567')
     assert.equal(toE164Digits('0803 123 4567'), '2348031234567')
     assert.equal(toE164Digits('+234 803 123 4567'), '2348031234567')
+    assert.equal(toE164Digits('2348031234567'), '2348031234567')
+    assert.equal(toE164Digits('+44 7700 900123'), '447700900123')
     assert.equal(toE164Digits('12345'), '12345')
     assert.equal(toE164Digits(null), '')
   })

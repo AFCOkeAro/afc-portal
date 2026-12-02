@@ -403,7 +403,11 @@ async function submit(): Promise<void> {
           </div>
           <div class="grid gap-3 sm:grid-cols-2">
             <UFormField label="Phone" :error="fieldErrors[`members.${index}.phone`]">
-              <UInput v-model="member.phone" type="tel" class="w-full" />
+              <PhoneInput
+                v-model="member.phone"
+                name="member_phone"
+                placeholder="803 123 4567"
+              />
             </UFormField>
             <UFormField label="Email" :error="fieldErrors[`members.${index}.email`]">
               <UInput v-model="member.email" type="email" class="w-full" />

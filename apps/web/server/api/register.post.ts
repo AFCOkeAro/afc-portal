@@ -1,7 +1,11 @@
 import type { H3Event } from 'h3'
 import { createHash, randomUUID } from 'node:crypto'
 import type { EventRecord, RegistrationForm } from '@afc/shared'
-import { PUBLIC_REGISTRATION_FIELDS, registrationFormSchema } from '@afc/shared'
+import {
+  canonicalPhoneDigits,
+  PUBLIC_REGISTRATION_FIELDS,
+  registrationFormSchema,
+} from '@afc/shared'
 import { DirectusAuthError, directusFetch } from '../utils/directus'
 import { isEventId } from '../utils/event-ids'
 import { verifyMembershipToken } from '../utils/membership-token'
@@ -14,6 +18,7 @@ import {
   checkEligibilityFlags,
   isHoneypotFilled,
   normalizePublicContact,
+  normalizePublicPhone,
   parseAggregateCount,
   publicDedupeKey,
 } from '../utils/public-registration-guard'
@@ -244,7 +249,7 @@ export default defineEventHandler(async (event) => {
   if (membershipClaim) {
     if (
       form.email.trim().toLowerCase() !== membershipClaim.email ||
-      normalizePhoneDigits(form.phone) !== membershipClaim.phone
+      normalizePhoneDigits(form.phone) !== canonicalPhoneDigits(membershipClaim.phone)
     ) {
       throw createError({
         statusCode: 400,
@@ -884,6 +889,19 @@ function buildDedupeFilter(form: RegistrationForm): Record<string, unknown> {
     const raw = String((form as Record<string, unknown>)[field] ?? '')
     push(field, raw)
     push(field, normalizePublicContact(raw))
+    if (field === 'phone') {
+      const canonical = normalizePublicPhone(raw)
+      if (canonical) {
+        push(field, canonical)
+        // A 7-digit tail narrows both 0803… and +234803… rows server-side;
+        // publicDedupeKey then compares the full canonical number in code.
+        const key = `phone:contains:${canonical.slice(-7)}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          ors.push({ phone: { _icontains: canonical.slice(-7) } })
+        }
+      }
+    }
   }
   if (ors.length > 0) {
     return { event: { _eq: form.event }, _or: ors }
@@ -1382,9 +1400,5 @@ async function linkRegistrationToPerson(
 }
 
 function normalizePhoneDigits(value: string | undefined): string {
-  let digits = String(value ?? '').replace(/\D/g, '')
-  if (digits.length === 13 && digits.startsWith('234')) {
-    digits = '0' + digits.slice(3)
-  }
-  return digits
+  return canonicalPhoneDigits(value)
 }

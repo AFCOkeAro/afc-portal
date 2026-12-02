@@ -53,16 +53,19 @@ describe('modern WordPress public theme', () => {
       'last_name',
       'email',
       'phone',
+      'phone_country',
       'date_of_birth',
       'password',
       'branch_code',
       'guardian_name',
       'guardian_phone',
+      'guardian_phone_country',
       'guardian_consent',
       'allergies',
       'medical_notes',
       'emergency_contact_name',
       'emergency_contact_phone',
+      'emergency_contact_phone_country',
     ]) {
       assert.match(form, new RegExp(`name="${field}"`), `missing field ${field}`)
     }
@@ -73,6 +76,7 @@ describe('modern WordPress public theme', () => {
     assert.match(css, /--afc-ink-900:\s*#090b19/i)
     assert.match(css, /\.site-header/)
     assert.match(css, /\.reg-layout/)
+    assert.match(css, /\.afc-phone/)
     assert.doesNotMatch(css, /fonts\.googleapis\.com|fonts\.gstatic\.com/)
     for (const seal of [
       'afc-seal-jtlw.png',
@@ -95,5 +99,7 @@ describe('modern WordPress public theme', () => {
     assert.match(functions, /'medical_notes'\s*=>\s*\$medical_notes/)
     assert.match(functions, /'emergency_contact_name'\s*=>\s*\$emergency_name/)
     assert.match(functions, /'emergency_contact_phone'\s*=>\s*\$emergency_phone/)
+    assert.match(functions, /function afc_combine_phone/)
+    assert.match(functions, /function afc_phone_is_valid/)
   })
 })
