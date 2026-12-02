@@ -53,9 +53,19 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
               <p class="afc-label afc-label--muted">Ticket code</p>
               <p class="confirm-code" id="afc-ticket-code">—</p>
               <p class="afc-body">Keep this code. It is also in your confirmation email, and it is the only thing you need at check-in if the camera cannot read the QR.</p>
-              <div class="confirm-actions">
-                <a class="afc-btn afc-btn--primary" id="afc-calendar-link" href="#">Add to calendar (.ics)</a>
-                <a class="afc-btn afc-btn--secondary" id="afc-google-calendar" href="#" target="_blank" rel="noopener">Google Calendar</a>
+              <div class="confirm-actions confirm-actions--calendar">
+                <div class="calendar-menu">
+                  <button type="button" class="afc-btn afc-btn--primary" id="afc-calendar-toggle" aria-haspopup="true" aria-expanded="false">
+                    Add to calendar <span aria-hidden="true">▾</span>
+                  </button>
+                  <div class="calendar-menu__list" id="afc-calendar-menu" hidden>
+                    <a id="afc-google-calendar" href="#" target="_blank" rel="noopener">Google Calendar</a>
+                    <a id="afc-cal-outlook" href="#" target="_blank" rel="noopener">Outlook.com</a>
+                    <a id="afc-cal-office" href="#" target="_blank" rel="noopener">Microsoft 365</a>
+                    <a id="afc-cal-yahoo" href="#" target="_blank" rel="noopener">Yahoo Calendar</a>
+                    <a id="afc-calendar-link" href="#">Download .ics</a>
+                  </div>
+                </div>
                 <a class="afc-btn afc-btn--ghost" href="/ystc26/">Event page</a>
               </div>
             </div>
@@ -121,17 +131,30 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
               <h2 class="afc-h2">Make your flyer.</h2>
             </div>
           </div>
-          <p class="afc-body">Add your photo and name, then download or share. Your photo stays in your browser and is never uploaded.</p>
+          <p class="afc-body">Add your photo and name, then download or share. Pick a design or upload your own background. Everything stays in your browser and is never uploaded. <a id="afc-flyer-public-link" href="/register/confirmation/">Create a flyer anytime</a> — the page stays open until the event ends.</p>
 
           <div class="flyer-grid">
             <div class="flyer-preview">
-              <canvas id="afc-flyer-canvas" width="1080" height="1350" aria-label="Your PATHWAY flyer preview"></canvas>
+              <canvas id="afc-flyer-canvas" width="1080" height="1080" aria-label="Your PATHWAY flyer preview"></canvas>
             </div>
             <div class="flyer-controls">
               <div class="afc-field">
                 <label class="afc-field__label" for="afc-flyer-photo">Your photo</label>
                 <input class="afc-input afc-input--file" id="afc-flyer-photo" type="file" accept="image/jpeg,image/png,image/webp">
                 <p class="afc-field__help">JPG, PNG or WebP · max 10 MB · a clear portrait works best.</p>
+              </div>
+              <div class="afc-field">
+                <label class="afc-field__label" for="afc-flyer-design">Design</label>
+                <select class="afc-input" id="afc-flyer-design">
+                  <option value="night">Night — navy and gold</option>
+                  <option value="gold">Gold</option>
+                  <option value="light">Light</option>
+                </select>
+              </div>
+              <div class="afc-field">
+                <label class="afc-field__label" for="afc-flyer-bg">Background image <span class="afc-field__optional">optional</span></label>
+                <input class="afc-input afc-input--file" id="afc-flyer-bg" type="file" accept="image/jpeg,image/png,image/webp">
+                <p class="afc-field__help">Upload a designed background; your photo, name and details sit on top.</p>
               </div>
               <div class="afc-field">
                 <label class="afc-field__label" for="afc-flyer-name">Your name <span class="afc-field__req">*</span></label>

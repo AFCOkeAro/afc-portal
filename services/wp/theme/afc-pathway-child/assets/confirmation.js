@@ -22,6 +22,8 @@
   var code = (params.get('ref') || '').trim()
   var status = params.get('status') || 'success'
   var hasCode = /^[A-Za-z0-9._-]{1,64}$/.test(code)
+  var eventSlug = (params.get('event') || '').trim()
+  var flyerOnly = !hasCode && /^[a-z0-9-]{1,80}$/i.test(eventSlug)
   var context = null
   var inviterName = ''
 
@@ -41,6 +43,11 @@
   var qrPlaceholder = document.getElementById('afc-qr-placeholder')
   var calendarLink = document.getElementById('afc-calendar-link')
   var googleLink = document.getElementById('afc-google-calendar')
+  var outlookLink = document.getElementById('afc-cal-outlook')
+  var officeLink = document.getElementById('afc-cal-office')
+  var yahooLink = document.getElementById('afc-cal-yahoo')
+  var calendarToggle = document.getElementById('afc-calendar-toggle')
+  var calendarMenu = document.getElementById('afc-calendar-menu')
   var eventTitleEl = document.getElementById('afc-event-title')
   var eventDateEl = document.getElementById('afc-event-date')
   var eventLocationEl = document.getElementById('afc-event-location')
@@ -138,43 +145,94 @@
       .replace(/"/g, '&quot;')
   }
 
-  function calendarDate(value) {
+  function calendarIso(value) {
     var date = new Date(value)
     if (isNaN(date.getTime())) return ''
-    return date
-      .toISOString()
-      .replace(/[-:]/g, '')
-      .replace(/\.\d{3}/, '')
+    return date.toISOString()
+  }
+
+  function compactDate(value) {
+    return value.replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   }
 
   function updateCalendar() {
-    if (!hasCode) return
-    if (calendarLink) {
+    if (calendarLink && hasCode) {
       calendarLink.href = api + '/api/tickets/ics/' + encodeURIComponent(code)
     }
-    if (!context || !googleLink) return
-    var start = context.event.start_at
-    var end = context.event.end_at
-    if (!start) return
-    var startDate = calendarDate(start)
-    var endDate = calendarDate(end)
-    if (!endDate) {
-      var endDateObj = new Date(start)
+    if (!context || !context.event || !context.event.start_at) return
+
+    var startIso = calendarIso(context.event.start_at)
+    var endIso = calendarIso(context.event.end_at)
+    if (!endIso) {
+      var endDateObj = new Date(context.event.start_at)
       endDateObj.setHours(endDateObj.getHours() + 3)
-      endDate = calendarDate(endDateObj)
+      endIso = calendarIso(endDateObj)
     }
-    var text = context.event.title
-    var details = 'PATHWAY — Youth Summit + Teen Camp 2026. Free. Register at ' + eventUrl
-    var query =
-      '?action=TEMPLATE&text=' +
-      encodeURIComponent(text) +
-      '&dates=' +
-      encodeURIComponent(startDate + '/' + endDate) +
-      '&details=' +
-      encodeURIComponent(details) +
-      '&location=' +
-      encodeURIComponent(context.event.location || 'Church Auditorium, Oke Aro')
-    googleLink.href = 'https://calendar.google.com/calendar/render' + query
+    var startCompact = compactDate(startIso)
+    var endCompact = compactDate(endIso)
+    var text = context.event.title || 'PATHWAY — Youth Summit + Teen Camp 2026'
+    var details =
+      'PATHWAY — Youth Summit + Teen Camp 2026. Free. Register at ' + eventUrl
+    var location = context.event.location || 'Church Auditorium, Oke Aro'
+
+    if (googleLink) {
+      // The slash between the dates is literal. encodeURIComponent would turn
+      // it into %2F, which Google Calendar does not parse, so the page opened
+      // with no event prefilled.
+      googleLink.href =
+        'https://calendar.google.com/calendar/render' +
+        '?action=TEMPLATE' +
+        '&text=' +
+        encodeURIComponent(text) +
+        '&dates=' +
+        startCompact +
+        '/' +
+        endCompact +
+        '&details=' +
+        encodeURIComponent(details) +
+        '&location=' +
+        encodeURIComponent(location) +
+        '&ctz=Africa/Lagos'
+    }
+
+    if (outlookLink || officeLink) {
+      var outlookQuery =
+        '?path=%2Fcalendar%2Faction%2Fcompose' +
+        '&rru=addevent' +
+        '&startdt=' +
+        encodeURIComponent(startIso) +
+        '&enddt=' +
+        encodeURIComponent(endIso) +
+        '&subject=' +
+        encodeURIComponent(text) +
+        '&body=' +
+        encodeURIComponent(details) +
+        '&location=' +
+        encodeURIComponent(location)
+      if (outlookLink) {
+        outlookLink.href =
+          'https://outlook.live.com/calendar/0/deeplink/compose' + outlookQuery
+      }
+      if (officeLink) {
+        officeLink.href =
+          'https://outlook.office.com/calendar/0/deeplink/compose' + outlookQuery
+      }
+    }
+
+    if (yahooLink) {
+      yahooLink.href =
+        'https://calendar.yahoo.com/?v=60&view=d&type=20' +
+        '&title=' +
+        encodeURIComponent(text) +
+        '&st=' +
+        startCompact +
+        '&et=' +
+        endCompact +
+        '&desc=' +
+        encodeURIComponent(details) +
+        '&in_loc=' +
+        encodeURIComponent(location)
+    }
   }
 
   function applyContext(data) {
@@ -186,7 +244,7 @@
       eventDateEl.textContent = formatDateRange(data.event.start_at, data.event.end_at)
     if (eventLocationEl)
       eventLocationEl.textContent = data.event.location || 'Church Auditorium, Oke Aro'
-    if (statusEl) {
+    if (statusEl && data.status) {
       statusEl.textContent =
         data.status === 'confirmed' || data.status === 'pending'
           ? 'Confirmed'
@@ -194,15 +252,37 @@
     }
     if (fallbackEl) fallbackEl.hidden = true
     updateCalendar()
-    if (inviteCard) inviteCard.hidden = false
+    if (!flyerOnly && inviteCard) inviteCard.hidden = false
     if (flyerCard) flyerCard.hidden = false
+    setPublicFlyerLink(data.event && data.event.slug)
     prefillFlyer()
-    addInviteRow()
+    if (!flyerOnly) addInviteRow()
+  }
+
+  function setPublicFlyerLink(slug) {
+    var link = document.getElementById('afc-flyer-public-link')
+    if (!link) return
+    var value = slug || eventSlug
+    link.href = value
+      ? '/register/confirmation/?event=' + encodeURIComponent(value)
+      : '/register/confirmation/'
+  }
+
+  function contextUrl() {
+    if (!api) return ''
+    if (hasCode) {
+      return api + '/api/tickets/context?code=' + encodeURIComponent(code)
+    }
+    if (eventSlug) {
+      return api + '/api/tickets/flyer-context?event=' + encodeURIComponent(eventSlug)
+    }
+    return ''
   }
 
   function loadContext() {
-    if (!hasCode || !api) return
-    fetch(api + '/api/tickets/context?code=' + encodeURIComponent(code), {
+    var url = contextUrl()
+    if (!url) return
+    fetch(url, {
       headers: { Accept: 'application/json' },
     })
       .then(function (response) {
@@ -213,7 +293,7 @@
         if (body && body.data) applyContext(body.data)
       })
       .catch(function () {
-        if (fallbackEl) {
+        if (fallbackEl && !flyerOnly) {
           fallbackEl.textContent =
             'We could not load your ticket details. Refresh the page or use the link in your confirmation email.'
           fallbackEl.hidden = false
@@ -359,8 +439,12 @@
   var nameInput = document.getElementById('afc-flyer-name')
   var roleInput = document.getElementById('afc-flyer-role')
   var flyerStatus = document.getElementById('afc-flyer-status')
+  var designSelect = document.getElementById('afc-flyer-design')
+  var bgInput = document.getElementById('afc-flyer-bg')
   var photo = null
   var seal = null
+  var backgroundImage = null
+  var design = (designSelect && designSelect.value) || 'night'
   if (canvas && sealUrl) {
     seal = new Image()
     seal.onload = function () {
@@ -402,18 +486,73 @@
     return size
   }
 
+  function designPalette() {
+    if (design === 'gold') {
+      return {
+        bg: '#1A1200',
+        ink: '#FFF8E1',
+        muted: '#F3E3B0',
+        accent: '#FFC928',
+        plate1: '#2A1E00',
+        plate2: '#4A3200',
+        grid: 'rgba(255,255,255,0.10)',
+        scrim: 'rgba(0,0,0,0.45)',
+        placeholderInk: 'rgba(255,255,255,0.38)',
+        placeholderDot: 'rgba(255,255,255,0.16)',
+      }
+    }
+    if (design === 'light') {
+      return {
+        bg: '#F7F3E8',
+        ink: '#14131A',
+        muted: '#5B5666',
+        accent: '#A97B00',
+        plate1: '#E7DFC9',
+        plate2: '#D9CDAE',
+        grid: 'rgba(0,0,0,0.06)',
+        scrim: 'rgba(255,255,255,0.62)',
+        placeholderInk: 'rgba(0,0,0,0.42)',
+        placeholderDot: 'rgba(0,0,0,0.18)',
+      }
+    }
+    return {
+      bg: '#090B19',
+      ink: '#FFFFFF',
+      muted: '#D4DDEE',
+      accent: '#F5BE00',
+      plate1: '#1E2029',
+      plate2: '#29186B',
+      grid: 'rgba(255,255,255,0.10)',
+      scrim: 'rgba(0,0,0,0.45)',
+      placeholderInk: 'rgba(255,255,255,0.38)',
+      placeholderDot: 'rgba(255,255,255,0.16)',
+    }
+  }
+
+  function initialsFor(name) {
+    return name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(function (part) {
+        return part.charAt(0).toUpperCase()
+      })
+      .join('')
+  }
+
   function drawFlyer() {
     if (!canvas) return
     var ctx = canvas.getContext('2d')
     var width = canvas.width
     var height = canvas.height
+    var palette = designPalette()
     var name = (nameInput ? nameInput.value.trim() : '') || 'Your name'
     var role =
       (roleInput ? roleInput.value.trim() : '') ||
       'PATHWAY · Youth Summit + Teen Camp 2026'
     var eventTitle =
       (context && context.event && context.event.title) ||
-      'PATHWAY — Youth Summit + Teen Camp 2026'
+      'Youth Summit + Teen Camp 2026'
     var eventDate = context
       ? formatDateRange(context.event.start_at, context.event.end_at)
       : 'Dec 25–28, 2026'
@@ -421,122 +560,157 @@
       (context && context.event && context.event.location) || 'Church Auditorium, Oke Aro'
 
     ctx.clearRect(0, 0, width, height)
-    ctx.fillStyle = '#090B19'
+    ctx.fillStyle = palette.bg
     ctx.fillRect(0, 0, width, height)
 
-    var gold = ctx.createRadialGradient(160, 1230, 20, 160, 1230, 680)
-    gold.addColorStop(0, 'rgba(245,190,0,0.36)')
-    gold.addColorStop(1, 'rgba(245,190,0,0)')
-    ctx.fillStyle = gold
-    ctx.fillRect(0, 0, width, height)
+    if (backgroundImage) {
+      drawImageCover(ctx, backgroundImage, 0, 0, width, height)
+      ctx.fillStyle = palette.scrim
+      ctx.fillRect(0, 0, width, height)
+    } else {
+      if (design !== 'light') {
+        var gold = ctx.createRadialGradient(160, 950, 20, 160, 950, 600)
+        gold.addColorStop(0, 'rgba(245,190,0,0.36)')
+        gold.addColorStop(1, 'rgba(245,190,0,0)')
+        ctx.fillStyle = gold
+        ctx.fillRect(0, 0, width, height)
 
-    var blue = ctx.createRadialGradient(940, 90, 10, 940, 90, 620)
-    blue.addColorStop(0, 'rgba(26,99,180,0.50)')
-    blue.addColorStop(1, 'rgba(26,99,180,0)')
-    ctx.fillStyle = blue
-    ctx.fillRect(0, 0, width, height)
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.10)'
-    ctx.lineWidth = 1
-    for (var x = 60; x < width; x += 90) {
-      ctx.beginPath()
-      ctx.moveTo(x, 0)
-      ctx.lineTo(x, height)
-      ctx.stroke()
+        var blue = ctx.createRadialGradient(940, 90, 10, 940, 90, 560)
+        blue.addColorStop(0, 'rgba(26,99,180,0.50)')
+        blue.addColorStop(1, 'rgba(26,99,180,0)')
+        ctx.fillStyle = blue
+        ctx.fillRect(0, 0, width, height)
+      }
+      ctx.strokeStyle = palette.grid
+      ctx.lineWidth = 1
+      for (var gridX = 60; gridX < width; gridX += 90) {
+        ctx.beginPath()
+        ctx.moveTo(gridX, 0)
+        ctx.lineTo(gridX, height)
+        ctx.stroke()
+      }
+      for (var gridY = 90; gridY < height; gridY += 90) {
+        ctx.beginPath()
+        ctx.moveTo(0, gridY)
+        ctx.lineTo(width, gridY)
+        ctx.stroke()
+      }
     }
-    for (var y = 90; y < height; y += 90) {
-      ctx.beginPath()
-      ctx.moveTo(0, y)
-      ctx.lineTo(width, y)
-      ctx.stroke()
-    }
 
-    ctx.fillStyle = '#F5BE00'
+    ctx.textAlign = 'left'
+    ctx.fillStyle = palette.accent
     ctx.font = '600 24px Figtree, Arial, sans-serif'
-    ctx.fillText('AFC OKE ARO · PATHWAY', 84, 104)
+    ctx.fillText('AFC OKE ARO · PATHWAY', 84, 78)
 
-    ctx.fillStyle = '#FFFFFF'
-    ctx.font = '400 98px Fraunces, Georgia, serif'
-    ctx.fillText('I’m attending', 84, 220)
-    ctx.fillStyle = '#F5BE00'
-    ctx.font = '400 126px Fraunces, Georgia, serif'
-    ctx.fillText('PATHWAY', 84, 342)
+    ctx.fillStyle = palette.ink
+    ctx.font = '400 58px Fraunces, Georgia, serif'
+    ctx.fillText('I’m attending', 84, 162)
 
-    ctx.fillStyle = '#D4DDEE'
-    ctx.font = '400 34px Figtree, Arial, sans-serif'
-    ctx.fillText('Youth Summit + Teen Camp 2026', 88, 398)
+    ctx.fillStyle = palette.accent
+    ctx.font = '400 90px Fraunces, Georgia, serif'
+    ctx.fillText('PATHWAY', 84, 246)
 
-    // Photo / portrait plate.
+    var subtitleSize = fitText(ctx, eventTitle, 900, 28, 'Figtree, Arial, sans-serif')
+    ctx.fillStyle = palette.muted
+    ctx.font = '400 ' + subtitleSize + 'px Figtree, Arial, sans-serif'
+    ctx.fillText(eventTitle, 88, 292)
+
+    // Square portrait plate (the flyer itself is square, 1080 × 1080).
     var px = 84
-    var py = 456
-    var pw = 912
-    var ph = 500
+    var py = 330
+    var pw = 430
+    var ph = 430
     ctx.save()
-    roundRect(ctx, px, py, pw, ph, 28)
+    roundRect(ctx, px, py, pw, ph, 24)
     ctx.clip()
     if (photo) {
       drawImageCover(ctx, photo, px, py, pw, ph)
     } else {
       var plate = ctx.createLinearGradient(px, py, px + pw, py + ph)
-      plate.addColorStop(0, '#1E2029')
-      plate.addColorStop(1, '#29186B')
+      plate.addColorStop(0, palette.plate1)
+      plate.addColorStop(1, palette.plate2)
       ctx.fillStyle = plate
       ctx.fillRect(px, py, pw, ph)
-      ctx.fillStyle = 'rgba(255,255,255,0.16)'
+      ctx.fillStyle = palette.placeholderDot
       ctx.beginPath()
-      ctx.arc(px + pw / 2, py + ph / 2 - 30, 110, 0, Math.PI * 2)
+      ctx.arc(px + pw / 2, py + ph / 2 - 24, 96, 0, Math.PI * 2)
       ctx.fill()
-      ctx.fillStyle = 'rgba(255,255,255,0.35)'
-      ctx.font = '400 130px Fraunces, Georgia, serif'
+      ctx.fillStyle = palette.placeholderInk
+      ctx.font = '400 120px Fraunces, Georgia, serif'
       ctx.textAlign = 'center'
-      var initials = name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map(function (part) {
-          return part.charAt(0).toUpperCase()
-        })
-        .join('')
-      ctx.fillText(initials || 'AFC', px + pw / 2, py + ph / 2 + 35)
+      ctx.fillText(initialsFor(name) || 'AFC', px + pw / 2, py + ph / 2 + 34)
       ctx.textAlign = 'left'
     }
     ctx.restore()
-    ctx.strokeStyle = 'rgba(245,190,0,0.8)'
+    ctx.strokeStyle = palette.accent
     ctx.lineWidth = 3
-    roundRect(ctx, px, py, pw, ph, 28)
+    roundRect(ctx, px, py, pw, ph, 24)
     ctx.stroke()
 
-    var nameSize = fitText(ctx, name, 860, 70, 'Fraunces, Georgia, serif')
-    ctx.fillStyle = '#FFFFFF'
+    var colX = 556
+    var colW = 440
+
+    var nameSize = fitText(ctx, name, colW, 54, 'Fraunces, Georgia, serif')
+    ctx.fillStyle = palette.ink
     ctx.font = '400 ' + nameSize + 'px Fraunces, Georgia, serif'
-    ctx.fillText(name, 84, 1068)
+    ctx.fillText(name, colX, 432)
 
-    var roleSize = fitText(ctx, role, 860, 34, 'Figtree, Arial, sans-serif')
-    ctx.fillStyle = '#A8B0C4'
+    var roleSize = fitText(ctx, role, colW, 28, 'Figtree, Arial, sans-serif')
+    ctx.fillStyle = palette.muted
     ctx.font = '400 ' + roleSize + 'px Figtree, Arial, sans-serif'
-    ctx.fillText(role, 88, 1122)
+    ctx.fillText(role, colX + 2, 478)
 
-    ctx.strokeStyle = 'rgba(245,190,0,0.8)'
+    ctx.strokeStyle = palette.accent
     ctx.lineWidth = 2
     ctx.beginPath()
-    ctx.moveTo(84, 1168)
-    ctx.lineTo(996, 1168)
+    ctx.moveTo(colX, 512)
+    ctx.lineTo(colX + colW, 512)
     ctx.stroke()
 
-    ctx.fillStyle = '#D4DDEE'
-    ctx.font = '400 30px Figtree, Arial, sans-serif'
-    ctx.fillText(eventDate + ' · ' + location, 84, 1222)
-    ctx.fillStyle = '#F5BE00'
-    ctx.font = '600 28px Figtree, Arial, sans-serif'
-    ctx.fillText('Free · afcokearo.org/ystc26', 84, 1290)
+    var dateSize = fitText(ctx, eventDate, colW, 26, 'Figtree, Arial, sans-serif')
+    ctx.fillStyle = palette.ink
+    ctx.font = '400 ' + dateSize + 'px Figtree, Arial, sans-serif'
+    ctx.fillText(eventDate, colX, 556)
+
+    var locationSize = fitText(ctx, location, colW, 26, 'Figtree, Arial, sans-serif')
+    ctx.fillStyle = palette.muted
+    ctx.font = '400 ' + locationSize + 'px Figtree, Arial, sans-serif'
+    ctx.fillText(location, colX, 596)
+
+    ctx.fillStyle = palette.accent
+    ctx.font = '600 24px Figtree, Arial, sans-serif'
+    ctx.fillText('Free entry', colX, 644)
+
+    ctx.fillStyle = palette.muted
+    ctx.font = '400 24px Figtree, Arial, sans-serif'
+    ctx.fillText('Come and bring a friend.', colX, 700)
+
+    ctx.strokeStyle = palette.accent
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(84, 820)
+    ctx.lineTo(996, 820)
+    ctx.stroke()
+
+    ctx.fillStyle = palette.ink
+    ctx.font = '400 32px Figtree, Arial, sans-serif'
+    ctx.fillText('Free entry · All are welcome', 84, 882)
+
+    ctx.fillStyle = palette.accent
+    ctx.font = '600 30px Figtree, Arial, sans-serif'
+    ctx.fillText('Register: afcokearo.org/ystc26', 84, 938)
+
+    ctx.fillStyle = palette.muted
+    ctx.font = '400 24px Figtree, Arial, sans-serif'
+    ctx.fillText('#PATHWAY2026', 84, 992)
 
     if (seal) {
       ctx.fillStyle = 'rgba(255,255,255,0.94)'
-      roundRect(ctx, 810, 1188, 186, 132, 18)
+      roundRect(ctx, 858, 40, 150, 108, 16)
       ctx.fill()
-      var sealWidth = 154
+      var sealWidth = 124
       var sealHeight = (seal.height / seal.width) * sealWidth
-      ctx.drawImage(seal, 826, 1200 + (100 - sealHeight) / 2, sealWidth, sealHeight)
+      ctx.drawImage(seal, 871, 52 + (84 - sealHeight) / 2, sealWidth, sealHeight)
     }
   }
 
@@ -598,31 +772,58 @@
     }
   }
 
+  function canShareFlyerFile(file) {
+    try {
+      return !!(
+        navigator.share &&
+        navigator.canShare &&
+        navigator.canShare({ files: [file] })
+      )
+    } catch (_error) {
+      return false
+    }
+  }
+
   function nativeShareFlyer() {
     if (!canvas) return
     canvas.toBlob(function (blob) {
       if (!blob) return
       var file = new File([blob], flyerFilename(), { type: 'image/png' })
-      var payload = {
-        files: [file],
-        title: 'PATHWAY — Youth Summit + Teen Camp 2026',
-        text: flyerCaption(),
-      }
-      if (navigator.canShare && navigator.canShare(payload) && navigator.share) {
-        navigator.share(payload).catch(function () {})
+      if (canShareFlyerFile(file)) {
+        navigator
+          .share({
+            files: [file],
+            title: 'PATHWAY — Youth Summit + Teen Camp 2026',
+            text: flyerCaption(),
+          })
+          .then(
+            function () {
+              showStatus(flyerStatus, 'Flyer shared with the image.', false)
+            },
+            function (error) {
+              if (error && error.name === 'AbortError') return
+              downloadFlyer()
+              copyCaption()
+              showStatus(
+                flyerStatus,
+                'Sharing was unavailable. The flyer was downloaded and the caption copied — attach the image in your app.',
+                false,
+              )
+            },
+          )
       } else {
         downloadFlyer()
         copyCaption()
         showStatus(
           flyerStatus,
-          'Flyer downloaded and caption copied. Attach it in your social app.',
+          'Flyer downloaded and caption copied. Attach the image in your social app.',
           false,
         )
       }
     }, 'image/png')
   }
 
-  function shareTo(network) {
+  function openNetworkIntent(network) {
     var text = flyerCaption()
     var url = eventUrl
     if (network === 'whatsapp') {
@@ -671,21 +872,66 @@
       return
     }
     if (network === 'instagram' || network === 'tiktok') {
-      downloadFlyer()
-      copyCaption()
-      var target =
+      window.open(
         network === 'instagram'
           ? 'https://www.instagram.com/'
-          : 'https://www.tiktok.com/upload'
-      window.open(target, '_blank', 'noopener')
-      showStatus(
-        flyerStatus,
-        'Flyer downloaded and caption copied. Attach it in ' +
-          (network === 'instagram' ? 'Instagram' : 'TikTok') +
-          '.',
-        false,
+          : 'https://www.tiktok.com/upload',
+        '_blank',
+        'noopener',
       )
     }
+  }
+
+  /**
+   * Social buttons. On a phone the native sheet is used first so the generated
+   * PNG travels with the post; web intents cannot attach a file. Where the
+   * browser has no file share, the flyer is downloaded and the intent opens so
+   * the user can attach it.
+   */
+  function shareTo(network) {
+    if (!canvas) {
+      openNetworkIntent(network)
+      return
+    }
+    canvas.toBlob(function (blob) {
+      if (!blob) {
+        downloadFlyer()
+        openNetworkIntent(network)
+        return
+      }
+      var file = new File([blob], flyerFilename(), { type: 'image/png' })
+      if (canShareFlyerFile(file)) {
+        navigator
+          .share({
+            files: [file],
+            title: 'PATHWAY — Youth Summit + Teen Camp 2026',
+            text: flyerCaption(),
+          })
+          .then(
+            function () {
+              showStatus(flyerStatus, 'Flyer shared with the image.', false)
+            },
+            function (error) {
+              if (error && error.name === 'AbortError') return
+              downloadFlyer()
+              openNetworkIntent(network)
+              showStatus(
+                flyerStatus,
+                'Sharing was unavailable. The flyer was downloaded — attach it in the post.',
+                false,
+              )
+            },
+          )
+        return
+      }
+      downloadFlyer()
+      openNetworkIntent(network)
+      showStatus(
+        flyerStatus,
+        'Flyer downloaded. Attach the image in the post.',
+        false,
+      )
+    }, 'image/png')
   }
 
   // --- Wire the page ------------------------------------------------------
@@ -704,6 +950,19 @@
     }
     updateCalendar()
     showTicketSections()
+    loadContext()
+  } else if (flyerOnly) {
+    // Public flyer page linked to the event: no ticket code needed, stays
+    // available until the event ends. Only public event copy is read.
+    hideTicketSections()
+    if (titleEl) titleEl.textContent = 'Create your flyer.'
+    if (copyEl) {
+      copyEl.textContent =
+        'Pick a design, add your photo and name, then download or share. This page stays open until the event ends.'
+    }
+    if (flyerCard) flyerCard.hidden = false
+    setPublicFlyerLink(eventSlug)
+    prefillFlyer()
     loadContext()
   } else {
     hideTicketSections()
@@ -758,6 +1017,35 @@
       reader.readAsDataURL(file)
     })
   }
+
+  if (designSelect) {
+    designSelect.addEventListener('change', function () {
+      design = designSelect.value || 'night'
+      drawFlyer()
+    })
+  }
+
+  if (bgInput) {
+    bgInput.addEventListener('change', function () {
+      var file = bgInput.files && bgInput.files[0]
+      if (!file) return
+      if (file.size > 10 * 1024 * 1024) {
+        showStatus(flyerStatus, 'Choose a background under 10 MB.', true)
+        return
+      }
+      var reader = new FileReader()
+      reader.onload = function () {
+        var image = new Image()
+        image.onload = function () {
+          backgroundImage = image
+          drawFlyer()
+        }
+        image.src = String(reader.result)
+      }
+      reader.readAsDataURL(file)
+    })
+  }
+
   if (nameInput) nameInput.addEventListener('input', drawFlyer)
   if (roleInput) roleInput.addEventListener('input', drawFlyer)
 
@@ -772,6 +1060,26 @@
       shareTo(button.getAttribute('data-share'))
     })
   })
+
+  if (calendarToggle && calendarMenu) {
+    calendarToggle.addEventListener('click', function (event) {
+      event.stopPropagation()
+      var willOpen = calendarMenu.hidden
+      calendarMenu.hidden = !willOpen
+      calendarToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false')
+    })
+    document.addEventListener('click', function (event) {
+      if (calendarMenu.hidden) return
+      if (
+        calendarMenu.contains(event.target) ||
+        calendarToggle.contains(event.target)
+      ) {
+        return
+      }
+      calendarMenu.hidden = true
+      calendarToggle.setAttribute('aria-expanded', 'false')
+    })
+  }
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(drawFlyer)
