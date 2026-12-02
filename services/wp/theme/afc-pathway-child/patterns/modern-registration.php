@@ -7,6 +7,10 @@
  */
 $afc_branch_rows = function_exists( 'afc_get_branches' ) ? afc_get_branches() : array();
 $afc_institutions = function_exists( 'afc_nigerian_institutions' ) ? afc_nigerian_institutions() : array();
+$afc_public_event = function_exists( 'afc_get_public_event' ) && function_exists( 'afc_public_event_id' )
+	? afc_get_public_event( afc_public_event_id() )
+	: null;
+$afc_schedule = isset( $afc_public_event['data']['schedule'] ) && is_array( $afc_public_event['data']['schedule'] ) ? $afc_public_event['data']['schedule'] : array();
 $afc_site_key    = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_site_key() : '';
 $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
 ?>
@@ -577,7 +581,8 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
       <h2 class="afc-h2" id="programme-title">Four days, end to end.</h2>
       <p class="afc-lede">Pick a day to see the sessions. Times and rooms are confirmed by the youth team before camp.</p>
     </div>
-    <div class="afc-schedule" id="afc-schedule" data-event="ystc26" data-api="<?php echo esc_url( afc_portal_base_url() ); ?>">
+    <div class="afc-schedule" id="afc-schedule" data-event="ystc26" data-api="<?php echo esc_url( afc_portal_base_url() ); ?>" data-ajax="<?php echo esc_url( admin_url( 'admin-ajax.php?action=afc_schedule' ) ); ?>">
+      <script type="application/json" id="afc-schedule-data"><?php echo wp_json_encode( $afc_schedule, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?></script>
       <div class="afc-schedule__tabs" id="afc-schedule-tabs" role="tablist" aria-label="Programme days"></div>
       <div class="afc-schedule__days" id="afc-schedule-days">
         <p class="afc-body">Loading the programme…</p>

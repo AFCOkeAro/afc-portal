@@ -1,0 +1,15 @@
+{
+  "issue": "AFC-1361",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "apps/web/server/api/public/events/[id].get.ts",
+    "services/wp/theme/afc-pathway-child/functions.php",
+    "services/wp/theme/afc-pathway-child/patterns/modern-registration.php",
+    "services/wp/theme/afc-pathway-child/assets/registration.js",
+    ".provenance/claims/AFC-1361-wp.json"
+  ],
+  "status": "Follow-up to AFC-1361: make the WordPress public schedule load reliably from the portal without browser CORS.",
+  "whatTheChangeActuallyDoes": "Adds public CORS to the event feed, resolves event slugs to ids with the server token, adds a WordPress same-origin admin-ajax schedule proxy, passes the event id through a WP option fallback, and renders inline schedule data when present with the AJAX proxy as fallback."
+}
