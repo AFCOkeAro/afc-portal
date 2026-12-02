@@ -1,0 +1,15 @@
+{
+  "issue": "AFC-1402",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Operator (Board directive 2026-12-02)",
+  "claimedAt": "2026-12-02T15:35:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261202_0092_people_address_consent_grants.sql",
+    "services/directus/schema/migrations/rollback/20261202_0092_people_address_consent_grants.down.sql",
+    "tests/db/111_membership_writer_grants.sql",
+    ".provenance/claims/AFC-1402.json"
+  ],
+  "status": "Follow-up to the membership registration simulation: the public membership route writes people.address and consent_records, but directus_app lacked the column/table grants, so every membership failed at the write with 42501 and the WordPress handler showed a failed submission.",
+  "basis": "AFC-1402. Least-privilege grants: INSERT/UPDATE people.address and INSERT consent_records. The consent register stays append-only for the app (no DELETE/UPDATE). Suite 111 pins the grants.",
+  "verification": "Staging membership and event registration completed after applying the grants; malformed optional education enums were fixed in the same batch. Typecheck, lint and the DB suite run in CI."
+}
