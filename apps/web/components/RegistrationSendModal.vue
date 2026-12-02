@@ -89,6 +89,7 @@ function label(result: ChannelResult): string {
   <UModal
     :dismissible="false"
     :open="open"
+    class="sm:!max-w-lg"
     :title="`Send ticket — ${registration?.person_name ?? 'registration'}`"
     description="Resend the ticket to the contacts stored on this registration. The recipient cannot be changed here."
     @update:open="emit('update:open', $event)"
