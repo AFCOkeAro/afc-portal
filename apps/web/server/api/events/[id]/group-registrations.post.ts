@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { registrationFormSchema } from '@afc/shared'
+import { personFormSchema, registrationFormSchema } from '@afc/shared'
 import {
   buildGroupRegistrationDigestText,
   groupMemberKey,
@@ -8,6 +8,7 @@ import {
   toStaffPayload,
 } from '../../../utils/event-registration-completion'
 import {
+  can,
   createItem,
   eventScopeFilter,
   findScopedItem,
@@ -34,6 +35,71 @@ import {
 
 /** Smallest defensible batch cap: keeps one request inside Directus limits. */
 const MAX_GROUP_MEMBERS = 50
+
+/**
+ * Full membership fields carried by a directory participant (AFC-1367 phase
+ * 4). Reusing the person form's own field definitions keeps enums and
+ * optional-text normalisation identical to the staff People form.
+ */
+const groupMemberProfileSchema = personFormSchema.pick({
+  other_names: true,
+  gender: true,
+  marital_status: true,
+  education_level: true,
+  primary_level: true,
+  secondary_level: true,
+  secondary_department: true,
+  post_secondary_status: true,
+  undergraduate_level: true,
+  admission_year: true,
+  course_of_study: true,
+  institution: true,
+  graduation_year: true,
+  post_tertiary_status: true,
+  employment_status: true,
+  occupation: true,
+  years_experience: true,
+  alternate_phone: true,
+  address_house_number: true,
+  address_street: true,
+  address_bus_stop: true,
+  address_landmark: true,
+  address_lga: true,
+  address_city: true,
+  address_state: true,
+  address_country: true,
+  address_latitude: true,
+  address_longitude: true,
+})
+
+const PROFILE_PERSON_FIELDS = [
+  'id',
+  'address_house_number',
+  'address_street',
+  'address_bus_stop',
+  'address_landmark',
+  'address_lga',
+  'address_city',
+  'address_state',
+  'address_country',
+] as const
+
+function composeAddress(row: Record<string, unknown>): string | null {
+  const text = (key: string) => String(row[key] ?? '').trim()
+  const street = [text('address_house_number'), text('address_street')]
+    .filter(Boolean)
+    .join(' ')
+  const lines = [
+    street,
+    text('address_bus_stop') ? `Bus stop: ${text('address_bus_stop')}` : '',
+    text('address_landmark') ? `Landmark: ${text('address_landmark')}` : '',
+    [text('address_lga'), text('address_city'), text('address_state')]
+      .filter(Boolean)
+      .join(', '),
+    text('address_country') || 'Nigeria',
+  ].filter((part) => part !== '')
+  return lines.length > 0 ? lines.join('\n') : null
+}
 
 /**
  * Staff group registration (AFC-470 §4): N members, one `group_code`.
@@ -104,6 +170,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const validMembers: Array<Record<string, unknown>> = []
+  const memberProfiles: Array<Record<string, unknown> | null> = []
   const memberErrors: Record<string, string> = {}
   const memberPersonIds: Array<string | null> = []
   const requestedPersonIds = new Set<string>()
@@ -116,6 +183,22 @@ export default defineEventHandler(async (event) => {
       }
       return
     }
+    const rawProfile =
+      member.profile && typeof member.profile === 'object'
+        ? (member.profile as Record<string, unknown>)
+        : null
+    let profile: Record<string, unknown> | null = null
+    if (rawProfile && Object.keys(rawProfile).length > 0) {
+      const parsedProfile = groupMemberProfileSchema.safeParse(rawProfile)
+      if (!parsedProfile.success) {
+        for (const issue of parsedProfile.error.issues) {
+          const key = `members.${index}.profile.${issue.path.map(String).join('.')}`
+          if (!memberErrors[key]) memberErrors[key] = issue.message
+        }
+        return
+      }
+      profile = parsedProfile.data as Record<string, unknown>
+    }
     const branch = resolveBranch(scope, parsed.data.branch, { allowAreaWide: true })
     const personId =
       typeof member.person_id === 'string' && member.person_id.trim()
@@ -123,6 +206,7 @@ export default defineEventHandler(async (event) => {
         : null
     if (personId) requestedPersonIds.add(personId)
     memberPersonIds.push(personId)
+    memberProfiles.push(profile)
     validMembers.push({
       ...toStaffPayload(parsed.data),
       event: id,
@@ -131,31 +215,6 @@ export default defineEventHandler(async (event) => {
     })
   })
 
-  // Link directory rows the staff picked, but only rows this session may read.
-  // A stale or out-of-scope id is dropped rather than failing the batch: the
-  // registration itself is still valid and the name/contact are carried on it.
-  let linkablePersonIds = new Set<string>()
-  if (requestedPersonIds.size > 0) {
-    try {
-      const people = await listItems<{ id: string }>(event, scope, 'people', {
-        filter: mergeFilters(
-          { id: { _in: [...requestedPersonIds] } },
-          scopeFilter(scope),
-        ),
-        fields: ['id'],
-        limit: -1,
-      })
-      linkablePersonIds = new Set(people.data.map((row) => String(row.id)))
-    } catch (error) {
-      if ((error as { statusCode?: number })?.statusCode) throw error
-      throwStoreUnavailable(error, 'people_store', '0021')
-    }
-  }
-  memberPersonIds.forEach((personId, index) => {
-    const row = validMembers[index]
-    if (!row) return
-    row.person = personId && linkablePersonIds.has(personId) ? personId : null
-  })
   if (Object.keys(memberErrors).length > 0) {
     throw createError({
       statusCode: 400,
@@ -163,6 +222,72 @@ export default defineEventHandler(async (event) => {
       data: { code: 'validation_error', fields: memberErrors },
     })
   }
+
+  // Link directory rows the staff picked, but only rows this session may read.
+  // A stale or out-of-scope id is dropped rather than failing the batch: the
+  // registration itself is still valid and the name/contact are carried on it.
+  const peopleById = new Map<string, Record<string, unknown>>()
+  if (requestedPersonIds.size > 0) {
+    try {
+      const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
+        filter: mergeFilters(
+          { id: { _in: [...requestedPersonIds] } },
+          scopeFilter(scope),
+        ),
+        fields: [...PROFILE_PERSON_FIELDS],
+        limit: -1,
+      })
+      for (const row of people.data) peopleById.set(String(row.id), row)
+    } catch (error) {
+      if ((error as { statusCode?: number })?.statusCode) throw error
+      throwStoreUnavailable(error, 'people_store', '0021')
+    }
+  }
+
+  // Persist the full membership details before any registration row exists, so
+  // a validation failure leaves the batch untouched. A role without people
+  // update still gets the registrations (the pre-existing behaviour) but the
+  // profile edits are skipped rather than failing the whole batch.
+  const hasProfileWrites = memberProfiles.some((profile) => profile !== null)
+  let profilesUpdated = 0
+  if (hasProfileWrites && can(scope, 'people', 'update')) {
+    for (let index = 0; index < validMembers.length; index += 1) {
+      const personId = memberPersonIds[index]
+      const profile = memberProfiles[index]
+      if (!personId || !profile) continue
+      const existingPerson = peopleById.get(personId)
+      if (!existingPerson) continue
+      const merged = { ...existingPerson, ...profile }
+      const patch: Record<string, unknown> = {
+        ...profile,
+        address: composeAddress(merged),
+      }
+      try {
+        await directusFetch(event, `/items/people/${personId}`, {
+          method: 'PATCH',
+          accessToken: scope.token,
+          body: patch,
+        })
+        profilesUpdated += 1
+      } catch (error) {
+        throw createError({
+          statusCode: 502,
+          statusMessage:
+            'The member profile could not be updated — nothing was registered. Check the membership details and retry.',
+          data: {
+            code: 'group_profile_update_failed',
+            member_index: index,
+            cause: (error as { message?: string }).message ?? 'unknown',
+          },
+        })
+      }
+    }
+  }
+  memberPersonIds.forEach((personId, index) => {
+    const row = validMembers[index]
+    if (!row) return
+    row.person = personId && peopleById.has(personId) ? personId : null
+  })
 
   let existing: { data: Record<string, unknown>[] }
   try {
@@ -238,6 +363,7 @@ export default defineEventHandler(async (event) => {
       created: created.length,
       skipped: skipped.length,
       total: validMembers.length,
+      profiles_updated: profilesUpdated,
     },
   }
 })

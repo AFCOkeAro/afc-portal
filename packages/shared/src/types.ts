@@ -215,6 +215,8 @@ export interface Person {
   consent_data: boolean
   consent_media: boolean
   consent_signed_at: string | null
+  /** Last annual "still correct" confirmation (AFC-1367). Null = never. */
+  profile_verified_at?: string | null
   status: 'active' | 'archived'
   /** Portrait slot (AFC-864): Directus file id, served proxied. Null when unset. */
   photo_file: string | null

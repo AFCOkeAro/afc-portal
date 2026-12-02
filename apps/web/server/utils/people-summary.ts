@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { isProfileVerificationDue } from '@afc/shared'
 import {
   ageFromDob,
   branchNames,
@@ -81,6 +82,14 @@ export interface PeopleSummaryPerson {
   status: string | null
   household: string | null
   branch: string | null
+  profile_verified_at: string | null
+}
+
+/** First instant still counted as "verified this year". */
+export function profileVerificationCutoff(now: Date = new Date()): string {
+  const cutoff = new Date(now)
+  cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 1)
+  return cutoff.toISOString()
 }
 
 export interface PeopleSummaryBranchRow {
@@ -103,6 +112,8 @@ export interface PeopleSummary {
   inactive: number
   gender: { male: number; female: number; not_recorded: number }
   age_buckets: Record<AgeBucket, number>
+  /** Annual "still correct" queue for active rows (AFC-1367 phase 3). */
+  profile_check: { due: number; verified: number; never: number }
   family: {
     households: number
     avg_members: number
@@ -121,9 +132,11 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
   inactive: number
   gender: { male: number; female: number; not_recorded: number }
   age_buckets: Record<AgeBucket, number>
+  profile_check: { due: number; verified: number; never: number }
   unlinked_people: number
   linked_people: number
 } {
+  const profile_check = { due: 0, verified: 0, never: 0 }
   const age_buckets: Record<AgeBucket, number> = {
     '0-12': 0,
     '13-17': 0,
@@ -143,6 +156,17 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
     else if (row.gender === 'female') gender.female += 1
     else gender.not_recorded += 1
     age_buckets[ageBucketFromDob(row.date_of_birth)] += 1
+    // Archived records are out of the annual-check queue.
+    if (row.status === 'active') {
+      if (!row.profile_verified_at) {
+        profile_check.never += 1
+        profile_check.due += 1
+      } else if (isProfileVerificationDue(row.profile_verified_at)) {
+        profile_check.due += 1
+      } else {
+        profile_check.verified += 1
+      }
+    }
     if (row.household) linked_people += 1
     else unlinked_people += 1
   }
@@ -152,6 +176,7 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
     inactive: rows.length - active,
     gender,
     age_buckets,
+    profile_check,
     unlinked_people,
     linked_people,
   }
@@ -187,6 +212,7 @@ export async function collectPeopleSummary(
         'status',
         'household',
         'branch',
+        'profile_verified_at',
       ],
       limit: 200,
       page,
@@ -301,6 +327,7 @@ export async function collectPeopleSummary(
     inactive: folded.inactive,
     gender: folded.gender,
     age_buckets: folded.age_buckets,
+    profile_check: folded.profile_check,
     family: {
       households: householdCount,
       avg_members:

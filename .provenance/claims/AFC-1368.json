@@ -1,0 +1,17 @@
+{
+  "issue": "AFC-1368",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (Owner directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "packages/shared/src/types.ts",
+    "apps/web/server/utils/people-summary.ts",
+    "apps/web/server/api/people/index.get.ts",
+    "apps/web/pages/people/index.vue",
+    "apps/web/components/RegistrationGroupModal.vue",
+    "apps/web/server/api/events/[id]/group-registrations.post.ts",
+    ".provenance/claims/AFC-1368.json"
+  ],
+  "status": "Owner directive: phase 3 annual profile-check report and phase 4 full group membership details.",
+  "whatTheChangeActuallyDoes": "Adds a scoped due/verified/never annual profile-check count and list filter with a staff-visible due queue; and adds the full membership fields to directory participants in group registration, persisting them to the linked people row before registrations are created."
+}
