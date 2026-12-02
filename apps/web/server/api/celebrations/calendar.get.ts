@@ -5,6 +5,10 @@ import {
   collectCelebrations,
 } from '../../utils/celebration-feed'
 import { getPortalScope, requireCan } from '../../utils/portal'
+import {
+  collectBirthdayItems,
+  collectWeddingAnniversaryItems,
+} from '../../utils/people-celebrations'
 
 /**
  * GET /api/celebrations/calendar?date_from=&date_to=&branch=&zone=&type=&visibility=
@@ -45,6 +49,16 @@ export default defineEventHandler(async (event): Promise<{ data: CalendarItem[] 
   const contributing = rows.filter(
     (row) => row.status === 'approved' || row.status === 'published',
   )
+  const [birthdays, anniversaries] = await Promise.all([
+    collectBirthdayItems(event, scope, from, to),
+    collectWeddingAnniversaryItems(event, scope, from, to),
+  ])
 
-  return { data: celebrationsToCalendarItems(contributing, { from, to }) }
+  return {
+    data: [
+      ...celebrationsToCalendarItems(contributing, { from, to }),
+      ...birthdays,
+      ...anniversaries,
+    ],
+  }
 })

@@ -52,6 +52,8 @@ interface DoneResult {
   code?: string
   /** Match count for ambiguous names — rendered, never a roster. */
   count?: number
+  /** Residential room for this registration, when allocated. */
+  room?: { name: string; building: string | null; notes: string | null } | null
 }
 
 const route = useRoute()
@@ -452,11 +454,21 @@ async function confirmCheckIn(): Promise<void> {
     // SECOND: the print job queues only after the check-in is recorded.
     const job = outbox.queuePrintAfterCheckIn({ ticketCode: ticket, name })
     void job
+    const rawRoom = data.room as
+      { name?: unknown; building?: unknown; notes?: unknown } | null | undefined
     result.value = {
       kind: already ? 'already' : 'success',
       name,
       ticketCode: ticket,
       at,
+      room:
+        rawRoom && typeof rawRoom.name === 'string'
+          ? {
+              name: rawRoom.name,
+              building: typeof rawRoom.building === 'string' ? rawRoom.building : null,
+              notes: typeof rawRoom.notes === 'string' ? rawRoom.notes : null,
+            }
+          : null,
     }
   } catch (cause) {
     const status = failureStatus(cause)
@@ -788,6 +800,10 @@ function handleOnline(): void {
             Checked in at <strong>{{ result.at }}</strong> · status
             <strong>attended</strong>
           </p>
+          <p v-if="result.room">
+            Room <strong>{{ result.room.name }}</strong>
+            <span v-if="result.room.building"> · {{ result.room.building }}</span>
+          </p>
         </div>
         <NuxtLink :to="badgeLink()" class="kiosk__btn kiosk__btn--primary">
           ⎙ Print my badge
@@ -805,6 +821,10 @@ function handleOnline(): void {
             <strong>{{ result.name }}</strong>
           </p>
           <p>You are checked in. You do not need to do anything else.</p>
+          <p v-if="result.room">
+            Room <strong>{{ result.room.name }}</strong>
+            <span v-if="result.room.building"> · {{ result.room.building }}</span>
+          </p>
         </div>
         <NuxtLink :to="badgeLink()" class="kiosk__btn kiosk__btn--primary">
           ⎙ Reprint my badge

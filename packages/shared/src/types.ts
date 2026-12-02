@@ -297,6 +297,8 @@ export interface EventRecord {
   address: string | null
   /** Null means unlimited capacity. */
   capacity: number | null
+  /** Residential event: shows Accommodation and shares room details at check-in. */
+  is_residential: boolean
   waitlist_enabled: boolean
   registration_open: boolean
   registration_opens_at: string | null

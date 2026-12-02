@@ -42,6 +42,7 @@ interface RegistrationRollups {
 const TABS = [
   { id: 'overview', label: 'Overview', icon: 'i-lucide-layout-grid' },
   { id: 'registrations', label: 'Registrations', icon: 'i-lucide-users' },
+  { id: 'accommodation', label: 'Accommodation', icon: 'i-lucide-bed-double' },
   { id: 'checkin', label: 'Check-in', icon: 'i-lucide-scan-line' },
   { id: 'reports', label: 'Reports', icon: 'i-lucide-chart-column' },
   { id: 'schedule', label: 'Schedule', icon: 'i-lucide-calendar-days' },
@@ -460,6 +461,49 @@ const regBranch = ref('all')
 const regAgeGroup = ref('all')
 const regCategory = ref('all')
 const regSort = ref('newest')
+const regSortKey = ref('created_at')
+const regSortDir = ref<'asc' | 'desc'>('desc')
+
+watch(regSort, (value: string) => {
+  if (value === 'name') {
+    regSortKey.value = 'person_name'
+    regSortDir.value = 'asc'
+  } else if (value === 'oldest') {
+    regSortKey.value = 'created_at'
+    regSortDir.value = 'asc'
+  } else {
+    regSortKey.value = 'created_at'
+    regSortDir.value = 'desc'
+  }
+})
+
+function toggleRegSort(key: string): void {
+  if (regSortKey.value === key) {
+    regSortDir.value = regSortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    regSortKey.value = key
+    regSortDir.value = 'asc'
+  }
+}
+
+function registrationSortValue(row: RegistrationRow, key: string): string | number {
+  switch (key) {
+    case 'ticket_code':
+      return row.ticket_code ?? ''
+    case 'person_name':
+      return row.person_name ?? ''
+    case 'phone':
+      return row.phone ?? ''
+    case 'branch':
+      return branchNameOf.value(row.branch) ?? ''
+    case 'participant_category':
+      return row.participant_category ?? 'participant'
+    case 'registration_status':
+      return row.registration_status ?? ''
+    default:
+      return row.created_at ?? ''
+  }
+}
 const selectedRegs = ref<Set<string>>(new Set())
 
 /* Expenses tab (AFC-801): hidden without the grant. */
@@ -1017,6 +1061,7 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
       (entry.id !== 'speakers' || canSpeakers.value) &&
       (entry.id !== 'devices' || canDevices.value) &&
       (entry.id !== 'flyer' || canManageFlyer.value) &&
+      (entry.id !== 'accommodation' || event.value?.is_residential) &&
       (entry.id !== 'registrations' || event.value?.registration_mode !== 'none'),
   ),
 )
@@ -1295,15 +1340,14 @@ const filteredRegs = computed<RegistrationRow[]>(() => {
       .toLowerCase()
     return haystack.includes(needle)
   })
-  /* Review item 8: Newest-first is the reference order. */
+  const dir = regSortDir.value === 'asc' ? 1 : -1
   return [...rows].sort((a: RegistrationRow, b: RegistrationRow) => {
-    if (regSort.value === 'name') {
-      return (a.person_name ?? '').localeCompare(b.person_name ?? '')
+    const left = registrationSortValue(a, regSortKey.value)
+    const right = registrationSortValue(b, regSortKey.value)
+    if (typeof left === 'number' && typeof right === 'number') {
+      return (left - right) * dir
     }
-    const at = a.created_at ?? ''
-    const bt = b.created_at ?? ''
-    if (at === bt) return 0
-    return regSort.value === 'oldest' ? (at < bt ? -1 : 1) : at < bt ? 1 : -1
+    return String(left).localeCompare(String(right)) * dir
   })
 })
 
@@ -1519,7 +1563,10 @@ async function checkIn(): Promise<void> {
   try {
     const result = await api.post<{
       data: Record<string, unknown>
-      meta: { already: boolean }
+      meta: {
+        already: boolean
+        room?: { name: string; building: string | null; notes: string | null } | null
+      }
     }>(
       `/api/events/${id}/check-in`,
       ticket !== ''
@@ -1544,9 +1591,14 @@ async function checkIn(): Promise<void> {
         ...deviceCheckins.value,
       ].slice(0, 50)
     }
-    checkinMessage.value = result.meta.already
-      ? 'Already checked in — no change made.'
-      : 'Checked in and marked attended.'
+    const room = result.meta.room
+    const roomText = room
+      ? ` Room: ${room.name}${room.building ? ` · ${room.building}` : ''}.`
+      : ''
+    checkinMessage.value =
+      (result.meta.already
+        ? 'Already checked in — no change made.'
+        : 'Checked in and marked attended.') + roomText
     checkinBadge.value = {
       ticket: String(result.data.ticket_code ?? ticket),
       name: String(display),
@@ -3191,13 +3243,58 @@ watch(
                         @update:model-value="toggleAll()"
                       />
                     </th>
-                    <th class="px-3 py-2 font-medium">Reg no</th>
-                    <th class="px-3 py-2 font-medium">Name</th>
-                    <th class="hidden px-3 py-2 font-medium sm:table-cell">Phone</th>
-                    <th class="hidden px-3 py-2 font-medium md:table-cell">Branch</th>
-                    <th class="hidden px-3 py-2 font-medium lg:table-cell">Registered</th>
-                    <th class="px-3 py-2 font-medium">Type</th>
-                    <th class="px-3 py-2 font-medium">Ticket status</th>
+                    <SortableTh
+                      label="Reg no"
+                      sort-key="ticket_code"
+                      :active-key="regSortKey"
+                      :direction="regSortDir"
+                      @sort="toggleRegSort"
+                    />
+                    <SortableTh
+                      label="Name"
+                      sort-key="person_name"
+                      :active-key="regSortKey"
+                      :direction="regSortDir"
+                      @sort="toggleRegSort"
+                    />
+                    <SortableTh
+                      label="Phone"
+                      sort-key="phone"
+                      :active-key="regSortKey"
+                      :direction="regSortDir"
+                      header-class="hidden sm:table-cell"
+                      @sort="toggleRegSort"
+                    />
+                    <SortableTh
+                      label="Branch"
+                      sort-key="branch"
+                      :active-key="regSortKey"
+                      :direction="regSortDir"
+                      header-class="hidden md:table-cell"
+                      @sort="toggleRegSort"
+                    />
+                    <SortableTh
+                      label="Registered"
+                      sort-key="created_at"
+                      :active-key="regSortKey"
+                      :direction="regSortDir"
+                      header-class="hidden lg:table-cell"
+                      @sort="toggleRegSort"
+                    />
+                    <SortableTh
+                      label="Type"
+                      sort-key="participant_category"
+                      :active-key="regSortKey"
+                      :direction="regSortDir"
+                      @sort="toggleRegSort"
+                    />
+                    <SortableTh
+                      label="Ticket status"
+                      sort-key="registration_status"
+                      :active-key="regSortKey"
+                      :direction="regSortDir"
+                      @sort="toggleRegSort"
+                    />
                     <th v-if="canUpdateRegistrations" class="px-3 py-2">
                       <span class="sr-only">Actions</span>
                     </th>
@@ -3330,6 +3427,15 @@ watch(
             </span>
           </div>
         </UCard>
+      </section>
+
+      <!-- ACCOMMODATION -->
+      <section
+        v-if="tab === 'accommodation' && event.is_residential"
+        aria-label="Accommodation"
+        class="mt-4"
+      >
+        <EventAccommodationPanel :event-id="event.id" />
       </section>
 
       <!-- CHECK-IN -->

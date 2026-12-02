@@ -25,6 +25,7 @@ const EVENT_FIELDS = [
   'location',
   'address',
   'capacity',
+  'is_residential',
   'waitlist_enabled',
   'registration_open',
   'registration_opens_at',

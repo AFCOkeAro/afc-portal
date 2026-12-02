@@ -1,0 +1,365 @@
+import type { H3Event } from 'h3'
+import { z } from 'zod'
+import { directusFetch } from './directus'
+import {
+  eventScopeFilter,
+  findScopedItem,
+  listItems,
+  requireCan,
+  type PortalScope,
+} from './portal'
+import { requireEventArea } from './event-access'
+
+export const ROOM_GENDERS = ['male', 'female', 'mixed'] as const
+export const ROOM_AGE_GROUPS = ['child', 'teen', 'youth', 'adult', 'mixed'] as const
+export const ROOM_CATEGORIES = [
+  'any',
+  'participant',
+  'speaker',
+  'senior_friend',
+  'volunteer',
+] as const
+export const ROOM_STATUSES = ['active', 'closed'] as const
+
+export interface RoomRow {
+  id: string
+  event: string
+  name: string
+  building: string | null
+  gender: (typeof ROOM_GENDERS)[number]
+  capacity: number
+  age_group: (typeof ROOM_AGE_GROUPS)[number]
+  participant_category: (typeof ROOM_CATEGORIES)[number]
+  department: string | null
+  department_name: string | null
+  notes: string | null
+  status: (typeof ROOM_STATUSES)[number]
+  sort_order: number
+}
+
+export interface AllocationRow {
+  id: string
+  room: string
+  registration: string
+  person: string | null
+  status: 'allocated' | 'checked_in' | 'checked_out' | 'cancelled'
+  allocated_at: string
+  notes: string | null
+}
+
+export interface AccommodationRegistration {
+  id: string
+  person: string | null
+  name: string
+  email: string | null
+  phone: string | null
+  age_group: string
+  gender: string | null
+  participant_category: string
+  registration_status: string
+  ticket_code: string | null
+}
+
+export interface AccommodationRoom extends RoomRow {
+  allocated_count: number
+  checked_in_count: number
+  occupants: Array<
+    AccommodationRegistration & { allocation_id: string; allocation_status: string }
+  >
+}
+
+export interface AccommodationPayload {
+  event: { id: string; title: string; is_residential: boolean }
+  rooms: AccommodationRoom[]
+  unallocated: AccommodationRegistration[]
+  summary: {
+    rooms: number
+    capacity: number
+    allocated: number
+    unallocated: number
+    checked_in: number
+  }
+}
+
+export function requireRoomRead(scope: PortalScope): void {
+  // The accommodation view is part of registration operations. A role
+  // without registration read gets the same 403 the registrations tab gives.
+  requireCan(scope, 'event_registrations', 'read')
+}
+
+export async function requireAccommodationAccess(
+  event: H3Event,
+  scope: PortalScope,
+  eventId: string,
+  action: 'read' | 'create' | 'update' | 'delete',
+): Promise<void> {
+  await requireEventArea(event, scope, eventId, 'registration', {
+    collection: 'event_registrations',
+    action,
+  })
+}
+
+function serverToken(event: H3Event): string {
+  return String(useRuntimeConfig(event).directusServerToken ?? '')
+}
+
+async function listAll<T>(
+  event: H3Event,
+  collection: string,
+  query: Record<string, unknown>,
+): Promise<T[]> {
+  const token = serverToken(event)
+  if (!token) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'The accommodation store is not configured',
+    })
+  }
+  const response = await directusFetch<{ data: T[] }>(event, `/items/${collection}`, {
+    accessToken: token,
+    query: { ...query, limit: -1 },
+  })
+  return response.data ?? []
+}
+
+export async function loadAccommodation(
+  event: H3Event,
+  scope: PortalScope,
+  eventId: string,
+): Promise<AccommodationPayload> {
+  await requireAccommodationAccess(event, scope, eventId, 'read')
+  const token = serverToken(event)
+  if (!token) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'The accommodation store is not configured',
+    })
+  }
+
+  const eventRow = await findScopedItem<{
+    id: string
+    title: string
+    is_residential: boolean
+  }>(event, scope, 'events', eventId, {
+    fields: ['id', 'title', 'is_residential'],
+    scope: eventScopeFilter(scope),
+  })
+
+  const [rooms, allocations, registrations, departments] = await Promise.all([
+    listAll<RoomRow>(event, 'event_rooms', {
+      filter: { event: { _eq: eventId } },
+      fields: [
+        'id',
+        'event',
+        'name',
+        'building',
+        'gender',
+        'capacity',
+        'age_group',
+        'participant_category',
+        'department',
+        'notes',
+        'status',
+        'sort_order',
+      ],
+      sort: 'sort_order,name',
+    }),
+    listAll<AllocationRow>(event, 'event_room_allocations', {
+      filter: { event: { _eq: eventId } },
+      fields: ['id', 'room', 'registration', 'person', 'status', 'allocated_at', 'notes'],
+      sort: 'allocated_at',
+    }),
+    listAll<Record<string, unknown>>(event, 'event_registrations', {
+      filter: { event: { _eq: eventId } },
+      fields: [
+        'id',
+        'person',
+        'registrant_first_name',
+        'registrant_last_name',
+        'email',
+        'phone',
+        'age_group',
+        'participant_category',
+        'registration_status',
+        'ticket_code',
+      ],
+      sort: 'registrant_last_name,registrant_first_name',
+    }),
+    listItems<{ id: string; name: string }>(event, scope, 'departments', {
+      fields: ['id', 'name'],
+      limit: -1,
+    }).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: 0 } })),
+  ])
+
+  const personIds = [
+    ...new Set(
+      registrations
+        .map((row) => row.person)
+        .filter((value): value is string => typeof value === 'string' && value !== ''),
+    ),
+  ]
+  const genders = new Map<string, string | null>()
+  if (personIds.length > 0) {
+    const people = await listAll<{ id: string; gender: string | null }>(event, 'people', {
+      filter: { id: { _in: personIds } },
+      fields: ['id', 'gender'],
+    })
+    for (const person of people) genders.set(String(person.id), person.gender)
+  }
+
+  const departmentNames = new Map(
+    (departments.data ?? []).map((row) => [String(row.id), row.name]),
+  )
+  const registrationsById = new Map(
+    registrations.map((row) => [
+      String(row.id),
+      {
+        id: String(row.id),
+        person: typeof row.person === 'string' ? row.person : null,
+        name:
+          `${String(row.registrant_first_name ?? '').trim()} ${String(
+            row.registrant_last_name ?? '',
+          ).trim()}`.trim() || 'Unnamed',
+        email: typeof row.email === 'string' ? row.email : null,
+        phone: typeof row.phone === 'string' ? row.phone : null,
+        age_group: String(row.age_group ?? 'unknown'),
+        gender: typeof row.person === 'string' ? (genders.get(row.person) ?? null) : null,
+        participant_category: String(row.participant_category ?? 'participant'),
+        registration_status: String(row.registration_status ?? 'pending'),
+        ticket_code: typeof row.ticket_code === 'string' ? row.ticket_code : null,
+      } satisfies AccommodationRegistration,
+    ]),
+  )
+
+  const allocationsByRoom = new Map<string, AllocationRow[]>()
+  const allocatedRegistrationIds = new Set<string>()
+  for (const allocation of allocations) {
+    allocatedRegistrationIds.add(String(allocation.registration))
+    const key = String(allocation.room)
+    const bucket = allocationsByRoom.get(key) ?? []
+    bucket.push(allocation)
+    allocationsByRoom.set(key, bucket)
+  }
+
+  const roomRows: AccommodationRoom[] = rooms.map((room) => {
+    const roomAllocations = allocationsByRoom.get(String(room.id)) ?? []
+    const occupants = roomAllocations
+      .map((allocation) => {
+        const registration = registrationsById.get(String(allocation.registration))
+        if (!registration) return null
+        return {
+          ...registration,
+          allocation_id: String(allocation.id),
+          allocation_status: String(allocation.status),
+        }
+      })
+      .filter((row): row is NonNullable<typeof row> => row !== null)
+    return {
+      ...room,
+      id: String(room.id),
+      capacity: Number(room.capacity),
+      sort_order: Number(room.sort_order ?? 0),
+      department_name: room.department
+        ? (departmentNames.get(String(room.department)) ?? null)
+        : null,
+      allocated_count: occupants.length,
+      checked_in_count: occupants.filter((row) => row.registration_status === 'attended')
+        .length,
+      occupants,
+    }
+  })
+
+  const unallocated = [...registrationsById.values()]
+    .filter((registration) => !allocatedRegistrationIds.has(registration.id))
+    .filter((registration) => registration.registration_status !== 'cancelled')
+    .sort((a, b) => a.name.localeCompare(b.name))
+
+  return {
+    event: {
+      id: String(eventRow.id),
+      title: String(eventRow.title ?? ''),
+      is_residential: Boolean(eventRow.is_residential),
+    },
+    rooms: roomRows,
+    unallocated,
+    summary: {
+      rooms: roomRows.length,
+      capacity: roomRows.reduce((sum, room) => sum + room.capacity, 0),
+      allocated: allocatedRegistrationIds.size,
+      unallocated: unallocated.length,
+      checked_in: roomRows.reduce((sum, room) => sum + room.checked_in_count, 0),
+    },
+  }
+}
+
+/** Room details for the one registration just checked in, or null. */
+export async function roomForRegistration(
+  event: H3Event,
+  registrationId: string,
+): Promise<{ name: string; building: string | null; notes: string | null } | null> {
+  const token = serverToken(event)
+  if (!token) return null
+  try {
+    const allocation = await directusFetch<{
+      data: Array<{ room: string }>
+    }>(event, '/items/event_room_allocations', {
+      accessToken: token,
+      query: {
+        filter: { registration: { _eq: registrationId } },
+        fields: 'room',
+        limit: 1,
+      },
+    })
+    const roomId = allocation.data?.[0]?.room
+    if (!roomId) return null
+    const room = await directusFetch<{
+      data: { name: string; building: string | null; notes: string | null }
+    }>(event, `/items/event_rooms/${roomId}`, {
+      accessToken: token,
+      query: { fields: 'name,building,notes' },
+    })
+    if (!room.data) return null
+    return {
+      name: room.data.name,
+      building: room.data.building,
+      notes: room.data.notes,
+    }
+  } catch {
+    // A room lookup must never turn a successful check-in into an error.
+    return null
+  }
+}
+
+export const roomInputSchema = z.object({
+  name: z.string().trim().min(1, 'Room name is required').max(120),
+  building: z.string().trim().max(120).optional().or(z.literal('')),
+  gender: z.enum(ROOM_GENDERS).default('mixed'),
+  capacity: z.coerce.number().int().min(1, 'Capacity must be at least 1').max(500),
+  age_group: z.enum(ROOM_AGE_GROUPS).default('mixed'),
+  participant_category: z.enum(ROOM_CATEGORIES).default('any'),
+  department: z.string().trim().max(36).optional().or(z.literal('')),
+  notes: z.string().trim().max(2000).optional().or(z.literal('')),
+  status: z.enum(ROOM_STATUSES).default('active'),
+  sort_order: z.coerce.number().int().min(0).max(9999).default(0),
+})
+
+export type RoomInput = z.infer<typeof roomInputSchema>
+
+export function toRoomPayload(
+  input: RoomInput,
+  eventId: string,
+): Record<string, unknown> {
+  return {
+    event: eventId,
+    name: input.name,
+    building: input.building?.trim() || null,
+    gender: input.gender,
+    capacity: input.capacity,
+    age_group: input.age_group,
+    participant_category: input.participant_category,
+    department: input.department?.trim() || null,
+    notes: input.notes?.trim() || null,
+    status: input.status,
+    sort_order: input.sort_order,
+  }
+}
