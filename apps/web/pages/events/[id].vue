@@ -1717,6 +1717,30 @@ function formatMoney(value: number): string {
   }).format(value)
 }
 
+async function replaceExpenseReceipt(
+  row: ExpenseRow,
+  target: EventTarget | null,
+): Promise<void> {
+  const file = (target as HTMLInputElement | null)?.files?.[0]
+  if (!file) return
+  expenseError.value = ''
+  try {
+    const body = new FormData()
+    body.append('file', file)
+    const uploaded = await api.post<{ data: { id: string } }>(
+      `/api/events/${id}/expenses/upload`,
+      body,
+    )
+    await api.patch(`/api/events/${id}/expenses/${row.id}`, {
+      receipt: uploaded.data.id,
+    })
+    await loadExpenses()
+  } catch (cause) {
+    expenseError.value =
+      (cause as { message?: string }).message ?? 'Could not attach that receipt'
+  }
+}
+
 function formatExpenseAmount(row: ExpenseRow): string {
   if (!expenseAmountVisible.value) return '—'
   const numeric = Number(row.amount ?? 0)
@@ -3617,17 +3641,30 @@ watch(
                     {{ row.notes || '—' }}
                   </td>
                   <td class="px-3 py-3">
-                    <UButton
-                      v-if="row.receipt"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-lucide-receipt"
-                      label="View"
-                      :to="`/api/events/${id}/expenses/receipt?file=${row.receipt}`"
-                      target="_blank"
-                    />
-                    <span v-else class="text-gray-400">—</span>
+                    <div class="flex flex-col items-start gap-1">
+                      <UButton
+                        v-if="row.receipt"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-receipt"
+                        label="View"
+                        :to="`/api/events/${id}/expenses/receipt?file=${row.receipt}`"
+                        target="_blank"
+                      />
+                      <label
+                        v-if="canRecordExpenses"
+                        class="cursor-pointer text-xs text-primary hover:underline"
+                      >
+                        {{ row.receipt ? 'Replace receipt' : 'Attach receipt' }}
+                        <input
+                          type="file"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp"
+                          class="hidden"
+                          @change="replaceExpenseReceipt(row, $event.target)"
+                        />
+                      </label>
+                    </div>
                   </td>
                 </tr>
                 <tr class="font-medium">
