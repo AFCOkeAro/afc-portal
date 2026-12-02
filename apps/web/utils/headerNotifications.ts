@@ -61,5 +61,10 @@ export function computeUnread(
   if (itemCount === 0) return false
   if (!lastSeenAt) return true
   if (!latestItemTime) return true
-  return latestItemTime > lastSeenAt
+  // Upcoming birthdays/anniversaries carry a future date. Comparing that to
+  // the last-seen instant would keep the dot on forever; cap the comparison
+  // clock at now so "seen" can actually clear it.
+  const now = new Date().toISOString()
+  const comparison = latestItemTime > now ? now : latestItemTime
+  return comparison > lastSeenAt
 }

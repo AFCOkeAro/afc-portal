@@ -15,6 +15,7 @@ import { requireEventArea } from '../../../utils/event-access'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
 import { resolveDeviceForEvent, touchDevice } from '../../../utils/device-auth'
+import { roomForRegistration } from '../../../utils/accommodation'
 
 const CHECKIN_FIELDS = [
   'id',
@@ -132,13 +133,17 @@ export default defineEventHandler(async (event) => {
   }
 
   const row = resolution.row as Record<string, unknown>
+  // Residential events: the room travels with the check-in result so the
+  // kiosk, the desk and the badge can tell the attendee where to go.
+  const room = await roomForRegistration(event, String(row.id))
   if (row.registration_status === 'attended') {
     return {
-      data: { ...row, id: String(row.id) },
+      data: { ...row, id: String(row.id), room },
       meta: {
         already: true,
         method: device ? 'kiosk' : 'staff',
         device: device?.label ?? null,
+        room,
       },
     }
   }
@@ -227,11 +232,12 @@ export default defineEventHandler(async (event) => {
     )
     if (station) await touchDevice(event, station.id)
     return {
-      data: { ...updated, id: String(updated.id) },
+      data: { ...updated, id: String(updated.id), room },
       meta: {
         already: false,
         method: device ? 'kiosk' : 'staff',
         device: device?.label ?? station?.label ?? null,
+        room,
       },
     }
   } catch (error) {

@@ -203,9 +203,23 @@ watch(userId, (next: string | null, prev: string | null) => {
   loadError.value = ''
 })
 
+function refresh(): void {
+  loadedFor.value = null
+  void load()
+}
+
 onMounted(() => {
   const id = userId.value
   if (id) lastSeenAt.value = readStoredSeen(id)
+  // Fetch once on mount so the unread dot is truthful before the first open.
+  // Opening the panel marks the current items seen; it must not be the only
+  // way the data is loaded.
+  void load()
+  window.addEventListener('focus', refresh)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('focus', refresh)
 })
 </script>
 

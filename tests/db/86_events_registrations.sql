@@ -381,6 +381,11 @@ ALTER TABLE event_flyer_generations DROP CONSTRAINT IF EXISTS event_flyer_genera
 ALTER TABLE event_devices DROP CONSTRAINT IF EXISTS event_devices_event_fkey;
 -- AFC-1400: 0084 links a speaker booking to its roster registration; park that FK too.
 ALTER TABLE event_speakers DROP CONSTRAINT IF EXISTS event_speakers_registration_fkey;
+-- AFC-1369: accommodation rooms/allocations link events and registrations;
+-- park those FKs so the 0021 down/up cycle can rebuild the bare registers.
+ALTER TABLE event_rooms DROP CONSTRAINT IF EXISTS event_rooms_event_fkey;
+ALTER TABLE event_room_allocations DROP CONSTRAINT IF EXISTS event_room_allocations_event_fkey;
+ALTER TABLE event_room_allocations DROP CONSTRAINT IF EXISTS event_room_allocations_registration_fkey;
 \i services/directus/schema/migrations/rollback/20261020_0023_attendance_sessions.down.sql
 
 DO $$
@@ -475,6 +480,27 @@ ALTER TABLE event_flyer_generations ADD CONSTRAINT event_flyer_generations_event
 -- AFC-1400: re-add the parked 0084 registration FK now the roster is back.
 ALTER TABLE event_speakers ADD CONSTRAINT event_speakers_registration_fkey
   FOREIGN KEY (registration) REFERENCES event_registrations(id) ON DELETE SET NULL;
+
+-- AFC-1369: restore the accommodation FKs after the registers are back.
+DO $$
+BEGIN
+  IF to_regclass('public.event_rooms') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'event_rooms_event_fkey') THEN
+      ALTER TABLE event_rooms ADD CONSTRAINT event_rooms_event_fkey
+        FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
+    END IF;
+  END IF;
+  IF to_regclass('public.event_room_allocations') IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'event_room_allocations_event_fkey') THEN
+      ALTER TABLE event_room_allocations ADD CONSTRAINT event_room_allocations_event_fkey
+        FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'event_room_allocations_registration_fkey') THEN
+      ALTER TABLE event_room_allocations ADD CONSTRAINT event_room_allocations_registration_fkey
+        FOREIGN KEY (registration) REFERENCES event_registrations(id) ON DELETE CASCADE;
+    END IF;
+  END IF;
+END $$;
 
 -- The 0023 re-apply above recreates attendance_sessions/attendance_records
 -- bare: 0023 predates the scope layers, so the re-created tables lack the

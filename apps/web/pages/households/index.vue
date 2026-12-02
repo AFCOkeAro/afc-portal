@@ -90,9 +90,8 @@ function formatDate(value: string | null | undefined): string {
 
     <UCard>
       <div class="grid gap-3 sm:grid-cols-2">
-        <UInput
+        <SearchInput
           v-model="searchInput"
-          icon="i-lucide-search"
           placeholder="Search household name"
           aria-label="Search households"
         />

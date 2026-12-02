@@ -56,6 +56,8 @@ export const eventFormSchema = z
     address: optionalNote(),
     /** Absent means unlimited capacity. */
     capacity: z.coerce.number().int().min(0).optional(),
+    /** Residential event opens the Accommodation tab (AFC-1369). */
+    is_residential: z.boolean().default(false),
     waitlist_enabled: z.boolean().default(false),
     registration_opens_at: dateTimeSchema
       .optional()
@@ -199,6 +201,7 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     location: form.location ?? null,
     address: form.address ?? null,
     capacity: form.capacity ?? null,
+    is_residential: form.is_residential,
     waitlist_enabled: form.waitlist_enabled,
     registration_opens_at: form.registration_opens_at ?? null,
     registration_closes_at: form.registration_closes_at ?? null,

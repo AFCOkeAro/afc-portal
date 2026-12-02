@@ -147,12 +147,31 @@ export default defineEventHandler(async (event) => {
   }
   const verificationCutoff = profileVerificationCutoff()
 
+  const SORT_FIELDS = new Set([
+    'last_name',
+    'first_name',
+    'phone',
+    'email',
+    'branch',
+    'membership_status',
+    'profile_verified_at',
+    'date_of_birth',
+    'status',
+    'member_since',
+  ])
+  const requestedSort = typeof query.sort === 'string' ? query.sort : ''
+  const sortParts = requestedSort.split(',').map((part) => part.trim())
+  const sortAllowed =
+    requestedSort !== '' &&
+    sortParts.every((part) => SORT_FIELDS.has(part.replace(/^-/, '')))
   const sort =
-    query.sort === 'recent'
+    requestedSort === 'recent'
       ? 'member_since:desc,last_name'
-      : query.sort === 'first_name'
+      : requestedSort === 'first_name'
         ? 'first_name,last_name'
-        : 'last_name,first_name'
+        : sortAllowed
+          ? requestedSort
+          : 'last_name,first_name'
 
   // Department filter resolves through the `people_departments` junction, so
   // a caller who may read people but not departments gets no silent widening:

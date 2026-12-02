@@ -244,9 +244,8 @@ const loadError = computed(() => upcomingError.value ?? pastError.value ?? null)
 
     <UCard>
       <div class="flex flex-col gap-3 lg:flex-row">
-        <UInput
+        <SearchInput
           v-model="searchInput"
-          icon="i-lucide-search"
           placeholder="Search by theme, name or code"
           aria-label="Search programmes"
           class="w-full min-w-0 lg:flex-1"

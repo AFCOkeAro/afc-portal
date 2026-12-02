@@ -2,6 +2,11 @@ import { calendarQuerySchema, combineCalendarFeed } from '@afc/shared'
 import type { CalendarItem } from '@afc/shared'
 import { getPortalScope, eventScopeFilter, scopeFilter } from '../../utils/portal'
 import { logScopedQuery, tryListDomain } from '../../utils/office'
+import {
+  collectBirthdayItems,
+  collectWeddingAnniversaryItems,
+  recurringDates,
+} from '../../utils/people-celebrations'
 
 /**
  * Map one-off celebration rows to feed items, splitting the register type
@@ -20,29 +25,6 @@ function celebrationTypeOf(type: unknown): 'birthday' | 'anniversary' | 'celebra
  * projection a birthday never appears in the viewed month. Feb 29 skips
  * non-leap years by design. Capped so an unbounded query cannot fan out.
  */
-const MAX_RECURRENCE = 400
-
-function recurringDates(month: number, day: number, from: string, to: string): string[] {
-  const out: string[] = []
-  const fromYear = Number(from.slice(0, 4))
-  const toYear = Number(to.slice(0, 4))
-  if (!Number.isFinite(fromYear) || !Number.isFinite(toYear) || toYear < fromYear)
-    return out
-  const mm = String(month).padStart(2, '0')
-  const dd = String(day).padStart(2, '0')
-  for (let year = fromYear; year <= toYear && out.length < MAX_RECURRENCE; year += 1) {
-    if (
-      month === 2 &&
-      day === 29 &&
-      !(year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0))
-    )
-      continue
-    const iso = `${year}-${mm}-${dd}`
-    if (iso >= from && iso <= to) out.push(iso)
-  }
-  return out
-}
-
 /**
  * GET /api/calendar?date_from=&date_to=&item_type=&scope_type= — unified
  * feed (US-U3 AC1/AC2). Combines sunday_services + events (+event_sessions
@@ -110,7 +92,12 @@ export default defineEventHandler(async (event) => {
   // range; default to the current month when it does not.
   const today = new Date().toISOString().slice(0, 10)
   const from = filters.date_from ?? `${today.slice(0, 7)}-01`
-  const to = filters.date_to ?? today.slice(0, 7) + '-31'
+  const to = filters.date_to ?? `${today.slice(0, 7)}-31`
+
+  const [birthdayItems, anniversaryItems] = await Promise.all([
+    collectBirthdayItems(event, scope, from, to),
+    collectWeddingAnniversaryItems(event, scope, from, to),
+  ])
 
   const dated: CalendarItem[] = []
   const undated: CalendarItem[] = []
@@ -207,8 +194,10 @@ export default defineEventHandler(async (event) => {
       celebration: [...undated, ...dated].filter(
         (item) => item.item_type === 'celebration',
       ),
-      birthday: [...undated, ...dated].filter((item) => item.item_type === 'birthday'),
-      anniversary: [...undated, ...dated].filter(
+      birthday: [...undated, ...dated, ...birthdayItems].filter(
+        (item) => item.item_type === 'birthday',
+      ),
+      anniversary: [...undated, ...dated, ...anniversaryItems].filter(
         (item) => item.item_type === 'anniversary',
       ),
       task: tasks

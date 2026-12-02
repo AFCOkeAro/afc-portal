@@ -29,6 +29,8 @@ const ageBucket = ref(queryParam('age_bucket') ?? 'all')
 const householdFilter = ref(queryParam('household') ?? 'all')
 /** Annual profile-check report (AFC-1367 phase 3). */
 const profileCheck = ref(queryParam('profile_verification') ?? 'all')
+const sortKey = ref('person')
+const sortDir = ref<'asc' | 'desc'>('asc')
 const compare = ref(queryParam('compare_prior_year') === 'true')
 const groupBy = ref<'branch' | 'zone'>(
   queryParam('group_by') === 'zone' ? 'zone' : 'branch',
@@ -55,6 +57,8 @@ watch(
     ageBucket,
     householdFilter,
     profileCheck,
+    sortKey,
+    sortDir,
     search,
   ],
   () => {
@@ -110,6 +114,30 @@ const compareCsvHref = computed(() => {
   return `/api/people/compare.csv?${params.toString()}`
 })
 
+const PEOPLE_SORT_FIELDS: Record<string, string[]> = {
+  person: ['last_name', 'first_name'],
+  contact: ['phone'],
+  branch: ['branch'],
+  membership: ['membership_status'],
+  profile: ['profile_verified_at'],
+  age: ['date_of_birth'],
+  status: ['status'],
+}
+
+const peopleSortParam = computed(() => {
+  const fields = PEOPLE_SORT_FIELDS[sortKey.value] ?? PEOPLE_SORT_FIELDS.person ?? []
+  return fields.map((field) => (sortDir.value === 'desc' ? `-${field}` : field)).join(',')
+})
+
+function togglePeopleSort(key: string): void {
+  if (sortKey.value === key) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortKey.value = key
+    sortDir.value = 'asc'
+  }
+}
+
 const query = computed(() => ({
   page: page.value,
   limit,
@@ -121,6 +149,7 @@ const query = computed(() => ({
   ...(ageBucket.value !== 'all' ? { age_bucket: ageBucket.value } : {}),
   ...(householdFilter.value !== 'all' ? { household: householdFilter.value } : {}),
   ...(profileCheck.value !== 'all' ? { profile_verification: profileCheck.value } : {}),
+  sort: peopleSortParam.value,
   status: status.value,
 }))
 
@@ -520,9 +549,8 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
 
     <UCard>
       <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <UInput
+        <SearchInput
           v-model="searchInput"
-          icon="i-lucide-search"
           placeholder="Search name, phone or email"
           aria-label="Search people"
         />
@@ -644,13 +672,56 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Person</th>
-              <th class="px-3 py-2 font-medium">Contact</th>
-              <th class="px-3 py-2 font-medium">Branch</th>
-              <th class="px-3 py-2 font-medium">Membership</th>
-              <th class="px-3 py-2 font-medium">Profile check</th>
-              <th v-if="showDob" class="px-3 py-2 font-medium">Age</th>
-              <th class="px-3 py-2 font-medium">Status</th>
+              <SortableTh
+                label="Person"
+                sort-key="person"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="togglePeopleSort"
+              />
+              <SortableTh
+                label="Contact"
+                sort-key="contact"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="togglePeopleSort"
+              />
+              <SortableTh
+                label="Branch"
+                sort-key="branch"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="togglePeopleSort"
+              />
+              <SortableTh
+                label="Membership"
+                sort-key="membership"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="togglePeopleSort"
+              />
+              <SortableTh
+                label="Profile check"
+                sort-key="profile"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="togglePeopleSort"
+              />
+              <SortableTh
+                v-if="showDob"
+                label="Age"
+                sort-key="age"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="togglePeopleSort"
+              />
+              <SortableTh
+                label="Status"
+                sort-key="status"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="togglePeopleSort"
+              />
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>

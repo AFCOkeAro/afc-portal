@@ -34,6 +34,7 @@ function empty() {
     location: '',
     address: '',
     capacity: '' as string | number,
+    is_residential: false,
     waitlist_enabled: false,
     registration_opens_at: '',
     registration_closes_at: '',
@@ -133,6 +134,7 @@ watch(
         location: row.location ?? '',
         address: row.address ?? '',
         capacity: row.capacity ?? '',
+        is_residential: row.is_residential ?? false,
         waitlist_enabled: row.waitlist_enabled,
         registration_opens_at: toLocal(row.registration_opens_at),
         registration_closes_at: toLocal(row.registration_closes_at),
@@ -388,6 +390,10 @@ async function submit(): Promise<void> {
               </p>
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
+              <UCheckbox
+                v-model="form.is_residential"
+                label="Residential event (open Accommodation)"
+              />
               <UCheckbox
                 v-model="form.waitlist_enabled"
                 label="Enable a waitlist when full"

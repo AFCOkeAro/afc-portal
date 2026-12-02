@@ -214,9 +214,8 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
 
       <UCard>
         <div class="grid gap-3 sm:grid-cols-3">
-          <UInput
+          <SearchInput
             v-model="searchInput"
-            icon="i-lucide-search"
             placeholder="Search visitors"
             aria-label="Search visitors"
           />
