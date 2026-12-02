@@ -35,6 +35,13 @@ interface ProgrammeItem {
   position: number
   duration_minutes: number | null
   notes: string | null
+  /** Linked speaker booking (0083); null when the item has no speaker. */
+  speaker: string | null
+}
+
+interface ScheduleSpeaker {
+  id: string
+  name: string
 }
 
 const SESSION_TYPE_OPTIONS = ['event', 'sunday_service', 'midweek', 'camp', 'department']
@@ -63,10 +70,32 @@ const newSession = ref({ session_date: '', session_type: 'event', session_name: 
 const sessionSaving = ref(false)
 const sessionError = ref('')
 const newItem = ref<
-  Record<string, { activity_type: string; title: string; duration: string }>
+  Record<
+    string,
+    { activity_type: string; title: string; duration: string; speaker: string }
+  >
 >({})
 const itemSaving = ref(false)
 const itemError = ref('')
+const speakers = ref<ScheduleSpeaker[]>([])
+const speakerNames = computed(
+  () => new Map(speakers.value.map((row: ScheduleSpeaker) => [row.id, row.name])),
+)
+const speakerOptions = computed(() => [
+  { label: 'No speaker', value: '' },
+  ...speakers.value.map((row: ScheduleSpeaker) => ({ label: row.name, value: row.id })),
+])
+
+async function loadSpeakers(): Promise<void> {
+  try {
+    const response = await api.get<{ data: ScheduleSpeaker[] }>(
+      `/api/events/${props.eventId}/speakers`,
+    )
+    speakers.value = response.data ?? []
+  } catch {
+    speakers.value = []
+  }
+}
 
 const sortedSessions = computed(() =>
   [...sessions.value].sort((a, b) =>
@@ -142,10 +171,11 @@ function itemDraft(sessionId: string): {
   activity_type: string
   title: string
   duration: string
+  speaker: string
 } {
   const found = newItem.value[sessionId]
   if (found) return found
-  const draft = { activity_type: 'music', title: '', duration: '' }
+  const draft = { activity_type: 'music', title: '', duration: '', speaker: '' }
   newItem.value = { ...newItem.value, [sessionId]: draft }
   return draft
 }
@@ -165,16 +195,34 @@ async function addItem(sessionId: string): Promise<void> {
       title: draft.title.trim(),
       position: existing.length,
       ...(draft.duration === '' ? {} : { duration_minutes: Number(draft.duration) }),
+      ...(draft.speaker === '' ? {} : { speaker: draft.speaker }),
     })
     newItem.value = {
       ...newItem.value,
-      [sessionId]: { activity_type: 'music', title: '', duration: '' },
+      [sessionId]: { activity_type: 'music', title: '', duration: '', speaker: '' },
     }
     await loadActivities(sessionId)
   } catch (cause) {
     itemError.value = (cause as { message?: string }).message ?? 'Could not add the item'
   } finally {
     itemSaving.value = false
+  }
+}
+
+async function setSpeaker(
+  sessionId: string,
+  itemId: string,
+  speaker: string,
+): Promise<void> {
+  itemError.value = ''
+  try {
+    await api.patch(`/api/attendance/activities/${itemId}`, {
+      speaker: speaker === '' ? null : speaker,
+    })
+    await loadActivities(sessionId)
+  } catch (cause) {
+    itemError.value =
+      (cause as { message?: string }).message ?? 'Could not link the speaker'
   }
 }
 
@@ -212,6 +260,7 @@ function activityLabel(type: string): string {
 
 onMounted(() => {
   void loadSessions()
+  void loadSpeakers()
 })
 </script>
 
@@ -259,6 +308,21 @@ onMounted(() => {
               <span class="font-mono text-xs text-gray-500">{{ index + 1 }}</span>
               <span class="font-medium">{{ activityLabel(item.activity_type) }}</span>
               <span class="min-w-0 flex-1 truncate">{{ item.title }}</span>
+              <USelect
+                v-if="props.canEdit && speakers.length > 0"
+                :model-value="item.speaker ?? ''"
+                :items="speakerOptions"
+                size="xs"
+                class="w-44"
+                aria-label="Speaker for this item"
+                @update:model-value="setSpeaker(session.id, item.id, String($event))"
+              />
+              <span
+                v-else-if="item.speaker"
+                class="shrink-0 text-xs font-medium text-primary-700"
+              >
+                {{ speakerNames.get(item.speaker) ?? 'Speaker' }}
+              </span>
               <span v-if="item.duration_minutes !== null" class="text-xs text-gray-500">
                 {{ item.duration_minutes }} min
               </span>
@@ -319,6 +383,13 @@ onMounted(() => {
                 type="number"
                 min="0"
                 placeholder="10"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField v-if="speakers.length > 0" label="Speaker" class="w-48">
+              <USelect
+                v-model="itemDraft(session.id).speaker"
+                :items="speakerOptions"
                 class="w-full"
               />
             </UFormField>

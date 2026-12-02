@@ -14,6 +14,7 @@ const FIELDS = [
   'position',
   'duration_minutes',
   'notes',
+  'speaker',
   'created_by',
   'created_at',
 ]

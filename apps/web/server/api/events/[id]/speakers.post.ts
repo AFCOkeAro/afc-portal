@@ -69,6 +69,9 @@ export default defineEventHandler(async (event) => {
           status: form.status,
           special_requests: form.special_requests ?? null,
           bio: form.bio ?? null,
+          email: form.email?.trim() || null,
+          phone: form.phone?.trim() || null,
+          sex: form.sex ?? null,
           created_by: scope.session.user.id,
         },
       )

@@ -1,0 +1,21 @@
+{
+  "issue": "AFC-1400",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Operator (Board directive 2026-12-02)",
+  "claimedAt": "2026-12-02T05:30:00Z",
+  "paths": [
+    "services/directus/schema/migrations/20261202_0083_session_activity_speaker.sql",
+    "services/directus/schema/migrations/20261202_0084_event_speaker_contact.sql",
+    "services/directus/schema/migrations/20261202_0085_event_flyer_generations.sql",
+    "services/directus/schema/migrations/rollback/20261202_0083_session_activity_speaker.down.sql",
+    "services/directus/schema/migrations/rollback/20261202_0084_event_speaker_contact.down.sql",
+    "services/directus/schema/migrations/rollback/20261202_0085_event_flyer_generations.down.sql",
+    "services/wp/theme/afc-pathway-child/assets/confirmation.js",
+    ".provenance/claims/AFC-1400.json",
+    "tests/db/86_events_registrations.sql",
+    "tests/db/53_event_speakers.sql"
+  ],
+  "status": "Board directive 2026-12-02: registration list ticket status and mass status change; free events confirm at sign-up; working camera QR; overview invitation/flyer reach; attendance under reports; schedule-speaker links; private speaker registration without membership.",
+  "basis": "AFC-1400. Three additive registers: 0083 adds session_activities.speaker; 0084 adds speaker contact columns and the 'speaker' registration source; 0085 records anonymous flyer generations. Rollbacks restore the prior source CHECK and drop only the columns/tables this slice created.",
+  "verification": "Typecheck, lint and the migration/rollback/retention/awareness gates pass locally. Migrations are additive; event_speakers writes stay column-scoped for directus_app; the public speaker form verifies an HMAC-signed event link before writing and projects an explicit field allowlist. CI runs build and the database control suites."
+}

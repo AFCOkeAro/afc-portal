@@ -189,6 +189,8 @@ export const sessionActivityFormSchema = z.object({
   position: z.coerce.number().int().min(0).default(0),
   duration_minutes: z.coerce.number().int().min(0).max(1440).optional(),
   notes: optionalText(2000),
+  /** Optional speaker booking this item belongs to (0083). */
+  speaker: z.union([z.string().trim().max(36), z.null()]).optional(),
 })
 export type SessionActivityForm = z.infer<typeof sessionActivityFormSchema>
 export const sessionActivityPatchSchema = sessionActivityFormSchema.partial()
@@ -244,6 +246,10 @@ export const speakerFormSchema = z
     status: z.enum(SPEAKER_STATUSES).default('pending'),
     special_requests: optionalText(2000),
     bio: optionalText(2000),
+    /** Speaker contact facts (0084); a speaker need not be a member. */
+    email: z.string().trim().max(200).optional(),
+    phone: z.string().trim().max(40).optional(),
+    sex: z.enum(['male', 'female']).optional(),
   })
   .refine((form) => Boolean(form.person) !== Boolean(form.external_name?.trim()), {
     message: 'Choose a directory person or type an external name — not both',

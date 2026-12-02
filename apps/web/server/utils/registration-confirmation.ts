@@ -91,7 +91,7 @@ export interface ConfirmationInput {
   eventStartAt: string | null
   eventLocation: string | null
   ticketCode: string | null
-  registrationStatus: 'pending' | 'waitlisted'
+  registrationStatus: 'pending' | 'confirmed' | 'waitlisted'
   ageGroup: string
   guardianName: string | null
 }
@@ -138,7 +138,7 @@ function eventLine(input: ConfirmationInput): string {
   return `${input.eventTitle} · ${date} · ${place}`
 }
 
-function statusLine(status: 'pending' | 'waitlisted'): string {
+function statusLine(status: 'pending' | 'confirmed' | 'waitlisted'): string {
   return status === 'waitlisted'
     ? 'You are on the waitlist. We will confirm your place if one opens up — keep this code either way.'
     : 'Your place is registered. Show this code at the welcome desk for check-in.'

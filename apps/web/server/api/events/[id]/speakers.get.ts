@@ -18,6 +18,10 @@ const FIELDS = [
   'status',
   'special_requests',
   'bio',
+  'email',
+  'phone',
+  'sex',
+  'registration',
   'created_by',
   'created_at',
 ]

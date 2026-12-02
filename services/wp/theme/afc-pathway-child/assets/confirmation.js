@@ -27,6 +27,32 @@
   var context = null
   var inviterName = ''
 
+  /**
+   * Anonymous flyer reach counter (board direction 2026-12-02). Sends the
+   * event + channel only; no ticket, name, photo or contact leaves the page.
+   * sendBeacon keeps the row even when the download navigates away.
+   */
+  function trackFlyer(channel) {
+    try {
+      var key = (context && context.event && context.event.slug) || eventSlug
+      if (!api || !key) return
+      var payload = JSON.stringify({ event: key, channel: channel })
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon(
+          api + '/api/public/flyer-generated',
+          new Blob([payload], { type: 'application/json' }),
+        )
+        return
+      }
+      fetch(api + '/api/public/flyer-generated', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: payload,
+        keepalive: true,
+      }).catch(function () {})
+    } catch (_error) {}
+  }
+
   var titleEl = document.getElementById('afc-confirm-title')
   var copyEl = document.getElementById('afc-confirm-copy')
   var codeEls = [
@@ -176,7 +202,9 @@
     var endCompact = compactDate(endIso)
     var text = context.event.title || 'PATHWAY — Youth Summit + Teen Camp 2026'
     var details = 'PATHWAY — Youth Summit + Teen Camp 2026. Free. Register at ' + eventUrl
-    var location = context.event.location || 'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
+    var location =
+      context.event.location ||
+      'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
 
     if (googleLink) {
       // The slash between the dates is literal. encodeURIComponent would turn
@@ -246,7 +274,9 @@
     if (eventDateEl)
       eventDateEl.textContent = formatDateRange(data.event.start_at, data.event.end_at)
     if (eventLocationEl)
-      eventLocationEl.textContent = data.event.location || 'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
+      eventLocationEl.textContent =
+        data.event.location ||
+        'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
     if (statusEl && data.status) {
       statusEl.textContent =
         status === 'waitlisted'
@@ -672,7 +702,8 @@
       ? formatDateRange(context.event.start_at, context.event.end_at)
       : 'Dec 25–28, 2026'
     var location =
-      (context && context.event && context.event.location) || 'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
+      (context && context.event && context.event.location) ||
+      'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
 
     ctx.clearRect(0, 0, width, height)
     ctx.fillStyle = palette.bg
@@ -911,6 +942,7 @@
       setTimeout(function () {
         URL.revokeObjectURL(url)
       }, 1000)
+      trackFlyer('download')
       showStatus(flyerStatus, 'Flyer downloaded.', false)
     }, 'image/png')
   }
@@ -957,6 +989,7 @@
           })
           .then(
             function () {
+              trackFlyer('native')
               showStatus(flyerStatus, 'Flyer shared with the image.', false)
             },
             function (error) {
@@ -983,6 +1016,7 @@
   }
 
   function openNetworkIntent(network) {
+    trackFlyer(network)
     var text = flyerCaption()
     var url = eventUrl
     if (network === 'whatsapp') {
@@ -1068,6 +1102,7 @@
           })
           .then(
             function () {
+              trackFlyer('native')
               showStatus(flyerStatus, 'Flyer shared with the image.', false)
             },
             function (error) {

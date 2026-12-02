@@ -16,6 +16,11 @@
 -- ---------------------------------------------------------------------------
 \i services/directus/schema/migrations/20261028_0053_event_speakers.sql
 
+-- AFC-1400: 0084 builds on this table (speaker contact columns and the
+-- registration link). The rollback above rebuilt the table bare, so re-apply
+-- the later additive slice to leave the tree in its current shape.
+\i services/directus/schema/migrations/20261202_0084_event_speaker_contact.sql
+
 DO $$
 BEGIN
   PERFORM test_support.assert_true(true, 'speakers',

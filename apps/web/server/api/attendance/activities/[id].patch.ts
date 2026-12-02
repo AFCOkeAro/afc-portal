@@ -29,13 +29,33 @@ export default defineEventHandler(async (event) => {
       id,
       { fields: ['id', 'session'] },
     )
-    await findScopedItem(event, scope, 'attendance_sessions', String(existing.session), {
-      fields: ['id'],
-    })
+    const session = await findScopedItem<{ id: string; event: string | null }>(
+      event,
+      scope,
+      'attendance_sessions',
+      String(existing.session),
+      { fields: ['id', 'event'] },
+    )
 
     const parsed = sessionActivityPatchSchema.safeParse(await readBody(event))
     if (!parsed.success) throwValidation(parsed.error)
     const form = parsed.data
+    if (form.speaker) {
+      const speaker = await findScopedItem<{ id: string; event: string }>(
+        event,
+        scope,
+        'event_speakers',
+        form.speaker,
+        { fields: ['id', 'event'] },
+      )
+      if (!session.event || String(speaker.event) !== String(session.event)) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'That speaker is booked for a different programme',
+          data: { code: 'speaker_event_mismatch' },
+        })
+      }
+    }
     if (Object.keys(form).length === 0) {
       throw createError({
         statusCode: 400,
@@ -59,6 +79,7 @@ export default defineEventHandler(async (event) => {
           ? { duration_minutes: form.duration_minutes ?? null }
           : {}),
         ...(form.notes !== undefined ? { notes: form.notes ?? null } : {}),
+        ...(form.speaker !== undefined ? { speaker: form.speaker ?? null } : {}),
       },
     )
     return { data: updated }
