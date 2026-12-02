@@ -689,6 +689,14 @@
     footer1: 'Free entry · All are welcome',
     footer2: 'Register: afcokearo.org/ystc26',
     footer3: '#PATHWAY2026',
+    showDate: true,
+    showLocation: true,
+    showFreeEntry: true,
+    showInviteLine: true,
+    dateText: '',
+    locationText: '',
+    freeText: '',
+    inviteText: '',
   }
   if (canvas && sealUrl) {
     seal = new Image()
@@ -973,23 +981,33 @@
     ctx.lineTo(colX + colW, 512)
     ctx.stroke()
 
-    var dateSize = fitText(ctx, eventDate, colW, 26, 'Figtree, Arial, sans-serif')
-    ctx.fillStyle = palette.ink
-    ctx.font = '400 ' + dateSize + 'px Figtree, Arial, sans-serif'
-    ctx.fillText(eventDate, colX, 556)
+    if (flyerText.showDate !== false) {
+      var dateValue = flyerText.dateText || eventDate
+      var dateSize = fitText(ctx, dateValue, colW, 26, 'Figtree, Arial, sans-serif')
+      ctx.fillStyle = palette.ink
+      ctx.font = '400 ' + dateSize + 'px Figtree, Arial, sans-serif'
+      ctx.fillText(dateValue, colX, 556)
+    }
 
-    var locationSize = fitText(ctx, location, colW, 26, 'Figtree, Arial, sans-serif')
-    ctx.fillStyle = palette.muted
-    ctx.font = '400 ' + locationSize + 'px Figtree, Arial, sans-serif'
-    ctx.fillText(location, colX, 596)
+    if (flyerText.showLocation !== false) {
+      var locationValue = flyerText.locationText || location
+      var locationSize = fitText(ctx, locationValue, colW, 26, 'Figtree, Arial, sans-serif')
+      ctx.fillStyle = palette.muted
+      ctx.font = '400 ' + locationSize + 'px Figtree, Arial, sans-serif'
+      ctx.fillText(locationValue, colX, 596)
+    }
 
-    ctx.fillStyle = palette.accent
-    ctx.font = '600 24px Figtree, Arial, sans-serif'
-    ctx.fillText('Free entry', colX, 644)
+    if (flyerText.showFreeEntry !== false) {
+      ctx.fillStyle = palette.accent
+      ctx.font = '600 24px Figtree, Arial, sans-serif'
+      ctx.fillText(flyerText.freeText || 'Free entry', colX, 644)
+    }
 
-    ctx.fillStyle = palette.muted
-    ctx.font = '400 24px Figtree, Arial, sans-serif'
-    ctx.fillText('Come and bring a friend.', colX, 700)
+    if (flyerText.showInviteLine !== false) {
+      ctx.fillStyle = palette.muted
+      ctx.font = '400 24px Figtree, Arial, sans-serif'
+      ctx.fillText(flyerText.inviteText || 'Come and bring a friend.', colX, 700)
+    }
 
     ctx.strokeStyle = palette.accent
     ctx.lineWidth = 2
@@ -1061,6 +1079,16 @@
     if (typeof template.headerText === 'string' && template.headerText.trim()) {
       flyerText.headerText = template.headerText
     }
+    flyerText.showDate = template.showDate !== false
+    flyerText.showLocation = template.showLocation !== false
+    flyerText.showFreeEntry = template.showFreeEntry !== false
+    flyerText.showInviteLine = template.showInviteLine !== false
+    if (typeof template.dateText === 'string') flyerText.dateText = template.dateText
+    if (typeof template.locationText === 'string')
+      flyerText.locationText = template.locationText
+    if (typeof template.freeText === 'string') flyerText.freeText = template.freeText
+    if (typeof template.inviteText === 'string')
+      flyerText.inviteText = template.inviteText
     nameWrap = template.nameWrap === true
     roleWrap = template.roleWrap === true
     if (typeof template.logoUrl === 'string' && template.logoUrl.trim()) {

@@ -50,6 +50,9 @@ interface GroupMember {
   registrant_last_name: string
   phone: string
   email: string
+  date_of_birth: string
+  age_group: string
+  branch: string
   /** Internal link back to the directory row (never submitted). */
   personId?: string
 }
@@ -62,7 +65,15 @@ interface BranchMember {
 }
 
 function blankMember(): GroupMember {
-  return { registrant_first_name: '', registrant_last_name: '', phone: '', email: '' }
+  return {
+    registrant_first_name: '',
+    registrant_last_name: '',
+    phone: '',
+    email: '',
+    date_of_birth: '',
+    age_group: 'unknown',
+    branch: '',
+  }
 }
 
 const members = reactive<GroupMember[]>([blankMember(), blankMember()])
@@ -144,6 +155,9 @@ function addTicked(): void {
       registrant_last_name: nameParts.slice(1).join(' ') ?? '',
       phone: person.phone,
       email: person.email,
+      date_of_birth: '',
+      age_group: 'unknown',
+      branch: branch.value || props.eventBranch || '',
       personId: id,
     })
     addedPersonIds.value = [...addedPersonIds.value, id]
@@ -218,9 +232,10 @@ async function submit(): Promise<void> {
         registrant_last_name: member.registrant_last_name.trim(),
         phone: member.phone.trim() || undefined,
         email: member.email.trim() || undefined,
-        // Branch-scoped mass registration: one branch for the whole batch
-        // (server resolves + scope-checks per member; empty → event branch).
-        branch: branch.value || undefined,
+        ...(member.date_of_birth ? { date_of_birth: member.date_of_birth } : {}),
+        age_group: member.age_group || 'unknown',
+        // Row branch overrides the batch branch; empty falls back to it.
+        branch: member.branch || branch.value || undefined,
       })),
     })
     formError.value = ''
@@ -411,6 +426,27 @@ async function submit(): Promise<void> {
             </UFormField>
             <UFormField label="Email" :error="fieldErrors[`members.${index}.email`]">
               <UInput v-model="member.email" type="email" class="w-full" />
+            </UFormField>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-3">
+            <UFormField label="Date of birth">
+              <UInput v-model="member.date_of_birth" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Age group">
+              <USelect
+                v-model="member.age_group"
+                :items="[
+                  { label: 'Unknown', value: 'unknown' },
+                  { label: 'Child', value: 'child' },
+                  { label: 'Teen', value: 'teen' },
+                  { label: 'Youth', value: 'youth' },
+                  { label: 'Adult', value: 'adult' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Branch">
+              <USelect v-model="member.branch" :items="branchOptions" class="w-full" />
             </UFormField>
           </div>
         </div>
