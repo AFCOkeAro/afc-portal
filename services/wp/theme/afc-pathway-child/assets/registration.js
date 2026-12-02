@@ -605,4 +605,116 @@
       },
     })
   }
+
+  // Public multi-day schedule (AFC-1361). Sessions come from the portal's
+  // public event feed, already filtered to public_visible. Render day tabs
+  // with textContent, never innerHTML, because session names are staff data.
+  var scheduleRoot = document.getElementById('afc-schedule')
+  if (scheduleRoot) {
+    var scheduleApi = scheduleRoot.getAttribute('data-api') || ''
+    var scheduleSlug = scheduleRoot.getAttribute('data-event') || ''
+    var tabsEl = document.getElementById('afc-schedule-tabs')
+    var daysEl = document.getElementById('afc-schedule-days')
+    var scheduleDays = {}
+    var scheduleDay = ''
+    var scheduleData = []
+
+    function scheduleDayLabel(value) {
+      var date = new Date(value + 'T00:00:00')
+      if (isNaN(date.getTime())) return value
+      return date.toLocaleDateString(undefined, {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+      })
+    }
+
+    function scheduleTime(value) {
+      return value ? String(value).slice(0, 5) : ''
+    }
+
+    function renderScheduleDay() {
+      if (!daysEl) return
+      daysEl.textContent = ''
+      var rows = scheduleData.filter(function (row) {
+        return row.session_date === scheduleDay
+      })
+      if (!rows.length) {
+        var empty = document.createElement('p')
+        empty.className = 'afc-body'
+        empty.textContent = 'No sessions published for this day yet.'
+        daysEl.appendChild(empty)
+        return
+      }
+      var list = document.createElement('ul')
+      list.className = 'afc-schedule__list'
+      rows.forEach(function (row) {
+        var item = document.createElement('li')
+        item.className = 'afc-schedule__item'
+        var time = document.createElement('span')
+        time.className = 'afc-schedule__time'
+        time.textContent =
+          scheduleTime(row.start_time) +
+          (row.end_time ? '–' + scheduleTime(row.end_time) : '')
+        var copy = document.createElement('div')
+        var title = document.createElement('p')
+        title.className = 'afc-schedule__title'
+        title.textContent = row.session_name || 'Session'
+        copy.appendChild(title)
+        var meta = document.createElement('p')
+        meta.className = 'afc-schedule__meta'
+        meta.textContent = [row.venue, row.speaker].filter(Boolean).join(' · ')
+        if (meta.textContent) copy.appendChild(meta)
+        item.appendChild(time)
+        item.appendChild(copy)
+        list.appendChild(item)
+      })
+      daysEl.appendChild(list)
+    }
+
+    function renderScheduleTabs() {
+      if (!tabsEl) return
+      tabsEl.textContent = ''
+      Object.keys(scheduleDays).forEach(function (day) {
+        var button = document.createElement('button')
+        button.type = 'button'
+        button.setAttribute('role', 'tab')
+        button.setAttribute('aria-selected', day === scheduleDay ? 'true' : 'false')
+        button.className =
+          'afc-schedule__tab' + (day === scheduleDay ? ' is-active' : '')
+        button.textContent = scheduleDayLabel(day)
+        button.addEventListener('click', function () {
+          scheduleDay = day
+          renderScheduleTabs()
+          renderScheduleDay()
+        })
+        tabsEl.appendChild(button)
+      })
+    }
+
+    if (scheduleApi && scheduleSlug) {
+      fetch(scheduleApi + '/api/public/events/' + encodeURIComponent(scheduleSlug))
+        .then(function (response) {
+          if (!response.ok) throw new Error('schedule unavailable')
+          return response.json()
+        })
+        .then(function (body) {
+          scheduleData = (body && body.data && body.data.schedule) || []
+          scheduleData.forEach(function (row) {
+            if (row.session_date) scheduleDays[row.session_date] = true
+          })
+          var days = Object.keys(scheduleDays).sort()
+          scheduleDay = days.length ? days[0] : ''
+          renderScheduleTabs()
+          renderScheduleDay()
+        })
+        .catch(function () {
+          if (daysEl) {
+            daysEl.textContent =
+              'The programme could not load. Please try again shortly.'
+          }
+        })
+    }
+  }
+
 })()

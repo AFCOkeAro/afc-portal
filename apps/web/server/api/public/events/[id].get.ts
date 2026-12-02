@@ -122,12 +122,15 @@ export default defineEventHandler(async (event: H3Event) => {
   const id = getRouterParam(event, 'id')
   if (!id)
     throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
-  if (!isEventId(id))
+  const byId = isEventId(id)
+  const bySlug = /^[a-z0-9][a-z0-9-]{0,79}$/i.test(id)
+  if (!byId && !bySlug)
     throw createError({
       statusCode: 400,
-      statusMessage: 'That is not a valid event id',
+      statusMessage: 'That is not a valid event id or slug',
       data: { code: 'event_id_invalid' },
     })
+  const eventFilter = byId ? { id: { _eq: id } } : { slug: { _eq: id } }
 
   // Fail closed on a policy gap: if the public Directus role is not
   // granted the section fields yet, Directus answers 403 and this route
@@ -140,7 +143,7 @@ export default defineEventHandler(async (event: H3Event) => {
       accessToken: publicToken,
       query: {
         filter: {
-          id: { _eq: id },
+          ...eventFilter,
           visibility: { _eq: 'public' },
           status: { _eq: 'published' },
         },
@@ -179,6 +182,50 @@ export default defineEventHandler(async (event: H3Event) => {
   // (draft/private/login/custom) fails closed to null — the client renders
   // "not shared publicly" instead of the content.
   const atPublic = (mark: string): boolean => mark === 'public'
+
+  // Public multi-day schedule (AFC-1361). Sessions live in attendance_sessions
+  // and are hidden from the public page with public_visible=false. A narrow
+  // server-token projection returns only time/place/title fields; headcounts
+  // and check-in data never leave this route.
+  let publicSchedule: Array<Record<string, unknown>> = []
+  if (atPublic(row.schedule_visibility)) {
+    try {
+      const sessions = await directusFetch<{
+        data: Array<{
+          id: string
+          session_name: string
+          session_date: string
+          start_time: string | null
+          end_time: string | null
+          venue: string | null
+          speaker: string | null
+        }>
+      }>(event, '/items/attendance_sessions', {
+        accessToken: String(config.directusServerToken ?? ''),
+        query: {
+          filter: JSON.stringify({
+            event: { _eq: row.id },
+            public_visible: { _eq: true },
+          }),
+          fields: 'id,session_name,session_date,start_time,end_time,venue,speaker',
+          sort: 'session_date,start_time,session_name',
+          limit: -1,
+        },
+      })
+      publicSchedule = sessions.data.map((session) => ({
+        id: session.id,
+        session_name: session.session_name,
+        session_date: session.session_date,
+        start_time: session.start_time,
+        end_time: session.end_time,
+        venue: session.venue,
+        speaker: session.speaker,
+      }))
+    } catch {
+      publicSchedule = []
+    }
+  }
+
   return {
     data: {
       id: row.id,
@@ -204,7 +251,7 @@ export default defineEventHandler(async (event: H3Event) => {
       branch_name: branchId ? (branchNames.get(branchId) ?? null) : null,
       speakers: atPublic(row.speakers_visibility) ? (row.speakers ?? []) : null,
       resources: atPublic(row.resources_visibility) ? (row.resources ?? []) : null,
-      schedule: atPublic(row.schedule_visibility) ? (row.schedule ?? []) : null,
+      schedule: atPublic(row.schedule_visibility) ? publicSchedule : null,
       sections: {
         registration: row.registration_visibility,
         speakers: row.speakers_visibility,
