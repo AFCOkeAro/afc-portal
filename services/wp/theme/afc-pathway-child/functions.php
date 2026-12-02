@@ -92,6 +92,14 @@ add_action( 'wp_enqueue_scripts', function () {
 			$afc_ver( '/assets/registration.js' ),
 			true
 		);
+		$afc_maps_key = (string) apply_filters(
+			'afc_google_maps_key',
+			(string) get_option( 'afc_google_maps_key', '' )
+		);
+		wp_localize_script( 'afc-registration', 'afcRegistration', array(
+			'googleMapsKey' => $afc_maps_key,
+			'country'       => 'NG',
+		) );
 	}
 	if ( function_exists( 'is_page' ) && is_page( 'confirmation' ) ) {
 		wp_enqueue_style(
@@ -310,6 +318,136 @@ function afc_post_json( $url, $payload, $key ) {
 	);
 }
 
+
+/**
+ * Nigerian tertiary institutions for the membership datalist (AFC-1355).
+ * Curated, not an accreditation register; the form accepts "Other".
+ */
+function afc_nigerian_institutions() {
+	return array(
+		'Abia State University, Uturu',
+		'Abubakar Tafawa Balewa University, Bauchi',
+		'Ahmadu Bello University, Zaria',
+		'Air Force Institute of Technology, Kaduna',
+		'Akwa Ibom State University, Mkpat Enin',
+		'Alex Ekwueme Federal University, Ndufu-Alike',
+		'Ambrose Alli University, Ekpoma',
+		'Anambra State University, Uli',
+		'Auchi Polytechnic, Auchi',
+		'Bayero University, Kano',
+		'Bells University of Technology, Ota',
+		'Benue State University, Makurdi',
+		'Bingham University, Karu',
+		'Bowen University, Iwo',
+		'Caleb University, Imota',
+		'Chukwuemeka Odumegwu Ojukwu University, Uli',
+		'Covenant University, Ota',
+		'Crawford University, Igbesa',
+		'Cross River State University of Technology, Calabar',
+		'Delta State University, Abraka',
+		'Delta State Polytechnic, Otefe-Oghara',
+		'Ebonyi State University, Abakaliki',
+		'Ekiti State University, Ado-Ekiti',
+		'Elizade University, Ilara-Mokin',
+		'Enugu State University of Science and Technology, Enugu',
+		'Federal Polytechnic, Ado-Ekiti',
+		'Federal Polytechnic, Bauchi',
+		'Federal Polytechnic, Bida',
+		'Federal Polytechnic, Ede',
+		'Federal Polytechnic, Idah',
+		'Federal Polytechnic, Ilaro',
+		'Federal Polytechnic, Kaduna',
+		'Federal Polytechnic, Nekede',
+		'Federal Polytechnic, Offa',
+		'Federal Polytechnic, Oko',
+		'Federal University of Agriculture, Abeokuta',
+		'Federal University of Agriculture, Makurdi',
+		'Federal University of Technology, Akure',
+		'Federal University of Technology, Minna',
+		'Federal University of Technology, Owerri',
+		'Federal University, Birnin Kebbi',
+		'Federal University, Dutse',
+		'Federal University, Dutsin-Ma',
+		'Federal University, Gashua',
+		'Federal University, Gusau',
+		'Federal University, Kafanchan',
+		'Federal University, Kashere',
+		'Federal University, Lafia',
+		'Federal University, Lokoja',
+		'Federal University, Ndifreke',
+		'Federal University, Otuoke',
+		'Federal University, Oye-Ekiti',
+		'Federal University, Wukari',
+		'Federal University, Yola',
+		'Federal University of Health Sciences, Otukpo',
+		'First Technical University, Ibadan',
+		'Fountain University, Osogbo',
+		'Godfrey Okoye University, Enugu',
+		'Gregory University, Uturu',
+		'Hallmark University, Ijebu-Itele',
+		'Ibrahim Badamasi Babangida University, Lapai',
+		'Ignatius Ajuru University of Education, Port Harcourt',
+		'Imo State University, Owerri',
+		'Joseph Ayo Babalola University, Ikeji-Arakeji',
+		'Kaduna State University, Kaduna',
+		'Kano University of Science and Technology, Wudil',
+		'Katsina University, Katsina',
+		'Kebbi State University of Science and Technology, Aliero',
+		'Kogi State University, Anyigba',
+		'Kwara State University, Malete',
+		'Kwara State Polytechnic, Ilorin',
+		'Ladoke Akintola University of Technology, Ogbomoso',
+		'Lagos State University, Ojo',
+		'Lagos State University of Education, Ijanikin',
+		'Lagos State University of Science and Technology, Ikorodu',
+		'Lagos State Polytechnic, Ikorodu',
+		'Lead City University, Ibadan',
+		'Michael Okpara University of Agriculture, Umudike',
+		'Modibbo Adama University, Yola',
+		'Moshood Abiola Polytechnic, Abeokuta',
+		'Nasarawa State University, Keffi',
+		'National Open University of Nigeria, Abuja',
+		'Niger Delta University, Wilberforce Island',
+		'Nigerian Army University, Biu',
+		'Nigerian Defence Academy, Kaduna',
+		'Nigerian Maritime University, Okerenkoko',
+		'Nnamdi Azikiwe University, Awka',
+		'Novena University, Ogume',
+		'Obafemi Awolowo University, Ile-Ife',
+		'Olabisi Onabanjo University, Ago-Iwoye',
+		'Ondo State University of Science and Technology, Okitipupa',
+		'Osun State University, Osogbo',
+		'Osun State Polytechnic, Iree',
+		'Pan-Atlantic University, Lagos',
+		'Plateau State University, Bokkos',
+		'Port Harcourt Polytechnic, Port Harcourt',
+		'Redeemer’s University, Ede',
+		'Rivers State University, Port Harcourt',
+		'Sokoto State University, Sokoto',
+		'Tai Solarin University of Education, Ijagun',
+		'Taraba State University, Jalingo',
+		'The Polytechnic, Ibadan',
+		'University of Abuja, Abuja',
+		'University of Agriculture and Environmental Sciences, Umuagwo',
+		'University of Benin, Benin City',
+		'University of Calabar, Calabar',
+		'University of Ibadan, Ibadan',
+		'University of Ilorin, Ilorin',
+		'University of Jos, Jos',
+		'University of Lagos, Akoka',
+		'University of Maiduguri, Maiduguri',
+		'University of Nigeria, Nsukka',
+		'University of Port Harcourt, Choba',
+		'University of Uyo, Uyo',
+		'Usmanu Danfodiyo University, Sokoto',
+		'Veritas University, Abuja',
+		'Yaba College of Technology, Lagos',
+		'Yobe State University, Damaturu',
+		'Zamfara State University, Talata Mafara',
+		'Other',
+	);
+}
+
 function afc_handle_ystc_register() {
 	if ( ! afc_registration_is_open() ) {
 		afc_registration_redirect( 'closed' );
@@ -318,16 +456,31 @@ function afc_handle_ystc_register() {
 
 	$first         = isset( $_POST['first_name'] ) ? sanitize_text_field( wp_unslash( $_POST['first_name'] ) ) : '';
 	$last          = isset( $_POST['last_name'] ) ? sanitize_text_field( wp_unslash( $_POST['last_name'] ) ) : '';
+	$other_names   = isset( $_POST['other_names'] ) ? sanitize_text_field( wp_unslash( $_POST['other_names'] ) ) : '';
 	$gender        = isset( $_POST['gender'] ) ? sanitize_key( wp_unslash( $_POST['gender'] ) ) : '';
 	$email         = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
 	$phone_country = isset( $_POST['phone_country'] ) ? sanitize_text_field( wp_unslash( $_POST['phone_country'] ) ) : '+234';
 	$phone         = afc_combine_phone( $phone_country, isset( $_POST['phone'] ) ? wp_unslash( $_POST['phone'] ) : '' );
 	$dob           = isset( $_POST['date_of_birth'] ) ? sanitize_text_field( wp_unslash( $_POST['date_of_birth'] ) ) : '';
 	$marital       = isset( $_POST['marital_status'] ) ? sanitize_key( wp_unslash( $_POST['marital_status'] ) ) : '';
+	$member_origin = isset( $_POST['member_origin'] ) ? sanitize_key( wp_unslash( $_POST['member_origin'] ) ) : 'member';
 	$branch_code   = isset( $_POST['branch_code'] ) ? sanitize_text_field( wp_unslash( $_POST['branch_code'] ) ) : '';
+	$other_area    = isset( $_POST['other_area'] ) ? sanitize_text_field( wp_unslash( $_POST['other_area'] ) ) : '';
+	$other_branch  = isset( $_POST['other_branch'] ) ? sanitize_text_field( wp_unslash( $_POST['other_branch'] ) ) : '';
 	$education     = isset( $_POST['education_level'] ) ? sanitize_key( wp_unslash( $_POST['education_level'] ) ) : '';
+	$secondary_department = isset( $_POST['secondary_department'] ) ? sanitize_key( wp_unslash( $_POST['secondary_department'] ) ) : '';
+	$post_secondary_status = isset( $_POST['post_secondary_status'] ) ? sanitize_key( wp_unslash( $_POST['post_secondary_status'] ) ) : '';
+	$undergraduate_level = isset( $_POST['undergraduate_level'] ) ? sanitize_key( wp_unslash( $_POST['undergraduate_level'] ) ) : '';
+	$admission_year = isset( $_POST['admission_year'] ) ? (int) $_POST['admission_year'] : 0;
+	$course_of_study = isset( $_POST['course_of_study'] ) ? sanitize_text_field( wp_unslash( $_POST['course_of_study'] ) ) : '';
+	$institution   = isset( $_POST['institution'] ) ? sanitize_text_field( wp_unslash( $_POST['institution'] ) ) : '';
+	$graduation_year = isset( $_POST['graduation_year'] ) ? (int) $_POST['graduation_year'] : 0;
+	$post_tertiary_status = isset( $_POST['post_tertiary_status'] ) ? sanitize_key( wp_unslash( $_POST['post_tertiary_status'] ) ) : '';
 	$employment    = isset( $_POST['employment_status'] ) ? sanitize_key( wp_unslash( $_POST['employment_status'] ) ) : '';
 	$occupation    = isset( $_POST['occupation'] ) ? sanitize_text_field( wp_unslash( $_POST['occupation'] ) ) : '';
+	$years_experience = isset( $_POST['years_experience'] ) ? (int) $_POST['years_experience'] : 0;
+	$alternate_phone_country = isset( $_POST['alternate_phone_country'] ) ? sanitize_text_field( wp_unslash( $_POST['alternate_phone_country'] ) ) : '+234';
+	$alternate_phone = afc_combine_phone( $alternate_phone_country, isset( $_POST['alternate_phone'] ) ? wp_unslash( $_POST['alternate_phone'] ) : '' );
 	$allergies     = isset( $_POST['allergies'] ) ? sanitize_textarea_field( wp_unslash( $_POST['allergies'] ) ) : '';
 	$medical_notes = isset( $_POST['medical_notes'] ) ? sanitize_textarea_field( wp_unslash( $_POST['medical_notes'] ) ) : '';
 	$emergency_name  = isset( $_POST['emergency_contact_name'] ) ? sanitize_text_field( wp_unslash( $_POST['emergency_contact_name'] ) ) : '';
@@ -341,6 +494,16 @@ function afc_handle_ystc_register() {
 	$guardian_phone = afc_combine_phone( $guardian_phone_country, isset( $_POST['guardian_phone'] ) ? wp_unslash( $_POST['guardian_phone'] ) : '' );
 	$guardian_email = isset( $_POST['guardian_email'] ) ? sanitize_email( wp_unslash( $_POST['guardian_email'] ) ) : '';
 	$guardian_consent = ! empty( $_POST['guardian_consent'] );
+	$address_house_number = isset( $_POST['address_house_number'] ) ? sanitize_text_field( wp_unslash( $_POST['address_house_number'] ) ) : '';
+	$address_street = isset( $_POST['address_street'] ) ? sanitize_text_field( wp_unslash( $_POST['address_street'] ) ) : '';
+	$address_bus_stop = isset( $_POST['address_bus_stop'] ) ? sanitize_text_field( wp_unslash( $_POST['address_bus_stop'] ) ) : '';
+	$address_landmark = isset( $_POST['address_landmark'] ) ? sanitize_text_field( wp_unslash( $_POST['address_landmark'] ) ) : '';
+	$address_lga    = isset( $_POST['address_lga'] ) ? sanitize_text_field( wp_unslash( $_POST['address_lga'] ) ) : '';
+	$address_city   = isset( $_POST['address_city'] ) ? sanitize_text_field( wp_unslash( $_POST['address_city'] ) ) : '';
+	$address_state  = isset( $_POST['address_state'] ) ? sanitize_text_field( wp_unslash( $_POST['address_state'] ) ) : '';
+	$address_country = isset( $_POST['address_country'] ) ? sanitize_text_field( wp_unslash( $_POST['address_country'] ) ) : 'Nigeria';
+	$address_latitude = isset( $_POST['address_latitude'] ) && '' !== $_POST['address_latitude'] ? (float) $_POST['address_latitude'] : null;
+	$address_longitude = isset( $_POST['address_longitude'] ) && '' !== $_POST['address_longitude'] ? (float) $_POST['address_longitude'] : null;
 	$turnstile      = isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : '';
 	$password        = isset( $_POST['password'] ) ? (string) wp_unslash( $_POST['password'] ) : '';
 	$password_confirm = isset( $_POST['password_confirm'] ) ? (string) wp_unslash( $_POST['password_confirm'] ) : '';
@@ -348,9 +511,30 @@ function afc_handle_ystc_register() {
 	$age      = afc_age_from_dob( $dob );
 	$is_minor = null !== $age && $age < 18;
 
-	$allowed_marital    = array( 'single', 'married', 'widowed', 'divorced', 'separated', 'unspecified' );
-	$allowed_education  = array( 'secondary', 'undergraduate', 'postgraduate' );
+	$allowed_marital    = array( 'single', 'married', 'widowed', 'divorced', 'separated' );
+	$allowed_origins    = array( 'member', 'other_area', 'visitor' );
+	$allowed_education  = array( 'none', 'primary', 'secondary', 'post_secondary', 'undergraduate', 'post_tertiary' );
 	$allowed_employment = array( 'unemployed', 'employed', 'self_employed' );
+
+	$branch_valid = 'member' === $member_origin
+		? '' !== $branch_code
+		: ( 'other_area' === $member_origin
+			? ( '' !== $other_area && '' !== $other_branch )
+			: true );
+
+	$education_valid = true;
+	if ( 'secondary' === $education ) {
+		$education_valid = in_array( $secondary_department, array( 'art', 'commercial', 'science' ), true );
+	} elseif ( 'post_secondary' === $education ) {
+		$education_valid = in_array( $post_secondary_status, array( 'awaiting_result', 'processing_admission' ), true );
+	} elseif ( 'undergraduate' === $education ) {
+		$education_valid = in_array( $undergraduate_level, array( '100', '200', '300', '400', '500', '600' ), true )
+			&& $admission_year >= 1950 && $admission_year <= 2100
+			&& '' !== $course_of_study && '' !== $institution;
+	} elseif ( 'post_tertiary' === $education ) {
+		$education_valid = $graduation_year >= 1950 && $graduation_year <= 2100
+			&& in_array( $post_tertiary_status, array( 'graduated', 'nysc_awaiting', 'nysc_serving', 'postgraduate' ), true );
+	}
 
 	if (
 		strlen( $first ) < 1 ||
@@ -361,11 +545,17 @@ function afc_handle_ystc_register() {
 		! afc_phone_is_valid( $phone ) ||
 		null === $age ||
 		! in_array( $marital, $allowed_marital, true ) ||
-		'' === $branch_code ||
+		! in_array( $member_origin, $allowed_origins, true ) ||
+		! $branch_valid ||
 		! in_array( $education, $allowed_education, true ) ||
+		! $education_valid ||
 		! in_array( $employment, $allowed_employment, true ) ||
 		! $consent_data
 	) {
+		afc_registration_redirect( 'invalid' );
+	}
+
+	if ( '' !== $alternate_phone && ! afc_phone_is_valid( $alternate_phone ) ) {
 		afc_registration_redirect( 'invalid' );
 	}
 
@@ -406,11 +596,35 @@ function afc_handle_ystc_register() {
 		'email'             => $email,
 		'phone'             => $phone,
 		'date_of_birth'     => $dob,
+		'other_names'       => $other_names,
 		'marital_status'    => $marital,
+		'member_origin'     => $member_origin,
 		'branch_code'       => $branch_code,
+		'other_area'        => $other_area,
+		'other_branch'      => $other_branch,
 		'education_level'   => $education,
+		'secondary_department' => $secondary_department,
+		'post_secondary_status' => $post_secondary_status,
+		'undergraduate_level' => $undergraduate_level,
+		'admission_year'    => $admission_year > 0 ? $admission_year : null,
+		'course_of_study'   => $course_of_study,
+		'institution'       => $institution,
+		'graduation_year'   => $graduation_year > 0 ? $graduation_year : null,
+		'post_tertiary_status' => $post_tertiary_status,
 		'employment_status' => $employment,
 		'occupation'        => $occupation,
+		'years_experience'  => $years_experience > 0 ? $years_experience : null,
+		'alternate_phone'   => $alternate_phone,
+		'address_house_number' => $address_house_number,
+		'address_street'    => $address_street,
+		'address_bus_stop'  => $address_bus_stop,
+		'address_landmark'  => $address_landmark,
+		'address_lga'       => $address_lga,
+		'address_city'      => $address_city,
+		'address_state'     => $address_state,
+		'address_country'   => '' !== $address_country ? $address_country : 'Nigeria',
+		'address_latitude'  => $address_latitude,
+		'address_longitude' => $address_longitude,
 		'password'          => $password,
 		'consent_data'      => true,
 		'consent_media'     => $consent_media,
@@ -455,7 +669,7 @@ function afc_handle_ystc_register() {
 		'phone'                    => $phone,
 		'date_of_birth'            => $dob,
 		'age_group'                => $age_group,
-		'branch'                   => $branch_code,
+		'branch'                   => 'member' === $member_origin ? $branch_code : '',
 		'guardian_consent'         => $is_minor ? true : false,
 		'guardian_name'            => $is_minor ? $guardian_name : '',
 		'guardian_phone'           => $is_minor ? $guardian_phone : '',

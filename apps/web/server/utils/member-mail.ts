@@ -115,3 +115,77 @@ export async function sendMemberPasswordResetEmail(
     html: rendered.html,
   })
 }
+
+export interface MemberWelcomeEmail {
+  to: string
+  firstName: string
+  loginUrl: string
+  memberUrl: string
+}
+
+/**
+ * Welcome email after the membership step (AFC-1355). Its job is recovery:
+ * the person can sign in even if the event step failed, and the member page
+ * carries the one-click event card. Best-effort at the caller; never blocks
+ * the membership response.
+ */
+export async function sendMemberWelcomeEmail(
+  event: H3Event,
+  email: MemberWelcomeEmail,
+): Promise<void> {
+  const from = String(
+    process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
+  )
+  const name = esc(email.firstName || 'there')
+  const fallbackSubject = 'Your Apostolic Faith Church member account'
+  const fallbackText =
+    `Hello ${name},\n\n` +
+    `Your Apostolic Faith Church member account is ready.\n\n` +
+    `Sign in: ${email.loginUrl}\n` +
+    `Your member page: ${email.memberUrl}\n\n` +
+    `If your PATHWAY event registration did not complete, sign in and use the event card on your member page.\n\n` +
+    `Apostolic Faith Church, Oke Aro\n`
+  const fallbackHtml = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
+  <div style="max-width:600px;margin:0 auto;padding:24px;">
+    <div style="background:#1A63B4;border-radius:16px 16px 0 0;padding:28px;color:#ffffff;">
+      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">Apostolic Faith Church, Oke Aro</div>
+      <div style="font-size:26px;line-height:1.2;font-weight:700;margin-top:8px;">Your member account is ready</div>
+    </div>
+    <div style="background:#ffffff;padding:28px;border:1px solid #E8F0FA;border-top:0;">
+      <p style="margin:0 0 16px;font-size:16px;">Hi ${name},</p>
+      <p style="margin:0 0 20px;font-size:16px;line-height:1.6;">Your membership record is saved. Sign in to view your ticket or finish your PATHWAY event registration.</p>
+      <p style="margin:0 0 20px;"><a href="${esc(email.loginUrl)}" style="display:inline-block;background:#1A63B4;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:999px;font-weight:600;">Sign in to the member portal</a></p>
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.7;">Member page: <a href="${esc(email.memberUrl)}">${esc(email.memberUrl)}</a></p>
+      <p style="margin:0;font-size:14px;color:#525968;">Need help? Reply to this email or contact events@afcokearo.org.</p>
+    </div>
+    <div style="background:#29186B;border-radius:0 0 16px 16px;padding:18px 28px;color:#ffffff;font-size:12px;">YDD Lagos North · events@afcokearo.org</div>
+  </div>
+</div>`
+  const rendered = await renderEmailTemplate(
+    event,
+    String(useRuntimeConfig(event).directusServerToken ?? ''),
+    'member_welcome_email',
+    {
+      first_name: email.firstName,
+      login_url: email.loginUrl,
+      member_url: email.memberUrl,
+    },
+    { subject: fallbackSubject, html: fallbackHtml, text: fallbackText },
+  )
+  const transporter = nodemailer.createTransport({
+    host: String(process.env.NUXT_SMTP_HOST ?? ''),
+    port: Number(process.env.NUXT_SMTP_PORT ?? 587),
+    secure: String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() === 'true',
+    auth: {
+      user: String(process.env.NUXT_SMTP_USER ?? ''),
+      pass: String(process.env.NUXT_SMTP_PASSWORD ?? ''),
+    },
+  })
+  await transporter.sendMail({
+    from,
+    to: email.to,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
+  })
+}

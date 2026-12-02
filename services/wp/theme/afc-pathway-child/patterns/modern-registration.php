@@ -6,6 +6,7 @@
  * Description: PATHWAY registration page — modern two-step form (membership first, then event), event rail, programme and FAQ. WP stores no PII; the handler posts server-to-server to the portal.
  */
 $afc_branch_rows = function_exists( 'afc_get_branches' ) ? afc_get_branches() : array();
+$afc_institutions = function_exists( 'afc_nigerian_institutions' ) ? afc_nigerian_institutions() : array();
 $afc_site_key    = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_site_key() : '';
 $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
 ?>
@@ -111,11 +112,28 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
           </div>
 
           <div class="afc-field" style="margin-top:var(--afc-space-5)">
+            <label class="afc-field__label" for="afc-other-names">Other name <span class="afc-field__optional">optional</span></label>
+            <input class="afc-input" id="afc-other-names" name="other_names" type="text" maxlength="255" placeholder="Middle name, maiden name or other name">
+          </div>
+
+          <div class="afc-field" style="margin-top:var(--afc-space-5)">
             <span class="afc-field__label">Sex <span class="afc-field__req">*</span></span>
             <div class="afc-choice-row">
               <label class="afc-choice"><input type="radio" name="gender" value="male" required="required"> <span class="afc-choice__text">Male</span></label>
               <label class="afc-choice"><input type="radio" name="gender" value="female"> <span class="afc-choice__text">Female</span></label>
             </div>
+          </div>
+
+          <div class="afc-field" style="margin-top:var(--afc-space-5)">
+            <label class="afc-field__label" for="afc-marital">Marital status <span class="afc-field__req">*</span></label>
+            <select class="afc-select" id="afc-marital" name="marital_status" required="required">
+              <option value="">Select marital status</option>
+              <option value="single">Single</option>
+              <option value="married">Married</option>
+              <option value="widowed">Widowed</option>
+              <option value="divorced">Divorced</option>
+              <option value="separated">Separated</option>
+            </select>
           </div>
 
           <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)">
@@ -158,6 +176,62 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
               <p class="afc-field__help">Country code defaults to NG +234. Enter the local number without the country code. WhatsApp is fine.</p>
             </div>
           </div>
+
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)">
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-alt-phone">Alternate number <span class="afc-field__optional">optional</span></label>
+              <div class="afc-phone">
+                <select class="afc-select afc-phone__code" id="afc-alt-phone-country" name="alternate_phone_country" aria-label="Alternate country code">
+                  <?php foreach ( afc_phone_countries() as $afc_code => $afc_label ) : ?>
+                    <option value="<?php echo esc_attr( $afc_code ); ?>" <?php selected( '+234', $afc_code ); ?>><?php echo esc_html( $afc_label ); ?></option>
+                  <?php endforeach; ?>
+                </select>
+                <input class="afc-input" id="afc-alt-phone" name="alternate_phone" type="tel" inputmode="tel" maxlength="15" pattern="[0-9 ]{6,14}" placeholder="803 123 4567">
+              </div>
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-address-search">Find your address <span class="afc-field__optional">optional</span></label>
+              <input class="afc-input" id="afc-address-search" type="text" autocomplete="off" placeholder="Start typing a place or street">
+              <p class="afc-field__help" id="afc-address-help">Pick a suggestion to fill the address, or type it below. Country defaults to Nigeria.</p>
+            </div>
+          </div>
+
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)">
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-house-number">House number</label>
+              <input class="afc-input" id="afc-house-number" name="address_house_number" type="text" maxlength="120" placeholder="e.g. 11-17">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-street">Street</label>
+              <input class="afc-input" id="afc-street" name="address_street" type="text" maxlength="200" placeholder="e.g. Folashade Campbell Avenue">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-bus-stop">Nearest bus stop</label>
+              <input class="afc-input" id="afc-bus-stop" name="address_bus_stop" type="text" maxlength="200" placeholder="e.g. Oke Aro Market">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-landmark">Landmark</label>
+              <input class="afc-input" id="afc-landmark" name="address_landmark" type="text" maxlength="200" placeholder="e.g. Beside the filling station">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-lga">LGA</label>
+              <input class="afc-input" id="afc-lga" name="address_lga" type="text" maxlength="120" placeholder="Local government area">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-city">City / Town</label>
+              <input class="afc-input" id="afc-city" name="address_city" type="text" maxlength="120" placeholder="City or town">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-state">State</label>
+              <input class="afc-input" id="afc-state" name="address_state" type="text" maxlength="120" placeholder="State">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-country">Country</label>
+              <input class="afc-input" id="afc-country" name="address_country" type="text" maxlength="80" value="Nigeria">
+            </div>
+          </div>
+          <input type="hidden" id="afc-address-latitude" name="address_latitude" value="">
+          <input type="hidden" id="afc-address-longitude" name="address_longitude" value="">
         </section>
 
         <section class="form-section" aria-labelledby="afc-sec3-title">
@@ -181,22 +255,19 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
           </div>
 
-          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)">
-            <div class="afc-field">
-              <label class="afc-field__label" for="afc-marital">Marital status <span class="afc-field__req">*</span></label>
-              <select class="afc-select" id="afc-marital" name="marital_status" required="required">
-                <option value="">Select marital status</option>
-                <option value="single">Single</option>
-                <option value="married">Married</option>
-                <option value="widowed">Widowed</option>
-                <option value="divorced">Divorced</option>
-                <option value="separated">Separated</option>
-                <option value="unspecified">Prefer not to say</option>
-              </select>
+          <div class="afc-field" style="margin-top:var(--afc-space-5)">
+            <span class="afc-field__label">How are you joining? <span class="afc-field__req">*</span></span>
+            <div class="afc-choice-row">
+              <label class="afc-choice"><input type="radio" name="member_origin" value="member" checked required="required"> <span class="afc-choice__text">Member of this area</span></label>
+              <label class="afc-choice"><input type="radio" name="member_origin" value="other_area"> <span class="afc-choice__text">Member of another area</span></label>
+              <label class="afc-choice"><input type="radio" name="member_origin" value="visitor"> <span class="afc-choice__text">Visitor</span></label>
             </div>
+          </div>
+
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)" id="afc-member-branch-wrap">
             <div class="afc-field">
               <label class="afc-field__label" for="afc-branch">Branch <span class="afc-field__req">*</span></label>
-              <select class="afc-select" id="afc-branch" name="branch_code" required="required">
+              <select class="afc-select" id="afc-branch" name="branch_code">
                 <option value="">Select your branch</option>
                 <?php foreach ( $afc_branch_rows as $afc_branch ) : ?>
                   <option value="<?php echo esc_attr( $afc_branch['code'] ); ?>"><?php echo esc_html( $afc_branch['name'] ); ?> (<?php echo esc_html( $afc_branch['code'] ); ?>)</option>
@@ -206,14 +277,29 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
           </div>
 
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)" id="afc-other-area-wrap" hidden>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-other-area">Area <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-other-area" name="other_area" type="text" maxlength="160" placeholder="e.g. Lagos Mainland Area">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-other-branch">Branch <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-other-branch" name="other_branch" type="text" maxlength="160" placeholder="e.g. Ikeja Branch">
+            </div>
+          </div>
+          <p class="afc-field__help" id="afc-visitor-help" hidden>Visitors are welcome. We will keep a visitor record and you can join the membership path later.</p>
+
           <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)">
             <div class="afc-field">
               <label class="afc-field__label" for="afc-education">Education <span class="afc-field__req">*</span></label>
               <select class="afc-select" id="afc-education" name="education_level" required="required">
                 <option value="">Select education</option>
-                <option value="secondary">Secondary Student</option>
-                <option value="undergraduate">Undergraduate</option>
-                <option value="postgraduate">Graduate</option>
+                <option value="none">None</option>
+                <option value="primary">Primary (Basic 1–9)</option>
+                <option value="secondary">Secondary (Upper Basic 1–3)</option>
+                <option value="post_secondary">Post Secondary (Awaiting result / Processing admission)</option>
+                <option value="undergraduate">Undergraduate (Level 100–600)</option>
+                <option value="post_tertiary">Post Tertiary (Graduate / NYSC / Post-graduate)</option>
               </select>
             </div>
             <div class="afc-field">
@@ -227,9 +313,87 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
           </div>
 
-          <div class="afc-field" style="margin-top:var(--afc-space-5)">
-            <label class="afc-field__label" for="afc-occupation">Profession / Field of study <span class="afc-field__optional">optional</span></label>
-            <input class="afc-input" id="afc-occupation" name="occupation" type="text" maxlength="200" placeholder="e.g. Teacher, Undergraduate, Business">
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)" id="afc-secondary-wrap" hidden>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-secondary-department">Secondary department <span class="afc-field__req">*</span></label>
+              <select class="afc-select" id="afc-secondary-department" name="secondary_department">
+                <option value="">Select department</option>
+                <option value="art">Art</option>
+                <option value="commercial">Commercial</option>
+                <option value="science">Science</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)" id="afc-post-secondary-wrap" hidden>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-post-secondary-status">Post-secondary status <span class="afc-field__req">*</span></label>
+              <select class="afc-select" id="afc-post-secondary-status" name="post_secondary_status">
+                <option value="">Select status</option>
+                <option value="awaiting_result">Awaiting result</option>
+                <option value="processing_admission">Processing admission</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)" id="afc-undergraduate-wrap" hidden>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-undergraduate-level">Level <span class="afc-field__req">*</span></label>
+              <select class="afc-select" id="afc-undergraduate-level" name="undergraduate_level">
+                <option value="">Select level</option>
+                <option value="100">100</option>
+                <option value="200">200</option>
+                <option value="300">300</option>
+                <option value="400">400</option>
+                <option value="500">500</option>
+                <option value="600">600</option>
+              </select>
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-admission-year">Admission year <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-admission-year" name="admission_year" type="number" min="1950" max="2100" placeholder="e.g. 2024">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-course">Course of study <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-course" name="course_of_study" type="text" maxlength="200" placeholder="e.g. Computer Science">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-institution">Institution <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-institution" name="institution" type="text" maxlength="255" list="afc-institutions" placeholder="Start typing your institution">
+              <datalist id="afc-institutions">
+                <?php foreach ( $afc_institutions as $afc_institution ) : ?>
+                  <option value="<?php echo esc_attr( $afc_institution ); ?>"></option>
+                <?php endforeach; ?>
+              </datalist>
+            </div>
+          </div>
+
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)" id="afc-post-tertiary-wrap" hidden>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-graduation-year">Graduation year <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-graduation-year" name="graduation_year" type="number" min="1950" max="2100" placeholder="e.g. 2022">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-post-tertiary-status">Post-tertiary status <span class="afc-field__req">*</span></label>
+              <select class="afc-select" id="afc-post-tertiary-status" name="post_tertiary_status">
+                <option value="">Select status</option>
+                <option value="graduated">Graduated</option>
+                <option value="nysc_awaiting">NYSC awaiting call-up</option>
+                <option value="nysc_serving">NYSC serving corps member</option>
+                <option value="postgraduate">Post-graduate student</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)">
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-occupation">Profession / Industry <span class="afc-field__optional">optional</span></label>
+              <input class="afc-input" id="afc-occupation" name="occupation" type="text" maxlength="200" placeholder="e.g. Teacher, Software, Business">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-years-experience">Years of experience <span class="afc-field__optional">optional</span></label>
+              <input class="afc-input" id="afc-years-experience" name="years_experience" type="number" min="0" max="80" placeholder="e.g. 5">
+            </div>
           </div>
         </section>
 

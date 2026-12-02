@@ -146,6 +146,39 @@ export default defineEventHandler(async (event): Promise<EventDetail> => {
   }
   const names = await branchNames(event, scope)
 
+  // Visitor tag (AFC-1355): the membership record says how the person
+  // belongs; the registration row carries only the person link. Attach the
+  // flag for display without adding a second event-level column.
+  const personIds = [
+    ...new Set(
+      registrations
+        .map((registration) => registration.person)
+        .filter((value): value is string => typeof value === 'string' && value !== ''),
+    ),
+  ]
+  if (personIds.length > 0 && can(scope, 'people', 'read')) {
+    const people = await listItems<{ id: string; person_type: string | null }>(
+      event,
+      scope,
+      'people',
+      {
+        filter: { id: { _in: personIds } },
+        fields: ['id', 'person_type'],
+        limit: personIds.length,
+      },
+    )
+    const visitorIds = new Set(
+      people.data
+        .filter((person) => person.person_type === 'visitor')
+        .map((person) => String(person.id)),
+    )
+    registrations = registrations.map((registration) => ({
+      ...registration,
+      visitor:
+        typeof registration.person === 'string' && visitorIds.has(registration.person),
+    }))
+  }
+
   const active = registrations.filter(
     (registration) => registration.registration_status !== 'cancelled',
   )

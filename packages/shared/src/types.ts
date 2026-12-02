@@ -218,6 +218,37 @@ export interface Person {
   status: 'active' | 'archived'
   /** Portrait slot (AFC-864): Directus file id, served proxied. Null when unset. */
   photo_file: string | null
+  /** Membership profile (AFC-1355). Optional on old rows. */
+  alternate_phone?: string | null
+  address_house_number?: string | null
+  address_street?: string | null
+  address_bus_stop?: string | null
+  address_landmark?: string | null
+  address_lga?: string | null
+  address_city?: string | null
+  address_state?: string | null
+  address_country?: string | null
+  address_latitude?: number | string | null
+  address_longitude?: number | string | null
+  marital_status?: string | null
+  marriage_date?: string | null
+  occupation?: string | null
+  years_experience?: number | null
+  employment_status?: string | null
+  education_level?: string | null
+  secondary_department?: string | null
+  post_secondary_status?: string | null
+  undergraduate_level?: string | null
+  admission_year?: number | null
+  course_of_study?: string | null
+  institution?: string | null
+  graduation_year?: number | null
+  post_tertiary_status?: string | null
+  member_origin?: string | null
+  other_area?: string | null
+  other_branch?: string | null
+  person_type?: 'visitor' | 'member' | null
+  professional_status?: string | null
 }
 
 export interface Household {

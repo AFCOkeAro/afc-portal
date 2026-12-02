@@ -23,6 +23,20 @@
   var progressLabel = document.getElementById('afc-progress-label')
   var progressPct = document.getElementById('afc-progress-pct')
   var confirmEmail = document.getElementById('afc-confirm-email')
+  var originRadios = form.querySelectorAll('input[name="member_origin"]')
+  var memberBranchWrap = document.getElementById('afc-member-branch-wrap')
+  var otherAreaWrap = document.getElementById('afc-other-area-wrap')
+  var visitorHelp = document.getElementById('afc-visitor-help')
+  var branchSelect = document.getElementById('afc-branch')
+  var otherAreaInput = document.getElementById('afc-other-area')
+  var otherBranchInput = document.getElementById('afc-other-branch')
+  var educationSelect = document.getElementById('afc-education')
+  var secondaryWrap = document.getElementById('afc-secondary-wrap')
+  var postSecondaryWrap = document.getElementById('afc-post-secondary-wrap')
+  var undergraduateWrap = document.getElementById('afc-undergraduate-wrap')
+  var postTertiaryWrap = document.getElementById('afc-post-tertiary-wrap')
+  var addressSearch = document.getElementById('afc-address-search')
+  var addressHelp = document.getElementById('afc-address-help')
   var turnstileEl = document.getElementById('afc-turnstile')
   var sitekey = turnstileEl ? turnstileEl.getAttribute('data-sitekey') : ''
   var turnstileToken = ''
@@ -98,6 +112,56 @@
     }
   }
 
+  function selectedOrigin() {
+    var value = 'member'
+    originRadios.forEach(function (radio) {
+      if (radio.checked) value = radio.value
+    })
+    return value
+  }
+
+  function setRequired(container, required) {
+    if (!container) return
+    container.querySelectorAll('input, select, textarea').forEach(function (field) {
+      field.disabled = !required
+      if (field.dataset.alwaysRequired === '1') return
+      field.required = required
+    })
+  }
+
+  function syncOrigin() {
+    var origin = selectedOrigin()
+    var isMember = origin === 'member'
+    var isOtherArea = origin === 'other_area'
+    if (memberBranchWrap) memberBranchWrap.hidden = !isMember
+    if (otherAreaWrap) otherAreaWrap.hidden = !isOtherArea
+    if (visitorHelp) visitorHelp.hidden = origin !== 'visitor'
+    setRequired(memberBranchWrap, isMember)
+    setRequired(otherAreaWrap, isOtherArea)
+    if (branchSelect) branchSelect.disabled = !isMember
+    if (otherAreaInput) otherAreaInput.required = isOtherArea
+    if (otherBranchInput) otherBranchInput.required = isOtherArea
+  }
+
+  function syncEducation() {
+    var level = educationSelect ? educationSelect.value : ''
+    if (secondaryWrap) secondaryWrap.hidden = level !== 'secondary'
+    if (postSecondaryWrap) postSecondaryWrap.hidden = level !== 'post_secondary'
+    if (undergraduateWrap) undergraduateWrap.hidden = level !== 'undergraduate'
+    if (postTertiaryWrap) postTertiaryWrap.hidden = level !== 'post_tertiary'
+    setRequired(secondaryWrap, level === 'secondary')
+    setRequired(postSecondaryWrap, level === 'post_secondary')
+    setRequired(undergraduateWrap, level === 'undergraduate')
+    setRequired(postTertiaryWrap, level === 'post_tertiary')
+  }
+
+  originRadios.forEach(function (radio) {
+    radio.addEventListener('change', syncOrigin)
+  })
+  if (educationSelect) educationSelect.addEventListener('change', syncEducation)
+  syncOrigin()
+  syncEducation()
+
   function validateStep1() {
     var ok = true
     step1.querySelectorAll('input, select, textarea').forEach(function (input) {
@@ -130,14 +194,23 @@
     var email = form.querySelector('[name="email"]')
     var phone = form.querySelector('[name="phone"]')
     var branch = form.querySelector('[name="branch_code"]')
+    var origin = selectedOrigin()
+    var branchLabel = ''
+    if (origin === 'other_area') {
+      branchLabel =
+        (otherAreaInput ? otherAreaInput.value : '') +
+        (otherBranchInput ? ' · ' + otherBranchInput.value : '')
+    } else if (origin === 'visitor') {
+      branchLabel = 'Visitor'
+    } else {
+      branchLabel =
+        branch && branch.selectedOptions[0] ? branch.selectedOptions[0].textContent : ''
+    }
     var rows = [
       ['Name', ((first ? first.value : '') + ' ' + (last ? last.value : '')).trim()],
       ['Email', email ? email.value : ''],
       ['Phone', phone ? phone.value : ''],
-      [
-        'Branch',
-        branch && branch.selectedOptions[0] ? branch.selectedOptions[0].textContent : '',
-      ],
+      ['Membership', branchLabel],
       ['Age group', ageGroup(age)],
     ]
     summary.innerHTML = ''
@@ -205,6 +278,77 @@
       'Verification could not load. Please reload the page and try again.',
       'error',
     )
+  }
+
+  function setAddressValue(id, value) {
+    var field = document.getElementById(id)
+    if (field && value) field.value = value
+  }
+
+  function component(components, type) {
+    for (var i = 0; i < components.length; i += 1) {
+      if (components[i].types.indexOf(type) !== -1) {
+        return components[i].long_name || components[i].short_name || ''
+      }
+    }
+    return ''
+  }
+
+  function fillAddressFromPlace(place) {
+    if (!place || !place.address_components) return
+    var components = place.address_components
+    setAddressValue('afc-house-number', component(components, 'street_number'))
+    setAddressValue('afc-street', component(components, 'route'))
+    setAddressValue('afc-lga', component(components, 'administrative_area_level_2'))
+    setAddressValue(
+      'afc-city',
+      component(components, 'locality') ||
+        component(components, 'postal_town') ||
+        component(components, 'administrative_area_level_3')
+    )
+    setAddressValue('afc-state', component(components, 'administrative_area_level_1'))
+    setAddressValue('afc-country', component(components, 'country') || 'Nigeria')
+    var landmark =
+      place.name && place.name !== addressSearch.value ? place.name : ''
+    if (landmark) setAddressValue('afc-landmark', landmark)
+    if (place.geometry && place.geometry.location) {
+      var lat = document.getElementById('afc-address-latitude')
+      var lng = document.getElementById('afc-address-longitude')
+      if (lat) lat.value = place.geometry.location.lat()
+      if (lng) lng.value = place.geometry.location.lng()
+    }
+    if (addressHelp) {
+      addressHelp.textContent = 'Address filled from Google. Check each line and add a landmark or bus stop if useful.'
+    }
+  }
+
+  window.afcInitPlaces = function () {
+    if (!addressSearch || !window.google || !window.google.maps || !window.google.maps.places) {
+      return
+    }
+    var autocomplete = new window.google.maps.places.Autocomplete(addressSearch, {
+      types: ['address'],
+      componentRestrictions: { country: 'ng' },
+      fields: ['address_components', 'formatted_address', 'geometry', 'name'],
+    })
+    autocomplete.addListener('place_changed', function () {
+      fillAddressFromPlace(autocomplete.getPlace())
+    })
+  }
+
+  var mapsConfig = window.afcRegistration || {}
+  if (mapsConfig.googleMapsKey && addressSearch) {
+    var mapsScript = document.createElement('script')
+    mapsScript.src =
+      'https://maps.googleapis.com/maps/api/js?key=' +
+      encodeURIComponent(mapsConfig.googleMapsKey) +
+      '&libraries=places&callback=afcInitPlaces'
+    mapsScript.async = true
+    mapsScript.defer = true
+    document.head.appendChild(mapsScript)
+  } else if (addressHelp) {
+    addressHelp.textContent =
+      'Type the address below. Country defaults to Nigeria.'
   }
 
   // "Create your flyer" on the event page: derive the event slug from the

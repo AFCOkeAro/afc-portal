@@ -1,5 +1,22 @@
 <script setup lang="ts">
-import { personFormSchema, type PersonFormInput } from '@afc/shared'
+import {
+  EDUCATION_LEVELS,
+  EDUCATION_LEVEL_LABELS,
+  MARITAL_STATUSES,
+  MARITAL_STATUS_LABELS,
+  MEMBER_ORIGINS,
+  MEMBER_ORIGIN_LABELS,
+  NIGERIAN_INSTITUTIONS,
+  POST_SECONDARY_STATUSES,
+  POST_SECONDARY_STATUS_LABELS,
+  POST_TERTIARY_STATUSES,
+  POST_TERTIARY_STATUS_LABELS,
+  SECONDARY_DEPARTMENTS,
+  SECONDARY_DEPARTMENT_LABELS,
+  UNDERGRADUATE_LEVELS,
+  personFormSchema,
+  type PersonFormInput,
+} from '@afc/shared'
 import type { BranchSummary, PersonRow } from '~/types/portal'
 
 const props = defineProps<{
@@ -35,6 +52,32 @@ const empty = (): PersonFormInput => ({
   guardian: '',
   consent_data: false,
   consent_media: false,
+  marital_status: undefined,
+  occupation: '',
+  years_experience: undefined,
+  education_level: undefined,
+  secondary_department: undefined,
+  post_secondary_status: undefined,
+  undergraduate_level: undefined,
+  admission_year: undefined,
+  course_of_study: '',
+  institution: '',
+  graduation_year: undefined,
+  post_tertiary_status: undefined,
+  alternate_phone: '',
+  address_house_number: '',
+  address_street: '',
+  address_bus_stop: '',
+  address_landmark: '',
+  address_lga: '',
+  address_city: '',
+  address_state: '',
+  address_country: 'Nigeria',
+  address_latitude: undefined,
+  address_longitude: undefined,
+  member_origin: 'member',
+  other_area: '',
+  other_branch: '',
 })
 
 const form = reactive<PersonFormInput>(empty())
@@ -44,6 +87,39 @@ const genderOptions = [
   { label: 'Female', value: 'female' },
   { label: 'Male', value: 'male' },
 ]
+
+const maritalOptions = MARITAL_STATUSES.map((value) => ({
+  label: MARITAL_STATUS_LABELS[value],
+  value,
+}))
+const educationOptions = EDUCATION_LEVELS.map((value) => ({
+  label: EDUCATION_LEVEL_LABELS[value],
+  value,
+}))
+const memberOriginOptions = MEMBER_ORIGINS.map((value) => ({
+  label: MEMBER_ORIGIN_LABELS[value],
+  value,
+}))
+const secondaryDepartmentOptions = SECONDARY_DEPARTMENTS.map((value) => ({
+  label: SECONDARY_DEPARTMENT_LABELS[value],
+  value,
+}))
+const postSecondaryOptions = POST_SECONDARY_STATUSES.map((value) => ({
+  label: POST_SECONDARY_STATUS_LABELS[value],
+  value,
+}))
+const postTertiaryOptions = POST_TERTIARY_STATUSES.map((value) => ({
+  label: POST_TERTIARY_STATUS_LABELS[value],
+  value,
+}))
+const undergraduateOptions = UNDERGRADUATE_LEVELS.map((value) => ({
+  label: `Level ${value}`,
+  value,
+}))
+const institutionOptions = NIGERIAN_INSTITUTIONS.map((value) => ({
+  label: value,
+  value,
+}))
 
 const membershipOptions = [
   { label: 'Member', value: 'member' },
@@ -97,6 +173,36 @@ watch(
         guardian: person.guardian ?? '',
         consent_data: person.consent_data,
         consent_media: person.consent_media,
+        marital_status: (person.marital_status ?? undefined) as never,
+        occupation: person.occupation ?? '',
+        years_experience: person.years_experience ?? undefined,
+        education_level: (person.education_level ?? undefined) as never,
+        secondary_department: (person.secondary_department ?? undefined) as never,
+        post_secondary_status: (person.post_secondary_status ?? undefined) as never,
+        undergraduate_level: (person.undergraduate_level ?? undefined) as never,
+        admission_year: person.admission_year ?? undefined,
+        course_of_study: person.course_of_study ?? '',
+        institution: person.institution ?? '',
+        graduation_year: person.graduation_year ?? undefined,
+        post_tertiary_status: (person.post_tertiary_status ?? undefined) as never,
+        alternate_phone: person.alternate_phone ?? '',
+        address_house_number: person.address_house_number ?? '',
+        address_street: person.address_street ?? '',
+        address_bus_stop: person.address_bus_stop ?? '',
+        address_landmark: person.address_landmark ?? '',
+        address_lga: person.address_lga ?? '',
+        address_city: person.address_city ?? '',
+        address_state: person.address_state ?? '',
+        address_country: person.address_country ?? 'Nigeria',
+        address_latitude: person.address_latitude
+          ? Number(person.address_latitude)
+          : undefined,
+        address_longitude: person.address_longitude
+          ? Number(person.address_longitude)
+          : undefined,
+        member_origin: (person.member_origin ?? 'member') as never,
+        other_area: person.other_area ?? '',
+        other_branch: person.other_branch ?? '',
       })
     }
   },
@@ -214,6 +320,183 @@ async function submit(): Promise<void> {
           </UFormField>
           <UFormField label="Email" :error="fieldErrors.email">
             <UInput v-model="form.email" type="email" class="w-full" />
+          </UFormField>
+        </div>
+
+        <UFormField label="Alternate phone" :error="fieldErrors.alternate_phone">
+          <UInput
+            v-model="form.alternate_phone"
+            type="tel"
+            class="w-full"
+            placeholder="Second number (optional)"
+          />
+        </UFormField>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Marital status" :error="fieldErrors.marital_status">
+            <USelect
+              v-model="form.marital_status"
+              :items="maritalOptions"
+              placeholder="Select marital status"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Membership origin" :error="fieldErrors.member_origin">
+            <USelect
+              v-model="form.member_origin"
+              :items="memberOriginOptions"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
+        <div v-if="form.member_origin === 'other_area'" class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Area" :error="fieldErrors.other_area">
+            <UInput v-model="form.other_area" class="w-full" />
+          </UFormField>
+          <UFormField label="Branch" :error="fieldErrors.other_branch">
+            <UInput v-model="form.other_branch" class="w-full" />
+          </UFormField>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Profession / Industry" :error="fieldErrors.occupation">
+            <UInput v-model="form.occupation" class="w-full" />
+          </UFormField>
+          <UFormField label="Years of experience" :error="fieldErrors.years_experience">
+            <UInput
+              v-model="form.years_experience"
+              type="number"
+              min="0"
+              max="80"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
+        <UFormField label="Education level" :error="fieldErrors.education_level">
+          <USelect
+            v-model="form.education_level"
+            :items="educationOptions"
+            placeholder="Select education level"
+            class="w-full"
+          />
+        </UFormField>
+
+        <div
+          v-if="form.education_level === 'secondary'"
+          class="grid gap-4 sm:grid-cols-2"
+        >
+          <UFormField
+            label="Secondary department"
+            :error="fieldErrors.secondary_department"
+          >
+            <USelect
+              v-model="form.secondary_department"
+              :items="secondaryDepartmentOptions"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
+        <div
+          v-if="form.education_level === 'post_secondary'"
+          class="grid gap-4 sm:grid-cols-2"
+        >
+          <UFormField
+            label="Post-secondary status"
+            :error="fieldErrors.post_secondary_status"
+          >
+            <USelect
+              v-model="form.post_secondary_status"
+              :items="postSecondaryOptions"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
+        <div
+          v-if="form.education_level === 'undergraduate'"
+          class="grid gap-4 sm:grid-cols-2"
+        >
+          <UFormField label="Level" :error="fieldErrors.undergraduate_level">
+            <USelect
+              v-model="form.undergraduate_level"
+              :items="undergraduateOptions"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Admission year" :error="fieldErrors.admission_year">
+            <UInput
+              v-model="form.admission_year"
+              type="number"
+              min="1950"
+              max="2100"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Course of study" :error="fieldErrors.course_of_study">
+            <UInput v-model="form.course_of_study" class="w-full" />
+          </UFormField>
+          <UFormField label="Institution" :error="fieldErrors.institution">
+            <USelect
+              v-model="form.institution"
+              :items="institutionOptions"
+              placeholder="Select institution"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
+        <div
+          v-if="form.education_level === 'post_tertiary'"
+          class="grid gap-4 sm:grid-cols-2"
+        >
+          <UFormField label="Graduation year" :error="fieldErrors.graduation_year">
+            <UInput
+              v-model="form.graduation_year"
+              type="number"
+              min="1950"
+              max="2100"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Post-tertiary status"
+            :error="fieldErrors.post_tertiary_status"
+          >
+            <USelect
+              v-model="form.post_tertiary_status"
+              :items="postTertiaryOptions"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="House number" :error="fieldErrors.address_house_number">
+            <UInput v-model="form.address_house_number" class="w-full" />
+          </UFormField>
+          <UFormField label="Street" :error="fieldErrors.address_street">
+            <UInput v-model="form.address_street" class="w-full" />
+          </UFormField>
+          <UFormField label="Nearest bus stop" :error="fieldErrors.address_bus_stop">
+            <UInput v-model="form.address_bus_stop" class="w-full" />
+          </UFormField>
+          <UFormField label="Landmark" :error="fieldErrors.address_landmark">
+            <UInput v-model="form.address_landmark" class="w-full" />
+          </UFormField>
+          <UFormField label="LGA" :error="fieldErrors.address_lga">
+            <UInput v-model="form.address_lga" class="w-full" />
+          </UFormField>
+          <UFormField label="City" :error="fieldErrors.address_city">
+            <UInput v-model="form.address_city" class="w-full" />
+          </UFormField>
+          <UFormField label="State" :error="fieldErrors.address_state">
+            <UInput v-model="form.address_state" class="w-full" />
+          </UFormField>
+          <UFormField label="Country" :error="fieldErrors.address_country">
+            <UInput v-model="form.address_country" class="w-full" />
           </UFormField>
         </div>
 

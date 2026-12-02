@@ -2156,13 +2156,22 @@ watch(
                     {{ formatDay(registration.created_at) }}
                   </td>
                   <td class="px-3 py-3">
-                    <UBadge color="neutral" variant="subtle">
-                      {{
-                        PARTICIPANT_CATEGORY_LABELS[
-                          registration.participant_category ?? 'participant'
-                        ]
-                      }}
-                    </UBadge>
+                    <div class="flex flex-wrap gap-1">
+                      <UBadge color="neutral" variant="subtle">
+                        {{
+                          PARTICIPANT_CATEGORY_LABELS[
+                            registration.participant_category ?? 'participant'
+                          ]
+                        }}
+                      </UBadge>
+                      <UBadge
+                        v-if="registration.visitor"
+                        color="warning"
+                        variant="subtle"
+                      >
+                        Visitor
+                      </UBadge>
+                    </div>
                   </td>
                   <td class="px-3 py-3">
                     <UBadge
