@@ -29,6 +29,8 @@ interface ScheduleSession {
   end_time: string | null
   venue: string | null
   speaker: string | null
+  public_visible: boolean
+  requires_checkout: boolean
 }
 
 interface ProgrammeItem {
@@ -113,6 +115,8 @@ function blankSession() {
     end_time: '',
     venue: '',
     speaker: '',
+    public_visible: true,
+    requires_checkout: false,
   }
 }
 const newSession = ref(blankSession())
@@ -231,6 +235,8 @@ async function createSession(): Promise<void> {
         ? {}
         : { venue: newSession.value.venue.trim() }),
       ...(newSession.value.speaker === '' ? {} : { speaker: newSession.value.speaker }),
+      public_visible: newSession.value.public_visible,
+      requires_checkout: newSession.value.requires_checkout,
       headcount_men: 0,
       headcount_women: 0,
       headcount_children: 0,
@@ -360,6 +366,8 @@ function beginEdit(session: ScheduleSession): void {
     end_time: session.end_time ? session.end_time.slice(0, 5) : '',
     venue: session.venue ?? '',
     speaker: session.speaker ?? '',
+    public_visible: session.public_visible !== false,
+    requires_checkout: session.requires_checkout === true,
   }
 }
 
@@ -384,6 +392,8 @@ async function saveSession(id: string): Promise<void> {
       end_time: editForm.value.end_time === '' ? null : editForm.value.end_time,
       venue: editForm.value.venue.trim() === '' ? null : editForm.value.venue.trim(),
       speaker: editForm.value.speaker === '' ? null : editForm.value.speaker,
+      public_visible: editForm.value.public_visible,
+      requires_checkout: editForm.value.requires_checkout,
     })
     editingSession.value = null
     await loadSessions()
@@ -442,6 +452,22 @@ onMounted(() => {
               <span v-if="session.speaker" class="text-xs font-medium text-primary-700">
                 {{ speakerNames.get(session.speaker) ?? 'Speaker' }}
               </span>
+              <UBadge
+                v-if="!session.public_visible"
+                color="warning"
+                variant="subtle"
+                size="xs"
+              >
+                Hidden from public
+              </UBadge>
+              <UBadge
+                v-if="session.requires_checkout"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                Check-out
+              </UBadge>
               <UIcon
                 :name="
                   openSession === session.id
@@ -506,6 +532,16 @@ onMounted(() => {
                 class="w-full"
               />
             </UFormField>
+          </div>
+          <div class="mt-2 grid gap-2 sm:grid-cols-2">
+            <UCheckbox
+              v-model="editForm.public_visible"
+              label="Show on the public schedule"
+            />
+            <UCheckbox
+              v-model="editForm.requires_checkout"
+              label="Outdoor / off-site — track return check-out"
+            />
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-2">
             <UButton

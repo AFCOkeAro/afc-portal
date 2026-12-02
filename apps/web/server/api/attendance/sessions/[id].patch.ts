@@ -46,6 +46,9 @@ export default defineEventHandler(async (event) => {
     if (form.venue !== undefined) patch.venue = form.venue === '' ? null : form.venue
     if (form.speaker !== undefined)
       patch.speaker = form.speaker === '' ? null : form.speaker
+    if (form.public_visible !== undefined) patch.public_visible = form.public_visible
+    if (form.requires_checkout !== undefined)
+      patch.requires_checkout = form.requires_checkout
 
     if (Object.keys(patch).length === 0) {
       throw createError({

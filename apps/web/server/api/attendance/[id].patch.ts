@@ -39,6 +39,10 @@ export default defineEventHandler(async (event) => {
         session_name: form.session_name,
         service: form.service ?? null,
         event: form.event ?? null,
+        ...('public_visible' in form ? { public_visible: form.public_visible } : {}),
+        ...('requires_checkout' in form
+          ? { requires_checkout: form.requires_checkout }
+          : {}),
         headcount_men: form.headcount_men,
         headcount_women: form.headcount_women,
         headcount_children: form.headcount_children,

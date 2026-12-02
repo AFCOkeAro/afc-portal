@@ -54,6 +54,8 @@ export const attendanceSessionFormSchema = z.object({
   end_time: optionalTime(),
   venue: optionalText(200),
   speaker: optionalText(36),
+  public_visible: z.boolean().default(true),
+  requires_checkout: z.boolean().default(false),
 })
 
 export type AttendanceSessionForm = z.infer<typeof attendanceSessionFormSchema>
@@ -75,6 +77,8 @@ export const attendanceSessionSchedulePatchSchema = z.object({
   end_time: z.union([timeSchema, z.literal(''), z.null()]).optional(),
   venue: clearableText(200),
   speaker: clearableText(36),
+  public_visible: z.boolean().optional(),
+  requires_checkout: z.boolean().optional(),
 })
 export type AttendanceSessionSchedulePatch = z.infer<
   typeof attendanceSessionSchedulePatchSchema

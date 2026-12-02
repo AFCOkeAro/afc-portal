@@ -58,6 +58,7 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [R, 'own_zone'],
     registration_assistant: [R, 'all', 'event/registration context only'],
+    registration_desk: [R, 'all', 'check-in desk branch labels'],
   },
   [COLLECTIONS.departments]: {
     super_admin: [ALL, 'all'],
@@ -107,6 +108,7 @@ const MATRIX: Readonly<
     none: [R, 'public_only'],
     zone_admin: [CRU, 'own_zone'],
     registration_assistant: [R, 'all', 'needs the area-wide YSTC26 event'],
+    registration_desk: [R, 'all', 'check-in desk needs the event'],
   },
   // Invites (Slice 4). The §11 table predates this collection; grants mirror
   // the event it belongs to: area-wide for board, scoped CRU for zone/branch
@@ -136,6 +138,7 @@ const MATRIX: Readonly<
     none: [C, 'allowlisted_fields'],
     zone_admin: [ALL, 'own_zone'],
     registration_assistant: [CRU, 'own_branch', 'register and check in own branch'],
+    registration_desk: [RU, 'own_branch', 'check in only, own branch'],
   },
   [COLLECTIONS.attendanceSessions]: {
     super_admin: [ALL, 'all'],
