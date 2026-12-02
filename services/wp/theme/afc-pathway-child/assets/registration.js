@@ -819,21 +819,51 @@
       })
     }
 
-    if (scheduleApi && scheduleSlug) {
+    function applyScheduleData(rows) {
+      scheduleData = Array.isArray(rows) ? rows : []
+      scheduleData.forEach(function (row) {
+        if (row.session_date) scheduleDays[row.session_date] = true
+      })
+      var days = Object.keys(scheduleDays).sort()
+      scheduleDay = days.length ? days[0] : ''
+      renderScheduleTabs()
+      renderScheduleDay()
+    }
+
+    var inlineData = document.getElementById('afc-schedule-data')
+    var inlineRows = []
+    if (inlineData) {
+      try {
+        inlineRows = JSON.parse(inlineData.textContent || '[]')
+      } catch (_error) {
+        inlineRows = []
+      }
+    }
+    if (Array.isArray(inlineRows) && inlineRows.length > 0) {
+      applyScheduleData(inlineRows)
+    } else if (scheduleRoot.getAttribute('data-ajax')) {
+      fetch(scheduleRoot.getAttribute('data-ajax'), { credentials: 'same-origin' })
+        .then(function (response) {
+          if (!response.ok) throw new Error('schedule unavailable')
+          return response.json()
+        })
+        .then(function (body) {
+          applyScheduleData((body && body.data && body.data.schedule) || [])
+        })
+        .catch(function () {
+          if (daysEl) {
+            daysEl.textContent =
+              'The programme could not load. Please try again shortly.'
+          }
+        })
+    } else if (scheduleApi && scheduleSlug) {
       fetch(scheduleApi + '/api/public/events/' + encodeURIComponent(scheduleSlug))
         .then(function (response) {
           if (!response.ok) throw new Error('schedule unavailable')
           return response.json()
         })
         .then(function (body) {
-          scheduleData = (body && body.data && body.data.schedule) || []
-          scheduleData.forEach(function (row) {
-            if (row.session_date) scheduleDays[row.session_date] = true
-          })
-          var days = Object.keys(scheduleDays).sort()
-          scheduleDay = days.length ? days[0] : ''
-          renderScheduleTabs()
-          renderScheduleDay()
+          applyScheduleData((body && body.data && body.data.schedule) || [])
         })
         .catch(function () {
           if (daysEl) {

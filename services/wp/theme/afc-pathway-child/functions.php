@@ -131,6 +131,9 @@ add_action( 'init', function () {
 function afc_portal_register_url() {
 	$url = getenv( 'AFC_PORTAL_REGISTER_URL' );
 	if ( ! is_string( $url ) || '' === trim( $url ) ) {
+		$url = isset( $_SERVER['AFC_PORTAL_REGISTER_URL'] ) ? (string) $_SERVER['AFC_PORTAL_REGISTER_URL'] : '';
+	}
+	if ( '' === trim( $url ) ) {
 		return '';
 	}
 	return esc_url_raw( trim( $url ) );
@@ -143,7 +146,20 @@ function afc_registration_is_open() {
 
 function afc_registration_event_id() {
 	$id = getenv( 'AFC_YSTC_EVENT_ID' );
-	return is_string( $id ) ? trim( $id ) : '';
+	if ( ! is_string( $id ) || '' === trim( $id ) ) {
+		$id = isset( $_SERVER['AFC_YSTC_EVENT_ID'] ) ? (string) $_SERVER['AFC_YSTC_EVENT_ID'] : '';
+	}
+	return trim( $id );
+}
+
+/**
+ * Event id used by the public programme section. Prefer the registration
+ * form's env id, then a WP option so a host without SetEnv still works.
+ */
+function afc_public_event_id() {
+	$id = afc_registration_event_id();
+	if ( '' !== $id ) return $id;
+	return trim( (string) get_option( 'afc_public_event_id', '' ) );
 }
 
 function afc_turnstile_site_key() {
@@ -180,6 +196,40 @@ function afc_portal_membership_url() {
 
 function afc_portal_branches_url() {
 	return afc_portal_base_url() . '/api/public/branches';
+}
+
+/**
+ * Public event facts for the WordPress programme section (AFC-1361).
+ * Server-to-server, so the browser never needs CORS against the portal.
+ */
+function afc_get_public_event( $slug ) {
+	$slug = sanitize_title( (string) $slug );
+	if ( '' === $slug ) return null;
+	$key = 'afc_public_event_' . md5( $slug );
+	$cached = get_transient( $key );
+	if ( is_array( $cached ) ) return $cached;
+	$response = wp_remote_get(
+		afc_portal_base_url() . '/api/public/events/' . rawurlencode( $slug ),
+		array( 'timeout' => 8 )
+	);
+	if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+		return null;
+	}
+	$body = json_decode( wp_remote_retrieve_body( $response ), true );
+	if ( ! is_array( $body ) ) return null;
+	set_transient( $key, $body, 5 * MINUTE_IN_SECONDS );
+	return $body;
+}
+
+/**
+ * Same-origin schedule proxy for the programme section. The browser never
+ * calls the portal cross-origin, so no CORS dependency.
+ */
+add_action( 'wp_ajax_nopriv_afc_schedule', 'afc_schedule_proxy' );
+add_action( 'wp_ajax_afc_schedule', 'afc_schedule_proxy' );
+function afc_schedule_proxy() {
+	$event = afc_get_public_event( afc_public_event_id() );
+	wp_send_json( is_array( $event ) ? $event : array( 'data' => array( 'schedule' => array() ) ) );
 }
 
 function afc_get_branches() {

@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import { DirectusAuthError, directusFetch } from '../../../utils/directus'
+import { applyPublicCors } from '../../../utils/public-cors'
 import { isEventId } from '../../../utils/event-ids'
 
 /**
@@ -108,6 +109,7 @@ async function loadBranchNames(
 }
 
 export default defineEventHandler(async (event: H3Event) => {
+  applyPublicCors(event)
   const config = useRuntimeConfig(event)
   const publicToken = String(config.directusPublicToken ?? '')
   if (!publicToken) {
@@ -130,7 +132,32 @@ export default defineEventHandler(async (event: H3Event) => {
       statusMessage: 'That is not a valid event id or slug',
       data: { code: 'event_id_invalid' },
     })
-  const eventFilter = byId ? { id: { _eq: id } } : { slug: { _eq: id } }
+  let resolvedId = id
+  if (!byId) {
+    // The public token's policy does not accept a slug filter, so resolve the
+    // slug to an id with the server token first, then run the public feed
+    // predicate by id. Only the id is read here.
+    try {
+      const bySlug = await directusFetch<{ data: Array<{ id: string }> }>(
+        event,
+        '/items/events',
+        {
+          accessToken: String(config.directusServerToken ?? ''),
+          query: {
+            filter: JSON.stringify({ slug: { _eq: id } }),
+            fields: 'id',
+            limit: 1,
+          },
+        },
+      )
+      resolvedId = bySlug.data?.[0]?.id ?? ''
+    } catch {
+      resolvedId = ''
+    }
+    if (!resolvedId) {
+      throw createError({ statusCode: 404, statusMessage: 'That event is not available' })
+    }
+  }
 
   // Fail closed on a policy gap: if the public Directus role is not
   // granted the section fields yet, Directus answers 403 and this route
@@ -143,7 +170,7 @@ export default defineEventHandler(async (event: H3Event) => {
       accessToken: publicToken,
       query: {
         filter: {
-          ...eventFilter,
+          id: { _eq: resolvedId },
           visibility: { _eq: 'public' },
           status: { _eq: 'published' },
         },
