@@ -1,6 +1,7 @@
 import { attendanceSessionFormSchema, headcountTotal } from '@afc/shared'
 import {
   createItem,
+  findScopedItem,
   getPortalScope,
   requireCan,
   resolveBranch,
@@ -17,6 +18,31 @@ export default defineEventHandler(async (event) => {
   const form = parsed.data
   const branch = resolveBranch(scope, form.branch)
 
+  // A linked session speaker must be booked on the same event.
+  if (form.speaker) {
+    if (!form.event) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Choose the programme before linking a speaker',
+        data: { code: 'speaker_without_event' },
+      })
+    }
+    const speaker = await findScopedItem<{ id: string; event: string }>(
+      event,
+      scope,
+      'event_speakers',
+      form.speaker,
+      { fields: ['id', 'event'] },
+    )
+    if (String(speaker.event) !== String(form.event)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'That speaker is booked for a different programme',
+        data: { code: 'speaker_event_mismatch' },
+      })
+    }
+  }
+
   // AFC-566: the create hits the 0023 sessions register. A missing
   // table surfaces as DirectusAuthError — map it to the named store error,
   // never a bare 500. Deliberate 4xx (validation) passes through untouched.
@@ -32,6 +58,10 @@ export default defineEventHandler(async (event) => {
         session_name: form.session_name,
         service: form.service ?? null,
         event: form.event ?? null,
+        start_time: form.start_time ?? null,
+        end_time: form.end_time ?? null,
+        venue: form.venue ?? null,
+        speaker: form.speaker ?? null,
         headcount_men: form.headcount_men,
         headcount_women: form.headcount_women,
         headcount_children: form.headcount_children,

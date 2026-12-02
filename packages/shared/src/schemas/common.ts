@@ -15,6 +15,13 @@ export const dateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD date')
 
+/** Optional wall-clock time; blank means the time is not set. */
+export const optionalTime = () =>
+  z
+    .union([timeSchema, z.literal('')])
+    .optional()
+    .transform((value) => (value === '' ? undefined : value))
+
 /** ISO 8601 with an offset, the wire format for a `timestamptz`. */
 export const dateTimeSchema = z
   .string()

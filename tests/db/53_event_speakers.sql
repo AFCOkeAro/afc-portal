@@ -131,6 +131,8 @@ END $test$;
 ALTER TABLE IF EXISTS event_resources DROP CONSTRAINT IF EXISTS event_resources_speaker_fkey;
 -- AFC-1400: 0083 links session_activities to this table; park that FK too.
 ALTER TABLE IF EXISTS session_activities DROP CONSTRAINT IF EXISTS session_activities_speaker_fkey;
+-- AFC-1400: 0088 links attendance_sessions to this table; park that FK too.
+ALTER TABLE IF EXISTS attendance_sessions DROP CONSTRAINT IF EXISTS attendance_sessions_speaker_fkey;
 
 \i services/directus/schema/migrations/rollback/20261028_0053_event_speakers.down.sql
 
@@ -148,7 +150,8 @@ END $$;
 -- the later additive slice to leave the tree in its current shape.
 \i services/directus/schema/migrations/20261202_0084_event_speaker_contact.sql
 
--- AFC-1400: restore the parked 0083 speaker link now event_speakers is back.
+-- AFC-1400: restore the parked 0083/0088 speaker links now event_speakers
+-- is back.
 DO $$
 BEGIN
   IF EXISTS (
@@ -158,6 +161,15 @@ BEGIN
   ) THEN
     ALTER TABLE session_activities
       ADD CONSTRAINT session_activities_speaker_fkey
+      FOREIGN KEY (speaker) REFERENCES event_speakers(id) ON DELETE SET NULL;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'attendance_sessions'
+       AND column_name = 'speaker'
+  ) THEN
+    ALTER TABLE attendance_sessions
+      ADD CONSTRAINT attendance_sessions_speaker_fkey
       FOREIGN KEY (speaker) REFERENCES event_speakers(id) ON DELETE SET NULL;
   END IF;
 END $$;

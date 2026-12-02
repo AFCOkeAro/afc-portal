@@ -25,6 +25,10 @@ interface ScheduleSession {
   session_date: string
   session_type: string
   session_name: string | null
+  start_time: string | null
+  end_time: string | null
+  venue: string | null
+  speaker: string | null
 }
 
 interface ProgrammeItem {
@@ -44,7 +48,41 @@ interface ScheduleSpeaker {
   name: string
 }
 
-const SESSION_TYPE_OPTIONS = ['event', 'sunday_service', 'midweek', 'camp', 'department']
+const SESSION_TYPE_OPTIONS = [
+  'event',
+  'breakout',
+  'panel',
+  'talk',
+  'q_and_a',
+  'workshop',
+  'worship',
+  'sunday_service',
+  'midweek',
+  'camp',
+  'department',
+  'other',
+]
+
+const SESSION_TYPE_LABELS: Record<string, string> = {
+  event: 'Event',
+  breakout: 'Breakout',
+  panel: 'Panel',
+  talk: 'Talk',
+  q_and_a: 'Q&A',
+  workshop: 'Workshop',
+  worship: 'Worship',
+  sunday_service: 'Sunday service',
+  midweek: 'Midweek',
+  camp: 'Camp',
+  department: 'Department',
+  other: 'Other',
+  sunday_school: 'Sunday school',
+  elementary: 'Elementary',
+  devotional: 'Devotional',
+  youth_service: 'Youth service',
+  revival_service: 'Revival service',
+  special: 'Special',
+}
 
 const ACTIVITY_LABELS: Record<string, string> = {
   music: 'Music',
@@ -66,9 +104,24 @@ const sessionsPending = ref(false)
 const sessionsError = ref('')
 const activities = ref<Record<string, ProgrammeItem[]>>({})
 const openSession = ref<string | null>(null)
-const newSession = ref({ session_date: '', session_type: 'event', session_name: '' })
+function blankSession() {
+  return {
+    session_date: '',
+    session_type: 'event',
+    session_name: '',
+    start_time: '',
+    end_time: '',
+    venue: '',
+    speaker: '',
+  }
+}
+const newSession = ref(blankSession())
 const sessionSaving = ref(false)
 const sessionError = ref('')
+const editingSession = ref<string | null>(null)
+const editForm = ref(blankSession())
+const editSaving = ref(false)
+const editError = ref('')
 const newItem = ref<
   Record<
     string,
@@ -98,12 +151,43 @@ async function loadSpeakers(): Promise<void> {
 }
 
 const sortedSessions = computed(() =>
-  [...sessions.value].sort((a, b) =>
-    a.session_date === b.session_date
-      ? String(a.session_name ?? '').localeCompare(String(b.session_name ?? ''))
-      : a.session_date.localeCompare(b.session_date),
-  ),
+  [...sessions.value].sort((a, b) => {
+    if (a.session_date !== b.session_date)
+      return a.session_date.localeCompare(b.session_date)
+    const at = a.start_time ?? ''
+    const bt = b.start_time ?? ''
+    if (at !== bt) {
+      if (at === '') return 1
+      if (bt === '') return -1
+      return at.localeCompare(bt)
+    }
+    const av = a.venue ?? ''
+    const bv = b.venue ?? ''
+    if (av !== bv) return av.localeCompare(bv)
+    return String(a.session_name ?? '').localeCompare(String(b.session_name ?? ''))
+  }),
 )
+
+const venueOptions = computed(() =>
+  [
+    ...new Set(
+      sessions.value
+        .map((row: ScheduleSession) => row.venue)
+        .filter((value: string | null): value is string => Boolean(value)),
+    ),
+  ].sort(),
+)
+
+function sessionTypeLabel(type: string): string {
+  return SESSION_TYPE_LABELS[type] ?? type
+}
+
+function timeRange(session: ScheduleSession): string {
+  const start = session.start_time ? session.start_time.slice(0, 5) : ''
+  const end = session.end_time ? session.end_time.slice(0, 5) : ''
+  if (start && end) return `${start}–${end}`
+  return start || end
+}
 
 async function loadSessions(): Promise<void> {
   sessionsPending.value = true
@@ -137,11 +221,21 @@ async function createSession(): Promise<void> {
       session_date: newSession.value.session_date,
       session_type: newSession.value.session_type,
       session_name: newSession.value.session_name.trim(),
+      ...(newSession.value.start_time === ''
+        ? {}
+        : { start_time: newSession.value.start_time }),
+      ...(newSession.value.end_time === ''
+        ? {}
+        : { end_time: newSession.value.end_time }),
+      ...(newSession.value.venue.trim() === ''
+        ? {}
+        : { venue: newSession.value.venue.trim() }),
+      ...(newSession.value.speaker === '' ? {} : { speaker: newSession.value.speaker }),
       headcount_men: 0,
       headcount_women: 0,
       headcount_children: 0,
     })
-    newSession.value = { session_date: '', session_type: 'event', session_name: '' }
+    newSession.value = blankSession()
     await loadSessions()
   } catch (cause) {
     sessionError.value =
@@ -254,6 +348,53 @@ async function moveItem(sessionId: string, index: number, delta: -1 | 1): Promis
   }
 }
 
+function beginEdit(session: ScheduleSession): void {
+  editingSession.value = session.id
+  openSession.value = session.id
+  editError.value = ''
+  editForm.value = {
+    session_date: session.session_date,
+    session_type: session.session_type,
+    session_name: session.session_name ?? '',
+    start_time: session.start_time ? session.start_time.slice(0, 5) : '',
+    end_time: session.end_time ? session.end_time.slice(0, 5) : '',
+    venue: session.venue ?? '',
+    speaker: session.speaker ?? '',
+  }
+}
+
+function cancelEdit(): void {
+  editingSession.value = null
+  editError.value = ''
+}
+
+async function saveSession(id: string): Promise<void> {
+  if (editForm.value.session_date === '' || editForm.value.session_name.trim() === '') {
+    editError.value = 'Give the session a date and a name.'
+    return
+  }
+  editSaving.value = true
+  editError.value = ''
+  try {
+    await api.patch(`/api/attendance/sessions/${id}`, {
+      session_date: editForm.value.session_date,
+      session_type: editForm.value.session_type,
+      session_name: editForm.value.session_name.trim(),
+      start_time: editForm.value.start_time === '' ? null : editForm.value.start_time,
+      end_time: editForm.value.end_time === '' ? null : editForm.value.end_time,
+      venue: editForm.value.venue.trim() === '' ? null : editForm.value.venue.trim(),
+      speaker: editForm.value.speaker === '' ? null : editForm.value.speaker,
+    })
+    editingSession.value = null
+    await loadSessions()
+  } catch (cause) {
+    editError.value =
+      (cause as { message?: string }).message ?? 'Could not save the session'
+  } finally {
+    editSaving.value = false
+  }
+}
+
 function activityLabel(type: string): string {
   return ACTIVITY_LABELS[type] ?? type
 }
@@ -281,23 +422,109 @@ onMounted(() => {
     <div v-else class="space-y-3">
       <UCard v-for="session in sortedSessions" :key="session.id">
         <template #header>
-          <button
-            type="button"
-            class="flex w-full items-center gap-2 text-left"
-            @click="toggleSession(session.id)"
-          >
-            <span class="font-semibold">{{ session.session_name }}</span>
-            <span class="text-xs text-gray-500">{{ session.session_date }}</span>
-            <UIcon
-              :name="
-                openSession === session.id
-                  ? 'i-lucide-chevron-up'
-                  : 'i-lucide-chevron-down'
-              "
-              class="ml-auto size-4 text-gray-400"
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              class="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left"
+              @click="toggleSession(session.id)"
+            >
+              <span class="font-semibold">{{ session.session_name }}</span>
+              <UBadge color="neutral" variant="subtle">
+                {{ sessionTypeLabel(session.session_type) }}
+              </UBadge>
+              <span class="text-xs text-gray-500">{{ session.session_date }}</span>
+              <span v-if="timeRange(session)" class="text-xs text-gray-500">
+                {{ timeRange(session) }}
+              </span>
+              <span v-if="session.venue" class="text-xs text-gray-500">
+                · {{ session.venue }}
+              </span>
+              <span v-if="session.speaker" class="text-xs font-medium text-primary-700">
+                {{ speakerNames.get(session.speaker) ?? 'Speaker' }}
+              </span>
+              <UIcon
+                :name="
+                  openSession === session.id
+                    ? 'i-lucide-chevron-up'
+                    : 'i-lucide-chevron-down'
+                "
+                class="ml-auto size-4 text-gray-400"
+              />
+            </button>
+            <UButton
+              v-if="props.canEdit"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-pencil"
+              label="Edit"
+              @click="beginEdit(session)"
             />
-          </button>
+          </div>
         </template>
+        <div
+          v-if="editingSession === session.id"
+          class="mb-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+        >
+          <div class="grid gap-2 sm:grid-cols-2">
+            <UFormField label="Date">
+              <UInput v-model="editForm.session_date" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Type">
+              <USelect
+                v-model="editForm.session_type"
+                :items="
+                  SESSION_TYPE_OPTIONS.map((type: string) => ({
+                    label: sessionTypeLabel(type),
+                    value: type,
+                  }))
+                "
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Name" class="sm:col-span-2">
+              <UInput v-model="editForm.session_name" class="w-full" />
+            </UFormField>
+            <UFormField label="Starts">
+              <UInput v-model="editForm.start_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Ends">
+              <UInput v-model="editForm.end_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Venue / room">
+              <UInput
+                v-model="editForm.venue"
+                list="schedule-venues"
+                placeholder="e.g. Main hall"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Speaker">
+              <USelect
+                v-model="editForm.speaker"
+                :items="speakerOptions"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <UButton
+              size="sm"
+              label="Save session"
+              icon="i-lucide-save"
+              :loading="editSaving"
+              @click="saveSession(session.id)"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="cancelEdit"
+            />
+            <p v-if="editError !== ''" class="text-sm text-red-600">{{ editError }}</p>
+          </div>
+        </div>
         <div v-if="openSession === session.id">
           <ul v-if="(activities[session.id] ?? []).length > 0" class="space-y-1.5">
             <li
@@ -416,7 +643,10 @@ onMounted(() => {
           <USelect
             v-model="newSession.session_type"
             :items="
-              SESSION_TYPE_OPTIONS.map((type: string) => ({ label: type, value: type }))
+              SESSION_TYPE_OPTIONS.map((type: string) => ({
+                label: sessionTypeLabel(type),
+                value: type,
+              }))
             "
             class="w-full"
           />
@@ -428,6 +658,23 @@ onMounted(() => {
             class="w-full"
           />
         </UFormField>
+        <UFormField label="Starts" class="w-32">
+          <UInput v-model="newSession.start_time" type="time" class="w-full" />
+        </UFormField>
+        <UFormField label="Ends" class="w-32">
+          <UInput v-model="newSession.end_time" type="time" class="w-full" />
+        </UFormField>
+        <UFormField label="Venue / room" class="w-48">
+          <UInput
+            v-model="newSession.venue"
+            list="schedule-venues"
+            placeholder="e.g. Main hall / Room 1"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField label="Speaker" class="w-48">
+          <USelect v-model="newSession.speaker" :items="speakerOptions" class="w-full" />
+        </UFormField>
         <UButton
           label="Add session"
           icon="i-lucide-plus"
@@ -435,6 +682,9 @@ onMounted(() => {
           @click="createSession"
         />
       </div>
+      <datalist id="schedule-venues">
+        <option v-for="venue in venueOptions" :key="venue" :value="venue" />
+      </datalist>
       <p v-if="sessionError !== ''" class="mt-2 text-sm text-red-600">
         {{ sessionError }}
       </p>

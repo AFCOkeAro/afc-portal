@@ -783,6 +783,17 @@ const bulkStatusOptions = [
 ]
 const bulkUpdating = ref(false)
 const bulkMessage = ref('')
+/* Mass participant-type change (AFC-1354 follow-up). The category is the
+ * roster's type (participant, speaker, senior friend, volunteer), distinct
+ * from the ticket status above. */
+type ParticipantCategory = (typeof PARTICIPANT_CATEGORIES)[number]
+const bulkCategory = ref<ParticipantCategory>('participant')
+const bulkCategoryOptions = computed(() =>
+  PARTICIPANT_CATEGORIES.map((value) => ({
+    label: PARTICIPANT_CATEGORY_LABELS[value],
+    value,
+  })),
+)
 const registrationStatusLabel: Record<string, string> = {
   pending: 'Pending',
   confirmed: 'Confirmed',
@@ -804,6 +815,33 @@ async function updateSelectedStatus(): Promise<void> {
       try {
         await api.patch(`/api/events/registrations/${rowId}`, {
           registration_status: bulkStatus.value,
+        })
+        updated += 1
+      } catch (cause) {
+        if (cause instanceof ApiRequestError) skipped += 1
+        else throw cause
+      }
+    }
+    bulkMessage.value = `${updated} updated${skipped ? `, ${skipped} skipped` : ''}.`
+    selectedRegs.value = new Set()
+    await refresh()
+  } finally {
+    bulkUpdating.value = false
+  }
+}
+
+async function updateSelectedCategory(): Promise<void> {
+  const ids = [...selectedRegs.value]
+  if (ids.length === 0) return
+  bulkUpdating.value = true
+  bulkMessage.value = ''
+  let updated = 0
+  let skipped = 0
+  try {
+    for (const rowId of ids) {
+      try {
+        await api.patch(`/api/events/registrations/${rowId}`, {
+          participant_category: bulkCategory.value,
         })
         updated += 1
       } catch (cause) {
@@ -1039,9 +1077,10 @@ function unitPickSession(id: string): void {
   if (unitTypes.value.some((row: UnitServiceType) => row.key === picked.session_type)) {
     unitPickType(picked.session_type)
   } else {
-    unitType.value = picked.session_type
-    unitCats.value = []
-    unitSplit.value = true
+    // A programme format (panel, talk, Q&A) has no church-service split
+    // definition. Capture its headcount under the event defaults instead of
+    // rendering an empty category list.
+    unitPickType('event')
   }
 }
 function unitCategoriesOf(entry: UnitServiceType): string[] {
@@ -2048,13 +2087,30 @@ watch(
 
         <UCard>
           <div class="flex flex-col gap-2 lg:flex-row">
-            <UInput
-              v-model="regSearch"
-              icon="i-lucide-search"
-              placeholder="Search name, reg no, phone or email"
-              aria-label="Search registrations"
-              class="flex-1"
-            />
+            <div class="flex flex-1 gap-2">
+              <UInput
+                v-model="regSearch"
+                icon="i-lucide-search"
+                placeholder="Search name, reg no, phone or email"
+                aria-label="Search registrations"
+                class="flex-1"
+              />
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-search"
+                label="Search"
+                @click="regSearch = regSearch.trim()"
+              />
+              <UButton
+                v-if="regSearch !== ''"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-x"
+                aria-label="Clear search"
+                @click="regSearch = ''"
+              />
+            </div>
             <USelect
               v-model="regStatus"
               :items="regStatusOptions"
@@ -2218,6 +2274,21 @@ watch(
             <p v-if="bulkMessage" class="text-xs text-green-600">{{ bulkMessage }}</p>
             <span class="ml-auto flex flex-wrap items-center gap-2">
               <USelect
+                v-model="bulkCategory"
+                :items="bulkCategoryOptions"
+                size="sm"
+                aria-label="Participant type for selected registrations"
+              />
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="outline"
+                label="Set participant type"
+                :loading="bulkUpdating"
+                :disabled="selectedRegs.size === 0"
+                @click="updateSelectedCategory()"
+              />
+              <USelect
                 v-model="bulkStatus"
                 :items="bulkStatusOptions"
                 size="sm"
@@ -2227,7 +2298,7 @@ watch(
                 size="sm"
                 color="neutral"
                 variant="outline"
-                label="Update selected"
+                label="Set ticket status"
                 :loading="bulkUpdating"
                 :disabled="selectedRegs.size === 0"
                 @click="updateSelectedStatus()"

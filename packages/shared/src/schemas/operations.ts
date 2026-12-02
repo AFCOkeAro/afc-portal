@@ -6,7 +6,14 @@
  * are reviewed together.
  */
 import { z } from 'zod'
-import { dateSchema, moneySchema, optionalNote, optionalText } from './common'
+import {
+  dateSchema,
+  moneySchema,
+  optionalNote,
+  optionalText,
+  optionalTime,
+  timeSchema,
+} from './common'
 
 const SESSION_TYPES = [
   'sunday_service',
@@ -14,6 +21,15 @@ const SESSION_TYPES = [
   'event',
   'camp',
   'department',
+  // Event programme formats (0088). These are schedule types, not the
+  // church-service split keys in SERVICE_TYPE_KEYS.
+  'breakout',
+  'panel',
+  'talk',
+  'q_and_a',
+  'workshop',
+  'worship',
+  'other',
 ] as const
 
 /**
@@ -34,9 +50,35 @@ export const attendanceSessionFormSchema = z.object({
   headcount_men: z.coerce.number().int().min(0).default(0),
   headcount_women: z.coerce.number().int().min(0).default(0),
   headcount_children: z.coerce.number().int().min(0).default(0),
+  start_time: optionalTime(),
+  end_time: optionalTime(),
+  venue: optionalText(200),
+  speaker: optionalText(36),
 })
 
 export type AttendanceSessionForm = z.infer<typeof attendanceSessionFormSchema>
+
+/**
+ * Schedule-only patch (0088): the builder edits a session's type, name,
+ * date, time, room and speaker without resending the capture counts.
+ */
+const clearableText = (max: number) =>
+  z.union([z.string().trim().max(max), z.literal(''), z.null()]).optional()
+
+export const attendanceSessionSchedulePatchSchema = z.object({
+  session_date: dateSchema.optional(),
+  session_type: z.enum(SESSION_TYPES).optional(),
+  session_name: z.string().trim().min(1, 'Name the session').max(200).optional(),
+  // Schedule fields are clearable: '' and null both mean "remove this value",
+  // while an absent key means "leave it alone".
+  start_time: z.union([timeSchema, z.literal(''), z.null()]).optional(),
+  end_time: z.union([timeSchema, z.literal(''), z.null()]).optional(),
+  venue: clearableText(200),
+  speaker: clearableText(36),
+})
+export type AttendanceSessionSchedulePatch = z.infer<
+  typeof attendanceSessionSchedulePatchSchema
+>
 
 export function headcountTotal(form: {
   headcount_men: number
