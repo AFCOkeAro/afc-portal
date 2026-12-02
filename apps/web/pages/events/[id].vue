@@ -4930,12 +4930,12 @@ watch(
                     {{ flyer.subtitle }}
                   </p>
                   <div class="mt-2 space-y-0.5 text-[10px]">
-                    <p v-if="flyer.showDate" class="truncate">
+                    <p v-if="flyer.showDate" class="line-clamp-2 break-words">
                       {{ flyer.dateText || formatDay(event.start_at) }}
                     </p>
                     <p
                       v-if="flyer.showLocation"
-                      class="truncate"
+                      class="line-clamp-2 break-words"
                       :style="{ color: flyerPreview.muted }"
                     >
                       {{
@@ -4944,14 +4944,14 @@ watch(
                     </p>
                     <p
                       v-if="flyer.showFreeEntry"
-                      class="truncate"
+                      class="line-clamp-2 break-words"
                       :style="{ color: flyerPreview.accent }"
                     >
                       {{ flyer.freeText || 'Free entry' }}
                     </p>
                     <p
                       v-if="flyer.showInviteLine"
-                      class="truncate"
+                      class="line-clamp-2 break-words"
                       :style="{ color: flyerPreview.muted }"
                     >
                       {{ flyer.inviteText || 'Come and bring a friend.' }}
