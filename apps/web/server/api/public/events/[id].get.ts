@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import { DirectusAuthError, directusFetch } from '../../../utils/directus'
+import { applyPublicCors } from '../../../utils/public-cors'
 import { isEventId } from '../../../utils/event-ids'
 
 /**
@@ -108,6 +109,7 @@ async function loadBranchNames(
 }
 
 export default defineEventHandler(async (event: H3Event) => {
+  applyPublicCors(event)
   const config = useRuntimeConfig(event)
   const publicToken = String(config.directusPublicToken ?? '')
   if (!publicToken) {
