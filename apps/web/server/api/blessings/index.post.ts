@@ -4,10 +4,10 @@ import {
   getPortalScope,
   requireCan,
   requireZoneInScope,
-  resolveBranch,
   scopeZoneIds,
   throwValidation,
 } from '../../utils/portal'
+import { resolveBlessingBranch } from '../../utils/blessing-branch'
 
 /**
  * POST /api/blessings — record blessings for a service/program (US-B1).
@@ -34,11 +34,16 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
-  const branch = resolveBranch(scope, form.branch)
-  if (!branch) {
+  const branch = await resolveBlessingBranch(
+    event,
+    scope,
+    form.branch,
+    form.event ?? null,
+  )
+  if (!branch && !form.event) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'A branch is required: a blessing with no branch has no scope',
+      statusMessage: 'Choose a branch, or record the blessing against an event',
       data: { code: 'validation_error', fields: { branch: 'Choose a branch' } },
     })
   }

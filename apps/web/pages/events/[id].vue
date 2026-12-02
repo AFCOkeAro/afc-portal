@@ -94,6 +94,25 @@ const actionError = ref('')
 const checkinTicket = ref('')
 const checkinName = ref('')
 const checkinMode = ref<'scan' | 'type'>('scan')
+const checkinBadge = ref<{
+  ticket: string
+  name: string
+  category: string
+  at: string
+} | null>(null)
+const checkinBadgeUrl = computed(() => {
+  if (!checkinBadge.value) return undefined
+  return {
+    path: `/events/${id}/badge`,
+    query: {
+      ticket: checkinBadge.value.ticket,
+      name: checkinBadge.value.name,
+      event: event.value?.title ?? '',
+      category: checkinBadge.value.category,
+      at: checkinBadge.value.at,
+    },
+  }
+})
 const checkinSession = ref('arrival')
 const checkinSessions = ref<
   Array<{
@@ -453,12 +472,16 @@ watch(
 interface FlyerTemplateForm {
   design: 'night' | 'gold' | 'light'
   backgroundUrl: string
+  headerText: string
+  logoUrl: string
   headline: string
   title: string
   subtitle: string
   footer1: string
   footer2: string
   footer3: string
+  nameWrap: boolean
+  roleWrap: boolean
 }
 const canManageFlyer = computed(() => permissions.can(COLLECTIONS.events, 'update'))
 const flyerDesigns = [
@@ -469,12 +492,16 @@ const flyerDesigns = [
 const flyer = reactive<FlyerTemplateForm>({
   design: 'night',
   backgroundUrl: '',
+  headerText: 'APOSTOLIC FAITH CHURCH · OKE ARO · PATHWAY',
+  logoUrl: '',
   headline: 'I’m attending',
   title: 'PATHWAY',
   subtitle: '',
   footer1: 'Free entry · All are welcome',
   footer2: 'Register: afcokearo.org/ystc26',
   footer3: '#PATHWAY2026',
+  nameWrap: false,
+  roleWrap: false,
 })
 const flyerSaving = ref(false)
 const flyerLoading = ref(false)
@@ -529,6 +556,34 @@ function pickFlyerBackground(input: EventTarget | null): void {
         drawHeight,
       )
       flyer.backgroundUrl = canvas.toDataURL('image/jpeg', 0.82)
+      flyerError.value = ''
+    }
+    image.src = String(reader.result)
+  }
+  reader.readAsDataURL(file)
+}
+
+function pickFlyerLogo(input: EventTarget | null): void {
+  const file = (input as HTMLInputElement | null)?.files?.[0]
+  if (!file) return
+  if (file.size > 2 * 1024 * 1024) {
+    flyerError.value = 'Choose a logo under 2 MB.'
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => {
+    const image = new Image()
+    image.onload = () => {
+      const max = 512
+      const scale = Math.min(max / image.width, max / image.height, 1)
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(image.width * scale))
+      canvas.height = Math.max(1, Math.round(image.height * scale))
+      const context = canvas.getContext('2d')
+      if (!context) return
+      context.clearRect(0, 0, canvas.width, canvas.height)
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      flyer.logoUrl = canvas.toDataURL('image/png')
       flyerError.value = ''
     }
     image.src = String(reader.result)
@@ -1060,6 +1115,7 @@ async function checkIn(): Promise<void> {
   const ticket = checkinTicket.value.trim()
   const name = checkinName.value.trim()
   checkinMessage.value = ''
+  checkinBadge.value = null
   if ((ticket === '') === (name === '')) {
     checkinIsError.value = true
     checkinMessage.value = 'Enter either a ticket code or a name — not both.'
@@ -1086,6 +1142,12 @@ async function checkIn(): Promise<void> {
     checkinMessage.value = result.meta.already
       ? 'Already checked in — no change made.'
       : 'Checked in and marked attended.'
+    checkinBadge.value = {
+      ticket: String(result.data.ticket_code ?? ticket),
+      name: String(display),
+      category: String(result.data.participant_category ?? ''),
+      at: new Date().toISOString(),
+    }
     checkinTicket.value = ''
     checkinName.value = ''
     await Promise.all([refresh(), loadRollups()])
@@ -1247,15 +1309,14 @@ const unitTypeItems = computed(() =>
   unitTypes.value.map((row: UnitServiceType) => ({ label: row.label, value: row.key })),
 )
 
-const unitSessionItems = computed(() => [
-  { label: 'New session — enter details below', value: '' },
-  ...unitSessions.value.map((row: UnitSessionRow) => ({
+const unitSessionItems = computed(() =>
+  unitSessions.value.map((row: UnitSessionRow) => ({
     label: `${row.session_date} · ${row.session_name}${
       unitDisplayTotal(row) !== null ? ' · recorded' : ''
     }`,
     value: String(row.id),
   })),
-])
+)
 
 /** Display label for a category key (AFC-835). */
 function unitCatLabel(key: string): string {
@@ -1307,6 +1368,9 @@ async function loadUnitData(): Promise<void> {
     ])
     unitSessions.value = sessions.data ?? []
     unitTypes.value = types.data ?? []
+    if (unitSessionId.value === '' && unitSessions.value.length > 0) {
+      unitPickSession(String(unitSessions.value[0].id))
+    }
     unitLoaded.value = true
   } catch (cause) {
     unitMessage.value =
@@ -1356,9 +1420,15 @@ function unitRemoveCategory(key: string): void {
 }
 async function submitUnitCapture(): Promise<void> {
   unitMessage.value = ''
+  if (unitSessionId.value === '') {
+    unitIsError.value = true
+    unitMessage.value =
+      'Choose a session created in the Schedule tab. Attendance does not create sessions.'
+    return
+  }
   if (unitDate.value === '' || unitType.value === '' || unitName.value.trim() === '') {
     unitIsError.value = true
-    unitMessage.value = 'Fill in the session date, service type and session name.'
+    unitMessage.value = 'Pick a scheduled session before recording the headcount.'
     return
   }
   if (unitCats.value.includes('other') && unitOtherLabel.value.trim() === '') {
@@ -2771,32 +2841,6 @@ watch(
                     @keyup.enter="checkIn()"
                   />
                 </div>
-                <div
-                  v-if="checkinMatches.length > 0"
-                  class="mt-2 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900"
-                >
-                  <button
-                    v-for="row in checkinMatches"
-                    :key="row.id"
-                    type="button"
-                    class="flex w-full items-center justify-between gap-3 border-b border-gray-100 px-3 py-2 text-left text-sm last:border-b-0 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800"
-                    @click="chooseCheckinMatch(row)"
-                  >
-                    <span class="min-w-0">
-                      <span class="block truncate font-medium">{{
-                        row.person_name
-                      }}</span>
-                      <span class="block truncate text-xs text-gray-500">
-                        {{ row.ticket_code || 'No ticket code' }} ·
-                        {{ registrationStatusLabel[row.registration_status] }}
-                      </span>
-                    </span>
-                    <UIcon
-                      name="i-lucide-arrow-up-left"
-                      class="size-4 shrink-0 text-gray-400"
-                    />
-                  </button>
-                </div>
               </div>
               <UButton
                 class="mt-3 w-full"
@@ -2811,6 +2855,17 @@ watch(
                 :color="checkinIsError ? 'error' : 'success'"
                 variant="subtle"
                 :description="checkinMessage"
+              />
+              <UButton
+                v-if="checkinBadge"
+                class="mt-2"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-printer"
+                label="Print badge"
+                :to="checkinBadgeUrl"
+                target="_blank"
               />
             </UCard>
             <UAlert
@@ -3121,44 +3176,22 @@ watch(
                   class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"
                 >
                   <h3 class="text-sm font-semibold">Record headcount</h3>
-                  <UFormField
-                    v-if="unitSessions.length > 0"
-                    label="Session (optional — pick from this programme's list)"
-                  >
+                  <p v-if="unitSessions.length === 0" class="text-sm text-gray-500">
+                    No scheduled sessions yet. Create the session in the
+                    <NuxtLink to="/events" class="font-medium text-primary-600">
+                      Schedule tab</NuxtLink
+                    >
+                    first; attendance only records against existing sessions.
+                  </p>
+                  <UFormField v-else label="Session from the Schedule tab" required>
                     <USelect
                       :model-value="unitSessionId"
                       :items="unitSessionItems"
+                      placeholder="Choose a session"
                       class="w-full"
                       @update:model-value="unitPickSession(String($event))"
                     />
                   </UFormField>
-                  <div class="mt-2 grid gap-2 sm:grid-cols-3">
-                    <UFormField label="Session date">
-                      <UInput
-                        v-model="unitDate"
-                        type="date"
-                        class="w-full"
-                        :disabled="unitSessionId !== ''"
-                      />
-                    </UFormField>
-                    <UFormField label="Service type">
-                      <USelect
-                        :model-value="unitType"
-                        :items="unitTypeItems"
-                        class="w-full"
-                        :disabled="unitSessionId !== ''"
-                        @update:model-value="unitPickType(String($event))"
-                      />
-                    </UFormField>
-                    <UFormField label="Session name">
-                      <UInput
-                        v-model="unitName"
-                        type="text"
-                        class="w-full"
-                        :disabled="unitSessionId !== ''"
-                      />
-                    </UFormField>
-                  </div>
                   <div v-if="unitCats.length > 0" class="mt-2 grid gap-2 sm:grid-cols-2">
                     <div v-for="category in unitCats" :key="category">
                       <UFormField>
@@ -3254,6 +3287,7 @@ watch(
                     label="Save headcount"
                     icon="i-lucide-save"
                     :loading="unitSaving"
+                    :disabled="unitSessionId === ''"
                     @click="submitUnitCapture"
                   />
                 </div>
@@ -3873,6 +3907,39 @@ watch(
                   @click="flyer.backgroundUrl = ''"
                 />
               </UFormField>
+              <UFormField
+                label="Header line"
+                hint="Sits at the top left, beside the logo."
+              >
+                <UInput v-model="flyer.headerText" maxlength="120" class="w-full" />
+              </UFormField>
+              <UFormField
+                label="Logo"
+                hint="PNG, JPG or WebP, up to 2 MB. Transparent PNG works best."
+              >
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                  @change="pickFlyerLogo($event.target)"
+                />
+                <UButton
+                  v-if="flyer.logoUrl"
+                  class="mt-2"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  label="Remove logo"
+                  @click="flyer.logoUrl = ''"
+                />
+              </UFormField>
+              <div class="grid gap-2 sm:grid-cols-2">
+                <UCheckbox
+                  v-model="flyer.nameWrap"
+                  label="Wrap long names to a second line"
+                />
+                <UCheckbox v-model="flyer.roleWrap" label="Wrap the role line" />
+              </div>
               <UFormField label="Headline">
                 <UInput v-model="flyer.headline" maxlength="80" class="w-full" />
               </UFormField>
@@ -3918,11 +3985,19 @@ watch(
                   class="absolute inset-0 h-full w-full object-cover opacity-80"
                 />
                 <div class="relative flex h-full flex-col p-4">
-                  <p
-                    class="text-[10px] font-semibold uppercase tracking-wide text-amber-400"
-                  >
-                    Apostolic Faith Church, Oke Aro · Pathway
-                  </p>
+                  <div class="flex items-start justify-between gap-2">
+                    <p
+                      class="text-[10px] font-semibold uppercase tracking-wide text-amber-400"
+                    >
+                      {{ flyer.headerText }}
+                    </p>
+                    <img
+                      v-if="flyer.logoUrl"
+                      :src="flyer.logoUrl"
+                      alt=""
+                      class="h-8 w-auto max-w-24 shrink-0 object-contain"
+                    />
+                  </div>
                   <p class="mt-2 text-lg font-semibold">{{ flyer.headline }}</p>
                   <p class="text-2xl font-bold text-amber-400">{{ flyer.title }}</p>
                   <p class="mt-1 text-xs text-gray-300">{{ flyer.subtitle }}</p>

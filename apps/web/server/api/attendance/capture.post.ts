@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import {
   ATTENDANCE_CATEGORIES,
-  SERVICE_TYPE_KEYS,
   attendanceCountSchema,
   dateSchema,
   optionalText,
@@ -55,7 +54,9 @@ const captureBodySchema = z.object({
   zone: optionalText(36),
   bsc: optionalText(36),
   session_date: dateSchema,
-  session_type: z.enum(SERVICE_TYPE_KEYS).default('sunday_service'),
+  // Schedule sessions may use programme formats (panel, talk, Q&A) that are
+  // not church-service split keys; the database CHECK remains the authority.
+  session_type: z.string().trim().min(1).max(40).default('event'),
   session_name: z.string().trim().min(1, 'Name the session').max(200),
   session_id: z.string().trim().min(1).max(36).optional(),
   service: optionalText(36),

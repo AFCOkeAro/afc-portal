@@ -673,11 +673,15 @@
   var bgInput = document.getElementById('afc-flyer-bg')
   var photo = null
   var seal = null
+  var logoImage = null
   var backgroundImage = null
+  var nameWrap = false
+  var roleWrap = false
   var design = (designSelect && designSelect.value) || 'night'
   // Admin-controlled copy (AFC-1345). The event portal sets these; the public
   // page only adds the photo and name.
   var flyerText = {
+    headerText: 'APOSTOLIC FAITH CHURCH · OKE ARO · PATHWAY',
     headline: 'I’m attending',
     title: 'PATHWAY',
     subtitle: '',
@@ -724,6 +728,39 @@
       size -= 2
     } while (size > 28)
     return size
+  }
+
+  function wrapLines(ctx, text, maxWidth, fontSize, fontFamily, maxLines) {
+    ctx.font = '400 ' + fontSize + 'px ' + fontFamily
+    var words = String(text || '')
+      .split(/\s+/)
+      .filter(Boolean)
+    var lines = []
+    var current = ''
+    words.forEach(function (word) {
+      var candidate = current ? current + ' ' + word : word
+      if (ctx.measureText(candidate).width <= maxWidth || current === '') {
+        current = candidate
+      } else {
+        lines.push(current)
+        current = word
+      }
+    })
+    if (current) lines.push(current)
+    return lines.length <= maxLines ? lines : null
+  }
+
+  function fitWrapped(ctx, text, maxWidth, startSize, fontFamily, maxLines) {
+    var size = startSize
+    while (size >= 20) {
+      var lines = wrapLines(ctx, text, maxWidth, size, fontFamily, maxLines)
+      if (lines) return { size: size, lines: lines }
+      size -= 2
+    }
+    return {
+      size: 20,
+      lines: wrapLines(ctx, text, maxWidth, 20, fontFamily, 99) || [String(text || '')],
+    }
   }
 
   function designPalette() {
@@ -838,9 +875,16 @@
     }
 
     ctx.textAlign = 'left'
+    var headerSize = fitText(
+      ctx,
+      flyerText.headerText,
+      740,
+      24,
+      'Figtree, Arial, sans-serif',
+    )
     ctx.fillStyle = palette.accent
-    ctx.font = '600 24px Figtree, Arial, sans-serif'
-    ctx.fillText('APOSTOLIC FAITH CHURCH · OKE ARO · PATHWAY', 84, 78)
+    ctx.font = '600 ' + headerSize + 'px Figtree, Arial, sans-serif'
+    ctx.fillText(flyerText.headerText, 84, 78)
 
     ctx.fillStyle = palette.ink
     ctx.font = '400 58px Fraunces, Georgia, serif'
@@ -891,15 +935,35 @@
     var colX = 556
     var colW = 440
 
-    var nameSize = fitText(ctx, name, colW, 54, 'Fraunces, Georgia, serif')
-    ctx.fillStyle = palette.ink
-    ctx.font = '400 ' + nameSize + 'px Fraunces, Georgia, serif'
-    ctx.fillText(name, colX, 432)
+    var roleY = 478
+    if (nameWrap) {
+      var nameFit = fitWrapped(ctx, name, colW, 46, 'Fraunces, Georgia, serif', 2)
+      ctx.fillStyle = palette.ink
+      ctx.font = '400 ' + nameFit.size + 'px Fraunces, Georgia, serif'
+      nameFit.lines.forEach(function (line, index) {
+        ctx.fillText(line, colX, 410 + index * 46)
+      })
+      roleY = 410 + nameFit.lines.length * 46 + 12
+    } else {
+      var nameSize = fitText(ctx, name, colW, 54, 'Fraunces, Georgia, serif')
+      ctx.fillStyle = palette.ink
+      ctx.font = '400 ' + nameSize + 'px Fraunces, Georgia, serif'
+      ctx.fillText(name, colX, 432)
+    }
 
-    var roleSize = fitText(ctx, role, colW, 28, 'Figtree, Arial, sans-serif')
-    ctx.fillStyle = palette.muted
-    ctx.font = '400 ' + roleSize + 'px Figtree, Arial, sans-serif'
-    ctx.fillText(role, colX + 2, 478)
+    if (roleWrap) {
+      var roleFit = fitWrapped(ctx, role, colW, 22, 'Figtree, Arial, sans-serif', 2)
+      ctx.fillStyle = palette.muted
+      ctx.font = '400 ' + roleFit.size + 'px Figtree, Arial, sans-serif'
+      roleFit.lines.forEach(function (line, index) {
+        ctx.fillText(line, colX + 2, roleY + index * 24)
+      })
+    } else {
+      var roleSize = fitText(ctx, role, colW, 28, 'Figtree, Arial, sans-serif')
+      ctx.fillStyle = palette.muted
+      ctx.font = '400 ' + roleSize + 'px Figtree, Arial, sans-serif'
+      ctx.fillText(role, colX + 2, roleY)
+    }
 
     ctx.strokeStyle = palette.accent
     ctx.lineWidth = 2
@@ -945,13 +1009,14 @@
     ctx.font = '400 24px Figtree, Arial, sans-serif'
     ctx.fillText(flyerText.footer3, 84, 992)
 
-    if (seal) {
+    var mark = logoImage || seal
+    if (mark && mark.width > 0 && mark.height > 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.94)'
       roundRect(ctx, 858, 40, 150, 108, 16)
       ctx.fill()
-      var sealWidth = 124
-      var sealHeight = (seal.height / seal.width) * sealWidth
-      ctx.drawImage(seal, 871, 52 + (84 - sealHeight) / 2, sealWidth, sealHeight)
+      var markWidth = 124
+      var markHeight = (mark.height / mark.width) * markWidth
+      ctx.drawImage(mark, 871, 52 + (84 - markHeight) / 2, markWidth, markHeight)
     }
   }
 
@@ -991,6 +1056,26 @@
     }
     if (typeof template.footer3 === 'string' && template.footer3.trim()) {
       flyerText.footer3 = template.footer3
+    }
+    if (typeof template.headerText === 'string' && template.headerText.trim()) {
+      flyerText.headerText = template.headerText
+    }
+    nameWrap = template.nameWrap === true
+    roleWrap = template.roleWrap === true
+    if (typeof template.logoUrl === 'string' && template.logoUrl.trim()) {
+      var logo = new Image()
+      logo.crossOrigin = 'anonymous'
+      logo.onload = function () {
+        logoImage = logo
+        drawFlyer()
+      }
+      logo.onerror = function () {
+        logoImage = null
+        drawFlyer()
+      }
+      logo.src = template.logoUrl
+    } else {
+      logoImage = null
     }
     if (typeof template.backgroundUrl === 'string' && template.backgroundUrl) {
       loadFlyerBackground(template.backgroundUrl)

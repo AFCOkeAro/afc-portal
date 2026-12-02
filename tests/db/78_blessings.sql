@@ -200,10 +200,10 @@ END $$;
 -- ---------------------------------------------------------------------------
 DO $$
 BEGIN
-  -- A blessing requires a branch: a scopeless blessing would be invisible.
+  -- A blessing requires a branch or an event: a scopeless blessing would be invisible.
   PERFORM test_support.assert_raises('directus_migrator',
     $q$INSERT INTO blessings (blessing_type, branch, service_date) VALUES ('healing', NULL, DATE '2026-10-11')$q$,
-    '23502', 'blessings', 'a blessing without a branch is rejected');
+    '23514', 'blessings', 'a blessing with no branch or event is rejected');
   -- service_date is required: the bucket reports group by it.
   PERFORM test_support.assert_raises('directus_migrator',
     $q$INSERT INTO blessings (blessing_type, branch, service_date) VALUES ('healing', (SELECT id FROM branches WHERE code = 'OKE-ARO'), NULL)$q$,

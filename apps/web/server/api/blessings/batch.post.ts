@@ -5,11 +5,11 @@ import {
   listItems,
   requireCan,
   requireZoneInScope,
-  resolveBranch,
   scopeZoneIds,
   throwValidation,
   updateItem,
 } from '../../utils/portal'
+import { resolveBlessingBranch } from '../../utils/blessing-branch'
 
 interface BatchRowResult {
   blessing_type: string
@@ -41,11 +41,16 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
-  const branch = resolveBranch(scope, form.branch)
-  if (!branch) {
+  const branch = await resolveBlessingBranch(
+    event,
+    scope,
+    form.branch,
+    form.event ?? null,
+  )
+  if (!branch && !form.event) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'A branch is required: a blessing with no branch has no scope',
+      statusMessage: 'Choose a branch, or record the blessing against an event',
       data: { code: 'validation_error', fields: { branch: 'Choose a branch' } },
     })
   }
@@ -100,7 +105,7 @@ export default defineEventHandler(async (event) => {
         'blessings',
         {
           filter: {
-            branch: { _eq: branch },
+            branch: branch ? { _eq: branch } : { _null: true },
             service_date: { _eq: form.service_date },
             blessing_type: { _eq: row.blessing_type },
             ...(label
