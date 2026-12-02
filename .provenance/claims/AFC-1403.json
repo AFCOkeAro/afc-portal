@@ -109,7 +109,8 @@
     "tests/db/45_event_budgets.sql",
     "tests/db/71_attendance_counts.sql",
     "tests/db/78_blessings.sql",
-    "tests/db/86_events_registrations.sql"
+    "tests/db/86_events_registrations.sql",
+    "scripts/rollback-control-grandfathered.json"
   ],
   "status": "Phase 1 board batch: event blessings may be branchless; attendance records only against scheduled sessions; check-in type/search render fix; print badge after check-in; flyer name/role wrap and editable logo/header line.",
   "basis": "AFC-1403. Migration 0093 drops NOT NULL on blessings.branch and adds a branch-or-event check, so an event blessing needs no branch while a scopeless row is still refused. The event page reads its blessings by event id after the event itself is scope-checked. The remaining Phase 1 changes are application/UI only.",

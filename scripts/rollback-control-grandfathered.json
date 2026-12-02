@@ -18,6 +18,13 @@
       "reason": "F1-shape the parser cannot express: the down script drops this maintenance trigger together with the only two columns it exists to maintain (minutes_attendees.minute_status, minute_created_by, both created by 0033 and both dropped in the same script). The trigger guards no surviving object -- minutes_attendees itself survives by design (0013 owns it), and the columns are derived and recompute on re-apply. Alternatives tried and rejected: re-creating the trigger after the drop (F2) would leave a trigger whose function errors on every write; contorting the function to read its own columns would be gate-gaming, not engineering.",
       "authorisedBy": "CTO (MediaTech) \u2014 AFC-704 approval card 6a1b943b-dcb0-4160-a487-be3828409472, accepted 2026-10-23 (item 4)",
       "authorisedOn": "2026-10-23"
+    },
+    {
+      "migration": "20261203_0106_people_class_automation.sql",
+      "object": "people_classes_set",
+      "reason": "The trigger exists only to maintain the Sunday school and academic-class columns added by the same migration; the down script drops those columns, so re-creating the trigger would leave a trigger function referencing columns that no longer exist. people itself survives, but no class control can operate without its columns; re-applying 0106 restores both the columns and the trigger.",
+      "authorisedBy": "Board operator (approved 2026-12-03)",
+      "authorisedOn": "2026-12-03"
     }
   ]
 }
