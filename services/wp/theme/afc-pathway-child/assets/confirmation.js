@@ -85,6 +85,59 @@
   var inviteConsent = document.getElementById('afc-invite-consent')
   var inviteModeNote = document.getElementById('afc-invite-mode-note')
 
+  /**
+   * Friendly names for the portal's field keys (AFC-1350). The server returns
+   * a field list on a 400; the confirmation page names what needs attention
+   * instead of showing a generic "check the form" line.
+   */
+  var FIELD_LABELS = {
+    first_name: 'your name',
+    last_name: 'your name',
+    other_names: 'your other names',
+    gender: 'gender',
+    email: 'email address',
+    phone: 'phone number',
+    date_of_birth: 'date of birth',
+    marital_status: 'marital status',
+    member_origin: 'how you are joining',
+    branch_code: 'branch',
+    other_area: 'area',
+    other_branch: 'branch',
+    education_level: 'education level',
+    primary_level: 'primary class',
+    secondary_level: 'secondary class',
+    secondary_department: 'secondary department',
+    post_secondary_status: 'post-secondary status',
+    undergraduate_level: 'level',
+    admission_year: 'admission year',
+    course_of_study: 'course of study',
+    institution: 'institution',
+    graduation_year: 'graduation year',
+    post_tertiary_status: 'post-tertiary status',
+    employment_status: 'employment category',
+    occupation: 'profession',
+    password: 'password',
+    consent_data: 'consent',
+    guardian_name: 'guardian name',
+    guardian_phone: 'guardian phone',
+    guardian_consent: 'guardian consent',
+  }
+
+  function invalidFieldLabels(ref) {
+    var labels = []
+    String(ref || '')
+      .split(',')
+      .map(function (field) {
+        return field.trim()
+      })
+      .filter(Boolean)
+      .forEach(function (field) {
+        var label = FIELD_LABELS[field]
+        if (label && labels.indexOf(label) === -1) labels.push(label)
+      })
+    return labels
+  }
+
   var states = {
     success: [
       'You’re registered.',
@@ -1129,6 +1182,12 @@
   if (states[status] && titleEl && copyEl) {
     titleEl.textContent = states[status][0]
     copyEl.textContent = states[status][1]
+    if (status === 'invalid') {
+      var labels = invalidFieldLabels(params.get('ref'))
+      if (labels.length > 0) {
+        copyEl.textContent = 'Please check: ' + labels.join(', ') + '.'
+      }
+    }
   }
 
   if (hasCode) {

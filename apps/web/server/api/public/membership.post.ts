@@ -79,6 +79,19 @@ async function sendWelcome(
   }
 }
 
+/**
+ * Optional enum that tolerates the public form's empty-string sentinel.
+ * The WordPress handler posts every optional field, using '' for the ones the
+ * selected education level does not use; a bare z.enum(...).optional() rejects
+ * '' and failed every registration with a 400 before it reached the event step.
+ */
+function optionalEnum<T extends [string, ...string[]]>(values: T) {
+  return z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.enum(values).optional(),
+  )
+}
+
 const optionalYear = z.preprocess(
   (value) => (value === '' || value === null ? undefined : value),
   z.coerce.number().int().min(1950).max(2100).optional(),
@@ -101,28 +114,31 @@ const schema = z.object({
   other_area: z.string().trim().max(160).optional().or(z.literal('')),
   other_branch: z.string().trim().max(160).optional().or(z.literal('')),
   education_level: z.enum(EDUCATION),
-  primary_level: z
-    .enum([
-      'basic_1',
-      'basic_2',
-      'basic_3',
-      'basic_4',
-      'basic_5',
-      'basic_6',
-      'basic_7',
-      'basic_8',
-      'basic_9',
-    ])
-    .optional(),
-  secondary_level: z.enum(['upper_basic_1', 'upper_basic_2', 'upper_basic_3']).optional(),
-  secondary_department: z.enum(SECONDARY_DEPARTMENTS).optional(),
-  post_secondary_status: z.enum(POST_SECONDARY_STATUSES).optional(),
-  undergraduate_level: z.enum(UNDERGRADUATE_LEVELS).optional(),
+  primary_level: optionalEnum([
+    'basic_1',
+    'basic_2',
+    'basic_3',
+    'basic_4',
+    'basic_5',
+    'basic_6',
+    'basic_7',
+    'basic_8',
+    'basic_9',
+  ]),
+  secondary_level: optionalEnum(['upper_basic_1', 'upper_basic_2', 'upper_basic_3']),
+  secondary_department: optionalEnum(['art', 'commercial', 'science']),
+  post_secondary_status: optionalEnum(['awaiting_result', 'processing_admission']),
+  undergraduate_level: optionalEnum(['100', '200', '300', '400', '500', '600']),
   admission_year: optionalYear,
   course_of_study: z.string().trim().max(200).optional().or(z.literal('')),
   institution: z.string().trim().max(255).optional().or(z.literal('')),
   graduation_year: optionalYear,
-  post_tertiary_status: z.enum(POST_TERTIARY_STATUSES).optional(),
+  post_tertiary_status: optionalEnum([
+    'graduated',
+    'nysc_awaiting',
+    'nysc_serving',
+    'postgraduate',
+  ]),
   employment_status: z.enum(EMPLOYMENT),
   occupation: z.string().trim().max(200).optional().or(z.literal('')),
   years_experience: z.preprocess(
