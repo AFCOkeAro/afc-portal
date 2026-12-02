@@ -54,6 +54,10 @@
   var inviterEl = document.getElementById('afc-inviter-name')
   var inviteRows = document.getElementById('afc-invite-rows')
   var inviteTemplate = document.getElementById('afc-invite-row-template')
+  var inviteCloud = document.getElementById('afc-invite-api-cloud')
+  var inviteCloudHint = document.getElementById('afc-invite-cloud-hint')
+  var inviteConsent = document.getElementById('afc-invite-consent')
+  var inviteModeNote = document.getElementById('afc-invite-mode-note')
 
   var states = {
     success: [
@@ -171,8 +175,7 @@
     var startCompact = compactDate(startIso)
     var endCompact = compactDate(endIso)
     var text = context.event.title || 'PATHWAY — Youth Summit + Teen Camp 2026'
-    var details =
-      'PATHWAY — Youth Summit + Teen Camp 2026. Free. Register at ' + eventUrl
+    var details = 'PATHWAY — Youth Summit + Teen Camp 2026. Free. Register at ' + eventUrl
     var location = context.event.location || 'Church Auditorium, Oke Aro'
 
     if (googleLink) {
@@ -253,6 +256,21 @@
             : data.status
     }
     if (fallbackEl) fallbackEl.hidden = true
+    if (inviteCloud) {
+      var cloudAvailable = data.whatsapp_invite_available === true
+      inviteCloud.disabled = !cloudAvailable
+      if (inviteCloudHint) {
+        inviteCloudHint.textContent = cloudAvailable
+          ? 'Sends an approved AFC template from the church'
+          : 'Pending Meta approval — use My WhatsApp'
+      }
+      if (!cloudAvailable && inviteCloud.checked) {
+        var personal = document.querySelector(
+          'input[name="afc-invite-api"][value="personal"]',
+        )
+        if (personal) personal.checked = true
+      }
+    }
     if (data.open === false) {
       if (titleEl) titleEl.textContent = 'This event has ended.'
       if (copyEl) copyEl.textContent = 'The flyer creator closed when the event ended.'
@@ -360,7 +378,13 @@
     return input ? input.value.trim() : ''
   }
 
+  function inviteApiMode() {
+    var checked = document.querySelector('input[name="afc-invite-api"]:checked')
+    return checked ? checked.value : 'personal'
+  }
+
   function inviteWhatsapp(row) {
+    if (inviteApiMode() === 'cloud') return inviteWhatsappCloud(row)
     var name = rowValue(row, 'name')
     var country = rowValue(row, 'country')
     var phone = combinePhone(country, rowValue(row, 'phone'))
@@ -374,6 +398,79 @@
       'noopener',
     )
     showStatus(status, 'WhatsApp opened with your invitation ready to send.', false)
+  }
+
+  function inviteWhatsappCloud(row) {
+    var name = rowValue(row, 'name')
+    var phone = combinePhone(rowValue(row, 'country'), rowValue(row, 'phone'))
+    var status = row.querySelector('.invite-row__status')
+    var button = row.querySelector('[data-action="whatsapp"]')
+    if (!name) return showStatus(status, 'Add your friend’s name first.', true)
+    if (phone.length < 8) return showStatus(status, 'Add a valid WhatsApp number.', true)
+    if (!inviteConsent || !inviteConsent.checked) {
+      return showStatus(status, 'Confirm your friend’s permission first.', true)
+    }
+    if (!inviteCloud || inviteCloud.disabled) {
+      return showStatus(
+        status,
+        'Church WhatsApp is pending Meta approval. Switch to My WhatsApp.',
+        true,
+      )
+    }
+    if (!api) {
+      return showStatus(status, 'Invitations are not available right now.', true)
+    }
+    if (button) button.disabled = true
+    showStatus(status, 'Sending from the church WhatsApp…', false)
+    fetch(api + '/api/tickets/whatsapp-invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        code: code,
+        invitee_name: name,
+        invitee_phone: phone,
+      }),
+    })
+      .then(function (response) {
+        return response
+          .json()
+          .catch(function () {
+            return {}
+          })
+          .then(function (body) {
+            if (!response.ok) {
+              var code =
+                (body && body.data && body.data.code) ||
+                (body && body.code) ||
+                'send_failed'
+              throw new Error(code)
+            }
+            return body
+          })
+      })
+      .then(function () {
+        showStatus(status, 'Sent from the church WhatsApp.', false)
+      })
+      .catch(function (error) {
+        if (error && error.message === 'template_not_approved') {
+          if (inviteCloud) inviteCloud.disabled = true
+          if (inviteCloudHint)
+            inviteCloudHint.textContent = 'Pending Meta approval — use My WhatsApp'
+          return showStatus(
+            status,
+            'Church WhatsApp is not approved yet. Switch to My WhatsApp.',
+            true,
+          )
+        }
+        showStatus(
+          status,
+          'Church WhatsApp could not send. Switch to My WhatsApp and try again.',
+          true,
+        )
+      })
+      .finally(function () {
+        if (button) button.disabled = false
+      })
   }
 
   function inviteEmail(row) {
@@ -559,8 +656,7 @@
       (roleInput ? roleInput.value.trim() : '') ||
       'PATHWAY · Youth Summit + Teen Camp 2026'
     var eventTitle =
-      (context && context.event && context.event.title) ||
-      'Youth Summit + Teen Camp 2026'
+      (context && context.event && context.event.title) || 'Youth Summit + Teen Camp 2026'
     var eventDate = context
       ? formatDateRange(context.event.start_at, context.event.end_at)
       : 'Dec 25–28, 2026'
@@ -934,11 +1030,7 @@
       }
       downloadFlyer()
       openNetworkIntent(network)
-      showStatus(
-        flyerStatus,
-        'Flyer downloaded. Attach the image in the post.',
-        false,
-      )
+      showStatus(flyerStatus, 'Flyer downloaded. Attach the image in the post.', false)
     }, 'image/png')
   }
 
@@ -999,6 +1091,16 @@
       }
     })
   }
+
+  document.querySelectorAll('input[name="afc-invite-api"]').forEach(function (radio) {
+    radio.addEventListener('change', function () {
+      if (!inviteModeNote) return
+      inviteModeNote.textContent =
+        radio.value === 'cloud'
+          ? 'Church WhatsApp sends an approved AFC template from the church. Your friend must have agreed to receive it.'
+          : 'My WhatsApp opens your app with the message ready. Church WhatsApp sends an approved AFC template from the church.'
+    })
+  })
 
   var addInvite = document.getElementById('afc-add-invite')
   if (addInvite) addInvite.addEventListener('click', addInviteRow)
@@ -1084,10 +1186,7 @@
     })
     document.addEventListener('click', function (event) {
       if (calendarMenu.hidden) return
-      if (
-        calendarMenu.contains(event.target) ||
-        calendarToggle.contains(event.target)
-      ) {
+      if (calendarMenu.contains(event.target) || calendarToggle.contains(event.target)) {
         return
       }
       calendarMenu.hidden = true

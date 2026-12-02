@@ -12,6 +12,12 @@ interface RegistrationRow {
   event: string
 }
 
+interface InviteTemplateRow {
+  approval_status: string | null
+  provider_template_id: string | null
+  active: boolean | null
+}
+
 interface EventRow {
   id: string
   slug: string | null
@@ -19,6 +25,30 @@ interface EventRow {
   start_at: string
   end_at: string
   location: string | null
+}
+
+async function whatsappInviteAvailable(event: Parameters<typeof directusFetch>[0]) {
+  try {
+    const response = await directusFetch<{ data: InviteTemplateRow[] }>(
+      event,
+      '/items/message_templates',
+      {
+        query: {
+          filter: { key: { _eq: 'event_invite_wa' } },
+          limit: 1,
+          fields: 'approval_status,provider_template_id,active',
+        },
+      },
+    )
+    const template = response.data?.[0]
+    return Boolean(
+      template?.active &&
+      template.approval_status === 'approved' &&
+      String(template.provider_template_id ?? '').trim() !== '',
+    )
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -90,6 +120,7 @@ export default defineEventHandler(async (event) => {
       status: registration.registration_status ?? 'pending',
       inviter_name:
         `${registration.registrant_first_name} ${registration.registrant_last_name}`.trim(),
+      whatsapp_invite_available: await whatsappInviteAvailable(event),
       event: {
         slug: eventRow.slug ?? null,
         title: eventRow.title,

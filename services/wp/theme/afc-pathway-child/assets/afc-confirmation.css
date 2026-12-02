@@ -247,3 +247,13 @@
 .calendar-menu__list a:focus-visible {
   background: var(--afc-bg-inset, #f4f4f4);
 }
+
+/* WhatsApp sending method + permission. */
+.invite-channel {
+  display: grid;
+  gap: var(--afc-space-2);
+  margin: var(--afc-space-4) 0 var(--afc-space-2);
+}
+.invite-consent {
+  margin-bottom: var(--afc-space-3);
+}
