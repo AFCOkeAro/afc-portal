@@ -128,8 +128,7 @@ function toApiRequestError(cause: unknown, method: string, path: string): Error 
   // server 4xx/5xx was reported as "POST /path failed (400)". Unwrap the
   // envelope and carry `statusMessage` through as the message.
   const body = response?._data as
-    | { statusMessage?: string; message?: string; data?: unknown }
-    | undefined
+    { statusMessage?: string; message?: string; data?: unknown } | undefined
   const nested =
     body?.data && typeof body.data === 'object' && !Array.isArray(body.data)
       ? (body.data as Record<string, unknown>)

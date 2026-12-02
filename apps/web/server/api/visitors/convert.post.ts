@@ -108,7 +108,7 @@ export default defineEventHandler(async (event) => {
           last_name: lastName.trim(),
           preferred_name: undefined,
           other_names: undefined,
-          gender: 'unspecified',
+          gender: undefined,
           date_of_birth: undefined,
           phone: phone ?? undefined,
           email: email ?? undefined,

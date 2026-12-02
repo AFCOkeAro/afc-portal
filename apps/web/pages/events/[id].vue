@@ -118,7 +118,13 @@ function stopScanner(): void {
 
 async function startScanner(): Promise<void> {
   scannerError.value = ''
-  const Detector = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect: (v: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> } }).BarcodeDetector
+  const Detector = (
+    window as unknown as {
+      BarcodeDetector?: new (o: { formats: string[] }) => {
+        detect: (v: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>
+      }
+    }
+  ).BarcodeDetector
   if (!Detector) {
     scannerError.value =
       'This browser cannot scan QR codes. Type the ticket code below instead.'
@@ -171,7 +177,7 @@ async function startScanner(): Promise<void> {
   }
 }
 
-watch(checkinMode, (mode) => {
+watch(checkinMode, (mode: 'scan' | 'type') => {
   if (mode !== 'scan') stopScanner()
 })
 onBeforeUnmount(stopScanner)
@@ -1950,7 +1956,9 @@ watch(
                   <div class="text-center">
                     <UIcon name="i-lucide-scan-line" class="size-16 opacity-80" />
                     <p class="mt-2 text-xs opacity-70">
-                      {{ scannerError || 'Point the camera at the ticket QR to check in.' }}
+                      {{
+                        scannerError || 'Point the camera at the ticket QR to check in.'
+                      }}
                     </p>
                   </div>
                 </div>
