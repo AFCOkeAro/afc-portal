@@ -106,15 +106,26 @@ const profileRows = computed(() => {
     ? (POST_TERTIARY_STATUS_LABELS[row.post_tertiary_status as PostTertiaryStatus] ??
       row.post_tertiary_status)
     : ''
-  const address = [
-    [row.address_house_number, row.address_street].filter(Boolean).join(' '),
-    row.address_bus_stop ? `Bus stop: ${row.address_bus_stop}` : '',
-    row.address_landmark ? `Landmark: ${row.address_landmark}` : '',
-    [row.address_lga, row.address_city, row.address_state].filter(Boolean).join(', '),
-    row.address_country,
-  ]
-    .filter((part) => text(part))
-    .join('\n')
+  const hasAddress = [
+    row.address_house_number,
+    row.address_street,
+    row.address_bus_stop,
+    row.address_landmark,
+    row.address_lga,
+    row.address_city,
+    row.address_state,
+  ].some((part) => text(part))
+  const address = hasAddress
+    ? [
+        [row.address_house_number, row.address_street].filter(Boolean).join(' '),
+        row.address_bus_stop ? `Bus stop: ${row.address_bus_stop}` : '',
+        row.address_landmark ? `Landmark: ${row.address_landmark}` : '',
+        [row.address_lga, row.address_city, row.address_state].filter(Boolean).join(', '),
+        row.address_country,
+      ]
+        .filter((part) => text(part))
+        .join('\n')
+    : ''
   return [
     { label: 'Other names', value: text(row.other_names) },
     { label: 'Alternate phone', value: text(row.alternate_phone) },
