@@ -80,7 +80,7 @@ if [ "${#MIGRATIONS[@]}" -gt 0 ]; then
   # Directus restarts. Restart it now, before the web build, and wait for
   # healthy so the new image boots against a schema it can actually read.
   log "restarting directus to refresh its schema cache"
-  docker compose -f compose.yml -f compose.directus.yml restart directus >/dev/null 2>&1 \
+  ( cd "$COMPOSE_DIR" && docker compose -f compose.yml -f compose.directus.yml restart directus ) >/dev/null 2>&1 \
     || { log "FATAL: directus restart failed; web NOT rebuilt"; exit 1; }
   for _ in $(seq 1 20); do
     DIRECTUS_HEALTH="$(docker inspect staging-directus-1 --format '{{.State.Health.Status}}' 2>/dev/null)"
