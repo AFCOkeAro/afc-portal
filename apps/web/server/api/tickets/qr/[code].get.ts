@@ -20,7 +20,7 @@ export default defineEventHandler((event) => {
       statusMessage: 'A valid ticket code is required',
     })
   }
-  const png = ticketQrPng(code)
+  const png = ticketQrPng(code, 16)
   setHeader(event, 'Content-Type', 'image/png')
   setHeader(event, 'Cache-Control', 'public, max-age=31536000, immutable')
   return Buffer.from(png)

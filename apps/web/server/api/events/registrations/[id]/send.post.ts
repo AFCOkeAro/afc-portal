@@ -123,6 +123,17 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  console.info(
+    JSON.stringify({
+      event: 'ticket_resend',
+      registration_id: registration.id,
+      channel,
+      email_status: data.email?.status ?? null,
+      whatsapp_status: data.whatsapp?.status ?? null,
+      whatsapp_code: data.whatsapp?.code ?? null,
+    }),
+  )
+
   return {
     data,
     meta: {
