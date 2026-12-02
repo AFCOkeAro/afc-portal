@@ -50,17 +50,13 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const response = await directusFetch<{ data: EventRow[] }>(
-    event,
-    '/items/events',
-    {
-      query: {
-        filter: UUID.test(key) ? { id: { _eq: key } } : { slug: { _eq: key } },
-        limit: 1,
-        fields: 'id,slug,title,start_at,end_at,location,status,visibility',
-      },
+  const response = await directusFetch<{ data: EventRow[] }>(event, '/items/events', {
+    query: {
+      filter: UUID.test(key) ? { id: { _eq: key } } : { slug: { _eq: key } },
+      limit: 1,
+      fields: 'id,slug,title,start_at,end_at,location,status,visibility',
     },
-  )
+  })
   const row = response.data?.[0]
   if (!row || row.status !== 'published' || row.visibility !== 'public') {
     throw createError({ statusCode: 404, statusMessage: 'That event was not found' })
