@@ -4,17 +4,21 @@ import {
   EDUCATION_LEVEL_LABELS,
   MARITAL_STATUS_LABELS,
   MEMBER_ORIGIN_LABELS,
+  POST_SECONDARY_LEVEL_LABELS,
   POST_SECONDARY_STATUS_LABELS,
   POST_TERTIARY_STATUS_LABELS,
   PRIMARY_LEVEL_LABELS,
   SECONDARY_DEPARTMENT_LABELS,
   SECONDARY_LEVEL_LABELS,
+  SUNDAY_SCHOOL_CLASS_LABELS,
   type EducationLevel,
   type MaritalStatus,
   type MemberOrigin,
+  type PostSecondaryLevel,
   type PostSecondaryStatus,
   type PostTertiaryStatus,
   type SecondaryDepartment,
+  type SundaySchoolClassKey,
 } from '@afc/shared'
 import type { BranchSummary, HouseholdDetail, PersonDetail } from '~/types/portal'
 
@@ -113,6 +117,14 @@ const profileRows = computed(() => {
     ? (POST_SECONDARY_STATUS_LABELS[row.post_secondary_status as PostSecondaryStatus] ??
       row.post_secondary_status)
     : ''
+  const postSecondaryLevel = row.post_secondary_level
+    ? (POST_SECONDARY_LEVEL_LABELS[row.post_secondary_level as PostSecondaryLevel] ??
+      row.post_secondary_level)
+    : ''
+  const sundaySchool = row.sunday_school_class
+    ? (SUNDAY_SCHOOL_CLASS_LABELS[row.sunday_school_class as SundaySchoolClassKey] ??
+      row.sunday_school_class)
+    : ''
   const postTertiary = row.post_tertiary_status
     ? (POST_TERTIARY_STATUS_LABELS[row.post_tertiary_status as PostTertiaryStatus] ??
       row.post_tertiary_status)
@@ -148,10 +160,12 @@ const profileRows = computed(() => {
     },
     { label: 'Category', value: text(row.employment_status).replace(/_/g, ' ') },
     { label: 'Education level', value: education },
+    { label: 'Sunday school class', value: sundaySchool },
     { label: 'Primary class', value: primaryLevel },
     { label: 'Secondary class', value: secondaryLevel },
     { label: 'Secondary department', value: secondary },
     { label: 'Post-secondary status', value: postSecondary },
+    { label: 'ND / HND class', value: postSecondaryLevel },
     { label: 'Undergraduate level', value: text(row.undergraduate_level) },
     {
       label: 'Admission year',
@@ -433,7 +447,7 @@ async function toggleStatus(): Promise<void> {
             class="space-y-6 lg:sticky lg:top-20 lg:self-start"
             aria-label="Member summary"
           >
-            <UCard>
+            <CollapsibleCard>
               <div class="flex items-start gap-3">
                 <div class="relative shrink-0">
                   <PersonAvatar :name="displayName" :photo-url="photoUrl" size="md" />
@@ -587,9 +601,9 @@ async function toggleStatus(): Promise<void> {
                 <UIcon name="i-lucide-shield-alert" class="size-4" />
                 Safeguarding flag is set
               </div>
-            </UCard>
+            </CollapsibleCard>
 
-            <UCard v-if="person.household">
+            <CollapsibleCard v-if="person.household">
               <template #header>
                 <div>
                   <h2 class="text-base font-semibold" tabindex="-1">Household</h2>
@@ -683,7 +697,7 @@ async function toggleStatus(): Promise<void> {
                   {{ person.household_name || 'Open household' }}
                 </NuxtLink>
               </p>
-            </UCard>
+            </CollapsibleCard>
           </aside>
 
           <div class="min-w-0 space-y-6">
@@ -715,7 +729,7 @@ async function toggleStatus(): Promise<void> {
             </div>
 
             <section id="profile-details" class="scroll-mt-28">
-              <UCard>
+              <CollapsibleCard :empty="profileRows.length === 0">
                 <template #header>
                   <div class="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -757,11 +771,11 @@ async function toggleStatus(): Promise<void> {
                     <dd class="mt-1 text-sm whitespace-pre-line">{{ entry.value }}</dd>
                   </div>
                 </dl>
-              </UCard>
+              </CollapsibleCard>
             </section>
 
             <section v-if="canAttendance" id="attendance" class="scroll-mt-28">
-              <UCard>
+              <CollapsibleCard :empty="attendanceItems.length === 0">
                 <template #header>
                   <div class="flex items-center justify-between gap-2">
                     <div>
@@ -794,10 +808,10 @@ async function toggleStatus(): Promise<void> {
                   empty-title="No attendance recorded"
                   empty-description="Named check-ins for this person will appear here."
                 />
-              </UCard>
+              </CollapsibleCard>
             </section>
 
-            <UCard>
+            <CollapsibleCard>
               <template #header>
                 <h2 class="text-base font-semibold" tabindex="-1">
                   Household and consent
@@ -824,10 +838,10 @@ async function toggleStatus(): Promise<void> {
                 <p class="text-gray-500 dark:text-gray-400">Notes</p>
                 <p class="mt-1 whitespace-pre-line">{{ person.notes }}</p>
               </div>
-            </UCard>
+            </CollapsibleCard>
 
             <section v-if="canRegistrations" id="registrations" class="scroll-mt-28">
-              <UCard>
+              <CollapsibleCard :empty="eventItems.length === 0">
                 <template #header>
                   <div class="flex items-center justify-between">
                     <h2 class="text-base font-semibold" tabindex="-1">Registrations</h2>
@@ -841,11 +855,11 @@ async function toggleStatus(): Promise<void> {
                   empty-title="No event registrations"
                   empty-description="Registrations and attendance for events will appear here."
                 />
-              </UCard>
+              </CollapsibleCard>
             </section>
 
             <section v-if="canFollowUps" id="follow-ups" class="scroll-mt-28">
-              <UCard>
+              <CollapsibleCard :empty="visitorItems.length === 0">
                 <template #header>
                   <div class="flex items-center justify-between">
                     <h2 class="text-base font-semibold" tabindex="-1">Follow-ups</h2>
@@ -859,11 +873,11 @@ async function toggleStatus(): Promise<void> {
                   empty-title="No newcomer journey"
                   empty-description="Visitor intake, follow-up and connection steps will appear here."
                 />
-              </UCard>
+              </CollapsibleCard>
             </section>
 
             <section v-if="canWelfare" id="welfare-with-scope" class="scroll-mt-28">
-              <UCard>
+              <CollapsibleCard :empty="welfareItems.length === 0">
                 <template #header>
                   <div class="flex items-center justify-between">
                     <h2 class="text-base font-semibold" tabindex="-1">Welfare</h2>
@@ -877,11 +891,11 @@ async function toggleStatus(): Promise<void> {
                   empty-title="No welfare involvement"
                   empty-description="Cases linked to this person will appear here for permitted staff."
                 />
-              </UCard>
+              </CollapsibleCard>
             </section>
 
             <section v-if="canLeadership" id="leadership" class="scroll-mt-28">
-              <UCard>
+              <CollapsibleCard :empty="person.departments.length === 0">
                 <template #header>
                   <div class="flex items-center justify-between">
                     <h2 class="text-base font-semibold" tabindex="-1">Leadership</h2>
@@ -914,11 +928,11 @@ async function toggleStatus(): Promise<void> {
                     </span>
                   </li>
                 </ul>
-              </UCard>
+              </CollapsibleCard>
             </section>
 
             <section id="timeline" class="scroll-mt-28">
-              <UCard>
+              <CollapsibleCard :empty="filteredTimeline.length === 0">
                 <template #header>
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <h2 class="text-base font-semibold" tabindex="-1">Full timeline</h2>
@@ -948,7 +962,7 @@ async function toggleStatus(): Promise<void> {
                   empty-title="No activity yet"
                   empty-description="Attendance, event registrations, visitor follow-ups and welfare cases will appear here."
                 />
-              </UCard>
+              </CollapsibleCard>
             </section>
           </div>
         </div>

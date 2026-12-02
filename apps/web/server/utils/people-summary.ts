@@ -112,6 +112,7 @@ export interface PeopleSummary {
   inactive: number
   gender: { male: number; female: number; not_recorded: number }
   age_buckets: Record<AgeBucket, number>
+  age_gender: Record<AgeBucket, { male: number; female: number; not_recorded: number }>
   /** Annual "still correct" queue for active rows (AFC-1367 phase 3). */
   profile_check: { due: number; verified: number; never: number }
   family: {
@@ -132,6 +133,7 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
   inactive: number
   gender: { male: number; female: number; not_recorded: number }
   age_buckets: Record<AgeBucket, number>
+  age_gender: Record<AgeBucket, { male: number; female: number; not_recorded: number }>
   profile_check: { due: number; verified: number; never: number }
   unlinked_people: number
   linked_people: number
@@ -146,6 +148,18 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
     '60+': 0,
     unknown: 0,
   }
+  const age_gender: Record<
+    AgeBucket,
+    { male: number; female: number; not_recorded: number }
+  > = {
+    '0-12': { male: 0, female: 0, not_recorded: 0 },
+    '13-17': { male: 0, female: 0, not_recorded: 0 },
+    '18-25': { male: 0, female: 0, not_recorded: 0 },
+    '26-40': { male: 0, female: 0, not_recorded: 0 },
+    '41-60': { male: 0, female: 0, not_recorded: 0 },
+    '60+': { male: 0, female: 0, not_recorded: 0 },
+    unknown: { male: 0, female: 0, not_recorded: 0 },
+  }
   const gender = { male: 0, female: 0, not_recorded: 0 }
   let active = 0
   let unlinked_people = 0
@@ -155,7 +169,11 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
     if (row.gender === 'male') gender.male += 1
     else if (row.gender === 'female') gender.female += 1
     else gender.not_recorded += 1
-    age_buckets[ageBucketFromDob(row.date_of_birth)] += 1
+    const bucket = ageBucketFromDob(row.date_of_birth)
+    age_buckets[bucket] += 1
+    if (row.gender === 'male') age_gender[bucket].male += 1
+    else if (row.gender === 'female') age_gender[bucket].female += 1
+    else age_gender[bucket].not_recorded += 1
     // Archived records are out of the annual-check queue.
     if (row.status === 'active') {
       if (!row.profile_verified_at) {
@@ -176,6 +194,7 @@ export function summarizePeopleRows(rows: PeopleSummaryPerson[]): {
     inactive: rows.length - active,
     gender,
     age_buckets,
+    age_gender,
     profile_check,
     unlinked_people,
     linked_people,
@@ -327,6 +346,7 @@ export async function collectPeopleSummary(
     inactive: folded.inactive,
     gender: folded.gender,
     age_buckets: folded.age_buckets,
+    age_gender: folded.age_gender,
     profile_check: folded.profile_check,
     family: {
       households: householdCount,

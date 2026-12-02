@@ -7,6 +7,8 @@ import {
   MEMBER_ORIGINS,
   MEMBER_ORIGIN_LABELS,
   NIGERIAN_INSTITUTIONS,
+  POST_SECONDARY_LEVELS,
+  POST_SECONDARY_LEVEL_LABELS,
   POST_SECONDARY_STATUSES,
   POST_SECONDARY_STATUS_LABELS,
   POST_TERTIARY_STATUSES,
@@ -64,6 +66,7 @@ const empty = (): PersonFormInput => ({
   secondary_level: undefined,
   secondary_department: undefined,
   post_secondary_status: undefined,
+  post_secondary_level: undefined,
   undergraduate_level: undefined,
   admission_year: undefined,
   course_of_study: '',
@@ -120,6 +123,10 @@ const secondaryDepartmentOptions = SECONDARY_DEPARTMENTS.map((value) => ({
 }))
 const postSecondaryOptions = POST_SECONDARY_STATUSES.map((value) => ({
   label: POST_SECONDARY_STATUS_LABELS[value],
+  value,
+}))
+const postSecondaryLevelOptions = POST_SECONDARY_LEVELS.map((value) => ({
+  label: POST_SECONDARY_LEVEL_LABELS[value],
   value,
 }))
 const postTertiaryOptions = POST_TERTIARY_STATUSES.map((value) => ({
@@ -195,6 +202,7 @@ watch(
         secondary_level: (person.secondary_level ?? undefined) as never,
         secondary_department: (person.secondary_department ?? undefined) as never,
         post_secondary_status: (person.post_secondary_status ?? undefined) as never,
+        post_secondary_level: (person.post_secondary_level ?? undefined) as never,
         undergraduate_level: (person.undergraduate_level ?? undefined) as never,
         admission_year: person.admission_year ?? undefined,
         course_of_study: person.course_of_study ?? '',
@@ -445,6 +453,14 @@ async function submit(): Promise<void> {
             <USelect
               v-model="form.post_secondary_status"
               :items="postSecondaryOptions"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="ND / HND class" :error="fieldErrors.post_secondary_level">
+            <USelect
+              v-model="form.post_secondary_level"
+              :items="postSecondaryLevelOptions"
+              placeholder="Select ND/HND class"
               class="w-full"
             />
           </UFormField>

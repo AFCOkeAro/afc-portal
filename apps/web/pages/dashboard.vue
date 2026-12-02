@@ -209,7 +209,12 @@ function formatDate(value: string | null | undefined): string {
       </section>
 
       <div v-if="canAttendance || canEvents" class="mt-6 grid gap-6 xl:grid-cols-3">
-        <UCard v-if="canAttendance" id="attendance" class="scroll-mt-28 xl:col-span-2">
+        <CollapsibleCard
+          v-if="canAttendance"
+          id="attendance"
+          class="scroll-mt-28 xl:col-span-2"
+          :empty="data.attendanceTrend.length === 0"
+        >
           <template #header>
             <div class="flex items-center justify-between">
               <h2 class="text-base font-semibold">Attendance trend</h2>
@@ -244,9 +249,14 @@ function formatDate(value: string | null | undefined): string {
               }}</span>
             </div>
           </div>
-        </UCard>
+        </CollapsibleCard>
 
-        <UCard v-if="canEvents" id="events" class="scroll-mt-28">
+        <CollapsibleCard
+          v-if="canEvents"
+          id="events"
+          class="scroll-mt-28"
+          :empty="data.upcomingEvents.length === 0"
+        >
           <template #header>
             <div class="flex items-center justify-between">
               <h2 class="text-base font-semibold" tabindex="-1">Next events</h2>
@@ -278,11 +288,16 @@ function formatDate(value: string | null | undefined): string {
               </NuxtLink>
             </li>
           </ul>
-        </UCard>
+        </CollapsibleCard>
       </div>
 
       <div v-if="canVisitors || canWelfare" class="mt-6 grid gap-6 xl:grid-cols-2">
-        <UCard v-if="canVisitors" id="follow-ups" class="scroll-mt-28">
+        <CollapsibleCard
+          v-if="canVisitors"
+          id="follow-ups"
+          class="scroll-mt-28"
+          :empty="data.followUps.length === 0"
+        >
           <template #header>
             <div class="flex items-center justify-between">
               <h2 class="text-base font-semibold" tabindex="-1">Follow-ups</h2>
@@ -325,9 +340,14 @@ function formatDate(value: string | null | undefined): string {
               </NuxtLink>
             </li>
           </ul>
-        </UCard>
+        </CollapsibleCard>
 
-        <UCard v-if="canWelfare" id="welfare-with-scope" class="scroll-mt-28">
+        <CollapsibleCard
+          v-if="canWelfare"
+          id="welfare-with-scope"
+          class="scroll-mt-28"
+          :empty="data.welfareCases.length === 0"
+        >
           <template #header>
             <div class="flex items-center justify-between">
               <h2 class="text-base font-semibold" tabindex="-1">Welfare cases</h2>
@@ -368,11 +388,11 @@ function formatDate(value: string | null | undefined): string {
               </NuxtLink>
             </li>
           </ul>
-        </UCard>
+        </CollapsibleCard>
       </div>
 
       <div v-if="canHouseholds || canSundaySchool" class="mt-6 grid gap-6 xl:grid-cols-2">
-        <UCard v-if="canHouseholds" id="families" class="scroll-mt-28">
+        <CollapsibleCard v-if="canHouseholds" id="families" class="scroll-mt-28">
           <template #header>
             <div class="flex items-center justify-between">
               <h2 class="text-base font-semibold" tabindex="-1">Families</h2>
@@ -424,9 +444,17 @@ function formatDate(value: string | null | undefined): string {
           <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
             Same figures as the people summary — scoped to your branches.
           </p>
-        </UCard>
+        </CollapsibleCard>
 
-        <UCard v-if="canSundaySchool" id="sunday-school" class="scroll-mt-28">
+        <CollapsibleCard
+          v-if="canSundaySchool"
+          id="sunday-school"
+          class="scroll-mt-28"
+          :empty="
+            data.sundaySchoolClasses.length === 0 &&
+            data.sundaySchoolSessions.length === 0
+          "
+        >
           <template #header>
             <div class="flex items-center justify-between">
               <h2 class="text-base font-semibold" tabindex="-1">Sunday school</h2>
@@ -513,11 +541,15 @@ function formatDate(value: string | null | undefined): string {
               </NuxtLink>
             </li>
           </ul>
-        </UCard>
+        </CollapsibleCard>
       </div>
 
       <div v-if="canCelebrations" class="mt-6">
-        <UCard id="celebrations" class="scroll-mt-28">
+        <CollapsibleCard
+          id="celebrations"
+          class="scroll-mt-28"
+          :empty="data.upcomingCelebrations.length === 0"
+        >
           <template #header>
             <div class="flex items-center justify-between">
               <h2 class="text-base font-semibold" tabindex="-1">
@@ -558,7 +590,7 @@ function formatDate(value: string | null | undefined): string {
               </NuxtLink>
             </li>
           </ul>
-        </UCard>
+        </CollapsibleCard>
       </div>
     </template>
   </div>

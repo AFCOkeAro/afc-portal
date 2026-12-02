@@ -522,6 +522,7 @@ function afc_handle_ystc_register() {
 	$secondary_level = isset( $_POST['secondary_level'] ) ? sanitize_key( wp_unslash( $_POST['secondary_level'] ) ) : '';
 	$secondary_department = isset( $_POST['secondary_department'] ) ? sanitize_key( wp_unslash( $_POST['secondary_department'] ) ) : '';
 	$post_secondary_status = isset( $_POST['post_secondary_status'] ) ? sanitize_key( wp_unslash( $_POST['post_secondary_status'] ) ) : '';
+	$post_secondary_level = isset( $_POST['post_secondary_level'] ) ? sanitize_key( wp_unslash( $_POST['post_secondary_level'] ) ) : '';
 	$undergraduate_level = isset( $_POST['undergraduate_level'] ) ? sanitize_key( wp_unslash( $_POST['undergraduate_level'] ) ) : '';
 	$admission_year = isset( $_POST['admission_year'] ) ? (int) $_POST['admission_year'] : 0;
 	$course_of_study = isset( $_POST['course_of_study'] ) ? sanitize_text_field( wp_unslash( $_POST['course_of_study'] ) ) : '';
@@ -581,7 +582,8 @@ function afc_handle_ystc_register() {
 		$education_valid = in_array( $secondary_level, array( 'upper_basic_1', 'upper_basic_2', 'upper_basic_3' ), true )
 			&& in_array( $secondary_department, array( 'art', 'commercial', 'science' ), true );
 	} elseif ( 'post_secondary' === $education ) {
-		$education_valid = in_array( $post_secondary_status, array( 'awaiting_result', 'processing_admission' ), true );
+		$education_valid = in_array( $post_secondary_status, array( 'awaiting_result', 'processing_admission' ), true )
+			&& ( '' === $post_secondary_level || in_array( $post_secondary_level, array( 'nd_1', 'nd_2', 'hnd_1', 'hnd_2' ), true ) );
 	} elseif ( 'undergraduate' === $education ) {
 		$education_valid = in_array( $undergraduate_level, array( '100', '200', '300', '400', '500', '600' ), true )
 			&& $admission_year >= 1950 && $admission_year <= 2100
@@ -688,6 +690,7 @@ function afc_handle_ystc_register() {
 		'secondary_level'   => $secondary_level,
 		'secondary_department' => $secondary_department,
 		'post_secondary_status' => $post_secondary_status,
+		'post_secondary_level' => $post_secondary_level,
 		'undergraduate_level' => $undergraduate_level,
 		'admission_year'    => $admission_year > 0 ? $admission_year : null,
 		'course_of_study'   => $course_of_study,

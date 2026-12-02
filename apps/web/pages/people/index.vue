@@ -191,6 +191,7 @@ interface PeopleSummary {
   inactive: number
   gender: { male: number; female: number; not_recorded: number }
   age_buckets: Record<string, number>
+  age_gender: Record<string, { male: number; female: number; not_recorded: number }>
   profile_check: { due: number; verified: number; never: number }
   family: { households: number; avg_members: number; unlinked_people: number }
   by_branch: PeopleSummaryBranchRow[]
@@ -208,18 +209,31 @@ const {
 
 const summary = computed(() => summaryData.value?.data ?? null)
 const ageBucketOrder = ['0-12', '13-17', '18-25', '26-40', '41-60', '60+', 'unknown']
-const ageRows = computed(() =>
-  ageBucketOrder.map((bucket) => ({
-    bucket,
-    count: summary.value?.age_buckets[bucket] ?? 0,
-  })),
-)
-const ageMax = computed(() =>
-  Math.max(
-    1,
-    ...ageRows.value.map((row: { bucket: string; count: number }) => row.count),
-  ),
-)
+const ageRows = computed(() => {
+  const total = summary.value?.total ?? 0
+  return ageBucketOrder.map((bucket) => {
+    const count = summary.value?.age_buckets[bucket] ?? 0
+    const gender = summary.value?.age_gender?.[bucket] ?? {
+      male: 0,
+      female: 0,
+      not_recorded: 0,
+    }
+    const known = gender.male + gender.female
+    const malePct = known === 0 ? 0 : Math.round((gender.male / known) * 100)
+    const femalePct = known === 0 ? 0 : 100 - malePct
+    const sharePct = total === 0 ? 0 : Math.round((count / total) * 100)
+    return {
+      bucket,
+      count,
+      male: gender.male,
+      female: gender.female,
+      notRecorded: gender.not_recorded,
+      malePct,
+      femalePct,
+      sharePct: count > 0 ? Math.max(2, sharePct) : 0,
+    }
+  })
+})
 const genderTotal = computed(() => {
   const g = summary.value?.gender
   return (g?.male ?? 0) + (g?.female ?? 0)
@@ -438,13 +452,23 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 >
                   {{ row.bucket === 'unknown' ? 'Unknown' : row.bucket }}
                 </NuxtLink>
-                <div
-                  class="h-2.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
-                >
+                <div class="flex-1">
                   <div
-                    class="h-full rounded-full bg-primary-500"
-                    :style="{ width: `${Math.round((row.count / ageMax) * 100)}%` }"
-                  />
+                    class="h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+                    :style="{ width: `${row.sharePct}%` }"
+                    :aria-label="`${row.bucket}: ${row.male} male, ${row.female} female`"
+                  >
+                    <div class="flex h-full">
+                      <div class="bg-sky-500" :style="{ width: `${row.malePct}%` }" />
+                      <div class="bg-rose-400" :style="{ width: `${row.femalePct}%` }" />
+                    </div>
+                  </div>
+                  <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    Male {{ row.malePct }}% · Female {{ row.femalePct }}%
+                    <span v-if="row.notRecorded > 0">
+                      · {{ row.notRecorded }} not recorded
+                    </span>
+                  </p>
                 </div>
                 <span
                   class="w-12 shrink-0 text-right tabular-nums text-gray-600 dark:text-gray-300"

@@ -231,7 +231,7 @@ const sections = computed(() => [
 
       <SectionNav :sections="sections" />
 
-      <UCard class="mb-6">
+      <CollapsibleCard class="mb-6">
         <div class="flex flex-wrap items-center gap-4">
           <ProfileAvatar
             :name="household.name || 'Unnamed household'"
@@ -269,7 +269,7 @@ const sections = computed(() => [
             />
           </PermissionGate>
         </div>
-      </UCard>
+      </CollapsibleCard>
 
       <!-- ChurchCRM Family Profile parity: main column (members + key
         people + timeline) with a right rail (status / phone / properties).
@@ -283,7 +283,7 @@ const sections = computed(() => [
         <div class="space-y-8 lg:col-span-2">
           <section id="overview" class="scroll-mt-28">
             <h2 class="sr-only" tabindex="-1">Overview</h2>
-            <UCard>
+            <CollapsibleCard :empty="household.members.length === 0">
               <template #header>
                 <h2 class="text-base font-semibold" tabindex="-1">Key people</h2>
               </template>
@@ -353,11 +353,11 @@ const sections = computed(() => [
                 Head: {{ household.head_name || 'Not set' }} — set a head from the members
                 table.
               </p>
-            </UCard>
+            </CollapsibleCard>
           </section>
 
           <section id="members" class="scroll-mt-28">
-            <UCard>
+            <CollapsibleCard :empty="household.members.length === 0">
               <template #header>
                 <div class="flex items-center justify-between">
                   <h2 class="text-base font-semibold" tabindex="-1">Family members</h2>
@@ -425,11 +425,11 @@ const sections = computed(() => [
                   </div>
                 </li>
               </ul>
-            </UCard>
+            </CollapsibleCard>
           </section>
 
           <section id="contact" class="scroll-mt-28">
-            <UCard>
+            <CollapsibleCard>
               <template #header>
                 <h2 class="text-base font-semibold" tabindex="-1">
                   Location and contact
@@ -474,10 +474,10 @@ const sections = computed(() => [
               <p v-else class="mt-4 text-xs text-gray-500 dark:text-gray-400">
                 Address text only — the map pin is deferred.
               </p>
-            </UCard>
+            </CollapsibleCard>
           </section>
 
-          <UCard>
+          <CollapsibleCard :empty="household.members.length === 0">
             <template #header>
               <h2 class="text-base font-semibold" tabindex="-1">Timeline</h2>
             </template>
@@ -495,14 +495,14 @@ const sections = computed(() => [
                 </NuxtLink>
               </li>
             </ul>
-          </UCard>
+          </CollapsibleCard>
         </div>
 
         <aside
           class="space-y-6 lg:sticky lg:top-20 lg:self-start"
           aria-label="Household summary"
         >
-          <UCard>
+          <CollapsibleCard>
             <template #header>
               <h2 class="text-base font-semibold" tabindex="-1">Household</h2>
             </template>
@@ -537,9 +537,9 @@ const sections = computed(() => [
                 <dd class="text-right">{{ household.head_name || 'Not set' }}</dd>
               </div>
             </dl>
-          </UCard>
+          </CollapsibleCard>
 
-          <UCard>
+          <CollapsibleCard>
             <template #header>
               <h2 class="text-base font-semibold" tabindex="-1">Properties</h2>
             </template>
@@ -575,7 +575,7 @@ const sections = computed(() => [
                 </dd>
               </div>
             </dl>
-          </UCard>
+          </CollapsibleCard>
         </aside>
       </div>
 

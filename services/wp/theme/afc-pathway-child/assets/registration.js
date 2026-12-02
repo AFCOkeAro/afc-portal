@@ -289,6 +289,7 @@
     secondary_level: 'secondary class',
     secondary_department: 'secondary department',
     post_secondary_status: 'post-secondary status',
+    post_secondary_level: 'ND/HND class',
     undergraduate_level: 'level',
     admission_year: 'admission year',
     course_of_study: 'course of study',

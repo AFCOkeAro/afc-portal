@@ -65,6 +65,7 @@ interface MemberProfileFields {
   secondary_level: string
   secondary_department: string
   post_secondary_status: string
+  post_secondary_level: string
   undergraduate_level: string
   admission_year: string
   course_of_study: string
@@ -119,6 +120,7 @@ function blankProfile(): MemberProfileFields {
     secondary_level: '',
     secondary_department: '',
     post_secondary_status: '',
+    post_secondary_level: '',
     undergraduate_level: '',
     admission_year: '',
     course_of_study: '',
@@ -170,6 +172,7 @@ function profileFromRow(row: Record<string, unknown>): MemberProfileFields {
     secondary_level: text('secondary_level'),
     secondary_department: text('secondary_department'),
     post_secondary_status: text('post_secondary_status'),
+    post_secondary_level: text('post_secondary_level'),
     undergraduate_level: text('undergraduate_level'),
     admission_year: text('admission_year'),
     course_of_study: text('course_of_study'),
@@ -842,17 +845,29 @@ async function submit(): Promise<void> {
                       />
                     </UFormField>
                   </template>
-                  <UFormField
-                    v-if="member.profile.education_level === 'post_secondary'"
-                    label="Post-secondary status"
-                  >
-                    <USelect
-                      v-model="member.profile.post_secondary_status"
-                      :items="postSecondaryOptions"
-                      placeholder="Choose status"
-                      class="w-full"
-                    />
-                  </UFormField>
+                  <template v-if="member.profile.education_level === 'post_secondary'">
+                    <UFormField label="Post-secondary status">
+                      <USelect
+                        v-model="member.profile.post_secondary_status"
+                        :items="postSecondaryOptions"
+                        placeholder="Choose status"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UFormField label="ND / HND class">
+                      <USelect
+                        v-model="member.profile.post_secondary_level"
+                        :items="[
+                          { label: 'ND 1', value: 'nd_1' },
+                          { label: 'ND 2', value: 'nd_2' },
+                          { label: 'HND 1', value: 'hnd_1' },
+                          { label: 'HND 2', value: 'hnd_2' },
+                        ]"
+                        placeholder="Choose class"
+                        class="w-full"
+                      />
+                    </UFormField>
+                  </template>
                   <template v-if="member.profile.education_level === 'undergraduate'">
                     <UFormField label="Level">
                       <USelect

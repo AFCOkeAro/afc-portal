@@ -367,6 +367,16 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
                 <option value="processing_admission">Processing admission</option>
               </select>
             </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-post-secondary-level">ND / HND class</label>
+              <select class="afc-select" id="afc-post-secondary-level" name="post_secondary_level">
+                <option value="">Select class (if applicable)</option>
+                <option value="nd_1">ND 1</option>
+                <option value="nd_2">ND 2</option>
+                <option value="hnd_1">HND 1</option>
+                <option value="hnd_2">HND 2</option>
+              </select>
+            </div>
           </div>
 
           <div class="afc-field-grid afc-field-grid--2" style="margin-top:var(--afc-space-5)" id="afc-undergraduate-wrap" hidden>
