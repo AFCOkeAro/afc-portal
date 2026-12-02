@@ -11,6 +11,8 @@
 \i services/directus/schema/migrations/20261203_0100_recurring_events.sql
 \i services/directus/schema/migrations/20261203_0101_whatsapp_ticket_template_v4.sql
 \i services/directus/schema/migrations/20261203_0103_resource_roles_jsonb.sql
+\i services/directus/schema/migrations/20261203_0104_event_resource_session_insert.sql
+\i services/directus/schema/migrations/20261203_0105_public_resource_fields.sql
 
 -- ---------------------------------------------------------------------------
 -- 101.1  DEVICE PAIRING. A pending kiosk has no credential; an active one
@@ -260,4 +262,8 @@ BEGIN
     has_column_privilege('directus_app', 'public.event_devices',
                          'pairing_code_hash', 'UPDATE'), 'devices-pair',
     '101.4: app may write the pairing hash');
+  PERFORM test_support.assert_true(
+    has_column_privilege('directus_app', 'public.event_resources',
+                         'session_id', 'INSERT'), 'resources',
+    '101.4: app may insert a session-linked resource');
 END $$;
