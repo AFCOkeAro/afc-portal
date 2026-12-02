@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AFC Oke Aro — modern public site layer (AFC-1300).
+   Apostolic Faith Church, Oke Aro — modern public site layer (AFC-1300).
    Built from the approved AFC design-system v1.1.0 (AFC-1304 rev 4:
    Fraunces / Figtree / Literata, self-hosted) and the AFC-1301 mockups.
    Loaded only on the public home and event-registration pages.
@@ -1236,7 +1236,7 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-v
 
 
 /* ==========================================================================
-   AFC Oke Aro — landing page mockup layer
+   Apostolic Faith Church, Oke Aro — landing page mockup layer
    Every value resolves to an afc-tokens.css token. No literals.
    Imagery: photo plates carry the shot direction; production supplies
    real AFC photography (see the design spec, §Imagery).
@@ -1590,7 +1590,7 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-v
 
 
 /* ==========================================================================
-   AFC Oke Aro — event registration page mockup layer
+   Apostolic Faith Church, Oke Aro — event registration page mockup layer
    Every value resolves to an afc-tokens.css token. No literals.
    Replaces the 7-step wizard with one page, four grouped sections,
    and a sticky event rail. Field set = PUBLIC_REGISTRATION_FIELDS.

@@ -84,7 +84,7 @@ function afc_modern_footer( $section_prefix = '' ) {
         <p>We sit under the world headquarters in Portland, Oregon, alongside churches across West &amp; Central Africa and on six continents.</p>
       </div>
     </div>
-    <div class="seal-family" aria-label="The AFC family of ministries">
+    <div class="seal-family" aria-label="The Apostolic Faith Church family of ministries">
       <span class="afc-seal" data-seal="jtlw"><img src="<?php echo esc_url( $base . 'afc-seal-apostolic-faith.png' ); ?>" alt="" height="32"><span class="afc-seal__text"><span class="afc-seal__name" style="font-size:var(--afc-text-sm)">Apostolic Faith</span><span class="afc-seal__sub">since 1906</span></span></span>
       <span class="afc-seal" data-seal="weca"><img src="<?php echo esc_url( $base . 'afc-seal-weca.png' ); ?>" alt="" height="32"><span class="afc-seal__text"><span class="afc-seal__name" style="font-size:var(--afc-text-sm)">West &amp; Central Africa</span><span class="afc-seal__sub">since 1944</span></span></span>
       <span class="afc-seal" data-seal="ydd"><img src="<?php echo esc_url( $base . 'afc-seal-youth.png' ); ?>" alt="" height="32"><span class="afc-seal__text"><span class="afc-seal__name" style="font-size:var(--afc-text-sm)">Youth Development</span><span class="afc-seal__sub">teens · youth · young adults</span></span></span>
