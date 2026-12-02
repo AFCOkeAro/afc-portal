@@ -1,0 +1,341 @@
+import { createError } from 'h3'
+import nodemailer from 'nodemailer'
+import { directusFetch } from './directus'
+import { renderEmailTemplate } from './email-template'
+import { buildTicketIcs, ticketQrPng } from './ticket-delivery'
+import {
+  buildTicketWhatsappComponents,
+  resolveWhatsappEnv,
+  sendTicketWhatsappTemplate,
+  ticketQrLink,
+  toE164Digits,
+} from './whatsapp-transport'
+
+/**
+ * Ticket delivery primitives (AFC-1250, reused by AFC-1352).
+ *
+ * The Flow route and the staff resend route must produce byte-identical
+ * tickets: same QR, same calendar file, same registry template and the same
+ * `ticket_email_sent_at` marker. Keeping the builders here means a fix cannot
+ * land on one send path and miss the other.
+ */
+
+export interface TicketEmailRegistration {
+  id: string
+  ticket_code: string | null
+  registrant_first_name: string
+  registrant_last_name: string
+  email: string | null
+  phone?: string | null
+  registration_status: string
+  event: string
+  ticket_email_sent_at?: string | null
+}
+
+export interface TicketEmailEvent {
+  id: string
+  title: string
+  start_at: string
+  end_at: string | null
+  location: string | null
+}
+
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+export function ticketRegistrationName(row: TicketEmailRegistration): string {
+  return `${row.registrant_first_name ?? ''} ${row.registrant_last_name ?? ''}`.trim()
+}
+
+/** The fallback used when the editable registry row is missing or broken. */
+export function buildTicketEmailFallback(
+  row: TicketEmailRegistration,
+  eventRow: TicketEmailEvent,
+  code: string,
+): { subject: string; html: string; text: string } {
+  const name = ticketRegistrationName(row)
+  const status = row.registration_status
+  const eventName = eventRow.title
+  const subject = `Your Apostolic Faith Church ticket — ${code}`
+
+  const html = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
+  <div style="max-width:600px;margin:0 auto;padding:24px;">
+    <div style="background:#1A63B4;border-radius:16px 16px 0 0;padding:28px;color:#ffffff;">
+      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">Apostolic Faith Church, Oke Aro</div>
+      <div style="font-size:26px;line-height:1.2;font-weight:700;margin-top:8px;">${esc(eventName)}</div>
+      <div style="font-size:14px;opacity:.9;margin-top:8px;">Registration confirmed</div>
+    </div>
+    <div style="background:#ffffff;padding:28px;border:1px solid #E8F0FA;border-top:0;">
+      <p style="margin:0 0 16px;font-size:16px;">Hi ${esc(name)},</p>
+      <p style="margin:0 0 20px;font-size:16px;line-height:1.6;">Your registration has been received. Show this QR at the door, or type the ticket code if the camera cannot read it.</p>
+      <div style="text-align:center;margin:0 0 20px;">
+        <img src="cid:ticket-qr" alt="Ticket QR code" width="200" height="200" style="display:inline-block;width:200px;height:200px;border:8px solid #ffffff;border-radius:12px;background:#ffffff;" />
+        <div style="font-size:12px;color:#525968;margin-top:8px;">Show this QR at check-in</div>
+      </div>
+      <div style="background:#F3F6FC;border-left:5px solid #F5BE00;border-radius:10px;padding:18px 20px;margin:0 0 24px;">
+        <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#525968;">Ticket code</div>
+        <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:26px;font-weight:700;letter-spacing:2px;color:#090B19;margin-top:6px;">${esc(code)}</div>
+        <div style="font-size:14px;color:#525968;margin-top:8px;">Status: <strong style="color:#175A35;">${esc(status)}</strong></div>
+      </div>
+      <p style="margin:0 0 12px;font-weight:700;">Add to calendar</p>
+      <p style="margin:0 0 20px;font-size:15px;line-height:1.6;">The calendar file (ticket.ics) is attached. Open it to add ${esc(eventName)} to your calendar.</p>
+      <p style="margin:0 0 10px;font-weight:700;">What next?</p>
+      <ol style="margin:0 0 24px;padding-left:20px;font-size:15px;line-height:1.7;">
+        <li>Save this email or screenshot your ticket code.</li>
+        <li>Bring the QR or the ticket code to check-in.</li>
+        <li>Reply to this email if your details change.</li>
+      </ol>
+      <p style="margin:0;font-size:14px;color:#525968;">Need help? Reply to this email or contact the events team at <a href="mailto:events@afcokearo.org" style="color:#1A63B4;">events@afcokearo.org</a>.</p>
+    </div>
+    <div style="background:#29186B;border-radius:0 0 16px 16px;padding:18px 28px;color:#ffffff;font-size:12px;line-height:1.5;">
+      YDD Lagos North · events@afcokearo.org
+    </div>
+  </div>
+</div>`
+
+  const text =
+    `Hello ${name},\n\n` +
+    `You are registered for ${eventName}.\n` +
+    `Ticket code: ${code}\n` +
+    `Status: ${status}\n\n` +
+    `Show the QR at the door, or type the ticket code if the camera cannot read it.\n` +
+    `The attached ticket.ics adds the event to your calendar.\n\n` +
+    `Apostolic Faith Church, Oke Aro\n`
+
+  return { subject, html, text }
+}
+
+/** Send the ticket email and stamp the send marker. Throws a named 4xx/5xx. */
+export async function sendTicketEmailDelivery(
+  event: Parameters<typeof directusFetch>[0],
+  row: TicketEmailRegistration,
+  eventRow: TicketEmailEvent,
+): Promise<void> {
+  if (!row.ticket_code || row.ticket_code.trim() === '') {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'The ticket code is not ready',
+      data: { code: 'ticket_not_ready' },
+    })
+  }
+  if (!row.email || row.email.trim() === '') {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'No stored email for this registration',
+      data: { code: 'missing_recipient' },
+    })
+  }
+
+  const code = row.ticket_code
+  const name = ticketRegistrationName(row)
+  const eventName = eventRow.title
+  const status = row.registration_status
+  const png = Buffer.from(ticketQrPng(code))
+  const ics = buildTicketIcs({
+    eventName,
+    startsAt: eventRow.start_at,
+    endsAt: eventRow.end_at ?? eventRow.start_at,
+    location: eventRow.location ?? '',
+    ticketCode: code,
+    registrantName: name,
+    organizerEmail: 'events@afcokearo.org',
+  })
+
+  const fallback = buildTicketEmailFallback(row, eventRow, code)
+  const start = eventRow.start_at
+    ? new Date(eventRow.start_at).toLocaleString('en-NG', {
+        timeZone: 'Africa/Lagos',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+    : ''
+  const eventLine = [start, eventRow.location ?? ''].filter(Boolean).join(' · ')
+  const rendered = await renderEmailTemplate(
+    event,
+    String(useRuntimeConfig(event).directusServerToken ?? ''),
+    'ticket_confirmation_email',
+    {
+      name,
+      event_name: eventName,
+      event_line: eventLine,
+      ticket_code: code,
+      status,
+    },
+    fallback,
+  )
+
+  const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
+  const smtpPort = Number(process.env.NUXT_SMTP_PORT ?? 587)
+  const smtpUser = String(process.env.NUXT_SMTP_USER ?? '')
+  const smtpPassword = String(process.env.NUXT_SMTP_PASSWORD ?? '')
+  if (!smtpHost || !smtpUser || !smtpPassword) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Ticket mail transport is not configured',
+      data: { code: 'ticket_mail_unavailable' },
+    })
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: smtpHost,
+    port: smtpPort,
+    secure: String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() === 'true',
+    auth: { user: smtpUser, pass: smtpPassword },
+  })
+
+  const from = String(
+    process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
+  )
+
+  try {
+    await transporter.sendMail({
+      from,
+      to: row.email,
+      subject: rendered.subject,
+      text: rendered.text,
+      html: rendered.html,
+      attachments: [
+        {
+          filename: 'ticket-qr.png',
+          content: png,
+          contentType: 'image/png',
+          cid: 'ticket-qr',
+        },
+        {
+          filename: `afc-ticket-${code}.ics`,
+          content: ics,
+          contentType: 'text/calendar; charset=utf-8',
+        },
+      ],
+    })
+  } catch {
+    throw createError({
+      statusCode: 502,
+      statusMessage: 'The ticket email could not be sent',
+      data: { code: 'ticket_email_failed' },
+    })
+  }
+
+  try {
+    await directusFetch(event, `/items/event_registrations/${row.id}`, {
+      method: 'PATCH',
+      body: { ticket_email_sent_at: new Date().toISOString() },
+    })
+  } catch {
+    throw createError({
+      statusCode: 502,
+      statusMessage: 'Ticket email sent but the send marker could not be stored',
+      data: { code: 'ticket_email_mark_failed' },
+    })
+  }
+}
+
+export interface ApprovedWhatsappTemplate {
+  providerTemplateId: string
+  language: string
+}
+
+/** Read the approved ticket WhatsApp gate with the server token. */
+export async function readApprovedTicketWhatsappTemplate(
+  event: Parameters<typeof directusFetch>[0],
+): Promise<ApprovedWhatsappTemplate> {
+  try {
+    const response = await directusFetch<{
+      data: Array<{
+        approval_status: string | null
+        provider_template_id: string | null
+      }>
+    }>(event, '/items/message_templates', {
+      accessToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
+      query: {
+        filter: { key: { _eq: 'ticket_confirmation_wa' }, active: { _eq: true } },
+        limit: 1,
+        fields: 'approval_status,provider_template_id',
+      },
+    })
+    const template = response.data?.[0]
+    if (
+      template?.approval_status !== 'approved' ||
+      !String(template.provider_template_id ?? '').trim()
+    ) {
+      throw createError({
+        statusCode: 409,
+        statusMessage: 'The church WhatsApp ticket template is not approved yet',
+        data: { code: 'template_not_approved' },
+      })
+    }
+    return {
+      providerTemplateId: String(template.provider_template_id).trim(),
+      language: '',
+    }
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) throw error
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'The WhatsApp template registry is unavailable',
+      data: { code: 'template_store_unavailable' },
+    })
+  }
+}
+
+/** Send the ticket QR through the approved WhatsApp template. */
+export async function sendTicketWhatsappDelivery(
+  event: Parameters<typeof directusFetch>[0],
+  row: TicketEmailRegistration,
+  eventRow: TicketEmailEvent,
+): Promise<{
+  accepted: boolean
+  providerReference: string | null
+  error: string | null
+}> {
+  if (!row.ticket_code || row.ticket_code.trim() === '') {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'The ticket code is not ready',
+      data: { code: 'ticket_not_ready' },
+    })
+  }
+  const to = toE164Digits(row.phone)
+  if (to.length < 7) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'No valid WhatsApp number on this registration',
+      data: { code: 'missing_recipient' },
+    })
+  }
+
+  const env = resolveWhatsappEnv(useRuntimeConfig(event))
+  if (!env) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Church WhatsApp is not configured',
+      data: { code: 'whatsapp_unavailable' },
+    })
+  }
+  const template = await readApprovedTicketWhatsappTemplate(event)
+  const components = buildTicketWhatsappComponents({
+    registrantName: ticketRegistrationName(row),
+    eventName: eventRow.title,
+    eventLine: [eventRow.start_at, eventRow.location ?? ''].filter(Boolean).join(' · '),
+    ticketCode: row.ticket_code,
+    qrLink: ticketQrLink(env.publicBaseUrl, row.ticket_code),
+  })
+  const outcome = await sendTicketWhatsappTemplate({
+    env,
+    sendKey: `ticket:${row.id}:${Date.now()}`,
+    to,
+    templateName: template.providerTemplateId,
+    language: env.templateLang,
+    components,
+  })
+  return {
+    accepted: outcome.accepted,
+    providerReference: outcome.providerReference,
+    error: outcome.error,
+  }
+}

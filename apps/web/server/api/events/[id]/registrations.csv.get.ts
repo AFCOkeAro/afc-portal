@@ -37,6 +37,7 @@ const FIELDS = [
   'payment_reference',
   'ticket_code',
   'registration_status',
+  'participant_category',
   'source',
   'created_at',
 ]
@@ -90,6 +91,7 @@ export default defineEventHandler(async (event): Promise<string> => {
     'amount_expected',
     'amount_paid',
     'registration_status',
+    'participant_category',
     'source',
     'created_at',
     ...(medicalVisible
@@ -119,6 +121,7 @@ export default defineEventHandler(async (event): Promise<string> => {
       registration.amount_expected ?? '',
       registration.amount_paid ?? '',
       registration.registration_status,
+      registration.participant_category ?? 'participant',
       registration.source ?? '',
       registration.created_at ?? '',
       ...(medicalVisible

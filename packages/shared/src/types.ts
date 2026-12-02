@@ -292,6 +292,36 @@ export interface EventRecord {
 export type RegistrationStatus =
   'pending' | 'confirmed' | 'waitlisted' | 'cancelled' | 'attended' | 'no_show'
 
+/**
+ * How a registrant participates in the programme (AFC-1352).
+ *
+ * This is a staff-owned operational label, separate from the ticket status:
+ * a speaker or volunteer still has a pending/confirmed/attended seat. The
+ * list column and the comms segments both read this one field.
+ */
+export const PARTICIPANT_CATEGORIES = [
+  'participant',
+  'speaker',
+  'senior_friend',
+  'volunteer',
+] as const
+
+export type ParticipantCategory = (typeof PARTICIPANT_CATEGORIES)[number]
+
+export const PARTICIPANT_CATEGORY_LABELS: Record<ParticipantCategory, string> = {
+  participant: 'Participant',
+  speaker: 'Speaker',
+  senior_friend: 'Senior friend',
+  volunteer: 'Volunteer',
+}
+
+export function isParticipantCategory(value: unknown): value is ParticipantCategory {
+  return (
+    typeof value === 'string' &&
+    (PARTICIPANT_CATEGORIES as readonly string[]).includes(value)
+  )
+}
+
 export interface EventRegistration {
   id: string
   event: string
@@ -320,6 +350,7 @@ export interface EventRegistration {
   payment_reference: string | null
   ticket_code: string | null
   registration_status: RegistrationStatus
+  participant_category: ParticipantCategory
   source: 'public_form' | 'staff'
   created_at: string
 }

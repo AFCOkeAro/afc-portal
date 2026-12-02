@@ -1,3 +1,4 @@
+import { isParticipantCategory } from '@afc/shared'
 import {
   assertStatusTransitionAllowed,
   validatePaymentPatch,
@@ -19,6 +20,7 @@ const PATCHABLE_FIELDS = [
   'amount_paid',
   'payment_status',
   'payment_reference',
+  'participant_category',
   'audit_note',
 ] as const
 
@@ -90,6 +92,20 @@ export default defineEventHandler(async (event) => {
     const to = body.registration_status as StaffRegistrationStatus
     assertStatusTransitionAllowed(from, to)
     patch.registration_status = to
+  }
+
+  if (body.participant_category !== undefined) {
+    if (!isParticipantCategory(body.participant_category)) {
+      throwValidation({
+        issues: [
+          {
+            path: ['participant_category'],
+            message: 'Pick participant, speaker, senior friend or volunteer',
+          },
+        ],
+      })
+    }
+    patch.participant_category = body.participant_category
   }
 
   const paymentFields = validatePaymentPatch(body)
