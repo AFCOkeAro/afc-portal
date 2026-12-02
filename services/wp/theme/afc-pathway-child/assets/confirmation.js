@@ -1024,7 +1024,13 @@
 
     if (flyerText.showLocation !== false) {
       var locationValue = flyerText.locationText || location
-      var locationSize = fitText(ctx, locationValue, colW, 26, 'Figtree, Arial, sans-serif')
+      var locationSize = fitText(
+        ctx,
+        locationValue,
+        colW,
+        26,
+        'Figtree, Arial, sans-serif',
+      )
       ctx.fillStyle = palette.muted
       ctx.font = '400 ' + locationSize + 'px Figtree, Arial, sans-serif'
       ctx.fillText(locationValue, colX, 596)

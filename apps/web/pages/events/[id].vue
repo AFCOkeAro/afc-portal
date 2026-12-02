@@ -738,6 +738,14 @@ const flyer = reactive<FlyerTemplateForm>({
   footer1: 'Free entry · All are welcome',
   footer2: 'Register: afcokearo.org/ystc26',
   footer3: '#PATHWAY2026',
+  showDate: true,
+  showLocation: true,
+  showFreeEntry: true,
+  showInviteLine: true,
+  dateText: '',
+  locationText: '',
+  freeText: '',
+  inviteText: '',
   nameWrap: false,
   roleWrap: false,
 })
@@ -4532,10 +4540,7 @@ watch(
                     />
                   </div>
                   <p class="mt-2 text-lg font-semibold">{{ flyer.headline }}</p>
-                  <p
-                    class="text-2xl font-bold"
-                    :style="{ color: flyerPreview.accent }"
-                  >
+                  <p class="text-2xl font-bold" :style="{ color: flyerPreview.accent }">
                     {{ flyer.title }}
                   </p>
                   <p class="mt-1 text-xs" :style="{ color: flyerPreview.muted }">
