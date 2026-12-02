@@ -225,7 +225,13 @@ export function ticketQrPng(ticketCode: string, scale = 8): Uint8Array {
   const clampedScale = Math.min(Math.max(Math.floor(scale), 1), 16)
   const quiet = 2
   const dimension = (modules + quiet * 2) * clampedScale
-  const rowBytes = Math.ceil(dimension / 8)
+  // 8-bit truecolour RGB (PNG colour type 2). The old 1-bit grayscale image
+  // is a valid PNG but WhatsApp's media uploader rejects it with 131053
+  // ("Unable to upload the media used in the message"), so every ticket
+  // template send failed at the header image. Three bytes per pixel is still
+  // tiny for a QR and is accepted by WhatsApp, email clients and browsers.
+  const bytesPerPixel = 3
+  const rowBytes = dimension * bytesPerPixel
   const raw = new Uint8Array((rowBytes + 1) * dimension)
   const bitAt = (px: number, py: number): boolean => {
     const mx = Math.floor(px / clampedScale) - quiet
@@ -237,18 +243,19 @@ export function ticketQrPng(ticketCode: string, scale = 8): Uint8Array {
     const offset = y * (rowBytes + 1)
     raw[offset] = 0
     for (let x = 0; x < dimension; x++) {
-      if (!bitAt(x, y)) {
-        const byteIndex = offset + 1 + (x >> 3)
-        raw[byteIndex] = (raw[byteIndex] ?? 0) | (0x80 >> (x & 7))
-      }
+      const value = bitAt(x, y) ? 0 : 255
+      const index = offset + 1 + x * bytesPerPixel
+      raw[index] = value
+      raw[index + 1] = value
+      raw[index + 2] = value
     }
   }
   const ihdr = new Uint8Array(13)
   const view = new DataView(ihdr.buffer)
   view.setUint32(0, dimension)
   view.setUint32(4, dimension)
-  ihdr[8] = 1
-  ihdr[9] = 0
+  ihdr[8] = 8
+  ihdr[9] = 2
   const compressed = deflateSync(raw)
   const signature = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
   return concatBytes([

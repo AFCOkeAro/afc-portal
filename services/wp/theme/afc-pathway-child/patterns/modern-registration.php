@@ -431,7 +431,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             <span class="form-section__num" aria-hidden="true">4</span>
             <div>
               <h2 class="form-section__title" id="afc-sec4-title">Consent</h2>
-              <p class="form-section__hint">Apostolic Faith Church stores these details for membership and event administration only.</p>
+              <p class="form-section__hint">Apostolic Faith Church stores these details for membership and event administration only. Read our <a href="<?php echo esc_url( home_url( '/privacy-policy/' ) ); ?>">Privacy Policy</a>.</p>
             </div>
           </div>
           <div class="afc-field">
