@@ -200,6 +200,33 @@
     if (ticketCard) ticketCard.hidden = false
   }
 
+  /**
+   * A ticket code that does not exist in this deployment must not inherit the
+   * static Pathway event copy or flyer. Hide every event-specific section and
+   * state the problem instead of showing another event's branding.
+   */
+  function showTicketNotFound() {
+    hideTicketSections()
+    if (ticketCard) ticketCard.hidden = true
+    if (qrImg) qrImg.hidden = true
+    if (qrPlaceholder) qrPlaceholder.hidden = false
+    if (inviteCard) inviteCard.hidden = true
+    if (flyerCard) flyerCard.hidden = true
+    if (eventTitleEl) eventTitleEl.textContent = ''
+    if (eventDateEl) eventDateEl.textContent = ''
+    if (eventLocationEl) eventLocationEl.textContent = ''
+    if (statusEl) statusEl.textContent = ''
+    if (titleEl) titleEl.textContent = 'Ticket not found.'
+    if (copyEl) {
+      copyEl.textContent =
+        'This ticket code is not recognised for this event. Check the link in your confirmation email or contact the church office.'
+    }
+    if (fallbackEl) {
+      fallbackEl.textContent = ''
+      fallbackEl.hidden = true
+    }
+  }
+
   function formatDate(value) {
     if (!value) return ''
     var date = new Date(value)
@@ -396,22 +423,36 @@
       headers: { Accept: 'application/json' },
     })
       .then(function (response) {
-        if (!response.ok) throw new Error('context unavailable')
+        if (!response.ok) {
+          var error = new Error('context unavailable')
+          error.status = response.status
+          throw error
+        }
         return response.json()
       })
       .then(function (body) {
         if (body && body.data) applyContext(body.data)
       })
-      .catch(function () {
-        if (fallbackEl && !flyerOnly) {
+      .catch(function (error) {
+        if (error && error.status === 404) {
+          showTicketNotFound()
+          return
+        }
+        // A network/upstream failure is not proof that the ticket is valid, so
+        // do not draw another event's static flyer. Keep the card hidden and
+        // ask the user to retry.
+        hideTicketSections()
+        if (ticketCard) ticketCard.hidden = true
+        if (inviteCard) inviteCard.hidden = true
+        if (flyerCard) flyerCard.hidden = true
+        if (eventTitleEl) eventTitleEl.textContent = ''
+        if (eventDateEl) eventDateEl.textContent = ''
+        if (eventLocationEl) eventLocationEl.textContent = ''
+        if (fallbackEl) {
           fallbackEl.textContent =
             'We could not load your ticket details. Refresh the page or use the link in your confirmation email.'
           fallbackEl.hidden = false
         }
-        // The flyer only needs public event copy, so it can still work.
-        if (flyerCard) flyerCard.hidden = false
-        prefillFlyer()
-        drawFlyer()
       })
   }
 
