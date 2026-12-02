@@ -2,6 +2,7 @@ import { createError, defineEventHandler, getQuery, setHeader } from 'h3'
 import { directusFetch } from '../../utils/directus'
 import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
+import { normalizeFlyerTemplate } from '../../utils/flyer-template'
 
 interface RegistrationRow {
   id: string
@@ -19,6 +20,7 @@ interface EventRow {
   start_at: string
   end_at: string
   location: string | null
+  flyer: unknown
 }
 
 /**
@@ -76,7 +78,7 @@ export default defineEventHandler(async (event) => {
   const eventResponse = await directusFetch<{ data: EventRow }>(
     event,
     `/items/events/${registration.event}`,
-    { query: { fields: 'id,slug,title,start_at,end_at,location' } },
+    { query: { fields: 'id,slug,title,start_at,end_at,location,flyer' } },
   )
   const eventRow = eventResponse.data
   if (!eventRow) {
@@ -97,6 +99,7 @@ export default defineEventHandler(async (event) => {
         end_at: eventRow.end_at,
         location: eventRow.location ?? '',
       },
+      flyer: normalizeFlyerTemplate(eventRow.flyer, eventRow.title),
     },
   }
 })
