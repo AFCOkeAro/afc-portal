@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
+import { COLLECTIONS, isProfileVerificationDue } from '@afc/shared'
 import type { BranchSummary, DepartmentRow, Paginated, PersonRow } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
@@ -27,6 +27,8 @@ const status = ref(queryParam('status') ?? 'active')
 const gender = ref(queryParam('gender') ?? 'all')
 const ageBucket = ref(queryParam('age_bucket') ?? 'all')
 const householdFilter = ref(queryParam('household') ?? 'all')
+/** Annual profile-check report (AFC-1367 phase 3). */
+const profileCheck = ref(queryParam('profile_verification') ?? 'all')
 const compare = ref(queryParam('compare_prior_year') === 'true')
 const groupBy = ref<'branch' | 'zone'>(
   queryParam('group_by') === 'zone' ? 'zone' : 'branch',
@@ -44,7 +46,17 @@ watch(searchInput, (value: string) => {
 })
 
 watch(
-  [branch, membership, department, status, gender, ageBucket, householdFilter, search],
+  [
+    branch,
+    membership,
+    department,
+    status,
+    gender,
+    ageBucket,
+    householdFilter,
+    profileCheck,
+    search,
+  ],
   () => {
     page.value = 1
   },
@@ -108,6 +120,7 @@ const query = computed(() => ({
   ...(gender.value !== 'all' ? { gender: gender.value } : {}),
   ...(ageBucket.value !== 'all' ? { age_bucket: ageBucket.value } : {}),
   ...(householdFilter.value !== 'all' ? { household: householdFilter.value } : {}),
+  ...(profileCheck.value !== 'all' ? { profile_verification: profileCheck.value } : {}),
   status: status.value,
 }))
 
@@ -149,6 +162,7 @@ interface PeopleSummary {
   inactive: number
   gender: { male: number; female: number; not_recorded: number }
   age_buckets: Record<string, number>
+  profile_check: { due: number; verified: number; never: number }
   family: { households: number; avg_members: number; unlinked_people: number }
   by_branch: PeopleSummaryBranchRow[]
   by_zone: PeopleSummaryZoneRow[]
@@ -220,6 +234,13 @@ const statusOptions = [
   { label: 'All statuses', value: 'all' },
 ]
 
+const profileCheckOptions = [
+  { label: 'Any profile check', value: 'all' },
+  { label: 'Due / never verified', value: 'due' },
+  { label: 'Verified this year', value: 'verified' },
+  { label: 'Never verified', value: 'never' },
+]
+
 const genderOptions = [
   { label: 'Any gender', value: 'all' },
   { label: 'Male', value: 'male' },
@@ -245,6 +266,16 @@ function fullName(person: PersonRow): string {
     person.preferred_name ||
     [person.first_name, person.last_name].filter(Boolean).join(' ')
   )
+}
+
+function profileCheckLabel(person: PersonRow): string {
+  if (!person.profile_verified_at) return 'Never verified'
+  return isProfileVerificationDue(person.profile_verified_at) ? 'Due' : 'Verified'
+}
+
+function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral' {
+  if (!person.profile_verified_at) return 'neutral'
+  return isProfileVerificationDue(person.profile_verified_at) ? 'warning' : 'success'
 }
 </script>
 
@@ -335,6 +366,13 @@ function fullName(person: PersonRow): string {
             value="—"
             hint="Hidden: this account cannot read households"
           />
+          <NuxtLink to="/people?profile_verification=due">
+            <StatCard
+              label="Profile check due"
+              :value="summary.profile_check.due"
+              :hint="`${summary.profile_check.never} never verified · open the list`"
+            />
+          </NuxtLink>
         </div>
 
         <div class="grid gap-6 lg:grid-cols-2">
@@ -503,6 +541,7 @@ function fullName(person: PersonRow): string {
         />
         <USelect v-model="gender" :items="genderOptions" class="w-full" />
         <USelect v-model="ageBucket" :items="ageBucketOptions" class="w-full" />
+        <USelect v-model="profileCheck" :items="profileCheckOptions" class="w-full" />
         <USelect v-model="status" :items="statusOptions" class="w-full" />
         <UFormField label="Compare with prior year">
           <USwitch v-model="compare" />
@@ -609,6 +648,7 @@ function fullName(person: PersonRow): string {
               <th class="px-3 py-2 font-medium">Contact</th>
               <th class="px-3 py-2 font-medium">Branch</th>
               <th class="px-3 py-2 font-medium">Membership</th>
+              <th class="px-3 py-2 font-medium">Profile check</th>
               <th v-if="showDob" class="px-3 py-2 font-medium">Age</th>
               <th class="px-3 py-2 font-medium">Status</th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
@@ -654,6 +694,11 @@ function fullName(person: PersonRow): string {
               <td class="px-3 py-3">
                 <UBadge color="neutral" variant="subtle">
                   {{ person.membership_status.replace(/_/g, ' ') }}
+                </UBadge>
+              </td>
+              <td class="px-3 py-3">
+                <UBadge :color="profileCheckColor(person)" variant="subtle">
+                  {{ profileCheckLabel(person) }}
                 </UBadge>
               </td>
               <td

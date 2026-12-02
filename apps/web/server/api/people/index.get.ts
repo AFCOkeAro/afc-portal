@@ -2,6 +2,7 @@ import type { PersonRow } from '../../../types/portal'
 import {
   AGE_BUCKETS,
   dobRangeForBucket,
+  profileVerificationCutoff,
   type AgeBucket,
 } from '../../utils/people-summary'
 import {
@@ -29,6 +30,7 @@ const PERSON_FIELDS = [
   'phone',
   'email',
   'address',
+  'profile_verified_at',
   'household',
   'branch',
   'membership_status',
@@ -128,6 +130,23 @@ export default defineEventHandler(async (event) => {
       ? query.household
       : undefined
 
+  // Annual profile check (AFC-1367 phase 3): the list is the staff report.
+  // `due` includes rows that have never been verified, so a new member and a
+  // lapsed member appear in the same work queue.
+  const profileVerification =
+    typeof query.profile_verification === 'string' &&
+    ['due', 'verified', 'never'].includes(query.profile_verification)
+      ? query.profile_verification
+      : undefined
+  if (query.profile_verification && !profileVerification) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'profile_verification must be due, verified or never',
+      data: { code: 'invalid_profile_verification' },
+    })
+  }
+  const verificationCutoff = profileVerificationCutoff()
+
   const sort =
     query.sort === 'recent'
       ? 'member_since:desc,last_name'
@@ -180,6 +199,18 @@ export default defineEventHandler(async (event) => {
           : { household: { _eq: household } }
         : undefined,
       departmentPersonIds ? { id: { _in: departmentPersonIds } } : undefined,
+      profileVerification === 'due'
+        ? {
+            _or: [
+              { profile_verified_at: { _null: true } },
+              { profile_verified_at: { _lt: verificationCutoff } },
+            ],
+          }
+        : profileVerification === 'verified'
+          ? { profile_verified_at: { _gte: verificationCutoff } }
+          : profileVerification === 'never'
+            ? { profile_verified_at: { _null: true } }
+            : undefined,
       scopeFilter(scope),
     ),
     fields: visibleFields(scope, 'people', PERSON_FIELDS),

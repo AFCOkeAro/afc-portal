@@ -51,6 +51,40 @@ const lastReport = ref<{
   errors: Array<{ index: number; message: string }>
 } | null>(null)
 
+/**
+ * Full membership fields (AFC-1367 phase 4). They are only collected for
+ * directory members: a manual row is an event-only visitor, because creating a
+ * member profile needs a data-consent decision the group form does not carry.
+ */
+interface MemberProfileFields {
+  other_names: string
+  gender: string
+  marital_status: string
+  education_level: string
+  primary_level: string
+  secondary_level: string
+  secondary_department: string
+  post_secondary_status: string
+  undergraduate_level: string
+  admission_year: string
+  course_of_study: string
+  institution: string
+  graduation_year: string
+  post_tertiary_status: string
+  employment_status: string
+  occupation: string
+  years_experience: string
+  alternate_phone: string
+  address_house_number: string
+  address_street: string
+  address_bus_stop: string
+  address_landmark: string
+  address_lga: string
+  address_city: string
+  address_state: string
+  address_country: string
+}
+
 interface GroupMember {
   registrant_first_name: string
   registrant_last_name: string
@@ -61,6 +95,7 @@ interface GroupMember {
   branch: string
   /** Internal link back to the directory row. */
   personId?: string
+  profile: MemberProfileFields
 }
 
 interface BranchMember {
@@ -71,6 +106,102 @@ interface BranchMember {
   dateOfBirth: string
   ageGroup: string
   branchId: string
+  profile: MemberProfileFields
+}
+
+function blankProfile(): MemberProfileFields {
+  return {
+    other_names: '',
+    gender: '',
+    marital_status: '',
+    education_level: '',
+    primary_level: '',
+    secondary_level: '',
+    secondary_department: '',
+    post_secondary_status: '',
+    undergraduate_level: '',
+    admission_year: '',
+    course_of_study: '',
+    institution: '',
+    graduation_year: '',
+    post_tertiary_status: '',
+    employment_status: '',
+    occupation: '',
+    years_experience: '',
+    alternate_phone: '',
+    address_house_number: '',
+    address_street: '',
+    address_bus_stop: '',
+    address_landmark: '',
+    address_lga: '',
+    address_city: '',
+    address_state: '',
+    address_country: '',
+  }
+}
+
+function profileFromRow(row: Record<string, unknown>): MemberProfileFields {
+  const text = (key: string) => String(row[key] ?? '')
+  // Legacy rows can carry enum values the current form no longer offers
+  // (`unspecified` gender is the common one). Leave the select blank rather
+  // than send a value the server schema will reject.
+  const allowed = (value: string, options: string[]) =>
+    options.includes(value) ? value : ''
+  const gender = text('gender')
+  return {
+    other_names: text('other_names'),
+    gender: allowed(gender, ['male', 'female']),
+    marital_status: allowed(text('marital_status'), [
+      'single',
+      'married',
+      'widowed',
+      'divorced',
+      'separated',
+    ]),
+    education_level: allowed(text('education_level'), [
+      'none',
+      'primary',
+      'secondary',
+      'post_secondary',
+      'undergraduate',
+      'post_tertiary',
+    ]),
+    primary_level: text('primary_level'),
+    secondary_level: text('secondary_level'),
+    secondary_department: text('secondary_department'),
+    post_secondary_status: text('post_secondary_status'),
+    undergraduate_level: text('undergraduate_level'),
+    admission_year: text('admission_year'),
+    course_of_study: text('course_of_study'),
+    institution: text('institution'),
+    graduation_year: text('graduation_year'),
+    post_tertiary_status: text('post_tertiary_status'),
+    employment_status: allowed(text('employment_status'), [
+      'employed',
+      'self_employed',
+      'unemployed',
+      'student',
+      'retired',
+      'other',
+    ]),
+    occupation: text('occupation'),
+    years_experience: text('years_experience'),
+    alternate_phone: text('alternate_phone'),
+    address_house_number: text('address_house_number'),
+    address_street: text('address_street'),
+    address_bus_stop: text('address_bus_stop'),
+    address_landmark: text('address_landmark'),
+    address_lga: text('address_lga'),
+    address_city: text('address_city'),
+    address_state: text('address_state'),
+    address_country: text('address_country'),
+  }
+}
+
+function profilePayload(profile: MemberProfileFields): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(profile).map(([key, value]) => [key, value.trim() || undefined]),
+  )
 }
 
 const members = ref<GroupMember[]>([])
@@ -84,6 +215,7 @@ function blankMember(): GroupMember {
     date_of_birth: '',
     age_group: 'unknown',
     branch: BATCH_BRANCH,
+    profile: blankProfile(),
   }
 }
 
@@ -104,6 +236,77 @@ const memberBranchOptions = computed(() => [
   { label: 'Same as batch', value: BATCH_BRANCH },
   ...props.branches.map((row) => ({ label: row.name, value: row.id })),
 ])
+
+const genderOptions = [
+  { label: 'Male', value: 'male' },
+  { label: 'Female', value: 'female' },
+]
+
+const maritalOptions = [
+  { label: 'Single', value: 'single' },
+  { label: 'Married', value: 'married' },
+  { label: 'Widowed', value: 'widowed' },
+  { label: 'Divorced', value: 'divorced' },
+  { label: 'Separated', value: 'separated' },
+]
+
+const educationOptions = [
+  { label: 'None', value: 'none' },
+  { label: 'Primary', value: 'primary' },
+  { label: 'Secondary', value: 'secondary' },
+  { label: 'Post-secondary', value: 'post_secondary' },
+  { label: 'Undergraduate', value: 'undergraduate' },
+  { label: 'Post-tertiary', value: 'post_tertiary' },
+]
+
+const primaryLevelOptions = [
+  { label: 'Basic 1', value: 'basic_1' },
+  { label: 'Basic 2', value: 'basic_2' },
+  { label: 'Basic 3', value: 'basic_3' },
+  { label: 'Basic 4', value: 'basic_4' },
+  { label: 'Basic 5', value: 'basic_5' },
+  { label: 'Basic 6', value: 'basic_6' },
+  { label: 'Basic 7', value: 'basic_7' },
+  { label: 'Basic 8', value: 'basic_8' },
+  { label: 'Basic 9', value: 'basic_9' },
+]
+
+const secondaryLevelOptions = [
+  { label: 'Upper Basic 1', value: 'upper_basic_1' },
+  { label: 'Upper Basic 2', value: 'upper_basic_2' },
+  { label: 'Upper Basic 3', value: 'upper_basic_3' },
+]
+
+const secondaryDepartmentOptions = [
+  { label: 'Art', value: 'art' },
+  { label: 'Commercial', value: 'commercial' },
+  { label: 'Science', value: 'science' },
+]
+
+const postSecondaryOptions = [
+  { label: 'Awaiting result', value: 'awaiting_result' },
+  { label: 'Processing admission', value: 'processing_admission' },
+]
+
+const undergraduateLevelOptions = ['100', '200', '300', '400', '500', '600'].map(
+  (value) => ({ label: value, value }),
+)
+
+const postTertiaryOptions = [
+  { label: 'Graduated', value: 'graduated' },
+  { label: 'NYSC awaiting', value: 'nysc_awaiting' },
+  { label: 'NYSC serving', value: 'nysc_serving' },
+  { label: 'Postgraduate', value: 'postgraduate' },
+]
+
+const employmentOptions = [
+  { label: 'Unemployed', value: 'unemployed' },
+  { label: 'Employed', value: 'employed' },
+  { label: 'Self-employed', value: 'self_employed' },
+  { label: 'Student', value: 'student' },
+  { label: 'Retired', value: 'retired' },
+  { label: 'Other', value: 'other' },
+]
 
 const effectiveBranch = computed(() =>
   branch.value === EVENT_BRANCH ? (props.eventBranch ?? '') : branch.value,
@@ -191,6 +394,7 @@ async function loadBranchMembers(): Promise<void> {
         dateOfBirth,
         ageGroup: ageGroupForDob(dateOfBirth),
         branchId: String(row.branch ?? ''),
+        profile: profileFromRow(row),
       }
     })
   } catch (cause) {
@@ -216,6 +420,7 @@ function toggleParticipant(person: BranchMember, on: boolean): void {
       age_group: person.ageGroup,
       branch: person.branchId || BATCH_BRANCH,
       personId: person.id,
+      profile: { ...person.profile },
     })
     return
   }
@@ -291,6 +496,7 @@ async function submit(): Promise<void> {
       group_code: groupCode.value.trim(),
       members: members.value.map((member: GroupMember) => ({
         ...(member.personId ? { person_id: member.personId } : {}),
+        ...(member.personId ? { profile: profilePayload(member.profile) } : {}),
         registrant_first_name: member.registrant_first_name.trim(),
         registrant_last_name: member.registrant_last_name.trim(),
         phone: member.phone.trim() || undefined,
@@ -562,6 +768,192 @@ async function submit(): Promise<void> {
                 />
               </UFormField>
             </div>
+
+            <details
+              v-if="member.personId"
+              class="rounded-lg border border-gray-200 dark:border-gray-800"
+            >
+              <summary
+                class="cursor-pointer px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200"
+              >
+                Membership details
+                <span class="ml-2 text-xs font-normal text-gray-500">
+                  Saves to this member’s record
+                </span>
+              </summary>
+              <div class="space-y-4 border-t border-gray-200 p-3 dark:border-gray-800">
+                <div class="grid gap-3 sm:grid-cols-3">
+                  <UFormField label="Other names">
+                    <UInput v-model="member.profile.other_names" class="w-full" />
+                  </UFormField>
+                  <UFormField label="Gender">
+                    <USelect
+                      v-model="member.profile.gender"
+                      :items="genderOptions"
+                      placeholder="Not stated"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Marital status">
+                    <USelect
+                      v-model="member.profile.marital_status"
+                      :items="maritalOptions"
+                      placeholder="Not stated"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <UFormField label="Education level">
+                    <USelect
+                      v-model="member.profile.education_level"
+                      :items="educationOptions"
+                      placeholder="Not stated"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField
+                    v-if="member.profile.education_level === 'primary'"
+                    label="Primary class"
+                  >
+                    <USelect
+                      v-model="member.profile.primary_level"
+                      :items="primaryLevelOptions"
+                      placeholder="Choose class"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <template v-if="member.profile.education_level === 'secondary'">
+                    <UFormField label="Secondary class">
+                      <USelect
+                        v-model="member.profile.secondary_level"
+                        :items="secondaryLevelOptions"
+                        placeholder="Choose class"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UFormField label="Department">
+                      <USelect
+                        v-model="member.profile.secondary_department"
+                        :items="secondaryDepartmentOptions"
+                        placeholder="Choose department"
+                        class="w-full"
+                      />
+                    </UFormField>
+                  </template>
+                  <UFormField
+                    v-if="member.profile.education_level === 'post_secondary'"
+                    label="Post-secondary status"
+                  >
+                    <USelect
+                      v-model="member.profile.post_secondary_status"
+                      :items="postSecondaryOptions"
+                      placeholder="Choose status"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <template v-if="member.profile.education_level === 'undergraduate'">
+                    <UFormField label="Level">
+                      <USelect
+                        v-model="member.profile.undergraduate_level"
+                        :items="undergraduateLevelOptions"
+                        placeholder="Choose level"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UFormField label="Admission year">
+                      <UInput
+                        v-model="member.profile.admission_year"
+                        inputmode="numeric"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UFormField label="Course of study">
+                      <UInput v-model="member.profile.course_of_study" class="w-full" />
+                    </UFormField>
+                    <UFormField label="Institution">
+                      <UInput v-model="member.profile.institution" class="w-full" />
+                    </UFormField>
+                  </template>
+                  <template v-if="member.profile.education_level === 'post_tertiary'">
+                    <UFormField label="Graduation year">
+                      <UInput
+                        v-model="member.profile.graduation_year"
+                        inputmode="numeric"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UFormField label="Post-tertiary status">
+                      <USelect
+                        v-model="member.profile.post_tertiary_status"
+                        :items="postTertiaryOptions"
+                        placeholder="Choose status"
+                        class="w-full"
+                      />
+                    </UFormField>
+                  </template>
+                </div>
+
+                <div class="grid gap-3 sm:grid-cols-3">
+                  <UFormField label="Employment status">
+                    <USelect
+                      v-model="member.profile.employment_status"
+                      :items="employmentOptions"
+                      placeholder="Not stated"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Occupation">
+                    <UInput v-model="member.profile.occupation" class="w-full" />
+                  </UFormField>
+                  <UFormField label="Years of experience">
+                    <UInput
+                      v-model="member.profile.years_experience"
+                      inputmode="numeric"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <UFormField label="Alternate phone">
+                    <UInput v-model="member.profile.alternate_phone" class="w-full" />
+                  </UFormField>
+                  <UFormField label="House number">
+                    <UInput
+                      v-model="member.profile.address_house_number"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Street">
+                    <UInput v-model="member.profile.address_street" class="w-full" />
+                  </UFormField>
+                  <UFormField label="Nearest bus stop">
+                    <UInput v-model="member.profile.address_bus_stop" class="w-full" />
+                  </UFormField>
+                  <UFormField label="Landmark">
+                    <UInput v-model="member.profile.address_landmark" class="w-full" />
+                  </UFormField>
+                  <UFormField label="LGA">
+                    <UInput v-model="member.profile.address_lga" class="w-full" />
+                  </UFormField>
+                  <UFormField label="City / town">
+                    <UInput v-model="member.profile.address_city" class="w-full" />
+                  </UFormField>
+                  <UFormField label="State">
+                    <UInput v-model="member.profile.address_state" class="w-full" />
+                  </UFormField>
+                  <UFormField label="Country">
+                    <UInput v-model="member.profile.address_country" class="w-full" />
+                  </UFormField>
+                </div>
+              </div>
+            </details>
+            <p v-else class="text-xs text-gray-500 dark:text-gray-400">
+              Visitor — event registration only. Add them in People first to keep a
+              membership record.
+            </p>
           </div>
         </div>
 
