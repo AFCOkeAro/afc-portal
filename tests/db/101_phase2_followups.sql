@@ -5,7 +5,9 @@
 -- suite re-applies them where it needs their idempotent side effects and pins
 -- the new constraints/grants.
 
+\i services/directus/schema/migrations/20261203_0098_accommodation.sql
 \i services/directus/schema/migrations/20261203_0097_device_pairing.sql
+\i services/directus/schema/migrations/20261203_0107_event_residential_grant.sql
 \i services/directus/schema/migrations/20261203_0098_budget_defaults_and_sub_sessions.sql
 \i services/directus/schema/migrations/20261203_0099_resource_visibility.sql
 \i services/directus/schema/migrations/20261203_0100_recurring_events.sql
@@ -266,4 +268,8 @@ BEGIN
     has_column_privilege('directus_app', 'public.event_resources',
                          'session_id', 'INSERT'), 'resources',
     '101.4: app may insert a session-linked resource');
+  PERFORM test_support.assert_true(
+    has_column_privilege('directus_app', 'public.events',
+                         'is_residential', 'INSERT'), 'events',
+    '101.4: app may insert the residential event flag');
 END $$;
