@@ -2211,116 +2211,184 @@ watch(
             title="No registrations match"
             description="Try a different search or add the first registrant."
           />
-          <div v-else class="mt-3 overflow-x-auto">
-            <table
-              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
-            >
-              <thead>
-                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                  <th class="px-2 py-2">
-                    <UCheckbox
-                      :model-value="allSelected"
-                      aria-label="Select all registrations"
-                      @update:model-value="toggleAll()"
-                    />
-                  </th>
-                  <th class="px-3 py-2 font-medium">Reg no</th>
-                  <th class="px-3 py-2 font-medium">Name</th>
-                  <th class="hidden px-3 py-2 font-medium sm:table-cell">Phone</th>
-                  <th class="hidden px-3 py-2 font-medium md:table-cell">Branch</th>
-                  <th class="hidden px-3 py-2 font-medium lg:table-cell">Registered</th>
-                  <th class="px-3 py-2 font-medium">Type</th>
-                  <th class="px-3 py-2 font-medium">Ticket status</th>
-                  <th v-if="canUpdateRegistrations" class="px-3 py-2">
-                    <span class="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="registration in filteredRegs" :key="registration.id">
-                  <td class="px-2 py-3">
-                    <UCheckbox
-                      :model-value="selectedRegs.has(registration.id)"
-                      :aria-label="`Select ${registration.person_name}`"
-                      @update:model-value="toggleOne(registration.id)"
-                    />
-                  </td>
-                  <td class="px-3 py-3 font-mono text-xs">
-                    {{ registration.ticket_code || '—' }}
-                  </td>
-                  <td class="px-3 py-3">
-                    <p class="font-medium">{{ registration.person_name }}</p>
-                    <p class="text-xs text-gray-500">{{ registration.email || '' }}</p>
-                  </td>
-                  <td
-                    class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 sm:table-cell"
+          <template v-else>
+            <div class="mt-3 space-y-2 sm:hidden">
+              <div
+                v-for="registration in filteredRegs"
+                :key="`mobile-${registration.id}`"
+                class="rounded-xl border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="truncate font-medium">{{ registration.person_name }}</p>
+                    <p class="truncate text-xs text-gray-500">
+                      {{ registration.ticket_code || 'No ticket code' }} ·
+                      {{ registration.email || 'no email' }}
+                    </p>
+                  </div>
+                  <UCheckbox
+                    :model-value="selectedRegs.has(registration.id)"
+                    :aria-label="`Select ${registration.person_name}`"
+                    @update:model-value="toggleOne(registration.id)"
+                  />
+                </div>
+                <div class="mt-2 flex flex-wrap gap-1">
+                  <UBadge color="neutral" variant="subtle">
+                    {{
+                      PARTICIPANT_CATEGORY_LABELS[
+                        registration.participant_category ?? 'participant'
+                      ]
+                    }}
+                  </UBadge>
+                  <UBadge v-if="registration.visitor" color="warning" variant="subtle">
+                    Visitor
+                  </UBadge>
+                  <UBadge
+                    :color="
+                      registrationColor[registration.registration_status] ?? 'neutral'
+                    "
+                    variant="subtle"
                   >
-                    {{ registration.phone || '—' }}
-                  </td>
-                  <td
-                    class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 md:table-cell"
-                  >
-                    {{ branchNameOf(registration.branch) ?? '—' }}
-                  </td>
-                  <td
-                    class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 lg:table-cell"
-                  >
-                    {{ formatDay(registration.created_at) }}
-                  </td>
-                  <td class="px-3 py-3">
-                    <div class="flex flex-wrap gap-1">
-                      <UBadge color="neutral" variant="subtle">
-                        {{
-                          PARTICIPANT_CATEGORY_LABELS[
-                            registration.participant_category ?? 'participant'
-                          ]
-                        }}
-                      </UBadge>
+                    {{
+                      registrationStatusLabel[registration.registration_status] ??
+                      registration.registration_status
+                    }}
+                  </UBadge>
+                </div>
+                <p class="mt-2 text-xs text-gray-500">
+                  {{ registration.phone || 'No phone' }} ·
+                  {{ branchNameOf(registration.branch) ?? 'Area-wide' }}
+                </p>
+                <div v-if="canUpdateRegistrations" class="mt-2 flex gap-2">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    label="Send"
+                    icon="i-lucide-send"
+                    @click="sendingRegistration = registration"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    label="Manage"
+                    @click="managingRegistration = registration"
+                  />
+                </div>
+              </div>
+            </div>
+            <div class="mt-3 hidden overflow-x-auto sm:block">
+              <table
+                class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+              >
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-2 py-2">
+                      <UCheckbox
+                        :model-value="allSelected"
+                        aria-label="Select all registrations"
+                        @update:model-value="toggleAll()"
+                      />
+                    </th>
+                    <th class="px-3 py-2 font-medium">Reg no</th>
+                    <th class="px-3 py-2 font-medium">Name</th>
+                    <th class="hidden px-3 py-2 font-medium sm:table-cell">Phone</th>
+                    <th class="hidden px-3 py-2 font-medium md:table-cell">Branch</th>
+                    <th class="hidden px-3 py-2 font-medium lg:table-cell">Registered</th>
+                    <th class="px-3 py-2 font-medium">Type</th>
+                    <th class="px-3 py-2 font-medium">Ticket status</th>
+                    <th v-if="canUpdateRegistrations" class="px-3 py-2">
+                      <span class="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="registration in filteredRegs" :key="registration.id">
+                    <td class="px-2 py-3">
+                      <UCheckbox
+                        :model-value="selectedRegs.has(registration.id)"
+                        :aria-label="`Select ${registration.person_name}`"
+                        @update:model-value="toggleOne(registration.id)"
+                      />
+                    </td>
+                    <td class="px-3 py-3 font-mono text-xs">
+                      {{ registration.ticket_code || '—' }}
+                    </td>
+                    <td class="px-3 py-3">
+                      <p class="font-medium">{{ registration.person_name }}</p>
+                      <p class="text-xs text-gray-500">{{ registration.email || '' }}</p>
+                    </td>
+                    <td
+                      class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 sm:table-cell"
+                    >
+                      {{ registration.phone || '—' }}
+                    </td>
+                    <td
+                      class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 md:table-cell"
+                    >
+                      {{ branchNameOf(registration.branch) ?? '—' }}
+                    </td>
+                    <td
+                      class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 lg:table-cell"
+                    >
+                      {{ formatDay(registration.created_at) }}
+                    </td>
+                    <td class="px-3 py-3">
+                      <div class="flex flex-wrap gap-1">
+                        <UBadge color="neutral" variant="subtle">
+                          {{
+                            PARTICIPANT_CATEGORY_LABELS[
+                              registration.participant_category ?? 'participant'
+                            ]
+                          }}
+                        </UBadge>
+                        <UBadge
+                          v-if="registration.visitor"
+                          color="warning"
+                          variant="subtle"
+                        >
+                          Visitor
+                        </UBadge>
+                      </div>
+                    </td>
+                    <td class="px-3 py-3">
                       <UBadge
-                        v-if="registration.visitor"
-                        color="warning"
+                        :color="
+                          registrationColor[registration.registration_status] ?? 'neutral'
+                        "
                         variant="subtle"
                       >
-                        Visitor
+                        {{
+                          registrationStatusLabel[registration.registration_status] ??
+                          registration.registration_status
+                        }}
                       </UBadge>
-                    </div>
-                  </td>
-                  <td class="px-3 py-3">
-                    <UBadge
-                      :color="
-                        registrationColor[registration.registration_status] ?? 'neutral'
-                      "
-                      variant="subtle"
-                    >
-                      {{
-                        registrationStatusLabel[registration.registration_status] ??
-                        registration.registration_status
-                      }}
-                    </UBadge>
-                  </td>
-                  <td v-if="canUpdateRegistrations" class="px-3 py-3 text-right">
-                    <div class="flex justify-end gap-1">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        label="Send"
-                        icon="i-lucide-send"
-                        @click="sendingRegistration = registration"
-                      />
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        label="Manage"
-                        @click="managingRegistration = registration"
-                      />
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                    </td>
+                    <td v-if="canUpdateRegistrations" class="px-3 py-3 text-right">
+                      <div class="flex justify-end gap-1">
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          label="Send"
+                          icon="i-lucide-send"
+                          @click="sendingRegistration = registration"
+                        />
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          label="Manage"
+                          @click="managingRegistration = registration"
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
           <div
             class="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 text-sm dark:border-gray-800"
           >
