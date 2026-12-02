@@ -397,6 +397,11 @@ export default defineEventHandler(async (event) => {
     return { ...replay, replay: true as const, confirmation: 'skipped' as const }
   }
 
+  // The public form sends the human branch code (e.g. OKE-ARO) while
+  // event_registrations.branch is a uuid. Resolve it here so every public
+  // registration with a branch can be written; a uuid is accepted as-is.
+  form.branch = await resolveEventBranch(event, serverToken, form.branch)
+
   const created = await createWithRaceGuard(
     event,
     { writerToken, serverToken },
@@ -518,6 +523,37 @@ export default defineEventHandler(async (event) => {
  * Only confirmed and pending registrations occupy a place, so a cancelled
  * or no-show registration does not silently shrink the event.
  */
+const BRANCH_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * The public form names a branch by its human code (e.g. OKE-ARO) while
+ * event_registrations.branch is a uuid. Accept either shape and resolve a code
+ * through the branches register with the server token. An unresolvable code is
+ * dropped so the registration still lands with the person and contact details.
+ */
+async function resolveEventBranch(
+  event: H3Event,
+  serverToken: string,
+  value: string | undefined,
+): Promise<string | undefined> {
+  const branch = (value ?? '').trim()
+  if (!branch) return undefined
+  if (BRANCH_UUID.test(branch)) return branch
+  const response = await directusFetch<{ data: Array<{ id: string }> }>(
+    event,
+    '/items/branches',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: JSON.stringify({ code: { _eq: branch } }),
+        fields: 'id',
+        limit: 1,
+      },
+    },
+  )
+  return response.data?.[0]?.id
+}
+
 async function readTakenSeats(
   event: H3Event,
   serverToken: string,
