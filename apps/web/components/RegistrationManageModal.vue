@@ -29,6 +29,13 @@ const NEXT_STATUS: Record<string, string[]> = {
   no_show: ['no_show'],
 }
 
+const PARTICIPANT_OPTIONS = [
+  { label: 'Participant', value: 'participant' },
+  { label: 'Speaker', value: 'speaker' },
+  { label: 'Senior friend', value: 'senior_friend' },
+  { label: 'Volunteer', value: 'volunteer' },
+]
+
 const PAYMENT_OPTIONS = [
   { label: 'Not required', value: 'not_required' },
   { label: 'Pending', value: 'pending' },
@@ -56,6 +63,7 @@ const fieldErrors = ref<Record<string, string>>({})
 
 const form = reactive({
   registration_status: 'pending',
+  participant_category: 'participant',
   amount_expected: '',
   amount_paid: '',
   payment_status: '',
@@ -78,6 +86,7 @@ watch(
     const row = props.registration
     Object.assign(form, {
       registration_status: row?.registration_status ?? 'pending',
+      participant_category: row?.participant_category ?? 'participant',
       amount_expected: row?.amount_expected ?? '',
       amount_paid: row?.amount_paid ?? '',
       payment_status: '',
@@ -98,6 +107,7 @@ async function submit(): Promise<void> {
   fieldErrors.value = {}
   const body: Record<string, unknown> = {
     registration_status: form.registration_status,
+    participant_category: form.participant_category,
   }
   if (form.amount_expected !== '') body.amount_expected = form.amount_expected
   if (form.amount_paid !== '') body.amount_paid = form.amount_paid
@@ -143,6 +153,18 @@ async function submit(): Promise<void> {
           <USelect
             v-model="form.registration_status"
             :items="statusOptions"
+            class="w-full"
+          />
+        </UFormField>
+
+        <UFormField
+          label="Participant type"
+          :error="fieldErrors.participant_category"
+          help="Speakers, senior friends and volunteers are also message segments."
+        >
+          <USelect
+            v-model="form.participant_category"
+            :items="PARTICIPANT_OPTIONS"
             class="w-full"
           />
         </UFormField>

@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { COLLECTIONS, EXPENSE_CATEGORIES, expenseFormSchema } from '@afc/shared'
+import {
+  COLLECTIONS,
+  EXPENSE_CATEGORIES,
+  expenseFormSchema,
+  PARTICIPANT_CATEGORIES,
+  PARTICIPANT_CATEGORY_LABELS,
+} from '@afc/shared'
 import { ApiRequestError } from '~/composables/useApi'
 import type {
   BranchSummary,
@@ -71,6 +77,13 @@ const showWalkinForm = ref(false)
 const showGroupForm = ref(false)
 const showComms = ref(false)
 const managingRegistration = ref<RegistrationRow | null>(null)
+const sendingRegistration = ref<RegistrationRow | null>(null)
+const showSendOpen = computed({
+  get: () => sendingRegistration.value !== null,
+  set: (open: boolean) => {
+    if (!open) sendingRegistration.value = null
+  },
+})
 const showManageOpen = computed({
   get: () => managingRegistration.value !== null,
   set: (open: boolean) => {
@@ -286,6 +299,7 @@ const regStatus = ref('all')
 const regCheckin = ref('all')
 const regBranch = ref('all')
 const regAgeGroup = ref('all')
+const regCategory = ref('all')
 const regSort = ref('newest')
 const selectedRegs = ref<Set<string>>(new Set())
 
@@ -702,6 +716,11 @@ const filteredRegs = computed<RegistrationRow[]>(() => {
     if (regBranch.value !== 'all' && String(row.branch ?? '') !== regBranch.value)
       return false
     if (regAgeGroup.value !== 'all' && row.age_group !== regAgeGroup.value) return false
+    if (
+      regCategory.value !== 'all' &&
+      (row.participant_category ?? 'participant') !== regCategory.value
+    )
+      return false
     if (!needle) return true
     const haystack = [
       row.ticket_code,
@@ -709,6 +728,7 @@ const filteredRegs = computed<RegistrationRow[]>(() => {
       row.email,
       row.phone,
       branchNameOf.value(row.branch),
+      PARTICIPANT_CATEGORY_LABELS[row.participant_category ?? 'participant'],
     ]
       .filter(Boolean)
       .join(' ')
@@ -726,6 +746,8 @@ const filteredRegs = computed<RegistrationRow[]>(() => {
     return regSort.value === 'oldest' ? (at < bt ? -1 : 1) : at < bt ? 1 : -1
   })
 })
+
+const selectedRegistrationIds = computed<string[]>(() => [...selectedRegs.value])
 
 const allSelected = computed(
   () =>
@@ -748,14 +770,15 @@ function toggleOne(rowId: string): void {
  * through the single-registration route so the legal-transition rules and the
  * audit trail stay in one place; rows that cannot move are counted, not
  * silently skipped. */
-const bulkStatus = ref<'pending' | 'confirmed' | 'attended' | 'waitlisted' | 'cancelled'>(
-  'confirmed',
-)
+const bulkStatus = ref<
+  'pending' | 'confirmed' | 'attended' | 'waitlisted' | 'cancelled' | 'no_show'
+>('confirmed')
 const bulkStatusOptions = [
   { label: 'Confirmed', value: 'confirmed' },
   { label: 'Attended', value: 'attended' },
   { label: 'Waitlisted', value: 'waitlisted' },
   { label: 'Cancelled', value: 'cancelled' },
+  { label: 'No show', value: 'no_show' },
   { label: 'Pending', value: 'pending' },
 ]
 const bulkUpdating = ref(false)
@@ -796,13 +819,6 @@ async function updateSelectedStatus(): Promise<void> {
   }
 }
 
-/** Rows currently selected for comms (script-side so the template stays typeless). */
-const selectedRegistrations = computed<RegistrationRow[]>(() =>
-  (event.value?.registrations ?? []).filter((row: RegistrationRow) =>
-    selectedRegs.value.has(row.id),
-  ),
-)
-
 const regStatusOptions = [
   { label: 'Status: all', value: 'all' },
   { label: 'Pending', value: 'pending' },
@@ -825,6 +841,14 @@ const regCheckinOptions = [
 const regBranchOptions = computed(() => [
   { label: 'Branch: all', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+
+const regCategoryOptions = computed(() => [
+  { label: 'Type: all', value: 'all' },
+  ...PARTICIPANT_CATEGORIES.map((value) => ({
+    label: PARTICIPANT_CATEGORY_LABELS[value],
+    value,
+  })),
 ])
 
 const regAgeGroupOptions = [
@@ -2052,6 +2076,11 @@ watch(
               aria-label="Filter by age group"
             />
             <USelect
+              v-model="regCategory"
+              :items="regCategoryOptions"
+              aria-label="Filter by participant type"
+            />
+            <USelect
               v-model="regSort"
               :items="regSortOptions"
               aria-label="Sort registrations"
@@ -2094,6 +2123,7 @@ watch(
                   <th class="px-3 py-2 font-medium">Phone</th>
                   <th class="px-3 py-2 font-medium">Branch</th>
                   <th class="px-3 py-2 font-medium">Registered</th>
+                  <th class="px-3 py-2 font-medium">Type</th>
                   <th class="px-3 py-2 font-medium">Ticket status</th>
                   <th v-if="canUpdateRegistrations" class="px-3 py-2">
                     <span class="sr-only">Actions</span>
@@ -2126,6 +2156,15 @@ watch(
                     {{ formatDay(registration.created_at) }}
                   </td>
                   <td class="px-3 py-3">
+                    <UBadge color="neutral" variant="subtle">
+                      {{
+                        PARTICIPANT_CATEGORY_LABELS[
+                          registration.participant_category ?? 'participant'
+                        ]
+                      }}
+                    </UBadge>
+                  </td>
+                  <td class="px-3 py-3">
                     <UBadge
                       :color="
                         registrationColor[registration.registration_status] ?? 'neutral'
@@ -2139,13 +2178,23 @@ watch(
                     </UBadge>
                   </td>
                   <td v-if="canUpdateRegistrations" class="px-3 py-3 text-right">
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      label="Manage"
-                      @click="managingRegistration = registration"
-                    />
+                    <div class="flex justify-end gap-1">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        label="Send"
+                        icon="i-lucide-send"
+                        @click="sendingRegistration = registration"
+                      />
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        label="Manage"
+                        @click="managingRegistration = registration"
+                      />
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -2184,12 +2233,12 @@ watch(
                 @click="showGroupForm = true"
               />
               <UButton
+                v-if="canUpdateRegistrations"
                 size="sm"
                 color="neutral"
                 variant="outline"
-                label="Message selected"
+                label="Message registrations"
                 icon="i-lucide-mail"
-                :disabled="selectedRegs.size === 0"
                 @click="showComms = true"
               />
             </span>
@@ -3350,8 +3399,13 @@ watch(
         v-model:open="showComms"
         :event-id="event.id"
         :event-title="event.title"
-        :registrations="selectedRegistrations"
+        :registrations="event.registrations"
+        :selected-ids="selectedRegistrationIds"
         @sent="afterRegistrationSaved()"
+      />
+      <RegistrationSendModal
+        v-model:open="showSendOpen"
+        :registration="sendingRegistration"
       />
       <EventFormModal
         v-model:open="showEdit"

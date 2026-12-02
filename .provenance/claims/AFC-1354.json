@@ -1,0 +1,29 @@
+{
+  "issue": "AFC-1354",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "packages/shared/src/types.ts",
+    "packages/shared/src/registration-segments.ts",
+    "packages/shared/src/index.ts",
+    "services/directus/schema/migrations/20261202_0086_event_registration_participant_category.sql",
+    "services/directus/schema/migrations/rollback/20261202_0086_event_registration_participant_category.down.sql",
+    "apps/web/server/utils/ticket-send.ts",
+    "apps/web/server/utils/registration-messaging.ts",
+    "apps/web/server/api/tickets/flow-send.post.ts",
+    "apps/web/server/api/events/[id].get.ts",
+    "apps/web/server/api/events/[id]/communication-templates.get.ts",
+    "apps/web/server/api/events/[id]/registrations.csv.get.ts",
+    "apps/web/server/api/events/[id]/registrations/message.post.ts",
+    "apps/web/server/api/events/registrations/[id].patch.ts",
+    "apps/web/server/api/events/registrations/[id]/send.post.ts",
+    "apps/web/pages/events/[id].vue",
+    "apps/web/components/EventCommsModal.vue",
+    "apps/web/components/RegistrationSendModal.vue",
+    "apps/web/components/RegistrationManageModal.vue",
+    ".provenance/claims/AFC-1354.json"
+  ],
+  "status": "Owner directive 2026-12-02: add manual ticket resend, template-based group comms, participant type and segment audiences to the event registration list. Reviewer of record: MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Adds event_registrations.participant_category (participant/speaker/senior_friend/volunteer) with a migration and Directus field metadata. Extracts ticket email delivery into a shared util and adds staff-only POST resend (email/WhatsApp/both) plus POST segment message using active message_templates (approved provider template for WhatsApp). Adds GET event communication templates guarded by event_registrations read, a participant type column/filter and manage field, and rewrites the comms modal around selected/all/checked-in/no-show/speaker/senior-friend/volunteer audiences. Per-recipient outcomes are returned; WhatsApp batches cap at 20, email at 200."
+}

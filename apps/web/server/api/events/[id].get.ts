@@ -75,6 +75,7 @@ const REGISTRATION_FIELDS = [
   'payment_reference',
   'ticket_code',
   'registration_status',
+  'participant_category',
   'source',
   'created_at',
 ]
