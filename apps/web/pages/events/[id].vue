@@ -346,13 +346,6 @@ async function saveFlyer(): Promise<void> {
   }
 }
 
-watch(
-  tab,
-  (next: TabId) => {
-    if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
-  },
-  { immediate: true },
-)
 const canRecordExpenses = computed(
   () =>
     canExpenses.value &&
@@ -382,6 +375,7 @@ watch(
   tab,
   (next: TabId) => {
     if (next === 'checkin') void loadHandouts()
+    if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
   },
   { immediate: true },
 )
