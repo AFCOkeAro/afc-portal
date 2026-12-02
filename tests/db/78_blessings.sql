@@ -204,6 +204,18 @@ BEGIN
   PERFORM test_support.assert_raises('directus_migrator',
     $q$INSERT INTO blessings (blessing_type, branch, service_date) VALUES ('healing', NULL, DATE '2026-10-11')$q$,
     '23514', 'blessings', 'a blessing with no branch or event is rejected');
+  -- The routes set the timestamp columns explicitly; the app role must hold
+  -- the matching column grants.
+  PERFORM test_support.assert_true(
+    has_column_privilege('directus_app', 'blessings', 'id', 'INSERT')
+    AND has_column_privilege('directus_app', 'blessings', 'created_at', 'INSERT')
+    AND has_column_privilege('directus_app', 'blessings', 'updated_at', 'INSERT')
+    AND has_column_privilege('directus_app', 'blessings', 'updated_at', 'UPDATE'),
+    'blessings', 'directus_app may write the blessing id and timestamps');
+  PERFORM test_support.assert_true(
+    has_column_privilege('directus_app', 'blessing_events', 'id', 'INSERT')
+    AND has_column_privilege('directus_app', 'blessing_events', 'created_at', 'INSERT'),
+    'blessings', 'directus_app may write the blessing audit id and timestamp');
   -- service_date is required: the bucket reports group by it.
   PERFORM test_support.assert_raises('directus_migrator',
     $q$INSERT INTO blessings (blessing_type, branch, service_date) VALUES ('healing', (SELECT id FROM branches WHERE code = 'OKE-ARO'), NULL)$q$,
