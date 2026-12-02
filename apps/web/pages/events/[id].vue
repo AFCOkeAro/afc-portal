@@ -1003,6 +1003,13 @@ const canRecordExpenses = computed(
 const expenseAmountVisible = computed(() =>
   permissions.isFieldVisible(COLLECTIONS.eventExpenses, 'amount'),
 )
+const {
+  data: event,
+  pending,
+  error,
+  refresh,
+} = await useAsyncData(`event-${id}`, () => api.get<EventDetail>(`/api/events/${id}`))
+
 const shownTabs = computed<(typeof TABS)[number][]>(() =>
   TABS.filter(
     (entry) =>
@@ -1037,13 +1044,6 @@ watch(
 function goTab(next: TabId): void {
   void router.replace({ query: { ...route.query, tab: next } })
 }
-
-const {
-  data: event,
-  pending,
-  error,
-  refresh,
-} = await useAsyncData(`event-${id}`, () => api.get<EventDetail>(`/api/events/${id}`))
 
 const branches = await useAsyncData('events-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
