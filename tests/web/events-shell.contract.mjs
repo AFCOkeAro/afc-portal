@@ -129,6 +129,13 @@ describe('detail shell (§A): hero plus 6 tabs', () => {
     assert.match(src, /children/)
   })
 
+  it('hides attendance and Unit reports without the service-type read grant', () => {
+    assert.match(src, /canAttendance/)
+    assert.match(src, /serviceTypeDefinitions/)
+    assert.match(src, /reportSubtabs/)
+    assert.match(src, /entry\.id !== 'attendance' \|\| canAttendance\.value/)
+  })
+
   it('tabs deep-link through ?tab=', () => {
     assert.match(src, /route\.query\.tab/)
     assert.match(src, /goTab/)

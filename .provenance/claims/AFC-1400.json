@@ -13,7 +13,8 @@
     "services/wp/theme/afc-pathway-child/assets/confirmation.js",
     ".provenance/claims/AFC-1400.json",
     "tests/db/86_events_registrations.sql",
-    "tests/db/53_event_speakers.sql"
+    "tests/db/53_event_speakers.sql",
+    "tests/db/50_session_activities.sql"
   ],
   "status": "Board directive 2026-12-02: registration list ticket status and mass status change; free events confirm at sign-up; working camera QR; overview invitation/flyer reach; attendance under reports; schedule-speaker links; private speaker registration without membership.",
   "basis": "AFC-1400. Three additive registers: 0083 adds session_activities.speaker; 0084 adds speaker contact columns and the 'speaker' registration source; 0085 records anonymous flyer generations. Rollbacks restore the prior source CHECK and drop only the columns/tables this slice created.",

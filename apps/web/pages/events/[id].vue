@@ -297,6 +297,33 @@ const canExpenses = computed(() => permissions.can(COLLECTIONS.eventExpenses, 'r
 /* Speakers tab (AFC-843): bookings, hidden without the grant. */
 const canSpeakers = computed(() => permissions.can(COLLECTIONS.eventSpeakers, 'read'))
 
+/*
+ * Attendance capture reads service_type_definitions. Roles without that
+ * read (registration assistant is the live example) must not see the
+ * Attendance tab or the Unit reports subtab, rather than opening the tab
+ * and surfacing "Your role cannot read service_type_definitions".
+ */
+const canAttendance = computed(() =>
+  permissions.can(COLLECTIONS.serviceTypeDefinitions, 'read'),
+)
+const reportSubtabs = computed(() =>
+  canAttendance.value
+    ? REPORT_SUBTABS
+    : REPORT_SUBTABS.filter((sub) => sub !== 'Unit reports' && sub !== 'Attendance'),
+)
+watch(
+  canAttendance,
+  (allowed: boolean) => {
+    if (
+      !allowed &&
+      (reportSubtab.value === 'Unit reports' || reportSubtab.value === 'Attendance')
+    ) {
+      reportSubtab.value = 'Feedback'
+    }
+  },
+  { immediate: true },
+)
+
 /* Flyer tab (AFC-1345): the per-event flyer template is admin-only. */
 interface FlyerTemplateForm {
   design: 'night' | 'gold' | 'light'
@@ -1142,6 +1169,7 @@ watch(
   [tab, reportSubtab],
   ([nextTab, nextSub]: [TabId, (typeof REPORT_SUBTABS)[number]]) => {
     if (
+      canAttendance.value &&
       nextTab === 'reports' &&
       (nextSub === 'Unit reports' || nextSub === 'Attendance') &&
       !unitLoaded.value
@@ -2411,7 +2439,7 @@ watch(
             aria-label="Report types"
           >
             <button
-              v-for="sub in REPORT_SUBTABS"
+              v-for="sub in reportSubtabs"
               :key="sub"
               type="button"
               role="tab"
