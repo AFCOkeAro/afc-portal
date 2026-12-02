@@ -585,11 +585,10 @@ async function submit(saveAndNew = false): Promise<void> {
 
             <div class="mt-4 grid gap-4 sm:grid-cols-2">
               <UFormField label="Phone" :error="memberError(index, 'phone')">
-                <UInput
+                <PhoneInput
                   v-model="member.phone"
-                  type="tel"
-                  class="w-full"
-                  placeholder="08012345678"
+                  name="member_phone"
+                  placeholder="803 123 4567"
                 />
               </UFormField>
               <UFormField label="Email" :error="memberError(index, 'email')">

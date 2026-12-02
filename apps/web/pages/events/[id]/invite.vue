@@ -274,11 +274,10 @@ async function confirmInvite(): Promise<void> {
               <UInput v-model="inviteeName" autocomplete="off" class="w-full" />
             </UFormField>
             <UFormField label="Invitee phone" :error="fieldErrors.invitee_phone" required>
-              <UInput
+              <PhoneInput
                 v-model="inviteePhone"
-                inputmode="tel"
-                autocomplete="off"
-                class="w-full"
+                name="invitee_phone"
+                placeholder="803 123 4567"
               />
             </UFormField>
             <UFormField label="Relationship">
@@ -299,11 +298,10 @@ async function confirmInvite(): Promise<void> {
               help="Invitees under 18 are messaged via their guardian, never directly."
               required
             >
-              <UInput
+              <PhoneInput
                 v-model="guardianPhone"
-                inputmode="tel"
-                autocomplete="off"
-                class="w-full"
+                name="guardian_phone"
+                placeholder="803 123 4567"
               />
             </UFormField>
             <UFormField

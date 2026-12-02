@@ -123,12 +123,7 @@ async function submit(): Promise<void> {
             />
           </UFormField>
           <UFormField label="Phone" :error="fieldErrors.phone">
-            <UInput
-              v-model="form.phone"
-              type="tel"
-              class="w-full"
-              placeholder="08012345678"
-            />
+            <PhoneInput v-model="form.phone" name="phone" placeholder="803 123 4567" />
           </UFormField>
         </div>
 

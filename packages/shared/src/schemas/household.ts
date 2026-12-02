@@ -23,7 +23,7 @@ export const householdFormSchema = z.object({
     .string()
     .trim()
     .refine((value) => value === '' || phoneSchema.safeParse(value).success, {
-      message: 'Expected a Nigerian mobile number',
+      message: 'Enter a valid phone number with country code',
     })
     .optional(),
   wedding_date: dateSchema

@@ -357,7 +357,7 @@ export const visitorFormSchema = z.object({
     .string()
     .trim()
     .refine((value) => value === '' || /^(\+?234|0)[789][01]\d{8}$/.test(value), {
-      message: 'Expected a Nigerian mobile number',
+      message: 'Enter a valid phone number with country code',
     })
     .optional(),
   visit_date: dateSchema,
