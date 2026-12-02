@@ -188,9 +188,11 @@
       eventLocationEl.textContent = data.event.location || 'Church Auditorium, Oke Aro'
     if (statusEl) {
       statusEl.textContent =
-        data.status === 'confirmed' || data.status === 'pending'
-          ? 'Confirmed'
-          : data.status
+        status === 'waitlisted'
+          ? 'Waitlisted'
+          : data.status === 'confirmed' || data.status === 'pending'
+            ? 'Confirmed'
+            : data.status
     }
     if (fallbackEl) fallbackEl.hidden = true
     updateCalendar()
