@@ -137,7 +137,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
             <button type="button" class="afc-btn afc-btn--secondary" id="afc-add-invite">Add another friend</button>
             <button type="button" class="afc-btn afc-btn--ghost" id="afc-email-all">Email everyone with an address</button>
           </div>
-          <p class="afc-meta">Personal WhatsApp opens your app; Church WhatsApp sends from AFC. Email invites are sent by the church.</p>
+          <p class="afc-meta">Personal WhatsApp opens your app; Church WhatsApp sends from Apostolic Faith Church. Email invites are sent by the church.</p>
         </section>
 
         <section class="confirm-card" id="afc-flyer-card" data-requires-ticket hidden>
