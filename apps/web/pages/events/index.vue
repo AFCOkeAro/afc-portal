@@ -249,19 +249,26 @@ const loadError = computed(() => upcomingError.value ?? pastError.value ?? null)
           icon="i-lucide-search"
           placeholder="Search by theme, name or code"
           aria-label="Search programmes"
-          class="flex-1"
+          class="w-full min-w-0 lg:flex-1"
         />
-        <div class="flex gap-3">
+        <div class="flex flex-col gap-3 sm:flex-row">
           <USelect
             v-model="series"
             :items="seriesOptions"
             aria-label="Filter by series"
+            class="w-full sm:w-auto"
           />
-          <USelect v-model="year" :items="yearOptions" aria-label="Filter by year" />
+          <USelect
+            v-model="year"
+            :items="yearOptions"
+            aria-label="Filter by year"
+            class="w-full sm:w-auto"
+          />
           <USelect
             v-model="status"
             :items="statusOptions"
             aria-label="Filter by status"
+            class="w-full sm:w-auto"
           />
         </div>
       </div>

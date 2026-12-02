@@ -96,6 +96,41 @@ const checkinTicket = ref('')
 const checkinName = ref('')
 const checkinMode = ref<'scan' | 'type'>('scan')
 const checkinSession = ref('arrival')
+const checkinSessions = ref<
+  Array<{
+    id: string
+    session_name: string
+    session_date: string
+    session_type: string
+  }>
+>([])
+
+const checkinSessionOptions = computed(() => [
+  { label: 'Arrival (accreditation)', value: 'arrival' },
+  ...checkinSessions.value.map(
+    (session: {
+      id: string
+      session_name: string
+      session_date: string
+      session_type: string
+    }) => ({
+      label: `${session.session_name} · ${formatDay(session.session_date)}`,
+      value: session.id,
+    }),
+  ),
+])
+
+async function loadCheckinSessions(): Promise<void> {
+  try {
+    const response = await api.get<{ data: typeof checkinSessions.value }>(
+      `/api/events/${id}/sessions`,
+    )
+    checkinSessions.value = response.data ?? []
+  } catch {
+    checkinSessions.value = []
+  }
+}
+
 const checkingIn = ref(false)
 const checkinMessage = ref('')
 const checkinIsError = ref(false)
@@ -1245,6 +1280,7 @@ watch(
 onMounted(() => {
   void loadRollups()
   void loadInviteStats()
+  void loadCheckinSessions()
 })
 
 async function afterRegistrationSaved(): Promise<void> {
@@ -1437,10 +1473,17 @@ const expenseRestrictedMessage = computed(() => {
   return `Expense fields not shown on this account: ${hidden.join(', ')}.`
 })
 
+function formatMoney(value: number): string {
+  return new Intl.NumberFormat('en-NG', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(value)
+}
+
 function formatExpenseAmount(row: ExpenseRow): string {
   if (!expenseAmountVisible.value) return '—'
   const numeric = Number(row.amount ?? 0)
-  const formatted = Number.isNaN(numeric) ? String(row.amount ?? 0) : numeric.toFixed(2)
+  const formatted = Number.isNaN(numeric) ? String(row.amount ?? 0) : formatMoney(numeric)
   return `${formatted} ${row.currency ?? ''}`.trim()
 }
 
@@ -1749,23 +1792,6 @@ watch(
             :value="`${event.blessings.length}`"
             hint="Blessing records on this event"
           />
-          <template v-if="canReadRegistrations && rollups">
-            <StatCard
-              label="Expected revenue"
-              :value="`${rollups.expected} ${event.currency ?? ''}`.trim()"
-              hint="Excluding cancelled"
-            />
-            <StatCard
-              label="Collected"
-              :value="`${rollups.collected} ${event.currency ?? ''}`.trim()"
-              hint="Excluding cancelled"
-            />
-            <StatCard
-              label="Outstanding"
-              :value="`${rollups.outstanding} ${event.currency ?? ''}`.trim()"
-              hint="Expected minus collected"
-            />
-          </template>
         </div>
 
         <div class="mt-4 grid gap-4 xl:grid-cols-2">
@@ -2082,18 +2108,36 @@ watch(
               label="Add registrant"
               @click="showWalkinForm = true"
             />
+            <UButton
+              v-if="canCreateRegistrations"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-users"
+              label="Group registration"
+              @click="showGroupForm = true"
+            />
+            <UButton
+              v-if="canUpdateRegistrations"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-mail"
+              label="Message registrations"
+              @click="showComms = true"
+            />
           </span>
         </div>
 
         <UCard>
           <div class="flex flex-col gap-2 lg:flex-row">
-            <div class="flex flex-1 gap-2">
+            <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
               <UInput
                 v-model="regSearch"
                 icon="i-lucide-search"
                 placeholder="Search name, reg no, phone or email"
                 aria-label="Search registrations"
-                class="flex-1"
+                class="w-full min-w-0 sm:flex-1"
               />
               <UButton
                 color="neutral"
@@ -2114,31 +2158,37 @@ watch(
             <USelect
               v-model="regStatus"
               :items="regStatusOptions"
+              class="w-full lg:w-auto"
               aria-label="Filter by status"
             />
             <USelect
               v-model="regCheckin"
               :items="regCheckinOptions"
+              class="w-full lg:w-auto"
               aria-label="Filter by check-in"
             />
             <USelect
               v-model="regBranch"
               :items="regBranchOptions"
+              class="w-full lg:w-auto"
               aria-label="Filter by branch"
             />
             <USelect
               v-model="regAgeGroup"
               :items="regAgeGroupOptions"
+              class="w-full lg:w-auto"
               aria-label="Filter by age group"
             />
             <USelect
               v-model="regCategory"
               :items="regCategoryOptions"
+              class="w-full lg:w-auto"
               aria-label="Filter by participant type"
             />
             <USelect
               v-model="regSort"
               :items="regSortOptions"
+              class="w-full lg:w-auto"
               aria-label="Sort registrations"
             />
           </div>
@@ -2176,9 +2226,9 @@ watch(
                   </th>
                   <th class="px-3 py-2 font-medium">Reg no</th>
                   <th class="px-3 py-2 font-medium">Name</th>
-                  <th class="px-3 py-2 font-medium">Phone</th>
-                  <th class="px-3 py-2 font-medium">Branch</th>
-                  <th class="px-3 py-2 font-medium">Registered</th>
+                  <th class="hidden px-3 py-2 font-medium sm:table-cell">Phone</th>
+                  <th class="hidden px-3 py-2 font-medium md:table-cell">Branch</th>
+                  <th class="hidden px-3 py-2 font-medium lg:table-cell">Registered</th>
                   <th class="px-3 py-2 font-medium">Type</th>
                   <th class="px-3 py-2 font-medium">Ticket status</th>
                   <th v-if="canUpdateRegistrations" class="px-3 py-2">
@@ -2202,13 +2252,19 @@ watch(
                     <p class="font-medium">{{ registration.person_name }}</p>
                     <p class="text-xs text-gray-500">{{ registration.email || '' }}</p>
                   </td>
-                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  <td
+                    class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 sm:table-cell"
+                  >
                     {{ registration.phone || '—' }}
                   </td>
-                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  <td
+                    class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 md:table-cell"
+                  >
                     {{ branchNameOf(registration.branch) ?? '—' }}
                   </td>
-                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  <td
+                    class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 lg:table-cell"
+                  >
                     {{ formatDay(registration.created_at) }}
                   </td>
                   <td class="px-3 py-3">
@@ -2303,24 +2359,6 @@ watch(
                 :disabled="selectedRegs.size === 0"
                 @click="updateSelectedStatus()"
               />
-              <UButton
-                v-if="canCreateRegistrations"
-                size="sm"
-                color="neutral"
-                variant="outline"
-                label="Register group"
-                icon="i-lucide-users"
-                @click="showGroupForm = true"
-              />
-              <UButton
-                v-if="canUpdateRegistrations"
-                size="sm"
-                color="neutral"
-                variant="outline"
-                label="Message registrations"
-                icon="i-lucide-mail"
-                @click="showComms = true"
-              />
             </span>
           </div>
         </UCard>
@@ -2335,10 +2373,7 @@ watch(
                 <UFormField label="Checking in to" class="flex-1">
                   <USelect
                     v-model="checkinSession"
-                    :items="[
-                      { label: 'Arrival (accreditation)', value: 'arrival' },
-                      { label: 'General session', value: 'general' },
-                    ]"
+                    :items="checkinSessionOptions"
                     class="w-full"
                   />
                 </UFormField>
@@ -2469,6 +2504,32 @@ watch(
                     :disabled="checkingIn"
                     @keyup.enter="checkIn()"
                   />
+                </div>
+                <div
+                  v-if="checkinMatches.length > 0"
+                  class="mt-2 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900"
+                >
+                  <button
+                    v-for="row in checkinMatches"
+                    :key="row.id"
+                    type="button"
+                    class="flex w-full items-center justify-between gap-3 border-b border-gray-100 px-3 py-2 text-left text-sm last:border-b-0 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800"
+                    @click="chooseCheckinMatch(row)"
+                  >
+                    <span class="min-w-0">
+                      <span class="block truncate font-medium">{{
+                        row.person_name
+                      }}</span>
+                      <span class="block truncate text-xs text-gray-500">
+                        {{ row.ticket_code || 'No ticket code' }} ·
+                        {{ registrationStatusLabel[row.registration_status] }}
+                      </span>
+                    </span>
+                    <UIcon
+                      name="i-lucide-arrow-up-left"
+                      class="size-4 shrink-0 text-gray-400"
+                    />
+                  </button>
                 </div>
               </div>
               <UButton
@@ -3317,7 +3378,7 @@ watch(
                   <td class="px-3 py-2 tabular-nums">
                     {{
                       expenseAmountVisible
-                        ? `${expenseTotal.toFixed(2)} ${event.currency ?? ''}`.trim()
+                        ? `${formatMoney(expenseTotal)} ${event.currency ?? ''}`.trim()
                         : '—'
                     }}
                   </td>
