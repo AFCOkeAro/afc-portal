@@ -16,6 +16,11 @@ export default defineEventHandler(async (event) => {
   const parsed = attendanceSessionFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+  if (form.start_time && form.end_time && form.end_time < form.start_time) {
+    throwValidation({
+      issues: [{ path: ['end_time'], message: 'End time must be after the start time' }],
+    })
+  }
   const branch = resolveBranch(scope, form.branch)
 
   // A linked session speaker must be booked on the same event.

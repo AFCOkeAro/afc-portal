@@ -256,6 +256,14 @@ async function createSession(): Promise<void> {
     sessionError.value = 'Give the session a date and a name.'
     return
   }
+  if (
+    newSession.value.start_time !== '' &&
+    newSession.value.end_time !== '' &&
+    newSession.value.end_time < newSession.value.start_time
+  ) {
+    sessionError.value = 'End time must be the same as or after the start time.'
+    return
+  }
   sessionSaving.value = true
   sessionError.value = ''
   try {
@@ -418,6 +426,14 @@ function cancelEdit(): void {
 async function saveSession(id: string): Promise<void> {
   if (editForm.value.session_date === '' || editForm.value.session_name.trim() === '') {
     editError.value = 'Give the session a date and a name.'
+    return
+  }
+  if (
+    editForm.value.start_time !== '' &&
+    editForm.value.end_time !== '' &&
+    editForm.value.end_time < editForm.value.start_time
+  ) {
+    editError.value = 'End time must be the same as or after the start time.'
     return
   }
   editSaving.value = true
