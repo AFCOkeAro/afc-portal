@@ -134,6 +134,45 @@ const newItem = ref<
 >({})
 const itemSaving = ref(false)
 const itemError = ref('')
+const editingItemId = ref<string | null>(null)
+const itemEdit = reactive({
+  activity_type: 'other',
+  title: '',
+  duration: '',
+})
+
+function beginItemEdit(item: ProgrammeItem): void {
+  editingItemId.value = item.id
+  itemEdit.activity_type = item.activity_type
+  itemEdit.title = item.title
+  itemEdit.duration = item.duration_minutes === null ? '' : String(item.duration_minutes)
+}
+
+function cancelItemEdit(): void {
+  editingItemId.value = null
+}
+
+async function saveItem(sessionId: string, item: ProgrammeItem): Promise<void> {
+  if (itemEdit.title.trim() === '') {
+    itemError.value = 'Name the programme item.'
+    return
+  }
+  itemSaving.value = true
+  itemError.value = ''
+  try {
+    await api.patch(`/api/attendance/activities/${item.id}`, {
+      activity_type: itemEdit.activity_type,
+      title: itemEdit.title.trim(),
+      duration_minutes: itemEdit.duration === '' ? null : Number(itemEdit.duration),
+    })
+    editingItemId.value = null
+    await loadActivities(sessionId)
+  } catch (cause) {
+    itemError.value = (cause as { message?: string }).message ?? 'Could not save the item'
+  } finally {
+    itemSaving.value = false
+  }
+}
 const speakers = ref<ScheduleSpeaker[]>([])
 const speakerNames = computed(
   () => new Map(speakers.value.map((row: ScheduleSpeaker) => [row.id, row.name])),
@@ -569,8 +608,45 @@ onMounted(() => {
               class="flex items-center gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-sm dark:bg-gray-900"
             >
               <span class="font-mono text-xs text-gray-500">{{ index + 1 }}</span>
-              <span class="font-medium">{{ activityLabel(item.activity_type) }}</span>
-              <span class="min-w-0 flex-1 truncate">{{ item.title }}</span>
+              <template v-if="editingItemId === item.id">
+                <USelect
+                  v-model="itemEdit.activity_type"
+                  :items="
+                    SESSION_ACTIVITY_TYPES.map((type: string) => ({
+                      label: activityLabel(type),
+                      value: type,
+                    }))
+                  "
+                  size="xs"
+                  class="w-36"
+                />
+                <UInput v-model="itemEdit.title" size="xs" class="min-w-48 flex-1" />
+                <UInput
+                  v-model="itemEdit.duration"
+                  type="number"
+                  min="0"
+                  size="xs"
+                  class="w-20"
+                  placeholder="min"
+                />
+                <UButton
+                  size="xs"
+                  label="Save"
+                  :loading="itemSaving"
+                  @click="saveItem(session.id, item)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  label="Cancel"
+                  @click="cancelItemEdit()"
+                />
+              </template>
+              <template v-else>
+                <span class="font-medium">{{ activityLabel(item.activity_type) }}</span>
+                <span class="min-w-0 flex-1 truncate">{{ item.title }}</span>
+              </template>
               <USelect
                 v-if="props.canEdit && speakers.length > 0"
                 :model-value="item.speaker ?? ''"
@@ -589,7 +665,15 @@ onMounted(() => {
               <span v-if="item.duration_minutes !== null" class="text-xs text-gray-500">
                 {{ item.duration_minutes }} min
               </span>
-              <template v-if="props.canEdit">
+              <template v-if="props.canEdit && editingItemId !== item.id">
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-pencil"
+                  :aria-label="`Edit ${item.title}`"
+                  @click="beginItemEdit(item)"
+                />
                 <UButton
                   size="xs"
                   color="neutral"
