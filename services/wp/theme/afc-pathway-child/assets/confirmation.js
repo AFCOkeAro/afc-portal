@@ -40,13 +40,13 @@
       if (navigator.sendBeacon) {
         navigator.sendBeacon(
           api + '/api/public/flyer-generated',
-          new Blob([payload], { type: 'application/json' }),
+          new Blob([payload], { type: 'text/plain' }),
         )
         return
       }
       fetch(api + '/api/public/flyer-generated', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'text/plain' },
         body: payload,
         keepalive: true,
       }).catch(function () {})
