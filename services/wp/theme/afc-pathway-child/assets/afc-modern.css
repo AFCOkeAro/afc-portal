@@ -2029,8 +2029,9 @@ body.afc .next-steps { padding: 0; }
   cursor: pointer;
   white-space: nowrap;
 }
-.afc-schedule__tab.is-active {
-  background: var(--afc-blue-950);
+.afc-schedule__tab.is-active,
+.afc-schedule__tab:focus-visible {
+  background: var(--afc-blue-600);
   color: #ffffff;
   font-weight: 600;
 }

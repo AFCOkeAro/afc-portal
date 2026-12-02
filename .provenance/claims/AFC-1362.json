@@ -1,0 +1,13 @@
+{
+  "issue": "AFC-1362",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "apps/web/pages/events/[id].vue",
+    "services/wp/theme/afc-pathway-child/assets/afc-modern.css",
+    ".provenance/claims/AFC-1362.json"
+  ],
+  "status": "Owner request: Attendance headcount only against schedule sessions, and agenda tab contrast.",
+  "whatTheChangeActuallyDoes": "Renames the merged report tab to Attendance, removes the new-session option and date/type/name fields, auto-selects an existing schedule session, requires a session before capture, removes the dead duplicate Unit reports block, and fixes the agenda tab active/focus background to the defined blue-600 token."
+}
