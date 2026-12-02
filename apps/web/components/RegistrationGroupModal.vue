@@ -24,6 +24,7 @@ const props = defineProps<{
   eventId: string
   branches: BranchSummary[]
   eventBranch: string | null
+  registeredPersonIds?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -163,6 +164,10 @@ function isSelected(personId: string): boolean {
   return selectedPersonIds.value.includes(personId)
 }
 
+function alreadyRegistered(personId: string): boolean {
+  return props.registeredPersonIds?.includes(personId) ?? false
+}
+
 async function loadBranchMembers(): Promise<void> {
   branchMembers.value = []
   memberSearch.value = ''
@@ -198,6 +203,7 @@ async function loadBranchMembers(): Promise<void> {
 
 function toggleParticipant(person: BranchMember, on: boolean): void {
   if (on) {
+    if (alreadyRegistered(person.id)) return
     if (members.value.some((member: GroupMember) => member.personId === person.id)) return
     if (members.value.length >= 50) return
     const nameParts = person.name.split(' ')
@@ -427,11 +433,22 @@ async function submit(): Promise<void> {
             >
               <UCheckbox
                 :model-value="isSelected(person.id)"
+                :disabled="alreadyRegistered(person.id)"
                 :aria-label="`Tick ${person.name}`"
                 @update:model-value="(on: boolean) => toggleParticipant(person, on)"
               />
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-sm font-medium">{{ person.name }}</span>
+                <span class="flex items-center gap-2">
+                  <span class="truncate text-sm font-medium">{{ person.name }}</span>
+                  <UBadge
+                    v-if="alreadyRegistered(person.id)"
+                    color="neutral"
+                    variant="subtle"
+                    size="sm"
+                  >
+                    Already registered
+                  </UBadge>
+                </span>
                 <span class="block truncate text-xs text-gray-500 dark:text-gray-400">
                   {{ person.phone }}{{ person.phone && person.email ? ' · ' : ''
                   }}{{ person.email }}
