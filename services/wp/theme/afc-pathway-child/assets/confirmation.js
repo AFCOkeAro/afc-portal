@@ -116,7 +116,7 @@
     ],
     'event-error': [
       'Your membership was saved, but the event place was not confirmed.',
-      'Please try again; your membership details will be reused.',
+      'Sign in at afc.afcokearo.org/member/login to finish your event registration. Your membership details are already saved.',
     ],
     error: ['Something went wrong.', 'Please try again in a moment.'],
   }

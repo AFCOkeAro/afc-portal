@@ -16,6 +16,7 @@
 export * from './auth'
 export * from './collections'
 export * from './permissions'
+export * from './profile-options'
 export * from './schemas'
 export * from './types'
 export * from './office-feed'

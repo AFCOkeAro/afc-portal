@@ -24,14 +24,26 @@ interface MemberRegistration {
   event_location: string | null
 }
 
+interface MemberOpenEvent {
+  id: string
+  title: string
+  start_at: string | null
+  end_at: string | null
+  location: string | null
+}
+
 interface MemberProfileResponse {
   profile: MemberProfile
   registrations: MemberRegistration[]
+  open_events: MemberOpenEvent[]
 }
 
+const api = useApi()
 const data = ref<MemberProfileResponse | null>(null)
 const pending = ref(true)
 const error = ref<Error | null>(null)
+const registering = ref<string | null>(null)
+const actionError = ref('')
 
 async function load(): Promise<void> {
   pending.value = true
@@ -56,6 +68,21 @@ async function load(): Promise<void> {
 }
 
 await load()
+
+async function registerEvent(eventId: string): Promise<void> {
+  actionError.value = ''
+  registering.value = eventId
+  try {
+    await api.post(`/api/member/events/${eventId}/register`)
+    await load()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ??
+      'The event registration could not be completed.'
+  } finally {
+    registering.value = null
+  }
+}
 
 const name = computed(() => {
   const p = data.value?.profile
@@ -130,6 +157,44 @@ function statusLabel(value: string | null): string {
             <dd class="mt-1 truncate text-sm font-mono">{{ data.profile.id }}</dd>
           </div>
         </dl>
+      </UCard>
+
+      <UCard v-if="data.open_events.length > 0">
+        <div>
+          <h2 class="text-base font-semibold">Open events</h2>
+          <p class="mt-1 text-sm text-gray-500">
+            Your membership details are already saved. Register for an open event in one
+            click.
+          </p>
+        </div>
+        <UAlert
+          v-if="actionError"
+          class="mt-4"
+          color="error"
+          variant="subtle"
+          :description="actionError"
+        />
+        <div class="mt-4 space-y-3">
+          <div
+            v-for="openEvent in data.open_events"
+            :key="openEvent.id"
+            class="flex flex-col gap-3 rounded-lg border border-gray-200 p-4 dark:border-gray-800 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div>
+              <p class="font-semibold">{{ openEvent.title }}</p>
+              <p class="text-sm text-gray-500">
+                {{ formatDate(openEvent.start_at) }}
+                <span v-if="openEvent.location"> · {{ openEvent.location }}</span>
+              </p>
+            </div>
+            <UButton
+              label="Register now"
+              icon="i-lucide-ticket"
+              :loading="registering === openEvent.id"
+              @click="registerEvent(openEvent.id)"
+            />
+          </div>
+        </div>
       </UCard>
 
       <UCard>

@@ -1,5 +1,19 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
+import {
+  COLLECTIONS,
+  EDUCATION_LEVEL_LABELS,
+  MARITAL_STATUS_LABELS,
+  MEMBER_ORIGIN_LABELS,
+  POST_SECONDARY_STATUS_LABELS,
+  POST_TERTIARY_STATUS_LABELS,
+  SECONDARY_DEPARTMENT_LABELS,
+  type EducationLevel,
+  type MaritalStatus,
+  type MemberOrigin,
+  type PostSecondaryStatus,
+  type PostTertiaryStatus,
+  type SecondaryDepartment,
+} from '@afc/shared'
 import type { BranchSummary, HouseholdDetail, PersonDetail } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
@@ -46,6 +60,92 @@ if (person.value?.household && canHouseholds.value) {
 
 /** Compact attendance chart state (AFC-929): collapsed 120px, enlarged 190px + counts. */
 const attendanceExpanded = ref(false)
+
+const canUpdatePeople = computed(() => permissions.can(COLLECTIONS.people, 'update'))
+const convertingVisitor = ref(false)
+const convertError = ref('')
+
+async function convertVisitor(): Promise<void> {
+  if (!person.value) return
+  convertingVisitor.value = true
+  convertError.value = ''
+  try {
+    await api.post(`/api/people/${person.value.id}/convert-visitor`)
+    await refresh()
+  } catch (cause) {
+    convertError.value =
+      (cause as { message?: string }).message ?? 'Could not convert this visitor'
+  } finally {
+    convertingVisitor.value = false
+  }
+}
+
+const profileRows = computed(() => {
+  const row = person.value
+  if (!row) return [] as Array<{ label: string; value: string }>
+  const text = (value: unknown): string => String(value ?? '').trim()
+  const marital = row.marital_status
+    ? (MARITAL_STATUS_LABELS[row.marital_status as MaritalStatus] ?? row.marital_status)
+    : ''
+  const education = row.education_level
+    ? (EDUCATION_LEVEL_LABELS[row.education_level as EducationLevel] ??
+      row.education_level)
+    : ''
+  const origin = row.member_origin
+    ? (MEMBER_ORIGIN_LABELS[row.member_origin as MemberOrigin] ?? row.member_origin)
+    : ''
+  const secondary = row.secondary_department
+    ? (SECONDARY_DEPARTMENT_LABELS[row.secondary_department as SecondaryDepartment] ??
+      row.secondary_department)
+    : ''
+  const postSecondary = row.post_secondary_status
+    ? (POST_SECONDARY_STATUS_LABELS[row.post_secondary_status as PostSecondaryStatus] ??
+      row.post_secondary_status)
+    : ''
+  const postTertiary = row.post_tertiary_status
+    ? (POST_TERTIARY_STATUS_LABELS[row.post_tertiary_status as PostTertiaryStatus] ??
+      row.post_tertiary_status)
+    : ''
+  const address = [
+    [row.address_house_number, row.address_street].filter(Boolean).join(' '),
+    row.address_bus_stop ? `Bus stop: ${row.address_bus_stop}` : '',
+    row.address_landmark ? `Landmark: ${row.address_landmark}` : '',
+    [row.address_lga, row.address_city, row.address_state].filter(Boolean).join(', '),
+    row.address_country,
+  ]
+    .filter((part) => text(part))
+    .join('\n')
+  return [
+    { label: 'Other names', value: text(row.other_names) },
+    { label: 'Alternate phone', value: text(row.alternate_phone) },
+    { label: 'Marital status', value: marital },
+    { label: 'Profession / Industry', value: text(row.occupation) },
+    {
+      label: 'Years of experience',
+      value: row.years_experience == null ? '' : String(row.years_experience),
+    },
+    { label: 'Category', value: text(row.employment_status).replace(/_/g, ' ') },
+    { label: 'Education level', value: education },
+    { label: 'Secondary department', value: secondary },
+    { label: 'Post-secondary status', value: postSecondary },
+    { label: 'Undergraduate level', value: text(row.undergraduate_level) },
+    {
+      label: 'Admission year',
+      value: row.admission_year == null ? '' : String(row.admission_year),
+    },
+    { label: 'Course of study', value: text(row.course_of_study) },
+    { label: 'Institution', value: text(row.institution) },
+    {
+      label: 'Graduation year',
+      value: row.graduation_year == null ? '' : String(row.graduation_year),
+    },
+    { label: 'Post-tertiary status', value: postTertiary },
+    { label: 'Membership origin', value: origin },
+    { label: 'Other area', value: text(row.other_area) },
+    { label: 'Other branch', value: text(row.other_branch) },
+    { label: 'Address', value: address },
+  ].filter((entry) => entry.value !== '')
+})
 
 const showDob = computed(() =>
   permissions.isFieldVisible(COLLECTIONS.people, 'date_of_birth'),
@@ -589,6 +689,52 @@ async function toggleStatus(): Promise<void> {
                 </div>
               </PermissionGate>
             </div>
+
+            <section id="profile-details" class="scroll-mt-28">
+              <UCard>
+                <template #header>
+                  <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 class="text-base font-semibold">Membership profile</h2>
+                      <p class="text-xs text-gray-500 dark:text-gray-400">
+                        Details collected on the membership form.
+                      </p>
+                    </div>
+                    <UButton
+                      v-if="canUpdatePeople && person.person_type === 'visitor'"
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      label="Convert to member"
+                      :loading="convertingVisitor"
+                      @click="convertVisitor()"
+                    />
+                  </div>
+                </template>
+                <UAlert
+                  v-if="convertError"
+                  class="mb-3"
+                  color="error"
+                  variant="subtle"
+                  :description="convertError"
+                />
+                <p v-if="profileRows.length === 0" class="text-sm text-gray-500">
+                  No additional profile details recorded yet.
+                </p>
+                <dl v-else class="grid gap-3 sm:grid-cols-2">
+                  <div
+                    v-for="entry in profileRows"
+                    :key="entry.label"
+                    class="rounded-lg border border-gray-100 p-3 dark:border-gray-800"
+                  >
+                    <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+                      {{ entry.label }}
+                    </dt>
+                    <dd class="mt-1 text-sm whitespace-pre-line">{{ entry.value }}</dd>
+                  </div>
+                </dl>
+              </UCard>
+            </section>
 
             <section v-if="canAttendance" id="attendance" class="scroll-mt-28">
               <UCard>

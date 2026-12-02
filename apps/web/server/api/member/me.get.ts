@@ -125,6 +125,37 @@ export default defineEventHandler(async (event) => {
   }
   const eventsById = new Map(events.map((row) => [row.id, row]))
 
+  const openEventsResponse = await directusFetch<{ data: EventRow[] }>(
+    event,
+    '/items/events',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: JSON.stringify({
+          status: { _eq: 'published' },
+          registration_open: { _eq: true },
+          registration_visibility: { _eq: 'public' },
+          _or: [
+            { branch: { _null: true } },
+            ...(person.branch ? [{ branch: { _eq: person.branch } }] : []),
+          ],
+        }),
+        fields: 'id,title,start_at,end_at,location',
+        sort: 'start_at',
+        limit: 20,
+      },
+    },
+  )
+  const registeredIds = new Set(
+    registrations
+      .filter((row) => row.registration_status !== 'cancelled')
+      .map((row) => row.event)
+      .filter(Boolean),
+  )
+  const openEvents = (openEventsResponse.data ?? []).filter(
+    (row) => !registeredIds.has(row.id),
+  )
+
   return {
     profile: {
       id: person.id,
@@ -137,6 +168,13 @@ export default defineEventHandler(async (event) => {
       branch_name: branchName,
       branch_code: branchCode,
     },
+    open_events: openEvents.map((row) => ({
+      id: row.id,
+      title: row.title,
+      start_at: row.start_at,
+      end_at: row.end_at,
+      location: row.location,
+    })),
     registrations: registrations.map((row) => {
       const eventRow = row.event ? eventsById.get(row.event) : undefined
       return {

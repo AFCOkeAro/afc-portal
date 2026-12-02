@@ -4,6 +4,10 @@ import { z } from 'zod'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
 import { signMembershipToken } from '../../utils/membership-token'
 import {
+  memberMailTransportConfigured,
+  sendMemberWelcomeEmail,
+} from '../../utils/member-mail'
+import {
   checkPublicRateLimit,
   evictExpiredPublicRateLimitBuckets,
   resolveRateLimitKey,
@@ -28,16 +32,57 @@ import {
  */
 
 const GENDERS = ['male', 'female'] as const
-const MARITAL = [
-  'single',
-  'married',
-  'widowed',
-  'divorced',
-  'separated',
-  'unspecified',
+const MARITAL = ['single', 'married', 'widowed', 'divorced', 'separated'] as const
+const EDUCATION = [
+  'none',
+  'primary',
+  'secondary',
+  'post_secondary',
+  'undergraduate',
+  'post_tertiary',
 ] as const
-const EDUCATION = ['secondary', 'undergraduate', 'postgraduate'] as const
 const EMPLOYMENT = ['unemployed', 'employed', 'self_employed'] as const
+const MEMBER_ORIGINS = ['member', 'other_area', 'visitor'] as const
+const SECONDARY_DEPARTMENTS = ['art', 'commercial', 'science'] as const
+const POST_SECONDARY_STATUSES = ['awaiting_result', 'processing_admission'] as const
+const UNDERGRADUATE_LEVELS = ['100', '200', '300', '400', '500', '600'] as const
+const POST_TERTIARY_STATUSES = [
+  'graduated',
+  'nysc_awaiting',
+  'nysc_serving',
+  'postgraduate',
+] as const
+
+function portalBaseUrl(event: H3Event): string {
+  const configured = String(useRuntimeConfig(event).public?.siteUrl ?? '').trim()
+  return (configured || 'https://afc.afcokearo.org').replace(/\/+$/, '')
+}
+
+async function sendWelcome(
+  event: H3Event,
+  created: boolean,
+  email: string,
+  firstName: string,
+): Promise<void> {
+  if (!created || !memberMailTransportConfigured()) return
+  const base = portalBaseUrl(event)
+  try {
+    await sendMemberWelcomeEmail(event, {
+      to: email,
+      firstName,
+      loginUrl: `${base}/member/login`,
+      memberUrl: `${base}/member`,
+    })
+  } catch {
+    // The account exists; a welcome-mail failure is reported nowhere and
+    // never blocks the event step. The member can still use "Set password".
+  }
+}
+
+const optionalYear = z.preprocess(
+  (value) => (value === '' || value === null ? undefined : value),
+  z.coerce.number().int().min(1950).max(2100).optional(),
+)
 
 /** The No Access role every member login carries (see ensureMemberUser). */
 const NO_ACCESS_ROLE = 'b9f6ca03-313f-533d-9315-851744a4b21d'
@@ -45,15 +90,48 @@ const NO_ACCESS_ROLE = 'b9f6ca03-313f-533d-9315-851744a4b21d'
 const schema = z.object({
   first_name: z.string().trim().min(1).max(120),
   last_name: z.string().trim().min(1).max(120),
+  other_names: z.string().trim().max(255).optional().or(z.literal('')),
   gender: z.enum(GENDERS),
   email: z.string().trim().email().max(255),
   phone: z.string().trim().min(7).max(40),
   date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   marital_status: z.enum(MARITAL),
-  branch_code: z.string().trim().min(1).max(64),
+  member_origin: z.enum(MEMBER_ORIGINS).default('member'),
+  branch_code: z.string().trim().max(64).optional().or(z.literal('')),
+  other_area: z.string().trim().max(160).optional().or(z.literal('')),
+  other_branch: z.string().trim().max(160).optional().or(z.literal('')),
   education_level: z.enum(EDUCATION),
+  secondary_department: z.enum(SECONDARY_DEPARTMENTS).optional(),
+  post_secondary_status: z.enum(POST_SECONDARY_STATUSES).optional(),
+  undergraduate_level: z.enum(UNDERGRADUATE_LEVELS).optional(),
+  admission_year: optionalYear,
+  course_of_study: z.string().trim().max(200).optional().or(z.literal('')),
+  institution: z.string().trim().max(255).optional().or(z.literal('')),
+  graduation_year: optionalYear,
+  post_tertiary_status: z.enum(POST_TERTIARY_STATUSES).optional(),
   employment_status: z.enum(EMPLOYMENT),
   occupation: z.string().trim().max(200).optional().or(z.literal('')),
+  years_experience: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().int().min(0).max(80).optional(),
+  ),
+  alternate_phone: z.string().trim().max(40).optional().or(z.literal('')),
+  address_house_number: z.string().trim().max(120).optional().or(z.literal('')),
+  address_street: z.string().trim().max(200).optional().or(z.literal('')),
+  address_bus_stop: z.string().trim().max(200).optional().or(z.literal('')),
+  address_landmark: z.string().trim().max(200).optional().or(z.literal('')),
+  address_lga: z.string().trim().max(120).optional().or(z.literal('')),
+  address_city: z.string().trim().max(120).optional().or(z.literal('')),
+  address_state: z.string().trim().max(120).optional().or(z.literal('')),
+  address_country: z.string().trim().max(80).optional().or(z.literal('')),
+  address_latitude: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().min(-90).max(90).optional(),
+  ),
+  address_longitude: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().min(-180).max(180).optional(),
+  ),
   password: z.string().min(8).max(128).optional(),
   consent_data: z.literal(true),
   consent_media: z.boolean().default(false),
@@ -74,6 +152,7 @@ interface PersonRow {
   phone: string | null
   date_of_birth: string | null
   membership_status: string | null
+  person_type: string | null
 }
 
 interface BranchRow {
@@ -191,7 +270,8 @@ async function findPeople(
     accessToken: serverToken,
     query: {
       filter: JSON.stringify(query),
-      fields: 'id,first_name,last_name,email,phone,date_of_birth,membership_status',
+      fields:
+        'id,first_name,last_name,email,phone,date_of_birth,membership_status,person_type',
       limit: 20,
     },
   })
@@ -325,7 +405,7 @@ async function writeWhatsappConsent(
   personId: string,
   granted: boolean,
   minor: boolean,
-  branchId: string,
+  branchId: string | null,
 ): Promise<void> {
   try {
     await directusFetch(event, '/items/consent_records', {
@@ -480,28 +560,151 @@ export default defineEventHandler(async (event) => {
 
   await verifyTurnstile(event, rawBody)
 
-  const branchResponse = await directusFetch<{ data: BranchRow[] }>(
-    event,
-    '/items/branches',
-    {
-      accessToken: serverToken,
-      query: {
-        filter: JSON.stringify({ code: { _eq: form.branch_code } }),
-        fields: 'id,name,code',
-        limit: 1,
+  if (form.member_origin === 'other_area') {
+    if (!form.other_area?.trim() || !form.other_branch?.trim()) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Enter the area and branch you attend',
+        data: {
+          code: 'invalid_membership',
+          fields: {
+            other_area: 'Enter your area',
+            other_branch: 'Enter your branch',
+          },
+        },
+      })
+    }
+  }
+
+  let branch: BranchRow | null = null
+  if (form.member_origin === 'member') {
+    if (!form.branch_code?.trim()) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Choose a branch from the list',
+        data: {
+          code: 'invalid_membership',
+          fields: { branch_code: 'Choose a branch from the list' },
+        },
+      })
+    }
+    const branchResponse = await directusFetch<{ data: BranchRow[] }>(
+      event,
+      '/items/branches',
+      {
+        accessToken: serverToken,
+        query: {
+          filter: JSON.stringify({ code: { _eq: form.branch_code } }),
+          fields: 'id,name,code',
+          limit: 1,
+        },
       },
-    },
-  )
-  const branch = branchResponse.data?.[0]
-  if (!branch) {
+    )
+    branch = branchResponse.data?.[0] ?? null
+    if (!branch) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Choose a branch from the list',
+        data: {
+          code: 'invalid_membership',
+          fields: { branch_code: 'Choose a branch from the list' },
+        },
+      })
+    }
+  }
+
+  if (form.education_level === 'secondary' && !form.secondary_department) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'Choose a branch from the list',
+      statusMessage: 'Choose the secondary department',
       data: {
         code: 'invalid_membership',
-        fields: { branch_code: 'Choose a branch from the list' },
+        fields: { secondary_department: 'Choose Art, Commercial or Science' },
       },
     })
+  }
+  if (form.education_level === 'post_secondary' && !form.post_secondary_status) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Choose the post-secondary status',
+      data: {
+        code: 'invalid_membership',
+        fields: {
+          post_secondary_status: 'Choose awaiting result or processing admission',
+        },
+      },
+    })
+  }
+  if (form.education_level === 'undergraduate') {
+    const missing: Record<string, string> = {}
+    if (!form.undergraduate_level) missing.undergraduate_level = 'Choose your level'
+    if (!form.admission_year) missing.admission_year = 'Enter your admission year'
+    if (!form.course_of_study?.trim()) missing.course_of_study = 'Enter your course'
+    if (!form.institution?.trim()) missing.institution = 'Choose your institution'
+    if (Object.keys(missing).length > 0) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Complete the undergraduate details',
+        data: { code: 'invalid_membership', fields: missing },
+      })
+    }
+  }
+  if (form.education_level === 'post_tertiary') {
+    const missing: Record<string, string> = {}
+    if (!form.graduation_year) missing.graduation_year = 'Enter your graduation year'
+    if (!form.post_tertiary_status) missing.post_tertiary_status = 'Choose your status'
+    if (Object.keys(missing).length > 0) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Complete the post-tertiary details',
+        data: { code: 'invalid_membership', fields: missing },
+      })
+    }
+  }
+
+  const alternatePhone = form.alternate_phone
+    ? normalizePhoneOrNull(form.alternate_phone)
+    : null
+  const readableAddress = [
+    [form.address_house_number, form.address_street].filter(Boolean).join(' '),
+    form.address_bus_stop ? `Bus stop: ${form.address_bus_stop}` : '',
+    form.address_landmark ? `Landmark: ${form.address_landmark}` : '',
+    [form.address_lga, form.address_city, form.address_state].filter(Boolean).join(', '),
+    form.address_country || 'Nigeria',
+  ]
+    .filter((part) => String(part ?? '').trim() !== '')
+    .join('\n')
+
+  const profileFields: Record<string, unknown> = {
+    address: readableAddress || null,
+    other_names: form.other_names?.trim() || null,
+    alternate_phone: alternatePhone,
+    marital_status: form.marital_status,
+    occupation: form.occupation?.trim() || null,
+    years_experience: form.years_experience ?? null,
+    employment_status: form.employment_status,
+    education_level: form.education_level,
+    secondary_department: form.secondary_department ?? null,
+    post_secondary_status: form.post_secondary_status ?? null,
+    undergraduate_level: form.undergraduate_level ?? null,
+    admission_year: form.admission_year ?? null,
+    course_of_study: form.course_of_study?.trim() || null,
+    institution: form.institution?.trim() || null,
+    graduation_year: form.graduation_year ?? null,
+    post_tertiary_status: form.post_tertiary_status ?? null,
+    address_house_number: form.address_house_number?.trim() || null,
+    address_street: form.address_street?.trim() || null,
+    address_bus_stop: form.address_bus_stop?.trim() || null,
+    address_landmark: form.address_landmark?.trim() || null,
+    address_lga: form.address_lga?.trim() || null,
+    address_city: form.address_city?.trim() || null,
+    address_state: form.address_state?.trim() || null,
+    address_country: form.address_country?.trim() || 'Nigeria',
+    address_latitude: form.address_latitude ?? null,
+    address_longitude: form.address_longitude ?? null,
+    member_origin: form.member_origin,
+    other_area: form.other_area?.trim() || null,
+    other_branch: form.other_branch?.trim() || null,
   }
 
   let existing: PersonRow[] = []
@@ -522,13 +725,28 @@ export default defineEventHandler(async (event) => {
       normalizeEmail(row.last_name) === normalizeEmail(form.last_name),
   )
   if (exact) {
+    try {
+      await directusFetch(event, `/items/people/${exact.id}`, {
+        method: 'PATCH',
+        accessToken: serverToken,
+        body: {
+          ...profileFields,
+          ...(form.member_origin === 'member' && exact.person_type === 'visitor'
+            ? { person_type: 'member', membership_status: statusForAge(age) }
+            : {}),
+        },
+      })
+    } catch {
+      // The membership is already known; a profile refresh failure must not
+      // block the event step. Staff can correct the row from the portal.
+    }
     await writeWhatsappConsent(
       event,
       serverToken,
       exact.id,
       form.consent_whatsapp,
       minor,
-      branch.id,
+      branch?.id ?? null,
     )
     const account = await ensureMemberUser(
       event,
@@ -539,6 +757,7 @@ export default defineEventHandler(async (event) => {
       form.last_name,
       form.password,
     )
+    await sendWelcome(event, account.created, email, form.first_name)
     return {
       data: {
         person_id: exact.id,
@@ -619,15 +838,11 @@ export default defineEventHandler(async (event) => {
     email,
     phone,
     date_of_birth: form.date_of_birth,
-    marital_status: form.marital_status,
-    branch: branch.id,
-    education_level: form.education_level,
-    employment_status: form.employment_status,
-    occupation: form.occupation || null,
+    branch: branch?.id ?? null,
     is_entrepreneur: form.employment_status === 'self_employed',
-    membership_status: statusForAge(age),
+    membership_status: form.member_origin === 'visitor' ? 'visitor' : statusForAge(age),
     member_since: nowIso.slice(0, 10),
-    person_type: 'member',
+    person_type: form.member_origin === 'visitor' ? 'visitor' : 'member',
     is_minor: minor,
     is_youth: age >= 13 && age <= 35,
     guardian: guardianId,
@@ -635,6 +850,7 @@ export default defineEventHandler(async (event) => {
     consent_media: form.consent_media,
     consent_signed_at: nowIso,
     status: 'active',
+    ...profileFields,
   })
 
   await writeWhatsappConsent(
@@ -643,7 +859,7 @@ export default defineEventHandler(async (event) => {
     createdId,
     form.consent_whatsapp,
     minor,
-    branch.id,
+    branch?.id ?? null,
   )
 
   const account = await ensureMemberUser(
@@ -655,6 +871,7 @@ export default defineEventHandler(async (event) => {
     form.last_name,
     form.password,
   )
+  await sendWelcome(event, account.created, email, form.first_name)
 
   return {
     data: {

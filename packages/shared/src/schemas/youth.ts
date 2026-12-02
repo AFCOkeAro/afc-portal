@@ -305,19 +305,44 @@ export type PersonMilestoneForm = z.infer<typeof personMilestoneSchema>
  * decision (migration 0012 header) -- no form may offer values the table
  * refuses.
  */
+const optionalYear = z.preprocess(
+  (value) => (value === '' || value === null ? undefined : value),
+  z.coerce.number().int().min(1950).max(2100).optional(),
+)
+
 export const personExtensionSchema = z.object({
   marital_status: z
-    .enum(['single', 'married', 'widowed', 'divorced', 'separated', 'unspecified'])
+    .enum(['single', 'married', 'widowed', 'divorced', 'separated'])
     .optional(),
   marriage_date: dateSchema.optional(),
   occupation: optionalText(255),
+  years_experience: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().int().min(0).max(80).optional(),
+  ),
   employment_status: z
     .enum(['employed', 'self_employed', 'unemployed', 'student', 'retired', 'other'])
     .optional(),
   education_level: z
-    .enum(['none', 'primary', 'secondary', 'undergraduate', 'postgraduate', 'other'])
+    .enum([
+      'none',
+      'primary',
+      'secondary',
+      'post_secondary',
+      'undergraduate',
+      'post_tertiary',
+    ])
     .optional(),
+  secondary_department: z.enum(['art', 'commercial', 'science']).optional(),
+  post_secondary_status: z.enum(['awaiting_result', 'processing_admission']).optional(),
+  undergraduate_level: z.enum(['100', '200', '300', '400', '500', '600']).optional(),
+  admission_year: optionalYear,
+  course_of_study: optionalText(200),
   institution: optionalText(255),
+  graduation_year: optionalYear,
+  post_tertiary_status: z
+    .enum(['graduated', 'nysc_awaiting', 'nysc_serving', 'postgraduate'])
+    .optional(),
   is_entrepreneur: z.boolean().optional(),
   professional_status: optionalText(255),
   /** Derived (age band) / overridable (expansion §4.2): a form may set it. */
@@ -325,6 +350,26 @@ export const personExtensionSchema = z.object({
   locality: optionalText(255),
   sub_location: optionalText(255),
   person_type: z.enum(['visitor', 'member']).optional(),
+  alternate_phone: optionalText(40),
+  address_house_number: optionalText(120),
+  address_street: optionalText(200),
+  address_bus_stop: optionalText(200),
+  address_landmark: optionalText(200),
+  address_lga: optionalText(120),
+  address_city: optionalText(120),
+  address_state: optionalText(120),
+  address_country: optionalText(80),
+  address_latitude: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().min(-90).max(90).optional(),
+  ),
+  address_longitude: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.coerce.number().min(-180).max(180).optional(),
+  ),
+  member_origin: z.enum(['member', 'other_area', 'visitor']).optional(),
+  other_area: optionalText(160),
+  other_branch: optionalText(160),
 })
 
 export type PersonExtension = z.infer<typeof personExtensionSchema>

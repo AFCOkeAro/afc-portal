@@ -222,6 +222,8 @@ export interface ManagementTeamEntry {
 
 export interface RegistrationRow extends EventRegistration {
   person_name: string | null
+  /** AFC-1355: derived from the linked person's person_type. */
+  visitor?: boolean
 }
 
 export interface EventRow extends EventRecord {
