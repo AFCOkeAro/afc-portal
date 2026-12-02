@@ -51,13 +51,19 @@ add_action( 'template_redirect', function () {
 
 // Front-end helpers: badge + form primitives used by the shared patterns.
 add_action( 'wp_enqueue_scripts', function () {
+	// Cache-bust theme assets by file mtime. A fixed version string ('1.0.0')
+	// leaves browsers and the CDN serving the old JS/CSS after every deploy.
+	$afc_ver = function ( $relative ) {
+		$path = get_stylesheet_directory() . $relative;
+		return file_exists( $path ) ? (string) filemtime( $path ) : '1.0.0';
+	};
 	// AFC-1304 rev 4: Fraunces / Figtree / Literata are self-hosted in this
 	// theme, so no visitor request touches a third-party font host.
 	wp_enqueue_style(
 		'afc-fonts',
 		get_stylesheet_directory_uri() . '/assets/afc-fonts.css',
 		array(),
-		'4.0.0'
+		$afc_ver( '/assets/afc-fonts.css' )
 	);
 	// AFC-1300/1330: the home, event and confirmation pages use the modern
 	// public layer; every other page keeps the original styles.
@@ -68,14 +74,14 @@ add_action( 'wp_enqueue_scripts', function () {
 			'afc-modern',
 			get_stylesheet_directory_uri() . '/assets/afc-modern.css',
 			array( 'afc-fonts' ),
-			'1.1.0'
+			$afc_ver( '/assets/afc-modern.css' )
 		);
 	} else {
 		wp_enqueue_style(
 			'afc-pathway-child',
 			get_stylesheet_directory_uri() . '/assets/afc.css',
 			array( 'afc-fonts' ),
-			'2.2.0'
+			$afc_ver( '/assets/afc.css' )
 		);
 	}
 	if ( function_exists( 'is_page' ) && is_page( 'ystc26' ) ) {
@@ -83,7 +89,7 @@ add_action( 'wp_enqueue_scripts', function () {
 			'afc-registration',
 			get_stylesheet_directory_uri() . '/assets/registration.js',
 			array(),
-			'2.0.0',
+			$afc_ver( '/assets/registration.js' ),
 			true
 		);
 	}
@@ -92,13 +98,13 @@ add_action( 'wp_enqueue_scripts', function () {
 			'afc-confirmation',
 			get_stylesheet_directory_uri() . '/assets/afc-confirmation.css',
 			array( 'afc-modern' ),
-			'1.0.0'
+			$afc_ver( '/assets/afc-confirmation.css' )
 		);
 		wp_enqueue_script(
 			'afc-confirmation',
 			get_stylesheet_directory_uri() . '/assets/confirmation.js',
 			array(),
-			'1.0.0',
+			$afc_ver( '/assets/confirmation.js' ),
 			true
 		);
 	}
