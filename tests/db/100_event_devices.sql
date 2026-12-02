@@ -46,7 +46,7 @@ BEGIN
   PERFORM test_support.assert_true(
     (SELECT count(*) FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'event_registrations'
-        AND column_name IN ('checked_in_at','check_in_method','check_in_device')) = 3,
+        AND column_name IN ('checked_in_at','check_in_method','check_in_device','checked_in_by')) = 4,
     'devices', '100.2: event_registrations carries the check-in attribution columns');
 
   PERFORM test_support.assert_true(
@@ -167,6 +167,15 @@ BEGIN
     AND (SELECT check_in_device FROM event_registrations WHERE id = v_reg) = v_device,
     'devices', '100.4: a self-service check-in names its device');
 
+  UPDATE event_registrations
+     SET check_in_method = 'staff', check_in_device = NULL,
+         checked_in_by = '00000000-0000-4000-8000-0000000000a2'
+   WHERE id = v_reg;
+  PERFORM test_support.assert_true(
+    (SELECT check_in_method FROM event_registrations WHERE id = v_reg) = 'staff'
+    AND (SELECT checked_in_by FROM event_registrations WHERE id = v_reg) IS NOT NULL,
+    'devices', '100.4: a staff check-in names the staff user');
+
   BEGIN
     UPDATE event_registrations SET check_in_method = 'teleport' WHERE id = v_reg;
     v_got := NULL;
@@ -205,7 +214,9 @@ BEGIN
     AND has_column_privilege('directus_app', 'public.event_registrations',
                              'check_in_device', 'UPDATE')
     AND has_column_privilege('directus_app', 'public.event_registrations',
-                             'checked_in_at', 'UPDATE'),
+                             'checked_in_at', 'UPDATE')
+    AND has_column_privilege('directus_app', 'public.event_registrations',
+                             'checked_in_by', 'UPDATE'),
     'devices', '100.5: app writes the check-in attribution columns');
   PERFORM test_support.assert_true(
     (SELECT count(*) FROM information_schema.role_table_grants
@@ -227,7 +238,7 @@ BEGIN
   PERFORM test_support.assert_true(
     (SELECT count(*) FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'event_registrations'
-        AND column_name IN ('checked_in_at','check_in_method','check_in_device')) = 0,
+        AND column_name IN ('checked_in_at','check_in_method','check_in_device','checked_in_by')) = 0,
     'devices', '100.6: down drops the check-in attribution columns');
 END $$;
 

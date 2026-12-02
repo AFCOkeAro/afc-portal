@@ -13,6 +13,7 @@ import {
 } from '../../../utils/portal'
 import { requireEventArea } from '../../../utils/event-access'
 import { directusAdminToken } from '../../../utils/directus-admin'
+import { directusFetch } from '../../../utils/directus'
 import { resolveDeviceForEvent, touchDevice } from '../../../utils/device-auth'
 
 const CHECKIN_FIELDS = [
@@ -32,6 +33,7 @@ const CHECKIN_FIELDS = [
   'checked_in_at',
   'check_in_method',
   'check_in_device',
+  'checked_in_by',
 ]
 
 /**
@@ -177,6 +179,38 @@ export default defineEventHandler(async (event) => {
       })
     }
   }
+  // A staff check-in may name the station it was performed at. The station is
+  // validated as an active Station for this event before the write, so a stale
+  // or foreign id cannot be attributed to the row.
+  let station: { id: string; label: string } | null = null
+  if (!device && String(body.station ?? '').trim() !== '') {
+    const accessToken = await directusAdminToken(event)
+    const rows = await directusFetch<{ data: Array<{ id: string; label: string }> }>(
+      event,
+      '/items/event_devices',
+      {
+        accessToken,
+        query: {
+          filter: {
+            id: { _eq: String(body.station).trim() },
+            event: { _eq: id },
+            kind: { _eq: 'station' },
+            status: { _eq: 'active' },
+          },
+          fields: 'id,label',
+          limit: 1,
+        },
+      },
+    )
+    station = rows.data[0] ?? null
+    if (!station) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'That check-in station is not active for this event',
+        data: { code: 'station_refused' },
+      })
+    }
+  }
   try {
     const updated = await updateItem<Record<string, unknown>>(
       event,
@@ -187,15 +221,17 @@ export default defineEventHandler(async (event) => {
         registration_status: 'attended',
         checked_in_at: new Date().toISOString(),
         check_in_method: device ? 'kiosk' : 'staff',
-        check_in_device: device ? device.id : null,
+        check_in_device: device ? device.id : (station?.id ?? null),
+        checked_in_by: device ? null : scope.session.user.id,
       },
     )
+    if (station) await touchDevice(event, station.id)
     return {
       data: { ...updated, id: String(updated.id) },
       meta: {
         already: false,
         method: device ? 'kiosk' : 'staff',
-        device: device?.label ?? null,
+        device: device?.label ?? station?.label ?? null,
       },
     }
   } catch (error) {

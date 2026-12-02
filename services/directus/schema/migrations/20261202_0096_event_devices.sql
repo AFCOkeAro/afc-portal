@@ -67,6 +67,8 @@ ALTER TABLE event_registrations
   ADD COLUMN IF NOT EXISTS check_in_method text;
 ALTER TABLE event_registrations
   ADD COLUMN IF NOT EXISTS check_in_device uuid;
+ALTER TABLE event_registrations
+  ADD COLUMN IF NOT EXISTS checked_in_by uuid;
 
 ALTER TABLE event_registrations
   DROP CONSTRAINT IF EXISTS event_registrations_check_in_method_check;
@@ -84,7 +86,7 @@ CREATE INDEX IF NOT EXISTS event_registrations_check_in_device_idx
   ON event_registrations (check_in_device)
   WHERE check_in_device IS NOT NULL;
 
-GRANT SELECT (checked_in_at, check_in_method, check_in_device)
+GRANT SELECT (checked_in_at, check_in_method, check_in_device, checked_in_by)
   ON event_registrations TO directus_app;
-GRANT UPDATE (checked_in_at, check_in_method, check_in_device)
+GRANT UPDATE (checked_in_at, check_in_method, check_in_device, checked_in_by)
   ON event_registrations TO directus_app;

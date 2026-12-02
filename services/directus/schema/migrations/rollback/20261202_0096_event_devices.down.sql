@@ -5,6 +5,8 @@ ALTER TABLE event_registrations
 ALTER TABLE event_registrations
   DROP CONSTRAINT IF EXISTS event_registrations_check_in_method_check;
 ALTER TABLE event_registrations
+  DROP COLUMN IF EXISTS checked_in_by;
+ALTER TABLE event_registrations
   DROP COLUMN IF EXISTS check_in_device;
 ALTER TABLE event_registrations
   DROP COLUMN IF EXISTS check_in_method;

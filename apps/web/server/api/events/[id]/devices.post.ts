@@ -5,6 +5,7 @@ import { directusFetch } from '../../../utils/directus'
 import {
   hashDeviceToken,
   newDeviceToken,
+  safeDevice,
   type DeviceRow,
 } from '../../../utils/device-auth'
 import {
@@ -89,7 +90,7 @@ export default defineEventHandler(async (event) => {
     )
     return {
       data: {
-        device: created.data,
+        device: safeDevice(created.data),
         credential,
         kioskPath: credential
           ? `/events/${id}/kiosk#device=${encodeURIComponent(credential)}`

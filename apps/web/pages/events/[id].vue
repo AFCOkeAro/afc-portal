@@ -88,6 +88,7 @@ const showManageOpen = computed({
 const savingStatus = ref(false)
 const actionError = ref('')
 const checkinTicket = ref('')
+const checkinStation = ref('')
 const checkinName = ref('')
 const checkinMode = ref<'scan' | 'type'>('scan')
 const checkinBadge = ref<{
@@ -496,6 +497,15 @@ const activeDeviceCount = computed(
 const retiredDeviceCount = computed(
   () => devices.value.filter((row: EventDeviceRow) => row.status === 'retired').length,
 )
+const activeStations = computed(() =>
+  devices.value.filter(
+    (row: EventDeviceRow) => row.kind === 'station' && row.status === 'active',
+  ),
+)
+const stationOptions = computed(() => [
+  { label: 'No station', value: '' },
+  ...activeStations.value.map((row: EventDeviceRow) => ({ label: row.label, value: row.id })),
+])
 const deviceCredentialUrl = computed(() => {
   if (!deviceCredential.value) return ''
   const origin = typeof window === 'undefined' ? '' : window.location.origin
@@ -878,7 +888,9 @@ watch(
   tab,
   (next: TabId) => {
     if (next === 'checkin') void loadHandouts()
-    if (next === 'devices' && canDevices.value) void loadDevices()
+    if ((next === 'checkin' || next === 'devices') && canDevices.value) {
+      void loadDevices()
+    }
     if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
   },
   { immediate: true },
@@ -1363,7 +1375,18 @@ async function checkIn(): Promise<void> {
     const result = await api.post<{
       data: Record<string, unknown>
       meta: { already: boolean }
-    }>(`/api/events/${id}/check-in`, ticket !== '' ? { ticket_code: ticket } : { name })
+    }>(
+      `/api/events/${id}/check-in`,
+      ticket !== ''
+        ? {
+            ticket_code: ticket,
+            ...(checkinStation.value ? { station: checkinStation.value } : {}),
+          }
+        : {
+            name,
+            ...(checkinStation.value ? { station: checkinStation.value } : {}),
+          },
+    )
     checkinIsError.value = false
     const display =
       ((result.data.person_name as string | undefined) ??
@@ -3085,6 +3108,19 @@ watch(
                   />
                 </div>
               </div>
+              <UFormField
+                v-if="activeStations.length > 0"
+                label="Station"
+                hint="Optional: the desk this check-in is performed at."
+                class="mt-3"
+              >
+                <USelect
+                  v-model="checkinStation"
+                  :items="stationOptions"
+                  class="w-full"
+                  :disabled="checkingIn"
+                />
+              </UFormField>
               <UButton
                 class="mt-3 w-full"
                 label="Check in"

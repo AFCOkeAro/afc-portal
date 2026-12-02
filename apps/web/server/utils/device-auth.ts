@@ -50,6 +50,23 @@ export const DEVICE_SAFE_FIELDS = [
   'retired_at',
 ] as const
 
+/** The portal-visible shape. Never carries the credential hash or actor id. */
+export function safeDevice(row: DeviceRow): DeviceRow {
+  return {
+    id: String(row.id),
+    event: String(row.event),
+    branch: row.branch ?? null,
+    label: String(row.label),
+    kind: row.kind,
+    scope: row.scope,
+    status: row.status,
+    credential_issued_at: row.credential_issued_at ?? null,
+    last_seen_at: row.last_seen_at ?? null,
+    created_at: row.created_at,
+    retired_at: row.retired_at ?? null,
+  }
+}
+
 export function newDeviceToken(): string {
   return `afcdev_${randomBytes(32).toString('base64url')}`
 }
