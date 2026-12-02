@@ -72,7 +72,7 @@ async function save() {
   <div>
     <PageHeader
       title="Save shared item"
-      description="Turn what was shared with AFC Portal into a task."
+      description="Turn what was shared with Apostolic Faith Church Portal into a task."
     >
       <template #actions>
         <UButton label="Cancel" color="neutral" variant="ghost" to="/tasks" />

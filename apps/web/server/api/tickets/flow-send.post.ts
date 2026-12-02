@@ -136,12 +136,12 @@ export default defineEventHandler(async (event) => {
   const from = String(
     process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
   )
-  const fallbackSubject = `Your AFC Oke Aro ticket — ${code}`
+  const fallbackSubject = `Your Apostolic Faith Church ticket — ${code}`
 
   const fallbackHtml = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
   <div style="max-width:600px;margin:0 auto;padding:24px;">
     <div style="background:#1A63B4;border-radius:16px 16px 0 0;padding:28px;color:#ffffff;">
-      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">AFC Oke Aro</div>
+      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">Apostolic Faith Church, Oke Aro</div>
       <div style="font-size:26px;line-height:1.2;font-weight:700;margin-top:8px;">${esc(eventName)}</div>
       <div style="font-size:14px;opacity:.9;margin-top:8px;">Registration confirmed</div>
     </div>
@@ -180,7 +180,7 @@ export default defineEventHandler(async (event) => {
     `Status: ${status}\n\n` +
     `Show the QR at the door, or type the ticket code if the camera cannot read it.\n` +
     `The attached ticket.ics adds the event to your calendar.\n\n` +
-    `AFC Oke Aro\n`
+    `Apostolic Faith Church, Oke Aro\n`
 
   const start = eventRow.start_at
     ? new Date(eventRow.start_at).toLocaleString('en-NG', {

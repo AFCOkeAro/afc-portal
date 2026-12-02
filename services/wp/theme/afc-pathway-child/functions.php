@@ -112,12 +112,12 @@ add_action( 'wp_enqueue_scripts', function () {
 
 // Pattern category for the shared family.
 add_action( 'init', function () {
-	register_block_pattern_category( 'afc', array( 'label' => __( 'AFC', 'afc-pathway-child' ) ) );
+	register_block_pattern_category( 'afc', array( 'label' => __( 'Apostolic Faith Church', 'afc-pathway-child' ) ) );
 } );
 
 // Pill buttons + badge helpers via block styles (kept minimal; tokens live in theme.json).
 add_action( 'init', function () {
-	register_block_style( 'core/button', array( 'name' => 'afc-pill', 'label' => __( 'AFC pill', 'afc-pathway-child' ) ) );
+	register_block_style( 'core/button', array( 'name' => 'afc-pill', 'label' => __( 'Apostolic Faith Church pill', 'afc-pathway-child' ) ) );
 } );
 
 function afc_portal_register_url() {

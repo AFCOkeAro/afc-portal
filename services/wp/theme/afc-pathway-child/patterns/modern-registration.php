@@ -1,6 +1,6 @@
 <?php
 /**
- * Title: AFC Modern Registration
+ * Title: Apostolic Faith Church Modern Registration
  * Slug: afc-pathway-child/modern-registration
  * Categories: afc
  * Description: PATHWAY registration page — modern two-step form (membership first, then event), event rail, programme and FAQ. WP stores no PII; the handler posts server-to-server to the portal.
@@ -18,7 +18,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
     <h1>Register for PATHWAY</h1>
     <ul class="page-head__meta">
       <li>Dec 25–28, 2026</li>
-      <li>Church Auditorium, Oke Aro <span class="tbc">venue proposed</span></li>
+      <li>Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro<br /><span class="afc-meta">11-17, Folashade Campbell Avenue, Off Matogun Road, Oke Aro, Ogun, Nigeria</span></li>
       <li>Residential · four days</li>
     </ul>
     <span class="badge--free">Free — no fees, no payment step</span>
@@ -42,7 +42,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
         <p class="afc-h3" style="margin:0 0 var(--afc-space-4)">Youth Summit + Teen Camp 2026 — PATHWAY</p>
         <dl class="rail-facts">
           <div><dt class="afc-label afc-label--muted">Dates</dt><dd>Dec 25–28, 2026</dd></div>
-          <div><dt class="afc-label afc-label--muted">Where</dt><dd>Church Auditorium, Oke Aro</dd></div>
+          <div><dt class="afc-label afc-label--muted">Where</dt><dd>Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro</dd><dd class="afc-meta">11-17, Folashade Campbell Avenue, Off Matogun Road, Oke Aro, Ogun, Nigeria</dd></div>
           <div><dt class="afc-label afc-label--muted">Who</dt><dd>Teens · youth · young adults</dd></div>
           <div><dt class="afc-label afc-label--muted">Fee</dt><dd>Free — no fees</dd></div>
         </dl>
@@ -238,13 +238,13 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             <span class="form-section__num" aria-hidden="true">4</span>
             <div>
               <h2 class="form-section__title" id="afc-sec4-title">Consent</h2>
-              <p class="form-section__hint">AFC stores these details for membership and event administration only.</p>
+              <p class="form-section__hint">Apostolic Faith Church stores these details for membership and event administration only.</p>
             </div>
           </div>
           <div class="afc-field">
             <label class="afc-choice">
               <input type="checkbox" name="consent_data" value="1" required="required">
-              <span class="afc-choice__text">I consent to AFC storing and using these details for membership and event administration. <span class="afc-field__req">*</span></span>
+              <span class="afc-choice__text">I consent to Apostolic Faith Church storing and using these details for membership and event administration. <span class="afc-field__req">*</span></span>
             </label>
             <label class="afc-choice">
               <input type="checkbox" name="consent_media" value="1">
@@ -357,7 +357,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
           </ol>
           <p class="data-use">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
-            <span>AFC stores these details for event administration only. Medical notes are visible only to permitted church staff. Nothing is shared with third parties, and there is no payment step anywhere on this page.</span>
+            <span>Apostolic Faith Church stores these details for event administration only. Medical notes are visible only to permitted church staff. Nothing is shared with third parties, and there is no payment step anywhere on this page.</span>
           </p>
 
           <?php if ( '' !== $afc_site_key ) : ?>

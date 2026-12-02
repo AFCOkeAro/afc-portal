@@ -65,8 +65,8 @@ function afc_modern_footer( $section_prefix = '' ) {
       <div class="footer-col">
         <p class="afc-h4">Apostolic Faith Church, Oke Aro</p>
         <address>
-          Church Auditorium, Oke Aro <span class="tbc">venue proposed</span><br>
-          Lagos North Area · Nigeria
+          Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro<br>
+          11-17, Folashade Campbell Avenue, Off Matogun Road, Oke Aro, Ogun, Nigeria
         </address>
         <p>Questions? Write to <!--email_off--><a class="afc-link afc-link--tall" href="mailto:events@afcokearo.org">events@afcokearo.org</a><!--/email_off--></p>
       </div>

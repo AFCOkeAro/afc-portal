@@ -11,11 +11,11 @@
 const api = useApi()
 
 const DEFAULT_MJML = `<mjml>
-  <mj-head><mj-title>AFC email</mj-title></mj-head>
+  <mj-head><mj-title>Apostolic Faith Church email</mj-title></mj-head>
   <mj-body background-color="#F3F6FC" width="600px">
     <mj-section background-color="#1A63B4" padding="28px" border-radius="16px 16px 0 0">
       <mj-column>
-        <mj-text color="#ffffff" font-size="12px" letter-spacing="2px" text-transform="uppercase">AFC Oke Aro</mj-text>
+        <mj-text color="#ffffff" font-size="12px" letter-spacing="2px" text-transform="uppercase">Apostolic Faith Church, Oke Aro</mj-text>
         <mj-text color="#ffffff" font-size="26px" font-weight="700">Email heading</mj-text>
       </mj-column>
     </mj-section>
@@ -384,7 +384,7 @@ async function save(): Promise<void> {
             <UFormField v-if="form.channel === 'email'" label="Email subject">
               <UInput
                 v-model="form.subject"
-                placeholder="Your AFC ticket is ready"
+                placeholder="Your Apostolic Faith Church ticket is ready"
                 class="w-full"
               />
             </UFormField>

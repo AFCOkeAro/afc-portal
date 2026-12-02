@@ -176,7 +176,7 @@
     var endCompact = compactDate(endIso)
     var text = context.event.title || 'PATHWAY — Youth Summit + Teen Camp 2026'
     var details = 'PATHWAY — Youth Summit + Teen Camp 2026. Free. Register at ' + eventUrl
-    var location = context.event.location || 'Church Auditorium, Oke Aro'
+    var location = context.event.location || 'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
 
     if (googleLink) {
       // The slash between the dates is literal. encodeURIComponent would turn
@@ -246,7 +246,7 @@
     if (eventDateEl)
       eventDateEl.textContent = formatDateRange(data.event.start_at, data.event.end_at)
     if (eventLocationEl)
-      eventLocationEl.textContent = data.event.location || 'Church Auditorium, Oke Aro'
+      eventLocationEl.textContent = data.event.location || 'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
     if (statusEl && data.status) {
       statusEl.textContent =
         status === 'waitlisted'
@@ -261,7 +261,7 @@
       inviteCloud.disabled = !cloudAvailable
       if (inviteCloudHint) {
         inviteCloudHint.textContent = cloudAvailable
-          ? 'Sends an approved AFC template from the church'
+          ? 'Sends an approved Apostolic Faith Church template from the church'
           : 'Pending Meta approval — use My WhatsApp'
       }
       if (!cloudAvailable && inviteCloud.checked) {
@@ -352,8 +352,8 @@
     var eventName = event ? event.title : 'PATHWAY — Youth Summit + Teen Camp 2026'
     var date = event ? formatDateRange(event.start_at, event.end_at) : 'Dec 25–28, 2026'
     var location = event
-      ? event.location || 'Church Auditorium, Oke Aro'
-      : 'Church Auditorium, Oke Aro'
+      ? event.location || 'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
+      : 'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
     var who = inviterName || 'A friend'
     return (
       'Hi ' +
@@ -672,7 +672,7 @@
       ? formatDateRange(context.event.start_at, context.event.end_at)
       : 'Dec 25–28, 2026'
     var location =
-      (context && context.event && context.event.location) || 'Church Auditorium, Oke Aro'
+      (context && context.event && context.event.location) || 'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
 
     ctx.clearRect(0, 0, width, height)
     ctx.fillStyle = palette.bg
@@ -715,7 +715,7 @@
     ctx.textAlign = 'left'
     ctx.fillStyle = palette.accent
     ctx.font = '600 24px Figtree, Arial, sans-serif'
-    ctx.fillText('AFC OKE ARO · PATHWAY', 84, 78)
+    ctx.fillText('APOSTOLIC FAITH CHURCH · OKE ARO · PATHWAY', 84, 78)
 
     ctx.fillStyle = palette.ink
     ctx.font = '400 58px Fraunces, Georgia, serif'
@@ -880,7 +880,7 @@
 
   function flyerCaption() {
     return (
-      'I’m attending PATHWAY — Youth Summit + Teen Camp 2026, Dec 25–28 at Church Auditorium, Oke Aro. It’s free. Join me: ' +
+      'I’m attending PATHWAY — Youth Summit + Teen Camp 2026, Dec 25–28 at Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro. It’s free. Join me: ' +
       eventUrl
     )
   }
@@ -1152,8 +1152,8 @@
       if (!inviteModeNote) return
       inviteModeNote.textContent =
         radio.value === 'cloud'
-          ? 'Church WhatsApp sends an approved AFC template from the church. Your friend must have agreed to receive it.'
-          : 'My WhatsApp opens your app with the message ready. Church WhatsApp sends an approved AFC template from the church.'
+          ? 'Church WhatsApp sends an approved Apostolic Faith Church template from the church. Your friend must have agreed to receive it.'
+          : 'My WhatsApp opens your app with the message ready. Church WhatsApp sends an approved Apostolic Faith Church template from the church.'
     })
   })
 

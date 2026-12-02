@@ -263,7 +263,9 @@ const menuItems = computed(() => [
           :class="railCollapsed ? 'lg:mx-auto' : ''"
         >
           <UIcon name="i-lucide-church" class="size-6 shrink-0 text-primary-500" />
-          <span v-if="!railCollapsed" class="truncate font-semibold">AFC Portal</span>
+          <span v-if="!railCollapsed" class="truncate font-semibold"
+            >Apostolic Faith Church Portal</span
+          >
         </NuxtLink>
         <button
           type="button"

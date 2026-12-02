@@ -75,6 +75,20 @@ if [ "${#MIGRATIONS[@]}" -gt 0 ]; then
       -v ON_ERROR_STOP=1 -f - < "$REPO/$migration" >/dev/null 2>&1 \
       || { log "FATAL: $migration failed; database left as-is past this file, web NOT rebuilt; restore from $DUMP if needed"; exit 1; }
   done
+  # Directus caches its schema in memory. A field added by SQL (column +
+  # directus_fields row) stays invisible — and new routes 500 on it — until
+  # Directus restarts. Restart it now, before the web build, and wait for
+  # healthy so the new image boots against a schema it can actually read.
+  log "restarting directus to refresh its schema cache"
+  docker compose -f compose.yml -f compose.directus.yml restart directus >/dev/null 2>&1 \
+    || { log "FATAL: directus restart failed; web NOT rebuilt"; exit 1; }
+  for _ in $(seq 1 20); do
+    DIRECTUS_HEALTH="$(docker inspect staging-directus-1 --format '{{.State.Health.Status}}' 2>/dev/null)"
+    [ "$DIRECTUS_HEALTH" = "healthy" ] && break
+    sleep 3
+  done
+  [ "$DIRECTUS_HEALTH" = "healthy" ] \
+    || { log "FATAL: directus did not become healthy after restart; web NOT rebuilt"; exit 1; }
 else
   log "no new migrations"
 fi

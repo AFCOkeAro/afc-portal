@@ -93,7 +93,7 @@ function statusLabel(value: string | null): string {
         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p class="text-xs font-medium uppercase tracking-wide text-gray-500">
-              AFC member
+              Apostolic Faith Church member
             </p>
             <h1 class="mt-1 text-2xl font-semibold text-gray-900 dark:text-white">
               {{ name }}

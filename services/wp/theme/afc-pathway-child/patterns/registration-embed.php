@@ -1,6 +1,6 @@
 <?php
 /**
- * Title: AFC Registration Embed
+ * Title: Apostolic Faith Church Registration Embed
  * Slug: afc-pathway-child/registration-embed
  * Categories: afc
  * Description: FREE two-step registration — membership first, then the Youth Summit + Teen Camp event. No payment fields. WP stores no PII.
@@ -68,7 +68,7 @@ $afc_site_key     = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_
 <p><label for="afc-occupation">Profession / Field of study</label><input id="afc-occupation" name="occupation" type="text" maxlength="200" placeholder="e.g. Teacher, Undergraduate, Business" /></p>
 <fieldset class="afc-consent">
 <legend>Consent</legend>
-<label><input type="checkbox" name="consent_data" value="1" required="required" /> I consent to AFC storing and using these details for membership and event administration. *</label>
+<label><input type="checkbox" name="consent_data" value="1" required="required" /> I consent to Apostolic Faith Church storing and using these details for membership and event administration. *</label>
 <label><input type="checkbox" name="consent_media" value="1" /> I consent to photographs or video at church events. <span>(optional)</span></label>
 <label><input type="checkbox" name="consent_whatsapp" value="1" /> Send my ticket and event updates to this WhatsApp number. <span>(optional)</span></label>
 </fieldset>
@@ -85,7 +85,7 @@ $afc_site_key     = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_
 <div data-afc-step="2" hidden>
 <fieldset class="afc-audience">
 <legend>Step 2 — Event registration</legend>
-<p><strong>PATHWAY — Youth Summit + Teen Camp 2026</strong><br />Dec 25–28, 2026 · Oke Aro · <span class="afc-badge afc-badge--free">FREE — no fees</span></p>
+<p><strong>PATHWAY — Youth Summit + Teen Camp 2026</strong><br />Dec 25–28, 2026 · Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro · 11-17, Folashade Campbell Avenue, Off Matogun Road, Oke Aro, Ogun, Nigeria · <span class="afc-badge afc-badge--free">FREE — no fees</span></p>
 <ul id="afc-summary"></ul>
 <p><small>Your email will receive the ticket code and QR check-in pass. Your membership record is created first.</small></p>
 </fieldset>

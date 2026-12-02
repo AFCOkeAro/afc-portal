@@ -1,6 +1,6 @@
 <?php
 /**
- * Title: AFC FAQ
+ * Title: Apostolic Faith Church FAQ
  * Slug: afc-pathway-child/faq
  * Categories: afc
  * Description: YSTC FAQ — free, age bands TBA, guardian registration, groups, medical, packing, phones, contacts. TBA badges for missing board inputs.

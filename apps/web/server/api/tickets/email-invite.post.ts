@@ -129,7 +129,8 @@ export default defineEventHandler(async (event) => {
         timeStyle: 'short',
       })
     : 'Date to be confirmed'
-  const location = eventRow.location ?? 'Church Auditorium, Oke Aro'
+  const location =
+    eventRow.location ?? 'Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro'
   const registerUrl = 'https://afcokearo.org/ystc26/#register'
   const subject = `${inviterName} invited you to ${eventRow.title}`
 
@@ -140,12 +141,12 @@ export default defineEventHandler(async (event) => {
     `Free — no fees.\n\n` +
     `Register here: ${registerUrl}\n\n` +
     `— ${inviterName}\n` +
-    `AFC Oke Aro · events@afcokearo.org\n`
+    `Apostolic Faith Church, Oke Aro · events@afcokearo.org\n`
 
   const html = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
   <div style="max-width:600px;margin:0 auto;padding:24px;">
     <div style="background:#090B19;border-radius:16px 16px 0 0;padding:28px;color:#ffffff;">
-      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.8;">AFC Oke Aro · invitation</div>
+      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.8;">Apostolic Faith Church, Oke Aro · invitation</div>
       <div style="font-family:Georgia,'Times New Roman',serif;font-size:28px;line-height:1.2;margin-top:10px;">${esc(eventRow.title)}</div>
       <div style="font-size:14px;opacity:.85;margin-top:10px;">${esc(eventDate)} · ${esc(location)}</div>
     </div>
@@ -158,7 +159,7 @@ export default defineEventHandler(async (event) => {
       <p style="margin:24px 0 0;font-size:15px;">Signed,<br><strong>${esc(inviterName)}</strong></p>
     </div>
     <div style="background:#29186B;border-radius:0 0 16px 16px;padding:18px 28px;color:#ffffff;font-size:12px;line-height:1.5;">
-      AFC Oke Aro · events@afcokearo.org · Free event
+      Apostolic Faith Church, Oke Aro · events@afcokearo.org · Free event
     </div>
   </div>
 </div>`
