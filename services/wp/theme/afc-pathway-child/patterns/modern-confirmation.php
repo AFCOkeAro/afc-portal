@@ -155,6 +155,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
                 <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" data-share="telegram">Telegram</button>
                 <button type="button" class="afc-btn afc-btn--ghost afc-btn--sm" id="afc-copy-caption">Copy caption</button>
               </div>
+              <p class="afc-meta">Instagram and TikTok do not support a prefilled web post; those buttons download the flyer and copy your caption so you can attach it in the app.</p>
               <p class="afc-meta" id="afc-flyer-status" role="status"></p>
             </div>
           </div>
