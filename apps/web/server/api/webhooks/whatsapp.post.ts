@@ -10,9 +10,21 @@ interface TemplateStatusValue {
   reason?: string
 }
 
+interface MessageStatus {
+  id?: string
+  status?: string
+  timestamp?: string
+  recipient_id?: string
+  errors?: Array<{ code?: number | string; title?: string; message?: string }>
+}
+
+interface MessageStatusValue {
+  statuses?: MessageStatus[]
+}
+
 interface WebhookChange {
   field?: string
-  value?: TemplateStatusValue
+  value?: TemplateStatusValue & MessageStatusValue
 }
 
 interface WebhookEntry {
@@ -111,6 +123,24 @@ export default defineEventHandler(async (event) => {
 
   for (const entry of body.entry ?? []) {
     for (const change of entry.changes ?? []) {
+      // Delivery receipts are logged without the recipient's phone. The
+      // operator can correlate a wamid with the resend response, which is
+      // enough to tell "accepted" from "delivered" or "failed".
+      if (change.field === 'messages') {
+        for (const status of change.value?.statuses ?? []) {
+          const error = status.errors?.[0]
+          console.info(
+            JSON.stringify({
+              event: 'whatsapp_message_status',
+              wamid: status.id ?? null,
+              status: status.status ?? null,
+              error_code: error?.code ?? null,
+              error_title: error?.title ?? null,
+            }),
+          )
+        }
+        continue
+      }
       if (change.field !== 'message_template_status_update') continue
       const value = change.value
       if (!value?.event) continue
