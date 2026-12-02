@@ -65,7 +65,7 @@ add_action( 'wp_enqueue_scripts', function () {
 			'afc-modern',
 			get_stylesheet_directory_uri() . '/assets/afc-modern.css',
 			array( 'afc-fonts' ),
-			'1.0.0'
+			'1.1.0'
 		);
 	} else {
 		wp_enqueue_style(
