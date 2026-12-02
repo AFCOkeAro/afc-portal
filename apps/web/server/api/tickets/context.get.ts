@@ -14,6 +14,7 @@ interface RegistrationRow {
 
 interface EventRow {
   id: string
+  slug: string | null
   title: string
   start_at: string
   end_at: string
@@ -75,7 +76,7 @@ export default defineEventHandler(async (event) => {
   const eventResponse = await directusFetch<{ data: EventRow }>(
     event,
     `/items/events/${registration.event}`,
-    { query: { fields: 'id,title,start_at,end_at,location' } },
+    { query: { fields: 'id,slug,title,start_at,end_at,location' } },
   )
   const eventRow = eventResponse.data
   if (!eventRow) {
@@ -90,6 +91,7 @@ export default defineEventHandler(async (event) => {
       inviter_name:
         `${registration.registrant_first_name} ${registration.registrant_last_name}`.trim(),
       event: {
+        slug: eventRow.slug ?? null,
         title: eventRow.title,
         start_at: eventRow.start_at,
         end_at: eventRow.end_at,

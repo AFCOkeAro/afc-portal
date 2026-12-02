@@ -219,3 +219,31 @@
 .afc-input--file {
   padding: var(--afc-space-2);
 }
+
+.calendar-menu {
+  position: relative;
+  display: inline-block;
+}
+.calendar-menu__list {
+  position: absolute;
+  z-index: 20;
+  min-width: 13rem;
+  margin-top: var(--afc-space-1, 0.25rem);
+  padding: var(--afc-space-2, 0.5rem);
+  border: 1px solid var(--afc-border-subtle, #d8d8d8);
+  border-radius: var(--afc-radius-md, 0.5rem);
+  background: var(--afc-bg-surface, #fff);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.14);
+}
+.calendar-menu__list a {
+  display: block;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--afc-radius-sm, 0.35rem);
+  color: var(--afc-ink-900, #111);
+  text-decoration: none;
+  font-size: var(--afc-text-sm, 0.875rem);
+}
+.calendar-menu__list a:hover,
+.calendar-menu__list a:focus-visible {
+  background: var(--afc-bg-inset, #f4f4f4);
+}

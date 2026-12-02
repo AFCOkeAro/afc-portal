@@ -207,6 +207,18 @@
     )
   }
 
+  // "Create your flyer" on the event page: derive the event slug from the
+  // page path so the same theme works for ystc26 and staging clones.
+  var flyerLink = document.getElementById('afc-event-flyer-link')
+  if (flyerLink) {
+    var pathParts = window.location.pathname.split('/').filter(Boolean)
+    var eventSlug = pathParts.length ? pathParts[pathParts.length - 1] : ''
+    if (eventSlug) {
+      flyerLink.href =
+        '/register/confirmation/?event=' + encodeURIComponent(eventSlug)
+    }
+  }
+
   function renderTurnstile() {
     if (turnstileWidget !== null || !turnstileEl || !sitekey) return
     if (!window.turnstile) {
