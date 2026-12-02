@@ -1309,6 +1309,13 @@ const expenseForm = ref({
 const expenseReceiptFile = ref<File | null>(null)
 const expenseReceiptName = ref('')
 
+function dropExpenseReceipt(event: DragEvent): void {
+  const file = event.dataTransfer?.files?.[0]
+  if (!file) return
+  expenseReceiptFile.value = file
+  expenseReceiptName.value = file.name
+}
+
 function pickExpenseReceipt(target: EventTarget | null): void {
   const files = (target as HTMLInputElement | null)?.files
   const first = files && files.length > 0 ? files[0] : null
@@ -2090,7 +2097,7 @@ watch(
           <span class="text-xs text-gray-500">
             <UIcon name="i-lucide-map-pin" class="mr-1 inline size-3" />{{ scopePill }}
           </span>
-          <span class="ml-auto flex gap-2">
+          <span class="ml-auto flex w-full flex-wrap gap-2 sm:w-auto">
             <UButton
               v-if="canExport"
               :to="`/api/events/${event.id}/registrations.csv`"
@@ -2140,18 +2147,11 @@ watch(
                 class="w-full min-w-0 sm:flex-1"
               />
               <UButton
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-search"
-                label="Search"
-                @click="regSearch = regSearch.trim()"
-              />
-              <UButton
                 v-if="regSearch !== ''"
                 color="neutral"
                 variant="ghost"
                 icon="i-lucide-x"
-                aria-label="Clear search"
+                label="Clear search"
                 @click="regSearch = ''"
               />
             </div>
@@ -2580,12 +2580,24 @@ watch(
             </ul>
           </UCard>
           <UCard>
-            <template #header
-              ><h2 class="text-sm font-semibold">Session handouts</h2>
-              <p class="text-xs text-gray-500">
-                Materials linked to sessions — share these with checked-in participants.
-              </p></template
-            >
+            <template #header>
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">Session handouts</h2>
+                  <p class="text-xs text-gray-500">
+                    Resources linked to this event’s sessions. They are managed on the
+                    Resources tab and shown here for the check-in desk.
+                  </p>
+                </div>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  label="Open Resources"
+                  @click="goTab('materials')"
+                />
+              </div>
+            </template>
             <p v-if="handoutsPending" class="py-4 text-center text-sm text-gray-500">
               Loading handouts…
             </p>
@@ -3604,15 +3616,22 @@ watch(
               <UTextarea v-model="expenseForm.notes" class="w-full" :rows="3" />
             </UFormField>
             <UFormField label="Receipt (optional)" :error="expenseFieldErrors.file">
-              <input
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png,.webp"
-                class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
-                @change="pickExpenseReceipt($event.target)"
-              />
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                PDF, JPG, PNG or WebP, up to 10 MB. Sent when you record the expense.
-              </p>
+              <div
+                class="rounded-xl border-2 border-dashed border-gray-200 p-4 text-center transition hover:border-primary-400 dark:border-gray-700"
+                @dragover.prevent
+                @drop.prevent="dropExpenseReceipt($event)"
+              >
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                  @change="pickExpenseReceipt($event.target)"
+                />
+                <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                  Drag a receipt here or choose a file. PDF, JPG, PNG or WebP, up to 10
+                  MB.
+                </p>
+              </div>
               <p
                 v-if="expenseReceiptName"
                 class="mt-1 text-xs text-gray-500 dark:text-gray-400"

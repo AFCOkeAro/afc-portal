@@ -212,6 +212,7 @@ function resultColor(status: RowResult['status']): 'success' | 'warning' | 'erro
   <UModal
     :dismissible="false"
     :open="open"
+    class="sm:!max-w-3xl"
     title="Message registrations"
     :description="`Email or WhatsApp a template to a segment of ${eventTitle}.`"
     @update:open="emit('update:open', $event)"
