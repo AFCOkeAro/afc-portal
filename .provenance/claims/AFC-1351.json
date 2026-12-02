@@ -1,0 +1,13 @@
+{
+  "issue": "AFC-1351",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (MediaTech CTO directive 2026-12-02)",
+  "claimedAt": "2026-12-02T00:00:00Z",
+  "paths": [
+    "apps/web/pages/events/[id].vue",
+    "tests/web/events-shell.contract.mjs",
+    ".provenance/claims/AFC-1351.json"
+  ],
+  "status": "Owner directive 2026-12-02: hide the event Attendance tab and Unit reports subtab for roles without service_type_definitions read instead of showing a permission error. This is the Registration Assistant case. Reviewer of record: MediaTech (CTO).",
+  "whatTheChangeActuallyDoes": "Adds canAttendance from permissions.can(COLLECTIONS.serviceTypeDefinitions,'read'), filters the Attendance tab out of shownTabs when absent, filters Unit reports from the reports subtabs and falls back to Feedback when it was selected. The contract test pins the gating. No server or migration change."
+}
