@@ -204,9 +204,12 @@ BEGIN
   PERFORM test_support.assert_raises('directus_app',
     'INSERT INTO events (title, start_at, end_at, resources_visibility) VALUES (''Section Bad Mark'', now(), now(), ''friends'')',
     '23514', 'sections', 'a bad mark is rejected for the app too');
-  PERFORM test_support.assert_raises('directus_app',
+  -- 0112: an empty event can be deleted through the guarded route. Events
+  -- with people, money, ministry or check-ins are still refused there; the
+  -- ordinary path remains publish/close/cancel.
+  PERFORM test_support.assert_not_raises('directus_app',
     'DELETE FROM events WHERE false',
-    '42501', 'sections', 'app cannot DELETE events (cancelled, never deleted, per 0021)');
+    'sections', 'app may DELETE events (0112 guarded cleanup)');
 
   DELETE FROM events WHERE title IN ('Section Guard Event', 'Section App Probe');
 END $$;
