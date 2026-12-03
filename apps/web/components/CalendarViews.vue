@@ -230,6 +230,12 @@ function formatTime(startsAt: string | null | undefined): string | null {
   return startsAt.slice(11, 16)
 }
 
+function rangeLabel(item: CalendarViewItem): string | null {
+  return item.total_days && item.day_index
+    ? `Day ${item.day_index}/${item.total_days}`
+    : null
+}
+
 const viewTitle = computed(() => {
   if (props.view === 'year') return props.focused.slice(0, 4)
   if (props.view === 'month') return monthTitle(props.focused)
@@ -473,10 +479,15 @@ function isToday(iso: string): boolean {
                       <NuxtLink
                         v-if="item.href"
                         :to="item.href"
-                        class="block truncate hover:underline"
+                        class="min-w-0 truncate hover:underline"
                         >{{ item.title }}</NuxtLink
                       >
-                      <span v-else class="block truncate">{{ item.title }}</span>
+                      <span v-else class="min-w-0 truncate">{{ item.title }}</span>
+                      <span
+                        v-if="rangeLabel(item)"
+                        class="ml-auto shrink-0 text-[10px] opacity-75"
+                        >{{ item.day_index }}/{{ item.total_days }}</span
+                      >
                     </span>
                   </slot>
                 </li>
@@ -548,6 +559,11 @@ function isToday(iso: string): boolean {
                     <span v-else class="block truncate">{{ item.title }}</span>
                   </span>
                 </slot>
+                <span
+                  v-if="rangeLabel(item)"
+                  class="ml-1 text-[10px] font-medium opacity-75"
+                  >{{ rangeLabel(item) }}</span
+                >
               </li>
             </ul>
             <p v-if="itemsOn(iso).length === 0" class="mt-2 text-[11px] text-gray-400">
@@ -572,6 +588,9 @@ function isToday(iso: string): boolean {
               :class="typeMeta(item.item_type).pill"
               >{{ typeMeta(item.item_type).label }}</UBadge
             >
+            <UBadge v-if="rangeLabel(item)" variant="subtle" color="neutral" size="sm">{{
+              rangeLabel(item)
+            }}</UBadge>
             <span
               v-if="formatTime(item.starts_at)"
               class="font-mono text-gray-500 dark:text-gray-400"
@@ -626,6 +645,13 @@ function isToday(iso: string): boolean {
                 :icon="typeMeta(item.item_type).icon"
                 :class="typeMeta(item.item_type).pill"
                 >{{ typeMeta(item.item_type).label }}</UBadge
+              >
+              <UBadge
+                v-if="rangeLabel(item)"
+                variant="subtle"
+                color="neutral"
+                size="sm"
+                >{{ rangeLabel(item) }}</UBadge
               >
               <span
                 v-if="formatTime(item.starts_at)"

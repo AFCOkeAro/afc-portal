@@ -47,6 +47,7 @@ const lastSeenAt = ref<string | null>(null)
 
 const overdue = ref<VisitorRow[]>([])
 const celebrations = ref<CalendarItem[]>([])
+const todayEvents = ref<CalendarItem[]>([])
 const announcements = ref<AnnouncementRow[]>([])
 
 const canFollowUps = computed(() => permissions.can(COLLECTIONS.visitors, 'read'))
@@ -59,6 +60,7 @@ const canCelebrations = computed(
 const canAnnouncements = computed(() =>
   permissions.can(COLLECTIONS.announcements, 'read'),
 )
+const canEvents = computed(() => permissions.can(COLLECTIONS.events, 'read'))
 
 const userId = computed(() => user.value?.id ?? null)
 
@@ -143,6 +145,26 @@ async function load(): Promise<void> {
       )
     }
 
+    if (canEvents.value) {
+      const today = todayKey()
+      jobs.push(
+        api
+          .get<{ data: CalendarItem[] }>('/api/calendar', {
+            query: {
+              date_from: today,
+              date_to: today,
+              item_type: 'event',
+            },
+          })
+          .then((res) => {
+            todayEvents.value = (res.data ?? []).slice(0, 5)
+          })
+          .catch(() => {
+            todayEvents.value = []
+          }),
+      )
+    }
+
     if (canAnnouncements.value) {
       jobs.push(
         api
@@ -171,12 +193,17 @@ const latestItemTime = computed(() =>
   latestTimestamp([
     ...overdue.value.map((row: VisitorRow) => row.next_follow_up_date ?? row.visit_date),
     ...celebrations.value.map((item: CalendarItem) => item.date),
+    ...todayEvents.value.map((item: CalendarItem) => item.date),
     ...announcements.value.map((row: AnnouncementRow) => row.publish_from ?? null),
   ]),
 )
 
 const totalCount = computed(
-  () => overdue.value.length + celebrations.value.length + announcements.value.length,
+  () =>
+    overdue.value.length +
+    todayEvents.value.length +
+    celebrations.value.length +
+    announcements.value.length,
 )
 
 const unread = computed(() =>
@@ -198,6 +225,7 @@ watch(userId, (next: string | null, prev: string | null) => {
   loadedFor.value = null
   overdue.value = []
   celebrations.value = []
+  todayEvents.value = []
   announcements.value = []
   lastSeenAt.value = null
   loadError.value = ''
@@ -302,6 +330,52 @@ onUnmounted(() => {
                   <p class="text-xs text-gray-500 dark:text-gray-400">
                     Due {{ formatDay(row.next_follow_up_date ?? row.visit_date) }}
                     {{ row.follow_up_owner ? `· ${row.follow_up_owner}` : '' }}
+                  </p>
+                </NuxtLink>
+              </li>
+            </ul>
+          </section>
+
+          <section v-if="canEvents" aria-label="Events today">
+            <div class="flex items-center justify-between px-3 pb-1 pt-2">
+              <h2
+                class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+              >
+                Events today
+              </h2>
+              <UButton
+                to="/calendar?view=day"
+                color="neutral"
+                variant="link"
+                size="xs"
+                label="Open calendar"
+                @click="open = false"
+              />
+            </div>
+            <p
+              v-if="todayEvents.length === 0"
+              class="px-3 py-2 text-xs text-gray-500 dark:text-gray-400"
+            >
+              No events today.
+            </p>
+            <ul v-else class="space-y-0.5">
+              <li v-for="item in todayEvents" :key="item.id">
+                <NuxtLink
+                  :to="item.href ?? '/calendar'"
+                  class="block rounded-lg px-3 py-2 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  @click="open = false"
+                >
+                  <p class="text-sm font-medium text-gray-900 dark:text-white">
+                    {{ item.title }}
+                    <span
+                      v-if="item.total_days && item.day_index"
+                      class="ml-1 text-xs font-normal text-gray-500"
+                    >
+                      Day {{ item.day_index }}/{{ item.total_days }}
+                    </span>
+                  </p>
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    {{ item.date }}
                   </p>
                 </NuxtLink>
               </li>
