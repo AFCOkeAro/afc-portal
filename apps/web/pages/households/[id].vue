@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
-import type {
-  BranchSummary,
-  HouseholdDetail,
-  HouseholdMemberRow,
-  Paginated,
-  PersonRow,
-} from '~/types/portal'
+import type { BranchSummary, HouseholdDetail, Paginated, PersonRow } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -41,6 +35,39 @@ const canEdit = computed(
 const memberIds = computed(
   () => new Set((household.value?.members ?? []).map((member) => member.id)),
 )
+
+/** The rows the Key people card actually renders: head and spouse. */
+const keyPeople = computed(() =>
+  (household.value?.members ?? []).filter(
+    (member) => member.is_head || member.household_role === 'spouse',
+  ),
+)
+
+const hasContact = computed(() => {
+  const row = household.value
+  return Boolean(
+    row?.phone ||
+    row?.branch_name ||
+    row?.address_1 ||
+    row?.address_2 ||
+    row?.address ||
+    row?.city ||
+    row?.state ||
+    row?.country,
+  )
+})
+
+const hasProperties = computed(() => {
+  const row = household.value
+  return Boolean(
+    row?.wedding_date ||
+    row?.branch_name ||
+    row?.city ||
+    row?.state ||
+    row?.country ||
+    (row?.latitude != null && row?.longitude != null),
+  )
+})
 
 const linkSearch = ref('')
 const linkResults = ref<PersonRow[]>([])
@@ -283,12 +310,12 @@ const sections = computed(() => [
         <div class="space-y-8 lg:col-span-2">
           <section id="overview" class="scroll-mt-28">
             <h2 class="sr-only" tabindex="-1">Overview</h2>
-            <CollapsibleCard :empty="household.members.length === 0">
+            <CollapsibleCard :empty="keyPeople.length === 0">
               <template #header>
                 <h2 class="text-base font-semibold" tabindex="-1">Key people</h2>
               </template>
               <EmptyState
-                v-if="household.members.length === 0"
+                v-if="keyPeople.length === 0"
                 title="No key people yet"
                 description="Link people into this household to name the head and household roles."
               />
@@ -306,13 +333,7 @@ const sections = computed(() => [
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr
-                    v-for="member in household.members.filter(
-                      (row: HouseholdMemberRow) =>
-                        row.is_head || row.household_role === 'spouse',
-                    )"
-                    :key="member.id"
-                  >
+                  <tr v-for="member in keyPeople" :key="member.id">
                     <td class="py-2 pr-4">
                       <span class="flex items-center gap-2">
                         <ProfileAvatar :name="member.display_name" size="sm" />
@@ -341,13 +362,7 @@ const sections = computed(() => [
                 </tbody>
               </table>
               <p
-                v-if="
-                  household.members.length > 0 &&
-                  household.members.filter(
-                    (row: HouseholdMemberRow) =>
-                      row.is_head || row.household_role === 'spouse',
-                  ).length === 0
-                "
+                v-if="household.members.length > 0 && keyPeople.length === 0"
                 class="mt-2 text-sm text-gray-500 dark:text-gray-400"
               >
                 Head: {{ household.head_name || 'Not set' }} — set a head from the members
@@ -429,7 +444,7 @@ const sections = computed(() => [
           </section>
 
           <section id="contact" class="scroll-mt-28">
-            <CollapsibleCard>
+            <CollapsibleCard :empty="!hasContact">
               <template #header>
                 <h2 class="text-base font-semibold" tabindex="-1">
                   Location and contact
@@ -539,7 +554,7 @@ const sections = computed(() => [
             </dl>
           </CollapsibleCard>
 
-          <CollapsibleCard>
+          <CollapsibleCard :empty="!hasProperties">
             <template #header>
               <h2 class="text-base font-semibold" tabindex="-1">Properties</h2>
             </template>
