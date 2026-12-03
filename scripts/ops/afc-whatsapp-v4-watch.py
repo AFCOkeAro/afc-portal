@@ -187,7 +187,30 @@ def main() -> int:
     provider = str(row.get("provider_template_id") or "")
     print(f"{stamp} status={status} provider={provider or '<none>'} active={row.get('active')}")
 
-    if status != "approved" or not provider:
+    if status != "approved":
+        return 0
+    if not provider:
+        # Approved but the operator has not stamped the provider template name
+        # yet. Alert once so the gap does not sit silently, but do not attempt
+        # a send that cannot name a template.
+        if state.get("approved_alerted"):
+            return 0
+        if args.check:
+            print("approved without a provider id; would alert the board")
+            return 0
+        env = load_env()
+        mail = send_email(
+            env,
+            "WhatsApp v4 approved — provider template id is missing",
+            "Meta reports ticket_confirmation_wa_v4 as approved, but the local row has "
+            "no provider_template_id, so the test ticket cannot be sent. Copy the "
+            "approved template name into the row, then delete "
+            "/var/lib/afc-whatsapp-v4/state.json to arm the test send.\n",
+        )
+        state["approved_alerted"] = True
+        state["last_attempt"] = stamp
+        save_state(state)
+        print(f"{stamp} approved without provider id; alert {mail}")
         return 0
     if state.get("alerted"):
         return 0
