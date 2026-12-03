@@ -47,7 +47,7 @@ function eventCalendarItems(row: Record<string, unknown>): CalendarItem[] {
   const rawStart = String(row.start_at ?? '')
   const start = rawStart.slice(0, 10)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return []
-  const rawEnd = String(row.end_at ?? '')
+  const rawEnd = String(row.end_at ?? '').slice(0, 10)
   const end = /^\d{4}-\d{2}-\d{2}$/.test(rawEnd) ? rawEnd.slice(0, 10) : start
   const startDate = new Date(`${start}T00:00:00Z`)
   const endDate = new Date(`${end}T00:00:00Z`)
