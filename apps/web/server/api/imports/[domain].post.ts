@@ -1,3 +1,4 @@
+import { parsePeopleWorkbook, peopleRowPayload } from '../../utils/people-import'
 import {
   cell,
   IMPORT_DOMAINS,
@@ -123,26 +124,53 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, WRITE_COLLECTION[domain], 'create')
 
-  const body = await readBody(event).catch(() => null)
-  const csv: unknown =
-    typeof body === 'string' ? body : (body as { csv?: unknown } | null)?.csv
-  if (typeof csv !== 'string' || csv.trim() === '') {
-    throw createError({
-      statusCode: 400,
-      statusMessage:
-        'Send the CSV file as the request body (text/csv) or as JSON { "csv": "..." }',
-      data: { code: 'csv_required' },
-    })
+  const contentType = String(getHeader(event, 'content-type') ?? '')
+  let parsed: ReturnType<typeof parseCsv>
+  if (contentType.includes('spreadsheetml') || contentType.includes('octet-stream')) {
+    if (domain !== 'people') {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'The Excel template is only available for People',
+        data: { code: 'xlsx_not_supported' },
+      })
+    }
+    const raw = await readRawBody(event, false)
+    if (!raw || raw.length === 0) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'The workbook is empty',
+        data: { code: 'file_required' },
+      })
+    }
+    if (raw.length > MAX_IMPORT_BYTES) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `That file is larger than 2MB. Split it into smaller files of ${MAX_IMPORT_ROWS} rows or fewer.`,
+        data: { code: 'file_too_large' },
+      })
+    }
+    parsed = await parsePeopleWorkbook(Buffer.from(raw))
+  } else {
+    const body = await readBody(event).catch(() => null)
+    const csv: unknown =
+      typeof body === 'string' ? body : (body as { csv?: unknown } | null)?.csv
+    if (typeof csv !== 'string' || csv.trim() === '') {
+      throw createError({
+        statusCode: 400,
+        statusMessage:
+          'Send the CSV file as the request body (text/csv) or as JSON { "csv": "..." }',
+        data: { code: 'csv_required' },
+      })
+    }
+    if (Buffer.byteLength(csv, 'utf8') > MAX_IMPORT_BYTES) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `That file is larger than 2MB. Split it into smaller files of ${MAX_IMPORT_ROWS} rows or fewer.`,
+        data: { code: 'file_too_large' },
+      })
+    }
+    parsed = parseCsv(csv)
   }
-  if (Buffer.byteLength(csv, 'utf8') > MAX_IMPORT_BYTES) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: `That file is larger than 2MB. Split it into smaller files of ${MAX_IMPORT_ROWS} rows or fewer.`,
-      data: { code: 'file_too_large' },
-    })
-  }
-
-  const parsed = parseCsv(csv)
   const { valid, errors } = validateImportRows(domain, parsed)
   let imported = 0
   let updated = 0
@@ -409,7 +437,7 @@ async function upsertAttendance(
       filter: mergeFilters(
         { branch: { _eq: branchId } },
         { session_date: { _eq: values.service_date } },
-        { service_type: { _eq: values.service_type } },
+        { session_type: { _eq: values.service_type } },
       ),
       fields: ['id'],
       limit: 1,
@@ -425,17 +453,20 @@ async function upsertAttendance(
         branch: branchId,
         zone: zoneId,
         session_date: values.service_date,
-        service_type: values.service_type,
+        session_type: values.service_type,
         session_name: values.session_name || `Imported ${values.service_date}`,
-        status: 'recorded',
         idempotency_key: `import:${branchId}:${values.service_date}:${values.service_type}`,
       },
     )
     sessionId = String(created.id)
   }
   let outcome: Outcome = 'skipped'
-  for (const sex of ['male', 'female'] as const) {
-    const count = Number(sex === 'male' ? values.male : values.female)
+
+  async function upsertCount(
+    category: string,
+    sex: string,
+    count: number,
+  ): Promise<void> {
     const existing = await listItems<Record<string, unknown>>(
       event,
       scope,
@@ -443,7 +474,7 @@ async function upsertAttendance(
       {
         filter: mergeFilters(
           { session: { _eq: sessionId } },
-          { category: { _eq: values.category } },
+          { category: { _eq: category } },
           { sex: { _eq: sex } },
         ),
         fields: ['id', 'count'],
@@ -454,7 +485,7 @@ async function upsertAttendance(
     if (!row) {
       await createItem(event, scope, 'attendance_counts', {
         session: sessionId,
-        category: values.category,
+        category,
         sex,
         count,
       })
@@ -463,6 +494,19 @@ async function upsertAttendance(
       await updateItem(event, scope, 'attendance_counts', String(row.id), { count })
       if (outcome === 'skipped') outcome = 'updated'
     }
+  }
+
+  await upsertCount(cell(values, 'category'), 'male', Number(cell(values, 'male')))
+  await upsertCount(cell(values, 'category'), 'female', Number(cell(values, 'female')))
+  // Newcomers are their own category (0114), split male/female. They are a
+  // subset of the headcount, so they are not added to the size rows above.
+  if (cell(values, 'newcomers_male') || cell(values, 'newcomers_female')) {
+    await upsertCount('newcomers', 'male', Number(cell(values, 'newcomers_male') || 0))
+    await upsertCount(
+      'newcomers',
+      'female',
+      Number(cell(values, 'newcomers_female') || 0),
+    )
   }
   return outcome
 }
@@ -489,14 +533,10 @@ async function upsertPerson(
     })
     if (existing.data.length > 0) return 'skipped'
   }
-  await createItem(event, scope, 'people', {
-    branch: branchId,
-    first_name: values.full_name,
-    phone: values.phone || null,
-    email: values.email ? values.email.trim().toLowerCase() : null,
-    gender: values.sex ? values.sex.toLowerCase() : null,
-    status: values.status || 'active',
-    person_type: values.person_type || 'member',
-  })
+  const translated = peopleRowPayload(values, branchId)
+  if (!translated.payload) {
+    throw new Error(translated.errors.join('; ').slice(0, 500))
+  }
+  await createItem(event, scope, 'people', translated.payload)
   return 'imported'
 }

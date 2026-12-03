@@ -48,6 +48,9 @@ const PUBLIC_ROUTES = [
   '/p',
   '/programmes',
   '/speaker',
+  // Branch attendance kiosk (AFC-1403): no login; the secret code is the key
+  // and the only branch it can reach is the one the code was minted for.
+  '/attendance/record',
 ] as const
 
 function isPublic(path: string): boolean {

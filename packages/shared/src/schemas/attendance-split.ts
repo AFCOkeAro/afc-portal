@@ -14,9 +14,10 @@
 import { z } from 'zod'
 import { dateSchema, optionalText } from './common'
 
-/** The eleven categories from §3.3 as evolved by AFC-835 (migration
- * 0048): ministers + altar_workers out; secretaries + senior_friends +
- * spillover in. Order here is display order, not authority. */
+/** The twelve categories from §3.3 as evolved by AFC-835 (migration
+ * 0048) and 0114 (newcomers): ministers + altar_workers out; secretaries +
+ * senior_friends + spillover in; newcomers split from visitors. Order here
+ * is display order, not authority. */
 export const ATTENDANCE_CATEGORIES = [
   'children',
   'teens',
@@ -28,6 +29,7 @@ export const ATTENDANCE_CATEGORIES = [
   'senior_friends',
   'spillover',
   'visitors',
+  'newcomers',
   'other',
 ] as const
 
