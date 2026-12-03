@@ -51,7 +51,7 @@ const TABS = [
   { id: 'tasks', label: 'Tasks', icon: 'i-lucide-square-kanban' },
   { id: 'expenses', label: 'Expenses', icon: 'i-lucide-receipt' },
   { id: 'speakers', label: 'Speakers', icon: 'i-lucide-mic' },
-  { id: 'devices', label: 'Devices', icon: 'i-lucide-tablet' },
+  { id: 'devices', label: 'Kiosk', icon: 'i-lucide-tablet' },
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
@@ -2378,6 +2378,30 @@ async function loadBudgets(): Promise<void> {
   }
 }
 
+const budgetTotals = computed(() => {
+  let planned = 0
+  let actual = 0
+  for (const line of budgetVariance.value) {
+    planned += Number(line.budget ?? 0)
+    actual += Number(line.actual ?? 0)
+  }
+  return {
+    planned,
+    actual,
+    left: planned - actual,
+    pct: planned > 0 ? Math.round((actual / planned) * 100) : actual > 0 ? 100 : 0,
+  }
+})
+
+const budgetChartMax = computed(() =>
+  Math.max(
+    1,
+    ...budgetVariance.value.map((line: { budget: number | null; actual: number }) =>
+      Math.max(Number(line.budget ?? 0), Number(line.actual ?? 0)),
+    ),
+  ),
+)
+
 const budgetVariance = computed(() => {
   const actualByCat = new Map<string, number>()
   for (const row of expenses.value as ExpenseRow[]) {
@@ -2829,15 +2853,6 @@ watch(
           >
             <UIcon :name="entry.icon" class="size-4" />{{ entry.label }}
           </button>
-          <NuxtLink
-            v-if="canDevices"
-            :to="`/events/${id}/kiosk`"
-            target="_blank"
-            rel="noopener"
-            class="flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2.5 text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
-          >
-            <UIcon name="i-lucide-tablet-smartphone" class="size-4" />Kiosk
-          </NuxtLink>
         </div>
       </nav>
 
@@ -4030,12 +4045,12 @@ watch(
       </section>
 
       <!-- DEVICES (AFC-985 Phase 2): the kiosk/scanner registry. -->
-      <section v-if="tab === 'devices'" aria-label="Check-in devices" class="mt-4">
+      <section v-if="tab === 'devices'" aria-label="Kiosk devices" class="mt-4">
         <UCard>
           <template #header>
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 class="text-base font-semibold">Check-in devices</h2>
+                <h2 class="text-base font-semibold">Kiosk devices</h2>
                 <p class="mt-1 text-sm text-gray-500">
                   Every self-service check-in names the device that performed it. A
                   retired device stops immediately; the check-ins it already recorded keep
@@ -4947,7 +4962,78 @@ watch(
               class="size-5 animate-spin text-gray-400"
             />
           </div>
-          <table v-else class="mt-2 w-full text-left text-sm">
+          <div
+            v-if="!budgetError && !budgetsPending && budgetVariance.length > 0"
+            class="mt-3 space-y-2"
+          >
+            <div
+              v-for="line in budgetVariance"
+              :key="`chart-${line.key}`"
+              class="grid grid-cols-[7rem_1fr] items-center gap-2 text-xs"
+            >
+              <span class="truncate capitalize text-gray-500">{{ line.label }}</span>
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <div
+                    class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+                  >
+                    <div
+                      class="h-full rounded-full bg-sky-500"
+                      :style="{
+                        width: `${Math.min(100, ((line.budget ?? 0) / budgetChartMax) * 100)}%`,
+                      }"
+                    />
+                  </div>
+                  <span class="w-16 text-right tabular-nums text-gray-500">
+                    {{ (line.budget ?? 0).toFixed(2) }}
+                  </span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <div
+                    class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+                  >
+                    <div
+                      class="h-full rounded-full"
+                      :class="
+                        line.left !== null && line.left < 0
+                          ? 'bg-red-500'
+                          : 'bg-primary-500'
+                      "
+                      :style="{
+                        width: `${Math.min(100, (line.actual / budgetChartMax) * 100)}%`,
+                      }"
+                    />
+                  </div>
+                  <span
+                    class="w-16 text-right tabular-nums"
+                    :class="
+                      line.left !== null && line.left < 0
+                        ? 'font-medium text-red-600 dark:text-red-400'
+                        : 'text-gray-500'
+                    "
+                  >
+                    {{ line.actual.toFixed(2) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-4 pt-1 text-xs text-gray-500">
+              <span class="flex items-center gap-1">
+                <span class="inline-block size-2 rounded-full bg-sky-500" /> Budget
+              </span>
+              <span class="flex items-center gap-1">
+                <span class="inline-block size-2 rounded-full bg-primary-500" /> Actual
+              </span>
+              <span class="flex items-center gap-1">
+                <span class="inline-block size-2 rounded-full bg-red-500" /> Over budget
+              </span>
+            </div>
+          </div>
+
+          <table
+            v-else-if="!budgetError && !budgetsPending"
+            class="mt-2 w-full text-left text-sm"
+          >
             <thead>
               <tr
                 class="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
@@ -4999,7 +5085,46 @@ watch(
                 </td>
               </tr>
             </tbody>
+            <tfoot>
+              <tr class="border-t-2 border-gray-300 font-semibold dark:border-gray-700">
+                <td class="py-2 pr-2">Total</td>
+                <td class="py-2 pr-2 text-right tabular-nums">
+                  {{ budgetTotals.planned.toFixed(2) }}
+                </td>
+                <td class="py-2 pr-2 text-right tabular-nums">
+                  {{ budgetTotals.actual.toFixed(2) }}
+                </td>
+                <td
+                  class="py-2 pr-2 text-right tabular-nums"
+                  :class="
+                    budgetTotals.left < 0
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-green-600'
+                  "
+                >
+                  {{ budgetTotals.left.toFixed(2) }}
+                </td>
+                <td class="py-2">
+                  <div
+                    class="h-2 min-w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+                  >
+                    <div
+                      class="h-full rounded-full"
+                      :class="budgetTotals.left < 0 ? 'bg-red-500' : 'bg-primary-500'"
+                      :style="{ width: `${Math.min(100, budgetTotals.pct)}%` }"
+                    />
+                  </div>
+                </td>
+              </tr>
+            </tfoot>
           </table>
+          <p
+            v-if="budgetTotals.actual > budgetTotals.planned && budgetTotals.planned > 0"
+            class="mt-2 text-xs font-medium text-red-600 dark:text-red-400"
+          >
+            Spending is over the planned total by
+            {{ (budgetTotals.actual - budgetTotals.planned).toFixed(2) }}.
+          </p>
           <div
             v-if="canRecordExpenses"
             class="mt-3 border-t border-gray-200 pt-3 dark:border-gray-800"

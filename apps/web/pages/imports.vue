@@ -69,6 +69,14 @@ const DOMAINS: readonly DomainCard[] = [
 ]
 
 const api = useApi()
+const rawRequest = useRequestFetch() as unknown as (
+  url: string,
+  options: {
+    method: string
+    body: ArrayBuffer
+    headers: Record<string, string>
+  },
+) => Promise<ImportResult>
 const permissions = usePermissions()
 
 const visibleDomains = computed(() =>
@@ -103,11 +111,16 @@ function pickFile(input: EventTarget | null): void {
     return
   }
   if (picked.size > 2 * 1024 * 1024) {
-    uploadError.value = 'Choose a CSV under 2 MB.'
+    uploadError.value = 'Choose a file under 2 MB.'
     return
   }
-  if (!picked.name.toLowerCase().endsWith('.csv')) {
-    uploadError.value = 'Choose a .csv file.'
+  const name = picked.name.toLowerCase()
+  if (!name.endsWith('.csv') && !name.endsWith('.xlsx')) {
+    uploadError.value = 'Choose a .csv or .xlsx file.'
+    return
+  }
+  if (name.endsWith('.xlsx') && selected.value?.key !== 'people') {
+    uploadError.value = 'The Excel template is only available for People.'
     return
   }
   file.value = picked
@@ -119,11 +132,25 @@ async function submitImport(): Promise<void> {
   uploadError.value = ''
   result.value = null
   try {
-    const csv = await file.value.text()
-    const response = await api.post<ImportResult>(`/api/imports/${selected.value.key}`, {
-      csv,
-    })
-    result.value = response
+    if (file.value.name.toLowerCase().endsWith('.xlsx')) {
+      const buffer = await file.value.arrayBuffer()
+      const response = await rawRequest(`/api/imports/${selected.value.key}`, {
+        method: 'POST',
+        body: buffer,
+        headers: {
+          'content-type':
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+      })
+      result.value = response
+    } else {
+      const csv = await file.value.text()
+      const response = await api.post<ImportResult>(
+        `/api/imports/${selected.value.key}`,
+        { csv },
+      )
+      result.value = response
+    }
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
     uploadError.value =
@@ -145,8 +172,9 @@ function resetResult(): void {
     <header class="mb-6">
       <h1 class="text-xl font-semibold">Data import</h1>
       <p class="mt-1 text-sm text-gray-500">
-        Download the template for a register, fill it, then upload it. Templates carry a
-        header and one example row; delete the example before importing real data.
+        Download the template for a register, fill it, then upload it. People uses an
+        Excel workbook with required headers, branch and enum dropdowns and date checks;
+        the other registers use a CSV with a header and one example row.
       </p>
     </header>
 
@@ -170,19 +198,25 @@ function resetResult(): void {
 
         <div class="mt-4 flex flex-wrap gap-2">
           <UButton
-            :to="`/api/imports/${domain.key}/template`"
+            :to="
+              domain.key === 'people'
+                ? `/api/imports/${domain.key}/template?format=xlsx`
+                : `/api/imports/${domain.key}/template`
+            "
             external
             size="sm"
             color="neutral"
             variant="outline"
             icon="i-lucide-download"
-            label="Download template"
+            :label="
+              domain.key === 'people' ? 'Download Excel template' : 'Download template'
+            "
           />
           <UButton
             v-if="permissions.can(domain.collection, 'create')"
             size="sm"
             icon="i-lucide-upload"
-            label="Import CSV"
+            label="Import file"
             @click="openImport(domain)"
           />
           <UBadge v-else color="neutral" variant="subtle" size="sm">
@@ -213,7 +247,13 @@ function resetResult(): void {
 
           <template v-if="!result">
             <UButton
-              :to="selected ? `/api/imports/${selected.key}/template` : undefined"
+              :to="
+                selected
+                  ? selected.key === 'people'
+                    ? `/api/imports/${selected.key}/template?format=xlsx`
+                    : `/api/imports/${selected.key}/template`
+                  : undefined
+              "
               external
               size="xs"
               color="neutral"
@@ -224,7 +264,7 @@ function resetResult(): void {
             <input
               ref="fileInput"
               type="file"
-              accept=".csv,text/csv"
+              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               class="block w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
               @change="pickFile($event.target)"
             />

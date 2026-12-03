@@ -32,6 +32,13 @@
  *   record, keyed (branch, period).
  */
 
+import {
+  PEOPLE_IMPORT_EXAMPLE,
+  PEOPLE_IMPORT_HEADER,
+  peopleRowPayload,
+  strictDateError,
+} from './people-import'
+
 export const IMPORT_DOMAINS = ['attendance', 'blessings', 'people', 'finance'] as const
 
 export type ImportDomain = (typeof IMPORT_DOMAINS)[number]
@@ -58,6 +65,8 @@ export const IMPORT_TEMPLATES: Record<ImportDomain, ImportTemplate> = {
       'category',
       'male',
       'female',
+      'newcomers_male',
+      'newcomers_female',
       'session_name',
     ],
     example: [
@@ -67,6 +76,8 @@ export const IMPORT_TEMPLATES: Record<ImportDomain, ImportTemplate> = {
       'adults',
       '95',
       '110',
+      '3',
+      '2',
       'Sunday Service',
     ],
   },
@@ -85,24 +96,8 @@ export const IMPORT_TEMPLATES: Record<ImportDomain, ImportTemplate> = {
   },
   people: {
     domain: 'people',
-    header: [
-      'branch_code',
-      'full_name',
-      'phone',
-      'email',
-      'sex',
-      'status',
-      'person_type',
-    ],
-    example: [
-      'OKE-ARO',
-      'Adaeze Okafor',
-      '08031234567',
-      'adaeze@example.com',
-      'female',
-      'active',
-      'member',
-    ],
+    header: [...PEOPLE_IMPORT_HEADER],
+    example: [...PEOPLE_IMPORT_EXAMPLE],
   },
   finance: {
     domain: 'finance',
@@ -214,10 +209,12 @@ export const ATTENDANCE_IMPORT_CATEGORIES = [
   'adults',
   'youth',
   'teachers',
-  'ministers',
-  'altar_workers',
   'avs',
+  'secretaries',
+  'senior_friends',
+  'spillover',
   'visitors',
+  'newcomers',
   'other',
 ] as const
 
@@ -276,7 +273,10 @@ export function validateImportRows(
   if (parsed.header.length === 0) {
     return { valid, errors: [{ row: 0, errors: ['the file is empty'] }] }
   }
-  const missing = template.header.filter((column) => !parsed.header.includes(column))
+  const normalizeHeader = (column: string): string => column.trim().replace(/\s*\*$/, '')
+  const header = parsed.header.map(normalizeHeader)
+  const expected = template.header.map(normalizeHeader)
+  const missing = expected.filter((column) => !header.includes(column))
   if (missing.length > 0) {
     return {
       valid,
@@ -297,11 +297,11 @@ export function validateImportRows(
     }
   }
 
-  const indexOf = (name: string): number => parsed.header.indexOf(name)
+  const indexOf = (name: string): number => header.indexOf(name)
   parsed.rows.forEach((cells, position) => {
     const rowNumber = position + 1
     const values: Record<string, string> = {}
-    for (const column of template.header) {
+    for (const column of expected) {
       values[column] = (cells[indexOf(column)] ?? '').trim()
     }
     const rowErrors: string[] = []
@@ -331,6 +331,12 @@ export function validateImportRows(
       if (!isInt(cell(values, 'male'))) rowErrors.push('male must be a whole number >= 0')
       if (!isInt(cell(values, 'female')))
         rowErrors.push('female must be a whole number >= 0')
+      // Newcomer columns are optional for older files; a present value must
+      // still be a whole number.
+      if (cell(values, 'newcomers_male') && !isInt(cell(values, 'newcomers_male')))
+        rowErrors.push('newcomers_male must be a whole number >= 0')
+      if (cell(values, 'newcomers_female') && !isInt(cell(values, 'newcomers_female')))
+        rowErrors.push('newcomers_female must be a whole number >= 0')
     } else if (domain === 'blessings') {
       if (!branchCode) rowErrors.push('branch_code is required')
       const dateError = checkDate(cell(values, 'service_date'))
@@ -352,7 +358,8 @@ export function validateImportRows(
       }
     } else if (domain === 'people') {
       if (!branchCode) rowErrors.push('branch_code is required')
-      if (!cell(values, 'full_name')) rowErrors.push('full_name is required')
+      if (!cell(values, 'first_name')) rowErrors.push('first_name is required')
+      if (!cell(values, 'last_name')) rowErrors.push('last_name is required')
       if (!cell(values, 'phone') && !cell(values, 'email')) {
         rowErrors.push('phone or email is required (person identity)')
       }
@@ -362,9 +369,15 @@ export function validateImportRows(
       }
       const email = cell(values, 'email')
       if (email && !EMAIL_RE.test(email)) rowErrors.push('email looks invalid')
-      const sex = cell(values, 'sex')
-      if (sex && !['male', 'female'].includes(sex.toLowerCase())) {
-        rowErrors.push('sex must be male or female')
+      for (const key of ['date_of_birth', 'member_since', 'marriage_date']) {
+        const dateError = strictDateError(cell(values, key))
+        if (dateError) rowErrors.push(`${key}: ${dateError}`)
+      }
+      // The shared People schema is the other half of the contract: enums,
+      // ranges and lengths are checked by the same rules the staff form uses.
+      const translated = peopleRowPayload(values, '00000000-0000-0000-0000-000000000000')
+      for (const message of translated.errors) {
+        if (!rowErrors.includes(message)) rowErrors.push(message)
       }
     } else {
       if (!branchCode) rowErrors.push('branch_code is required')

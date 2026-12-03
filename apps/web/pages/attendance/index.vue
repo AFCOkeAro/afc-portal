@@ -76,6 +76,69 @@ const { data: stripCounts } = await useAsyncData('attendance-strip', () =>
   ]),
 )
 
+/* Branch attendance kiosk (AFC-1403): mint a code for a Sunday/special
+   service and optionally send it to the pastor's WhatsApp. The public page
+   writes the same rows this list reads. */
+const kioskBranch = ref(branch.value !== 'all' ? branch.value : '')
+const kioskDate = ref(new Date().toISOString().slice(0, 10))
+const kioskType = ref<'sunday' | 'special'>('sunday')
+const kioskSaving = ref(false)
+const kioskError = ref('')
+const kioskResult = ref<{
+  code: string
+  link: string
+  service_date: string
+  service_type: string
+  expires_at: string
+  send: { sent: boolean; reason: string } | null
+} | null>(null)
+const kioskCopied = ref(false)
+
+const kioskBranchOptions = computed(() =>
+  (branches.data.value ?? []).map((row) => ({
+    label: `${row.name} (${row.code})`,
+    value: row.id,
+  })),
+)
+
+async function createKioskCode(): Promise<void> {
+  kioskSaving.value = true
+  kioskError.value = ''
+  kioskResult.value = null
+  kioskCopied.value = false
+  try {
+    const response = await api.post<{ data: typeof kioskResult.value }>(
+      '/api/attendance/kiosk-codes',
+      {
+        branch: kioskBranch.value || undefined,
+        service_date: kioskDate.value,
+        service_type: kioskType.value,
+        send: true,
+      },
+    )
+    kioskResult.value = response.data
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    kioskError.value =
+      error.fields?.service_date ??
+      error.fields?.branch ??
+      error.message ??
+      'Could not create that kiosk code.'
+  } finally {
+    kioskSaving.value = false
+  }
+}
+
+async function copyKioskLink(): Promise<void> {
+  if (!kioskResult.value) return
+  try {
+    await navigator.clipboard.writeText(kioskResult.value.link)
+    kioskCopied.value = true
+  } catch {
+    kioskCopied.value = false
+  }
+}
+
 const stripItems = computed(() => [
   {
     label: 'Sessions',
@@ -156,6 +219,98 @@ function typeLabel(value: string): string {
     </PageHeader>
 
     <DashboardStrip :items="stripItems" />
+
+    <PermissionGate :collection="COLLECTIONS.sundayServices" action="create">
+      <UCard class="mb-4">
+        <template #header>
+          <div>
+            <h2 class="text-base font-semibold">Branch attendance kiosk</h2>
+            <p class="mt-1 text-sm text-gray-500">
+              Create a no-login link and secret code for a Sunday or special service. The
+              code works only for the branch and date you choose, and expires after 14
+              days.
+            </p>
+          </div>
+        </template>
+        <div class="grid gap-3 sm:grid-cols-4">
+          <UFormField label="Branch">
+            <EntitySelect
+              v-model="kioskBranch"
+              :items="kioskBranchOptions"
+              placeholder="Select branch…"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Service date">
+            <UInput v-model="kioskDate" type="date" class="w-full" />
+          </UFormField>
+          <UFormField label="Service">
+            <USelect
+              v-model="kioskType"
+              :items="[
+                { label: 'Sunday service', value: 'sunday' },
+                { label: 'Special service', value: 'special' },
+              ]"
+              class="w-full"
+            />
+          </UFormField>
+          <div class="flex items-end">
+            <UButton
+              block
+              icon="i-lucide-key-round"
+              label="Create & send code"
+              :loading="kioskSaving"
+              @click="createKioskCode()"
+            />
+          </div>
+        </div>
+
+        <UAlert
+          v-if="kioskError"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          :description="kioskError"
+        />
+
+        <div
+          v-if="kioskResult"
+          class="mt-3 rounded-xl border border-gray-200 p-3 dark:border-gray-800"
+        >
+          <div class="flex flex-wrap items-center gap-3">
+            <div>
+              <p class="text-xs uppercase tracking-wide text-gray-500">Secret code</p>
+              <p class="font-mono text-lg font-semibold tracking-[0.2em]">
+                {{ kioskResult.code }}
+              </p>
+            </div>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs uppercase tracking-wide text-gray-500">Kiosk link</p>
+              <p class="truncate font-mono text-xs">{{ kioskResult.link }}</p>
+            </div>
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              :label="kioskCopied ? 'Copied' : 'Copy link'"
+              icon="i-lucide-copy"
+              @click="copyKioskLink()"
+            />
+          </div>
+          <p class="mt-2 text-xs text-gray-500">
+            {{
+              kioskResult.send && kioskResult.send.sent
+                ? 'Sent to the pastor on WhatsApp.'
+                : kioskResult.send?.reason === 'no_pastor_phone'
+                  ? 'No pastor phone on file — copy the link and send it manually.'
+                  : kioskResult.send?.reason === 'template_pending'
+                    ? 'The WhatsApp template is awaiting Meta approval — copy the link and send it manually for now.'
+                    : 'Copy the link and send it to the pastor.'
+            }}
+          </p>
+        </div>
+      </UCard>
+    </PermissionGate>
 
     <UCard>
       <div class="grid gap-3 sm:grid-cols-3">
