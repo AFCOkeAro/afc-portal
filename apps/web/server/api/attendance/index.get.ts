@@ -21,6 +21,7 @@ const FIELDS = [
   'end_time',
   'venue',
   'speaker',
+  'join_url',
   'headcount_total',
   'headcount_men',
   'headcount_women',

@@ -60,6 +60,8 @@ export const attendanceSessionFormSchema = z.object({
   end_time: optionalTime(),
   venue: optionalText(200),
   speaker: optionalText(36),
+  /** Hybrid breakout link; empty means the single event link/venue applies. */
+  join_url: optionalText(500),
   public_visible: z.boolean().default(true),
   requires_checkout: z.boolean().default(false),
   summary: optionalNote(),
@@ -84,6 +86,7 @@ export const attendanceSessionSchedulePatchSchema = z.object({
   end_time: z.union([timeSchema, z.literal(''), z.null()]).optional(),
   venue: clearableText(200),
   speaker: clearableText(36),
+  join_url: clearableText(500),
   public_visible: z.boolean().optional(),
   requires_checkout: z.boolean().optional(),
   summary: clearableText(4000),

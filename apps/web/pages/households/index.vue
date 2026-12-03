@@ -125,7 +125,7 @@ function formatDate(value: string | null | undefined): string {
     <CustomFormRenderer module="households" class="mt-4" />
 
     <UCard>
-      <div class="grid gap-3 sm:grid-cols-2">
+      <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
         <SearchInput
           v-model="searchInput"
           placeholder="Search household name"

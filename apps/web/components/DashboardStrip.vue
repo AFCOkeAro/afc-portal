@@ -28,7 +28,7 @@ defineProps<{
 
 <template>
   <div
-    class="mb-4 grid gap-3 sm:grid-cols-2"
+    class="mb-4 grid grid-cols-4 gap-2 sm:gap-3"
     :class="items.length >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'"
   >
     <template v-for="item in items" :key="item.label">

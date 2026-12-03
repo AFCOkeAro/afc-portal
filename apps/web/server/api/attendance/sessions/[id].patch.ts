@@ -59,6 +59,8 @@ export default defineEventHandler(async (event) => {
     if (form.end_time !== undefined)
       patch.end_time = form.end_time === '' ? null : form.end_time
     if (form.venue !== undefined) patch.venue = form.venue === '' ? null : form.venue
+    if (form.join_url !== undefined)
+      patch.join_url = form.join_url === '' ? null : form.join_url
     if (form.speaker !== undefined)
       patch.speaker = form.speaker === '' ? null : form.speaker
     if (form.public_visible !== undefined) patch.public_visible = form.public_visible

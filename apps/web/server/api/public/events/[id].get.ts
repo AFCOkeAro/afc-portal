@@ -31,7 +31,11 @@ interface PublicEventRow {
   title: string
   summary: string | null
   description: string | null
+  guidelines_url: string | null
+  guidelines_summary: string | null
   event_type: string
+  event_mode: string
+  meeting_link: string | null
   start_at: string
   end_at: string
   location: string | null
@@ -63,7 +67,11 @@ const PUBLIC_DETAIL_FIELDS = [
   'title',
   'summary',
   'description',
+  'guidelines_url',
+  'guidelines_summary',
   'event_type',
+  'event_mode',
+  'meeting_link',
   'start_at',
   'end_at',
   'location',
@@ -231,6 +239,7 @@ export default defineEventHandler(async (event: H3Event) => {
           end_time: string | null
           venue: string | null
           speaker: string | null
+          join_url: string | null
         }>
       }>(event, '/items/attendance_sessions', {
         accessToken: String(config.directusServerToken ?? ''),
@@ -239,7 +248,8 @@ export default defineEventHandler(async (event: H3Event) => {
             event: { _eq: row.id },
             public_visible: { _eq: true },
           }),
-          fields: 'id,session_name,session_date,start_time,end_time,venue,speaker',
+          fields:
+            'id,session_name,session_date,start_time,end_time,venue,speaker,join_url',
           sort: 'session_date,start_time,session_name',
           limit: -1,
         },
@@ -252,6 +262,7 @@ export default defineEventHandler(async (event: H3Event) => {
         end_time: session.end_time,
         venue: session.venue,
         speaker: session.speaker,
+        join_url: session.join_url,
       }))
     } catch {
       publicSchedule = []
@@ -264,7 +275,11 @@ export default defineEventHandler(async (event: H3Event) => {
       title: row.title,
       summary: row.summary,
       description: row.description,
+      guidelines_url: row.guidelines_url ?? null,
+      guidelines_summary: row.guidelines_summary ?? null,
       event_type: row.event_type,
+      event_mode: row.event_mode,
+      meeting_link: row.meeting_link,
       start_at: row.start_at,
       end_at: row.end_at,
       location: row.location,

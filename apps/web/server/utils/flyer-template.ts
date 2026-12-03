@@ -30,7 +30,7 @@ export interface FlyerTemplate {
   accentColor: string
   backgroundColor: string
   inkColor: string
-  /** Top-left strap line; the logo sits on its right. */
+  /** Top-left strap line; empty hides the line entirely. */
   headerText: string
   /** Optional logo image (data URL or https). Empty uses the church seal. */
   logoUrl: string
@@ -52,6 +52,12 @@ export interface FlyerTemplate {
   /** Let long registrant names/roles wrap instead of shrinking to one line. */
   nameWrap: boolean
   roleWrap: boolean
+  /** Placeholder text for the public Role or company field. */
+  rolePlaceholder: string
+  /** Whether the public flyer form shows the Role or company field. */
+  showRoleField: boolean
+  /** Draw the white plate behind the logo. Off for transparent marks. */
+  logoBackground: boolean
 }
 
 const MAX_BACKGROUND_BYTES = 2_500_000
@@ -107,7 +113,12 @@ export function normalizeFlyerTemplate(
     accentColor: color(raw.accentColor, '#F5BE00'),
     backgroundColor: color(raw.backgroundColor, '#090B19'),
     inkColor: color(raw.inkColor, '#FFFFFF'),
-    headerText: text(raw.headerText, 'APOSTOLIC FAITH CHURCH · OKE ARO · PATHWAY', 120),
+    // An empty header is a deliberate choice: spaces must not fall back to
+    // the default line, or the admin can never remove it.
+    headerText:
+      typeof raw.headerText === 'string'
+        ? raw.headerText.replace(/\s+/g, ' ').trim().slice(0, 120)
+        : 'APOSTOLIC FAITH CHURCH · OKE ARO · PATHWAY',
     logoUrl: background(raw.logoUrl),
     headline: text(raw.headline, 'I’m attending', 80),
     title: text(raw.title, 'PATHWAY', 60),
@@ -126,6 +137,9 @@ export function normalizeFlyerTemplate(
     inviteText: typeof raw.inviteText === 'string' ? raw.inviteText.slice(0, 120) : '',
     nameWrap: raw.nameWrap === true,
     roleWrap: raw.roleWrap === true,
+    rolePlaceholder: text(raw.rolePlaceholder, 'Role or company', 70),
+    showRoleField: raw.showRoleField !== false,
+    logoBackground: raw.logoBackground !== false,
   }
 }
 

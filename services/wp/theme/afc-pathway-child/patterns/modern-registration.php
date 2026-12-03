@@ -557,6 +557,20 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
           </div>
         </section>
 
+        <section class="submit-card" id="afc-guidelines" aria-labelledby="afc-guidelines-title" hidden>
+          <div>
+            <h2 class="form-section__title" id="afc-guidelines-title" style="margin:0">Event guidelines</h2>
+            <p class="form-section__hint" style="margin-top:2px">
+              <a id="afc-guidelines-link" href="#" target="_blank" rel="noopener">Read the full guidelines</a>
+            </p>
+          </div>
+          <ul id="afc-guidelines-list" class="next-steps" style="list-style:disc;padding-left:20px"></ul>
+          <label style="display:flex;gap:10px;align-items:flex-start;margin-top:12px">
+            <input type="checkbox" id="afc-guidelines-accept" style="margin-top:4px">
+            <span>I have read and accept the event guidelines.</span>
+          </label>
+        </section>
+
         <section class="submit-card" aria-labelledby="afc-submit-title">
           <div>
             <h2 class="form-section__title" id="afc-submit-title" style="margin:0">Before you submit</h2>

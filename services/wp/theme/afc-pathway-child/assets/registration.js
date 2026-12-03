@@ -420,6 +420,21 @@
   form.addEventListener('submit', async function (event) {
     event.preventDefault()
     if (submitting) return
+    var guidelinesBox = document.getElementById('afc-guidelines')
+    var guidelinesAccept = document.getElementById('afc-guidelines-accept')
+    if (
+      guidelinesBox &&
+      !guidelinesBox.hidden &&
+      guidelinesAccept &&
+      !guidelinesAccept.checked
+    ) {
+      showStatus(
+        'Tick “I have read and accept the event guidelines” before submitting.',
+        'error',
+      )
+      guidelinesBox.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
+    }
     submitting = true
     var submitButton = form.querySelector('[type="submit"]')
     if (submitButton) submitButton.disabled = true
@@ -951,6 +966,44 @@
       })
     }
 
+    function applyGuidelines(data) {
+      var box = document.getElementById('afc-guidelines')
+      if (!box || !data) return
+      var url = typeof data.guidelines_url === 'string' ? data.guidelines_url.trim() : ''
+      var summary =
+        typeof data.guidelines_summary === 'string' ? data.guidelines_summary.trim() : ''
+      if (!url && !summary) {
+        box.hidden = true
+        return
+      }
+      var link = document.getElementById('afc-guidelines-link')
+      if (link) {
+        if (url) {
+          link.href = url
+          link.hidden = false
+        } else {
+          link.hidden = true
+        }
+      }
+      var list = document.getElementById('afc-guidelines-list')
+      if (list) {
+        list.textContent = ''
+        summary
+          .split(/\n+/)
+          .map(function (line) {
+            return line.replace(/^[-*•]\s*/, '').trim()
+          })
+          .filter(Boolean)
+          .forEach(function (line) {
+            var item = document.createElement('li')
+            item.textContent = line
+            list.appendChild(item)
+          })
+        list.hidden = list.children.length === 0
+      }
+      box.hidden = false
+    }
+
     function applyScheduleData(rows) {
       scheduleData = Array.isArray(rows) ? rows : []
       scheduleData.forEach(function (row) {
@@ -981,6 +1034,7 @@
         })
         .then(function (body) {
           applyScheduleData((body && body.data && body.data.schedule) || [])
+          applyGuidelines(body && body.data)
         })
         .catch(function () {
           if (daysEl) {
@@ -995,6 +1049,7 @@
         })
         .then(function (body) {
           applyScheduleData((body && body.data && body.data.schedule) || [])
+          applyGuidelines(body && body.data)
         })
         .catch(function () {
           if (daysEl) {

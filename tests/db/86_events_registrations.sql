@@ -407,6 +407,10 @@ DELETE FROM event_budgets WHERE category_key IN ('resources', 'admin_secretariat
 DELETE FROM expense_categories WHERE key IN ('resources', 'admin_secretariat');
 \i services/directus/schema/migrations/rollback/20261028_0045_event_budgets.down.sql
 
+-- 0115 teams reference events; remove the team register before rebuilding the
+-- bare 0021 events table. Suite 114 re-applies 0115 later.
+DROP TABLE IF EXISTS event_teams CASCADE;
+
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 
 DO $$

@@ -29,6 +29,7 @@ interface ScheduleSession {
   end_time: string | null
   venue: string | null
   speaker: string | null
+  join_url: string | null
   public_visible: boolean
   requires_checkout: boolean
   summary: string | null
@@ -132,6 +133,7 @@ function blankSession() {
     end_time: '',
     venue: '',
     speaker: '',
+    join_url: '',
     public_visible: true,
     requires_checkout: false,
     summary: '',
@@ -389,6 +391,9 @@ async function createSession(): Promise<void> {
         ? {}
         : { venue: newSession.value.venue.trim() }),
       ...(newSession.value.speaker === '' ? {} : { speaker: newSession.value.speaker }),
+      ...(newSession.value.join_url.trim() === ''
+        ? {}
+        : { join_url: newSession.value.join_url.trim() }),
       public_visible: newSession.value.public_visible,
       requires_checkout: newSession.value.requires_checkout,
       headcount_men: 0,
@@ -520,6 +525,7 @@ function beginEdit(session: ScheduleSession): void {
     end_time: session.end_time ? session.end_time.slice(0, 5) : '',
     venue: session.venue ?? '',
     speaker: session.speaker ?? '',
+    join_url: session.join_url ?? '',
     public_visible: session.public_visible !== false,
     requires_checkout: session.requires_checkout === true,
     summary: session.summary ?? '',
@@ -555,6 +561,8 @@ async function saveSession(id: string): Promise<void> {
       end_time: editForm.value.end_time === '' ? null : editForm.value.end_time,
       venue: editForm.value.venue.trim() === '' ? null : editForm.value.venue.trim(),
       speaker: editForm.value.speaker === '' ? null : editForm.value.speaker,
+      join_url:
+        editForm.value.join_url.trim() === '' ? null : editForm.value.join_url.trim(),
       public_visible: editForm.value.public_visible,
       requires_checkout: editForm.value.requires_checkout,
       summary: editForm.value.summary.trim() === '' ? null : editForm.value.summary,
@@ -688,6 +696,12 @@ onMounted(() => {
                 placeholder="e.g. Main hall"
                 class="w-full"
               />
+            </UFormField>
+            <UFormField
+              label="Join link"
+              hint="Hybrid breakout only; leave blank for a single hall."
+            >
+              <UInput v-model="editForm.join_url" type="url" class="w-full" />
             </UFormField>
             <UFormField label="Speaker">
               <USelect
@@ -929,6 +943,13 @@ onMounted(() => {
             placeholder="e.g. Main hall / Room 1"
             class="w-full"
           />
+        </UFormField>
+        <UFormField
+          label="Join link"
+          class="w-56"
+          hint="Hybrid breakout only; blank for a single hall."
+        >
+          <UInput v-model="newSession.join_url" type="url" class="w-full" />
         </UFormField>
         <UFormField label="Speaker" class="w-48">
           <USelect v-model="newSession.speaker" :items="speakerOptions" class="w-full" />

@@ -30,6 +30,8 @@ function empty() {
     event_type: 'other',
     event_mode: 'physical',
     meeting_link: '',
+    guidelines_url: '',
+    guidelines_summary: '',
     branch: canCreateAreaWide.value ? 'area' : (props.branches[0]?.id ?? ''),
     start_at: '',
     end_at: '',
@@ -134,6 +136,8 @@ watch(
         event_type: row.event_type,
         event_mode: row.event_mode ?? 'physical',
         meeting_link: row.meeting_link ?? '',
+        guidelines_url: row.guidelines_url ?? '',
+        guidelines_summary: row.guidelines_summary ?? '',
         branch:
           row.branch ??
           (canCreateAreaWide.value ? 'area' : (props.branches[0]?.id ?? '')),
@@ -265,14 +269,20 @@ async function submit(): Promise<void> {
               :items="[
                 { label: 'Physical (venue)', value: 'physical' },
                 { label: 'Virtual (meeting link)', value: 'virtual' },
+                { label: 'Hybrid (venue + meeting link)', value: 'hybrid' },
               ]"
               class="w-full"
             />
           </UFormField>
           <UFormField
-            v-if="form.event_mode === 'virtual'"
+            v-if="form.event_mode === 'virtual' || form.event_mode === 'hybrid'"
             label="Meeting link"
-            required
+            :required="form.event_mode === 'virtual'"
+            :hint="
+              form.event_mode === 'hybrid'
+                ? 'Optional when every breakout has its own link.'
+                : undefined
+            "
             :error="fieldErrors.meeting_link"
           >
             <UInput
@@ -297,7 +307,7 @@ async function submit(): Promise<void> {
           <UTextarea v-model="form.summary" :rows="3" class="w-full" />
         </UFormField>
 
-        <template v-if="form.event_mode === 'physical'">
+        <template v-if="form.event_mode !== 'virtual'">
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField label="Location" :error="fieldErrors.location">
               <UInput v-model="form.location" class="w-full" />
@@ -316,12 +326,44 @@ async function submit(): Promise<void> {
           </UFormField>
         </template>
         <UAlert
-          v-else
+          v-else-if="form.event_mode === 'virtual'"
           color="info"
           variant="subtle"
           title="Virtual event"
           description="No venue or capacity. Attendees receive the meeting link from the event team."
         />
+        <UAlert
+          v-else
+          color="info"
+          variant="subtle"
+          title="Hybrid event"
+          description="Keep the venue and add the main meeting link. If the programme has breakout sessions, add a join link to each breakout; otherwise the main link is used for the hall."
+        />
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField
+            label="Guidelines link"
+            hint="Public page the registration form links to."
+          >
+            <UInput
+              v-model="form.guidelines_url"
+              type="url"
+              placeholder="https://…"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Guideline bullets"
+            hint="One or two short lines per bullet; shown before the registration form is submitted."
+          >
+            <UTextarea
+              v-model="form.guidelines_summary"
+              :rows="3"
+              class="w-full"
+              placeholder="Bring your Bible, pen and notepad&#10;Wear the team colour for bonding"
+            />
+          </UFormField>
+        </div>
 
         <details class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
           <summary class="cursor-pointer text-sm font-medium">
@@ -442,7 +484,7 @@ async function submit(): Promise<void> {
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
               <UCheckbox
-                v-if="form.event_mode === 'physical'"
+                v-if="form.event_mode !== 'virtual'"
                 v-model="form.is_residential"
                 label="Residential event (open Accommodation)"
               />
