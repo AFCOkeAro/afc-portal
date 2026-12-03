@@ -136,11 +136,15 @@ export async function loadAccommodation(
     })
   }
 
+  // Read the event through the server token but keep the caller's scope
+  // predicate. A role's event read policy may not list newer columns such as
+  // is_residential; using the caller token here made the whole Accommodation
+  // tab fail with "Directus request to /items/events failed".
   const eventRow = await findScopedItem<{
     id: string
     title: string
     is_residential: boolean
-  }>(event, scope, 'events', eventId, {
+  }>(event, { ...scope, token }, 'events', eventId, {
     fields: ['id', 'title', 'is_residential'],
     scope: eventScopeFilter(scope),
   })

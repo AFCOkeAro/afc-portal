@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CalendarItemType } from '@afc/shared'
-import { CALENDAR_TYPE_META, calendarDotClass, calendarPillClass } from '@afc/shared'
+import { CALENDAR_TYPE_META, calendarPillClass } from '@afc/shared'
 import {
   isCalendarView,
   isISODate,
@@ -263,7 +263,7 @@ const stripItems = computed(() => {
         :aria-pressed="itemType === type"
         @click="toggleType(type)"
       >
-        <span :class="['size-2 rounded-full', calendarDotClass(type)]" />
+        <UIcon :name="meta.icon" class="size-3.5" aria-hidden="true" />
         {{ meta.label }}
         <span class="text-gray-500 dark:text-gray-400">{{
           legendCounts[type] ?? 0
@@ -291,9 +291,9 @@ const stripItems = computed(() => {
           :aria-label="`Show ${CALENDAR_TYPE_META[type]?.label ?? type}`"
           @change="toggleHidden(type)"
         />
-        <span
-          class="inline-block size-2 rounded-full"
-          :class="calendarDotClass(type)"
+        <UIcon
+          :name="CALENDAR_TYPE_META[type]?.icon ?? 'i-lucide-circle'"
+          class="size-3.5"
           aria-hidden="true"
         />
         {{ CALENDAR_TYPE_META[type]?.label ?? type }}

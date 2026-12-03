@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "AFC Church Portal — Nuxt 3 SSR frontend.",
+  "description": "AFC Church Portal \u2014 Nuxt 3 SSR frontend.",
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",
@@ -19,6 +19,7 @@
     "@paulmillr/qr": "^0.3.0",
     "ics": "^3.12.1",
     "jsqr": "1.4.0",
+    "leaflet": "^1.9.4",
     "mjml": "^4.15.3",
     "nodemailer": "^7.0.13",
     "nuxt": "3.21.11",
@@ -28,6 +29,7 @@
   "devDependencies": {
     "@nuxt/eslint": "1.17.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/leaflet": "^1.9.12",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.11.0",
     "eslint": "^10.12.0",

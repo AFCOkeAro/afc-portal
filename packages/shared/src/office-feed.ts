@@ -64,6 +64,8 @@ export interface CalendarTypeMeta {
   pill: string
   /** Solid dot for legends. */
   dot: string
+  /** Lucide icon that identifies the type on the calendar. */
+  icon: string
 }
 
 export const CALENDAR_TYPE_META: Record<CalendarItemType, CalendarTypeMeta> = {
@@ -71,41 +73,49 @@ export const CALENDAR_TYPE_META: Record<CalendarItemType, CalendarTypeMeta> = {
     label: 'Service',
     pill: 'bg-purple-100 text-purple-900 dark:bg-purple-950 dark:text-purple-200',
     dot: 'bg-purple-500',
+    icon: 'i-lucide-church',
   },
   event: {
     label: 'Event',
     pill: 'bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-200',
     dot: 'bg-blue-500',
+    icon: 'i-lucide-calendar-days',
   },
   programme: {
     label: 'Programme',
     pill: 'bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200',
     dot: 'bg-green-500',
+    icon: 'i-lucide-presentation',
   },
   celebration: {
     label: 'Celebration',
     pill: 'bg-pink-100 text-pink-900 dark:bg-pink-950 dark:text-pink-200',
     dot: 'bg-pink-500',
+    icon: 'i-lucide-party-popper',
   },
   birthday: {
     label: 'Birthday',
     pill: 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200',
     dot: 'bg-rose-500',
+    icon: 'i-lucide-cake',
   },
   anniversary: {
     label: 'Anniversary',
     pill: 'bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-200',
     dot: 'bg-orange-500',
+    icon: 'i-lucide-heart',
   },
   task: {
     label: 'Task',
     pill: 'bg-cyan-100 text-cyan-900 dark:bg-cyan-950 dark:text-cyan-200',
     dot: 'bg-cyan-500',
+    icon: 'i-lucide-square-check',
   },
   marriage: {
     label: 'Marriage',
     pill: 'bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-200',
     dot: 'bg-teal-500',
+    icon: 'i-lucide-heart-handshake',
   },
 }
 
