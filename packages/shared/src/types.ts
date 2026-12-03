@@ -293,9 +293,11 @@ export interface EventRecord {
   slug: string | null
   summary: string | null
   description: string | null
+  guidelines_url: string | null
+  guidelines_summary: string | null
   event_type: 'service' | 'summit' | 'camp' | 'training' | 'outreach' | 'social' | 'other'
-  /** Physical (venue) or virtual (meeting link, no seats/venue). */
-  event_mode: 'physical' | 'virtual'
+  /** Physical (venue), virtual (meeting link) or hybrid (venue + link). */
+  event_mode: 'physical' | 'virtual' | 'hybrid'
   /** Virtual meeting URL; null for physical events. */
   meeting_link: string | null
   /** Null is an area-wide event (data-model §3.1). */

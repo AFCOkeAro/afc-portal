@@ -159,13 +159,13 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
             <div class="flyer-controls">
               <div class="afc-field">
                 <label class="afc-field__label" for="afc-flyer-photo">Your photo</label>
-                <input class="afc-input afc-input--file" id="afc-flyer-photo" type="file" accept="image/jpeg,image/png,image/webp">
-                <p class="afc-field__help">JPG, PNG or WebP · max 10 MB · a clear portrait works best.</p>
+                <input class="afc-input afc-input--file" id="afc-flyer-photo" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime">
+                <p class="afc-field__help">Photo or a short video · max 10 MB · a clear, well-lit portrait works best.</p>
               </div>
 
               <div class="afc-field">
                 <label class="afc-field__label" for="afc-flyer-name">Your name <span class="afc-field__req">*</span></label>
-                <input class="afc-input" id="afc-flyer-name" type="text" maxlength="70" placeholder="Your name">
+                <input class="afc-input" id="afc-flyer-name" type="text" maxlength="70" placeholder="Your Name">
               </div>
               <div class="afc-field">
                 <label class="afc-field__label" for="afc-flyer-role">Role or company <span class="afc-field__optional">optional</span></label>

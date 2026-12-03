@@ -28,7 +28,10 @@ interface PublicEvent {
     end_time: string | null
     venue: string | null
     speaker: string | null
+    join_url: string | null
   }> | null
+  event_mode?: string | null
+  meeting_link?: string | null
 }
 
 const route = useRoute()
@@ -50,6 +53,12 @@ try {
 const event = computed(() => data.value?.data ?? null)
 
 type PublicScheduleSession = NonNullable<PublicEvent['schedule']>[number]
+
+const hasSessionLinks = computed(() =>
+  (event.value?.schedule ?? []).some(
+    (session: PublicScheduleSession) => Boolean(session.join_url),
+  ),
+)
 
 const scheduleDays = computed(() => {
   const sessions = event.value?.schedule ?? []
@@ -309,9 +318,34 @@ function formatDate(value: string | null): string {
               <span v-if="session.venue" class="text-xs text-gray-500">
                 · {{ session.venue }}
               </span>
+              <a
+                v-if="session.join_url"
+                :href="session.join_url"
+                target="_blank"
+                rel="noopener"
+                class="ml-auto text-xs font-medium text-primary-600 hover:underline"
+              >
+                Join this session
+              </a>
             </div>
           </li>
         </ul>
+        <p
+          v-if="
+            event.meeting_link &&
+            !hasSessionLinks
+          "
+          class="mt-3 text-sm"
+        >
+          <a
+            :href="event.meeting_link"
+            target="_blank"
+            rel="noopener"
+            class="font-medium text-primary-600 hover:underline"
+          >
+            Join online
+          </a>
+        </p>
       </section>
 
       <section

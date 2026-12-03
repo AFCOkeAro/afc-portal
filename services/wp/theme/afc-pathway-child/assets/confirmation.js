@@ -730,6 +730,9 @@
     locationText: '',
     freeText: '',
     inviteText: '',
+    rolePlaceholder: 'Role or company',
+    showRoleField: true,
+    logoBackground: true,
   }
   if (canvas && sealUrl) {
     seal = new Image()
@@ -912,10 +915,12 @@
     var width = canvas.width
     var height = canvas.height
     var palette = designPalette()
-    var name = (nameInput ? nameInput.value.trim() : '') || 'Your name'
+    var name = (nameInput ? nameInput.value.trim() : '') || 'Your Name'
+    var roleVisible = roleInput && roleInput.closest('.afc-field')
     var role =
-      (roleInput ? roleInput.value.trim() : '') ||
-      'PATHWAY · Youth Summit + Teen Camp 2026'
+      (roleInput && (!roleVisible || !roleVisible.hidden) ? roleInput.value.trim() : '') ||
+      flyerText.rolePlaceholder ||
+      'Role or company'
     var eventTitle =
       (context && context.event && context.event.title) || 'Youth Summit + Teen Camp 2026'
     var eventDate = context
@@ -964,14 +969,16 @@
     }
 
     ctx.textAlign = 'left'
-    var headerSize = fitText(ctx, flyerText.headerText, 740, 24, bodyFont, 18)
-    ctx.fillStyle = palette.accent
-    ctx.font = '600 ' + headerSize + 'px ' + bodyFont
-    var headerValue = flyerText.headerText
-    if (ctx.measureText(headerValue).width > 740) {
-      headerValue = truncateLine(ctx, headerValue, 740, headerSize, bodyFont)
+    if (flyerText.headerText) {
+      var headerSize = fitText(ctx, flyerText.headerText, 740, 24, bodyFont, 18)
+      ctx.fillStyle = palette.accent
+      ctx.font = '600 ' + headerSize + 'px ' + bodyFont
+      var headerValue = flyerText.headerText
+      if (ctx.measureText(headerValue).width > 740) {
+        headerValue = truncateLine(ctx, headerValue, 740, headerSize, bodyFont)
+      }
+      ctx.fillText(headerValue, 84, 78)
     }
-    ctx.fillText(headerValue, 84, 78)
 
     var headlineSize = fitText(ctx, flyerText.headline, 912, 58, displayFont, 28)
     ctx.fillStyle = palette.ink
@@ -1153,9 +1160,11 @@
 
     var mark = logoImage || seal
     if (mark && mark.width > 0 && mark.height > 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.94)'
-      roundRect(ctx, 858, 40, 150, 108, 16)
-      ctx.fill()
+      if (flyerText.logoBackground !== false) {
+        ctx.fillStyle = 'rgba(255,255,255,0.94)'
+        roundRect(ctx, 858, 40, 150, 108, 16)
+        ctx.fill()
+      }
       var markWidth = 124
       var markHeight = (mark.height / mark.width) * markWidth
       ctx.drawImage(mark, 871, 52 + (84 - markHeight) / 2, markWidth, markHeight)
@@ -1223,9 +1232,14 @@
     if (typeof template.footer3 === 'string' && template.footer3.trim()) {
       flyerText.footer3 = template.footer3
     }
-    if (typeof template.headerText === 'string' && template.headerText.trim()) {
-      flyerText.headerText = template.headerText
+    if (typeof template.headerText === 'string') {
+      flyerText.headerText = template.headerText.trim()
     }
+    if (typeof template.rolePlaceholder === 'string' && template.rolePlaceholder.trim()) {
+      flyerText.rolePlaceholder = template.rolePlaceholder.trim()
+    }
+    flyerText.showRoleField = template.showRoleField !== false
+    flyerText.logoBackground = template.logoBackground !== false
     flyerText.showDate = template.showDate !== false
     flyerText.showLocation = template.showLocation !== false
     flyerText.showFreeEntry = template.showFreeEntry !== false
@@ -1261,6 +1275,11 @@
 
   function prefillFlyer() {
     if (nameInput && !nameInput.value && inviterName) nameInput.value = inviterName
+    if (roleInput) {
+      roleInput.placeholder = flyerText.rolePlaceholder || 'Role or company'
+      var roleField = roleInput.closest('.afc-field')
+      if (roleField) roleField.hidden = flyerText.showRoleField === false
+    }
     drawFlyer()
   }
 
@@ -1566,7 +1585,41 @@
       var file = photoInput.files && photoInput.files[0]
       if (!file) return
       if (file.size > 10 * 1024 * 1024) {
-        showStatus(flyerStatus, 'Choose a photo under 10 MB.', true)
+        showStatus(flyerStatus, 'Choose a photo or video under 10 MB.', true)
+        return
+      }
+      if (file.type && file.type.indexOf('video/') === 0) {
+        // A short video is accepted as a portrait source: take a frame near
+        // the start and use it for the static flyer.
+        var url = URL.createObjectURL(file)
+        var video = document.createElement('video')
+        video.muted = true
+        video.playsInline = true
+        video.preload = 'metadata'
+        video.onloadedmetadata = function () {
+          var at = Math.min(0.6, Math.max(0.1, (video.duration || 1) / 3))
+          video.currentTime = at
+        }
+        video.onseeked = function () {
+          var max = 1200
+          var scale = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight))
+          var canvas = document.createElement('canvas')
+          canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+          canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+          var context = canvas.getContext('2d')
+          if (context) {
+            context.drawImage(video, 0, 0, canvas.width, canvas.height)
+            photo = canvas
+            drawFlyer()
+            showStatus(flyerStatus, 'Video frame added — you can try another clip or a photo.', false)
+          }
+          URL.revokeObjectURL(url)
+        }
+        video.onerror = function () {
+          URL.revokeObjectURL(url)
+          showStatus(flyerStatus, 'That video could not be read. Try a short MP4 or a photo.', true)
+        }
+        video.src = url
         return
       }
       var reader = new FileReader()

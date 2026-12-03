@@ -47,9 +47,12 @@ export const eventFormSchema = z
     title: z.string().trim().min(1, 'Title is required').max(200),
     summary: optionalText(500),
     description: optionalNote(),
+    /** Public guidelines page and the short bullets shown before registering. */
+    guidelines_url: optionalText(500),
+    guidelines_summary: optionalText(2000),
     event_type: z.enum(EVENT_TYPES).default('other'),
     /** Physical events carry a venue; virtual events carry a meeting link. */
-    event_mode: z.enum(['physical', 'virtual']).default('physical'),
+    event_mode: z.enum(['physical', 'virtual', 'hybrid']).default('physical'),
     /** Virtual meeting URL. Required when event_mode is virtual. */
     meeting_link: optionalText(500),
     /** Omitted for an area-wide event (data-model §3.1). */
@@ -210,9 +213,14 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     title: form.title,
     summary: form.summary ?? null,
     description: form.description ?? null,
+    guidelines_url: form.guidelines_url ?? null,
+    guidelines_summary: form.guidelines_summary ?? null,
     event_type: form.event_type,
     event_mode: form.event_mode,
-    meeting_link: form.event_mode === 'virtual' ? (form.meeting_link ?? null) : null,
+    meeting_link:
+      form.event_mode === 'virtual' || form.event_mode === 'hybrid'
+        ? (form.meeting_link ?? null)
+        : null,
     branch: form.branch ?? null,
     start_at: form.start_at,
     end_at: form.end_at,

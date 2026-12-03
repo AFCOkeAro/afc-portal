@@ -1,0 +1,222 @@
+import { createError } from 'h3'
+import nodemailer from 'nodemailer'
+import {
+  eventScopeFilter,
+  findScopedItem,
+  getPortalScope,
+  listItems,
+  requireCan,
+} from '../../../../utils/portal'
+import { ticketQrPng } from '../../../../utils/ticket-delivery'
+
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function bulletLines(value: string | null | undefined): string[] {
+  return String(value ?? '')
+    .split('\n')
+    .map((line) => line.replace(/^[-*•]\s*/, '').trim())
+    .filter(Boolean)
+}
+
+/**
+ * POST /api/events/:id/teams/notify — send each assigned participant their
+ * team, colour, QR, room and the event guidelines/packing list. This is the
+ * email that makes the team colour useful for the bonding activity.
+ */
+export default defineEventHandler(async (event) => {
+  const scope = await getPortalScope(event)
+  requireCan(scope, 'events', 'update')
+  requireCan(scope, 'event_registrations', 'read')
+  const id = getRouterParam(event, 'id')
+  if (!id) throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
+
+  const eventRow = await findScopedItem<{
+    id: string
+    title: string
+    start_at: string
+    end_at: string | null
+    location: string | null
+    guidelines_url: string | null
+    guidelines_summary: string | null
+  }>(event, scope, 'events', id, {
+    fields: [
+      'id',
+      'title',
+      'start_at',
+      'end_at',
+      'location',
+      'guidelines_url',
+      'guidelines_summary',
+    ],
+    scope: eventScopeFilter(scope),
+  })
+
+  const teams = await listItems<{
+    id: string
+    name: string
+    color_name: string | null
+    color_hex: string | null
+  }>(event, scope, 'event_teams', {
+    filter: { event: { _eq: id } },
+    fields: ['id', 'name', 'color_name', 'color_hex'],
+    limit: -1,
+  })
+  const teamMap = new Map(teams.data.map((team) => [String(team.id), team]))
+
+  const registrations = await listItems<Record<string, unknown>>(
+    event,
+    scope,
+    'event_registrations',
+    {
+      filter: { event: { _eq: id }, team: { _nnull: true } },
+      fields: [
+        'id',
+        'registrant_first_name',
+        'registrant_last_name',
+        'email',
+        'ticket_code',
+        'team',
+        'registration_status',
+      ],
+      limit: -1,
+    },
+  )
+
+  const allocations = await listItems<{ registration: string; room: string }>(
+    event,
+    scope,
+    'event_room_allocations',
+    {
+      filter: { registration: { _in: registrations.data.map((row) => String(row.id)) } },
+      fields: ['registration', 'room'],
+      limit: -1,
+    },
+  ).catch(() => ({ data: [] as Array<{ registration: string; room: string }> }))
+  const rooms = await listItems<{ id: string; name: string }>(
+    event,
+    scope,
+    'event_rooms',
+    {
+      filter: { event: { _eq: id } },
+      fields: ['id', 'name'],
+      limit: -1,
+    },
+  ).catch(() => ({ data: [] as Array<{ id: string; name: string }> }))
+  const roomNames = new Map(rooms.data.map((room) => [String(room.id), room.name]))
+  const roomByRegistration = new Map(
+    allocations.data.map((row) => [
+      String(row.registration),
+      roomNames.get(String(row.room)) ?? null,
+    ]),
+  )
+
+  const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
+  const smtpPort = Number(process.env.NUXT_SMTP_PORT ?? 587)
+  const smtpUser = String(process.env.NUXT_SMTP_USER ?? '')
+  const smtpPassword = String(process.env.NUXT_SMTP_PASSWORD ?? '')
+  if (!smtpHost || !smtpUser || !smtpPassword) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Mail transport is not configured',
+      data: { code: 'team_mail_unavailable' },
+    })
+  }
+  const transporter = nodemailer.createTransport({
+    host: smtpHost,
+    port: smtpPort,
+    secure: String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() === 'true',
+    auth: { user: smtpUser, pass: smtpPassword },
+  })
+  const from = String(
+    process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
+  )
+  const guidelines = bulletLines(eventRow.guidelines_summary)
+  const when = new Date(eventRow.start_at).toLocaleString('en-NG', {
+    timeZone: 'Africa/Lagos',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+
+  let sent = 0
+  let skipped = 0
+  const failures: string[] = []
+  for (const row of registrations.data) {
+    const team = teamMap.get(String(row.team ?? ''))
+    const email = String(row.email ?? '').trim()
+    if (!team || !email) {
+      skipped += 1
+      continue
+    }
+    const name =
+      `${row.registrant_first_name ?? ''} ${row.registrant_last_name ?? ''}`.trim() ||
+      'Participant'
+    const colour = team.color_name ? ` — ${team.color_name}` : ''
+    const room = roomByRegistration.get(String(row.id))
+    const code = String(row.ticket_code ?? '')
+    const html = `<div style="font-family:Arial,sans-serif;color:#111;line-height:1.6;max-width:600px;margin:auto">
+      <h1 style="font-size:22px">${esc(eventRow.title)}</h1>
+      <p>Hello ${esc(name)},</p>
+      <p>Your team for the bonding activities is
+        <strong>${esc(team.name)}${esc(colour)}</strong>.
+        Please bring an outfit or accessory in that colour.</p>
+      ${
+        code
+          ? `<p><strong>Ticket code: ${esc(code)}</strong></p><img src="cid:ticket-qr" alt="QR code" width="180" height="180"/>`
+          : ''
+      }
+      <p><strong>When:</strong> ${esc(when)}<br/><strong>Venue:</strong> ${esc(eventRow.location ?? 'To be confirmed')}</p>
+      ${room ? `<p><strong>Room:</strong> ${esc(room)} <span style="color:#666">(temporary allocation)</span></p>` : ''}
+      <p><strong>What to bring</strong></p>
+      <ul>
+        <li>Bible</li><li>Pen and notepad</li>
+        <li>Clothes for the weather and modest dressing</li>
+        <li>An outfit or accessory in your team colour${esc(colour)}</li>
+        <li>Personal toiletries and any medication you need</li>
+      </ul>
+      <p><strong>Guidelines</strong></p>
+      ${guidelines.length > 0 ? `<ul>${guidelines.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>` : '<p>Follow the event team’s instructions on site.</p>'}
+      ${eventRow.guidelines_url ? `<p><a href="${esc(eventRow.guidelines_url)}">Read the full guidelines</a></p>` : ''}
+      <p>See you there.</p>
+      <p style="color:#555;font-size:13px">Apostolic Faith Church, Oke Aro</p>
+    </div>`
+    const text =
+      `Hello ${name},\n\nYour team is ${team.name}${colour}. Please bring something in that colour.\n` +
+      (code ? `Ticket code: ${code}\n` : '') +
+      `When: ${when}\nVenue: ${eventRow.location ?? 'To be confirmed'}\n` +
+      (room ? `Room: ${room} (temporary)\n` : '') +
+      `Bring: Bible, pen, notepad, weather-appropriate clothes, team-colour outfit, toiletries.\n` +
+      (guidelines.length ? `Guidelines:\n- ${guidelines.join('\n- ')}\n` : '') +
+      (eventRow.guidelines_url ? `Full guidelines: ${eventRow.guidelines_url}\n` : '')
+    try {
+      await transporter.sendMail({
+        from,
+        to: email,
+        subject: `${eventRow.title} — your team: ${team.name}${colour}`,
+        text,
+        html,
+        attachments: code
+          ? [
+              {
+                filename: 'ticket-qr.png',
+                content: Buffer.from(ticketQrPng(code)),
+                contentType: 'image/png',
+                cid: 'ticket-qr',
+              },
+            ]
+          : [],
+      })
+      sent += 1
+    } catch {
+      failures.push(name)
+      skipped += 1
+    }
+  }
+
+  return { data: { sent, skipped, failed_names: failures.slice(0, 20) } }
+})

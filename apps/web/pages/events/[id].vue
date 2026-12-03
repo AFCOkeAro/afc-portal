@@ -42,6 +42,7 @@ interface RegistrationRollups {
 const TABS = [
   { id: 'overview', label: 'Overview', icon: 'i-lucide-layout-grid' },
   { id: 'registrations', label: 'Registrations', icon: 'i-lucide-users' },
+  { id: 'teams', label: 'Teams', icon: 'i-lucide-users-round' },
   { id: 'accommodation', label: 'Accommodation', icon: 'i-lucide-bed-double' },
   { id: 'checkin', label: 'Check-in', icon: 'i-lucide-scan-line' },
   { id: 'reports', label: 'Reports', icon: 'i-lucide-chart-column' },
@@ -1036,6 +1037,9 @@ interface FlyerTemplateForm {
   inviteText: string
   nameWrap: boolean
   roleWrap: boolean
+  rolePlaceholder: string
+  showRoleField: boolean
+  logoBackground: boolean
 }
 const canManageFlyer = computed(() => permissions.can(COLLECTIONS.events, 'update'))
 const flyerDesigns = [
@@ -1080,6 +1084,9 @@ const flyer = reactive<FlyerTemplateForm>({
   inviteText: '',
   nameWrap: false,
   roleWrap: false,
+  rolePlaceholder: 'Role or company',
+  showRoleField: true,
+  logoBackground: true,
 })
 const flyerSaving = ref(false)
 const flyerLoading = ref(false)
@@ -1231,6 +1238,7 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
       (entry.id !== 'speakers' || canSpeakers.value) &&
       (entry.id !== 'devices' || canDevices.value) &&
       (entry.id !== 'flyer' || canManageFlyer.value) &&
+      (entry.id !== 'teams' || canTeams.value) &&
       (entry.id !== 'accommodation' ||
         (event.value?.is_residential && event.value?.event_mode !== 'virtual')) &&
       (entry.id !== 'registrations' || event.value?.registration_mode !== 'none'),
@@ -1253,6 +1261,7 @@ watch(
       void loadDevices()
     }
     if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
+    if (next === 'teams') void loadTeams()
   },
   { immediate: true },
 )
@@ -1276,6 +1285,7 @@ const branchNameOf = computed(() => {
 })
 
 const canEdit = computed(() => permissions.can(COLLECTIONS.events, 'update'))
+const canTeams = computed(() => canEdit.value)
 // Only the board/area roles hold delete on events. Branch and zone staff get
 // create/read/update, so the delete control never appears for them.
 const canDeleteEvent = computed(() => permissions.can(COLLECTIONS.events, 'delete'))
@@ -2259,6 +2269,197 @@ async function deleteEvent(): Promise<void> {
 async function afterRegistrationSaved(): Promise<void> {
   selectedRegs.value = new Set()
   await Promise.all([refresh(), loadRollups()])
+}
+
+/* ---------- Teams tab (2026-12-04 board batch) ---------- */
+interface EventTeamRow {
+  id: string
+  name: string
+  color_name: string | null
+  color_hex: string | null
+  gender_scope: 'mixed' | 'male' | 'female'
+  sort: number
+  member_count: number
+}
+interface TeamParticipant {
+  id: string
+  name: string
+  person: string | null
+  gender: string
+  registration_status: string
+  team: string | null
+}
+const TEAM_SUGGESTIONS = [
+  { name: 'Jasper', color_name: 'Red', color_hex: '#C0392B' },
+  { name: 'Topaz', color_name: 'Gold', color_hex: '#D4A017' },
+  { name: 'Emerald', color_name: 'Green', color_hex: '#1E8449' },
+  { name: 'Sapphire', color_name: 'Blue', color_hex: '#1F4E9C' },
+  { name: 'Amethyst', color_name: 'Purple', color_hex: '#7D3C98' },
+  { name: 'Onyx', color_name: 'Black', color_hex: '#1C1C1C' },
+  { name: 'Ruby', color_name: 'Crimson', color_hex: '#9B111E' },
+  { name: 'Pearl', color_name: 'White', color_hex: '#F5F5F5' },
+]
+const teams = ref<EventTeamRow[]>([])
+const teamParticipants = ref<TeamParticipant[]>([])
+const teamsLoading = ref(false)
+const teamsError = ref('')
+const teamNotice = ref('')
+const teamSaving = ref(false)
+const teamAssigning = ref(false)
+const teamNotifying = ref(false)
+const teamForm = reactive({
+  name: '',
+  color_name: '',
+  color_hex: '#C0392B',
+  gender_scope: 'mixed' as 'mixed' | 'male' | 'female',
+})
+const teamOptions = computed(() => [
+  { label: 'No team', value: '' },
+  ...teams.value.map((team: EventTeamRow) => ({
+    label: `${team.name}${team.color_name ? ` — ${team.color_name}` : ''}`,
+    value: team.id,
+  })),
+])
+
+async function loadTeams(): Promise<void> {
+  teamsLoading.value = true
+  teamsError.value = ''
+  try {
+    const response = await api.get<{
+      data: { teams: EventTeamRow[]; participants: TeamParticipant[] }
+    }>(`/api/events/${id}/teams`)
+    teams.value = response.data.teams
+    teamParticipants.value = response.data.participants
+  } catch (cause) {
+    teamsError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not load the teams.'
+  } finally {
+    teamsLoading.value = false
+  }
+}
+
+async function createTeam(): Promise<void> {
+  if (teamSaving.value) return
+  if (!teamForm.name.trim()) {
+    teamsError.value = 'Give the team a name.'
+    return
+  }
+  teamSaving.value = true
+  teamsError.value = ''
+  try {
+    await api.post(`/api/events/${id}/teams`, {
+      name: teamForm.name.trim(),
+      color_name: teamForm.color_name.trim(),
+      color_hex: teamForm.color_hex,
+      gender_scope: teamForm.gender_scope,
+    })
+    teamForm.name = ''
+    teamForm.color_name = ''
+    await loadTeams()
+  } catch (cause) {
+    teamsError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not create that team.'
+  } finally {
+    teamSaving.value = false
+  }
+}
+
+async function addSuggestedTeams(): Promise<void> {
+  if (teamSaving.value) return
+  teamSaving.value = true
+  teamsError.value = ''
+  const existing = new Set(
+    teams.value.map((team: EventTeamRow) => team.name.toLowerCase()),
+  )
+  try {
+    for (const suggestion of TEAM_SUGGESTIONS) {
+      if (existing.has(suggestion.name.toLowerCase())) continue
+      await api.post(`/api/events/${id}/teams`, {
+        ...suggestion,
+        gender_scope: teamForm.gender_scope,
+      })
+    }
+    await loadTeams()
+    teamNotice.value = 'Suggested precious-stone teams added.'
+  } catch (cause) {
+    teamsError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not add suggested teams.'
+  } finally {
+    teamSaving.value = false
+  }
+}
+
+async function deleteTeam(team: EventTeamRow): Promise<void> {
+  if (teamSaving.value) return
+  teamSaving.value = true
+  teamsError.value = ''
+  try {
+    await api.remove(`/api/events/${id}/teams/${team.id}`)
+    await loadTeams()
+  } catch (cause) {
+    teamsError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not delete that team.'
+  } finally {
+    teamSaving.value = false
+  }
+}
+
+async function autoAssignTeams(): Promise<void> {
+  if (teamAssigning.value) return
+  teamAssigning.value = true
+  teamsError.value = ''
+  teamNotice.value = ''
+  try {
+    const response = await api.post<{ data: { assigned: number; teams: number } }>(
+      `/api/events/${id}/teams/assign`,
+      { auto: true },
+    )
+    teamNotice.value = `${response.data.assigned} participants assigned across ${response.data.teams} teams.`
+    await loadTeams()
+  } catch (cause) {
+    teamsError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not assign teams.'
+  } finally {
+    teamAssigning.value = false
+  }
+}
+
+async function emailTeams(): Promise<void> {
+  if (teamNotifying.value) return
+  teamNotifying.value = true
+  teamsError.value = ''
+  teamNotice.value = ''
+  try {
+    const response = await api.post<{
+      data: { sent: number; skipped: number; failed_names: string[] }
+    }>(`/api/events/${id}/teams/notify`, {})
+    teamNotice.value =
+      `${response.data.sent} team email${response.data.sent === 1 ? '' : 's'} sent` +
+      (response.data.skipped > 0
+        ? `, ${response.data.skipped} skipped (no team or email)`
+        : '') +
+      '.'
+  } catch (cause) {
+    teamsError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not send the team emails.'
+  } finally {
+    teamNotifying.value = false
+  }
+}
+
+async function setParticipantTeam(
+  participant: TeamParticipant,
+  teamId: string,
+): Promise<void> {
+  try {
+    await api.post(`/api/events/${id}/teams/assign`, {
+      assignments: [{ registration: participant.id, team: teamId || null }],
+    })
+    await loadTeams()
+  } catch (cause) {
+    teamsError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not move that participant.'
+  }
 }
 
 /* ---------- Expenses tab (AFC-801): scoped list + client-side total ---------- */
@@ -5298,6 +5499,183 @@ watch(
         />
       </section>
 
+      <!-- TEAMS: assign participants after registration, with named colours -->
+      <section v-if="tab === 'teams'" aria-label="Teams" class="mt-4">
+        <UCard>
+          <template #header>
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 class="text-base font-semibold">Teams</h2>
+                <p class="mt-1 text-sm text-gray-500">
+                  Create named teams with a colour, then auto-assign participants
+                  randomly and equally. Gender-based teams only receive that gender;
+                  mixed teams receive everyone.
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-sparkles"
+                  label="Add suggested teams"
+                  :loading="teamSaving"
+                  @click="addSuggestedTeams()"
+                />
+                <UButton
+                  icon="i-lucide-shuffle"
+                  label="Auto-assign"
+                  :loading="teamAssigning"
+                  :disabled="teams.length === 0"
+                  @click="autoAssignTeams()"
+                />
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-mail"
+                  label="Email teams"
+                  :loading="teamNotifying"
+                  :disabled="teamParticipants.every((row) => !row.team)"
+                  @click="emailTeams()"
+                />
+              </div>
+            </div>
+          </template>
+
+          <UAlert
+            v-if="teamsError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            :description="teamsError"
+          />
+          <UAlert
+            v-if="teamNotice"
+            class="mb-3"
+            color="success"
+            variant="subtle"
+            :description="teamNotice"
+          />
+
+          <div class="grid gap-3 sm:grid-cols-5">
+            <UFormField label="Team name">
+              <UInput v-model="teamForm.name" placeholder="e.g. Jasper" class="w-full" />
+            </UFormField>
+            <UFormField label="Colour name">
+              <UInput
+                v-model="teamForm.color_name"
+                placeholder="e.g. Red"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Colour">
+              <input
+                v-model="teamForm.color_hex"
+                type="color"
+                class="h-9 w-full cursor-pointer rounded border border-gray-200 bg-transparent dark:border-gray-700"
+              />
+            </UFormField>
+            <UFormField label="Scope">
+              <USelect
+                v-model="teamForm.gender_scope"
+                :items="[
+                  { label: 'Mixed', value: 'mixed' },
+                  { label: 'Male only', value: 'male' },
+                  { label: 'Female only', value: 'female' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+            <div class="flex items-end">
+              <UButton
+                block
+                icon="i-lucide-plus"
+                label="Create team"
+                :loading="teamSaving"
+                @click="createTeam()"
+              />
+            </div>
+          </div>
+
+          <div v-if="teamsLoading" class="mt-6 flex justify-center py-8">
+            <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+          </div>
+          <div v-else class="mt-6">
+            <p v-if="teams.length === 0" class="text-sm text-gray-500">
+              No teams yet. Create one, or add the suggested precious-stone teams.
+            </p>
+            <ul v-else class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              <li
+                v-for="team in teams"
+                :key="team.id"
+                class="flex items-center gap-3 rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-800"
+              >
+                <span
+                  class="inline-block size-4 shrink-0 rounded-full border border-black/10"
+                  :style="{ backgroundColor: team.color_hex || '#D1D5DB' }"
+                />
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-medium">
+                    {{ team.name }}
+                    <span v-if="team.color_name" class="text-gray-500">
+                      — {{ team.color_name }}
+                    </span>
+                  </p>
+                  <p class="text-xs text-gray-500">
+                    {{ team.member_count }} member{{ team.member_count === 1 ? '' : 's' }} ·
+                    {{ team.gender_scope }}
+                  </p>
+                </div>
+                <UButton
+                  size="xs"
+                  color="error"
+                  variant="ghost"
+                  icon="i-lucide-trash-2"
+                  aria-label="Delete team"
+                  @click="deleteTeam(team)"
+                />
+              </li>
+            </ul>
+
+            <div class="mt-6 overflow-x-auto">
+              <table class="min-w-full text-sm">
+                <thead class="text-left text-xs uppercase tracking-wide text-gray-500">
+                  <tr>
+                    <th class="py-2 pr-3">Participant</th>
+                    <th class="py-2 pr-3">Gender</th>
+                    <th class="py-2 pr-3">Status</th>
+                    <th class="py-2">Team</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="participant in teamParticipants" :key="participant.id">
+                    <td class="py-2 pr-3 font-medium">{{ participant.name || 'Unnamed' }}</td>
+                    <td class="py-2 pr-3 capitalize text-gray-500">
+                      {{ participant.gender }}
+                    </td>
+                    <td class="py-2 pr-3 capitalize text-gray-500">
+                      {{ participant.registration_status }}
+                    </td>
+                    <td class="py-2">
+                      <USelect
+                        :model-value="participant.team ?? ''"
+                        :items="teamOptions"
+                        class="w-48"
+                        @update:model-value="
+                          (value: string) => setParticipantTeam(participant, value)
+                        "
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <p v-if="teamParticipants.length === 0" class="mt-3 text-sm text-gray-500">
+                No participants registered yet.
+              </p>
+            </div>
+          </div>
+        </UCard>
+      </section>
+
       <!-- FLYER (AFC-1345): admin-controlled template for the public flyer -->
       <section v-if="tab === 'flyer'" aria-label="Event flyer" class="mt-4">
         <UAlert
@@ -5413,7 +5791,25 @@ watch(
                   label="Wrap long names to a second line"
                 />
                 <UCheckbox v-model="flyer.roleWrap" label="Wrap the role line" />
+                <UCheckbox
+                  v-model="flyer.showRoleField"
+                  label="Show the Role or company field on the public flyer"
+                />
+                <UCheckbox
+                  v-model="flyer.logoBackground"
+                  label="White background behind the logo"
+                />
               </div>
+              <UFormField
+                label="Role / company placeholder"
+                hint="Shown in the public flyer form. Leave blank to use “Role or company”."
+              >
+                <UInput
+                  v-model="flyer.rolePlaceholder"
+                  maxlength="70"
+                  class="w-full"
+                />
+              </UFormField>
               <UFormField label="Headline">
                 <UInput v-model="flyer.headline" maxlength="80" class="w-full" />
               </UFormField>
