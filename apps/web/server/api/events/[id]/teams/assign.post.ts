@@ -20,7 +20,8 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'events', 'update')
   const id = getRouterParam(event, 'id')
-  if (!id) throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
+  if (!id)
+    throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
   await findScopedItem(event, scope, 'events', id, {
     fields: ['id'],
     scope: eventScopeFilter(scope),
@@ -108,7 +109,10 @@ export default defineEventHandler(async (event) => {
       updates.push({ registration, team })
     }
   } else {
-    throw createError({ statusCode: 400, statusMessage: 'Send auto:true or assignments[]' })
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Send auto:true or assignments[]',
+    })
   }
 
   const now = new Date().toISOString()
@@ -118,5 +122,10 @@ export default defineEventHandler(async (event) => {
       team_assigned_at: update.team ? now : null,
     })
   }
-  return { data: { assigned: updates.filter((row) => row.team).length, teams: teams.data.length } }
+  return {
+    data: {
+      assigned: updates.filter((row) => row.team).length,
+      teams: teams.data.length,
+    },
+  }
 })

@@ -1,6 +1,5 @@
 import { createError } from 'h3'
 import {
-  deleteItem,
   eventScopeFilter,
   findScopedItem,
   getPortalScope,
@@ -10,14 +9,25 @@ import {
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/
 
-async function scopedTeam(event: Parameters<typeof findScopedItem>[0], scope: Awaited<ReturnType<typeof getPortalScope>>, eventId: string, teamId: string) {
+async function scopedTeam(
+  event: Parameters<typeof findScopedItem>[0],
+  scope: Awaited<ReturnType<typeof getPortalScope>>,
+  eventId: string,
+  teamId: string,
+) {
   await findScopedItem(event, scope, 'events', eventId, {
     fields: ['id'],
     scope: eventScopeFilter(scope),
   })
-  return findScopedItem<{ id: string; event: string }>(event, scope, 'event_teams', teamId, {
-    fields: ['id', 'event'],
-  })
+  return findScopedItem<{ id: string; event: string }>(
+    event,
+    scope,
+    'event_teams',
+    teamId,
+    {
+      fields: ['id', 'event'],
+    },
+  )
 }
 
 export default defineEventHandler(async (event) => {
@@ -26,14 +36,18 @@ export default defineEventHandler(async (event) => {
   const eventId = getRouterParam(event, 'id')
   const teamId = getRouterParam(event, 'teamId')
   if (!eventId || !teamId)
-    throw createError({ statusCode: 400, statusMessage: 'Event and team ids are required' })
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Event and team ids are required',
+    })
   await scopedTeam(event, scope, eventId, teamId)
 
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
   const patch: Record<string, unknown> = {}
   if (body.name !== undefined) {
     const name = String(body.name).trim().slice(0, 60)
-    if (!name) throw createError({ statusCode: 400, statusMessage: 'Give the team a name' })
+    if (!name)
+      throw createError({ statusCode: 400, statusMessage: 'Give the team a name' })
     patch.name = name
   }
   if (body.color_name !== undefined)
@@ -45,7 +59,10 @@ export default defineEventHandler(async (event) => {
   if (body.gender_scope !== undefined) {
     const value = String(body.gender_scope)
     if (!['mixed', 'male', 'female'].includes(value))
-      throw createError({ statusCode: 400, statusMessage: 'Choose mixed, male or female' })
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Choose mixed, male or female',
+      })
     patch.gender_scope = value
   }
   if (body.sort !== undefined) patch.sort = Number(body.sort) || 0
@@ -61,4 +78,3 @@ export default defineEventHandler(async (event) => {
   )
   return { data: updated }
 })
-

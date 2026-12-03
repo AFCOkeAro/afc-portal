@@ -278,7 +278,11 @@ async function submit(): Promise<void> {
             v-if="form.event_mode === 'virtual' || form.event_mode === 'hybrid'"
             label="Meeting link"
             :required="form.event_mode === 'virtual'"
-            :hint="form.event_mode === 'hybrid' ? 'Optional when every breakout has its own link.' : undefined"
+            :hint="
+              form.event_mode === 'hybrid'
+                ? 'Optional when every breakout has its own link.'
+                : undefined
+            "
             :error="fieldErrors.meeting_link"
           >
             <UInput
@@ -337,7 +341,10 @@ async function submit(): Promise<void> {
         />
 
         <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="Guidelines link" hint="Public page the registration form links to.">
+          <UFormField
+            label="Guidelines link"
+            hint="Public page the registration form links to."
+          >
             <UInput
               v-model="form.guidelines_url"
               type="url"

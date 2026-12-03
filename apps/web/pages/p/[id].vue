@@ -55,8 +55,8 @@ const event = computed(() => data.value?.data ?? null)
 type PublicScheduleSession = NonNullable<PublicEvent['schedule']>[number]
 
 const hasSessionLinks = computed(() =>
-  (event.value?.schedule ?? []).some(
-    (session: PublicScheduleSession) => Boolean(session.join_url),
+  (event.value?.schedule ?? []).some((session: PublicScheduleSession) =>
+    Boolean(session.join_url),
   ),
 )
 
@@ -330,13 +330,7 @@ function formatDate(value: string | null): string {
             </div>
           </li>
         </ul>
-        <p
-          v-if="
-            event.meeting_link &&
-            !hasSessionLinks
-          "
-          class="mt-3 text-sm"
-        >
+        <p v-if="event.meeting_link && !hasSessionLinks" class="mt-3 text-sm">
           <a
             :href="event.meeting_link"
             target="_blank"

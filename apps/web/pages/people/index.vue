@@ -572,7 +572,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
     </UCard>
 
     <UCard>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
         <SearchInput
           v-model="searchInput"
           placeholder="Search name, phone or email"

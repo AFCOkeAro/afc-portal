@@ -248,7 +248,8 @@ export default defineEventHandler(async (event: H3Event) => {
             event: { _eq: row.id },
             public_visible: { _eq: true },
           }),
-          fields: 'id,session_name,session_date,start_time,end_time,venue,speaker,join_url',
+          fields:
+            'id,session_name,session_date,start_time,end_time,venue,speaker,join_url',
           sort: 'session_date,start_time,session_name',
           limit: -1,
         },

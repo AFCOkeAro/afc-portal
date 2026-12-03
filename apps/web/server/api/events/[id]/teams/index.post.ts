@@ -15,14 +15,17 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'events', 'update')
   const id = getRouterParam(event, 'id')
-  if (!id) throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
+  if (!id)
+    throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
   await findScopedItem(event, scope, 'events', id, {
     fields: ['id'],
     scope: eventScopeFilter(scope),
   })
 
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
-  const name = String(body.name ?? '').trim().slice(0, 60)
+  const name = String(body.name ?? '')
+    .trim()
+    .slice(0, 60)
   if (!name) {
     throw createError({
       statusCode: 400,
@@ -44,7 +47,10 @@ export default defineEventHandler(async (event) => {
   const created = await createItem<Record<string, unknown>>(event, scope, 'event_teams', {
     event: id,
     name,
-    color_name: String(body.color_name ?? '').trim().slice(0, 40) || null,
+    color_name:
+      String(body.color_name ?? '')
+        .trim()
+        .slice(0, 40) || null,
     color_hex: HEX_RE.test(colorHex) ? colorHex.toUpperCase() : null,
     gender_scope: genderScope,
     sort: Number(existing.data[0]?.sort ?? 0) + 1,

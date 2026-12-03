@@ -5,9 +5,7 @@ import {
   getPortalScope,
   listItems,
   requireCan,
-  updateItem,
 } from '../../../../utils/portal'
-import { assignTeams } from '../../../../utils/event-teams'
 
 /**
  * GET /api/events/:id/teams — teams plus the participant rows the allocation
@@ -18,7 +16,8 @@ export default defineEventHandler(async (event) => {
   requireCan(scope, 'events', 'read')
   requireCan(scope, 'event_registrations', 'read')
   const id = getRouterParam(event, 'id')
-  if (!id) throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
+  if (!id)
+    throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
   await findScopedItem(event, scope, 'events', id, {
     fields: ['id'],
     scope: eventScopeFilter(scope),

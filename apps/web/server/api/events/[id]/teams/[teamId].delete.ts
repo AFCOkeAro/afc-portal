@@ -13,7 +13,10 @@ export default defineEventHandler(async (event) => {
   const eventId = getRouterParam(event, 'id')
   const teamId = getRouterParam(event, 'teamId')
   if (!eventId || !teamId)
-    throw createError({ statusCode: 400, statusMessage: 'Event and team ids are required' })
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Event and team ids are required',
+    })
   await findScopedItem(event, scope, 'events', eventId, {
     fields: ['id'],
     scope: eventScopeFilter(scope),

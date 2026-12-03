@@ -34,7 +34,8 @@ export default defineEventHandler(async (event) => {
   requireCan(scope, 'events', 'update')
   requireCan(scope, 'event_registrations', 'read')
   const id = getRouterParam(event, 'id')
-  if (!id) throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
+  if (!id)
+    throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
 
   const eventRow = await findScopedItem<{
     id: string

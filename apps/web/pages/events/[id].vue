@@ -2458,7 +2458,9 @@ async function setParticipantTeam(
     await loadTeams()
   } catch (cause) {
     teamsError.value =
-      cause instanceof ApiRequestError ? cause.message : 'Could not move that participant.'
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not move that participant.'
   }
 }
 
@@ -5507,9 +5509,9 @@ watch(
               <div>
                 <h2 class="text-base font-semibold">Teams</h2>
                 <p class="mt-1 text-sm text-gray-500">
-                  Create named teams with a colour, then auto-assign participants
-                  randomly and equally. Gender-based teams only receive that gender;
-                  mixed teams receive everyone.
+                  Create named teams with a colour, then auto-assign participants randomly
+                  and equally. Gender-based teams only receive that gender; mixed teams
+                  receive everyone.
                 </p>
               </div>
               <div class="flex flex-wrap gap-2">
@@ -5534,7 +5536,7 @@ watch(
                   icon="i-lucide-mail"
                   label="Email teams"
                   :loading="teamNotifying"
-                  :disabled="teamParticipants.every((row) => !row.team)"
+                  :disabled="teamParticipants.every((row: TeamParticipant) => !row.team)"
                   @click="emailTeams()"
                 />
               </div>
@@ -5597,7 +5599,10 @@ watch(
           </div>
 
           <div v-if="teamsLoading" class="mt-6 flex justify-center py-8">
-            <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-gray-400"
+            />
           </div>
           <div v-else class="mt-6">
             <p v-if="teams.length === 0" class="text-sm text-gray-500">
@@ -5621,7 +5626,8 @@ watch(
                     </span>
                   </p>
                   <p class="text-xs text-gray-500">
-                    {{ team.member_count }} member{{ team.member_count === 1 ? '' : 's' }} ·
+                    {{ team.member_count }} member{{ team.member_count === 1 ? '' : 's' }}
+                    ·
                     {{ team.gender_scope }}
                   </p>
                 </div>
@@ -5648,7 +5654,9 @@ watch(
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                   <tr v-for="participant in teamParticipants" :key="participant.id">
-                    <td class="py-2 pr-3 font-medium">{{ participant.name || 'Unnamed' }}</td>
+                    <td class="py-2 pr-3 font-medium">
+                      {{ participant.name || 'Unnamed' }}
+                    </td>
                     <td class="py-2 pr-3 capitalize text-gray-500">
                       {{ participant.gender }}
                     </td>
@@ -5804,11 +5812,7 @@ watch(
                 label="Role / company placeholder"
                 hint="Shown in the public flyer form. Leave blank to use “Role or company”."
               >
-                <UInput
-                  v-model="flyer.rolePlaceholder"
-                  maxlength="70"
-                  class="w-full"
-                />
+                <UInput v-model="flyer.rolePlaceholder" maxlength="70" class="w-full" />
               </UFormField>
               <UFormField label="Headline">
                 <UInput v-model="flyer.headline" maxlength="80" class="w-full" />

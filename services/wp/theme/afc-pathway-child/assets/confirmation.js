@@ -918,7 +918,9 @@
     var name = (nameInput ? nameInput.value.trim() : '') || 'Your Name'
     var roleVisible = roleInput && roleInput.closest('.afc-field')
     var role =
-      (roleInput && (!roleVisible || !roleVisible.hidden) ? roleInput.value.trim() : '') ||
+      (roleInput && (!roleVisible || !roleVisible.hidden)
+        ? roleInput.value.trim()
+        : '') ||
       flyerText.rolePlaceholder ||
       'Role or company'
     var eventTitle =
@@ -1611,13 +1613,21 @@
             context.drawImage(video, 0, 0, canvas.width, canvas.height)
             photo = canvas
             drawFlyer()
-            showStatus(flyerStatus, 'Video frame added — you can try another clip or a photo.', false)
+            showStatus(
+              flyerStatus,
+              'Video frame added — you can try another clip or a photo.',
+              false,
+            )
           }
           URL.revokeObjectURL(url)
         }
         video.onerror = function () {
           URL.revokeObjectURL(url)
-          showStatus(flyerStatus, 'That video could not be read. Try a short MP4 or a photo.', true)
+          showStatus(
+            flyerStatus,
+            'That video could not be read. Try a short MP4 or a photo.',
+            true,
+          )
         }
         video.src = url
         return
