@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS branch_attendance_codes (
   code_hash text NOT NULL UNIQUE,
   purpose text NOT NULL DEFAULT 'manual'
     CHECK (purpose IN ('invite', 'reminder', 'manual')),
+  service_kind text NOT NULL DEFAULT 'sunday'
+    CHECK (service_kind IN ('sunday', 'special')),
   service_date date NOT NULL,
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -37,6 +39,10 @@ CREATE TABLE IF NOT EXISTS branch_attendance_codes (
   sent_to text,
   created_by uuid
 );
+
+ALTER TABLE branch_attendance_codes
+  ADD COLUMN IF NOT EXISTS service_kind text NOT NULL DEFAULT 'sunday'
+  CHECK (service_kind IN ('sunday', 'special'));
 
 CREATE INDEX IF NOT EXISTS branch_attendance_codes_branch_date_idx
   ON branch_attendance_codes (branch, service_date);

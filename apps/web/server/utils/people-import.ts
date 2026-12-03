@@ -218,6 +218,9 @@ export function peopleRowPayload(
     }
   }
   if (values.guardian) candidate.guardian = values.guardian.trim()
+  // The column is NOT NULL DEFAULT 'member'; toPersonPayload writes null for
+  // an omitted enum, which would bypass the default. Keep the DB default.
+  if (!candidate.member_origin) candidate.member_origin = 'member'
 
   const parsed = personFormSchema.safeParse(candidate)
   if (!parsed.success) {
@@ -226,10 +229,14 @@ export function peopleRowPayload(
     }
   }
   if (errors.length > 0 || !parsed.success) return { payload: null, errors }
-  return {
-    payload: { ...toPersonPayload(parsed.data), branch: branchId },
-    errors: [],
-  }
+  // Drop nulls so the insert uses each column default and never asks for a
+  // column the app role was not granted. Explicit false/0/ survive.
+  const clean = Object.fromEntries(
+    Object.entries(toPersonPayload(parsed.data)).filter(
+      ([, value]) => value !== null && value !== undefined,
+    ),
+  )
+  return { payload: { ...clean, branch: branchId }, errors: [] }
 }
 
 /** Read the first worksheet into the same {header, rows} shape as parseCsv. */

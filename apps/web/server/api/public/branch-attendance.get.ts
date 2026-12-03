@@ -29,7 +29,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const token = String(config.directusServerToken ?? '')
+  const token = await directusAdminToken(event)
   const branch = await directusFetch<{
     data: { id: string; name: string; code: string; pastor: string | null }
   }>(event, `/items/branches/${row.branch}`, {
@@ -45,7 +45,7 @@ export default defineEventHandler(async (event) => {
       filter: {
         branch: { _eq: row.branch },
         service_date: { _eq: row.service_date },
-        service_type: { _eq: row.service_type },
+        service_type: { _eq: row.service_kind },
       },
       fields: 'id,total_attendance,status',
       limit: 1,
@@ -56,7 +56,7 @@ export default defineEventHandler(async (event) => {
     data: {
       branch: { id: branch.data.id, name: branch.data.name, code: branch.data.code },
       service_date: row.service_date,
-      service_type: row.service_type,
+      service_type: row.service_kind,
       submitted: Boolean(existing.data[0] && existing.data[0].status === 'completed'),
       total_attendance: existing.data[0]?.total_attendance ?? null,
       expires_at: row.expires_at,
