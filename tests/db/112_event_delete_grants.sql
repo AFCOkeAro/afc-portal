@@ -1,5 +1,6 @@
--- 0112: the event-delete route's three grants, and the boundary around them.
+-- 0112/0113: the event-delete grants and the v4 provider name.
 \i services/directus/schema/migrations/20261203_0112_event_delete_grants.sql
+\i services/directus/schema/migrations/20261203_0113_whatsapp_v4_provider_name.sql
 
 DO $$
 BEGIN
@@ -25,5 +26,11 @@ BEGIN
   PERFORM test_support.assert_true(
     NOT has_table_privilege('directus_app', 'event_expenses', 'DELETE'),
     'event-delete', '0112.2: expenses still have no DELETE');
+
+  PERFORM test_support.assert_equals(
+    (SELECT provider_template_id FROM message_templates
+      WHERE key = 'ticket_confirmation_wa_v4'),
+    'afc_event_ticket_qr_v4', 'whatsapp-v4',
+    '0113: the pending v4 row carries the submitted provider name');
 END
 $$;
