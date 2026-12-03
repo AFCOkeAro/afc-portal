@@ -265,9 +265,7 @@ function resetResult(): void {
 
             <div v-if="result.errors.length > 0">
               <h3 class="text-sm font-semibold">
-                {{ result.errors.length }} row{{
-                  result.errors.length === 1 ? '' : 's'
-                }}
+                {{ result.errors.length }} row{{ result.errors.length === 1 ? '' : 's' }}
                 rejected
               </h3>
               <div
