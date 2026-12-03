@@ -570,6 +570,9 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
           <?php if ( '' !== $afc_site_key ) : ?>
             <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
             <div id="afc-turnstile" class="cf-turnstile" data-sitekey="<?php echo esc_attr( $afc_site_key ); ?>" data-theme="light"></div>
+            <p id="afc-turnstile-help" class="afc-help" hidden>
+Verification not loading? <button type="button" id="afc-turnstile-retry" class="afc-link-button">Retry verification</button>. If it still fails, open this page in Chrome or Safari.
+            </p>
           <?php endif; ?>
           <p id="afc-form-status" class="afc-alert afc-alert--warn" role="alert" hidden style="margin-top:var(--afc-space-4)"></p>
 
