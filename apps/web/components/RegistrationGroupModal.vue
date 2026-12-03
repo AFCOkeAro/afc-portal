@@ -38,6 +38,17 @@ const formError = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 const groupCode = ref('')
 
+/** A readable batch reference, generated here so staff never invent one. */
+function makeGroupCode(): string {
+  const now = new Date()
+  const day = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
+  const suffix =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID().slice(0, 6).toUpperCase()
+      : Math.random().toString(36).slice(2, 8).toUpperCase()
+  return `GRP-${day}-${suffix}`
+}
+
 /** Sentinel values keep every select option non-empty (the Select warning). */
 const EVENT_BRANCH = '__event__'
 const BATCH_BRANCH = '__batch__'
@@ -449,7 +460,7 @@ watch(
     if (!open) return
     formError.value = ''
     fieldErrors.value = {}
-    groupCode.value = ''
+    groupCode.value = makeGroupCode()
     branch.value = EVENT_BRANCH
     lastReport.value = null
     members.value = []
@@ -474,7 +485,7 @@ async function submit(): Promise<void> {
   formError.value = ''
   fieldErrors.value = {}
   const errors: Record<string, string> = {}
-  if (!groupCode.value.trim()) errors.group_code = 'Give this group submission a code'
+  if (!groupCode.value.trim()) groupCode.value = makeGroupCode()
   if (members.value.length === 0)
     errors.members = 'Tick at least one participant, or add someone manually'
   members.value.forEach((member: GroupMember, index: number) => {
@@ -557,7 +568,7 @@ async function submit(): Promise<void> {
     :dismissible="false"
     :open="open"
     title="Register group"
-    description="Tick participants from the branch list. One code covers the batch; retrying never duplicates them."
+    description="Tick participants from the branch list. The batch reference is created automatically; retrying never duplicates them."
     @update:open="emit('update:open', $event)"
   >
     <template #body>
@@ -575,13 +586,20 @@ async function submit(): Promise<void> {
           :description="fieldErrors.members"
         />
 
-        <UFormField label="Group code" required :error="fieldErrors.group_code">
-          <UInput
-            v-model="groupCode"
-            class="w-full"
-            placeholder="e.g. YOUTH-CAMP-BUS-3"
-          />
-        </UFormField>
+        <div
+          class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <p class="text-xs text-gray-500">
+            Batch reference
+            <span
+              class="ml-2 font-mono text-xs font-medium text-gray-700 dark:text-gray-200"
+              >{{ groupCode }}</span
+            >
+          </p>
+          <p class="mt-1 text-xs text-gray-500">
+            Generated for you. Keep it if you need to find the batch later.
+          </p>
+        </div>
 
         <UFormField
           label="Branch for this batch"

@@ -504,6 +504,16 @@ export const NAVIGATION: readonly NavigationItem[] = [
   // AFC-841: no Admin AVS entry — AVS lives under Outreach on the
   // outreach_locations register. /bscs/[id] stays as a deep link.
   {
+    // AFC-485: the prior-year CSV templates and their upload page. Reachable
+    // by any role that can create people (branch admins and above); each
+    // register card is gated again by its own create grant.
+    label: 'Data import',
+    to: '/imports',
+    icon: 'i-lucide-file-up',
+    requires: ['people', 'create'],
+    group: 'admin',
+  },
+  {
     // Directus owns roles/policies; the portal redirects to its admin view.
     label: 'Roles and Permission',
     to: '/admin/roles',
