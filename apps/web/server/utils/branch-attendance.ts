@@ -1,7 +1,8 @@
 import { createHash, randomInt } from 'node:crypto'
-import { createError, type H3Event } from 'h3'
+import type { H3Event } from 'h3'
 import { z } from 'zod'
 import { directusFetch } from './directus'
+import { directusAdminToken } from './directus-admin'
 
 /**
  * Branch attendance kiosk (AFC-1403 board batch).
@@ -62,7 +63,7 @@ export interface KioskCodeRow {
   id: string
   branch: string
   service_date: string
-  service_type: 'sunday' | 'special'
+  service_kind: 'sunday' | 'special'
   expires_at: string
   use_count: number
   sent_at: string | null
@@ -76,15 +77,10 @@ export async function findKioskCode(
   event: H3Event,
   code: string,
 ): Promise<KioskCodeRow | null> {
-  const config = useRuntimeConfig(event)
-  const token = String(config.directusServerToken ?? '')
-  if (!token) {
-    throw createError({
-      statusCode: 503,
-      statusMessage: 'The attendance kiosk is not configured',
-      data: { code: 'kiosk_unavailable' },
-    })
-  }
+  // The server token's Directus policy predates this collection; the code
+  // gate, not the token policy, is the access control here. The route reads
+  // exactly one row by hash.
+  const token = await directusAdminToken(event)
   const response = await directusFetch<DirectusList<KioskCodeRow>>(
     event,
     '/items/branch_attendance_codes',
@@ -95,7 +91,7 @@ export async function findKioskCode(
           code_hash: { _eq: hashKioskCode(code) },
           expires_at: { _gt: new Date().toISOString() },
         },
-        fields: 'id,branch,service_date,service_type,expires_at,use_count,sent_at',
+        fields: 'id,branch,service_date,service_kind,expires_at,use_count,sent_at',
         limit: 1,
       },
     },

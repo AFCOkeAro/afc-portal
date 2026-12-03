@@ -33,15 +33,7 @@ async function listOne<T>(
  * service report agree.
  */
 export default defineEventHandler(async (event) => {
-  const config = useRuntimeConfig(event)
-  const token = String(config.directusServerToken ?? '')
-  if (!token) {
-    throw createError({
-      statusCode: 503,
-      statusMessage: 'The attendance kiosk is not configured',
-      data: { code: 'kiosk_unavailable' },
-    })
-  }
+  const token = await directusAdminToken(event)
 
   const parsed = branchAttendanceSubmissionSchema.safeParse(await readBody(event))
   if (!parsed.success) {
@@ -62,7 +54,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const date = String(codeRow.service_date).slice(0, 10)
-  const serviceType = codeRow.service_type
+  const serviceType = codeRow.service_kind
   if (serviceType === 'sunday' && new Date(`${date}T00:00:00Z`).getUTCDay() !== 0) {
     throw createError({
       statusCode: 400,
@@ -239,7 +231,7 @@ export default defineEventHandler(async (event) => {
     data: {
       branch: codeRow.branch,
       service_date: date,
-      service_type: serviceType,
+      service_kind: serviceType,
       total_attendance: total,
     },
   }

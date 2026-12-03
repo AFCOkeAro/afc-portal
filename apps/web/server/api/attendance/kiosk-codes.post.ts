@@ -68,11 +68,11 @@ export default defineEventHandler(async (event) => {
   const code = generateKioskCode()
   const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()
   const config = useRuntimeConfig(event)
-  const serverToken = String(config.directusServerToken ?? '')
+  const serverToken = await directusAdminToken(event)
   const link = kioskLink(String(config.public?.siteUrl ?? ''), code)
 
   const created = await directusFetch<{
-    data: { id: string; branch: string; service_date: string; service_type: string }
+    data: { id: string; branch: string; service_date: string; service_kind: string }
   }>(event, '/items/branch_attendance_codes', {
     method: 'POST',
     accessToken: serverToken,

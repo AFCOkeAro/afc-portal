@@ -272,7 +272,9 @@ export default defineEventHandler(async (event) => {
         })
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'insert failed'
+      const detail = (cause as { data?: { upstreamMessage?: string | null } }).data
+        ?.upstreamMessage
+      const message = detail ?? (cause instanceof Error ? cause.message : 'insert failed')
       rowErrors.push({ row, errors: [message] })
       items.push({
         row_number: row,

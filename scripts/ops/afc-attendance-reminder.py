@@ -108,19 +108,21 @@ def template_row() -> dict | None:
     return rows[0] if rows else None
 
 
-def issue_code(branch_id: str, service_date: date, purpose: str) -> str:
+def issue_code(branch_id: str, service_date: date, purpose: str,
+               service_kind: str = "sunday") -> str:
     code = make_code()
     code_hash = hashlib.sha256(code.encode()).hexdigest()
     psql(
         """
         insert into branch_attendance_codes
-          (branch, code_hash, purpose, service_date, expires_at)
-        values (%s, %s, %s, DATE %s, now() + interval '14 days')
+          (branch, code_hash, purpose, service_kind, service_date, expires_at)
+        values (%s, %s, %s, %s, DATE %s, now() + interval '14 days')
         """
         % (
             sql_quote(branch_id),
             sql_quote(code_hash),
             sql_quote(purpose),
+            sql_quote(service_kind),
             sql_quote(service_date.isoformat()),
         )
     )
