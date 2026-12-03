@@ -206,6 +206,10 @@ const rows = computed<CalendarViewItem[]>(() =>
   })),
 )
 
+function typeIcon(type: string): string {
+  return CALENDAR_TYPE_META[type as CalendarItemType]?.icon ?? 'i-lucide-circle'
+}
+
 const stripItems = computed(() => {
   const all = shownRows.value
   const count = (type: string) =>
@@ -349,20 +353,30 @@ const stripItems = computed(() => {
             v-if="item.href"
             :to="String(item.href)"
             :class="[
-              'block truncate rounded px-1.5 py-0.5 font-medium hover:underline',
+              'flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium hover:underline',
               calendarPillClass(item.item_type),
             ]"
           >
-            {{ item.title }}
+            <UIcon
+              :name="typeIcon(item.item_type)"
+              class="size-3 shrink-0"
+              aria-hidden="true"
+            />
+            <span class="truncate">{{ item.title }}</span>
           </NuxtLink>
           <span
             v-else
             :class="[
-              'block truncate rounded px-1.5 py-0.5 font-medium',
+              'flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium',
               calendarPillClass(item.item_type),
             ]"
           >
-            {{ item.title }}
+            <UIcon
+              :name="typeIcon(item.item_type)"
+              class="size-3 shrink-0"
+              aria-hidden="true"
+            />
+            <span class="truncate">{{ item.title }}</span>
           </span>
         </template>
       </CalendarViews>
