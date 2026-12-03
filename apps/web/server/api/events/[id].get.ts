@@ -18,6 +18,8 @@ const EVENT_FIELDS = [
   'title',
   'slug',
   'summary',
+  'guidelines_url',
+  'guidelines_summary',
   'event_type',
   'event_mode',
   'meeting_link',
