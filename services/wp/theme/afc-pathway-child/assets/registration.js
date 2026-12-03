@@ -49,7 +49,15 @@
   var turnstileHelp = document.getElementById('afc-turnstile-help')
   var turnstileRetry = document.getElementById('afc-turnstile-retry')
   var turnstileAttempts = 0
+  var pendingTurnstileResolve = null
   var submitting = false
+  // Turnstile inside WhatsApp/Facebook/Instagram webviews often cannot load.
+  // We do not block: we tell the visitor how to open the page in a normal
+  // browser and keep the form usable if the challenge does run.
+  var inAppBrowser =
+    /FBAN|FBAV|FB_IAB|Instagram|Line\/|WhatsApp|Twitter|MicroMessenger|; wv\)/i.test(
+      navigator.userAgent || '',
+    )
 
   function showAlert(message) {
     if (!alertEl) return
@@ -374,25 +382,61 @@
     renderTurnstile()
   }
 
+  function ensureTurnstileToken() {
+    var field = form.querySelector('input[name="cf-turnstile-response"]')
+    var value = turnstileToken || (field && field.value) || ''
+    if (!sitekey || value) return Promise.resolve(value)
+    if (!turnstileWidget || !window.turnstile || !window.turnstile.execute) {
+      return Promise.resolve('')
+    }
+    // Execute now, not at page load: the form is long and a Turnstile token is
+    // short-lived, so a challenge solved while step 1 was being filled often
+    // expires before submit.
+    return new Promise(function (resolve) {
+      var settled = false
+      var timer = setTimeout(function () {
+        if (settled) return
+        settled = true
+        pendingTurnstileResolve = null
+        resolve('')
+      }, 30000)
+      pendingTurnstileResolve = function (token) {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(token || '')
+      }
+      try {
+        window.turnstile.execute(turnstileWidget)
+      } catch (_error) {
+        settled = true
+        clearTimeout(timer)
+        pendingTurnstileResolve = null
+        resolve('')
+      }
+    })
+  }
+
   form.addEventListener('submit', async function (event) {
     event.preventDefault()
     if (submitting) return
-    var field = form.querySelector('input[name="cf-turnstile-response"]')
-    var value = turnstileToken || (field && field.value) || ''
-    if (sitekey && !value) {
-      showTurnstileHelp(true)
-      if (turnstileEl) turnstileEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      showStatus(
-        'The verification check has not finished. Tap “Retry verification” below, or open this page in Chrome or Safari.',
-        'error',
-      )
-      return
-    }
     submitting = true
     var submitButton = form.querySelector('[type="submit"]')
     if (submitButton) submitButton.disabled = true
-    showStatus('Submitting your membership and event registration…', 'info')
+    showStatus('Checking the verification…', 'info')
     try {
+      var value = await ensureTurnstileToken()
+      if (sitekey && !value) {
+        showTurnstileHelp(true)
+        if (turnstileEl)
+          turnstileEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        showStatus(
+          'The verification check did not finish. Tap “Retry verification”, or open this page in Chrome or Safari.',
+          'error',
+        )
+        return
+      }
+      showStatus('Submitting your membership and event registration…', 'info')
       var data = new FormData(form)
       if (sitekey && value) data.set('cf-turnstile-response', value)
       var response = await fetch(form.action, {
@@ -433,10 +477,20 @@
     turnstileToken = value
     showTurnstileHelp(false)
     showStatus('', '')
+    if (pendingTurnstileResolve) {
+      var resolve = pendingTurnstileResolve
+      pendingTurnstileResolve = null
+      resolve(value)
+    }
   }
   window.afcTurnstileError = function () {
     turnstileToken = ''
     showTurnstileHelp(true)
+    if (pendingTurnstileResolve) {
+      var resolve = pendingTurnstileResolve
+      pendingTurnstileResolve = null
+      resolve('')
+    }
     showStatus(
       'Verification could not load. Tap “Retry verification”, or open this page in Chrome or Safari.',
       'error',
@@ -773,6 +827,8 @@
       sitekey: sitekey,
       theme: 'light',
       size: 'flexible',
+      execution: 'execute',
+      appearance: 'interaction-only',
       retry: 'auto',
       'refresh-expired': 'auto',
       'refresh-timeout': 'auto',
@@ -792,6 +848,22 @@
 
   if (turnstileRetry) {
     turnstileRetry.addEventListener('click', retryTurnstile)
+  }
+
+  var inAppHelp = document.getElementById('afc-inapp-help')
+  var inAppCopy = document.getElementById('afc-inapp-copy')
+  if (inAppBrowser && inAppHelp) {
+    inAppHelp.hidden = false
+  }
+  if (inAppCopy) {
+    inAppCopy.addEventListener('click', function () {
+      var text = window.location.href
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(function () {})
+      } else {
+        window.prompt('Copy this link and open it in Chrome or Safari:', text)
+      }
+    })
   }
 
   // Public multi-day schedule (AFC-1361). Sessions come from the portal's
