@@ -98,55 +98,63 @@ function countInMonth(monthStart: string): number {
  */
 const TYPE_META: Record<
   string,
-  { label: string; dot: string; pill: string; bar: string }
+  { label: string; dot: string; pill: string; bar: string; icon: string }
 > = {
   service: {
     label: 'Services',
     dot: 'bg-blue-500',
     pill: 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200',
     bar: 'border-blue-500',
+    icon: 'i-lucide-church',
   },
   event: {
     label: 'Events',
     dot: 'bg-emerald-500',
     pill: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
     bar: 'border-emerald-500',
+    icon: 'i-lucide-calendar-days',
   },
   programme: {
     label: 'Programmes',
     dot: 'bg-amber-500',
     pill: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
     bar: 'border-amber-500',
+    icon: 'i-lucide-presentation',
   },
   celebration: {
     label: 'Celebrations',
     dot: 'bg-rose-500',
     pill: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200',
     bar: 'border-rose-500',
+    icon: 'i-lucide-party-popper',
   },
   birthday: {
     label: 'Birthdays',
     dot: 'bg-rose-500',
     pill: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200',
     bar: 'border-rose-500',
+    icon: 'i-lucide-cake',
   },
   anniversary: {
     label: 'Anniversaries',
     dot: 'bg-orange-500',
     pill: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200',
     bar: 'border-orange-500',
+    icon: 'i-lucide-heart',
   },
   task: {
     label: 'Tasks',
     dot: 'bg-cyan-500',
     pill: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200',
     bar: 'border-cyan-500',
+    icon: 'i-lucide-square-check',
   },
   marriage: {
     label: 'Marriages',
     dot: 'bg-teal-500',
     pill: 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-200',
     bar: 'border-teal-500',
+    icon: 'i-lucide-heart-handshake',
   },
 }
 
@@ -166,6 +174,7 @@ function typeMeta(type: string): {
   dot: string
   pill: string
   bar: string
+  icon: string
 } {
   return (
     TYPE_META[type] ?? {
@@ -173,6 +182,7 @@ function typeMeta(type: string): {
       dot: 'bg-gray-400',
       pill: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200',
       bar: 'border-gray-400',
+      icon: 'i-lucide-circle',
     }
   )
 }
@@ -310,11 +320,7 @@ function isToday(iso: string): boolean {
           :key="type"
           class="inline-flex items-center gap-1.5"
         >
-          <span
-            class="inline-block size-2.5 rounded-full"
-            :class="typeMeta(type).dot"
-            aria-hidden="true"
-          />
+          <UIcon :name="typeMeta(type).icon" class="size-3.5" aria-hidden="true" />
           {{ typeMeta(type).label }} ({{ legendCounts[type] ?? 0 }})
         </span>
       </div>
@@ -406,10 +412,7 @@ function isToday(iso: string): boolean {
               class="inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[10px]"
               :class="typeMeta(chip.type).pill"
             >
-              <span
-                class="inline-block size-1.5 rounded-full"
-                :class="typeMeta(chip.type).dot"
-              />
+              <UIcon :name="typeMeta(chip.type).icon" class="size-3" />
               {{ chip.count }}
             </span>
           </div>
@@ -459,10 +462,14 @@ function isToday(iso: string): boolean {
                   <slot name="row" :item="item">
                     <span
                       :class="[
-                        'block truncate rounded px-1.5 py-0.5 font-medium',
+                        'flex items-center gap-1 truncate rounded px-1.5 py-0.5 font-medium',
                         calendarPillClass(item.item_type),
                       ]"
                     >
+                      <UIcon
+                        :name="typeMeta(item.item_type).icon"
+                        class="size-3 shrink-0"
+                      />
                       <NuxtLink
                         v-if="item.href"
                         :to="item.href"
@@ -516,11 +523,14 @@ function isToday(iso: string): boolean {
                 class="rounded-md px-1.5 py-1 text-xs"
                 :class="typeMeta(item.item_type).pill"
               >
-                <span
-                  v-if="formatTime(item.starts_at)"
-                  class="font-mono text-gray-500 dark:text-gray-400"
-                >
-                  {{ formatTime(item.starts_at) }}
+                <span class="mb-0.5 flex items-center gap-1">
+                  <UIcon :name="typeMeta(item.item_type).icon" class="size-3 shrink-0" />
+                  <span
+                    v-if="formatTime(item.starts_at)"
+                    class="font-mono text-gray-500 dark:text-gray-400"
+                  >
+                    {{ formatTime(item.starts_at) }}
+                  </span>
                 </span>
                 <slot name="row" :item="item">
                   <span
@@ -556,9 +566,12 @@ function isToday(iso: string): boolean {
             :key="`${item.item_type}-${item.id}`"
             class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm"
           >
-            <UBadge variant="subtle" :class="typeMeta(item.item_type).pill">{{
-              typeMeta(item.item_type).label
-            }}</UBadge>
+            <UBadge
+              variant="subtle"
+              :icon="typeMeta(item.item_type).icon"
+              :class="typeMeta(item.item_type).pill"
+              >{{ typeMeta(item.item_type).label }}</UBadge
+            >
             <span
               v-if="formatTime(item.starts_at)"
               class="font-mono text-gray-500 dark:text-gray-400"
@@ -608,9 +621,12 @@ function isToday(iso: string): boolean {
               :key="`${item.item_type}-${item.id}`"
               class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm"
             >
-              <UBadge variant="subtle" :class="typeMeta(item.item_type).pill">{{
-                typeMeta(item.item_type).label
-              }}</UBadge>
+              <UBadge
+                variant="subtle"
+                :icon="typeMeta(item.item_type).icon"
+                :class="typeMeta(item.item_type).pill"
+                >{{ typeMeta(item.item_type).label }}</UBadge
+              >
               <span
                 v-if="formatTime(item.starts_at)"
                 class="font-mono text-gray-500 dark:text-gray-400"

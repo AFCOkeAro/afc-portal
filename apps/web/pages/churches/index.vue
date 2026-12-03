@@ -20,10 +20,10 @@ import type { BranchSummary, BscSummary, ZoneSummary } from '~/types/portal'
  * with "No HQ designated" — coordinates are never invented, and rows
  * without coordinates are never plotted at 0,0.
  *
- * Map: an offline-safe SVG schematic (normalised geo bounds), not a tile
- * layer — no new dependency, no external request, no children's data leaving
- * the portal. Native <title> tooltips + a click-to-open detail card keep
- * pins reachable by keyboard and screen reader.
+ * Map: a client-only Leaflet map with OpenStreetMap tiles and designed
+ * popups. Pin coordinates only; no member/child data is sent to the tile
+ * provider. A click-to-open detail card keeps the row reachable without the
+ * map.
  */
 
 definePageMeta({ middleware: 'staff' })
@@ -225,38 +225,6 @@ const missingGeo = computed(() =>
   filtered.value.filter((p: ChurchPin) => p.lat === null || p.lng === null),
 )
 
-const bounds = computed(() => {
-  const pts = plottable.value
-  if (pts.length === 0) return null
-  const lats = pts.map((p: ChurchPin) => p.lat as number)
-  const lngs = pts.map((p: ChurchPin) => p.lng as number)
-  return {
-    minLat: Math.min(...lats),
-    maxLat: Math.max(...lats),
-    minLng: Math.min(...lngs),
-    maxLng: Math.max(...lngs),
-  }
-})
-
-function pinXY(pin: ChurchPin): { x: number; y: number } {
-  const b = bounds.value
-  if (!b || pin.lat === null || pin.lng === null) return { x: 50, y: 50 }
-  const spanLat = Math.max(b.maxLat - b.minLat, 1e-6)
-  const spanLng = Math.max(b.maxLng - b.minLng, 1e-6)
-  // 8..92 inset keeps pins inside the frame; y flips (north up).
-  return {
-    x: 8 + ((pin.lng - b.minLng) / spanLng) * 84,
-    y: 8 + ((b.maxLat - pin.lat) / spanLat) * 84,
-  }
-}
-
-function pinColor(pin: ChurchPin): string {
-  if (pin.isAreaHq) return '#b45309'
-  if (pin.isZonalHq || pin.kind === 'zones') return '#1d4ed8'
-  if (pin.kind === 'branches') return '#15803d'
-  return '#7e22ce'
-}
-
 const selected = computed(
   () => filtered.value.find((p: ChurchPin) => p.id === selectedId.value) ?? null,
 )
@@ -301,8 +269,11 @@ const stripItems = computed(() => [
   },
 ])
 
-function tooltip(pin: ChurchPin): string {
-  return [pin.name, pin.kindLabel, pin.address, pin.contact].filter(Boolean).join(' · ')
+function pinColor(pin: ChurchPin): string {
+  if (pin.isAreaHq) return '#b45309'
+  if (pin.isZonalHq || pin.kind === 'zones') return '#1d4ed8'
+  if (pin.kind === 'branches') return '#15803d'
+  return '#7e22ce'
 }
 
 function clearFilters(): void {
@@ -317,7 +288,7 @@ function clearFilters(): void {
   <div>
     <PageHeader
       title="Churches"
-      description="Zones, branches and Bible Study Centres in one place. Area HQ is Oke-Aro; zonal markers plot where the zone holds coordinates and are otherwise listed below — never invented."
+      description="Zones, branches and Bible Study Centres in one place. Oke-Aro is the Area and Oke Aro zonal headquarters; zonal HQ branches are marked on the map. Rows without coordinates are listed below — never plotted at 0,0."
     />
 
     <DashboardStrip :items="stripItems" />
@@ -481,35 +452,11 @@ function clearFilters(): void {
               BSC</span
             >
           </div>
-          <svg
-            viewBox="0 0 100 62"
-            role="img"
-            aria-label="Schematic map of churches with coordinates"
-            class="mt-3 w-full rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900/40"
-            style="height: 320px"
-          >
-            <rect x="0" y="0" width="100" height="62" fill="none" />
-            <g v-for="pin in plottable" :key="pin.id">
-              <title>{{ tooltip(pin) }}</title>
-              <circle
-                :cx="pinXY(pin).x"
-                :cy="(pinXY(pin).y / 100) * 62"
-                r="2.2"
-                :fill="pinColor(pin)"
-                stroke="white"
-                stroke-width="0.5"
-                tabindex="0"
-                role="button"
-                :aria-label="`${pin.name}, ${pin.kindLabel}. ${pin.address ?? 'No address on file'}. ${pin.contact ?? 'No contact on file'}.`"
-                class="cursor-pointer"
-                @click="selectedId = selectedId === pin.id ? null : pin.id"
-                @keydown.enter="selectedId = selectedId === pin.id ? null : pin.id"
-                @keydown.space.prevent="
-                  selectedId = selectedId === pin.id ? null : pin.id
-                "
-              />
-            </g>
-          </svg>
+          <ChurchMap
+            :pins="plottable"
+            :selected-id="selectedId"
+            @select="selectedId = selectedId === $event ? null : $event"
+          />
           <UCard v-if="selected" class="mt-3">
             <template #header>
               <div class="flex items-center justify-between">
