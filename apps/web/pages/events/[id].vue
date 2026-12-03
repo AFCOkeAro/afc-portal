@@ -1062,7 +1062,8 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
       (entry.id !== 'speakers' || canSpeakers.value) &&
       (entry.id !== 'devices' || canDevices.value) &&
       (entry.id !== 'flyer' || canManageFlyer.value) &&
-      (entry.id !== 'accommodation' || event.value?.is_residential) &&
+      (entry.id !== 'accommodation' ||
+        (event.value?.is_residential && event.value?.event_mode !== 'virtual')) &&
       (entry.id !== 'registrations' || event.value?.registration_mode !== 'none'),
   ),
 )
@@ -3125,14 +3126,6 @@ watch(
                 aria-label="Search registrations"
                 class="w-full min-w-0 sm:flex-1"
               />
-              <UButton
-                v-if="regSearch !== ''"
-                color="neutral"
-                variant="ghost"
-                icon="i-lucide-x"
-                label="Clear search"
-                @click="regSearch = ''"
-              />
             </div>
             <USelect
               v-model="regStatus"
@@ -3458,7 +3451,11 @@ watch(
 
       <!-- ACCOMMODATION -->
       <section
-        v-if="tab === 'accommodation' && event.is_residential"
+        v-if="
+          tab === 'accommodation' &&
+          event.is_residential &&
+          event.event_mode !== 'virtual'
+        "
         aria-label="Accommodation"
         class="mt-4"
       >

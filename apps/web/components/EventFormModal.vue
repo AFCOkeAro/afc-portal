@@ -28,6 +28,8 @@ function empty() {
     title: '',
     summary: '',
     event_type: 'other',
+    event_mode: 'physical',
+    meeting_link: '',
     branch: canCreateAreaWide.value ? 'area' : (props.branches[0]?.id ?? ''),
     start_at: '',
     end_at: '',
@@ -126,6 +128,8 @@ watch(
         title: row.title,
         summary: row.summary ?? '',
         event_type: row.event_type,
+        event_mode: row.event_mode ?? 'physical',
+        meeting_link: row.meeting_link ?? '',
         branch:
           row.branch ??
           (canCreateAreaWide.value ? 'area' : (props.branches[0]?.id ?? '')),
@@ -185,6 +189,9 @@ async function submit(): Promise<void> {
       if (key && !errors[key]) errors[key] = issue.message
     }
     fieldErrors.value = errors
+    formError.value = `Check these fields: ${Object.entries(errors)
+      .map(([key, message]) => `${key.replace(/\./g, ' ')} — ${message}`)
+      .join('; ')}`
     return
   }
 
@@ -243,6 +250,32 @@ async function submit(): Promise<void> {
         </div>
 
         <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Event mode" :error="fieldErrors.event_mode">
+            <USelect
+              v-model="form.event_mode"
+              :items="[
+                { label: 'Physical (venue)', value: 'physical' },
+                { label: 'Virtual (meeting link)', value: 'virtual' },
+              ]"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            v-if="form.event_mode === 'virtual'"
+            label="Meeting link"
+            required
+            :error="fieldErrors.meeting_link"
+          >
+            <UInput
+              v-model="form.meeting_link"
+              type="url"
+              placeholder="https://…"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
           <UFormField label="Starts" required :error="fieldErrors.start_at">
             <UInput v-model="form.start_at" type="datetime-local" class="w-full" />
           </UFormField>
@@ -255,22 +288,31 @@ async function submit(): Promise<void> {
           <UTextarea v-model="form.summary" :rows="3" class="w-full" />
         </UFormField>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="Location" :error="fieldErrors.location">
-            <UInput v-model="form.location" class="w-full" />
-          </UFormField>
-          <UFormField
-            label="Capacity"
-            hint="Blank means unlimited"
-            :error="fieldErrors.capacity"
-          >
-            <UInput v-model="form.capacity" type="number" min="0" class="w-full" />
-          </UFormField>
-        </div>
+        <template v-if="form.event_mode === 'physical'">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <UFormField label="Location" :error="fieldErrors.location">
+              <UInput v-model="form.location" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Capacity"
+              hint="Blank means unlimited"
+              :error="fieldErrors.capacity"
+            >
+              <UInput v-model="form.capacity" type="number" min="0" class="w-full" />
+            </UFormField>
+          </div>
 
-        <UFormField label="Address" :error="fieldErrors.address">
-          <UTextarea v-model="form.address" :rows="2" class="w-full" />
-        </UFormField>
+          <UFormField label="Address" :error="fieldErrors.address">
+            <UTextarea v-model="form.address" :rows="2" class="w-full" />
+          </UFormField>
+        </template>
+        <UAlert
+          v-else
+          color="info"
+          variant="subtle"
+          title="Virtual event"
+          description="No venue or capacity. Attendees receive the meeting link from the event team."
+        />
 
         <details class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
           <summary class="cursor-pointer text-sm font-medium">
@@ -391,6 +433,7 @@ async function submit(): Promise<void> {
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
               <UCheckbox
+                v-if="form.event_mode === 'physical'"
                 v-model="form.is_residential"
                 label="Residential event (open Accommodation)"
               />

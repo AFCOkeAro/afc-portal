@@ -54,6 +54,7 @@ export default defineEventHandler(async (event): Promise<BranchSummary[]> => {
         'code',
         'branch_type',
         'type_label',
+        'headquarters_type',
         'zone',
         'area',
         'status',

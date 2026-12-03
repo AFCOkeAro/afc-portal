@@ -113,6 +113,7 @@ interface ChurchPin {
   lng: number | null
   href: string
   isAreaHq: boolean
+  isZonalHq: boolean
 }
 
 function toNum(value: unknown): number | null {
@@ -129,11 +130,12 @@ function contactOf(phone?: string | null, email?: string | null): string | null 
 const pins = computed<ChurchPin[]>(() => {
   const list: ChurchPin[] = []
   for (const b of branchRows.value ?? []) {
-    const isAreaHq = b.code?.toUpperCase() === 'OKE-ARO'
+    const isAreaHq = b.headquarters_type === 'area' || b.code?.toUpperCase() === 'OKE-ARO'
+    const isZonalHq = !isAreaHq && b.headquarters_type === 'zone'
     list.push({
       id: `branch:${b.id}`,
       kind: 'branches',
-      kindLabel: isAreaHq ? 'Area HQ' : 'Branch',
+      kindLabel: isAreaHq ? 'Area HQ' : isZonalHq ? 'Zonal HQ' : 'Branch',
       name: b.name,
       code: b.code,
       address: b.address ?? ([b.city, b.state].filter(Boolean).join(', ') || null),
@@ -143,6 +145,7 @@ const pins = computed<ChurchPin[]>(() => {
       lng: toNum(b.geo_lng),
       href: `/branches/${b.id}`,
       isAreaHq,
+      isZonalHq,
     })
   }
   for (const z of zoneRows.value ?? []) {
@@ -161,6 +164,7 @@ const pins = computed<ChurchPin[]>(() => {
       lng: toNum(z.geo_lng),
       href: `/zones/${z.id}`,
       isAreaHq: false,
+      isZonalHq: false,
     })
   }
   for (const c of bscRows.value ?? []) {
@@ -177,6 +181,7 @@ const pins = computed<ChurchPin[]>(() => {
       lng: toNum(c.geo_lng),
       href: `/bscs/${c.id}`,
       isAreaHq: false,
+      isZonalHq: false,
     })
   }
   return list
@@ -247,7 +252,7 @@ function pinXY(pin: ChurchPin): { x: number; y: number } {
 
 function pinColor(pin: ChurchPin): string {
   if (pin.isAreaHq) return '#b45309'
-  if (pin.kind === 'zones') return '#1d4ed8'
+  if (pin.isZonalHq || pin.kind === 'zones') return '#1d4ed8'
   if (pin.kind === 'branches') return '#15803d'
   return '#7e22ce'
 }
