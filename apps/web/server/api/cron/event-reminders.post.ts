@@ -1,5 +1,4 @@
 import type { H3Event } from 'h3'
-import nodemailer from 'nodemailer'
 import { directusFetch } from '../../utils/directus'
 
 /**
@@ -172,7 +171,8 @@ export default defineEventHandler(async (event) => {
   <p style="margin:16px 0 0;font-size:13px;color:#525968;">Open the portal calendar for the full schedule and multi-day events.</p>
 </div>`
 
-  const transporter = nodemailer.createTransport({
+  const nodemailer = await import('nodemailer')
+  const transporter = nodemailer.default.createTransport({
     host: smtpHost,
     port: smtpPort,
     secure: String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() === 'true',
