@@ -39,6 +39,12 @@ export interface CalendarItem {
   zone: string | null
   /** Deep link the UI opens on click (US-U3 AC2). */
   href: string | null
+  /** Last date of a multi-day event (same as `date` for one-day items). */
+  end_date?: string | null
+  /** 1-based day within a multi-day event. */
+  day_index?: number | null
+  /** Total days in the multi-day event. */
+  total_days?: number | null
 }
 
 export interface CalendarFeedOptions {

@@ -217,6 +217,13 @@ export default defineNuxtConfig({
     whatsappVerifyToken: '',
     /** Shared-secret callback-URL fallback until the app secret is in env. */
     whatsappWebhookPathToken: '',
+    /**
+     * Shared secret for the event reminder cron. The host cron may call
+     * through localhost instead; the secret is for an external scheduler.
+     */
+    cronSecret: '',
+    /** Comma-separated recipients for today/weekly event reminder emails. */
+    eventReminderEmails: '',
     /** Signs the session cookie. Required in any environment but local dev. */
     sessionSecret: '',
     /**

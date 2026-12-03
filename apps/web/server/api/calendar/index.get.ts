@@ -39,6 +39,47 @@ function celebrationTypeOf(type: unknown): 'birthday' | 'anniversary' | 'celebra
  * or birth year ever enters the payload. Birthday/anniversary items are
  * the greeting, not the underlying date of birth.
  */
+/**
+ * Project an event into one item per calendar day, so a multi-day summit is
+ * visible on every day it runs rather than only its start date.
+ */
+function eventCalendarItems(row: Record<string, unknown>): CalendarItem[] {
+  const rawStart = String(row.start_at ?? '')
+  const start = rawStart.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return []
+  const rawEnd = String(row.end_at ?? '')
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(rawEnd) ? rawEnd.slice(0, 10) : start
+  const startDate = new Date(`${start}T00:00:00Z`)
+  const endDate = new Date(`${end}T00:00:00Z`)
+  const span =
+    endDate >= startDate
+      ? Math.min(
+          60,
+          Math.floor((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1,
+        )
+      : 1
+  const items: CalendarItem[] = []
+  for (let day = 0; day < span; day += 1) {
+    const iso = new Date(startDate.getTime() + day * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    items.push({
+      id: span > 1 ? `${String(row.id)}@${iso}` : String(row.id),
+      item_type: 'event',
+      title: String(row.title ?? 'Event'),
+      date: iso,
+      starts_at: day === 0 && rawStart ? rawStart : null,
+      branch: row.branch ? String(row.branch) : null,
+      zone: null,
+      href: `/events/${String(row.id)}`,
+      end_date: span > 1 ? end : null,
+      day_index: span > 1 ? day + 1 : null,
+      total_days: span > 1 ? span : null,
+    })
+  }
+  return items
+}
+
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   const parsed = calendarQuerySchema.safeParse({
@@ -61,7 +102,7 @@ export default defineEventHandler(async (event) => {
     }),
     tryListDomain<Record<string, unknown>>(event, scope, 'events', {
       filter: { ...eventScopeFilter(scope) },
-      fields: ['id', 'title', 'start_at', 'branch'],
+      fields: ['id', 'title', 'start_at', 'end_at', 'branch'],
       sort: 'start_at',
     }),
     tryListDomain<Record<string, unknown>>(event, scope, 'celebrations', {
@@ -181,16 +222,7 @@ export default defineEventHandler(async (event) => {
         zone: row.zone ? String(row.zone) : null,
         href: `/services/${String(row.id)}`,
       })),
-      event: events.map((row) => ({
-        id: String(row.id),
-        item_type: 'event' as const,
-        title: String(row.title ?? 'Event'),
-        date: String(row.start_at ?? '').slice(0, 10),
-        starts_at: row.start_at ? String(row.start_at) : null,
-        branch: row.branch ? String(row.branch) : null,
-        zone: null,
-        href: `/events/${String(row.id)}`,
-      })),
+      event: events.flatMap((row) => eventCalendarItems(row)),
       celebration: [...undated, ...dated].filter(
         (item) => item.item_type === 'celebration',
       ),
