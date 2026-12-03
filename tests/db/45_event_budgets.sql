@@ -154,9 +154,12 @@ BEGIN
   PERFORM test_support.assert_raises('directus_app',
     'UPDATE event_budgets SET amount = amount WHERE false',
     '42501', 'budgets', '45.5: app cannot UPDATE budgets (latest-wins revision)');
-  PERFORM test_support.assert_raises('directus_app',
+  -- 0112 (board request): an event cleanup may remove its own planning
+  -- lines. The guarded /api/events/:id delete route is the only caller; a
+  -- budget that belongs to a live event is never deleted by a normal route.
+  PERFORM test_support.assert_not_raises('directus_app',
     $q$DELETE FROM event_budgets WHERE false$q$,
-    '42501', 'budgets', '45.5: app cannot DELETE budgets');
+    'budgets', '45.5: app may DELETE budget lines (0112 event cleanup)');
   PERFORM test_support.assert_raises('directus_app',
     $q$DELETE FROM expense_categories WHERE false$q$,
     '42501', 'budgets', '45.5: app cannot DELETE categories (deactivate instead)');

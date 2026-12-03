@@ -251,9 +251,13 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 88.5  GUARDS. The app reads/inserts/updates operational columns and
---        deletes nothing; validation rejects bad rows for the app too.
+-- 88.5  GUARDS. The app reads/inserts/updates operational columns; 0112 gives
+--        the guarded event-cleanup route DELETE on an empty schedule, while
+--        check-in rows remain undeletable. Validation rejects bad rows too.
 -- ---------------------------------------------------------------------------
+-- Suite 86 rebuilds the 0021 registers and drops their grants; re-assert the
+-- 0112 layer so this suite pins the deployed state (deploys run 0112 last).
+\i services/directus/schema/migrations/20261203_0112_event_delete_grants.sql
 DO $$
 DECLARE
   v_session uuid;
@@ -276,9 +280,12 @@ BEGIN
     $q$UPDATE attendance_sessions SET headcount_total = headcount_total WHERE id IS NULL$q$,
     'attendance', 'app corrects session headers (UPDATE path, no delete)');
 
-  PERFORM test_support.assert_raises('directus_app',
+  -- 0112: an empty event's schedule may be cleared with the event. Sessions
+  -- that carry check-ins, counts or summaries block the route before this
+  -- grant is reached.
+  PERFORM test_support.assert_not_raises('directus_app',
     $q$DELETE FROM attendance_sessions WHERE false$q$,
-    '42501', 'attendance', 'app cannot DELETE sessions (audited facts)');
+    'attendance', 'app may DELETE sessions (0112 guarded event cleanup)');
   PERFORM test_support.assert_raises('directus_app',
     $q$DELETE FROM attendance_records WHERE false$q$,
     '42501', 'attendance', 'app cannot DELETE check-ins (trail survives)');

@@ -293,9 +293,9 @@ BEGIN
     $q$UPDATE events SET status = status WHERE id IS NULL$q$,
     'events', 'app flips event status');
 
-  PERFORM test_support.assert_raises('directus_app',
+  PERFORM test_support.assert_not_raises('directus_app',
     $q$DELETE FROM events WHERE false$q$,
-    '42501', 'events', 'app cannot DELETE events (cancelled, never deleted)');
+    'events', 'app may DELETE events (0112 guarded cleanup)');
   PERFORM test_support.assert_raises('directus_app',
     $q$DELETE FROM event_registrations WHERE false$q$,
     '42501', 'events', 'app cannot DELETE registrations (terminal states, never deleted)');

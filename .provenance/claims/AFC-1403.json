@@ -120,9 +120,14 @@
     "docs/whatsapp-app-secret.md",
     "scripts/ops/afc-whatsapp-v4-watch.py",
     "scripts/ops/afc-whatsapp-v4-watch.service",
-    "scripts/ops/afc-whatsapp-v4-watch.timer"
+    "scripts/ops/afc-whatsapp-v4-watch.timer",
+    "services/directus/schema/migrations/20261203_0112_event_delete_grants.sql",
+    "services/directus/schema/migrations/rollback/20261203_0112_event_delete_grants.down.sql",
+    "tests/db/112_event_delete_grants.sql",
+    "tests/db/59_event_section_visibility.sql",
+    "tests/db/88_attendance_sessions.sql"
   ],
   "status": "Phase 1 board batch: event blessings may be branchless; attendance records only against scheduled sessions; check-in type/search render fix; print badge after check-in; flyer name/role wrap and editable logo/header line.",
   "basis": "AFC-1403. Migration 0093 drops NOT NULL on blessings.branch and adds a branch-or-event check, so an event blessing needs no branch while a scopeless row is still refused. The event page reads its blessings by event id after the event itself is scope-checked. The remaining Phase 1 changes are application/UI only.",
-  "verification": "Phase 3 follow-ups: event delete with a history guard, automatic group batch reference, flyer font/layout presets, series report, CSV import UI, S3 storage enabled and the v4 approval watcher. Typecheck, lint, format and web build pass."
+  "verification": "Event-delete grants (0112) and the guarded route; DB suite 96/96 (2,642 assertions), rollback gate, typecheck, lint and build pass."
 }
