@@ -1,5 +1,5 @@
 import { MEMBERSHIP_STATUSES, personFormSchema, toPersonPayload } from '@afc/shared'
-import ExcelJS from 'exceljs'
+import { parseXlsx } from './xlsx'
 
 /**
  * People CSV/XLSX import (AFC-485, extended by the 2026-12-03 board batch).
@@ -233,29 +233,9 @@ export function peopleRowPayload(
 }
 
 /** Read the first worksheet into the same {header, rows} shape as parseCsv. */
-export async function parsePeopleWorkbook(buffer: Buffer): Promise<{
+export function parsePeopleWorkbook(buffer: Buffer): {
   header: string[]
   rows: string[][]
-}> {
-  const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.load(buffer as unknown as ArrayBuffer)
-  const sheet = workbook.worksheets[0]
-  if (!sheet) return { header: [], rows: [] }
-  const rows: string[][] = []
-  sheet.eachRow({ includeEmpty: false }, (row) => {
-    const values: string[] = []
-    row.eachCell({ includeEmpty: true }, (cell) => {
-      const value = cell.value
-      if (value instanceof Date) {
-        values.push(value.toISOString().slice(0, 10))
-      } else if (value && typeof value === 'object' && 'result' in value) {
-        values.push(String((value as { result?: unknown }).result ?? ''))
-      } else {
-        values.push(value === null || value === undefined ? '' : String(value).trim())
-      }
-    })
-    rows.push(values)
-  })
-  const header = (rows.shift() ?? []).map((value) => value.trim())
-  return { header, rows }
+} {
+  return parseXlsx(buffer, ['date_of_birth', 'member_since', 'marriage_date'])
 }
