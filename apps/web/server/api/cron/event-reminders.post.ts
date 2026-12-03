@@ -102,7 +102,7 @@ export default defineEventHandler(async (event) => {
   })
   const events = response.data ?? []
 
-  const recipients = String(config.eventReminderEmails ?? 'events@afcokearo.org')
+  const recipients = String(config.eventReminderEmails || 'events@afcokearo.org')
     .split(',')
     .map((value) => value.trim())
     .filter((value) => value.includes('@'))
