@@ -1171,9 +1171,31 @@ async function verifyTurnstileIfConfigured(
         body: new URLSearchParams({ secret, response: token }),
       },
     )
-    const verdict = (await response.json()) as { success?: boolean }
+    const verdict = (await response.json()) as {
+      success?: boolean
+      'error-codes'?: string[]
+    }
     ok = verdict?.success === true
+    if (!ok) {
+      // Never log the token or the visitor's details; the Cloudflare code is
+      // enough to separate an expired token from a hostname/secret mismatch.
+      console.warn(
+        JSON.stringify({
+          event: 'turnstile_rejected',
+          route: 'register',
+          http: response.status,
+          codes: verdict?.['error-codes'] ?? [],
+        }),
+      )
+    }
   } catch {
+    console.warn(
+      JSON.stringify({
+        event: 'turnstile_rejected',
+        route: 'register',
+        codes: ['network_error'],
+      }),
+    )
     ok = false
   }
   if (!ok) {

@@ -93,6 +93,11 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
       <?php echo wp_nonce_field( 'afc_ystc_register', '_wpnonce', true, false ); ?>
       <input type="hidden" name="action" value="afc_ystc_register" />
 
+      <div id="afc-inapp-help" class="afc-alert afc-alert--warn" hidden>
+        <p><strong>Opened inside another app?</strong> WhatsApp, Facebook and Instagram browsers sometimes cannot run the verification check. If it does not appear, copy this link and open it in Chrome or Safari.</p>
+        <p><button type="button" id="afc-inapp-copy" class="afc-btn afc-btn--ghost">Copy page link</button></p>
+      </div>
+
       <div data-afc-step="1">
 
         <section class="form-section" aria-labelledby="afc-sec1-title">
