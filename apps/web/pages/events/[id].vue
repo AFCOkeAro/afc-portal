@@ -133,6 +133,161 @@ const checkinSessions = ref<
   }>
 >([])
 
+/* Series report: a parent series has no attendance of its own. Each
+   occurrence owns its sessions and registrations, so the roll-up loads both
+   per occurrence and sums them. This is the only place the series parent
+   reports attendance; the single-event Summary stays unchanged. */
+interface SeriesReportRow {
+  id: string
+  title: string
+  start_at: string
+  status: string
+  registered: number
+  confirmed: number
+  attended: number
+  sessions: Array<{
+    id: string
+    session_name: string
+    session_date: string
+    summary: string | null
+    headcount_total: number | null
+  }>
+}
+const seriesReportRows = ref<SeriesReportRow[]>([])
+const seriesReportLoading = ref(false)
+const seriesReportError = ref('')
+const seriesReportLoaded = ref(false)
+
+async function loadSeriesReport(): Promise<void> {
+  if (!event.value?.is_series || seriesReportLoading.value) return
+  seriesReportLoading.value = true
+  seriesReportError.value = ''
+  try {
+    if (seriesOccurrences.value.length === 0) await loadSeriesOccurrences()
+    const rows = await Promise.all(
+      seriesOccurrences.value.map(async (occurrence: EventRow) => {
+        const [rollups, sessions] = await Promise.all([
+          api
+            .get<{ data: { registered: number; confirmed: number; attended: number } }>(
+              `/api/events/${occurrence.id}/rollups`,
+            )
+            .catch(() => ({ data: { registered: 0, confirmed: 0, attended: 0 } })),
+          api
+            .get<{
+              data: Array<{
+                id: string
+                session_name: string
+                session_date: string
+                summary: string | null
+                headcount_total: number | null
+              }>
+            }>(`/api/events/${occurrence.id}/sessions`)
+            .catch(() => ({ data: [] })),
+        ])
+        return {
+          id: occurrence.id,
+          title: occurrence.title,
+          start_at: occurrence.start_at,
+          status: occurrence.status,
+          registered: rollups.data.registered ?? 0,
+          confirmed: rollups.data.confirmed ?? 0,
+          attended: rollups.data.attended ?? 0,
+          sessions: sessions.data ?? [],
+        } satisfies SeriesReportRow
+      }),
+    )
+    seriesReportRows.value = rows.sort((a: SeriesReportRow, b: SeriesReportRow) =>
+      String(a.start_at).localeCompare(String(b.start_at)),
+    )
+    seriesReportLoaded.value = true
+  } catch (cause) {
+    seriesReportError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not load the series report.'
+  } finally {
+    seriesReportLoading.value = false
+  }
+}
+
+function seriesSessionCount(row: SeriesReportRow): number {
+  return row.sessions.filter(
+    (session: SeriesReportRow['sessions'][number]) =>
+      String(session.summary ?? '').trim() !== '',
+  ).length
+}
+
+const seriesReportTotals = computed(() => {
+  const totals = { registered: 0, confirmed: 0, attended: 0, summaries: 0 }
+  for (const row of seriesReportRows.value) {
+    totals.registered += row.registered
+    totals.confirmed += row.confirmed
+    totals.attended += row.attended
+    totals.summaries += row.sessions.filter(
+      (session: SeriesReportRow['sessions'][number]) =>
+        String(session.summary ?? '').trim(),
+    ).length
+  }
+  return totals
+})
+
+const seriesReportText = computed(() =>
+  [
+    `${String(event.value?.title ?? 'Series')} — series report`,
+    `Occurrences: ${seriesReportRows.value.length} · registered ${seriesReportTotals.value.registered} · confirmed ${seriesReportTotals.value.confirmed} · attended ${seriesReportTotals.value.attended}`,
+    '',
+    ...seriesReportRows.value.map((row: SeriesReportRow) => {
+      const sessionLines = row.sessions.map(
+        (session: SeriesReportRow['sessions'][number]) => {
+          const attendance =
+            session.headcount_total === null || session.headcount_total === undefined
+              ? ''
+              : ` — attendance ${session.headcount_total}`
+          return `  ${session.session_name || 'Session'} · ${formatDay(session.session_date)}${attendance}\n  ${session.summary?.trim() || 'No summary recorded yet.'}`
+        },
+      )
+      return [
+        `${row.title} · ${formatDay(row.start_at)}`,
+        `Registered ${row.registered} · confirmed ${row.confirmed} · attended ${row.attended}`,
+        ...(sessionLines.length > 0 ? sessionLines : ['  No sessions recorded.']),
+      ].join('\n')
+    }),
+  ].join('\n\n'),
+)
+
+async function copySeriesReport(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(seriesReportText.value)
+  } catch {
+    /* The report is visible; the user can select it. */
+  }
+}
+
+function printSeriesReport(): void {
+  const win = window.open('', '_blank', 'width=900,height=700')
+  if (!win) return
+  win.document.write(
+    `<!doctype html><html><head><title>${escapeReportHtml(
+      String(event.value?.title ?? 'Series'),
+    )} — series report</title><style>body{font-family:Arial,sans-serif;color:#111;margin:36px;line-height:1.55}h1{font-size:22px}h2{font-size:16px;margin:18px 0 4px}.meta{color:#555;font-size:12px;margin:0 0 6px}p{margin:0}</style></head><body><h1>${escapeReportHtml(
+      String(event.value?.title ?? 'Series'),
+    )}</h1><p class="meta">Occurrences: ${seriesReportRows.value.length} · registered ${seriesReportTotals.value.registered} · confirmed ${seriesReportTotals.value.confirmed} · attended ${seriesReportTotals.value.attended}</p>${seriesReportRows.value
+      .map((row: SeriesReportRow) => {
+        const sessions = row.sessions
+          .map(
+            (session: SeriesReportRow['sessions'][number]) =>
+              `<p class="meta">${escapeReportHtml(`${session.session_name || 'Session'} · ${formatDay(session.session_date)}`)}${session.headcount_total === null || session.headcount_total === undefined ? '' : ` — attendance ${session.headcount_total}`}</p><p>${escapeReportHtml(session.summary?.trim() || 'No summary recorded yet.').replace(/\n/g, '<br>')}</p>`,
+          )
+          .join('')
+        return `<section><h2>${escapeReportHtml(row.title)} · ${escapeReportHtml(formatDay(row.start_at))}</h2><p class="meta">Registered ${row.registered} · confirmed ${row.confirmed} · attended ${row.attended}</p>${sessions || '<p>No sessions recorded.</p>'}</section>`
+      })
+      .join('')}</body></html>`,
+  )
+  win.document.close()
+  win.focus()
+  win.print()
+}
+
 const summarySessions = computed(() =>
   [...checkinSessions.value].sort((a, b) =>
     `${a.session_date} ${a.session_name}`.localeCompare(
@@ -857,6 +1012,8 @@ watch(
 /* Flyer tab (AFC-1345): the per-event flyer template is admin-only. */
 interface FlyerTemplateForm {
   design: 'night' | 'gold' | 'light' | 'custom'
+  fontPreset: 'classic' | 'modern' | 'editorial'
+  layout: 'classic' | 'mirror' | 'centred'
   backgroundUrl: string
   accentColor: string
   backgroundColor: string
@@ -887,8 +1044,20 @@ const flyerDesigns = [
   { label: 'Light', value: 'light' },
   { label: 'Custom colours', value: 'custom' },
 ]
+const flyerFonts = [
+  { label: 'Classic — Fraunces display, Figtree text', value: 'classic' },
+  { label: 'Modern — Figtree throughout', value: 'modern' },
+  { label: 'Editorial — Fraunces throughout', value: 'editorial' },
+]
+const flyerLayouts = [
+  { label: 'Classic — portrait left, details right', value: 'classic' },
+  { label: 'Mirror — details left, portrait right', value: 'mirror' },
+  { label: 'Centred — centred headline and details', value: 'centred' },
+]
 const flyer = reactive<FlyerTemplateForm>({
   design: 'night',
+  fontPreset: 'classic',
+  layout: 'classic',
   backgroundUrl: '',
   accentColor: '#F5BE00',
   backgroundColor: '#090B19',
@@ -1107,6 +1276,13 @@ const branchNameOf = computed(() => {
 })
 
 const canEdit = computed(() => permissions.can(COLLECTIONS.events, 'update'))
+// Only the board/area roles hold delete on events. Branch and zone staff get
+// create/read/update, so the delete control never appears for them.
+const canDeleteEvent = computed(() => permissions.can(COLLECTIONS.events, 'delete'))
+const showDeleteEvent = ref(false)
+const deleteConfirmText = ref('')
+const deleteEventError = ref('')
+const deletingEvent = ref(false)
 const { user: authUser } = useAuth()
 const canManageCategories = computed(
   () =>
@@ -1967,7 +2143,10 @@ watch(
       !unitLoaded.value
     )
       void loadUnitData()
-    if (nextTab === 'reports' && nextSub === 'Summary') void loadCheckinSessions()
+    if (nextTab === 'reports' && nextSub === 'Summary') {
+      void loadCheckinSessions()
+      if (event.value?.is_series) void loadSeriesReport()
+    }
   },
 )
 
@@ -2045,6 +2224,35 @@ async function duplicateEvent(): Promise<void> {
       cause instanceof ApiRequestError ? cause.message : 'Could not copy that programme.'
   } finally {
     duplicating.value = false
+  }
+}
+
+function openDeleteEvent(): void {
+  deleteConfirmText.value = ''
+  deleteEventError.value = ''
+  showDeleteEvent.value = true
+}
+
+async function deleteEvent(): Promise<void> {
+  if (deletingEvent.value) return
+  const title = String(event.value?.title ?? '').trim()
+  if (deleteConfirmText.value.trim() !== title) {
+    deleteEventError.value = 'Type the event title exactly to confirm.'
+    return
+  }
+  deletingEvent.value = true
+  deleteEventError.value = ''
+  try {
+    await api.remove(`/api/events/${id}`)
+    showDeleteEvent.value = false
+    await router.push('/events')
+  } catch (cause) {
+    deleteEventError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not delete that programme.'
+  } finally {
+    deletingEvent.value = false
   }
 }
 
@@ -2544,6 +2752,15 @@ watch(
             icon="i-lucide-copy"
             :loading="duplicating"
             @click="duplicateEvent()"
+          />
+          <UButton
+            v-if="canDeleteEvent"
+            size="xs"
+            color="error"
+            variant="outline"
+            label="Delete"
+            icon="i-lucide-trash-2"
+            @click="openDeleteEvent()"
           />
         </div>
       </div>
@@ -4513,6 +4730,120 @@ watch(
                 generalSummary
               }}</pre>
             </div>
+
+            <div
+              v-if="event.is_series"
+              class="mt-6 rounded-xl border border-gray-200 p-4 dark:border-gray-800"
+            >
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-semibold">Series report</h3>
+                  <p class="text-xs text-gray-500">
+                    Every occurrence, with its own registrations, attendance and session
+                    summaries, then the series totals.
+                  </p>
+                </div>
+                <div class="flex gap-2">
+                  <UButton
+                    size="sm"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-copy"
+                    label="Copy report"
+                    :disabled="seriesReportRows.length === 0"
+                    @click="copySeriesReport()"
+                  />
+                  <UButton
+                    size="sm"
+                    icon="i-lucide-printer"
+                    label="Print / PDF"
+                    :disabled="seriesReportRows.length === 0"
+                    @click="printSeriesReport()"
+                  />
+                </div>
+              </div>
+              <p v-if="seriesReportLoading" class="mt-3 text-sm text-gray-500">
+                Loading occurrences…
+              </p>
+              <UAlert
+                v-else-if="seriesReportError"
+                class="mt-3"
+                color="error"
+                variant="subtle"
+                :description="seriesReportError"
+              />
+              <p
+                v-else-if="seriesReportRows.length === 0"
+                class="mt-3 text-sm text-gray-500"
+              >
+                No occurrences were generated for this series.
+              </p>
+              <template v-else>
+                <div class="mt-3 overflow-x-auto">
+                  <table class="min-w-full text-sm">
+                    <thead
+                      class="text-left text-xs uppercase tracking-wide text-gray-500"
+                    >
+                      <tr>
+                        <th class="py-2 pr-3">Occurrence</th>
+                        <th class="py-2 pr-3 text-right">Registered</th>
+                        <th class="py-2 pr-3 text-right">Confirmed</th>
+                        <th class="py-2 pr-3 text-right">Attended</th>
+                        <th class="py-2 text-right">Summaries</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                      <tr v-for="row in seriesReportRows" :key="row.id">
+                        <td class="py-2 pr-3">
+                          <NuxtLink
+                            :to="`/events/${row.id}?tab=reports`"
+                            class="font-medium text-primary-700 hover:underline dark:text-primary-300"
+                          >
+                            {{ row.title }}
+                          </NuxtLink>
+                          <p class="text-xs text-gray-500">
+                            {{ formatDay(row.start_at) }} · {{ row.status }}
+                          </p>
+                        </td>
+                        <td class="py-2 pr-3 text-right tabular-nums">
+                          {{ row.registered }}
+                        </td>
+                        <td class="py-2 pr-3 text-right tabular-nums">
+                          {{ row.confirmed }}
+                        </td>
+                        <td class="py-2 pr-3 text-right tabular-nums">
+                          {{ row.attended }}
+                        </td>
+                        <td class="py-2 text-right tabular-nums">
+                          {{ seriesSessionCount(row) }}
+                        </td>
+                      </tr>
+                      <tr class="font-semibold">
+                        <td class="py-2 pr-3">Series total</td>
+                        <td class="py-2 pr-3 text-right tabular-nums">
+                          {{ seriesReportTotals.registered }}
+                        </td>
+                        <td class="py-2 pr-3 text-right tabular-nums">
+                          {{ seriesReportTotals.confirmed }}
+                        </td>
+                        <td class="py-2 pr-3 text-right tabular-nums">
+                          {{ seriesReportTotals.attended }}
+                        </td>
+                        <td class="py-2 text-right tabular-nums">
+                          {{ seriesReportTotals.summaries }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="mt-4 rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
+                  <h4 class="text-sm font-semibold">Combined series report</h4>
+                  <pre class="mt-2 whitespace-pre-wrap font-sans text-sm">{{
+                    seriesReportText
+                  }}</pre>
+                </div>
+              </template>
+            </div>
           </template>
           <template v-else>
             <TestimonyList :event-id="id" />
@@ -4866,6 +5197,15 @@ watch(
               <UFormField label="Design">
                 <USelect v-model="flyer.design" :items="flyerDesigns" class="w-full" />
               </UFormField>
+              <UFormField label="Typeface" hint="Fonts the generated flyer is drawn in.">
+                <USelect v-model="flyer.fontPreset" :items="flyerFonts" class="w-full" />
+              </UFormField>
+              <UFormField
+                label="Layout"
+                hint="Where the photo and details sit on the square flyer."
+              >
+                <USelect v-model="flyer.layout" :items="flyerLayouts" class="w-full" />
+              </UFormField>
               <div
                 v-if="flyer.design === 'custom'"
                 class="grid gap-3 rounded-xl border border-gray-200 p-3 sm:grid-cols-3 dark:border-gray-700"
@@ -5029,7 +5369,14 @@ watch(
               </p>
               <div
                 class="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-xl border border-gray-200"
-                :style="{ backgroundColor: flyerPreview.bg, color: flyerPreview.ink }"
+                :style="{
+                  backgroundColor: flyerPreview.bg,
+                  color: flyerPreview.ink,
+                  fontFamily:
+                    flyer.fontPreset === 'editorial'
+                      ? 'Fraunces, Georgia, serif'
+                      : 'Figtree, system-ui, sans-serif',
+                }"
               >
                 <img
                   v-if="flyer.backgroundUrl"
@@ -5037,7 +5384,10 @@ watch(
                   alt=""
                   class="absolute inset-0 h-full w-full object-cover opacity-80"
                 />
-                <div class="relative flex h-full flex-col p-4">
+                <div
+                  class="relative flex h-full flex-col p-4"
+                  :class="flyer.layout === 'centred' ? 'text-center' : ''"
+                >
                   <div class="flex items-start justify-between gap-2">
                     <p
                       class="text-[10px] font-semibold uppercase tracking-wide"
@@ -5052,8 +5402,27 @@ watch(
                       class="h-8 w-auto max-w-24 shrink-0 object-contain"
                     />
                   </div>
-                  <p class="mt-2 text-lg font-semibold">{{ flyer.headline }}</p>
-                  <p class="text-2xl font-bold" :style="{ color: flyerPreview.accent }">
+                  <p
+                    class="mt-2 text-lg font-semibold"
+                    :style="{
+                      fontFamily:
+                        flyer.fontPreset === 'modern'
+                          ? 'Figtree, system-ui, sans-serif'
+                          : 'Fraunces, Georgia, serif',
+                    }"
+                  >
+                    {{ flyer.headline }}
+                  </p>
+                  <p
+                    class="text-2xl font-bold"
+                    :style="{
+                      color: flyerPreview.accent,
+                      fontFamily:
+                        flyer.fontPreset === 'modern'
+                          ? 'Figtree, system-ui, sans-serif'
+                          : 'Fraunces, Georgia, serif',
+                    }"
+                  >
                     {{ flyer.title }}
                   </p>
                   <p class="mt-1 text-xs" :style="{ color: flyerPreview.muted }">
@@ -5107,6 +5476,47 @@ watch(
       </section>
 
       <!-- Modals (unchanged) -->
+      <UModal
+        v-model:open="showDeleteEvent"
+        title="Delete event"
+        :description="`This removes ${event.title} permanently. Events with registrations, money, feedback, blessings, check-ins or session summaries cannot be deleted — cancel those instead.`"
+      >
+        <template #body>
+          <div class="space-y-4">
+            <UAlert
+              v-if="deleteEventError"
+              color="error"
+              variant="subtle"
+              :description="deleteEventError"
+            />
+            <UFormField :label="`Type “${event.title}” to confirm`">
+              <UInput v-model="deleteConfirmText" class="w-full" autocomplete="off" />
+            </UFormField>
+            <p class="text-xs text-gray-500">
+              This cannot be undone. The schedule and budget lines created for this event
+              are removed with it.
+            </p>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Keep event"
+              @click="showDeleteEvent = false"
+            />
+            <UButton
+              color="error"
+              label="Delete permanently"
+              :loading="deletingEvent"
+              :disabled="deleteConfirmText.trim() !== String(event.title).trim()"
+              @click="deleteEvent()"
+            />
+          </div>
+        </template>
+      </UModal>
+
       <RegistrationManageModal
         v-model:open="showManageOpen"
         :registration="managingRegistration"

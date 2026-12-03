@@ -9,8 +9,22 @@
 export const FLYER_DESIGNS = ['night', 'gold', 'light', 'custom'] as const
 export type FlyerDesign = (typeof FLYER_DESIGNS)[number]
 
+/** Typography presets: the paper the flyer is set in. */
+export const FLYER_FONTS = ['classic', 'modern', 'editorial'] as const
+export type FlyerFont = (typeof FLYER_FONTS)[number]
+
+/** Composition presets: which side the portrait plate sits on and how the
+ *  headline column is aligned. */
+export const FLYER_LAYOUTS = ['classic', 'mirror', 'centred'] as const
+export type FlyerLayout = (typeof FLYER_LAYOUTS)[number]
+
 export interface FlyerTemplate {
   design: FlyerDesign
+  /** Typeface pair. `classic` = Fraunces display + Figtree text. */
+  fontPreset: FlyerFont
+  /** Composition. `mirror` puts the portrait on the right, `centred` centres
+   *  the headline and personal details. */
+  layout: FlyerLayout
   backgroundUrl: string
   /** Custom palette; ignored by the three built-in designs. */
   accentColor: string
@@ -76,9 +90,19 @@ export function normalizeFlyerTemplate(
   const design = (FLYER_DESIGNS as readonly string[]).includes(String(raw.design ?? ''))
     ? (raw.design as FlyerDesign)
     : 'night'
+  const fontPreset = (FLYER_FONTS as readonly string[]).includes(
+    String(raw.fontPreset ?? ''),
+  )
+    ? (raw.fontPreset as FlyerFont)
+    : 'classic'
+  const layout = (FLYER_LAYOUTS as readonly string[]).includes(String(raw.layout ?? ''))
+    ? (raw.layout as FlyerLayout)
+    : 'classic'
   const fallbackSubtitle = eventTitle.trim() || 'Youth Summit + Teen Camp 2026'
   return {
     design,
+    fontPreset,
+    layout,
     backgroundUrl: background(raw.backgroundUrl),
     accentColor: color(raw.accentColor, '#F5BE00'),
     backgroundColor: color(raw.backgroundColor, '#090B19'),

@@ -54,5 +54,21 @@ Variables:
    deploy the sender change that reads the v4 body/button variables.
 4. Send a test ticket to a staff phone before the next event.
 
+## Approval alert and test send
+
+Production runs `scripts/ops/afc-whatsapp-v4-watch.{py,service,timer}` as
+`afc-whatsapp-v4-watch.timer`. Every 10 minutes it reads the local
+`ticket_confirmation_wa_v4` row. When the row becomes `approved` with a
+provider name, it:
+
+- sends one v4 test ticket to the board operator (+234 701 512 4113) using the
+  approved template and the QR image header;
+- emails the result to `tobsowo@gmail.com`;
+- writes `/var/lib/afc-whatsapp-v4/state.json` so the alert is sent once.
+
+If Meta rejects the send, the email carries the provider error and the watcher
+retries twice more. After correcting the template row, delete
+`/var/lib/afc-whatsapp-v4/state.json` to arm it again.
+
 The current sender is deliberately left on the approved v3 template until
 step 3, so registrations keep receiving their tickets while v4 is in review.

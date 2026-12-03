@@ -687,6 +687,26 @@
   var nameWrap = false
   var roleWrap = false
   var design = (designSelect && designSelect.value) || 'night'
+  // Admin flyer presets (font pair + composition). `classic` is the historical
+  // look; both are applied before drawFlyer() runs.
+  var fontPreset = 'classic'
+  var layoutPreset = 'classic'
+  var displayFont = 'Fraunces, Georgia, serif'
+  var bodyFont = 'Figtree, Arial, sans-serif'
+
+  function applyTypography() {
+    if (fontPreset === 'modern') {
+      displayFont = 'Figtree, Arial, sans-serif'
+      bodyFont = 'Figtree, Arial, sans-serif'
+    } else if (fontPreset === 'editorial') {
+      displayFont = 'Fraunces, Georgia, serif'
+      bodyFont = 'Fraunces, Georgia, serif'
+    } else {
+      displayFont = 'Fraunces, Georgia, serif'
+      bodyFont = 'Figtree, Arial, sans-serif'
+    }
+  }
+
   var customColors = {
     accent: '#F5BE00',
     background: '#090B19',
@@ -944,90 +964,50 @@
     }
 
     ctx.textAlign = 'left'
-    var headerSize = fitText(
-      ctx,
-      flyerText.headerText,
-      740,
-      24,
-      'Figtree, Arial, sans-serif',
-      18,
-    )
+    var headerSize = fitText(ctx, flyerText.headerText, 740, 24, bodyFont, 18)
     ctx.fillStyle = palette.accent
-    ctx.font = '600 ' + headerSize + 'px Figtree, Arial, sans-serif'
+    ctx.font = '600 ' + headerSize + 'px ' + bodyFont
     var headerValue = flyerText.headerText
     if (ctx.measureText(headerValue).width > 740) {
-      headerValue = truncateLine(
-        ctx,
-        headerValue,
-        740,
-        headerSize,
-        'Figtree, Arial, sans-serif',
-      )
+      headerValue = truncateLine(ctx, headerValue, 740, headerSize, bodyFont)
     }
     ctx.fillText(headerValue, 84, 78)
 
-    var headlineSize = fitText(
-      ctx,
-      flyerText.headline,
-      912,
-      58,
-      'Fraunces, Georgia, serif',
-      28,
-    )
+    var headlineSize = fitText(ctx, flyerText.headline, 912, 58, displayFont, 28)
     ctx.fillStyle = palette.ink
-    ctx.font = '400 ' + headlineSize + 'px Fraunces, Georgia, serif'
+    ctx.font = '400 ' + headlineSize + 'px ' + displayFont
     var headlineValue = flyerText.headline
     if (ctx.measureText(headlineValue).width > 912) {
-      headlineValue = truncateLine(
-        ctx,
-        headlineValue,
-        912,
-        headlineSize,
-        'Fraunces, Georgia, serif',
-      )
+      headlineValue = truncateLine(ctx, headlineValue, 912, headlineSize, displayFont)
     }
-    ctx.fillText(headlineValue, 84, 162)
+    ctx.textAlign = layoutPreset === 'centred' ? 'center' : 'left'
+    ctx.fillText(headlineValue, layoutPreset === 'centred' ? width / 2 : 84, 162)
 
-    var titleSize = fitText(ctx, flyerText.title, 912, 90, 'Fraunces, Georgia, serif', 42)
+    var titleSize = fitText(ctx, flyerText.title, 912, 90, displayFont, 42)
     ctx.fillStyle = palette.accent
-    ctx.font = '400 ' + titleSize + 'px Fraunces, Georgia, serif'
+    ctx.font = '400 ' + titleSize + 'px ' + displayFont
     var titleValue = flyerText.title
     if (ctx.measureText(titleValue).width > 912) {
-      titleValue = truncateLine(
-        ctx,
-        titleValue,
-        912,
-        titleSize,
-        'Fraunces, Georgia, serif',
-      )
+      titleValue = truncateLine(ctx, titleValue, 912, titleSize, displayFont)
     }
-    ctx.fillText(titleValue, 84, 246)
+    ctx.textAlign = layoutPreset === 'centred' ? 'center' : 'left'
+    ctx.fillText(titleValue, layoutPreset === 'centred' ? width / 2 : 84, 246)
+    ctx.textAlign = 'left'
 
     var subtitleText = flyerText.subtitle || eventTitle
-    var subtitleSize = fitText(
-      ctx,
-      subtitleText,
-      908,
-      28,
-      'Figtree, Arial, sans-serif',
-      18,
-    )
+    var subtitleSize = fitText(ctx, subtitleText, 908, 28, bodyFont, 18)
     ctx.fillStyle = palette.muted
-    ctx.font = '400 ' + subtitleSize + 'px Figtree, Arial, sans-serif'
+    ctx.font = '400 ' + subtitleSize + 'px ' + bodyFont
     var subtitleValue = subtitleText
     if (ctx.measureText(subtitleValue).width > 908) {
-      subtitleValue = truncateLine(
-        ctx,
-        subtitleValue,
-        908,
-        subtitleSize,
-        'Figtree, Arial, sans-serif',
-      )
+      subtitleValue = truncateLine(ctx, subtitleValue, 908, subtitleSize, bodyFont)
     }
-    ctx.fillText(subtitleValue, 88, 292)
+    ctx.textAlign = layoutPreset === 'centred' ? 'center' : 'left'
+    ctx.fillText(subtitleValue, layoutPreset === 'centred' ? width / 2 : 88, 292)
+    ctx.textAlign = 'left'
 
     // Square portrait plate (the flyer itself is square, 1080 × 1080).
-    var px = 84
+    var px = layoutPreset === 'mirror' ? 566 : 84
     var py = 330
     var pw = 430
     var ph = 430
@@ -1060,12 +1040,14 @@
 
     // Right-hand text column. Keep the page margin identical on both sides:
     // the plate starts at 84 and the column ends at 996 (1080 - 84).
-    var colX = 556
+    var colX = layoutPreset === 'mirror' ? 84 : 556
     var colW = 440
     var colRight = colX + colW
+    var colTextX = layoutPreset === 'centred' ? colX + colW / 2 : colX
+    var colAlign = layoutPreset === 'centred' ? 'center' : 'left'
     var textY = 410
 
-    var nameFont = 'Fraunces, Georgia, serif'
+    var nameFont = displayFont
     var nameFit
     if (nameWrap) {
       nameFit = fitWrapped(ctx, name, colW, 46, nameFont, 2, 18)
@@ -1079,12 +1061,13 @@
     }
     ctx.fillStyle = palette.ink
     ctx.font = '400 ' + nameFit.size + 'px ' + nameFont
+    ctx.textAlign = colAlign
     nameFit.lines.forEach(function (line, index) {
-      ctx.fillText(line, colX, textY + index * nameFit.size)
+      ctx.fillText(line, colTextX, textY + index * nameFit.size)
     })
     textY += nameFit.lines.length * nameFit.size + 12
 
-    var roleFont = 'Figtree, Arial, sans-serif'
+    var roleFont = bodyFont
     var roleFit
     if (roleWrap) {
       roleFit = fitWrapped(ctx, role, colW, 22, roleFont, 2, 14)
@@ -1098,8 +1081,9 @@
     }
     ctx.fillStyle = palette.muted
     ctx.font = '400 ' + roleFit.size + 'px ' + roleFont
+    ctx.textAlign = colAlign
     roleFit.lines.forEach(function (line, index) {
-      ctx.fillText(line, colX, textY + index * (roleFit.size + 2))
+      ctx.fillText(line, colTextX, textY + index * (roleFit.size + 2))
     })
     textY += roleFit.lines.length * (roleFit.size + 2) + 14
 
@@ -1112,19 +1096,12 @@
     textY += 30
 
     function drawFact(value, color, startSize, maxLines, minSize) {
-      var fit = fitWrapped(
-        ctx,
-        value,
-        colW,
-        startSize,
-        'Figtree, Arial, sans-serif',
-        maxLines,
-        minSize,
-      )
+      var fit = fitWrapped(ctx, value, colW, startSize, bodyFont, maxLines, minSize)
       ctx.fillStyle = color
-      ctx.font = '400 ' + fit.size + 'px Figtree, Arial, sans-serif'
+      ctx.font = '400 ' + fit.size + 'px ' + bodyFont
+      ctx.textAlign = colAlign
       fit.lines.forEach(function (line, index) {
-        ctx.fillText(line, colX, textY + index * (fit.size + 2))
+        ctx.fillText(line, colTextX, textY + index * (fit.size + 2))
       })
       textY += fit.lines.length * (fit.size + 2) + 6
     }
@@ -1150,6 +1127,7 @@
 
     // The footer rule moves only if the facts genuinely need the space; the
     // page margin remains 84 on both sides.
+    ctx.textAlign = 'left'
     var footerRuleY = Math.max(820, textY + 12)
     ctx.strokeStyle = palette.accent
     ctx.lineWidth = 2
@@ -1159,12 +1137,12 @@
     ctx.stroke()
 
     function drawFooterLine(text, color, startSize, weight, y) {
-      var size = fitText(ctx, text, 912, startSize, 'Figtree, Arial, sans-serif', 16)
+      var size = fitText(ctx, text, 912, startSize, bodyFont, 16)
       ctx.fillStyle = color
-      ctx.font = (weight || '400') + ' ' + size + 'px Figtree, Arial, sans-serif'
+      ctx.font = (weight || '400') + ' ' + size + 'px ' + bodyFont
       var value = text
       if (ctx.measureText(value).width > 912) {
-        value = truncateLine(ctx, value, 912, size, 'Figtree, Arial, sans-serif')
+        value = truncateLine(ctx, value, 912, size, bodyFont)
       }
       ctx.fillText(value, 84, y)
     }
@@ -1196,6 +1174,21 @@
 
   function applyFlyerTemplate(template) {
     if (!template || typeof template !== 'object') return
+    if (
+      template.fontPreset === 'classic' ||
+      template.fontPreset === 'modern' ||
+      template.fontPreset === 'editorial'
+    ) {
+      fontPreset = template.fontPreset
+    }
+    if (
+      template.layout === 'classic' ||
+      template.layout === 'mirror' ||
+      template.layout === 'centred'
+    ) {
+      layoutPreset = template.layout
+    }
+    applyTypography()
     if (
       template.design === 'night' ||
       template.design === 'gold' ||

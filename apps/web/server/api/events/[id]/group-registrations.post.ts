@@ -150,12 +150,19 @@ export default defineEventHandler(async (event) => {
   }
 
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
-  const groupCode = String(body.group_code ?? '').trim()
+  // The staff form no longer asks for a code: it sends a generated batch
+  // reference. A missing code is still accepted here (a direct API caller or
+  // an older client) and gets one generated server-side, so the route never
+  // requires a value the operator has to invent.
+  let groupCode = String(body.group_code ?? '').trim()
+  if (!groupCode) {
+    const now = new Date()
+    const day = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`
+    groupCode = `GRP-${day}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`
+  }
   const members = body.members
   const fields: Record<string, string> = {}
-  if (!groupCode) fields.group_code = 'Give this group submission a code'
-  else if (groupCode.length > 64)
-    fields.group_code = 'Keep the group code to 64 characters'
+  if (groupCode.length > 64) fields.group_code = 'Keep the group code to 64 characters'
   if (!Array.isArray(members) || members.length === 0) {
     fields.members = 'Add at least one member to the group'
   } else if (members.length > MAX_GROUP_MEMBERS) {
