@@ -48,6 +48,10 @@ export const eventFormSchema = z
     summary: optionalText(500),
     description: optionalNote(),
     event_type: z.enum(EVENT_TYPES).default('other'),
+    /** Physical events carry a venue; virtual events carry a meeting link. */
+    event_mode: z.enum(['physical', 'virtual']).default('physical'),
+    /** Virtual meeting URL. Required when event_mode is virtual. */
+    meeting_link: optionalText(500),
     /** Omitted for an area-wide event (data-model §3.1). */
     branch: optionalText(36),
     start_at: dateTimeSchema,
@@ -88,7 +92,12 @@ export const eventFormSchema = z
     schedule_visibility: z.enum(SECTION_VISIBILITIES).default('private'),
     /** Recurring series (0100). The parent is created by the route. */
     recurrence: z.enum(['none', 'weekly', 'monthly']).default('none'),
-    recurrence_until: dateSchema.optional(),
+    // The form sends '' when recurrence is none. Normalise it before the
+    // date regex, or every edit of a non-recurring event fails validation.
+    recurrence_until: z.preprocess(
+      (value) => (value === '' || value === null ? undefined : value),
+      dateSchema.optional(),
+    ),
     /** 'none' means no registration list, but feedback and attendance still apply. */
     registration_mode: z.enum(['list', 'none']).default('list'),
     feedback_enabled: z.boolean().default(false),
@@ -148,6 +157,13 @@ export const eventFormSchema = z
         })
       }
     }
+    if (form.event_mode === 'virtual' && !form.meeting_link?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['meeting_link'],
+        message: 'Add the meeting link for a virtual event',
+      })
+    }
   })
 
 export type EventForm = z.infer<typeof eventFormSchema>
@@ -195,13 +211,16 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     summary: form.summary ?? null,
     description: form.description ?? null,
     event_type: form.event_type,
+    event_mode: form.event_mode,
+    meeting_link: form.event_mode === 'virtual' ? (form.meeting_link ?? null) : null,
     branch: form.branch ?? null,
     start_at: form.start_at,
     end_at: form.end_at,
-    location: form.location ?? null,
-    address: form.address ?? null,
-    capacity: form.capacity ?? null,
-    is_residential: form.is_residential,
+    // A virtual event has no venue and no seat count. Clear both even if a
+    // stale form still carries values from before the mode was switched.
+    location: form.event_mode === 'virtual' ? null : (form.location ?? null),
+    address: form.event_mode === 'virtual' ? null : (form.address ?? null),
+    capacity: form.event_mode === 'virtual' ? null : (form.capacity ?? null),
     waitlist_enabled: form.waitlist_enabled,
     registration_opens_at: form.registration_opens_at ?? null,
     registration_closes_at: form.registration_closes_at ?? null,
@@ -210,6 +229,7 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     payments_enabled: form.payments_enabled,
     requires_guardian_consent: form.requires_guardian_consent,
     collect_medical: form.collect_medical,
+    is_residential: form.event_mode === 'virtual' ? false : form.is_residential,
     age_min: form.age_min ?? null,
     age_max: form.age_max ?? null,
     visibility: form.visibility,

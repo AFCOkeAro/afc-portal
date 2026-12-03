@@ -1,0 +1,25 @@
+{
+  "issue": "AFC-1370",
+  "authorAgentId": "8f6e42d7-fb6e-4e6c-904b-dfdda50000ed",
+  "authorName": "Operator (Owner directive 2026-12-03)",
+  "claimedAt": "2026-12-03T00:00:00Z",
+  "paths": [
+    "packages/shared/src/schemas/event.ts",
+    "packages/shared/src/types.ts",
+    "apps/web/components/EventFormModal.vue",
+    "apps/web/pages/events/[id].vue",
+    "apps/web/pages/churches/index.vue",
+    "apps/web/server/api/events/[id].get.ts",
+    "apps/web/server/api/events/index.get.ts",
+    "apps/web/server/api/branches.get.ts",
+    "apps/web/server/utils/people-celebrations.ts",
+    "apps/web/types/portal.ts",
+    "services/directus/schema/migrations/20261203_0108_event_mode.sql",
+    "services/directus/schema/migrations/20261203_0109_branch_directory_sync.sql",
+    "services/directus/schema/migrations/rollback/20261203_0108_event_mode.down.sql",
+    "services/directus/schema/migrations/rollback/20261203_0109_branch_directory_sync.down.sql",
+    ".provenance/claims/AFC-1370.json"
+  ],
+  "status": "Owner directive: fix event edit, household anniversaries, virtual events and branch directory sync.",
+  "whatTheChangeActuallyDoes": "Accepts an empty recurrence_until so event edits save; derives wedding anniversaries from households as well as marriage cases; removes the duplicate external registration search clear; adds physical/virtual event mode and meeting link (virtual has no capacity or venue); and updates the 30 Lagos North branches from the owner sheet with coordinates, zone/type/contact data, area versus zonal headquarters marks and archival of non-sheet demo branches."
+}

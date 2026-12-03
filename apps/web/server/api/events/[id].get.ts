@@ -19,6 +19,8 @@ const EVENT_FIELDS = [
   'slug',
   'summary',
   'event_type',
+  'event_mode',
+  'meeting_link',
   'branch',
   'start_at',
   'end_at',

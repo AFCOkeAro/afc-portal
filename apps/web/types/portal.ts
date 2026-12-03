@@ -33,6 +33,7 @@ export interface BranchSummary {
   state?: string | null
   parent_branch?: string | null
   type_label?: string | null
+  headquarters_type?: 'none' | 'zone' | 'area' | null
   zone?: string | null
   area?: string | null
   /** AFC-672: geo + contact for the merged Churches map/tooltips. */

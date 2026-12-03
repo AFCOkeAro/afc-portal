@@ -100,17 +100,22 @@ export async function collectWeddingAnniversaryItems(
   from: string,
   to: string,
 ): Promise<CalendarItem[]> {
-  const marriages = await tryListDomain<Record<string, unknown>>(
-    event,
-    scope,
-    'marriage_cases',
-    {
+  const [marriages, households] = await Promise.all([
+    tryListDomain<Record<string, unknown>>(event, scope, 'marriage_cases', {
       filter: { ...scopeFilter(scope), wedding_date: { _nnull: true } },
       fields: ['id', 'brother_person', 'sister_person', 'wedding_date', 'branch'],
       limit: 500,
-    },
-  )
-  if (marriages.length === 0) return []
+    }),
+    // Households carry the wedding date used by the family record; some
+    // couples never have a marriage_case row, so both sources feed the
+    // anniversary calendar.
+    tryListDomain<Record<string, unknown>>(event, scope, 'households', {
+      filter: { ...scopeFilter(scope), wedding_date: { _nnull: true } },
+      fields: ['id', 'name', 'wedding_date', 'branch'],
+      limit: 500,
+    }),
+  ])
+  if (marriages.length === 0 && households.length === 0) return []
 
   const personIds = [
     ...new Set(
@@ -153,6 +158,25 @@ export async function collectWeddingAnniversaryItems(
         branch: row.branch ? String(row.branch) : null,
         zone: null,
         href: `/marriage-cases/${String(row.id)}`,
+      })
+    }
+  }
+  for (const row of households) {
+    const raw = String(row.wedding_date ?? '')
+    const month = Number(raw.slice(5, 7))
+    const day = Number(raw.slice(8, 10))
+    if (!Number.isFinite(month) || !Number.isFinite(day)) continue
+    const householdName = String(row.name ?? '').trim() || 'Household'
+    for (const iso of recurringDates(month, day, from, to)) {
+      items.push({
+        id: `household-anniversary:${String(row.id)}@${iso}`,
+        item_type: 'anniversary',
+        title: `${householdName} wedding anniversary`,
+        date: iso,
+        starts_at: null,
+        branch: row.branch ? String(row.branch) : null,
+        zone: null,
+        href: `/households/${String(row.id)}`,
       })
     }
   }
