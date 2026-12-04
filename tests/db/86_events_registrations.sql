@@ -410,6 +410,7 @@ DELETE FROM expense_categories WHERE key IN ('resources', 'admin_secretariat');
 -- 0115 teams reference events; remove the team register before rebuilding the
 -- bare 0021 events table. Suite 114 re-applies 0115 later.
 DROP TABLE IF EXISTS event_teams CASCADE;
+DROP TABLE IF EXISTS event_minutes CASCADE;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 

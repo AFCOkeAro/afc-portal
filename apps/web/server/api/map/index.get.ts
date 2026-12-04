@@ -1,0 +1,181 @@
+import { can, listItems, getPortalScope, requireCan } from '../../utils/portal'
+
+interface MapNode {
+  id: string
+  kind: 'area' | 'zone' | 'branch' | 'bsc' | 'household' | 'person'
+  name: string
+  code: string | null
+  lat: number | null
+  lng: number | null
+  parentId: string | null
+  href: string
+  breadcrumb: string[]
+}
+
+function coord(value: unknown): number | null {
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+/**
+ * GET /api/map — one scoped hierarchy read for the Dashboard map.
+ *
+ * Returns zones, branches, BSCs, households and people as nodes with their
+ * parent link and a breadcrumb (Area > Zone > Branch > BSC/household/person).
+ * The client filters and draws; no coordinates are invented.
+ */
+export default defineEventHandler(async (event) => {
+  const scope = await getPortalScope(event)
+  requireCan(scope, 'branches', 'read')
+
+  const [areas, zones, branches, bscs, households, people] = await Promise.all([
+    listItems<{ id: string; name: string }>(event, scope, 'areas', {
+      fields: ['id', 'name'],
+      limit: -1,
+    }),
+    listItems<Record<string, unknown>>(event, scope, 'zones', {
+      fields: ['id', 'name', 'code', 'area', 'geo_lat', 'geo_lng'],
+      limit: -1,
+    }),
+    listItems<Record<string, unknown>>(event, scope, 'branches', {
+      fields: ['id', 'name', 'code', 'zone', 'area', 'geo_lat', 'geo_lng'],
+      limit: -1,
+    }),
+    can(scope, 'bible_study_centres', 'read')
+      ? listItems<Record<string, unknown>>(event, scope, 'bible_study_centres', {
+          fields: ['id', 'name', 'code', 'parent_branch', 'zone', 'geo_lat', 'geo_lng'],
+          limit: -1,
+        })
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    can(scope, 'households', 'read')
+      ? listItems<Record<string, unknown>>(event, scope, 'households', {
+          fields: [
+            'id',
+            'name',
+            'branch',
+            'latitude',
+            'longitude',
+            'address_1',
+            'address',
+          ],
+          limit: -1,
+        })
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    can(scope, 'people', 'read')
+      ? listItems<Record<string, unknown>>(event, scope, 'people', {
+          fields: [
+            'id',
+            'first_name',
+            'last_name',
+            'branch',
+            'household',
+            'address_latitude',
+            'address_longitude',
+            'address_city',
+          ],
+          filter: { status: { _eq: 'active' } },
+          limit: -1,
+        })
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+  ])
+
+  const areaName = new Map(areas.data.map((row) => [String(row.id), row.name]))
+  const zoneRow = new Map(zones.data.map((row) => [String(row.id), row]))
+  const branchRow = new Map(branches.data.map((row) => [String(row.id), row]))
+  const householdRow = new Map(households.data.map((row) => [String(row.id), row]))
+  const nodes: MapNode[] = []
+
+  const breadcrumbForBranch = (branchId: string | null): string[] => {
+    const branch = branchRow.get(String(branchId ?? ''))
+    if (!branch) return []
+    const zone = zoneRow.get(String(branch.zone ?? ''))
+    const area = areaName.get(String(zone?.area ?? branch.area ?? '')) ?? ''
+    return [area, String(zone?.name ?? ''), String(branch.name ?? '')].filter(Boolean)
+  }
+
+  for (const zone of zones.data) {
+    const area = areaName.get(String(zone.area ?? '')) ?? ''
+    nodes.push({
+      id: String(zone.id),
+      kind: 'zone',
+      name: String(zone.name ?? 'Zone'),
+      code: zone.code ? String(zone.code) : null,
+      lat: coord(zone.geo_lat),
+      lng: coord(zone.geo_lng),
+      parentId: zone.area ? String(zone.area) : null,
+      href: `/zones/${zone.id}`,
+      breadcrumb: [area, String(zone.name ?? '')].filter(Boolean),
+    })
+  }
+  for (const branch of branches.data) {
+    const crumb = breadcrumbForBranch(String(branch.id))
+    nodes.push({
+      id: String(branch.id),
+      kind: 'branch',
+      name: String(branch.name ?? 'Branch'),
+      code: branch.code ? String(branch.code) : null,
+      lat: coord(branch.geo_lat),
+      lng: coord(branch.geo_lng),
+      parentId: branch.zone ? String(branch.zone) : null,
+      href: `/branches/${branch.id}`,
+      breadcrumb: crumb,
+    })
+  }
+  for (const bsc of bscs.data) {
+    const crumb = breadcrumbForBranch(String(bsc.parent_branch ?? ''))
+    nodes.push({
+      id: String(bsc.id),
+      kind: 'bsc',
+      name: String(bsc.name ?? 'BSC'),
+      code: bsc.code ? String(bsc.code) : null,
+      lat: coord(bsc.geo_lat),
+      lng: coord(bsc.geo_lng),
+      parentId: bsc.parent_branch ? String(bsc.parent_branch) : null,
+      href: `/bscs/${bsc.id}`,
+      breadcrumb: [...crumb, String(bsc.name ?? '')].filter(Boolean),
+    })
+  }
+  for (const household of households.data) {
+    const crumb = breadcrumbForBranch(String(household.branch ?? ''))
+    nodes.push({
+      id: String(household.id),
+      kind: 'household',
+      name: String(household.name ?? 'Household'),
+      code: null,
+      lat: coord(household.latitude),
+      lng: coord(household.longitude),
+      parentId: household.branch ? String(household.branch) : null,
+      href: `/households/${household.id}`,
+      breadcrumb: [...crumb, String(household.name ?? '')].filter(Boolean),
+    })
+  }
+  for (const person of people.data) {
+    const household = householdRow.get(String(person.household ?? ''))
+    const crumb = breadcrumbForBranch(String(person.branch ?? ''))
+    const name = `${person.first_name ?? ''} ${person.last_name ?? ''}`.trim() || 'Person'
+    nodes.push({
+      id: String(person.id),
+      kind: 'person',
+      name,
+      code: null,
+      lat: coord(person.address_latitude),
+      lng: coord(person.address_longitude),
+      parentId: person.household
+        ? String(person.household)
+        : person.branch
+          ? String(person.branch)
+          : null,
+      href: `/people/${person.id}`,
+      breadcrumb: [...crumb, household ? String(household.name ?? '') : '', name].filter(
+        Boolean,
+      ),
+    })
+  }
+
+  return {
+    data: {
+      areas: areas.data.map((row) => ({ id: String(row.id), name: row.name })),
+      nodes,
+    },
+  }
+})

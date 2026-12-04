@@ -149,7 +149,7 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
     </PageHeader>
 
     <UCard>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-4 gap-2 sm:gap-3">
         <UFormField label="Group by">
           <USelect v-model="groupBy" :items="groupOptions" class="w-full" />
         </UFormField>

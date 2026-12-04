@@ -235,7 +235,7 @@ function formatDate(value: string, recurring: boolean): string {
     <DashboardStrip :items="stripItems" />
 
     <UCard>
-      <div class="grid gap-3 sm:grid-cols-3 xl:grid-cols-4">
+      <div class="grid grid-cols-4 gap-2 sm:gap-3">
         <EntitySelect
           v-model="branch"
           :items="branchOptions"

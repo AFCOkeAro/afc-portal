@@ -181,7 +181,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
     <DashboardStrip :items="stripItems" />
 
     <UCard>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-4 gap-2 sm:gap-3">
         <USelect
           v-model="status"
           :items="statusOptions"

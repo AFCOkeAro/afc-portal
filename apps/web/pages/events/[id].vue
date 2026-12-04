@@ -49,7 +49,7 @@ const TABS = [
   { id: 'schedule', label: 'Schedule', icon: 'i-lucide-calendar-days' },
   { id: 'materials', label: 'Resources', icon: 'i-lucide-folder-open' },
   { id: 'flyer', label: 'Flyer', icon: 'i-lucide-image' },
-  { id: 'tasks', label: 'Tasks', icon: 'i-lucide-square-kanban' },
+  { id: 'planning', label: 'Planning', icon: 'i-lucide-notebook-pen' },
   { id: 'expenses', label: 'Expenses', icon: 'i-lucide-receipt' },
   { id: 'speakers', label: 'Speakers', icon: 'i-lucide-mic' },
   { id: 'devices', label: 'Kiosk', icon: 'i-lucide-tablet' },
@@ -1231,6 +1231,8 @@ const {
   refresh,
 } = await useAsyncData(`event-${id}`, () => api.get<EventDetail>(`/api/events/${id}`))
 
+const canTeams = computed(() => permissions.can(COLLECTIONS.events, 'update'))
+
 const shownTabs = computed<(typeof TABS)[number][]>(() =>
   TABS.filter(
     (entry) =>
@@ -1262,6 +1264,7 @@ watch(
     }
     if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
     if (next === 'teams') void loadTeams()
+    if (next === 'planning') void loadMinutes()
   },
   { immediate: true },
 )
@@ -1285,7 +1288,6 @@ const branchNameOf = computed(() => {
 })
 
 const canEdit = computed(() => permissions.can(COLLECTIONS.events, 'update'))
-const canTeams = computed(() => canEdit.value)
 // Only the board/area roles hold delete on events. Branch and zone staff get
 // create/read/update, so the delete control never appears for them.
 const canDeleteEvent = computed(() => permissions.can(COLLECTIONS.events, 'delete'))
@@ -2269,6 +2271,154 @@ async function deleteEvent(): Promise<void> {
 async function afterRegistrationSaved(): Promise<void> {
   selectedRegs.value = new Set()
   await Promise.all([refresh(), loadRollups()])
+}
+
+/* ---------- Planning tab: minutes (Markdown) and generated tasks ---------- */
+interface EventMinute {
+  id: string
+  title: string
+  meeting_date: string
+  body_markdown: string
+  status: string
+  created_at: string
+}
+const planningSubtab = ref<'minutes' | 'tasks'>('minutes')
+const minutes = ref<EventMinute[]>([])
+const minutesLoading = ref(false)
+const minutesError = ref('')
+const minutesSaving = ref(false)
+const minutesNotice = ref('')
+const editingMinute = ref<string | null>(null)
+const minuteForm = reactive({
+  title: '',
+  meeting_date: new Date().toISOString().slice(0, 10),
+  body_markdown: '',
+})
+
+const generatedPreview = computed(
+  () =>
+    minuteForm.body_markdown
+      .split('\n')
+      .filter((line: string) => /^[-*]\s*\[ \]/.test(line.trim())).length,
+)
+
+function escapeMinute(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+function renderMarkdown(value: string): string {
+  const lines = escapeMinute(value).split('\n')
+  let html = ''
+  let inList = false
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (/^[-*]\s+/.test(trimmed) || /^[-*]\s*\[.\]/.test(trimmed)) {
+      if (!inList) {
+        html += '<ul>'
+        inList = true
+      }
+      html += `<li>${trimmed.replace(/^[-*]\s*(\[[ xX]\]\s*)?/, '')}</li>`
+      continue
+    }
+    if (inList) {
+      html += '</ul>'
+      inList = false
+    }
+    if (trimmed === '') html += '<br/>'
+    else if (trimmed.startsWith('### ')) html += `<h3>${trimmed.slice(4)}</h3>`
+    else if (trimmed.startsWith('## ')) html += `<h2>${trimmed.slice(3)}</h2>`
+    else if (trimmed.startsWith('# ')) html += `<h1>${trimmed.slice(2)}</h1>`
+    else
+      html += `<p>${trimmed.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*(.+?)\*/g, '<em>$1</em>')}</p>`
+  }
+  if (inList) html += '</ul>'
+  return html
+}
+
+async function loadMinutes(): Promise<void> {
+  minutesLoading.value = true
+  minutesError.value = ''
+  try {
+    const response = await api.get<{ data: EventMinute[] }>(`/api/events/${id}/minutes`)
+    minutes.value = response.data
+  } catch (cause) {
+    minutesError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not load the minutes.'
+  } finally {
+    minutesLoading.value = false
+  }
+}
+
+function newMinute(): void {
+  editingMinute.value = null
+  minuteForm.title = ''
+  minuteForm.meeting_date = new Date().toISOString().slice(0, 10)
+  minuteForm.body_markdown = ''
+  minutesNotice.value = ''
+}
+
+function editMinute(minute: EventMinute): void {
+  editingMinute.value = minute.id
+  minuteForm.title = minute.title
+  minuteForm.meeting_date = minute.meeting_date
+  minuteForm.body_markdown = minute.body_markdown
+  minutesNotice.value = ''
+}
+
+async function saveMinute(): Promise<void> {
+  if (minutesSaving.value) return
+  if (!minuteForm.title.trim()) {
+    minutesError.value = 'Give the minutes a title.'
+    return
+  }
+  minutesSaving.value = true
+  minutesError.value = ''
+  try {
+    if (editingMinute.value) {
+      await api.patch(`/api/events/${id}/minutes/${editingMinute.value}`, {
+        title: minuteForm.title.trim(),
+        body_markdown: minuteForm.body_markdown,
+      })
+    } else {
+      const response = await api.post<{ data: EventMinute }>(
+        `/api/events/${id}/minutes`,
+        {
+          title: minuteForm.title.trim(),
+          meeting_date: minuteForm.meeting_date,
+          body_markdown: minuteForm.body_markdown,
+        },
+      )
+      editingMinute.value = response.data.id
+    }
+    minutesNotice.value = 'Minutes saved.'
+    await loadMinutes()
+  } catch (cause) {
+    minutesError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not save the minutes.'
+  } finally {
+    minutesSaving.value = false
+  }
+}
+
+async function generateTasksFromMinute(minute: EventMinute): Promise<void> {
+  minutesSaving.value = true
+  minutesError.value = ''
+  minutesNotice.value = ''
+  try {
+    const response = await api.post<{ data: { created: number } }>(
+      `/api/events/${id}/minutes/${minute.id}/generate-tasks`,
+      {},
+    )
+    minutesNotice.value = `${response.data.created} pending task${
+      response.data.created === 1 ? '' : 's'
+    } created from the minutes.`
+  } catch (cause) {
+    minutesError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not generate tasks from the minutes.'
+  } finally {
+    minutesSaving.value = false
+  }
 }
 
 /* ---------- Teams tab (2026-12-04 board batch) ---------- */
@@ -5106,9 +5256,164 @@ watch(
         </UCard>
       </section>
 
-      <!-- TASKS (AFC-666 board; AFC-668 recurring checklist) -->
-      <section v-if="tab === 'tasks'" aria-label="Programme tasks" class="mt-4">
+      <!-- PLANNING: minutes (Markdown) and the task board -->
+      <section v-if="tab === 'planning'" aria-label="Planning" class="mt-4">
+        <div
+          class="mb-3 flex gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <button
+            type="button"
+            class="rounded-lg px-3 py-2 text-sm"
+            :class="
+              planningSubtab === 'minutes'
+                ? 'bg-primary-950 font-medium text-white'
+                : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
+            "
+            @click="planningSubtab = 'minutes'"
+          >
+            Minutes
+          </button>
+          <button
+            type="button"
+            class="rounded-lg px-3 py-2 text-sm"
+            :class="
+              planningSubtab === 'tasks'
+                ? 'bg-primary-950 font-medium text-white'
+                : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
+            "
+            @click="planningSubtab = 'tasks'"
+          >
+            Tasks
+          </button>
+        </div>
+
+        <template v-if="planningSubtab === 'minutes'">
+          <UAlert
+            v-if="minutesError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            :description="minutesError"
+          />
+          <UAlert
+            v-if="minutesNotice"
+            class="mb-3"
+            color="success"
+            variant="subtle"
+            :description="minutesNotice"
+          />
+
+          <div class="grid gap-4 xl:grid-cols-2">
+            <UCard>
+              <template #header>
+                <div class="flex items-center justify-between gap-2">
+                  <h2 class="text-base font-semibold">
+                    {{ editingMinute ? 'Edit minutes' : 'New minutes' }}
+                  </h2>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    label="Clear"
+                    @click="newMinute()"
+                  />
+                </div>
+              </template>
+              <div class="space-y-3">
+                <UFormField label="Title">
+                  <UInput
+                    v-model="minuteForm.title"
+                    class="w-full"
+                    placeholder="Planning meeting"
+                  />
+                </UFormField>
+                <UFormField label="Meeting date">
+                  <UInput v-model="minuteForm.meeting_date" type="date" class="w-full" />
+                </UFormField>
+                <UFormField
+                  label="Minutes (Markdown)"
+                  hint="Use - [ ] for an action item. Add @Name, due:YYYY-MM-DD, priority:high and block:reason."
+                >
+                  <UTextarea
+                    v-model="minuteForm.body_markdown"
+                    :rows="14"
+                    class="w-full font-mono text-sm"
+                    placeholder="# Planning meeting&#10;&#10;- [ ] Confirm venue @Tanimowo due:2026-12-10 priority:high&#10;- [ ] Collect quotes block:waiting for printer"
+                  />
+                </UFormField>
+                <p class="text-xs text-gray-500">
+                  {{ generatedPreview }} action item{{
+                    generatedPreview === 1 ? '' : 's'
+                  }}
+                  detected.
+                </p>
+                <UButton
+                  :label="editingMinute ? 'Save changes' : 'Save minutes'"
+                  :loading="minutesSaving"
+                  @click="saveMinute()"
+                />
+              </div>
+            </UCard>
+
+            <UCard>
+              <template #header>
+                <h2 class="text-base font-semibold">Preview</h2>
+              </template>
+              <div
+                v-if="minuteForm.body_markdown.trim()"
+                class="prose prose-sm max-w-none dark:prose-invert"
+                v-html="renderMarkdown(minuteForm.body_markdown)"
+              />
+              <p v-else class="text-sm text-gray-500">
+                Type the minutes and a formatted preview appears here.
+              </p>
+            </UCard>
+          </div>
+
+          <UCard class="mt-4">
+            <template #header>
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-base font-semibold">Saved minutes</h2>
+                <UBadge color="neutral" variant="subtle">{{ minutes.length }}</UBadge>
+              </div>
+            </template>
+            <p v-if="minutesLoading" class="text-sm text-gray-500">Loading…</p>
+            <p v-else-if="minutes.length === 0" class="text-sm text-gray-500">
+              No minutes saved yet.
+            </p>
+            <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+              <li
+                v-for="minute in minutes"
+                :key="minute.id"
+                class="flex flex-wrap items-center gap-3 py-3"
+              >
+                <div class="min-w-0 flex-1">
+                  <p class="font-medium">{{ minute.title }}</p>
+                  <p class="text-xs text-gray-500">
+                    {{ formatDay(minute.meeting_date) }} · {{ minute.status }}
+                  </p>
+                </div>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  label="Edit"
+                  @click="editMinute(minute)"
+                />
+                <UButton
+                  size="xs"
+                  icon="i-lucide-list-checks"
+                  label="Generate tasks"
+                  :loading="minutesSaving"
+                  @click="generateTasksFromMinute(minute)"
+                />
+              </li>
+            </ul>
+          </UCard>
+        </template>
+
         <TaskViews
+          v-else
           :branch-id="event.branch"
           description="Tasks filed under this programme's branch — one list, six views."
           template-id="event_programme"

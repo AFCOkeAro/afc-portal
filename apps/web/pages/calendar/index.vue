@@ -70,18 +70,6 @@ watch(
   },
 )
 
-const typeOptions = [
-  { label: 'All types', value: 'all' },
-  { label: 'Services', value: 'service' },
-  { label: 'Events', value: 'event' },
-  { label: 'Programmes', value: 'programme' },
-  { label: 'Celebrations', value: 'celebration' },
-  { label: 'Birthdays', value: 'birthday' },
-  { label: 'Anniversaries', value: 'anniversary' },
-  { label: 'Tasks', value: 'task' },
-  { label: 'Marriages', value: 'marriage' },
-]
-
 /* Legend chips (AFC-853): per-type counts; clicking a chip filters to
  * that type, clicking again clears back to all. */
 const legendCounts = computed<Record<string, number>>(() => {
@@ -100,10 +88,6 @@ const legendCounts = computed<Record<string, number>>(() => {
   }
   return counts
 })
-
-function toggleType(type: string): void {
-  itemType.value = itemType.value === type ? 'all' : type
-}
 
 /**
  * Category checklist (AFC-879, Kargul reference): staff show/hide whole
@@ -260,12 +244,12 @@ const stripItems = computed(() => {
         type="button"
         class="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"
         :class="
-          itemType === type
+          !hiddenTypes.includes(type)
             ? 'border-primary-500 bg-primary-50 dark:bg-primary-950'
-            : 'border-gray-200 dark:border-gray-800'
+            : 'border-gray-200 opacity-60 dark:border-gray-800'
         "
-        :aria-pressed="itemType === type"
-        @click="toggleType(type)"
+        :aria-pressed="!hiddenTypes.includes(type)"
+        @click="toggleHidden(type)"
       >
         <UIcon :name="meta.icon" class="size-3.5" aria-hidden="true" />
         {{ meta.label }}
@@ -278,40 +262,8 @@ const stripItems = computed(() => {
       </span>
     </div>
 
-    <div
-      class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300"
-      aria-label="Show or hide categories"
-    >
-      <span class="font-medium text-gray-500 dark:text-gray-400">Show:</span>
-      <label
-        v-for="type in ALL_TYPES"
-        :key="type"
-        class="inline-flex cursor-pointer items-center gap-1.5"
-      >
-        <input
-          type="checkbox"
-          :checked="!hiddenTypes.includes(type)"
-          class="size-3.5 accent-primary-600"
-          :aria-label="`Show ${CALENDAR_TYPE_META[type]?.label ?? type}`"
-          @change="toggleHidden(type)"
-        />
-        <UIcon
-          :name="CALENDAR_TYPE_META[type]?.icon ?? 'i-lucide-circle'"
-          class="size-3.5"
-          aria-hidden="true"
-        />
-        {{ CALENDAR_TYPE_META[type]?.label ?? type }}
-      </label>
-    </div>
-
     <UCard>
       <div class="flex flex-wrap items-center gap-3">
-        <USelect
-          v-model="itemType"
-          :items="typeOptions"
-          class="w-full sm:w-48"
-          aria-label="Filter by entry type"
-        />
         <div class="flex items-center gap-1" role="group" aria-label="Calendar scope">
           <UButton
             label="Staff"
