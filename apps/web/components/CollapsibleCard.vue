@@ -6,10 +6,15 @@
  * empty; a user toggle wins until the next empty transition. Used on the
  * people/family profiles and the dashboard so long pages stay scannable.
  */
-const props = defineProps<{
-  empty?: boolean
-  defaultOpen?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    empty?: boolean
+    defaultOpen?: boolean
+  }>(),
+  // Vue defaults an absent Boolean prop to false. These sections are open
+  // unless `empty` says otherwise, so the absence must remain `undefined`.
+  { empty: undefined, defaultOpen: undefined },
+)
 
 // `null` means "follow the section": data opens, emptiness closes. A manual
 // toggle stores true/false until the section becomes empty again.
