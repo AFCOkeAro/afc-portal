@@ -374,7 +374,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
       />
 
       <div v-else-if="summary" class="mt-4 space-y-6">
-        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="grid grid-cols-4 gap-2 sm:gap-3">
           <NuxtLink to="/people?status=active">
             <StatCard
               label="Active members"

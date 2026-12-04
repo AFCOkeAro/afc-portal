@@ -188,7 +188,6 @@ function typeMeta(type: string): {
 }
 
 /** Legend counts across the whole fetched window. */
-const legendCounts = computed(() => countByType(props.items))
 
 /** Distinct item types scheduled on one date (stable order for dots). */
 function typesOn(iso: string): string[] {
@@ -316,21 +315,6 @@ function isToday(iso: string): boolean {
     </div>
 
     <template v-else>
-      <!-- Legend: colour key by calendar/item_type with window totals. -->
-      <div
-        class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300"
-        aria-label="Calendar colour legend"
-      >
-        <span
-          v-for="type in TYPE_ORDER"
-          :key="type"
-          class="inline-flex items-center gap-1.5"
-        >
-          <UIcon :name="typeMeta(type).icon" class="size-3.5" aria-hidden="true" />
-          {{ typeMeta(type).label }} ({{ legendCounts[type] ?? 0 }})
-        </span>
-      </div>
-
       <!-- Year: twelve mini-month grids with counts and colour dots. -->
       <div
         v-if="view === 'year'"

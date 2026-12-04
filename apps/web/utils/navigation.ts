@@ -98,6 +98,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Map',
+    to: '/map',
+    icon: 'i-lucide-map',
+    requires: ['branches', 'read'],
+    group: 'dashboard',
+    inSidebar: true,
+  },
+  {
     label: 'Calendar',
     to: '/calendar',
     icon: 'i-lucide-calendar-range',

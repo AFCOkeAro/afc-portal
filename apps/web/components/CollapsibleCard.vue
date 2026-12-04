@@ -11,24 +11,24 @@ const props = defineProps<{
   defaultOpen?: boolean
 }>()
 
-const open = ref(props.defaultOpen ?? !props.empty)
-const touched = ref(false)
+// `null` means "follow the section": data opens, emptiness closes. A manual
+// toggle stores true/false until the section becomes empty again.
+const manual = ref<boolean | null>(props.defaultOpen ?? null)
+const open = computed<boolean>(() => {
+  if (props.empty === true) return false
+  return manual.value ?? true
+})
 
 watch(
   () => props.empty,
   (empty: boolean | undefined) => {
-    if (empty) {
-      open.value = false
-      touched.value = false
-    } else if (!touched.value) {
-      open.value = true
-    }
+    if (empty === true) manual.value = null
   },
+  { immediate: true },
 )
 
 function toggle(): void {
-  touched.value = true
-  open.value = !open.value
+  manual.value = !open.value
 }
 </script>
 

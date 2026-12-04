@@ -241,7 +241,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
     </PermissionGate>
 
     <UCard>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-4 gap-2 sm:gap-3">
         <UInput v-model="period" type="month" aria-label="Filter by period" />
         <USelect
           v-model="computationStatus"

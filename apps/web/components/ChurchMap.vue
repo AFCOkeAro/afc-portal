@@ -10,7 +10,7 @@ import 'leaflet/dist/leaflet.css'
  */
 interface ChurchMapPin {
   id: string
-  kind: 'branches' | 'zones' | 'bscs'
+  kind: 'branches' | 'zones' | 'bscs' | 'households' | 'persons'
   kindLabel: string
   name: string
   code: string
@@ -27,6 +27,12 @@ interface ChurchMapPin {
 const props = defineProps<{
   pins: ChurchMapPin[]
   selectedId?: string | null
+  /** Parent-child connections drawn as dashed lines when showLinks is on. */
+  links?: Array<{
+    from: { lat: number; lng: number }
+    to: { lat: number; lng: number }
+  }>
+  showLinks?: boolean
 }>()
 
 const emit = defineEmits<{ select: [id: string] }>()
@@ -35,6 +41,7 @@ const mapEl = ref<HTMLElement | null>(null)
 let map: import('leaflet').Map | null = null
 let leaflet: typeof import('leaflet') | null = null
 const markers = new Map<string, import('leaflet').Marker>()
+let linkLayer: import('leaflet').LayerGroup | null = null
 
 function esc(value: unknown): string {
   return String(value ?? '')
@@ -48,6 +55,8 @@ function pinColor(pin: ChurchMapPin): string {
   if (pin.isAreaHq) return '#b45309'
   if (pin.isZonalHq || pin.kind === 'zones') return '#1d4ed8'
   if (pin.kind === 'branches') return '#15803d'
+  if (pin.kind === 'households') return '#0f766e'
+  if (pin.kind === 'persons') return '#b91c1c'
   return '#7e22ce'
 }
 
@@ -55,6 +64,8 @@ function pinGlyph(pin: ChurchMapPin): string {
   if (pin.isAreaHq) return '★'
   if (pin.isZonalHq || pin.kind === 'zones') return 'Z'
   if (pin.kind === 'branches') return '•'
+  if (pin.kind === 'households') return 'H'
+  if (pin.kind === 'persons') return 'P'
   return 'B'
 }
 
@@ -111,6 +122,22 @@ async function renderMarkers(): Promise<void> {
     markers.set(pin.id, marker)
     pts.push([pin.lat, pin.lng])
   }
+  if (linkLayer) linkLayer.remove()
+  linkLayer = null
+  if (props.showLinks && props.links && props.links.length > 0) {
+    linkLayer = leaflet.layerGroup().addTo(map)
+    for (const link of props.links) {
+      leaflet
+        .polyline(
+          [
+            [link.from.lat, link.from.lng],
+            [link.to.lat, link.to.lng],
+          ],
+          { color: '#64748b', weight: 1.5, opacity: 0.55, dashArray: '4 5' },
+        )
+        .addTo(linkLayer)
+    }
+  }
   if (pts.length > 0 && map) {
     map.fitBounds(leaflet.latLngBounds(pts), { padding: [30, 30], maxZoom: 14 })
   }
@@ -130,7 +157,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => props.pins,
+  () => [props.pins, props.links, props.showLinks],
   () => {
     void renderMarkers()
   },
