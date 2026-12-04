@@ -940,6 +940,15 @@
         meta.className = 'afc-schedule__meta'
         meta.textContent = [row.venue, row.speaker].filter(Boolean).join(' · ')
         if (meta.textContent) copy.appendChild(meta)
+        if (row.join_url) {
+          var join = document.createElement('a')
+          join.className = 'afc-schedule__join'
+          join.href = row.join_url
+          join.target = '_blank'
+          join.rel = 'noopener'
+          join.textContent = 'Join this session'
+          copy.appendChild(join)
+        }
         item.appendChild(time)
         item.appendChild(copy)
         list.appendChild(item)
