@@ -78,6 +78,7 @@ const confirmation = (overrides = {}) => ({
   eventTitle: 'Youth Summit',
   eventStartAt: '2026-12-12T09:00:00.000Z',
   eventLocation: 'Main Auditorium',
+  eventAddress: 'Oke Aro, Ogun',
   ticketCode: 'YS-ABC123',
   registrationStatus: 'pending',
   ageGroup: 'adult',
@@ -337,6 +338,7 @@ describe('the WhatsApp hook: best-effort, counted, never a 500', () => {
           accepted: false,
           providerReference: null,
           error: 'http_error',
+          providerCode: null,
         }),
     }
     const refused = await sendTicketWhatsappHook({
@@ -368,7 +370,7 @@ describe('the WhatsApp hook: best-effort, counted, never a 500', () => {
     ])
   })
 
-  it('components carry name, team, event and code, plus the flyer button', () => {
+  it('components carry the seven v6 facts, plus flyer and attend buttons', () => {
     const components = buildTicketWhatsappComponentsFor(
       confirmation(),
       'https://portal.example/api/tickets/qr/YS-ABC123',
@@ -378,10 +380,24 @@ describe('the WhatsApp hook: best-effort, counted, never a 500', () => {
     assert.equal(components[0].type, 'header')
     assert.equal(components[1].type, 'body')
     const body = components[1].parameters.map((parameter) => parameter.text)
-    assert.deepEqual(body, ['Ada', 'Jasper – Red', 'Youth Summit', 'YS-ABC123'])
+    assert.deepEqual(body, [
+      'Ada',
+      'Youth Summit',
+      'Sat, 12 Dec 2026 · 10:00 AM',
+      'Main Auditorium',
+      'Oke Aro, Ogun',
+      'YS-ABC123',
+      'Jasper – Red',
+    ])
     assert.equal(components[2].type, 'button')
     assert.equal(components[2].sub_type, 'url')
     assert.equal(components[2].index, '0')
+    assert.equal(components[3].type, 'button')
+    assert.equal(components[3].sub_type, 'quick_reply')
+    assert.equal(components[3].index, '2')
+    assert.deepEqual(components[3].parameters, [
+      { type: 'payload', payload: 'ATTEND:YS-ABC123' },
+    ])
   })
 
   it('holds the WhatsApp leg until a team is assigned', async () => {

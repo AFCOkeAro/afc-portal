@@ -74,6 +74,7 @@ import {
 } from './ticket-delivery'
 import {
   buildTicketWhatsappComponents,
+  formatWhatsappEventDate,
   type WhatsappSendOutcome,
   type WhatsappTemplateComponent,
 } from './whatsapp-transport'
@@ -90,6 +91,8 @@ export interface ConfirmationInput {
   eventTitle: string
   eventStartAt: string | null
   eventLocation: string | null
+  /** v6 {{5}} — event address (area detail under the venue line). */
+  eventAddress?: string | null
   ticketCode: string | null
   registrationStatus: 'pending' | 'confirmed' | 'waitlisted'
   ageGroup: string
@@ -506,7 +509,12 @@ export function resolveTicketWhatsappRecipient(
   }
 }
 
-/** Template components for the v5 ticket message (team + flyer button). */
+/** Friendly Lagos date for v6 {{3}} (shared formatter, see whatsapp-transport). */
+export function confirmationEventDate(input: ConfirmationInput): string {
+  return formatWhatsappEventDate(input.eventStartAt)
+}
+
+/** Template components for the v6 ticket message (7 fields + 3 buttons). */
 export function buildTicketWhatsappComponentsFor(
   input: ConfirmationInput,
   qrLink: string | null,
@@ -520,6 +528,9 @@ export function buildTicketWhatsappComponentsFor(
     firstName: input.registrantFirstName,
     eventName: input.eventTitle,
     eventLine: eventLine(input),
+    eventDate: confirmationEventDate(input),
+    eventVenue: input.eventLocation,
+    eventArea: input.eventAddress ?? null,
     teamName: teamName ?? null,
     ticketCode,
     qrLink,
@@ -555,6 +566,7 @@ export const stubTicketWhatsappSendSeam: TicketWhatsappSendSeam & {
       accepted: true,
       providerReference: `stub:whatsapp:${stubTicketWhatsappSendSeam.recorded.length}`,
       error: null,
+      providerCode: null,
     })
   },
 }
@@ -578,9 +590,9 @@ export async function sendTicketWhatsappHook(input: {
   template: TicketTemplateRef
   qrLink?: string | null
   qrMediaId?: string | null
-  /** v5 team display ("Name – Colour"); required when requireTeam is set. */
+  /** v6 {{7}} team display ("Name – Colour"); required when requireTeam is set. */
   teamName?: string | null
-  /** v5 holds the WhatsApp leg until the Teams tab assigns a team. */
+  /** v6 holds the WhatsApp leg until the Teams tab assigns a team. */
   requireTeam?: boolean
   seam?: TicketWhatsappSendSeam
   log?: (line: string) => void
@@ -636,6 +648,7 @@ export async function sendTicketWhatsappHook(input: {
       accepted: false,
       providerReference: null,
       error: 'network_error',
+      providerCode: null,
     }
   }
   if (result.accepted) {

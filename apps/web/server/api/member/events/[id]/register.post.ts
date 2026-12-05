@@ -40,6 +40,7 @@ interface EventRow {
   start_at: string
   end_at: string | null
   location: string | null
+  address: string | null
 }
 
 interface RegistrationRow {
@@ -113,7 +114,7 @@ export default defineEventHandler(async (event) => {
       accessToken: serverToken,
       query: {
         fields:
-          'id,title,status,registration_open,registration_visibility,branch,capacity,start_at,end_at,location',
+          'id,title,status,registration_open,registration_visibility,branch,capacity,start_at,end_at,location,address',
       },
     }),
   ])
@@ -302,6 +303,7 @@ export default defineEventHandler(async (event) => {
     title: eventRow.title,
     start_at: eventRow.start_at,
     end_at: eventRow.end_at,
+    address: eventRow.address ?? null,
     location: eventRow.location,
   }
   // Immediate team: assign before the sends so the ticket email + WhatsApp

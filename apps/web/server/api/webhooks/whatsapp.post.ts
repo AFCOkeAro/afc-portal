@@ -18,8 +18,28 @@ interface MessageStatus {
   errors?: Array<{ code?: number | string; title?: string; message?: string }>
 }
 
+interface WebhookButton {
+  payload?: string
+  text?: string
+}
+
+interface WebhookInboundMessage {
+  from?: string
+  id?: string
+  timestamp?: string
+  type?: string
+  button?: WebhookButton
+  interactive?: {
+    type?: string
+    button_reply?: { id?: string; title?: string }
+  }
+  text?: { body?: string }
+}
+
 interface MessageStatusValue {
   statuses?: MessageStatus[]
+  messages?: WebhookInboundMessage[]
+  contacts?: Array<{ wa_id?: string }>
 }
 
 interface WebhookChange {
@@ -66,7 +86,8 @@ function templatePatch(
 }
 
 /**
- * Meta WhatsApp webhook (POST) — template approval status.
+ * Meta WhatsApp webhook (POST) — template approval status + v6 "I Will
+ * Attend" acknowledgements.
  *
  * Verification is fail-closed:
  *   1. When `NUXT_WHATSAPP_APP_SECRET` is set, the `X-Hub-Signature-256`
@@ -80,6 +101,13 @@ function templatePatch(
  * matched by provider template name (or id) and channel whatsapp. Sends still
  * require `approval_status = approved`, a provider id and `active = true`, so
  * an unapproved or disabled template cannot send even if this write is wrong.
+ *
+ * Inbound `messages` entries carry v6 quick-reply taps: a button payload of
+ * `ATTEND:<ticket>` stamps `attendance_ack_at/via` on that registration; a
+ * tap that only echoes the button text is matched by sender phone to the
+ * latest ticketed registration. Ack writes are best-effort intent signals —
+ * the PATCH failure is logged, never thrown, and check-in still verifies
+ * against the ticket code, not the ack.
  */
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
@@ -139,6 +167,18 @@ export default defineEventHandler(async (event) => {
             }),
           )
         }
+        // v6 "I Will Attend" taps land here as button messages. The ack is
+        // best-effort: a failed lookup or PATCH is logged, never thrown, so
+        // Meta gets its fast 2xx either way.
+        for (const inbound of change.value?.messages ?? []) {
+          try {
+            await recordAttendAck(event, serverToken, inbound)
+          } catch {
+            console.info(
+              JSON.stringify({ event: 'whatsapp_attend_ack', outcome: 'failed' }),
+            )
+          }
+        }
         continue
       }
       if (change.field !== 'message_template_status_update') continue
@@ -191,3 +231,100 @@ export default defineEventHandler(async (event) => {
   // Meta retries any non-2xx and expects a fast acknowledgement.
   return { received: true }
 })
+
+/**
+ * Record a v6 "I Will Attend" tap. Prefers an explicit `ATTEND:<ticket>`
+ * button payload (ticket → registration, exact); otherwise a tap that only
+ * echoes the button text is matched by sender phone to the latest ticketed
+ * registration. Logs the registration id and outcome only — never the phone
+ * or the ticket code.
+ */
+async function recordAttendAck(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  inbound: WebhookInboundMessage,
+): Promise<void> {
+  const payload =
+    inbound.button?.payload ??
+    inbound.interactive?.button_reply?.id ??
+    inbound.interactive?.button_reply?.title ??
+    inbound.button?.text ??
+    inbound.text?.body ??
+    ''
+  const text = String(payload).trim()
+  if (text === '') return
+  const isAttendTap = /^ATTEND:/i.test(text) || /^i\s+will\s+attend/i.test(text)
+  if (!isAttendTap) return
+
+  const code = text.replace(/^ATTEND:/i, '').trim()
+  let registrationId: string | null
+  if (code !== '' && !/^i\s+will\s+attend/i.test(text)) {
+    const byTicket = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/event_registrations',
+      {
+        accessToken: serverToken,
+        query: {
+          filter: { ticket_code: { _eq: code } },
+          fields: 'id',
+          limit: 1,
+        },
+      },
+    ).catch(() => null)
+    registrationId = byTicket?.data?.[0]?.id ?? null
+    if (!registrationId) {
+      console.info(
+        JSON.stringify({ event: 'whatsapp_attend_ack', outcome: 'unknown_ticket' }),
+      )
+      return
+    }
+  } else {
+    const digits = String(inbound.from ?? '').replace(/\D/g, '')
+    if (digits.length < 7) {
+      console.info(
+        JSON.stringify({ event: 'whatsapp_attend_ack', outcome: 'unknown_sender' }),
+      )
+      return
+    }
+    const national = digits.startsWith('234') ? `0${digits.slice(3)}` : digits
+    const candidates = [digits, national, `+${digits}`, `+${national}`]
+    const byPhone = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/event_registrations',
+      {
+        accessToken: serverToken,
+        query: {
+          filter: {
+            phone: { _in: candidates },
+            ticket_code: { _nnull: true },
+          },
+          sort: ['-created_at'],
+          fields: 'id',
+          limit: 1,
+        },
+      },
+    ).catch(() => null)
+    registrationId = byPhone?.data?.[0]?.id ?? null
+    if (!registrationId) {
+      console.info(
+        JSON.stringify({ event: 'whatsapp_attend_ack', outcome: 'unknown_sender' }),
+      )
+      return
+    }
+  }
+  await directusFetch(event, `/items/event_registrations/${registrationId}`, {
+    method: 'PATCH',
+    accessToken: serverToken,
+    body: {
+      attendance_ack_at: new Date().toISOString(),
+      attendance_ack_via: 'whatsapp_button',
+    },
+  })
+  console.info(
+    JSON.stringify({
+      event: 'whatsapp_attend_ack',
+      outcome: 'recorded',
+      registration_id: registrationId,
+    }),
+  )
+}
