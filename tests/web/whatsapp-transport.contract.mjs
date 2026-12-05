@@ -249,6 +249,32 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(formatWhatsappEventDate('not-a-date'), '')
   })
 
+  it('renders the v6 date slot as a start–end range when the end is valid', () => {
+    // Same day: date once, both times.
+    assert.equal(
+      formatWhatsappEventDate('2026-12-12T09:00:00.000Z', '2026-12-12T12:00:00.000Z'),
+      'Sat, 12 Dec 2026 · 10:00 AM – 1:00 PM',
+    )
+    // Multi-day: full datetimes on both sides.
+    assert.equal(
+      formatWhatsappEventDate('2026-12-25T08:00:00.000Z', '2026-12-28T13:00:00.000Z'),
+      'Fri, 25 Dec 2026 · 9:00 AM – Mon, 28 Dec 2026 · 2:00 PM',
+    )
+    // Missing, invalid or non-positive ends fall back to the start alone.
+    assert.equal(
+      formatWhatsappEventDate('2026-12-12T09:00:00.000Z', null),
+      'Sat, 12 Dec 2026 · 10:00 AM',
+    )
+    assert.equal(
+      formatWhatsappEventDate('2026-12-12T09:00:00.000Z', 'not-a-date'),
+      'Sat, 12 Dec 2026 · 10:00 AM',
+    )
+    assert.equal(
+      formatWhatsappEventDate('2026-12-12T09:00:00.000Z', '2026-12-12T09:00:00.000Z'),
+      'Sat, 12 Dec 2026 · 10:00 AM',
+    )
+  })
+
   it('targets the pinned messages endpoint', () => {
     assert.equal(
       whatsappMessagesUrl({ apiVersion: '21.0', phoneNumberId: 'PID' }),
