@@ -5,11 +5,23 @@
 -- sends were never recorded anywhere and cannot be reconstructed.
 --
 -- Self-contained: suites share one database but no fixtures, so this file
--- ensures every column it touches (CREATE IF NOT EXISTS + ADD COLUMN IF
--- NOT EXISTS) instead of assuming another suite's leftovers.
+-- ensures every column it touches (CREATE/ADD COLUMN IF NOT EXISTS) and
+-- uses only sentinel rows it creates and deletes itself.
+
+CREATE TABLE IF NOT EXISTS events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text,
+  slug text,
+  start_at timestamptz,
+  end_at timestamptz
+);
 
 CREATE TABLE IF NOT EXISTS event_registrations (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid()
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  event uuid NOT NULL DEFAULT gen_random_uuid(),
+  email text,
+  phone text,
+  branch uuid
 );
 ALTER TABLE event_registrations ADD COLUMN IF NOT EXISTS email text;
 ALTER TABLE event_registrations ADD COLUMN IF NOT EXISTS phone text;
@@ -51,17 +63,25 @@ CREATE TABLE IF NOT EXISTS communication_recipients (
 );
 
 DO $$
+DECLARE
+  v_event uuid;
 BEGIN
+  -- Sentinel rows only; never touch other suites' data.
   DELETE FROM communication_recipients
    WHERE contact_value IN ('ada@example.org', '+2348032222222', 'nobody@example.org', '+2348033333333');
   DELETE FROM event_registrations
    WHERE email IN ('ada@example.org', 'blessing@example.org', 'nobody@example.org');
+  DELETE FROM events WHERE slug = 'suite-122-probe';
 
-  INSERT INTO event_registrations (email, phone, ticket_email_sent_at, ticket_whatsapp_sent_at)
+  INSERT INTO events (title, slug, start_at, end_at)
+  VALUES ('Suite 122 Probe', 'suite-122-probe', now(), now())
+  RETURNING id INTO v_event;
+
+  INSERT INTO event_registrations (event, email, phone, ticket_email_sent_at, ticket_whatsapp_sent_at)
   VALUES
-    ('ada@example.org', '+2348031111111', '2026-12-01T09:00:00+00'::timestamptz, NULL),
-    ('blessing@example.org', '+2348032222222', NULL, '2026-12-02T10:00:00+00'::timestamptz),
-    ('nobody@example.org', '+2348033333333', NULL, NULL);
+    (v_event, 'ada@example.org', '+2348031111111', '2026-12-01T09:00:00+00'::timestamptz, NULL),
+    (v_event, 'blessing@example.org', '+2348032222222', NULL, '2026-12-02T10:00:00+00'::timestamptz),
+    (v_event, 'nobody@example.org', '+2348033333333', NULL, NULL);
 END $$;
 
 \i services/directus/schema/migrations/20261205_0126_comms_history_backfill.sql
@@ -123,4 +143,18 @@ BEGIN
     (SELECT count(*) FROM communication_recipients
       WHERE contact_value IN ('ada@example.org', '+2348032222222')) = 2, 'comms-backfill',
     '122.6: re-apply changes nothing');
+END $$;
+
+-- Cleanup: sentinel rows and their headers only.
+DO $$
+BEGIN
+  DELETE FROM communications WHERE id IN (
+    SELECT DISTINCT communication FROM communication_recipients
+     WHERE contact_value IN ('ada@example.org', '+2348032222222', 'nobody@example.org', '+2348033333333')
+  );
+  DELETE FROM communication_recipients
+   WHERE contact_value IN ('ada@example.org', '+2348032222222', 'nobody@example.org', '+2348033333333');
+  DELETE FROM event_registrations
+   WHERE email IN ('ada@example.org', 'blessing@example.org', 'nobody@example.org');
+  DELETE FROM events WHERE slug = 'suite-122-probe';
 END $$;
