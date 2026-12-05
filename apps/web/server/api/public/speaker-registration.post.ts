@@ -175,6 +175,7 @@ export default defineEventHandler(async (event) => {
       phone,
       branch: row.branch ?? null,
       registration_status: 'confirmed',
+      participant_category: 'speaker',
       source: 'speaker',
     },
   })
