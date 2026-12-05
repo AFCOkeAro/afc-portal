@@ -38,9 +38,16 @@ Header: QR image, uploaded as Cloud API media with public-link fallback
    `https://afcokearo.org/register/confirmation/?ref={{1}}` with the ticket
    code as the suffix. That confirmation page already carries the client-side
    flyer generator AND invite-a-friend, so one button covers both asks.
-2. **Join Channel** (URL, static) →
-   `https://whatsapp.com/channel/0029Vb9iQfSDeON5PYuNlb2i` (no variable, so
-   no button component is sent for it).
+   (Meta numbers button variables independently from the body: this `{{1}}`
+   is the ticket-code suffix, unrelated to body `{{1}}` = first name. The
+   send passes both — seven body params plus the button-0 suffix.)
+2. **Rules and Guidelines** (URL, static) →
+   `https://afc.afcokearo.org/rules-and-guidelines` (no variable, so no
+   button component is sent for it). The page is the portal's public
+   standing-rules page (`apps/web/pages/rules-and-guidelines.vue`,
+   allowlisted in `auth.global.ts`, no session, no fetch). Meta does not
+   allow a `whatsapp.com/channel` link in a template button, so the earlier
+   Join Channel button was replaced (migration 0122).
 3. **I Will Attend** (quick reply). The send carries button index `2` with a
    `payload` parameter `ATTEND:<ticket>`; tapping it hits the webhook, which
    stamps `event_registrations.attendance_ack_at/via`. A tap that only
@@ -66,8 +73,11 @@ v6 is never sent with a placeholder team:
    name `afc_event_ticket_qr_v6`, category UTILITY, language `en_US`,
    header IMAGE with the **Add sample** image, body exactly as above
    (keep the `*bold*` / `_italic_` markers — they are WhatsApp formatting),
-   then the three buttons in order: URL with one `{{1}}` variable at the end
-   of the flyer link, static URL for the channel, quick reply `I Will Attend`.
+   then the three buttons in order: URL `Create Flyer & Invite` with one
+   `{{1}}` variable at the end of the flyer link, URL `Rules and
+Guidelines` to `https://afc.afcokearo.org/rules-and-guidelines`
+   (do NOT use a `whatsapp.com/channel` link — Meta disallows it),
+   quick reply `I Will Attend`.
 2. Wait for Meta approval, then stamp the row:
    `UPDATE message_templates SET provider_template_id = 'afc_event_ticket_qr_v6',
 approval_status = 'approved' WHERE key = 'ticket_confirmation_wa_v6'`
