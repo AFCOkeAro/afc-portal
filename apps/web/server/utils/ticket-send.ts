@@ -2,7 +2,11 @@ import { createError } from 'h3'
 import nodemailer from 'nodemailer'
 import { directusFetch } from './directus'
 import { renderEmailTemplate } from './email-template'
-import { buildTicketIcs, ticketQrPng } from './ticket-delivery'
+import {
+  TICKET_WHATSAPP_TEMPLATE_KEY,
+  buildTicketIcs,
+  ticketQrPng,
+} from './ticket-delivery'
 import {
   buildTicketWhatsappComponents,
   resolveWhatsappEnv,
@@ -31,6 +35,8 @@ export interface TicketEmailRegistration {
   registration_status: string
   event: string
   ticket_email_sent_at?: string | null
+  ticket_whatsapp_sent_at?: string | null
+  team_name?: string | null
 }
 
 export interface TicketEmailEvent {
@@ -254,7 +260,7 @@ export async function readApprovedTicketWhatsappTemplate(
     }>(event, '/items/message_templates', {
       accessToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
       query: {
-        filter: { key: { _eq: 'ticket_confirmation_wa' }, active: { _eq: true } },
+        filter: { key: { _eq: TICKET_WHATSAPP_TEMPLATE_KEY }, active: { _eq: true } },
         limit: 1,
         fields: 'approval_status,provider_template_id',
       },
@@ -301,6 +307,9 @@ export async function sendTicketWhatsappDelivery(
       data: { code: 'ticket_not_ready' },
     })
   }
+  if (row.ticket_whatsapp_sent_at) {
+    return { accepted: false, providerReference: null, error: 'already_sent' }
+  }
   const to = toE164Digits(row.phone)
   if (to.length < 7) {
     throw createError({
@@ -324,10 +333,16 @@ export async function sendTicketWhatsappDelivery(
     ticketQrPng(row.ticket_code, 16),
     row.ticket_code,
   )
+  const overview = [eventRow.start_at, eventRow.location ?? '']
+    .filter(Boolean)
+    .join(' · ')
   const components = buildTicketWhatsappComponents({
     registrantName: ticketRegistrationName(row),
+    firstName: row.registrant_first_name,
     eventName: eventRow.title,
-    eventLine: [eventRow.start_at, eventRow.location ?? ''].filter(Boolean).join(' · '),
+    eventLine: overview,
+    eventOverview: overview,
+    teamName: row.team_name ?? null,
     ticketCode: row.ticket_code,
     qrLink: ticketQrLink(env.publicBaseUrl, row.ticket_code),
     qrMediaId,
@@ -340,6 +355,17 @@ export async function sendTicketWhatsappDelivery(
     language: env.templateLang,
     components,
   })
+  if (outcome.accepted) {
+    try {
+      await directusFetch(event, `/items/event_registrations/${row.id}`, {
+        method: 'PATCH',
+        accessToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
+        body: { ticket_whatsapp_sent_at: new Date().toISOString() },
+      })
+    } catch {
+      // Delivery succeeded; a marker write failure must not turn it into an error.
+    }
+  }
   return {
     accepted: outcome.accepted,
     providerReference: outcome.providerReference,

@@ -376,7 +376,12 @@ describe('the WhatsApp hook: best-effort, counted, never a 500', () => {
     assert.equal(components[0].type, 'header')
     assert.equal(components[1].type, 'body')
     const body = components[1].parameters.map((parameter) => parameter.text)
-    assert.deepEqual(body, ['Youth Summit'])
+    assert.deepEqual(body, [
+      'Ada',
+      'Youth Summit',
+      '2026-12-12 · Main Auditorium',
+      'YS-ABC123',
+    ])
   })
 })
 

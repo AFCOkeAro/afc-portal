@@ -165,9 +165,14 @@ export function ticketQrLink(
 
 export interface WhatsappTemplateComponentsInput {
   registrantName: string
+  firstName?: string
   eventName: string
   /** Date/venue line, e.g. "Sat Dec 26 · 9:00 · Camp Ground" (caller builds). */
   eventLine: string
+  /** Optional team line added after the date/venue line. */
+  teamName?: string | null
+  /** Body {{3}}; caller may pass a fuller overview than eventLine. */
+  eventOverview?: string
   ticketCode: string
   /** Public QR PNG link; absent means no header image component. */
   qrLink?: string | null
@@ -189,11 +194,9 @@ export type WhatsappTemplateComponent =
     }
 
 /**
- * Components for the ticket template. The approved template is expected to
- * carry ONE image header slot and FOUR body variables in this order:
- * registrant name, event name, date/venue line, ticket code — the same facts
- * the email sends (the text code stays the source of truth; the image is
- * convenience rendered by the dumb QR endpoint).
+ * Components for the approved v4 ticket template: one image header and four
+ * body variables in the template's declared order —
+ * first name, event name, event overview (date/venue + team), ticket code.
  */
 export function buildTicketWhatsappComponents(
   input: WhatsappTemplateComponentsInput,
@@ -210,13 +213,21 @@ export function buildTicketWhatsappComponents(
       parameters: [{ type: 'image', image: { link: input.qrLink } }],
     })
   }
-  // The approved ticket template (afc_event_ticket_qr_v3) deliberately keeps
-  // the ticket number out of the body: Meta's classifier reads a body ticket
-  // code as an authentication template and rejects it as INCORRECT_CATEGORY.
-  // The QR header carries the code; the body carries the event name only.
+  const firstName =
+    input.firstName?.trim() ||
+    input.registrantName.trim().split(/\s+/)[0] ||
+    'there'
+  const overview = [input.eventOverview || input.eventLine, input.teamName ? `Team: ${input.teamName}` : '']
+    .filter((part) => String(part ?? '').trim() !== '')
+    .join(' · ')
   components.push({
     type: 'body',
-    parameters: [{ type: 'text', text: input.eventName || 'the event' }],
+    parameters: [
+      { type: 'text', text: firstName },
+      { type: 'text', text: input.eventName || 'the event' },
+      { type: 'text', text: overview || 'Details to follow' },
+      { type: 'text', text: input.ticketCode || '' },
+    ],
   })
   return components
 }
