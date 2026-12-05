@@ -60,8 +60,12 @@ BEGIN
 
   SELECT count(*) INTO v_approved FROM message_templates
    WHERE approval_status <> 'pending_provider' AND channel <> 'email';
-  PERFORM test_support.assert_true(v_approved = 0, 'comms',
-    'every seed row is pending_provider: nothing here may send on WhatsApp yet');
+  PERFORM test_support.assert_true(v_approved = 1, 'comms',
+    'only the approved v4 ticket template is non-pending after 2026-12-05 approval');
+  PERFORM test_support.assert_true(
+    (SELECT approval_status FROM message_templates
+      WHERE key = 'ticket_confirmation_wa_v4') = 'approved',
+    'comms', 'the v4 ticket template carries the provider approval');
 
   SELECT array_agg(DISTINCT category ORDER BY category) INTO v_cats
     FROM message_templates;
@@ -303,6 +307,9 @@ BEGIN
       )) = 11, 'comms',
     'rerun: still eleven seeded templates (ON CONFLICT DO NOTHING, board edits intact)');
   PERFORM test_support.assert_true(
-    (SELECT count(*) FROM message_templates WHERE approval_status <> 'pending_provider' AND channel <> 'email') = 0, 'comms',
-    'rerun: reseeding does not approve anything');
+    (SELECT count(*) FROM message_templates WHERE approval_status <> 'pending_provider' AND channel <> 'email') = 1
+    AND EXISTS (SELECT 1 FROM message_templates
+                 WHERE key = 'ticket_confirmation_wa_v4'
+                   AND approval_status = 'approved'), 'comms',
+    'rerun: reseeding leaves only the provider-approved v4 ticket row');
 END $$;

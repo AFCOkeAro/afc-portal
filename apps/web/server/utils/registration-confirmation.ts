@@ -512,10 +512,15 @@ export function buildTicketWhatsappComponentsFor(
   qrLink: string | null,
   qrMediaId?: string | null,
 ): WhatsappTemplateComponent[] {
+  const details = [(input.eventStartAt ?? '').slice(0, 10), input.eventLocation ?? '']
+    .filter(Boolean)
+    .join(' · ')
   return buildTicketWhatsappComponents({
     registrantName: input.registrantFirstName,
+    firstName: input.registrantFirstName,
     eventName: input.eventTitle,
     eventLine: eventLine(input),
+    eventOverview: details,
     ticketCode: String(input.ticketCode ?? '').trim(),
     qrLink,
     qrMediaId,

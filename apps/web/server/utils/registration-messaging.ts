@@ -112,6 +112,7 @@ export function registrationTokenValues(
     event_date: eventDate,
     event_datetime: formatEventLine(eventRow),
     event_line: formatEventLine(eventRow),
+    event_overview: formatEventLine(eventRow),
     event_location: eventRow.location ?? '',
     branch_name: options.branchName ?? '',
     ticket_code: row.ticket_code ?? '',
@@ -138,7 +139,8 @@ export function templateMissingVariables(
 export function isTicketTemplate(template: Pick<MessagingTemplate, 'key'>): boolean {
   return (
     template.key === 'ticket_confirmation_email' ||
-    template.key === 'ticket_confirmation_wa'
+    template.key === 'ticket_confirmation_wa' ||
+    template.key === 'ticket_confirmation_wa_v4'
   )
 }
 
@@ -204,7 +206,11 @@ export function whatsappComponentsForTemplate(
   qrLink: string | null,
 ): MessageComponent[] {
   const components: WhatsappTemplateComponent[] = []
-  if (template.key === 'ticket_confirmation_wa' && qrLink) {
+  if (
+    (template.key === 'ticket_confirmation_wa' ||
+      template.key === 'ticket_confirmation_wa_v4') &&
+    qrLink
+  ) {
     components.push({
       type: 'header',
       parameters: [{ type: 'image', image: { link: qrLink } }],

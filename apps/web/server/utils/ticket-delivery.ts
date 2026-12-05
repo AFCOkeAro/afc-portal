@@ -79,7 +79,7 @@ import { createEvent } from 'ics'
 export const TICKET_SENDER_DISPLAY_NAME = 'YDD Lagos North'
 
 export const TICKET_EMAIL_TEMPLATE_KEY = 'ticket_confirmation'
-export const TICKET_WHATSAPP_TEMPLATE_KEY = 'ticket_confirmation_wa'
+export const TICKET_WHATSAPP_TEMPLATE_KEY = 'ticket_confirmation_wa_v4'
 
 export const TICKET_EMAIL_SUBJECT_PREFIX = 'Your ticket for'
 

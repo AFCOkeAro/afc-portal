@@ -241,10 +241,10 @@ BEGIN
   PERFORM test_support.assert_true(
     EXISTS (SELECT 1 FROM message_templates
              WHERE key = 'ticket_confirmation_wa_v4'
-               AND approval_status = 'pending_provider'
+               AND approval_status = 'approved'
                AND jsonb_array_length(buttons) = 3),
     'whatsapp-templates',
-    '101.4: the v4 ticket template is defined with three buttons, pending provider approval');
+    '101.4: the approved v4 ticket template keeps three buttons');
 END $$;
 
 -- ---------------------------------------------------------------------------

@@ -2638,10 +2638,17 @@ async function emailTeams(): Promise<void> {
   teamNotice.value = ''
   try {
     const response = await api.post<{
-      data: { sent: number; skipped: number; failed_names: string[] }
+      data: {
+        sent: number
+        skipped: number
+        failed_names: string[]
+        whatsapp_sent?: number
+        whatsapp_skipped?: number
+      }
     }>(`/api/events/${id}/teams/notify`, {})
     teamNotice.value =
       `${response.data.sent} team email${response.data.sent === 1 ? '' : 's'} sent` +
+      (response.data.whatsapp_sent ? ` · ${response.data.whatsapp_sent} WhatsApp` : '') +
       (response.data.skipped > 0
         ? `, ${response.data.skipped} skipped (no team or email)`
         : '') +
@@ -5895,8 +5902,8 @@ watch(
                 <UButton
                   color="neutral"
                   variant="outline"
-                  icon="i-lucide-mail"
-                  label="Email teams"
+                  icon="i-lucide-send"
+                  label="Notify teams"
                   :loading="teamNotifying"
                   :disabled="teamParticipants.every((row: TeamParticipant) => !row.team)"
                   @click="emailTeams()"

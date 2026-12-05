@@ -7,6 +7,7 @@ import {
   requireCan,
 } from '../../../../utils/portal'
 import { ticketQrPng } from '../../../../utils/ticket-delivery'
+import { sendTicketWhatsappDelivery } from '../../../../utils/ticket-send'
 import { directusAdminToken } from '../../../../utils/directus-admin'
 import { directusFetch } from '../../../../utils/directus'
 
@@ -87,7 +88,7 @@ export default defineEventHandler(async (event) => {
   const registrations = await adminList<Record<string, unknown>>('event_registrations', {
     filter: { event: { _eq: id }, team: { _nnull: true } },
     fields:
-      'id,registrant_first_name,registrant_last_name,email,ticket_code,team,team_role,registration_status',
+      'id,event,person,registrant_first_name,registrant_last_name,email,phone,age_group,guardian_phone,ticket_code,team,team_role,registration_status,ticket_whatsapp_sent_at',
     limit: -1,
   })
 
@@ -143,11 +144,13 @@ export default defineEventHandler(async (event) => {
 
   let sent = 0
   let skipped = 0
+  let whatsappSent = 0
+  let whatsappSkipped = 0
   const failures: string[] = []
   for (const row of registrations) {
     const team = teamMap.get(String(row.team ?? ''))
     const email = String(row.email ?? '').trim()
-    if (!team || !email) {
+    if (!team) {
       skipped += 1
       continue
     }
@@ -198,30 +201,81 @@ export default defineEventHandler(async (event) => {
       `Bring: Bible, pen, notepad, weather-appropriate clothes, team-colour outfit, toiletries.\n` +
       (guidelines.length ? `Guidelines:\n- ${guidelines.join('\n- ')}\n` : '') +
       (eventRow.guidelines_url ? `Full guidelines: ${eventRow.guidelines_url}\n` : '')
-    try {
-      await transporter.sendMail({
-        from,
-        to: email,
-        subject: `${eventRow.title} — your team: ${team.name}${colour}`,
-        text,
-        html,
-        attachments: code
-          ? [
-              {
-                filename: 'ticket-qr.png',
-                content: Buffer.from(ticketQrPng(code)),
-                contentType: 'image/png',
-                cid: 'ticket-qr',
-              },
-            ]
-          : [],
-      })
-      sent += 1
-    } catch {
-      failures.push(name)
+    if (email) {
+      try {
+        await transporter.sendMail({
+          from,
+          to: email,
+          subject: `${eventRow.title} — your team: ${team.name}${colour}`,
+          text,
+          html,
+          attachments: code
+            ? [
+                {
+                  filename: 'ticket-qr.png',
+                  content: Buffer.from(ticketQrPng(code)),
+                  contentType: 'image/png',
+                  cid: 'ticket-qr',
+                },
+              ]
+            : [],
+        })
+        sent += 1
+      } catch {
+        failures.push(name)
+        skipped += 1
+      }
+    } else {
       skipped += 1
+    }
+
+    // Approved WhatsApp v4: QR header + team name. The marker prevents a
+    // second send when staff notify the same team again.
+    if (code) {
+      const isMinor = row.age_group === 'child' || row.age_group === 'teen'
+      const phone = isMinor
+        ? String(row.guardian_phone ?? row.phone ?? '')
+        : String(row.phone ?? '')
+      try {
+        const wa = await sendTicketWhatsappDelivery(
+          event,
+          {
+            id: String(row.id),
+            ticket_code: code,
+            registrant_first_name: String(row.registrant_first_name ?? ''),
+            registrant_last_name: String(row.registrant_last_name ?? ''),
+            email: email || null,
+            phone,
+            registration_status: String(row.registration_status ?? 'pending'),
+            event: id,
+            ticket_whatsapp_sent_at: row.ticket_whatsapp_sent_at
+              ? String(row.ticket_whatsapp_sent_at)
+              : null,
+            team_name: team.name,
+          },
+          {
+            id: eventRow.id,
+            title: eventRow.title,
+            start_at: eventRow.start_at,
+            end_at: eventRow.end_at,
+            location: eventRow.location,
+          },
+        )
+        if (wa.accepted) whatsappSent += 1
+        else whatsappSkipped += 1
+      } catch {
+        whatsappSkipped += 1
+      }
     }
   }
 
-  return { data: { sent, skipped, failed_names: failures.slice(0, 20) } }
+  return {
+    data: {
+      sent,
+      skipped,
+      failed_names: failures.slice(0, 20),
+      whatsapp_sent: whatsappSent,
+      whatsapp_skipped: whatsappSkipped,
+    },
+  }
 })

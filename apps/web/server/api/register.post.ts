@@ -563,18 +563,46 @@ export default defineEventHandler(async (event) => {
           ticketCode,
         ).catch(() => null)
       : null
-  await sendTicketWhatsappHook({
-    registrationId: created.id,
-    confirmation: confirmationInput,
-    recipient: whatsappRecipient,
-    template: templateRef ?? { approvalStatus: null, providerTemplateId: null },
-    qrLink: whatsappEnv
-      ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code)
-      : null,
-    qrMediaId,
-    seam: whatsappSeam,
-    log: (line) => console.info(line),
-  })
+  // Team events send the QR only after the participant has a team, so the
+  // approved v4 WhatsApp message can carry the team name. Email still goes
+  // immediately. A store failure is treated as "has teams" (fail closed:
+  // never send a pre-assignment ticket by accident).
+  const teamResponse = await directusFetch<{ data: Array<{ id: string }> }>(
+    event,
+    '/items/event_teams',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: { event: { _eq: form.event } },
+        fields: 'id',
+        limit: 1,
+      },
+    },
+  ).catch(() => null)
+  const hasTeams = teamResponse === null ? true : (teamResponse.data ?? []).length > 0
+  if (!hasTeams) {
+    await sendTicketWhatsappHook({
+      registrationId: created.id,
+      confirmation: confirmationInput,
+      recipient: whatsappRecipient,
+      template: templateRef ?? { approvalStatus: null, providerTemplateId: null },
+      qrLink: whatsappEnv
+        ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code)
+        : null,
+      qrMediaId,
+      seam: whatsappSeam,
+      log: (line) => console.info(line),
+    })
+  } else {
+    console.info(
+      JSON.stringify({
+        event: 'ticket_whatsapp',
+        registration_id: created.id,
+        outcome: 'skipped',
+        reason: 'team_assignment_pending',
+      }),
+    )
+  }
 
   return { ...created, confirmation }
 })

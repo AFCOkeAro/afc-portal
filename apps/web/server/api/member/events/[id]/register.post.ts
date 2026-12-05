@@ -308,10 +308,23 @@ export default defineEventHandler(async (event) => {
   } catch {
     // The seat is saved; staff can resend from the registration list.
   }
-  try {
-    await sendTicketWhatsappDelivery(event, ticketRow, ticketEvent)
-  } catch {
-    // Same best-effort contract as the email leg.
+  // Team events postpone the QR until team assignment; the team notification
+  // then sends the approved v4 message with the team name.
+  const teamResponse = await directusFetch<{ data: Array<{ id: string }> }>(
+    event,
+    '/items/event_teams',
+    {
+      accessToken: serverToken,
+      query: { filter: { event: { _eq: eventId } }, fields: 'id', limit: 1 },
+    },
+  ).catch(() => null)
+  const hasTeams = teamResponse === null ? true : (teamResponse.data ?? []).length > 0
+  if (!hasTeams) {
+    try {
+      await sendTicketWhatsappDelivery(event, ticketRow, ticketEvent)
+    } catch {
+      // Same best-effort contract as the email leg.
+    }
   }
 
   return {

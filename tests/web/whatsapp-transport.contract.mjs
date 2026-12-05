@@ -170,7 +170,7 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(payload.template.components, components)
   })
 
-  it('image header rides by PUBLIC LINK; the body carries the four email facts', () => {
+  it('image header rides by PUBLIC LINK; the body carries the four v4 facts', () => {
     const withQr = buildTicketWhatsappComponents({
       registrantName: 'Ada',
       eventName: 'Youth Summit',
@@ -188,7 +188,7 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(withQr[1].type, 'body')
     assert.deepEqual(
       withQr[1].parameters.map((parameter) => parameter.text),
-      ['Youth Summit'],
+      ['Ada', 'Youth Summit', 'Sat Dec 12 · 9:00', 'YS-ABC123'],
     )
 
     const withoutQr = buildTicketWhatsappComponents({
@@ -203,7 +203,7 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(withoutQr.length, 1)
     assert.deepEqual(
       withoutQr[0].parameters.map((parameter) => parameter.text),
-      ['the event'],
+      ['there', 'the event', 'Details to follow', 'YS-ABC123'],
     )
   })
 
