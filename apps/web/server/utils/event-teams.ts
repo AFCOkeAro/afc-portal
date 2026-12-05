@@ -86,3 +86,73 @@ export function assignTeams(
   }
   return result
 }
+
+export interface ImmediateTeamRow {
+  id: string
+  name: string | null
+  color_name: string | null
+  gender_scope: 'mixed' | 'male' | 'female'
+  sort: number | null
+}
+
+/** Team display for tickets and emails, e.g. "Jasper – Red". */
+export function teamDisplayName(
+  row: Pick<ImmediateTeamRow, 'name' | 'color_name'>,
+): string {
+  const name = String(row.name ?? '').trim()
+  if (!name) return ''
+  const colour = String(row.color_name ?? '').trim()
+  return colour ? `${name} – ${colour}` : name
+}
+
+/**
+ * Teams one registration may join. Male sees male/mixed, female sees
+ * female/mixed, unknown prefers mixed but falls back to every team — public
+ * forms collect no gender, so unknown must still land somewhere.
+ */
+export function eligibleTeams(
+  teams: readonly ImmediateTeamRow[],
+  gender: string | null | undefined,
+): ImmediateTeamRow[] {
+  const g = String(gender ?? '')
+    .trim()
+    .toLowerCase()
+  if (g === 'male') {
+    const pool = teams.filter(
+      (t) => t.gender_scope === 'male' || t.gender_scope === 'mixed',
+    )
+    return pool.length > 0 ? pool : [...teams]
+  }
+  if (g === 'female') {
+    const pool = teams.filter(
+      (t) => t.gender_scope === 'female' || t.gender_scope === 'mixed',
+    )
+    return pool.length > 0 ? pool : [...teams]
+  }
+  const mixed = teams.filter((t) => t.gender_scope === 'mixed')
+  return mixed.length > 0 ? mixed : [...teams]
+}
+
+/**
+ * Pure picker for immediate assignment: smallest eligible team wins, random
+ * among ties so a signup burst spreads. Null when there are no teams.
+ */
+export function pickImmediateTeam(
+  teams: readonly ImmediateTeamRow[],
+  counts: ReadonlyMap<string, number>,
+  gender: string | null | undefined,
+  random: () => number = Math.random,
+): ImmediateTeamRow | null {
+  const pool = eligibleTeams(teams, gender)
+  if (pool.length === 0) return null
+  let min = Number.POSITIVE_INFINITY
+  for (const team of pool) {
+    const count = counts.get(team.id) ?? 0
+    if (count < min) min = count
+  }
+  const tied = pool.filter((team) => (counts.get(team.id) ?? 0) === min)
+  if (tied.length === 0) return null
+  if (tied.length === 1) return tied[0]!
+  const pick = Math.floor(random() * tied.length)
+  return tied[Math.min(pick, tied.length - 1)]!
+}

@@ -33,6 +33,7 @@ import {
   type TicketWhatsappSendSeam,
 } from '../utils/registration-confirmation'
 import { renderEmailTemplate } from '../utils/email-template'
+import { assignImmediateTeam } from '../utils/immediate-team'
 import {
   resolveWhatsappEnv,
   sendTicketWhatsappTemplate,
@@ -466,6 +467,31 @@ export default defineEventHandler(async (event) => {
     await linkRegistrationToPerson(event, serverToken, created.id, membershipClaim.pid)
   }
 
+  // Immediate team (board request): every registration lands on a team at
+  // create time so the ticket email + WhatsApp name it at once. The Teams tab
+  // stays the manual override. Best-effort — a miss falls back to the hold.
+  let assignedTeamName: string | null = null
+  try {
+    let gender: string | null = null
+    if (membershipClaim) {
+      const personRow = await directusFetch<{ data: { gender: string | null } }>(
+        event,
+        `/items/people/${membershipClaim.pid}`,
+        { accessToken: serverToken, query: { fields: 'gender' } },
+      ).catch(() => null)
+      gender = personRow?.data?.gender ?? null
+    }
+    const assigned = await assignImmediateTeam(event, {
+      eventId: form.event,
+      registrationId: created.id,
+      gender,
+      serverToken,
+    })
+    assignedTeamName = assigned?.teamName ?? null
+  } catch {
+    // Best-effort: a miss falls back to the hold below.
+  }
+
   // AFC-1286 confirmation hook: best-effort receipt with the ticket code +
   // event details + guardian copy for minors. Runs server-side, AFTER the
   // create succeeded, and never throws: a mail failure is reported in the
@@ -503,6 +529,7 @@ export default defineEventHandler(async (event) => {
         .filter(Boolean)
         .join(' · '),
       ticket_code: confirmationInput.ticketCode ?? 'pending',
+      team: assignedTeamName ?? '',
     },
     baseEmail,
   )
@@ -563,11 +590,12 @@ export default defineEventHandler(async (event) => {
           ticketCode,
         ).catch(() => null)
       : null
-  // v5 names the team: team events hold the WhatsApp leg until the Teams
-  // tab assigns one (the team notify resend carries it). Email still goes
-  // immediately. A store failure is treated as "has teams" (fail closed:
-  // never send a pre-assignment ticket by accident). Events without teams
-  // send at once with the event name in the team slot.
+  // v5 names the team: the registration above already assigned one, so the
+  // WhatsApp goes out at once with the real team. Only when the event runs
+  // teams but the assignment missed do we hold (team notify resend carries
+  // it). A store failure is treated as "has teams" (fail closed: never send
+  // a pre-assignment ticket by accident). Events without teams send at once
+  // with the event name in the team slot.
   const teamResponse = await directusFetch<{ data: Array<{ id: string }> }>(
     event,
     '/items/event_teams',
@@ -590,8 +618,8 @@ export default defineEventHandler(async (event) => {
       ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code)
       : null,
     qrMediaId,
-    teamName: hasTeams ? null : eventRow.title,
-    requireTeam: hasTeams,
+    teamName: assignedTeamName ?? (hasTeams ? null : eventRow.title),
+    requireTeam: hasTeams && !assignedTeamName,
     seam: whatsappSeam,
     log: (line) => console.info(line),
   })

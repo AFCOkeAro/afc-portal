@@ -68,6 +68,7 @@ export function buildTicketEmailFallback(
   const name = ticketRegistrationName(row)
   const status = row.registration_status
   const eventName = eventRow.title
+  const teamName = String(row.team_name ?? '').trim()
   const subject = `Your Apostolic Faith Church ticket — ${code}`
 
   const html = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
@@ -88,6 +89,7 @@ export function buildTicketEmailFallback(
         <div style="font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#525968;">Ticket code</div>
         <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:26px;font-weight:700;letter-spacing:2px;color:#090B19;margin-top:6px;">${esc(code)}</div>
         <div style="font-size:14px;color:#525968;margin-top:8px;">Status: <strong style="color:#175A35;">${esc(status)}</strong></div>
+        ${teamName ? `<div style="font-size:16px;color:#090B19;margin-top:8px;">Team: <strong>${esc(teamName)}</strong></div>` : ''}
       </div>
       <p style="margin:0 0 12px;font-weight:700;">Add to calendar</p>
       <p style="margin:0 0 20px;font-size:15px;line-height:1.6;">The calendar file (ticket.ics) is attached. Open it to add ${esc(eventName)} to your calendar.</p>
@@ -108,6 +110,7 @@ export function buildTicketEmailFallback(
   const text =
     `Hello ${name},\n\n` +
     `You are registered for ${eventName}.\n` +
+    (teamName ? `Team: ${teamName}\n` : '') +
     `Ticket code: ${code}\n` +
     `Status: ${status}\n\n` +
     `Show the QR at the door, or type the ticket code if the camera cannot read it.\n` +
@@ -162,6 +165,19 @@ export async function sendTicketEmailDelivery(
       })
     : ''
   const eventLine = [start, eventRow.location ?? ''].filter(Boolean).join(' · ')
+  // The ticket email names the team. Registrations assigned at create time
+  // already carry it; older rows resolve it best-effort. A missing team never
+  // blocks the email — the send still carries the QR for check-in.
+  let teamName = String(row.team_name ?? '').trim()
+  if (!teamName) {
+    try {
+      teamName = await resolveDeliveryTeamName(event, row, eventRow)
+    } catch {
+      teamName = ''
+    }
+    if (teamName === eventRow.title) teamName = ''
+  }
+  if (teamName) row.team_name = teamName
   const rendered = await renderEmailTemplate(
     event,
     String(useRuntimeConfig(event).directusServerToken ?? ''),
@@ -172,6 +188,7 @@ export async function sendTicketEmailDelivery(
       event_line: eventLine,
       ticket_code: code,
       status,
+      team: teamName,
     },
     fallback,
   )
