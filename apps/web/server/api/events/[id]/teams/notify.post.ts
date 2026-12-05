@@ -7,6 +7,7 @@ import {
   requireCan,
 } from '../../../../utils/portal'
 import { ticketQrPng } from '../../../../utils/ticket-delivery'
+import { isMinorConfirmation } from '../../../../utils/registration-confirmation'
 import { sendTicketWhatsappDelivery } from '../../../../utils/ticket-send'
 import { directusAdminToken } from '../../../../utils/directus-admin'
 import { directusFetch } from '../../../../utils/directus'
@@ -232,7 +233,7 @@ export default defineEventHandler(async (event) => {
     // Approved WhatsApp v4: QR header + team name. The marker prevents a
     // second send when staff notify the same team again.
     if (code) {
-      const isMinor = row.age_group === 'child' || row.age_group === 'teen'
+      const isMinor = isMinorConfirmation(row.age_group)
       const phone = isMinor
         ? String(row.guardian_phone ?? row.phone ?? '')
         : String(row.phone ?? '')
