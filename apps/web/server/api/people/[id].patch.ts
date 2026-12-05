@@ -1,11 +1,15 @@
 import { personFormNeedsGuardian, personFormSchema, toPersonPayload } from '@afc/shared'
 import {
   ageFromDob,
+  can,
   findScopedItem,
   getPortalScope,
   isHidden,
+  listItems,
+  mergeFilters,
   requireCan,
   resolveBranch,
+  scopeFilter,
   throwValidation,
   updateItem,
 } from '../../utils/portal'
@@ -22,7 +26,7 @@ export default defineEventHandler(async (event) => {
     scope,
     'people',
     id,
-    { fields: ['id', 'date_of_birth', 'is_minor'] },
+    { fields: ['id', 'date_of_birth', 'is_minor', 'email'] },
   )
 
   const body = (await readBody(event)) as Record<string, unknown>
@@ -72,5 +76,40 @@ export default defineEventHandler(async (event) => {
     id,
     payload,
   )
-  return { data: updated }
+  // Keep linked registrations reachable: a corrected person email rewrites
+  // the email snapshot on their registrations so ticket resends and team
+  // emails stop using the stale address. Best-effort — a sync failure never
+  // fails the person save itself.
+  let registrationsSynced = 0
+  const nextEmail = typeof payload.email === 'string' ? payload.email.trim() : ''
+  const prevEmail = typeof existing.email === 'string' ? existing.email.trim() : ''
+  if (
+    nextEmail !== '' &&
+    nextEmail.toLowerCase() !== prevEmail.toLowerCase() &&
+    can(scope, 'event_registrations', 'update')
+  ) {
+    try {
+      const linked = await listItems<{ id: string; email: string | null }>(
+        event,
+        scope,
+        'event_registrations',
+        {
+          filter: mergeFilters({ person: { _eq: id } }, scopeFilter(scope)),
+          fields: ['id', 'email'],
+          limit: -1,
+        },
+      )
+      for (const row of linked.data) {
+        const current = typeof row.email === 'string' ? row.email.trim() : ''
+        if (current.toLowerCase() === nextEmail.toLowerCase()) continue
+        await updateItem(event, scope, 'event_registrations', String(row.id), {
+          email: nextEmail,
+        })
+        registrationsSynced += 1
+      }
+    } catch {
+      registrationsSynced = 0
+    }
+  }
+  return { data: updated, meta: { registrationsSynced } }
 })

@@ -170,11 +170,12 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(payload.template.components, components)
   })
 
-  it('image header rides by PUBLIC LINK; the body carries the four v4 facts', () => {
+  it('image header rides by PUBLIC LINK; v5 body carries name, team, event, code', () => {
     const withQr = buildTicketWhatsappComponents({
-      registrantName: 'Ada',
+      registrantName: 'Adaeze Obi',
       eventName: 'Youth Summit',
       eventLine: 'Sat Dec 12 · 9:00',
+      teamName: 'Jasper – Red',
       ticketCode: 'YS-ABC123',
       qrLink: 'https://portal.example/api/tickets/qr/YS-ABC123',
     })
@@ -188,8 +189,12 @@ describe('Meta Cloud API payload shape', () => {
     assert.equal(withQr[1].type, 'body')
     assert.deepEqual(
       withQr[1].parameters.map((parameter) => parameter.text),
-      ['Ada', 'Youth Summit', 'Sat Dec 12 · 9:00', 'YS-ABC123'],
+      ['Adaeze', 'Jasper – Red', 'Youth Summit', 'YS-ABC123'],
     )
+    assert.equal(withQr[2].type, 'button')
+    assert.equal(withQr[2].sub_type, 'url')
+    assert.equal(withQr[2].index, '0')
+    assert.deepEqual(withQr[2].parameters, [{ type: 'text', text: 'YS-ABC123' }])
 
     const withoutQr = buildTicketWhatsappComponents({
       registrantName: '',
@@ -200,11 +205,12 @@ describe('Meta Cloud API payload shape', () => {
     })
     // No public link configured means no header image component at all —
     // the text ticket code stays the source of truth either way.
-    assert.equal(withoutQr.length, 1)
+    assert.equal(withoutQr.length, 2)
     assert.deepEqual(
       withoutQr[0].parameters.map((parameter) => parameter.text),
-      ['there', 'the event', 'Details to follow', 'YS-ABC123'],
+      ['Friend', 'General', 'the event', 'YS-ABC123'],
     )
+    assert.equal(withoutQr[1].type, 'button')
   })
 
   it('targets the pinned messages endpoint', () => {

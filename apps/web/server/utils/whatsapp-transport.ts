@@ -167,9 +167,9 @@ export interface WhatsappTemplateComponentsInput {
   registrantName: string
   firstName?: string
   eventName: string
-  /** Date/venue line, e.g. "Sat Dec 26 · 9:00 · Camp Ground" (caller builds). */
+  /** Date/venue line (kept for callers; v5 body carries team instead). */
   eventLine: string
-  /** Optional team line added after the date/venue line. */
+  /** v5 {{2}} — team display, e.g. "Jasper – Red". */
   teamName?: string | null
   /** Body {{3}}; caller may pass a fuller overview than eventLine. */
   eventOverview?: string
@@ -178,6 +178,18 @@ export interface WhatsappTemplateComponentsInput {
   qrLink?: string | null
   /** Uploaded Cloud API media id; preferred over the link when present. */
   qrMediaId?: string | null
+  /** Ticket-code suffix for the "Create personalized flyer" URL button. */
+  flyerCode?: string | null
+}
+
+/** Base URL of the public confirmation page that hosts the flyer + invite. */
+export const FLYER_PAGE_BASE_URL = 'https://afcokearo.org/register/confirmation'
+
+/** Personalized flyer + invite page link for one ticket code. */
+export function flyerPageLink(ticketCode: string | null | undefined): string | null {
+  const code = String(ticketCode ?? '').trim()
+  if (code === '') return null
+  return `${FLYER_PAGE_BASE_URL}/?ref=${encodeURIComponent(code)}`
 }
 
 export type WhatsappTemplateComponent =
@@ -192,11 +204,20 @@ export type WhatsappTemplateComponent =
       type: 'body'
       parameters: Array<{ type: 'text'; text: string }>
     }
+  | {
+      type: 'button'
+      sub_type: 'url'
+      index: string
+      parameters: Array<{ type: 'text'; text: string }>
+    }
 
 /**
- * Components for the approved v4 ticket template: one image header and four
- * body variables in the template's declared order —
- * first name, event name, event overview (date/venue + team), ticket code.
+ * Components for the approved v5 ticket template
+ * (afc_event_ticket_qr_v5): one image header, four body variables in the
+ * template's declared order — first name, team ("Name – Colour"), event
+ * name, ticket code — plus the URL button 0 suffix (ticket code) that opens
+ * the personalized flyer + invite page. The static Channel button needs no
+ * component.
  */
 export function buildTicketWhatsappComponents(
   input: WhatsappTemplateComponentsInput,
@@ -214,22 +235,26 @@ export function buildTicketWhatsappComponents(
     })
   }
   const firstName =
-    input.firstName?.trim() || input.registrantName.trim().split(/\s+/)[0] || 'there'
-  const overview = [
-    input.eventOverview || input.eventLine,
-    input.teamName ? `Team: ${input.teamName}` : '',
-  ]
-    .filter((part) => String(part ?? '').trim() !== '')
-    .join(' · ')
+    input.firstName?.trim() || input.registrantName.trim().split(/\s+/)[0] || 'Friend'
+  const team = String(input.teamName ?? '').trim() || 'General'
   components.push({
     type: 'body',
     parameters: [
       { type: 'text', text: firstName },
+      { type: 'text', text: team },
       { type: 'text', text: input.eventName || 'the event' },
-      { type: 'text', text: overview || 'Details to follow' },
       { type: 'text', text: input.ticketCode || '' },
     ],
   })
+  const suffix = String(input.flyerCode ?? input.ticketCode ?? '').trim()
+  if (suffix !== '') {
+    components.push({
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: suffix }],
+    })
+  }
   return components
 }
 
