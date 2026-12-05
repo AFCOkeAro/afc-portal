@@ -1,0 +1,52 @@
+# Worker profile claim
+
+Board directive 2026-12-05. A worker proves who they are with **surname +
+date of birth**, and a role-holder approves manually.
+
+## Why not OTP
+
+No OTP channel is universal in this workforce:
+
+- OTP via SMS is not an option (no SMS provider);
+- not every worker has an email address;
+- not every phone number is on WhatsApp.
+
+So there is no code to wait for. Proof at intake is surname + DOB; proof
+of identity is the manual review (the reviewer confirms the person in
+church or by phone before approving).
+
+## Flow
+
+1. **Claim** (`/workers/claim`, public, rate-limited + honeypot).
+   Surname (required), DOB (required), branch (required — it routes the
+   claim to the right reviewers), phone/email (optional), headshot
+   (optional). The route matches surname + DOB exactly against active
+   people rows; a unique match is stored on the claim, anything else stays
+   for the reviewer to resolve. A failed headshot upload never blocks the
+   claim — the photo can be added later.
+2. **Review** (`/workers/claims`, staff, branch-scoped; approve = branch
+   admin and above, intake = desk-assisted too). The queue shows pending
+   claims with live person candidates. Approve links the person, stores
+   the headshot as the portrait when empty, and — when the worker has an
+   email and no account — creates a member login plus a 60-minute
+   set-password link (same HMAC token as the member reset flow). Without
+   an email there is no login to create; the record is confirmed anyway.
+   Reject records a reason.
+3. **Headshot.** Part of the claim, optional at claim time, attachable
+   later (re-submit while pending, or the reviewer attaches the file to
+   the person). Guidance on the form: **plain background**, so it can be
+   stripped to the portrait alone. JPEG/PNG/WebP, 5 MB cap.
+
+## Data
+
+`worker_claims` (migration 0123): person (nullable FK), surname, DOB,
+phone/email/branch (nullable contact, required branch), headshot_file
+(Directus file id), status pending/approved/rejected, review note +
+reviewer + timestamp, idempotency key (unique — retried submits return
+the same row). No DELETE grant: a wrong approval is corrected by state,
+never by deleting history.
+
+Portal gates live in `role-matrix.ts` (`workerClaims`); review reads ride
+the admin token after `requireCan` + branch scope (staff Directus policies
+predate this collection — the team-notify precedent). Public writes ride
+the server token.
