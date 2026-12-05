@@ -25,7 +25,6 @@ const error = ref('')
 const notice = ref('')
 const submitting = ref(false)
 const submittedId = ref<string | null>(null)
-const matchedRecord = ref(false)
 
 const form = reactive({
   surname: '',
@@ -94,13 +93,31 @@ async function submit(): Promise<void> {
     if (form.website.trim()) body.append('website', form.website)
     if (headshot.value) body.append('headshot', headshot.value)
     const response = await api.post<{
-      data: { id: string | null; status: string; matched: boolean }
+      data: {
+        id: string | null
+        status: string
+        matched: boolean
+        duplicate?: boolean
+        already_linked?: boolean
+      }
     }>('/api/workers/claim', body)
     submittedId.value = response.data.id
-    matchedRecord.value = response.data.matched
-    notice.value = response.data.matched
-      ? 'We found your record. A church officer will confirm it shortly.'
-      : 'Claim received. A church officer will match it to your record shortly.'
+    if (response.data.already_linked) {
+      notice.value =
+        'This record already has a login. Sign in at /member/login — or use Forgot password if you never set one. No new claim was filed.'
+      submittedId.value = 'linked'
+    } else if (response.data.duplicate && response.data.status === 'approved') {
+      notice.value =
+        'This record was already confirmed. Sign in at /member/login to see your full data and complete anything missing.'
+      submittedId.value = response.data.id
+    } else if (response.data.duplicate) {
+      notice.value =
+        'A claim is already waiting for this record. A church officer will confirm it shortly.'
+    } else {
+      notice.value = response.data.matched
+        ? 'We found your record. A church officer will confirm it shortly.'
+        : 'Claim received. A church officer will match it to your record shortly.'
+    }
   } catch (cause) {
     const message =
       (cause as { data?: { message?: string } })?.data?.message ??

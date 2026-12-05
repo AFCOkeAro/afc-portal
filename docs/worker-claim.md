@@ -36,6 +36,12 @@ church or by phone before approving).
    later (re-submit while pending, or the reviewer attaches the file to
    the person). Guidance on the form: **plain background**, so it can be
    stripped to the portrait alone. JPEG/PNG/WebP, 5 MB cap.
+4. **No re-queue.** A worker's data never shows up in the claim queue
+   twice: a non-rejected claim already on file for the person is returned
+   as-is, and a person who already has a login is pointed at sign-in /
+   password reset instead of filing another row. After approval the
+   worker signs in (set-password link, 60 minutes) and completes anything
+   missing at `/member/profile` — the existing member self-service.
 
 ## Data
 

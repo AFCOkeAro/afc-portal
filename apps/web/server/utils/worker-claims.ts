@@ -98,5 +98,34 @@ export function claimPersonName(
   return `${row.first_name ?? ''} ${row.last_name ?? ''}`.trim() || 'Unnamed'
 }
 
+/**
+ * Claim reuse decision (a worker's data must never queue twice).
+ *
+ * - A non-rejected claim already on file for the person wins: return it so
+ *   the submitter sees the live state instead of filing a duplicate.
+ * - A person already linked to a login never re-queues: point them at
+ *   sign-in / password reset instead of creating another pending row.
+ * - Otherwise the claim proceeds.
+ */
+export type ClaimReuse =
+  | { action: 'duplicate'; claimId: string; status: string }
+  | { action: 'already_linked' }
+  | { action: 'proceed' }
+
+export function decideClaimReuse(input: {
+  existingClaim: { id: string; status: string } | null
+  linkedUser: boolean
+}): ClaimReuse {
+  if (input.existingClaim) {
+    return {
+      action: 'duplicate',
+      claimId: String(input.existingClaim.id),
+      status: String(input.existingClaim.status),
+    }
+  }
+  if (input.linkedUser) return { action: 'already_linked' }
+  return { action: 'proceed' }
+}
+
 export const WORKER_HEADSHOT_MAX_BYTES = 5 * 1024 * 1024
 export const WORKER_HEADSHOT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])

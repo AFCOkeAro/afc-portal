@@ -118,95 +118,117 @@ export default defineEventHandler(async (event) => {
   }
 
   let userCreated = false
+  let accountExists = false
   let loginEmailSent: boolean | null = null
   const claimEmail =
     typeof claim.email === 'string' ? claim.email.trim().toLowerCase() : ''
-  if (claimEmail !== '') {
-    const found = await directusFetch<{
-      data: Array<{ id: string; role: string | null; staff_role: string | null }>
-    }>(event, '/users', {
+  const activeUser = await directusFetch<{
+    data: Array<{
+      id: string
+      role: string | null
+      staff_role: string | null
+      person: string | null
+    }>
+  }>(event, '/users', {
+    accessToken: token,
+    query: {
+      filter: JSON.stringify({
+        _or: [
+          { person: { _eq: personId } },
+          { member_person: { _eq: personId } },
+          ...(claimEmail !== '' ? [{ email: { _eq: claimEmail } }] : []),
+        ],
+      }),
+      fields: 'id,role,staff_role,person',
+      limit: 5,
+    },
+  }).catch(() => null)
+  const linkedToPerson = (activeUser?.data ?? []).some(
+    (row) => String(row.person ?? '') === personId,
+  )
+  const staffCollision = (activeUser?.data ?? []).some(
+    (row) =>
+      String(row.staff_role ?? 'none') !== 'none' ||
+      String(row.role ?? '') !== MEMBER_NO_ACCESS_ROLE,
+  )
+  const emailTakenByOther =
+    claimEmail !== '' &&
+    (activeUser?.data ?? []).some((row) => String(row.person ?? '') !== personId)
+  if (staffCollision) {
+    throw createError({
+      statusCode: 409,
+      statusMessage:
+        'This record or email already belongs to a staff account. Contact the church office to finish the claim.',
+      data: { code: 'account_exists_contact_office' },
+    })
+  }
+  if (linkedToPerson) {
+    // A member login is already linked: approve without minting another.
+    // The worker signs in (or resets the password) and never re-queues —
+    // new claims for a linked person are refused at submit time.
+    accountExists = true
+  } else if (emailTakenByOther) {
+    throw createError({
+      statusCode: 409,
+      statusMessage:
+        'This email already belongs to another account. Contact the church office to finish the claim.',
+      data: { code: 'account_exists_contact_office' },
+    })
+  } else if (claimEmail !== '') {
+    await directusFetch(event, '/users', {
+      method: 'POST',
       accessToken: token,
-      query: {
-        filter: JSON.stringify({
-          _or: [
-            { person: { _eq: personId } },
-            { member_person: { _eq: personId } },
-            { email: { _eq: claimEmail } },
-          ],
-        }),
-        fields: 'id,role,staff_role',
-        limit: 1,
+      body: {
+        email: claimEmail,
+        password: randomBytes(24).toString('base64url'),
+        first_name:
+          person.first_name ??
+          claimPersonName({ first_name: null, last_name: String(claim.surname ?? '') }),
+        last_name: person.last_name ?? '',
+        role: MEMBER_NO_ACCESS_ROLE,
+        staff_role: 'none',
+        person: personId,
+        status: 'active',
+        email_notifications: true,
       },
-    }).catch(() => null)
-    const existing = found?.data?.[0] ?? null
-    if (existing) {
-      if (
-        String((existing as { staff_role?: string }).staff_role ?? 'none') !== 'none' ||
-        String(existing.role ?? '') !== MEMBER_NO_ACCESS_ROLE
-      ) {
-        throw createError({
-          statusCode: 409,
-          statusMessage:
-            'This email already belongs to a staff account. Contact the church office to finish the claim.',
-          data: { code: 'account_exists_contact_office' },
-        })
-      }
-    } else {
-      await directusFetch(event, '/users', {
+    })
+    userCreated = true
+    // Same set-password link as the member reset flow: one live token,
+    // HMAC-stored, 60 minutes. Best-effort — the approval stands even if
+    // the mail fails; the reviewer sees `login_email_sent: false`.
+    try {
+      const config = useRuntimeConfig(event)
+      const siteUrl = String(config.public?.siteUrl ?? config.siteUrl ?? '')
+      await directusFetch(event, '/items/member_password_reset_tokens', {
+        method: 'DELETE',
+        accessToken: token,
+        query: { filter: JSON.stringify({ person: { _eq: personId } }) },
+      }).catch(() => null)
+      const resetToken = randomMemberResetToken()
+      const requestedAt = new Date()
+      await directusFetch(event, '/items/member_password_reset_tokens', {
         method: 'POST',
         accessToken: token,
         body: {
-          email: claimEmail,
-          password: randomBytes(24).toString('base64url'),
-          first_name:
-            person.first_name ??
-            claimPersonName({ first_name: null, last_name: String(claim.surname ?? '') }),
-          last_name: person.last_name ?? '',
-          role: MEMBER_NO_ACCESS_ROLE,
-          staff_role: 'none',
           person: personId,
-          status: 'active',
-          email_notifications: true,
+          token_hash: hashMemberResetToken(
+            resetToken,
+            String(config.sessionSecret ?? ''),
+          ),
+          requested_at: requestedAt.toISOString(),
+          expires_at: new Date(
+            requestedAt.getTime() + MEMBER_PASSWORD_RESET_EXPIRY_MINUTES * 60 * 1000,
+          ).toISOString(),
         },
       })
-      userCreated = true
-      // Same set-password link as the member reset flow: one live token,
-      // HMAC-stored, 60 minutes. Best-effort — the approval stands even if
-      // the mail fails; the reviewer sees `login_email_sent: false`.
-      try {
-        const config = useRuntimeConfig(event)
-        const siteUrl = String(config.public?.siteUrl ?? config.siteUrl ?? '')
-        await directusFetch(event, '/items/member_password_reset_tokens', {
-          method: 'DELETE',
-          accessToken: token,
-          query: { filter: JSON.stringify({ person: { _eq: personId } }) },
-        }).catch(() => null)
-        const resetToken = randomMemberResetToken()
-        const requestedAt = new Date()
-        await directusFetch(event, '/items/member_password_reset_tokens', {
-          method: 'POST',
-          accessToken: token,
-          body: {
-            person: personId,
-            token_hash: hashMemberResetToken(
-              resetToken,
-              String(config.sessionSecret ?? ''),
-            ),
-            requested_at: requestedAt.toISOString(),
-            expires_at: new Date(
-              requestedAt.getTime() + MEMBER_PASSWORD_RESET_EXPIRY_MINUTES * 60 * 1000,
-            ).toISOString(),
-          },
-        })
-        await sendMemberPasswordResetEmail(event, {
-          to: claimEmail,
-          firstName: String(person.first_name ?? ''),
-          resetUrl: `${siteUrl}/member/reset?token=${resetToken}`,
-        })
-        loginEmailSent = true
-      } catch {
-        loginEmailSent = false
-      }
+      await sendMemberPasswordResetEmail(event, {
+        to: claimEmail,
+        firstName: String(person.first_name ?? ''),
+        resetUrl: `${siteUrl}/member/reset?token=${resetToken}`,
+      })
+      loginEmailSent = true
+    } catch {
+      loginEmailSent = false
     }
   }
 
@@ -239,6 +261,7 @@ export default defineEventHandler(async (event) => {
       status: 'approved' as const,
       person: personId,
       user_created: userCreated,
+      account_exists: accountExists,
       login_email_sent: loginEmailSent,
     },
   }

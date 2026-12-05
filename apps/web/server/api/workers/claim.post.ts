@@ -8,6 +8,7 @@ import {
 } from '../../utils/public-rate-limit'
 import { isHoneypotFilled } from '../../utils/public-registration-guard'
 import {
+  decideClaimReuse,
   findClaimCandidates,
   WORKER_HEADSHOT_MAX_BYTES,
   WORKER_HEADSHOT_TYPES,
@@ -169,6 +170,63 @@ export default defineEventHandler(async (event) => {
     form.date_of_birth,
   )
   const personId = candidates.length === 1 ? candidates[0]!.id : null
+
+  // A worker's data never queues twice: an existing non-rejected claim for
+  // the same person is returned as-is, and a person who already has a login
+  // is pointed at sign-in instead of filing another row.
+  if (personId) {
+    const prior = await directusFetch<{ data: Array<{ id: string; status: string }> }>(
+      event,
+      '/items/worker_claims',
+      {
+        accessToken: serverToken,
+        query: {
+          filter: { person: { _eq: personId }, status: { _neq: 'rejected' } },
+          fields: 'id,status',
+          sort: '-created_at',
+          limit: 1,
+        },
+      },
+    ).catch(() => null)
+    const linked = await directusFetch<{ data: Array<{ id: string }> }>(event, '/users', {
+      accessToken: serverToken,
+      query: {
+        filter: JSON.stringify({
+          _or: [
+            { person: { _eq: personId } },
+            { member_person: { _eq: personId } },
+            ...(email ? [{ email: { _eq: email } }] : []),
+          ],
+        }),
+        fields: 'id',
+        limit: 1,
+      },
+    }).catch(() => null)
+    const reuse = decideClaimReuse({
+      existingClaim: prior?.data?.[0] ?? null,
+      linkedUser: (linked?.data ?? []).length > 0,
+    })
+    if (reuse.action === 'duplicate') {
+      return {
+        data: {
+          id: reuse.claimId,
+          status: reuse.status,
+          matched: true as const,
+          duplicate: true as const,
+        },
+      }
+    }
+    if (reuse.action === 'already_linked') {
+      return {
+        data: {
+          id: null,
+          status: 'approved' as const,
+          matched: true as const,
+          already_linked: true as const,
+        },
+      }
+    }
+  }
 
   const idempotencyKey =
     form.idempotency_key?.trim() ||
