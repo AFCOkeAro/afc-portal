@@ -1,10 +1,11 @@
 /**
  * Worker register sheet — parse, normalise and match contract.
  *
- * The master roster is a link-shared Google Sheet (read-only). Claims match
- * surname + DOB against it when the portal people table has no unique row.
- * Pins: gviz Date() month handling (0-based), header-label column mapping,
- * phone/email/marital/sex normalisation, and the exact-match rule.
+ * The master roster is a link-shared Google Sheet, read through its CSV
+ * export (the gviz JSON endpoint answers datacenter egress with a consent
+ * page). Columns resolve by header label, so sheet column moves do not
+ * break the import. Matching stays surname + DOB: a sheet row never
+ * auto-links, it only becomes a claim candidate the reviewer confirms.
  *
  * Run: node --test tests/web/worker-sheet-match.contract.mjs
  */
@@ -27,7 +28,7 @@ const {
   matchWorkerSheet,
   normalizeSheetEmail,
   normalizeSheetPhone,
-  parseWorkerSheet,
+  parseWorkerSheetCsv,
   sheetDateToIso,
   sheetMaritalToStatus,
   sheetSexToGender,
@@ -35,74 +36,80 @@ const {
   workerSheetRoles,
 } = await import('../../apps/web/server/utils/worker-sheet.ts')
 
-// Minimal gviz-shaped payload (labels drive the mapping, not positions).
-function payload(rows) {
-  return {
-    table: {
-      cols: [
-        { label: 'WID' },
-        { label: 'SURNAME' },
-        { label: 'FIRST NAME' },
-        { label: 'SEX' },
-        { label: 'BRANCH' },
-        { label: 'BIRTHDATE' },
-        { label: 'MARITAL' },
-        { label: 'PHONE' },
-        { label: 'EMAIL' },
-        { label: 'OCCUPATION' },
-        { label: 'Usher' },
-        { label: 'Teacher' },
-      ],
-      rows: rows.map((cells) => ({
-        c: cells.map((v) =>
-          v !== null && typeof v === 'object' ? v : { v, f: String(v ?? '') },
-        ),
-      })),
-    },
-  }
+const HEADER =
+  'WID,SURNAME,FIRST NAME,OTHER NAME,SEX,BRANCH,STATUS,BIRTHDATE,BIRTHDAY,AGE,Pastor,Minister,Teacher,Chorister,Usher,AVS,Altar Worker,Ordained,Credentials,Retired,MARITAL,PHONE,EMAIL,OCCUPATION,NEXT OF KIN,NOK PHONE,HOME ADDRESS'
+
+function csvRow(cells) {
+  return cells
+    .map((cell) => {
+      const text = String(cell ?? '')
+      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+    })
+    .join(',')
 }
 
 describe('sheetDateToIso', () => {
-  it('reads gviz Date() with 0-based months and rejects bad dates', () => {
-    assert.equal(sheetDateToIso({ v: 'Date(1983,5,24)' }), '1983-06-24')
-    assert.equal(sheetDateToIso({ v: 'Date(1958,3,31)' }), '')
-    assert.equal(sheetDateToIso({ v: 'not a date' }), '')
-    assert.equal(sheetDateToIso(null), '')
+  it('reads display dates like 24-Jun-83 and rejects bad dates', () => {
+    assert.equal(sheetDateToIso('24-Jun-83'), '1983-06-24')
+    assert.equal(sheetDateToIso('1999-08-11'), '1999-08-11')
+    assert.equal(sheetDateToIso('31-Apr-58'), '')
+    assert.equal(sheetDateToIso('not a date'), '')
+    assert.equal(sheetDateToIso(''), '')
   })
 })
 
-describe('parseWorkerSheet', () => {
+describe('parseWorkerSheetCsv', () => {
   it('maps by header label and keeps service years', () => {
-    const rows = parseWorkerSheet(
-      payload([
-        [
-          '117590',
-          'Adekule',
-          'Adeboye',
-          'Male',
-          'Abule Iroko',
-          { v: 'Date(1983,5,24)', f: '24-Jun-83' },
-          'Married',
-          8025393569,
-          'gbengulaoy2008@yahoo.com',
-          'Trader',
-          null,
-          2026,
-        ],
+    const text = [
+      HEADER,
+      csvRow([
+        '117590',
+        'Adekule',
+        'Adeboye',
+        'Gbenga',
+        'Male',
+        'Abule Iroko',
+        '',
+        '24-Jun-83',
+        'Jun-24',
+        '43',
+        '',
+        '',
+        '2026',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        'Married',
+        '8025393569',
+        'gbengulaoy2008@yahoo.com',
+        'Trader',
+        'Oluwaseun Adekule',
+        '8083383927',
+        '4,omolaolu street abule iroko ogun state',
       ]),
-    )
+    ].join('\n')
+    const rows = parseWorkerSheetCsv(text)
     assert.equal(rows.length, 1)
     assert.equal(rows[0].surname, 'Adekule')
     assert.equal(rows[0].birthdate, '1983-06-24')
+    assert.equal(rows[0].address, '4,omolaolu street abule iroko ogun state')
     assert.equal(rows[0].roles.teacher, '2026')
     assert.deepEqual(workerSheetRoles(rows[0]), ['Teacher (2026)'])
   })
 
-  it('skips rows without a surname', () => {
-    const rows = parseWorkerSheet(
-      payload([['1', '', 'NoName', 'Male', 'X', null, '', null, null, null, null, null]]),
-    )
-    assert.equal(rows.length, 0)
+  it('skips rows without a surname and tolerates column moves', () => {
+    const moved = [
+      'BIRTHDATE,SURNAME,FIRST NAME',
+      '24-Jun-83,Adekule,Adeboye',
+      '12-Oct-76,,Nobody',
+    ].join('\n')
+    const rows = parseWorkerSheetCsv(moved)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].surname, 'Adekule')
   })
 })
 

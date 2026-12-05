@@ -45,12 +45,13 @@ church or by phone before approving).
 
 ## Sheet register (read-only)
 
-The master worker roster is a link-shared Google Sheet. The portal reads it
-anonymously (no credentials — the sheet is link-readable), caches rows for
-10 minutes, and matches surname + DOB exactly like the people table. A sheet
-match becomes the claim source; approval imports the row into `people`
-first, then proceeds exactly like a people match (headshot, login,
-no-requeue).
+The master worker roster is a link-shared Google Sheet. The portal reads
+it anonymously through the CSV export endpoint (no credentials — the
+sheet is link-readable; the gviz JSON endpoint answers datacenter egress
+with a consent page), caches rows for 10 minutes, and matches surname +
+DOB exactly like the people table. A sheet match becomes the claim
+source; approval imports the row into `people` first, then proceeds
+exactly like a people match (headshot, login, no-requeue).
 
 | Sheet column                                                     | Portal field            | Notes                                       |
 | ---------------------------------------------------------------- | ----------------------- | ------------------------------------------- |
