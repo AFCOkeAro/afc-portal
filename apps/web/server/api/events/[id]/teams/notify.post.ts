@@ -4,10 +4,11 @@ import {
   eventScopeFilter,
   findScopedItem,
   getPortalScope,
-  listItems,
   requireCan,
 } from '../../../../utils/portal'
 import { ticketQrPng } from '../../../../utils/ticket-delivery'
+import { directusAdminToken } from '../../../../utils/directus-admin'
+import { directusFetch } from '../../../../utils/directus'
 
 function esc(value: unknown): string {
   return String(value ?? '')
@@ -37,6 +38,19 @@ export default defineEventHandler(async (event) => {
   if (!id)
     throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
 
+  const adminToken = await directusAdminToken(event)
+
+  async function adminList<T>(
+    collection: string,
+    query: Record<string, unknown>,
+  ): Promise<T[]> {
+    const response = await directusFetch<{ data: T[] }>(event, `/items/${collection}`, {
+      accessToken: adminToken,
+      query,
+    })
+    return response.data ?? []
+  }
+
   const eventRow = await findScopedItem<{
     id: string
     title: string
@@ -58,60 +72,43 @@ export default defineEventHandler(async (event) => {
     scope: eventScopeFilter(scope),
   })
 
-  const teams = await listItems<{
+  const teams = await adminList<{
     id: string
     name: string
     color_name: string | null
     color_hex: string | null
-  }>(event, scope, 'event_teams', {
+  }>('event_teams', {
     filter: { event: { _eq: id } },
-    fields: ['id', 'name', 'color_name', 'color_hex'],
+    fields: 'id,name,color_name,color_hex',
     limit: -1,
   })
-  const teamMap = new Map(teams.data.map((team) => [String(team.id), team]))
+  const teamMap = new Map(teams.map((team) => [String(team.id), team]))
 
-  const registrations = await listItems<Record<string, unknown>>(
-    event,
-    scope,
-    'event_registrations',
-    {
-      filter: { event: { _eq: id }, team: { _nnull: true } },
-      fields: [
-        'id',
-        'registrant_first_name',
-        'registrant_last_name',
-        'email',
-        'ticket_code',
-        'team',
-        'registration_status',
-      ],
-      limit: -1,
-    },
-  )
+  const registrations = await adminList<Record<string, unknown>>('event_registrations', {
+    filter: { event: { _eq: id }, team: { _nnull: true } },
+    fields:
+      'id,registrant_first_name,registrant_last_name,email,ticket_code,team,team_role,registration_status',
+    limit: -1,
+  })
 
-  const allocations = await listItems<{ registration: string; room: string }>(
-    event,
-    scope,
+  const allocations = await adminList<{ registration: string; room: string }>(
     'event_room_allocations',
     {
-      filter: { registration: { _in: registrations.data.map((row) => String(row.id)) } },
-      fields: ['registration', 'room'],
+      filter: {
+        registration: { _in: registrations.map((row) => String(row.id)) },
+      },
+      fields: 'registration,room',
       limit: -1,
     },
-  ).catch(() => ({ data: [] as Array<{ registration: string; room: string }> }))
-  const rooms = await listItems<{ id: string; name: string }>(
-    event,
-    scope,
-    'event_rooms',
-    {
-      filter: { event: { _eq: id } },
-      fields: ['id', 'name'],
-      limit: -1,
-    },
-  ).catch(() => ({ data: [] as Array<{ id: string; name: string }> }))
-  const roomNames = new Map(rooms.data.map((room) => [String(room.id), room.name]))
+  ).catch(() => [] as Array<{ registration: string; room: string }>)
+  const rooms = await adminList<{ id: string; name: string }>('event_rooms', {
+    filter: { event: { _eq: id } },
+    fields: 'id,name',
+    limit: -1,
+  }).catch(() => [] as Array<{ id: string; name: string }>)
+  const roomNames = new Map(rooms.map((room) => [String(room.id), room.name]))
   const roomByRegistration = new Map(
-    allocations.data.map((row) => [
+    allocations.map((row) => [
       String(row.registration),
       roomNames.get(String(row.room)) ?? null,
     ]),
@@ -147,7 +144,7 @@ export default defineEventHandler(async (event) => {
   let sent = 0
   let skipped = 0
   const failures: string[] = []
-  for (const row of registrations.data) {
+  for (const row of registrations) {
     const team = teamMap.get(String(row.team ?? ''))
     const email = String(row.email ?? '').trim()
     if (!team || !email) {
@@ -158,6 +155,13 @@ export default defineEventHandler(async (event) => {
       `${row.registrant_first_name ?? ''} ${row.registrant_last_name ?? ''}`.trim() ||
       'Participant'
     const colour = team.color_name ? ` — ${team.color_name}` : ''
+    const role = String(row.team_role ?? 'member')
+    const roleLine =
+      role === 'leader'
+        ? ' You are the team leader.'
+        : role === 'assistant'
+          ? ' You are the team assistant.'
+          : ''
     const room = roomByRegistration.get(String(row.id))
     const code = String(row.ticket_code ?? '')
     const html = `<div style="font-family:Arial,sans-serif;color:#111;line-height:1.6;max-width:600px;margin:auto">
@@ -165,7 +169,7 @@ export default defineEventHandler(async (event) => {
       <p>Hello ${esc(name)},</p>
       <p>Your team for the bonding activities is
         <strong>${esc(team.name)}${esc(colour)}</strong>.
-        Please bring an outfit or accessory in that colour.</p>
+        Please bring an outfit or accessory in that colour.${esc(roleLine)}</p>
       ${
         code
           ? `<p><strong>Ticket code: ${esc(code)}</strong></p><img src="cid:ticket-qr" alt="QR code" width="180" height="180"/>`
@@ -187,7 +191,7 @@ export default defineEventHandler(async (event) => {
       <p style="color:#555;font-size:13px">Apostolic Faith Church, Oke Aro</p>
     </div>`
     const text =
-      `Hello ${name},\n\nYour team is ${team.name}${colour}. Please bring something in that colour.\n` +
+      `Hello ${name},\n\nYour team is ${team.name}${colour}.${roleLine} Please bring something in that colour.\n` +
       (code ? `Ticket code: ${code}\n` : '') +
       `When: ${when}\nVenue: ${eventRow.location ?? 'To be confirmed'}\n` +
       (room ? `Room: ${room} (temporary)\n` : '') +

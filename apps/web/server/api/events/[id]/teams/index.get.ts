@@ -42,6 +42,7 @@ export default defineEventHandler(async (event) => {
         'person',
         'registration_status',
         'team',
+        'team_role',
       ],
       sort: 'registrant_last_name,registrant_first_name',
       limit: -1,
@@ -91,6 +92,7 @@ export default defineEventHandler(async (event) => {
         gender: genders.get(String(row.person ?? '')) ?? 'unknown',
         registration_status: row.registration_status,
         team: row.team ? String(row.team) : null,
+        team_role: row.team_role ? String(row.team_role) : 'member',
       })),
     },
   }

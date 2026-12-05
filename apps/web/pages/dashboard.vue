@@ -118,7 +118,7 @@ function formatDate(value: string | null | undefined): string {
     <template v-else-if="data">
       <section id="overview" class="scroll-mt-28">
         <h2 class="sr-only" tabindex="-1">Overview</h2>
-        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="grid grid-cols-4 gap-2 sm:gap-3">
           <NuxtLink to="/people" class="block transition hover:-translate-y-0.5">
             <StatCard
               label="People"
@@ -153,7 +153,7 @@ function formatDate(value: string | null | undefined): string {
           </NuxtLink>
         </div>
 
-        <div class="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="mt-4 grid grid-cols-4 gap-2 sm:gap-3">
           <NuxtLink
             v-if="canWelfare"
             to="/welfare?status=open"

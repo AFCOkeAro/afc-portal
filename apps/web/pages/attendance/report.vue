@@ -200,7 +200,7 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
       </div>
 
       <template v-else-if="data">
-        <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="mt-6 grid grid-cols-4 gap-2 sm:gap-3">
           <StatCard label="Sessions" :value="data.totals.sessions" />
           <StatCard label="Male" :value="data.totals.male" />
           <StatCard label="Female" :value="data.totals.female" />
