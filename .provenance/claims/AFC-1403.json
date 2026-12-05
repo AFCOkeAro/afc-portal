@@ -234,6 +234,7 @@
     "tests/db/78_blessings.sql",
     "tests/db/86_events_registrations.sql",
     "tests/db/88_attendance_sessions.sql",
+    "tests/web/confirmation-share.contract.mjs",
     "tests/web/directus-stale-token.contract.mjs",
     "tests/web/event-tab-watcher-order.contract.mjs",
     "tests/web/immediate-team.contract.mjs",

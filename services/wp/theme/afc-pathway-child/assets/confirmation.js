@@ -917,12 +917,18 @@
     var palette = designPalette()
     var name = (nameInput ? nameInput.value.trim() : '') || 'Your Name'
     var roleVisible = roleInput && roleInput.closest('.afc-field')
+    // A hidden Role field (showRoleField === false on the portal) contributes
+    // no text: falling back to the placeholder here would print
+    // "Role or company" on every flyer after the admin hid the field. An
+    // empty visible field draws nothing for the same reason — the
+    // placeholder is a hint, never content.
+    var roleFieldHidden = flyerText.showRoleField === false
     var role =
-      (roleInput && (!roleVisible || !roleVisible.hidden)
+      !roleFieldHidden &&
+      roleInput &&
+      (!roleVisible || !roleVisible.hidden)
         ? roleInput.value.trim()
-        : '') ||
-      flyerText.rolePlaceholder ||
-      'Role or company'
+        : ''
     var eventTitle =
       (context && context.event && context.event.title) || 'Youth Summit + Teen Camp 2026'
     var eventDate = context
@@ -1076,25 +1082,27 @@
     })
     textY += nameFit.lines.length * nameFit.size + 12
 
-    var roleFont = bodyFont
-    var roleFit
-    if (roleWrap) {
-      roleFit = fitWrapped(ctx, role, colW, 22, roleFont, 2, 14)
-    } else {
-      var singleRoleSize = fitText(ctx, role, colW, 28, roleFont, 16)
-      ctx.font = '400 ' + singleRoleSize + 'px ' + roleFont
-      roleFit =
-        ctx.measureText(role).width <= colW
-          ? { size: singleRoleSize, lines: [role] }
-          : fitWrapped(ctx, role, colW, 20, roleFont, 2, 14)
+    if (role !== '') {
+      var roleFont = bodyFont
+      var roleFit
+      if (roleWrap) {
+        roleFit = fitWrapped(ctx, role, colW, 22, roleFont, 2, 14)
+      } else {
+        var singleRoleSize = fitText(ctx, role, colW, 28, roleFont, 16)
+        ctx.font = '400 ' + singleRoleSize + 'px ' + roleFont
+        roleFit =
+          ctx.measureText(role).width <= colW
+            ? { size: singleRoleSize, lines: [role] }
+            : fitWrapped(ctx, role, colW, 20, roleFont, 2, 14)
+      }
+      ctx.fillStyle = palette.muted
+      ctx.font = '400 ' + roleFit.size + 'px ' + roleFont
+      ctx.textAlign = colAlign
+      roleFit.lines.forEach(function (line, index) {
+        ctx.fillText(line, colTextX, textY + index * (roleFit.size + 2))
+      })
+      textY += roleFit.lines.length * (roleFit.size + 2) + 14
     }
-    ctx.fillStyle = palette.muted
-    ctx.font = '400 ' + roleFit.size + 'px ' + roleFont
-    ctx.textAlign = colAlign
-    roleFit.lines.forEach(function (line, index) {
-      ctx.fillText(line, colTextX, textY + index * (roleFit.size + 2))
-    })
-    textY += roleFit.lines.length * (roleFit.size + 2) + 14
 
     ctx.strokeStyle = palette.accent
     ctx.lineWidth = 2
