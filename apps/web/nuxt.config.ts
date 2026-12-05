@@ -267,6 +267,13 @@ export default defineNuxtConfig({
        * the source of truth.
        */
       siteUrl: '',
+      /**
+       * Cloudflare Turnstile site key for the public registration form.
+       * Public by design (it ships in the page markup, as on the WordPress
+       * form). Empty means the human-verification widget is not rendered;
+       * the server still requires a token whenever its secret is set.
+       */
+      turnstileSiteKey: '',
     },
   },
 

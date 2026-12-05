@@ -920,4 +920,18 @@ describe('AFC-1230 F4: register page comment names the writer payload', () => {
     assert.match(src, /toWriterPayload/)
     assert.doesNotMatch(src, /`toRegistrationPayload` is what the server route applies/)
   })
+
+  it('the page solves Turnstile explicitly and retries a dropped submit once', () => {
+    const src = read('apps/web/pages/register.vue')
+    // The server 400s without turnstile_token whenever its secret is set, so
+    // the page must mint one (explicit render, executed at submit).
+    assert.match(src, /turnstileSiteKey/)
+    assert.match(src, /render=explicit/)
+    assert.match(src, /turnstile_token/)
+    // Slow networks: deadline plus exactly one retry on transport failure
+    // only; HTTP answers are never retried.
+    assert.match(src, /AbortController/)
+    assert.match(src, /attempt < 2/)
+    assert.match(src, /error instanceof TypeError/)
+  })
 })

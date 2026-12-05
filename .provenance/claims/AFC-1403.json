@@ -40,6 +40,7 @@
     "apps/web/pages/p/[id].vue",
     "apps/web/pages/people/[id].vue",
     "apps/web/pages/people/index.vue",
+    "apps/web/pages/register.vue",
     "apps/web/pages/welfare/[id].vue",
     "apps/web/pages/workers/claim.vue",
     "apps/web/pages/workers/claims.vue",
@@ -238,9 +239,11 @@
     "tests/web/directus-stale-token.contract.mjs",
     "tests/web/event-tab-watcher-order.contract.mjs",
     "tests/web/immediate-team.contract.mjs",
+    "tests/web/public-registration-hardening.contract.mjs",
     "tests/web/ticket-whatsapp-wiring.contract.mjs",
     "tests/web/whatsapp-transport.contract.mjs",
-    "tests/web/worker-claim-match.contract.mjs"
+    "tests/web/worker-claim-match.contract.mjs",
+    "tests/web/wp-modern-theme.contract.mjs"
   ],
   "status": "Phase 1 board batch: event blessings may be branchless; attendance records only against scheduled sessions; check-in type/search render fix; print badge after check-in; flyer name/role wrap and editable logo/header line.",
   "basis": "AFC-1403. Migration 0093 drops NOT NULL on blessings.branch and adds a branch-or-event check, so an event blessing needs no branch while a scopeless row is still refused. The event page reads its blessings by event id after the event itself is scope-checked. The remaining Phase 1 changes are application/UI only.",

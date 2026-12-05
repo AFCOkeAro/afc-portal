@@ -122,6 +122,120 @@ const STEPS = [
 const step = ref(1)
 const stepError = ref('')
 
+/**
+ * Human verification (Cloudflare Turnstile, explicit render like the
+ * WordPress form). The server requires `turnstile_token` whenever the
+ * deploy sets the secret, so a submit without a solved challenge is a
+ * guaranteed 400. The widget renders when the review step opens; the token
+ * is minted fresh per submit attempt because tokens are one-time.
+ */
+interface TurnstileApi {
+  render: (el: string | HTMLElement, options: Record<string, unknown>) => string
+  execute: (widgetId?: string) => void
+  reset: (widgetId?: string) => void
+}
+type WindowWithTurnstile = Window & { turnstile?: TurnstileApi }
+const turnstileSiteKey = String(config.public.turnstileSiteKey ?? '').trim()
+const turnstileEl = ref<HTMLElement | null>(null)
+const turnstileWidgetId = ref<string | null>(null)
+const turnstileToken = ref('')
+const turnstileFailed = ref(false)
+let pendingTurnstileResolve: ((token: string) => void) | null = null
+
+function renderTurnstile() {
+  if (!turnstileSiteKey || !turnstileEl.value || turnstileWidgetId.value) return
+  const api = (window as unknown as WindowWithTurnstile).turnstile
+  if (!api) return
+  try {
+    turnstileWidgetId.value = api.render(turnstileEl.value, {
+      sitekey: turnstileSiteKey,
+      callback: (token: string) => {
+        turnstileToken.value = token
+        turnstileFailed.value = false
+        const resolve = pendingTurnstileResolve
+        pendingTurnstileResolve = null
+        if (resolve) resolve(token)
+      },
+      'error-callback': () => {
+        turnstileToken.value = ''
+        turnstileFailed.value = true
+        const resolve = pendingTurnstileResolve
+        pendingTurnstileResolve = null
+        if (resolve) resolve('')
+      },
+      'expired-callback': () => {
+        turnstileToken.value = ''
+      },
+    })
+  } catch {
+    turnstileFailed.value = true
+  }
+}
+
+function ensureTurnstileScript() {
+  if (!turnstileSiteKey) return
+  if ((window as unknown as WindowWithTurnstile).turnstile) {
+    renderTurnstile()
+    return
+  }
+  if (document.querySelector('script[data-afc-turnstile]')) return
+  const script = document.createElement('script')
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+  script.async = true
+  script.defer = true
+  script.dataset.afcTurnstile = '1'
+  script.onload = () => renderTurnstile()
+  script.onerror = () => {
+    turnstileFailed.value = true
+  }
+  document.head.appendChild(script)
+}
+
+function resetTurnstile() {
+  turnstileToken.value = ''
+  try {
+    const api = (window as unknown as WindowWithTurnstile).turnstile
+    if (api && turnstileWidgetId.value) api.reset(turnstileWidgetId.value)
+  } catch {
+    // A failed reset just means the next execute mints a new token anyway.
+  }
+}
+
+/** Solve the challenge now (tokens are minted at submit, not at page load). */
+function executeTurnstile(): Promise<void> {
+  return new Promise((resolve) => {
+    const api = (window as unknown as WindowWithTurnstile).turnstile
+    if (!turnstileSiteKey || !api || !turnstileWidgetId.value) {
+      resolve()
+      return
+    }
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const done = () => {
+      if (!settled) {
+        settled = true
+        if (timer) clearTimeout(timer)
+        resolve()
+      }
+    }
+    pendingTurnstileResolve = () => done()
+    timer = setTimeout(done, 30000)
+    try {
+      api.execute(turnstileWidgetId.value)
+    } catch {
+      pendingTurnstileResolve = null
+      done()
+    }
+  })
+}
+
+watch(step, (value: number) => {
+  if (value === 7) {
+    turnstileToken.value = ''
+    nextTick(() => ensureTurnstileScript())
+  }
+})
+
 const lockedEventLabel = computed(() => {
   const row = (publicEvents.value?.data ?? []).find(
     (entry: { id: string; title: string; date: string }) => entry.id === form.event,
@@ -196,28 +310,27 @@ async function submit() {
     return
   }
 
+  if (turnstileSiteKey && !turnstileToken.value) {
+    await executeTurnstile()
+    if (!turnstileToken.value) {
+      errorMessage.value = 'Complete the human verification and submit again.'
+      submitting.value = false
+      return
+    }
+  }
+
   try {
     // `toRegistrationPayload` shapes the browser copy for audit; the server
     // route projects its own copy through `toWriterPayload` onto the writer
     // allowlist. Running the shared projector here means the payload shape a
     // registrant produces is visible in the browser for anyone auditing the
     // allowlist.
-    const payload = toRegistrationPayload(parsed.data as RegistrationForm)
-    const response = await fetch('/api/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-    const body = (await response.json().catch(() => ({}))) as {
-      id?: string
-      ticket_code?: string | null
-      registration_status?: string
-      confirmation?: 'sent' | 'failed' | 'skipped'
-      statusMessage?: string
-      message?: string
-      data?: { fields?: Record<string, string> }
+    const payload: Record<string, unknown> = {
+      ...toRegistrationPayload(parsed.data as RegistrationForm),
+      ...(turnstileToken.value ? { turnstile_token: turnstileToken.value } : {}),
     }
-    if (!response.ok) {
+    const body = await postRegistration(payload)
+    if (!body.ok) {
       errorMessage.value =
         body.statusMessage || body.message || 'The registration could not be submitted.'
       fieldErrors.value = body.data?.fields ?? {}
@@ -232,6 +345,8 @@ async function submit() {
     errorMessage.value = 'The registration could not be submitted.'
   } finally {
     submitting.value = false
+    // Tokens are one-time: clear so any resubmit mints a fresh one.
+    resetTurnstile()
   }
 }
 
@@ -244,6 +359,59 @@ function collectFieldErrors(error: {
     if (key && !fields[key]) fields[key] = issue.message
   }
   return fields
+}
+
+interface RegistrationPostResult {
+  ok: boolean
+  ticket_code?: string | null
+  registration_status?: string
+  confirmation?: 'sent' | 'failed' | 'skipped'
+  statusMessage?: string
+  message?: string
+  data?: { fields?: Record<string, string> }
+}
+
+/**
+ * POST with a deadline and one automatic retry on transport failure only (a
+ * dropped or stalled connection on a slow network): HTTP answers — even
+ * errors — are meaningful and are never retried. The retry mints a fresh
+ * one-time Turnstile token, and the server replays the existing ticket for a
+ * duplicate contact+event instead of double booking.
+ */
+async function postRegistration(
+  payload: Record<string, unknown>,
+  attempt = 1,
+): Promise<RegistrationPostResult> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 60000)
+  try {
+    const response = await fetch('/api/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+    const body = (await response.json().catch(() => ({}))) as Omit<
+      RegistrationPostResult,
+      'ok'
+    >
+    return { ...body, ok: response.ok }
+  } catch (error) {
+    const aborted = error instanceof DOMException && error.name === 'AbortError'
+    if (attempt < 2 && (error instanceof TypeError || aborted)) {
+      turnstileToken.value = ''
+      resetTurnstile()
+      await executeTurnstile()
+      const retryPayload: Record<string, unknown> = {
+        ...payload,
+        ...(turnstileToken.value ? { turnstile_token: turnstileToken.value } : {}),
+      }
+      return await postRegistration(retryPayload, attempt + 1)
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
 }
 </script>
 
@@ -547,6 +715,13 @@ function collectFieldErrors(error: {
           :description="errorMessage"
           role="alert"
         />
+        <div v-if="turnstileSiteKey" class="mt-3">
+          <div ref="turnstileEl" />
+          <p v-if="turnstileFailed" class="mt-1 text-xs text-gray-500">
+            Verification could not load. Check your connection, then submit — you can
+            retry once automatically.
+          </p>
+        </div>
         <UAlert
           v-if="stepError"
           color="warning"
