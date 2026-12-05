@@ -5,6 +5,23 @@
 -- portal-public events-read policies only allowlisted the original columns.
 -- Directus refused the whole query (403 -> 503 cause 0059), breaking the
 -- WordPress programme section even for published public events.
+--
+-- Suites run isolated: create the policy tables locally (same shape as
+-- suite 103), so this file never depends on another suite's leftovers.
+
+CREATE TABLE IF NOT EXISTS directus_policies (
+  id   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS directus_permissions (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  policy      uuid,
+  collection  text NOT NULL,
+  action      text NOT NULL,
+  fields      text NOT NULL DEFAULT '',
+  permissions jsonb
+);
 
 -- Setup: the two real public policies with pre-0125 narrow rows, plus a
 -- non-public decoy. Exact-match setup rows so a re-run never duplicates.
