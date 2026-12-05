@@ -19,16 +19,24 @@ function queryParam(name: string): string | null {
   const value = route.query[name]
   return typeof value === 'string' && value.length > 0 ? value : null
 }
-const branch = ref(queryParam('branch') ?? 'all')
-const membership = ref(queryParam('membership_status') ?? 'all')
-const department = ref(queryParam('department') ?? 'all')
-const status = ref(queryParam('status') ?? 'active')
+function queryParamArray(name: string, fallback: string[] = []): string[] {
+  const value = route.query[name]
+  const list = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry ?? '').split(','))
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+  return [...new Set(list.length > 0 ? list : fallback)]
+}
+const branchIds = ref<string[]>(queryParamArray('branch'))
+const memberships = ref<string[]>(queryParamArray('membership_status'))
+const departmentIds = ref<string[]>(queryParamArray('department'))
+const statuses = ref<string[]>(queryParamArray('status', ['active']))
 /** Dashboard deep-link filters (AFC-576): honoured by the list route. */
-const gender = ref(queryParam('gender') ?? 'all')
-const ageBucket = ref(queryParam('age_bucket') ?? 'all')
+const genders = ref<string[]>(queryParamArray('gender'))
+const ageBuckets = ref<string[]>(queryParamArray('age_bucket'))
 const householdFilter = ref(queryParam('household') ?? 'all')
 /** Annual profile-check report (AFC-1367 phase 3). */
-const profileCheck = ref(queryParam('profile_verification') ?? 'all')
+const profileChecks = ref<string[]>(queryParamArray('profile_verification'))
 const sortKey = ref('person')
 const sortDir = ref<'asc' | 'desc'>('asc')
 const compare = ref(queryParam('compare_prior_year') === 'true')
@@ -49,14 +57,14 @@ watch(searchInput, (value: string) => {
 
 watch(
   [
-    branch,
-    membership,
-    department,
-    status,
-    gender,
-    ageBucket,
+    branchIds,
+    memberships,
+    departmentIds,
+    statuses,
+    genders,
+    ageBuckets,
     householdFilter,
-    profileCheck,
+    profileChecks,
     sortKey,
     sortDir,
     search,
@@ -142,15 +150,21 @@ const query = computed(() => ({
   page: page.value,
   limit,
   ...(search.value ? { search: search.value } : {}),
-  ...(branch.value !== 'all' ? { branch: branch.value } : {}),
-  ...(membership.value !== 'all' ? { membership_status: membership.value } : {}),
-  ...(department.value !== 'all' ? { department: department.value } : {}),
-  ...(gender.value !== 'all' ? { gender: gender.value } : {}),
-  ...(ageBucket.value !== 'all' ? { age_bucket: ageBucket.value } : {}),
+  ...(branchIds.value.length > 0 ? { branch: branchIds.value.join(',') } : {}),
+  ...(memberships.value.length > 0
+    ? { membership_status: memberships.value.join(',') }
+    : {}),
+  ...(departmentIds.value.length > 0
+    ? { department: departmentIds.value.join(',') }
+    : {}),
+  ...(genders.value.length > 0 ? { gender: genders.value.join(',') } : {}),
+  ...(ageBuckets.value.length > 0 ? { age_bucket: ageBuckets.value.join(',') } : {}),
   ...(householdFilter.value !== 'all' ? { household: householdFilter.value } : {}),
-  ...(profileCheck.value !== 'all' ? { profile_verification: profileCheck.value } : {}),
+  ...(profileChecks.value.length > 0
+    ? { profile_verification: profileChecks.value.join(',') }
+    : {}),
   sort: peopleSortParam.value,
-  status: status.value,
+  ...(statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}),
 }))
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -248,7 +262,6 @@ const genderFemalePct = computed(() =>
 )
 
 const departmentOptions = computed(() => [
-  { label: 'Any department', value: 'all' },
   ...(departments.data.value?.data ?? []).map((row) => ({
     label: row.branch_name ? `${row.name} (${row.branch_name})` : row.name,
     value: row.id,
@@ -256,12 +269,10 @@ const departmentOptions = computed(() => [
 ])
 
 const branchOptions = computed(() => [
-  { label: 'All branches', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
 
 const membershipOptions = [
-  { label: 'Any membership', value: 'all' },
   { label: 'Member', value: 'member' },
   { label: 'Regular attendee', value: 'regular_attendee' },
   { label: 'Visitor', value: 'visitor' },
@@ -274,25 +285,21 @@ const membershipOptions = [
 const statusOptions = [
   { label: 'Active', value: 'active' },
   { label: 'Archived', value: 'archived' },
-  { label: 'All statuses', value: 'all' },
 ]
 
 const profileCheckOptions = [
-  { label: 'Any profile check', value: 'all' },
   { label: 'Due / never verified', value: 'due' },
   { label: 'Verified this year', value: 'verified' },
   { label: 'Never verified', value: 'never' },
 ]
 
 const genderOptions = [
-  { label: 'Any gender', value: 'all' },
   { label: 'Male', value: 'male' },
   { label: 'Female', value: 'female' },
   { label: 'Not recorded', value: 'unspecified' },
 ]
 
 const ageBucketOptions = [
-  { label: 'Any age', value: 'all' },
   ...ageBucketOrder.map((bucket) => ({
     label: bucket === 'unknown' ? 'Age unknown' : `Age ${bucket}`,
     value: bucket,
@@ -579,22 +586,66 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
           aria-label="Search people"
         />
         <EntitySelect
-          v-model="branch"
+          v-model="branchIds"
           :items="branchOptions"
-          placeholder="Select branch…"
+          multiple
+          placeholder="All branches"
           class="w-full"
+          aria-label="Filter by branch"
         />
-        <USelect v-model="membership" :items="membershipOptions" class="w-full" />
+        <USelectMenu
+          v-model="memberships"
+          :items="membershipOptions"
+          value-key="value"
+          multiple
+          placeholder="Membership"
+          class="w-full"
+          aria-label="Filter by membership"
+        />
         <EntitySelect
-          v-model="department"
+          v-model="departmentIds"
           :items="departmentOptions"
-          placeholder="Select department…"
+          multiple
+          placeholder="All departments"
           class="w-full"
+          aria-label="Filter by department"
         />
-        <USelect v-model="gender" :items="genderOptions" class="w-full" />
-        <USelect v-model="ageBucket" :items="ageBucketOptions" class="w-full" />
-        <USelect v-model="profileCheck" :items="profileCheckOptions" class="w-full" />
-        <USelect v-model="status" :items="statusOptions" class="w-full" />
+        <USelectMenu
+          v-model="genders"
+          :items="genderOptions"
+          value-key="value"
+          multiple
+          placeholder="Gender"
+          class="w-full"
+          aria-label="Filter by gender"
+        />
+        <USelectMenu
+          v-model="ageBuckets"
+          :items="ageBucketOptions"
+          value-key="value"
+          multiple
+          placeholder="Age"
+          class="w-full"
+          aria-label="Filter by age"
+        />
+        <USelectMenu
+          v-model="profileChecks"
+          :items="profileCheckOptions"
+          value-key="value"
+          multiple
+          placeholder="Profile check"
+          class="w-full"
+          aria-label="Filter by profile check"
+        />
+        <USelectMenu
+          v-model="statuses"
+          :items="statusOptions"
+          value-key="value"
+          multiple
+          placeholder="Status"
+          class="w-full"
+          aria-label="Filter by status"
+        />
         <UFormField label="Compare with prior year">
           <USwitch v-model="compare" />
         </UFormField>

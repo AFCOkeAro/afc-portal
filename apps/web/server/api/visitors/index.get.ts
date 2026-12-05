@@ -4,6 +4,7 @@ import {
   getPortalScope,
   listItems,
   mergeFilters,
+  multiQueryValues,
   requireCan,
   scopeFilter,
   throwStoreUnavailable,
@@ -38,8 +39,20 @@ export default defineEventHandler(async (event) => {
   const limit = Math.min(100, Math.max(1, Number(query.limit) || 25))
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
-  const branch = typeof query.branch === 'string' ? query.branch : undefined
-  const status = typeof query.status === 'string' ? query.status : 'open'
+  const branches = multiQueryValues(query.branch)
+  // Multi-pick: `?status=open,new` — `open` still expands to the working
+  // set, `all` clears the predicate, concrete values union together.
+  const statuses = multiQueryValues(query.status ?? 'open')
+  const expanded =
+    !statuses || statuses.includes('all')
+      ? null
+      : [
+          ...new Set(
+            statuses.flatMap((entry) =>
+              entry === 'open' ? ['new', 'follow_up'] : [entry],
+            ),
+          ),
+        ]
   // AFC-660: ?event= badge filter was dead server-side (AFC-649 follow-up).
   // Fail-closed: the event predicate joins the _and with scopeFilter below,
   // so an out-of-scope event id matches nothing instead of leaking rows.
@@ -48,12 +61,7 @@ export default defineEventHandler(async (event) => {
       ? query.event.trim().slice(0, 120)
       : undefined
 
-  const filter =
-    status === 'all'
-      ? undefined
-      : status === 'open'
-        ? { status: { _in: ['new', 'follow_up'] } }
-        : { status: { _eq: status } }
+  const filter = expanded ? { status: { _in: expanded } } : undefined
 
   // AFC-583: the list read hits the 0025 register. A missing table and a
   // missing read grant both arrive without a deliberate status — map to the
@@ -66,7 +74,7 @@ export default defineEventHandler(async (event) => {
     result = await listItems<VisitorRow>(event, scope, 'visitors', {
       filter: mergeFilters(
         filter,
-        branch ? { branch: { _eq: branch } } : undefined,
+        branches ? { branch: { _in: branches } } : undefined,
         eventId ? { event: { _eq: eventId } } : undefined,
         scopeFilter(scope),
       ),

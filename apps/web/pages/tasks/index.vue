@@ -19,10 +19,18 @@ function queryParam(name: string): string | null {
   const value = route.query[name]
   return typeof value === 'string' && value.length > 0 ? value : null
 }
-const status = ref(queryParam('status') ?? 'all')
+function queryParamArray(name: string, fallback: string[] = []): string[] {
+  const value = route.query[name]
+  const list = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry ?? '').split(','))
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+  return [...new Set(list.length > 0 ? list : fallback)]
+}
+const statuses = ref<string[]>(queryParamArray('status'))
 const mine = ref(queryParam('mine') === '1')
 /** Branch drill-down (AFC-666): event Tasks tab links here with ?branch=. */
-const branch = ref(queryParam('branch') ?? '')
+const branchIds = ref<string[]>(queryParamArray('branch'))
 const showForm = ref(false)
 /** AFC-897: the Forms hub links here with ?new=1 to open the create form directly. */
 onMounted(() => {
@@ -97,19 +105,22 @@ async function applyTemplate() {
 }
 
 const query = computed(() => ({
-  ...(status.value !== 'all' ? { status: status.value } : {}),
+  ...(statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}),
   ...(mine.value ? { mine: '1' } : {}),
-  ...(branch.value !== '' ? { branch: branch.value } : {}),
+  ...(branchIds.value.length > 0 ? { branch: branchIds.value.join(',') } : {}),
 }))
 
 /** Same-page strip navigation (AFC-588): query-only link, sync the filter. */
 watch(
   () => route.query,
   (next: typeof route.query) => {
-    const statusNext = typeof next.status === 'string' ? next.status : null
-    status.value = statusNext ?? 'all'
+    const incoming = queryParamArray('status')
+    if (incoming.join(',') !== statuses.value.join(',')) statuses.value = incoming
     mine.value = next.mine === '1'
-    branch.value = typeof next.branch === 'string' ? next.branch : ''
+    const incomingBranches = queryParamArray('branch')
+    if (incomingBranches.join(',') !== branchIds.value.join(',')) {
+      branchIds.value = incomingBranches
+    }
   },
 )
 const { data, pending, refresh } = await useAsyncData(
@@ -202,7 +213,6 @@ async function create() {
 }
 
 const statusOptions = [
-  { label: 'All statuses', value: 'all' },
   { label: 'To do', value: 'todo' },
   { label: 'In progress', value: 'in_progress' },
   { label: 'Blocked', value: 'blocked' },
@@ -422,15 +432,19 @@ function isOverdue(row: Record<string, unknown>): boolean {
 
     <UCard>
       <div class="grid gap-3 sm:grid-cols-[220px_220px_1fr]">
-        <USelect
-          v-model="status"
+        <USelectMenu
+          v-model="statuses"
           :items="statusOptions"
+          value-key="value"
+          multiple
+          placeholder="All statuses"
           class="w-full"
           aria-label="Filter by status"
         />
         <EntitySelect
-          v-model="branch"
-          :items="[{ label: 'All branches', value: '' }, ...branchOptions]"
+          v-model="branchIds"
+          :items="branchOptions"
+          multiple
           placeholder="All branches"
           :loading="branchesPending"
           class="w-full"

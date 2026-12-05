@@ -253,7 +253,13 @@
     "tests/web/whatsapp-transport.contract.mjs",
     "tests/web/worker-claim-match.contract.mjs",
     "tests/web/worker-sheet-match.contract.mjs",
-    "tests/web/wp-modern-theme.contract.mjs"
+    "tests/web/wp-modern-theme.contract.mjs",
+    "apps/web/components/EntitySelect.vue",
+    "apps/web/pages/tasks/index.vue",
+    "apps/web/pages/visitors/index.vue",
+    "apps/web/server/api/tasks/index.get.ts",
+    "apps/web/server/api/visitors/index.get.ts",
+    "tests/web/multi-query-values.contract.mjs"
   ],
   "status": "Phase 1 board batch: event blessings may be branchless; attendance records only against scheduled sessions; check-in type/search render fix; print badge after check-in; flyer name/role wrap and editable logo/header line.",
   "basis": "AFC-1403. Migration 0093 drops NOT NULL on blessings.branch and adds a branch-or-event check, so an event blessing needs no branch while a scopeless row is still refused. The event page reads its blessings by event id after the event itself is scope-checked. The remaining Phase 1 changes are application/UI only.",

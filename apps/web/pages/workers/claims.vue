@@ -59,7 +59,7 @@ interface Candidate {
   display_name: string
 }
 
-const status = ref('pending')
+const statuses = ref<string[]>(['pending'])
 const rows = ref<ClaimRow[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -77,15 +77,18 @@ const statusOptions = [
   { label: 'Pending', value: 'pending' },
   { label: 'Approved', value: 'approved' },
   { label: 'Rejected', value: 'rejected' },
-  { label: 'All', value: 'all' },
 ]
+
+function statusQuery(): Record<string, string> {
+  return statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}
+}
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
     const response = await api.get<{ data: ClaimRow[] }>('/api/workers/claims', {
-      query: { status: status.value },
+      query: statusQuery(),
     })
     rows.value = response.data
   } catch (cause) {
@@ -186,7 +189,7 @@ async function reject(): Promise<void> {
 }
 
 onMounted(load)
-watch(status, () => {
+watch(statuses, () => {
   selected.value = null
   void load()
 })
@@ -211,7 +214,15 @@ watch(status, () => {
       <div class="flex flex-wrap items-end gap-3">
         <div>
           <label class="mb-1 block text-sm font-medium" for="wc-status">Status</label>
-          <USelect id="wc-status" v-model="status" :items="statusOptions" />
+          <USelectMenu
+            id="wc-status"
+            v-model="statuses"
+            :items="statusOptions"
+            value-key="value"
+            multiple
+            placeholder="All statuses"
+            class="w-full"
+          />
         </div>
         <UButton label="Reload" :loading="loading" @click="load" />
       </div>

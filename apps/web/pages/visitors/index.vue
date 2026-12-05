@@ -41,8 +41,16 @@ function queryParam(name: string): string | null {
   const value = route.query[name]
   return typeof value === 'string' && value.length > 0 ? value : null
 }
-const status = ref(queryParam('status') ?? 'open')
-const branch = ref(queryParam('branch') ?? 'all')
+function queryParamArray(name: string, fallback: string[] = []): string[] {
+  const value = route.query[name]
+  const list = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry ?? '').split(','))
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+  return [...new Set(list.length > 0 ? list : fallback)]
+}
+const statuses = ref<string[]>(queryParamArray('status', ['open']))
+const branchIds = ref<string[]>(queryParamArray('branch'))
 /** Event wiring (AFC-649 §F): event pages link here with ?event=. */
 const eventFilter = ref(queryParam('event'))
 const page = ref(1)
@@ -56,25 +64,31 @@ watch(searchInput, (value: string) => {
   }, 300)
 })
 
-watch([status, branch, search, eventFilter], () => {
+watch([statuses, branchIds, search, eventFilter], () => {
   page.value = 1
 })
 
 /** Same-page strip navigation (AFC-588): query-only link, sync the filter. */
 watch(
   () => route.query,
-  (next: typeof route.query) => {
-    const statusNext = typeof next.status === 'string' ? next.status : null
-    if (statusNext && statusNext !== status.value) status.value = statusNext
+  () => {
+    const incoming = queryParamArray('status')
+    if (incoming.length > 0 && incoming.join(',') !== statuses.value.join(',')) {
+      statuses.value = incoming
+    }
+    const incomingBranches = queryParamArray('branch')
+    if (incomingBranches.join(',') !== branchIds.value.join(',')) {
+      branchIds.value = incomingBranches
+    }
   },
 )
 
 const query = computed(() => ({
   page: page.value,
   limit,
-  status: status.value,
+  ...(statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}),
   ...(search.value ? { search: search.value } : {}),
-  ...(branch.value !== 'all' ? { branch: branch.value } : {}),
+  ...(branchIds.value.length > 0 ? { branch: branchIds.value.join(',') } : {}),
   ...(eventFilter.value ? { event: eventFilter.value } : {}),
 }))
 
@@ -178,11 +192,9 @@ const statusOptions = [
   { label: 'Converted', value: 'converted' },
   { label: 'Closed', value: 'closed' },
   { label: 'Declined', value: 'declined' },
-  { label: 'All statuses', value: 'all' },
 ]
 
 const branchOptions = computed(() => [
-  { label: 'All branches', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
 
@@ -254,11 +266,20 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
             placeholder="Search visitors"
             aria-label="Search visitors"
           />
-          <USelect v-model="status" :items="statusOptions" class="w-full" />
+          <USelectMenu
+            v-model="statuses"
+            :items="statusOptions"
+            value-key="value"
+            multiple
+            placeholder="All statuses"
+            class="w-full"
+            aria-label="Filter by status"
+          />
           <EntitySelect
-            v-model="branch"
+            v-model="branchIds"
             :items="branchOptions"
-            placeholder="Select branch…"
+            multiple
+            placeholder="All branches"
             class="w-full"
           />
         </div>

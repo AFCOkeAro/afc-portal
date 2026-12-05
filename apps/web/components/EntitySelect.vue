@@ -16,6 +16,8 @@
  *   `@update:search-term` with a debounced query against an existing
  *   list endpoint that supports text search (e.g. /api/people?search=).
  *   No new endpoints were added in this slice.
+ * - Pass `multiple` for multi-pick filter dropdowns (empty = all). The
+ *   model becomes a string array; single mode is unchanged.
  */
 
 export interface EntityOption {
@@ -25,7 +27,7 @@ export interface EntityOption {
 
 const props = withDefaults(
   defineProps<{
-    modelValue: string | undefined
+    modelValue: string | string[] | undefined
     items: EntityOption[]
     placeholder?: string
     searchPlaceholder?: string
@@ -35,6 +37,11 @@ const props = withDefaults(
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
     /** Pass-through aria label for filter selects without a visible label. */
     ariaLabel?: string
+    /**
+     * When true, the picker allows several values (empty array = all).
+     * Single mode (default) is unchanged.
+     */
+    multiple?: boolean
     /**
      * When true, the built-in client filter is disabled (`ignore-filter`)
      * and the typed term is emitted via `update:search-term` for a
@@ -51,6 +58,7 @@ const props = withDefaults(
     disabled: false,
     size: 'md',
     ariaLabel: undefined,
+    multiple: false,
     serverSearch: false,
   },
 )
@@ -58,13 +66,13 @@ const props = withDefaults(
 defineOptions({ inheritAttrs: false })
 
 const emit = defineEmits<{
-  'update:modelValue': [value: string | undefined]
+  'update:modelValue': [value: string | string[] | undefined]
   'update:searchTerm': [term: string]
 }>()
 
 const selected = computed({
   get: () => props.modelValue,
-  set: (value: string | undefined) => emit('update:modelValue', value),
+  set: (value: string | string[] | undefined) => emit('update:modelValue', value),
 })
 </script>
 
@@ -75,6 +83,7 @@ const selected = computed({
       :items="items"
       value-key="value"
       label-key="label"
+      :multiple="multiple"
       :placeholder="loading ? 'Loading…' : placeholder"
       :search-input="{ placeholder: searchPlaceholder }"
       :filter-fields="['label']"

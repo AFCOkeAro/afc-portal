@@ -333,6 +333,39 @@ export function mergeFilters(...filters: Array<Filter | undefined>): Filter | un
   return { _and: active }
 }
 
+/**
+ * Multi-select query values (board request: multi-pick filter dropdowns).
+ *
+ * Accepts a single value, a repeated query key (`?branch=a&branch=b`) or a
+ * comma-joined list (`?branch=a,b`) and returns the deduped values, or
+ * undefined when nothing usable was sent (empty selection = no filter).
+ * When `allowed` is given, an unknown value is a 400 with the caller's code
+ * (keeps the existing invalid_gender / invalid_age_bucket /
+ * invalid_profile_verification contracts instead of silently unfiltering).
+ */
+export function multiQueryValues(
+  value: unknown,
+  options: { allowed?: readonly string[]; code?: string; message?: string } = {},
+): string[] | undefined {
+  const raw = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry ?? '').split(','))
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '')
+  const values = [...new Set(raw)]
+  if (values.length === 0) return undefined
+  if (options.allowed) {
+    const bad = values.find((entry) => !options.allowed!.includes(entry))
+    if (bad !== undefined) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: options.message ?? `Invalid filter value: ${bad}`,
+        data: { code: options.code ?? 'invalid_filter' },
+      })
+    }
+  }
+  return values
+}
+
 export function isHidden(scope: PortalScope, collection: string, field: string): boolean {
   return (scope.hiddenFields[collection] ?? []).includes(field)
 }

@@ -12,6 +12,7 @@ import {
   isHidden,
   listItems,
   mergeFilters,
+  multiQueryValues,
   requireCan,
   scopeFilter,
   stripHidden,
@@ -90,45 +91,28 @@ export default defineEventHandler(async (event) => {
   const limit = Math.min(200, Math.max(1, Number(query.limit) || 25))
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
-  const branch = typeof query.branch === 'string' ? query.branch : undefined
-  const membershipStatus =
-    typeof query.membership_status === 'string' ? query.membership_status : undefined
-  const department =
-    typeof query.department === 'string' && query.department.length > 0
-      ? query.department
-      : undefined
-  const status =
-    query.status === 'all'
-      ? undefined
-      : query.status === 'archived'
-        ? 'archived'
-        : 'active'
+  const branch = multiQueryValues(query.branch)
+  const membershipStatuses = multiQueryValues(query.membership_status)
+  const departments = multiQueryValues(query.department)
+  const statuses = multiQueryValues(query.status)
+  const statusFilter =
+    !statuses || statuses.includes('all') ? undefined : { status: { _in: statuses } }
 
   // Dashboard deep-link filters (AFC-576): the summary cards link here with
   // ?gender= / ?age_bucket= / ?household=unlinked, so the filtered list must
   // count exactly what the summary counts. Gender is an exact match; the age
   // range is the calendar-exact translation of the bucket (dobRangeForBucket).
-  const gender =
-    typeof query.gender === 'string' && query.gender.length > 0 ? query.gender : undefined
-  if (gender && gender !== 'male' && gender !== 'female' && gender !== 'unspecified') {
-    throw createError({
-      statusCode: 400,
-      statusMessage: 'gender must be male, female or unspecified',
-      data: { code: 'invalid_gender' },
-    })
-  }
-  const ageBucket =
-    typeof query.age_bucket === 'string' && query.age_bucket.length > 0
-      ? query.age_bucket
-      : undefined
-  if (ageBucket && !(AGE_BUCKETS as readonly string[]).includes(ageBucket)) {
-    throw createError({
-      statusCode: 400,
-      statusMessage:
-        'age_bucket must be one of 0-12, 13-17, 18-25, 26-40, 41-60, 60+, unknown',
-      data: { code: 'invalid_age_bucket' },
-    })
-  }
+  // Each accepts several values (`?gender=male,female`).
+  const genders = multiQueryValues(query.gender, {
+    allowed: ['male', 'female', 'unspecified'],
+    code: 'invalid_gender',
+    message: 'gender must be male, female or unspecified',
+  })
+  const ageBuckets = multiQueryValues(query.age_bucket, {
+    allowed: AGE_BUCKETS as readonly string[],
+    code: 'invalid_age_bucket',
+    message: 'age_bucket must be one of 0-12, 13-17, 18-25, 26-40, 41-60, 60+, unknown',
+  })
   const household =
     typeof query.household === 'string' && query.household.length > 0
       ? query.household
@@ -136,19 +120,12 @@ export default defineEventHandler(async (event) => {
 
   // Annual profile check (AFC-1367 phase 3): the list is the staff report.
   // `due` includes rows that have never been verified, so a new member and a
-  // lapsed member appear in the same work queue.
-  const profileVerification =
-    typeof query.profile_verification === 'string' &&
-    ['due', 'verified', 'never'].includes(query.profile_verification)
-      ? query.profile_verification
-      : undefined
-  if (query.profile_verification && !profileVerification) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: 'profile_verification must be due, verified or never',
-      data: { code: 'invalid_profile_verification' },
-    })
-  }
+  // lapsed member appear in the same work queue. Several values union.
+  const profileVerifications = multiQueryValues(query.profile_verification, {
+    allowed: ['due', 'verified', 'never'],
+    code: 'invalid_profile_verification',
+    message: 'profile_verification must be due, verified or never',
+  })
   const verificationCutoff = profileVerificationCutoff()
 
   const SORT_FIELDS = new Set([
@@ -177,11 +154,24 @@ export default defineEventHandler(async (event) => {
           ? requestedSort
           : 'last_name,first_name'
 
+  const profilePredicate = (entry: string): Record<string, unknown> => {
+    if (entry === 'due') {
+      return {
+        _or: [
+          { profile_verified_at: { _null: true } },
+          { profile_verified_at: { _lt: verificationCutoff } },
+        ],
+      }
+    }
+    if (entry === 'verified') return { profile_verified_at: { _gte: verificationCutoff } }
+    return { profile_verified_at: { _null: true } }
+  }
+
   // Department filter resolves through the `people_departments` junction, so
   // a caller who may read people but not departments gets no silent widening:
   // the department read is required before the junction is consulted.
   let departmentPersonIds: string[] | undefined
-  if (department) {
+  if (departments) {
     requireCan(scope, 'departments', 'read')
     const links = await listItems<{ id: string | number; people: string | null }>(
       event,
@@ -189,7 +179,7 @@ export default defineEventHandler(async (event) => {
       'people_departments',
       {
         filter: {
-          _and: [{ departments: { _eq: department } }, { status: { _eq: 'active' } }],
+          _and: [{ departments: { _in: departments } }, { status: { _eq: 'active' } }],
         },
         fields: ['id', 'people'],
         limit: -1,
@@ -209,12 +199,16 @@ export default defineEventHandler(async (event) => {
 
   const result = await listItems<PersonRow>(event, scope, 'people', {
     filter: mergeFilters(
-      status ? { status: { _eq: status } } : undefined,
-      membershipStatus ? { membership_status: { _eq: membershipStatus } } : undefined,
-      branch ? { branch: { _eq: branch } } : undefined,
-      gender ? { gender: { _eq: gender } } : undefined,
-      ageBucket
-        ? { date_of_birth: dobRangeForBucket(ageBucket as AgeBucket) }
+      statusFilter,
+      membershipStatuses ? { membership_status: { _in: membershipStatuses } } : undefined,
+      branch ? { branch: { _in: branch } } : undefined,
+      genders ? { gender: { _in: genders } } : undefined,
+      ageBuckets
+        ? {
+            _or: ageBuckets.map((bucket) => ({
+              date_of_birth: dobRangeForBucket(bucket as AgeBucket),
+            })),
+          }
         : undefined,
       household
         ? household === 'unlinked'
@@ -222,18 +216,9 @@ export default defineEventHandler(async (event) => {
           : { household: { _eq: household } }
         : undefined,
       departmentPersonIds ? { id: { _in: departmentPersonIds } } : undefined,
-      profileVerification === 'due'
-        ? {
-            _or: [
-              { profile_verified_at: { _null: true } },
-              { profile_verified_at: { _lt: verificationCutoff } },
-            ],
-          }
-        : profileVerification === 'verified'
-          ? { profile_verified_at: { _gte: verificationCutoff } }
-          : profileVerification === 'never'
-            ? { profile_verified_at: { _null: true } }
-            : undefined,
+      profileVerifications
+        ? { _or: profileVerifications.map(profilePredicate) }
+        : undefined,
       scopeFilter(scope),
     ),
     fields: visibleFields(scope, 'people', PERSON_FIELDS),
