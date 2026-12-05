@@ -52,6 +52,7 @@ const REGISTRATION_FIELDS = [
   'registration_status',
   'participant_category',
   'branch',
+  'team',
 ]
 
 const EMAIL_CAP = 200
@@ -359,6 +360,35 @@ async function sendWhatsapps(
   }
   const providerTemplate = String(template.provider_template_id ?? '').trim()
 
+  // v5 carries the team: resolve every distinct assigned team once so the
+  // batch does not fan out one team read per recipient.
+  const teamIds = [
+    ...new Set(rows.map((row) => String(row.team ?? '')).filter((value) => value !== '')),
+  ]
+  const teamNames = new Map<string, string>()
+  if (teamIds.length > 0) {
+    try {
+      const teams = await directusFetch<{
+        data: Array<{ id: string; name: string | null; color_name: string | null }>
+      }>(event, '/items/event_teams', {
+        accessToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
+        query: {
+          filter: { id: { _in: teamIds } },
+          fields: 'id,name,color_name',
+          limit: -1,
+        },
+      })
+      for (const team of teams.data ?? []) {
+        const name = String(team.name ?? '').trim()
+        if (!name) continue
+        const colour = String(team.color_name ?? '').trim()
+        teamNames.set(String(team.id), colour ? `${name} – ${colour}` : name)
+      }
+    } catch {
+      // Unreadable teams fail closed per recipient below (missing `team`).
+    }
+  }
+
   for (const row of rows) {
     const name = registrationName(row) || 'Guest'
     if (!row.phone || row.phone.trim() === '') {
@@ -371,8 +401,10 @@ async function sendWhatsapps(
       })
       continue
     }
+    const teamId = String(row.team ?? '')
     const values = registrationTokenValues(row, eventRow, {
       qrBaseUrl: env.publicBaseUrl,
+      teamName: teamId ? (teamNames.get(teamId) ?? '') : '',
     })
     const missing = templateMissingVariables(template, values)
     if (missing.length > 0) {

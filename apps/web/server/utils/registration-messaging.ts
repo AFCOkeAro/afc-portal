@@ -27,6 +27,8 @@ export interface MessagingRegistration {
   participant_category: ParticipantCategory | null
   age_group?: string | null
   branch?: string | null
+  /** Assigned event team id (event_teams); null until the Teams tab assigns one. */
+  team?: string | null
 }
 
 export interface MessagingEvent {
@@ -88,7 +90,11 @@ export function formatEventLine(eventRow: MessagingEvent): string {
 export function registrationTokenValues(
   row: MessagingRegistration,
   eventRow: MessagingEvent,
-  options: { branchName?: string | null; qrBaseUrl?: string | null } = {},
+  options: {
+    branchName?: string | null
+    qrBaseUrl?: string | null
+    teamName?: string | null
+  } = {},
 ): Record<string, string> {
   const name = registrationName(row)
   const first = (row.registrant_first_name ?? '').trim()
@@ -115,6 +121,7 @@ export function registrationTokenValues(
     event_overview: formatEventLine(eventRow),
     event_location: eventRow.location ?? '',
     branch_name: options.branchName ?? '',
+    team: options.teamName ?? '',
     ticket_code: row.ticket_code ?? '',
     status: STATUS_LABELS[row.registration_status] ?? row.registration_status,
     participant_category: CATEGORY_LABELS[category] ?? category,
@@ -140,7 +147,8 @@ export function isTicketTemplate(template: Pick<MessagingTemplate, 'key'>): bool
   return (
     template.key === 'ticket_confirmation_email' ||
     template.key === 'ticket_confirmation_wa' ||
-    template.key === 'ticket_confirmation_wa_v4'
+    template.key === 'ticket_confirmation_wa_v4' ||
+    template.key === 'ticket_confirmation_wa_v5'
   )
 }
 
@@ -208,7 +216,8 @@ export function whatsappComponentsForTemplate(
   const components: WhatsappTemplateComponent[] = []
   if (
     (template.key === 'ticket_confirmation_wa' ||
-      template.key === 'ticket_confirmation_wa_v4') &&
+      template.key === 'ticket_confirmation_wa_v4' ||
+      template.key === 'ticket_confirmation_wa_v5') &&
     qrLink
   ) {
     components.push({
@@ -225,6 +234,17 @@ export function whatsappComponentsForTemplate(
         text: String(values[name] ?? '').trim(),
       })),
     })
+  }
+  if (template.key === 'ticket_confirmation_wa_v5') {
+    const ticketCode = String(values.ticket_code ?? '').trim()
+    if (ticketCode !== '') {
+      components.push({
+        type: 'button',
+        sub_type: 'url',
+        index: '0',
+        parameters: [{ type: 'text' as const, text: ticketCode }],
+      })
+    }
   }
   return components
 }

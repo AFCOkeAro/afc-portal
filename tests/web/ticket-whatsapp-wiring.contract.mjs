@@ -368,20 +368,34 @@ describe('the WhatsApp hook: best-effort, counted, never a 500', () => {
     ])
   })
 
-  it('components carry the same facts the email sends, plus the public QR link', () => {
+  it('components carry name, team, event and code, plus the flyer button', () => {
     const components = buildTicketWhatsappComponentsFor(
       confirmation(),
       'https://portal.example/api/tickets/qr/YS-ABC123',
+      null,
+      'Jasper – Red',
     )
     assert.equal(components[0].type, 'header')
     assert.equal(components[1].type, 'body')
     const body = components[1].parameters.map((parameter) => parameter.text)
-    assert.deepEqual(body, [
-      'Ada',
-      'Youth Summit',
-      '2026-12-12 · Main Auditorium',
-      'YS-ABC123',
-    ])
+    assert.deepEqual(body, ['Ada', 'Jasper – Red', 'Youth Summit', 'YS-ABC123'])
+    assert.equal(components[2].type, 'button')
+    assert.equal(components[2].sub_type, 'url')
+    assert.equal(components[2].index, '0')
+  })
+
+  it('holds the WhatsApp leg until a team is assigned', async () => {
+    resetTicketWhatsappMetrics()
+    const held = await sendTicketWhatsappHook({
+      registrationId: 'reg-noteam',
+      confirmation: confirmation(),
+      recipient: fullRecipient(),
+      template: approvedTemplate,
+      teamName: null,
+      requireTeam: true,
+      log: () => {},
+    })
+    assert.deepEqual(held, { outcome: 'skipped', reason: 'team_not_assigned' })
   })
 })
 
@@ -414,7 +428,7 @@ describe('register route: the WhatsApp leg rides the same gates, fail closed', (
     assert.match(template, /catch \{\s*\n\s*return null/)
     const consent = src.slice(src.indexOf('async function readPersonWhatsappConsent'))
     // Newest consent record decides; unreadable store resolves to no consent.
-    assert.match(consent, /sort: \['-created_at'\]/)
+    assert.match(consent, /sort: \['-created_at', '-id'\]/)
     assert.match(consent, /granted === true/)
     assert.match(consent, /catch \{\s*\n\s*return null/)
   })

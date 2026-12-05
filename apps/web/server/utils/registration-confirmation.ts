@@ -506,24 +506,25 @@ export function resolveTicketWhatsappRecipient(
   }
 }
 
-/** Template components for the ticket message (see whatsapp-transport.ts). */
+/** Template components for the v5 ticket message (team + flyer button). */
 export function buildTicketWhatsappComponentsFor(
   input: ConfirmationInput,
   qrLink: string | null,
   qrMediaId?: string | null,
+  teamName?: string | null,
+  flyerCode?: string | null,
 ): WhatsappTemplateComponent[] {
-  const details = [(input.eventStartAt ?? '').slice(0, 10), input.eventLocation ?? '']
-    .filter(Boolean)
-    .join(' · ')
+  const ticketCode = String(input.ticketCode ?? '').trim()
   return buildTicketWhatsappComponents({
     registrantName: input.registrantFirstName,
     firstName: input.registrantFirstName,
     eventName: input.eventTitle,
     eventLine: eventLine(input),
-    eventOverview: details,
-    ticketCode: String(input.ticketCode ?? '').trim(),
+    teamName: teamName ?? null,
+    ticketCode,
     qrLink,
     qrMediaId,
+    flyerCode: flyerCode ?? ticketCode,
   })
 }
 
@@ -577,11 +578,28 @@ export async function sendTicketWhatsappHook(input: {
   template: TicketTemplateRef
   qrLink?: string | null
   qrMediaId?: string | null
+  /** v5 team display ("Name – Colour"); required when requireTeam is set. */
+  teamName?: string | null
+  /** v5 holds the WhatsApp leg until the Teams tab assigns a team. */
+  requireTeam?: boolean
   seam?: TicketWhatsappSendSeam
   log?: (line: string) => void
 }): Promise<{ outcome: 'sent' | 'failed' | 'skipped'; reason: string | null }> {
   const emit = input.log ?? (() => {})
   ticketWhatsappMetrics.attempted += 1
+  if (input.requireTeam === true && String(input.teamName ?? '').trim() === '') {
+    ticketWhatsappMetrics.skipped += 1
+    ticketWhatsappMetrics.skippedByReason['team_not_assigned'] =
+      (ticketWhatsappMetrics.skippedByReason['team_not_assigned'] ?? 0) + 1
+    emit(
+      formatTicketWhatsappLog({
+        registrationId: input.registrationId,
+        outcome: 'skipped',
+        reason: 'team_not_assigned',
+      }),
+    )
+    return { outcome: 'skipped', reason: 'team_not_assigned' }
+  }
   const decision = resolveTicketChannel({
     recipient: input.recipient,
     template: input.template,
@@ -606,6 +624,7 @@ export async function sendTicketWhatsappHook(input: {
     input.confirmation,
     input.qrLink ?? null,
     input.qrMediaId ?? null,
+    input.teamName ?? null,
   )
   let result: WhatsappSendOutcome
   try {

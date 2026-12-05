@@ -2,7 +2,6 @@ import { createError } from 'h3'
 import nodemailer from 'nodemailer'
 import { directusFetch } from './directus'
 import { renderEmailTemplate } from './email-template'
-import { formatEventLine } from './registration-messaging'
 import {
   TICKET_WHATSAPP_TEMPLATE_KEY,
   buildTicketIcs,
@@ -291,7 +290,65 @@ export async function readApprovedTicketWhatsappTemplate(
   }
 }
 
-/** Send the ticket QR through the approved WhatsApp template. */
+/** v5 team display ("Name – Colour"). Falls back to the event title when the
+ * event runs no teams; throws team_not_assigned when the event has teams
+ * but this registration is still unassigned, so v5 never goes out with a
+ * placeholder where the board expects a real team. */
+export async function resolveDeliveryTeamName(
+  event: Parameters<typeof directusFetch>[0],
+  row: TicketEmailRegistration,
+  eventRow: TicketEmailEvent,
+): Promise<string> {
+  const direct = String(row.team_name ?? '').trim()
+  if (direct !== '') return direct
+  const serverToken = String(useRuntimeConfig(event).directusServerToken ?? '')
+  if (serverToken !== '') {
+    try {
+      const registration = await directusFetch<{ data: Array<{ team: string | null }> }>(
+        event,
+        '/items/event_registrations',
+        {
+          accessToken: serverToken,
+          query: { filter: { id: { _eq: row.id } }, fields: 'team', limit: 1 },
+        },
+      )
+      const teamId = registration.data?.[0]?.team
+      if (teamId) {
+        const team = await directusFetch<{
+          data: { name: string | null; color_name: string | null }
+        }>(event, `/items/event_teams/${teamId}`, {
+          accessToken: serverToken,
+          query: { fields: 'name,color_name' },
+        }).catch(() => null)
+        const name = String(team?.data?.name ?? '').trim()
+        if (name !== '') {
+          const colour = String(team?.data?.color_name ?? '').trim()
+          return colour ? `${name} – ${colour}` : name
+        }
+      }
+      const teams = await directusFetch<{ data: Array<{ id: string }> }>(
+        event,
+        '/items/event_teams',
+        {
+          accessToken: serverToken,
+          query: { filter: { event: { _eq: eventRow.id } }, fields: 'id', limit: 1 },
+        },
+      ).catch(() => null)
+      if ((teams?.data ?? []).length > 0) {
+        throw createError({
+          statusCode: 409,
+          statusMessage: 'Assign a team before sending the WhatsApp ticket',
+          data: { code: 'team_not_assigned' },
+        })
+      }
+    } catch (error) {
+      if ((error as { statusCode?: number })?.statusCode) throw error
+    }
+  }
+  return eventRow.title || 'the event'
+}
+
+/** Send the ticket QR through the approved WhatsApp template (v5: team + flyer). */
 export async function sendTicketWhatsappDelivery(
   event: Parameters<typeof directusFetch>[0],
   row: TicketEmailRegistration,
@@ -329,28 +386,22 @@ export async function sendTicketWhatsappDelivery(
     })
   }
   const template = await readApprovedTicketWhatsappTemplate(event)
+  const teamName = await resolveDeliveryTeamName(event, row, eventRow)
   const qrMediaId = await uploadTicketQrMedia(
     env,
     ticketQrPng(row.ticket_code, 16),
     row.ticket_code,
   )
-  const overview = formatEventLine({
-    id: eventRow.id,
-    title: eventRow.title,
-    start_at: eventRow.start_at,
-    end_at: eventRow.end_at,
-    location: eventRow.location,
-  })
   const components = buildTicketWhatsappComponents({
     registrantName: ticketRegistrationName(row),
     firstName: row.registrant_first_name,
     eventName: eventRow.title,
-    eventLine: overview,
-    eventOverview: overview,
-    teamName: row.team_name ?? null,
+    eventLine: [eventRow.start_at, eventRow.location ?? ''].filter(Boolean).join(' · '),
+    teamName,
     ticketCode: row.ticket_code,
     qrLink: ticketQrLink(env.publicBaseUrl, row.ticket_code),
     qrMediaId,
+    flyerCode: row.ticket_code,
   })
   const outcome = await sendTicketWhatsappTemplate({
     env,

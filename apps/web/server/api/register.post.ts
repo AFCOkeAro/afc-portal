@@ -563,10 +563,11 @@ export default defineEventHandler(async (event) => {
           ticketCode,
         ).catch(() => null)
       : null
-  // Team events send the QR only after the participant has a team, so the
-  // approved v4 WhatsApp message can carry the team name. Email still goes
+  // v5 names the team: team events hold the WhatsApp leg until the Teams
+  // tab assigns one (the team notify resend carries it). Email still goes
   // immediately. A store failure is treated as "has teams" (fail closed:
-  // never send a pre-assignment ticket by accident).
+  // never send a pre-assignment ticket by accident). Events without teams
+  // send at once with the event name in the team slot.
   const teamResponse = await directusFetch<{ data: Array<{ id: string }> }>(
     event,
     '/items/event_teams',
@@ -580,29 +581,20 @@ export default defineEventHandler(async (event) => {
     },
   ).catch(() => null)
   const hasTeams = teamResponse === null ? true : (teamResponse.data ?? []).length > 0
-  if (!hasTeams) {
-    await sendTicketWhatsappHook({
-      registrationId: created.id,
-      confirmation: confirmationInput,
-      recipient: whatsappRecipient,
-      template: templateRef ?? { approvalStatus: null, providerTemplateId: null },
-      qrLink: whatsappEnv
-        ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code)
-        : null,
-      qrMediaId,
-      seam: whatsappSeam,
-      log: (line) => console.info(line),
-    })
-  } else {
-    console.info(
-      JSON.stringify({
-        event: 'ticket_whatsapp',
-        registration_id: created.id,
-        outcome: 'skipped',
-        reason: 'team_assignment_pending',
-      }),
-    )
-  }
+  await sendTicketWhatsappHook({
+    registrationId: created.id,
+    confirmation: confirmationInput,
+    recipient: whatsappRecipient,
+    template: templateRef ?? { approvalStatus: null, providerTemplateId: null },
+    qrLink: whatsappEnv
+      ? ticketQrLink(whatsappEnv.publicBaseUrl, created.ticket_code)
+      : null,
+    qrMediaId,
+    teamName: hasTeams ? null : eventRow.title,
+    requireTeam: hasTeams,
+    seam: whatsappSeam,
+    log: (line) => console.info(line),
+  })
 
   return { ...created, confirmation }
 })
