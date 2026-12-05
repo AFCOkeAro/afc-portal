@@ -43,6 +43,36 @@ church or by phone before approving).
    worker signs in (set-password link, 60 minutes) and completes anything
    missing at `/member/profile` — the existing member self-service.
 
+## Sheet register (read-only)
+
+The master worker roster is a link-shared Google Sheet. The portal reads it
+anonymously (no credentials — the sheet is link-readable), caches rows for
+10 minutes, and matches surname + DOB exactly like the people table. A sheet
+match becomes the claim source; approval imports the row into `people`
+first, then proceeds exactly like a people match (headshot, login,
+no-requeue).
+
+| Sheet column                                                     | Portal field            | Notes                                       |
+| ---------------------------------------------------------------- | ----------------------- | ------------------------------------------- |
+| SURNAME                                                          | `people.last_name`      | match key (normalised)                      |
+| FIRST NAME                                                       | `people.first_name`     | required for import                         |
+| OTHER NAME                                                       | `people.other_names`    |                                             |
+| SEX                                                              | `people.gender`         | Male→male, Female→female                    |
+| BRANCH                                                           | reviewer scope only     | claim branch (dropdown) is authoritative    |
+| BIRTHDATE                                                        | `people.date_of_birth`  | match key; gviz `Date()` months are 0-based |
+| MARITAL                                                          | `people.marital_status` | single/married/widowed/divorced/separated   |
+| PHONE                                                            | `people.phone`          | bare local → `+234…`; worker-supplied wins  |
+| EMAIL                                                            | `people.email`          | kept only if valid; worker-supplied wins    |
+| OCCUPATION                                                       | `people.occupation`     |                                             |
+| HOME ADDRESS                                                     | `people.address`        |                                             |
+| NEXT OF KIN / NOK PHONE                                          | review display only     | no portal field                             |
+| Pastor…Altar Worker (years)                                      | review display only     | e.g. `Usher (2021)`                         |
+| Ordained / Credentials / Retired / STATUS / WID / BIRTHDAY / AGE | review display only     | reference, not imported                     |
+
+New people rows are stamped `membership_status/member_origin/person_type`
+= member. If the sheet cannot be reached the claim still lands (people
+match only) — the integration never blocks intake.
+
 ## Data
 
 `worker_claims` (migration 0123): person (nullable FK), surname, DOB,

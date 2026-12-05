@@ -13,6 +13,13 @@ import {
   WORKER_HEADSHOT_MAX_BYTES,
   WORKER_HEADSHOT_TYPES,
 } from '../../utils/worker-claims'
+import {
+  fetchWorkerSheetRows,
+  matchWorkerSheet,
+  workerSheetDisplayName,
+  workerSheetRoles,
+  type WorkerSheetRow,
+} from '../../utils/worker-sheet'
 
 /**
  * POST /api/workers/claim — public worker profile claim (multipart).
@@ -169,7 +176,19 @@ export default defineEventHandler(async (event) => {
     form.surname,
     form.date_of_birth,
   )
-  const personId = candidates.length === 1 ? candidates[0]!.id : null
+  const personId: string | null = candidates.length === 1 ? candidates[0]!.id : null
+
+  // Sheet fallback: the master worker roster lives in a link-shared Google
+  // Sheet (read-only, best-effort). A unique sheet match becomes the claim
+  // source; approval imports the row into people first. Ambiguous or
+  // missing sheet rows stay for manual review like before.
+  let sheetRow: WorkerSheetRow | null = null
+  if (!personId) {
+    const sheetRows = await fetchWorkerSheetRows().catch(() => [])
+    const sheetMatches = matchWorkerSheet(sheetRows, form.surname, form.date_of_birth)
+    if (sheetMatches.length === 1) sheetRow = sheetMatches[0]!
+  }
+  const source = sheetRow ? ('sheet' as const) : ('people' as const)
 
   // A worker's data never queues twice: an existing non-rejected claim for
   // the same person is returned as-is, and a person who already has a login
@@ -212,6 +231,7 @@ export default defineEventHandler(async (event) => {
           id: reuse.claimId,
           status: reuse.status,
           matched: true as const,
+          source: 'people' as const,
           duplicate: true as const,
         },
       }
@@ -222,12 +242,47 @@ export default defineEventHandler(async (event) => {
           id: null,
           status: 'approved' as const,
           matched: true as const,
+          source: 'people' as const,
           already_linked: true as const,
         },
       }
     }
   }
 
+  // Sheet matches queue once too: a pending claim for the same sheet
+  // identity returns as-is instead of filing a duplicate.
+  if (!personId && sheetRow) {
+    const pending = await directusFetch<{
+      data: Array<{ id: string; surname: string; status: string }>
+    }>(event, '/items/worker_claims', {
+      accessToken: serverToken,
+      query: {
+        filter: {
+          date_of_birth: { _eq: form.date_of_birth },
+          status: { _eq: 'pending' },
+        },
+        fields: 'id,surname,status',
+        limit: 20,
+      },
+    }).catch(() => null)
+    const same = (pending?.data ?? []).find(
+      (row) =>
+        String(row.surname ?? '')
+          .trim()
+          .toLowerCase() === form.surname.trim().toLowerCase(),
+    )
+    if (same) {
+      return {
+        data: {
+          id: String(same.id),
+          status: same.status,
+          matched: true as const,
+          source: 'sheet' as const,
+          duplicate: true as const,
+        },
+      }
+    }
+  }
   const idempotencyKey =
     form.idempotency_key?.trim() ||
     `claim:${form.surname.trim().toLowerCase()}:${form.date_of_birth}:${form.branch}:${(phone ?? '').replace(/\D/g, '')}`
@@ -249,7 +304,7 @@ export default defineEventHandler(async (event) => {
       data: {
         id: existing.data[0]!.id,
         status: existing.data[0]!.status,
-        matched: personId !== null,
+        matched: personId !== null || sheetRow !== null,
         duplicate: true as const,
       },
     }
@@ -270,16 +325,28 @@ export default defineEventHandler(async (event) => {
           email,
           branch: form.branch,
           headshot_file: headshotFile,
+          source,
+          sheet_wid: sheetRow?.wid || null,
           status: 'pending',
           idempotency_key: idempotencyKey,
         },
       },
     )
+    const matched = personId !== null || sheetRow !== null
     return {
       data: {
         id: created.data.id,
         status: 'pending' as const,
-        matched: personId !== null,
+        matched,
+        source,
+        sheet_match: sheetRow
+          ? {
+              display_name: workerSheetDisplayName(sheetRow),
+              branch: sheetRow.branch,
+              roles: workerSheetRoles(sheetRow),
+              occupation: sheetRow.occupation,
+            }
+          : null,
         headshot: headshotFile
           ? ('stored' as const)
           : headshotFailed
@@ -306,7 +373,7 @@ export default defineEventHandler(async (event) => {
         data: {
           id: replay.data[0]!.id,
           status: replay.data[0]!.status,
-          matched: personId !== null,
+          matched: personId !== null || sheetRow !== null,
           duplicate: true as const,
         },
       }

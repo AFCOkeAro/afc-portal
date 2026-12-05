@@ -3739,6 +3739,15 @@ watch(
               label="Export CSV"
             />
             <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-refresh-cw"
+              label="Refresh"
+              :loading="pending"
+              @click="() => refresh()"
+            />
+            <UButton
               v-if="canCreateRegistrations"
               size="sm"
               icon="i-lucide-user-plus"

@@ -42,6 +42,8 @@ export default defineEventHandler(async (event) => {
       email: string | null
       branch: string | null
       headshot_file: string | null
+      source: string | null
+      sheet_wid: string | null
       status: string
       review_note: string | null
       reviewed_at: string | null
@@ -52,7 +54,7 @@ export default defineEventHandler(async (event) => {
     query: {
       filter: mergeFilters(filter, scopeFilter(scope)),
       fields:
-        'id,person,surname,date_of_birth,phone,email,branch,headshot_file,status,review_note,reviewed_at,created_at',
+        'id,person,surname,date_of_birth,phone,email,branch,headshot_file,source,sheet_wid,status,review_note,reviewed_at,created_at',
       sort: 'created_at',
       limit: 100,
     },
