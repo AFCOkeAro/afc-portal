@@ -62,6 +62,15 @@ describe('modern confirmation page', () => {
     assert.match(js, /wa\.me/)
   })
 
+  it('never prints the role placeholder on the flyer when the field is hidden or empty', () => {
+    const js = read(`${theme}/assets/confirmation.js`)
+    // showRoleField === false (portal) must contribute no canvas text: the
+    // placeholder is a hint, never content.
+    assert.match(js, /var roleFieldHidden = flyerText\.showRoleField === false/)
+    assert.match(js, /!roleFieldHidden &&/)
+    assert.match(js, /if \(role !== ''\) \{/)
+  })
+
   it('shares the flyer to the named networks and keeps the photo local', () => {
     const js = read(`${theme}/assets/confirmation.js`)
     for (const network of [
