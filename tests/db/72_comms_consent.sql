@@ -307,6 +307,9 @@ BEGIN
       )) = 11, 'comms',
     'rerun: still eleven seeded templates (ON CONFLICT DO NOTHING, board edits intact)');
   PERFORM test_support.assert_true(
-    (SELECT count(*) FROM message_templates WHERE approval_status <> 'pending_provider' AND channel <> 'email') = 0, 'comms',
-    'rerun: reseeding does not approve anything');
+    (SELECT count(*) FROM message_templates WHERE approval_status <> 'pending_provider' AND channel <> 'email') = 1
+    AND EXISTS (SELECT 1 FROM message_templates
+                 WHERE key = 'ticket_confirmation_wa_v4'
+                   AND approval_status = 'approved'), 'comms',
+    'rerun: reseeding leaves only the provider-approved v4 ticket row');
 END $$;
