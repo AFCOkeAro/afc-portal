@@ -37,6 +37,8 @@ export interface MessagingEvent {
   start_at: string
   end_at: string | null
   location: string | null
+  /** v6 {{5}} — event address (area detail under the venue line). */
+  address?: string | null
 }
 
 export interface MessagingTemplate {
@@ -109,6 +111,18 @@ export function registrationTokenValues(
         })
       : ''
   const category = row.participant_category ?? 'participant'
+  const eventDateTime =
+    start && !Number.isNaN(start.getTime())
+      ? start.toLocaleString('en-NG', {
+          timeZone: 'Africa/Lagos',
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      : ''
   return {
     name,
     first_name: first,
@@ -116,12 +130,16 @@ export function registrationTokenValues(
     event_name: eventRow.title ?? '',
     event_title: eventRow.title ?? '',
     event_date: eventDate,
+    event_date_time: eventDateTime,
     event_datetime: formatEventLine(eventRow),
     event_line: formatEventLine(eventRow),
     event_overview: formatEventLine(eventRow),
     event_location: eventRow.location ?? '',
+    event_venue: eventRow.location ?? 'Venue to be confirmed',
+    event_area: eventRow.address ?? 'Address to be confirmed',
     branch_name: options.branchName ?? '',
     team: options.teamName ?? '',
+    team_name: options.teamName ?? '',
     ticket_code: row.ticket_code ?? '',
     status: STATUS_LABELS[row.registration_status] ?? row.registration_status,
     participant_category: CATEGORY_LABELS[category] ?? category,
@@ -148,7 +166,8 @@ export function isTicketTemplate(template: Pick<MessagingTemplate, 'key'>): bool
     template.key === 'ticket_confirmation_email' ||
     template.key === 'ticket_confirmation_wa' ||
     template.key === 'ticket_confirmation_wa_v4' ||
-    template.key === 'ticket_confirmation_wa_v5'
+    template.key === 'ticket_confirmation_wa_v5' ||
+    template.key === 'ticket_confirmation_wa_v6'
   )
 }
 
@@ -217,7 +236,8 @@ export function whatsappComponentsForTemplate(
   if (
     (template.key === 'ticket_confirmation_wa' ||
       template.key === 'ticket_confirmation_wa_v4' ||
-      template.key === 'ticket_confirmation_wa_v5') &&
+      template.key === 'ticket_confirmation_wa_v5' ||
+      template.key === 'ticket_confirmation_wa_v6') &&
     qrLink
   ) {
     components.push({
@@ -235,7 +255,10 @@ export function whatsappComponentsForTemplate(
       })),
     })
   }
-  if (template.key === 'ticket_confirmation_wa_v5') {
+  if (
+    template.key === 'ticket_confirmation_wa_v5' ||
+    template.key === 'ticket_confirmation_wa_v6'
+  ) {
     const ticketCode = String(values.ticket_code ?? '').trim()
     if (ticketCode !== '') {
       components.push({
@@ -244,6 +267,16 @@ export function whatsappComponentsForTemplate(
         index: '0',
         parameters: [{ type: 'text' as const, text: ticketCode }],
       })
+      // v6 only: v5's approved template has no third button, so a button-2
+      // component would be rejected against it.
+      if (template.key === 'ticket_confirmation_wa_v6') {
+        components.push({
+          type: 'button',
+          sub_type: 'quick_reply',
+          index: '2',
+          parameters: [{ type: 'payload' as const, payload: `ATTEND:${ticketCode}` }],
+        })
+      }
     }
   }
   return components

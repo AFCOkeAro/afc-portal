@@ -9,6 +9,7 @@ import {
 } from './ticket-delivery'
 import {
   buildTicketWhatsappComponents,
+  formatWhatsappEventDate,
   resolveWhatsappEnv,
   sendTicketWhatsappTemplate,
   ticketQrLink,
@@ -45,6 +46,13 @@ export interface TicketEmailEvent {
   start_at: string
   end_at: string | null
   location: string | null
+  /** v6 {{5}} — event address (area detail under the venue line). */
+  address?: string | null
+}
+
+/** Friendly Lagos date for v6 {{3}} (shared formatter, see whatsapp-transport). */
+export function ticketEventDate(eventRow: TicketEmailEvent): string {
+  return formatWhatsappEventDate(eventRow.start_at)
 }
 
 function esc(value: unknown): string {
@@ -307,9 +315,9 @@ export async function readApprovedTicketWhatsappTemplate(
   }
 }
 
-/** v5 team display ("Name – Colour"). Falls back to the event title when the
+/** v6 {{7}} team display ("Name – Colour"). Falls back to the event title when
  * event runs no teams; throws team_not_assigned when the event has teams
- * but this registration is still unassigned, so v5 never goes out with a
+ * but this registration is still unassigned, so v6 never goes out with a
  * placeholder where the board expects a real team. */
 export async function resolveDeliveryTeamName(
   event: Parameters<typeof directusFetch>[0],
@@ -365,7 +373,7 @@ export async function resolveDeliveryTeamName(
   return eventRow.title || 'the event'
 }
 
-/** Send the ticket QR through the approved WhatsApp template (v5: team + flyer). */
+/** Send the ticket QR through the approved WhatsApp template (v6: 7 fields + 3 buttons). */
 export async function sendTicketWhatsappDelivery(
   event: Parameters<typeof directusFetch>[0],
   row: TicketEmailRegistration,
@@ -374,6 +382,7 @@ export async function sendTicketWhatsappDelivery(
   accepted: boolean
   providerReference: string | null
   error: string | null
+  providerCode: number | null
 }> {
   if (!row.ticket_code || row.ticket_code.trim() === '') {
     throw createError({
@@ -383,7 +392,12 @@ export async function sendTicketWhatsappDelivery(
     })
   }
   if (row.ticket_whatsapp_sent_at) {
-    return { accepted: false, providerReference: null, error: 'already_sent' }
+    return {
+      accepted: false,
+      providerReference: null,
+      error: 'already_sent',
+      providerCode: null,
+    }
   }
   const to = toE164Digits(row.phone)
   if (to.length < 7) {
@@ -413,7 +427,10 @@ export async function sendTicketWhatsappDelivery(
     registrantName: ticketRegistrationName(row),
     firstName: row.registrant_first_name,
     eventName: eventRow.title,
-    eventLine: [eventRow.start_at, eventRow.location ?? ''].filter(Boolean).join(' · '),
+    eventLine: ticketEventDate(eventRow),
+    eventDate: ticketEventDate(eventRow),
+    eventVenue: eventRow.location,
+    eventArea: eventRow.address ?? null,
     teamName,
     ticketCode: row.ticket_code,
     qrLink: ticketQrLink(env.publicBaseUrl, row.ticket_code),
@@ -443,5 +460,6 @@ export async function sendTicketWhatsappDelivery(
     accepted: outcome.accepted,
     providerReference: outcome.providerReference,
     error: outcome.error,
+    providerCode: outcome.providerCode,
   }
 }

@@ -59,6 +59,7 @@ export default defineEventHandler(async (event) => {
     start_at: string
     end_at: string | null
     location: string | null
+    address: string | null
     guidelines_url: string | null
     guidelines_summary: string | null
   }>(event, scope, 'events', id, {
@@ -68,6 +69,7 @@ export default defineEventHandler(async (event) => {
       'start_at',
       'end_at',
       'location',
+      'address',
       'guidelines_url',
       'guidelines_summary',
     ],
@@ -259,6 +261,7 @@ export default defineEventHandler(async (event) => {
             title: eventRow.title,
             start_at: eventRow.start_at,
             end_at: eventRow.end_at,
+            address: eventRow.address ?? null,
             location: eventRow.location,
           },
         )

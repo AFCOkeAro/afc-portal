@@ -167,23 +167,53 @@ export interface WhatsappTemplateComponentsInput {
   registrantName: string
   firstName?: string
   eventName: string
-  /** Date/venue line (kept for callers; v5 body carries team instead). */
+  /** Date/venue line (kept for callers; v6 body carries date/venue/area separately). */
   eventLine: string
-  /** v5 {{2}} — team display, e.g. "Jasper – Red". */
+  /** v6 {{7}} — team display, e.g. "Jasper – Red". */
   teamName?: string | null
-  /** Body {{3}}; caller may pass a fuller overview than eventLine. */
+  /** v6 {{3}} — friendly date, e.g. "Sat, 26 Dec 2026 · 9:00 AM". */
+  eventDate?: string | null
+  /** v6 {{4}} — venue, e.g. the event location. */
+  eventVenue?: string | null
+  /** v6 {{5}} — area detail, e.g. the event address. */
+  eventArea?: string | null
+  /** Body {{3}} (legacy v4/v5); caller may pass a fuller overview than eventLine. */
   eventOverview?: string
   ticketCode: string
   /** Public QR PNG link; absent means no header image component. */
   qrLink?: string | null
   /** Uploaded Cloud API media id; preferred over the link when present. */
   qrMediaId?: string | null
-  /** Ticket-code suffix for the "Create personalized flyer" URL button. */
+  /** Ticket-code suffix for the "Create Flyer & Invite" URL button. */
   flyerCode?: string | null
 }
 
 /** Base URL of the public confirmation page that hosts the flyer + invite. */
 export const FLYER_PAGE_BASE_URL = 'https://afcokearo.org/register/confirmation'
+
+/**
+ * Friendly Lagos date for v6 {{3}}, e.g. "Sat, 12 Dec 2026 · 10:00 AM".
+ * Assembled from formatToParts (not the locale string) so the shape is
+ * stable across Node/ICU versions; '' when the start is missing or invalid.
+ */
+export function formatWhatsappEventDate(startAt: string | null | undefined): string {
+  const start = startAt ? new Date(startAt) : null
+  if (!start || Number.isNaN(start.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Lagos',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).formatToParts(start)
+  const get = (type: string): string =>
+    parts.find((part) => part.type === type)?.value ?? ''
+  const period = get('dayPeriod').toUpperCase()
+  return `${get('weekday')}, ${get('day')} ${get('month')} ${get('year')} · ${get('hour')}:${get('minute')} ${period}`.trim()
+}
 
 /** Personalized flyer + invite page link for one ticket code. */
 export function flyerPageLink(ticketCode: string | null | undefined): string | null {
@@ -210,14 +240,43 @@ export type WhatsappTemplateComponent =
       index: string
       parameters: Array<{ type: 'text'; text: string }>
     }
+  | {
+      type: 'button'
+      sub_type: 'quick_reply'
+      index: string
+      parameters: Array<{ type: 'payload'; payload: string }>
+    }
+
+/** Prefix for the "I Will Attend" quick-reply payload (ticket code follows). */
+export const ATTEND_ACK_PAYLOAD_PREFIX = 'ATTEND:'
+
+/** Quick-reply payload stamped on the v6 "I Will Attend" button for one ticket. */
+export function attendAckPayload(ticketCode: string | null | undefined): string | null {
+  const code = String(ticketCode ?? '').trim()
+  if (code === '') return null
+  return `${ATTEND_ACK_PAYLOAD_PREFIX}${code}`
+}
 
 /**
- * Components for the approved v5 ticket template
- * (afc_event_ticket_qr_v5): one image header, four body variables in the
- * template's declared order — first name, team ("Name – Colour"), event
- * name, ticket code — plus the URL button 0 suffix (ticket code) that opens
- * the personalized flyer + invite page. The static Channel button needs no
- * component.
+ * Parse an inbound button payload back to a ticket code. Returns the code for
+ * an `ATTEND:<code>` payload, else null. The webhook also accepts the raw
+ * button text ("I Will Attend") and falls back to sender-phone matching,
+ * because Meta may return the text instead of the payload.
+ */
+export function parseAttendAckPayload(payload: string | null | undefined): string | null {
+  const text = String(payload ?? '').trim()
+  if (!text.startsWith(ATTEND_ACK_PAYLOAD_PREFIX)) return null
+  const code = text.slice(ATTEND_ACK_PAYLOAD_PREFIX.length).trim()
+  return code === '' ? null : code
+}
+
+/**
+ * Components for the v6 ticket template (afc_event_ticket_qr_v6): one image
+ * header (QR) and seven body variables in the template's declared order —
+ * first name, event name, date, venue, area, ticket code, team — plus the
+ * URL button 0 suffix (ticket code) for the flyer + invite page and the
+ * quick-reply button 2 payload (ATTEND:<ticket>) for the "I Will Attend"
+ * acknowledgement. The static Channel button (index 1) needs no component.
  */
 export function buildTicketWhatsappComponents(
   input: WhatsappTemplateComponentsInput,
@@ -241,9 +300,21 @@ export function buildTicketWhatsappComponents(
     type: 'body',
     parameters: [
       { type: 'text', text: firstName },
-      { type: 'text', text: team },
       { type: 'text', text: input.eventName || 'the event' },
+      {
+        type: 'text',
+        text: String(input.eventDate ?? '').trim() || 'Date to be confirmed',
+      },
+      {
+        type: 'text',
+        text: String(input.eventVenue ?? '').trim() || 'Venue to be confirmed',
+      },
+      {
+        type: 'text',
+        text: String(input.eventArea ?? '').trim() || 'Address to be confirmed',
+      },
       { type: 'text', text: input.ticketCode || '' },
+      { type: 'text', text: team },
     ],
   })
   const suffix = String(input.flyerCode ?? input.ticketCode ?? '').trim()
@@ -253,6 +324,15 @@ export function buildTicketWhatsappComponents(
       sub_type: 'url',
       index: '0',
       parameters: [{ type: 'text', text: suffix }],
+    })
+  }
+  const ack = attendAckPayload(input.ticketCode)
+  if (ack) {
+    components.push({
+      type: 'button',
+      sub_type: 'quick_reply',
+      index: '2',
+      parameters: [{ type: 'payload', payload: ack }],
     })
   }
   return components
@@ -341,6 +421,12 @@ export interface WhatsappSendOutcome {
   providerReference: string | null
   /** Stable reason code (no provider payload echo — it can carry PII). */
   error: WhatsappSendError | null
+  /**
+   * Numeric Meta error code on HTTP failures (e.g. 132000 parameter
+   * mismatch, 131030 not-on-WhatsApp). Safe to log and surface: a number
+   * carries no recipient or message preview. Null everywhere else.
+   */
+  providerCode: number | null
 }
 
 export type WhatsappSendError =
@@ -378,6 +464,7 @@ export async function sendTicketWhatsappTemplate(input: {
       accepted: false,
       providerReference: null,
       error: 'invalid_recipient',
+      providerCode: null,
     }
   }
   if (input.templateName === '') {
@@ -386,6 +473,7 @@ export async function sendTicketWhatsappTemplate(input: {
       accepted: false,
       providerReference: null,
       error: 'missing_template',
+      providerCode: null,
     }
   }
   const hasBody = input.components.some((component) => component.type === 'body')
@@ -395,6 +483,7 @@ export async function sendTicketWhatsappTemplate(input: {
       accepted: false,
       providerReference: null,
       error: 'empty_body',
+      providerCode: null,
     }
   }
   const payload = buildWhatsappTemplatePayload({
@@ -424,16 +513,30 @@ export async function sendTicketWhatsappTemplate(input: {
       accepted: false,
       providerReference: null,
       error: 'network_error',
+      providerCode: null,
     }
   }
   if (!response.ok) {
-    // Never read the error body into a log line: Meta error payloads can echo
-    // the recipient and message preview. The status travels as a count only.
+    // The numeric Meta error code is safe to keep (no recipient or message
+    // preview); the message text is not — it can echo both. The code is
+    // what distinguishes "template not approved" (132000-series) from
+    // "recipient not on WhatsApp" (131030) in the resend UI and logs.
+    let providerCode: number | null = null
+    try {
+      const failure = (await response.json()) as {
+        error?: { code?: unknown }
+      }
+      const code = failure?.error?.code
+      if (typeof code === 'number' && Number.isFinite(code)) providerCode = code
+    } catch {
+      // Unparseable error body: reason only, code unknown.
+    }
     return {
       sendKey: input.sendKey,
       accepted: false,
       providerReference: null,
       error: 'http_error',
+      providerCode,
     }
   }
   let providerReference: string | null = null
@@ -446,7 +549,13 @@ export async function sendTicketWhatsappTemplate(input: {
   } catch {
     // 2xx without a parseable body: accepted, reference unknown.
   }
-  return { sendKey: input.sendKey, accepted: true, providerReference, error: null }
+  return {
+    sendKey: input.sendKey,
+    accepted: true,
+    providerReference,
+    error: null,
+    providerCode: null,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -503,6 +612,7 @@ export function makeLiveWhatsappTransport(
           accepted: false,
           providerReference: null,
           error,
+          providerCode: null,
         })
         options.onOutcome?.(outcomes[outcomes.length - 1]!)
         return result

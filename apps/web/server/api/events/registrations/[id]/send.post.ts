@@ -22,6 +22,8 @@ interface ChannelResult {
   code?: string
   message?: string
   provider_reference?: string | null
+  /** Numeric Meta error code on provider refusals (safe: a number carries no PII). */
+  provider_code?: number | null
 }
 
 function failure(cause: unknown): ChannelResult {
@@ -35,6 +37,30 @@ function failure(cause: unknown): ChannelResult {
     code: error?.data?.code ?? 'send_failed',
     message: error?.statusMessage ?? error?.message ?? 'The message could not be sent',
   }
+}
+
+/**
+ * Human message for a WhatsApp provider refusal. The numeric Meta code is
+ * appended when present so staff can quote it instead of retrying blindly:
+ * 132000-series means the template parameters or approval do not match
+ * what Meta approved, 131030 means the number is not on WhatsApp. The
+ * provider's message text is never surfaced: it can echo the recipient or
+ * the ticket preview.
+ */
+function whatsappFailureMessage(
+  error: string | null,
+  providerCode: number | null,
+): string {
+  const suffix = providerCode !== null ? ` (provider code ${providerCode})` : ''
+  if (error === 'already_sent') return 'Already sent — not sent again'
+  if (error === 'http_error' && providerCode !== null) {
+    if (providerCode === 131030) return `That number is not on WhatsApp${suffix}`
+    if (providerCode >= 132000 && providerCode < 133000)
+      return `The message does not match the approved WhatsApp template${suffix} — check the template approval and try again`
+    return `The provider did not accept the WhatsApp message${suffix}`
+  }
+  if (error === 'network_error') return 'The provider could not be reached — try again'
+  return `The provider did not accept the WhatsApp message${suffix}`
 }
 
 /**
@@ -92,7 +118,7 @@ export default defineEventHandler(async (event) => {
     'events',
     registration.event,
     {
-      fields: ['id', 'title', 'start_at', 'end_at', 'location'],
+      fields: ['id', 'title', 'start_at', 'end_at', 'location', 'address'],
       scope: eventScopeFilter(scope),
     },
   )
@@ -116,7 +142,8 @@ export default defineEventHandler(async (event) => {
         : {
             status: 'failed',
             code: outcome.error ?? 'whatsapp_failed',
-            message: 'The provider did not accept the WhatsApp message',
+            message: whatsappFailureMessage(outcome.error, outcome.providerCode),
+            provider_code: outcome.providerCode,
           }
     } catch (cause) {
       data.whatsapp = failure(cause)
@@ -131,6 +158,7 @@ export default defineEventHandler(async (event) => {
       email_status: data.email?.status ?? null,
       whatsapp_status: data.whatsapp?.status ?? null,
       whatsapp_code: data.whatsapp?.code ?? null,
+      whatsapp_provider_code: data.whatsapp?.provider_code ?? null,
     }),
   )
 

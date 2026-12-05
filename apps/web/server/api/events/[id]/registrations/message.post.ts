@@ -139,7 +139,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const eventRow = await findScopedItem<MessagingEvent>(event, scope, 'events', eventId, {
-    fields: ['id', 'title', 'start_at', 'end_at', 'location'],
+    fields: ['id', 'title', 'start_at', 'end_at', 'location', 'address'],
     scope: eventScopeFilter(scope),
   })
 
