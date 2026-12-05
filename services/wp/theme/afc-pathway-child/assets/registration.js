@@ -452,15 +452,11 @@
         return
       }
       showStatus('Submitting your membership and event registration…', 'info')
-      var data = new FormData(form)
-      if (sitekey && value) data.set('cf-turnstile-response', value)
-      var response = await fetch(form.action, {
-        method: 'POST',
-        body: data,
-        credentials: 'same-origin',
-        redirect: 'follow',
-        headers: { Accept: 'text/html' },
-      })
+      // NOTE: form.action is shadowed by the hidden input named "action"
+      // (it yields "[object HTMLInputElement]" and every submit 404s), so
+      // the attribute — the real admin-post.php URL — is read directly.
+      var postUrl = form.getAttribute('action') || ''
+      var response = await postWithRetry(postUrl)
       var finalUrl = response.url || ''
       var status = ''
       var ref = ''
@@ -510,6 +506,59 @@
       'Verification could not load. Tap “Retry verification”, or open this page in Chrome or Safari.',
       'error',
     )
+  }
+
+  // POST with one automatic retry on transport failure only (a dropped or
+  // stalled connection on a slow network): HTTP answers — even errors — are
+  // meaningful and are never retried. A fresh FormData and a fresh one-time
+  // Turnstile token are minted per attempt, and the server replays the
+  // existing ticket for a duplicate contact+event instead of double
+  // booking, so the retry is idempotent.
+  function postWithRetry(url) {
+    var attempts = 0
+    function attempt() {
+      attempts += 1
+      var controller =
+        typeof AbortController !== 'undefined' ? new AbortController() : null
+      var timer = null
+      if (controller) {
+        timer = setTimeout(function () {
+          controller.abort()
+        }, 60000)
+      }
+      var payload = new FormData(form)
+      if (sitekey && turnstileToken) {
+        payload.set('cf-turnstile-response', turnstileToken)
+      }
+      return fetch(url, {
+        method: 'POST',
+        body: payload,
+        credentials: 'same-origin',
+        redirect: 'follow',
+        headers: { Accept: 'text/html' },
+        signal: controller ? controller.signal : undefined,
+      }).then(
+        function (response) {
+          if (timer) clearTimeout(timer)
+          return response
+        },
+        function (error) {
+          if (timer) clearTimeout(timer)
+          var aborted =
+            !!error && (error.name === 'AbortError' || error.code === 20)
+          var dropped = error instanceof TypeError || aborted
+          if (!dropped || attempts >= 2) throw error
+          showStatus('Connection stalled — trying again…', 'info')
+          // A Turnstile token is one-time: mint a fresh one for the retry.
+          turnstileToken = ''
+          resetTurnstile()
+          return ensureTurnstileToken().then(function () {
+            return attempt()
+          })
+        },
+      )
+    }
+    return attempt()
   }
 
   function setAddressValue(id, value) {
