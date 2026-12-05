@@ -108,6 +108,7 @@ async function approve(): Promise<void> {
       data: {
         status: string
         user_created: boolean
+        account_exists: boolean
         login_email_sent: boolean | null
       }
     }>(`/api/workers/claims/${selected.value.id}/approve`, {
@@ -115,9 +116,11 @@ async function approve(): Promise<void> {
     })
     actionDone.value = response.data.user_created
       ? response.data.login_email_sent
-        ? 'Approved. Member login created and the sign-in link sent.'
+        ? 'Approved. Member login created and the sign-in link sent — the worker completes details at /member/profile.'
         : 'Approved. Login created but the sign-in email failed — resend it from the member reset page.'
-      : 'Approved. No email on file, so no login was created — record confirmed.'
+      : response.data.account_exists
+        ? 'Approved. The worker already had a login — no new account created.'
+        : 'Approved. No email on file, so no login was created — record confirmed.'
     selected.value = null
     await load()
   } catch (cause) {

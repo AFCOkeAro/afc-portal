@@ -22,7 +22,7 @@ register(
   ),
 )
 
-const { exactClaimMatches, normalizeSurname } =
+const { decideClaimReuse, exactClaimMatches, normalizeSurname } =
   await import('../../apps/web/server/utils/worker-claims.ts')
 
 describe('normalizeSurname', () => {
@@ -36,6 +36,36 @@ describe('normalizeSurname', () => {
   })
 })
 
+describe('decideClaimReuse', () => {
+  it('returns the live claim instead of filing a duplicate', () => {
+    assert.deepEqual(
+      decideClaimReuse({
+        existingClaim: { id: 'c1', status: 'pending' },
+        linkedUser: false,
+      }),
+      { action: 'duplicate', claimId: 'c1', status: 'pending' },
+    )
+    assert.deepEqual(
+      decideClaimReuse({
+        existingClaim: { id: 'c2', status: 'approved' },
+        linkedUser: true,
+      }),
+      { action: 'duplicate', claimId: 'c2', status: 'approved' },
+    )
+  })
+
+  it('points linked workers at sign-in instead of re-queuing', () => {
+    assert.deepEqual(decideClaimReuse({ existingClaim: null, linkedUser: true }), {
+      action: 'already_linked',
+    })
+  })
+
+  it('proceeds when nothing is on file', () => {
+    assert.deepEqual(decideClaimReuse({ existingClaim: null, linkedUser: false }), {
+      action: 'proceed',
+    })
+  })
+})
 describe('exactClaimMatches', () => {
   const rows = [
     {
