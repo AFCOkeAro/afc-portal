@@ -19,15 +19,15 @@ Your registration for *{{2}}* is confirmed.
 Present this QR code at check-in and bring along clothing that matches your team colour for team bonding.
 ```
 
-| Slot    | Value      | Source                                                              |
-| ------- | ---------- | ------------------------------------------------------------------- |
-| `{{1}}` | First name | registration `registrant_first_name`, else full name, else `Friend` |
-| `{{2}}` | Event      | event `title`                                                       |
-| `{{3}}` | Date       | event `start_at` in Africa/Lagos, e.g. `Sat, 26 Dec 2026 · 9:00 AM` |
-| `{{4}}` | Venue      | event `location`, else `Venue to be confirmed`                      |
-| `{{5}}` | Area       | event `address`, else `Address to be confirmed`                     |
-| `{{6}}` | Ticket ID  | registration `ticket_code` (also the QR payload)                    |
-| `{{7}}` | Team       | event team `name – colour` (e.g. `Jasper – Red`)                    |
+| Slot    | Value      | Source                                                                                                                                                                                         |
+| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{{1}}` | First name | registration `registrant_first_name`, else full name, else `Friend`                                                                                                                            |
+| `{{2}}` | Event      | event `title`                                                                                                                                                                                  |
+| `{{3}}` | Date       | event start and end in Africa/Lagos, e.g. `Sat, 12 Dec 2026 · 10:00 AM – 1:00 PM` (same day) or `Fri, 25 Dec 2026 · 9:00 AM – Mon, 28 Dec 2026 · 2:00 PM` (multi-day); start alone when no end |
+| `{{4}}` | Venue      | event `location`, else `Venue to be confirmed`                                                                                                                                                 |
+| `{{5}}` | Area       | event `address`, else `Address to be confirmed`                                                                                                                                                |
+| `{{6}}` | Ticket ID  | registration `ticket_code` (also the QR payload)                                                                                                                                               |
+| `{{7}}` | Team       | event team `name – colour` (e.g. `Jasper – Red`)                                                                                                                                               |
 
 Header: QR image, uploaded as Cloud API media with public-link fallback
 (same path as v5).

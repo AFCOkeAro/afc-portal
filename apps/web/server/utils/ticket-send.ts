@@ -50,9 +50,9 @@ export interface TicketEmailEvent {
   address?: string | null
 }
 
-/** Friendly Lagos date for v6 {{3}} (shared formatter, see whatsapp-transport). */
+/** Friendly Lagos start–end range for v6 {{3}} (shared formatter, see whatsapp-transport). */
 export function ticketEventDate(eventRow: TicketEmailEvent): string {
-  return formatWhatsappEventDate(eventRow.start_at)
+  return formatWhatsappEventDate(eventRow.start_at, eventRow.end_at)
 }
 
 function esc(value: unknown): string {

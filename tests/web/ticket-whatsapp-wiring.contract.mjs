@@ -77,6 +77,7 @@ const confirmation = (overrides = {}) => ({
   registrantFirstName: 'Ada',
   eventTitle: 'Youth Summit',
   eventStartAt: '2026-12-12T09:00:00.000Z',
+  eventEndAt: '2026-12-12T12:00:00.000Z',
   eventLocation: 'Main Auditorium',
   eventAddress: 'Oke Aro, Ogun',
   ticketCode: 'YS-ABC123',
@@ -383,7 +384,7 @@ describe('the WhatsApp hook: best-effort, counted, never a 500', () => {
     assert.deepEqual(body, [
       'Ada',
       'Youth Summit',
-      'Sat, 12 Dec 2026 · 10:00 AM',
+      'Sat, 12 Dec 2026 · 10:00 AM – 1:00 PM',
       'Main Auditorium',
       'Oke Aro, Ogun',
       'YS-ABC123',

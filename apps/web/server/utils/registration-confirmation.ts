@@ -90,6 +90,7 @@ export interface ConfirmationInput {
   registrantFirstName: string
   eventTitle: string
   eventStartAt: string | null
+  eventEndAt?: string | null
   eventLocation: string | null
   /** v6 {{5}} — event address (area detail under the venue line). */
   eventAddress?: string | null
@@ -509,9 +510,9 @@ export function resolveTicketWhatsappRecipient(
   }
 }
 
-/** Friendly Lagos date for v6 {{3}} (shared formatter, see whatsapp-transport). */
+/** Friendly Lagos start–end range for v6 {{3}} (shared formatter, see whatsapp-transport). */
 export function confirmationEventDate(input: ConfirmationInput): string {
-  return formatWhatsappEventDate(input.eventStartAt)
+  return formatWhatsappEventDate(input.eventStartAt, input.eventEndAt ?? null)
 }
 
 /** Template components for the v6 ticket message (7 fields + 3 buttons). */

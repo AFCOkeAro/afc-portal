@@ -504,6 +504,7 @@ export default defineEventHandler(async (event) => {
     registrantFirstName: form.registrant_first_name,
     eventTitle: eventRow.title,
     eventStartAt: eventRow.start_at,
+    eventEndAt: eventRow.end_at,
     eventLocation: eventRow.location,
     eventAddress: eventRow.address ?? null,
     ticketCode: created.ticket_code,

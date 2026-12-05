@@ -192,27 +192,62 @@ export interface WhatsappTemplateComponentsInput {
 export const FLYER_PAGE_BASE_URL = 'https://afcokearo.org/register/confirmation'
 
 /**
- * Friendly Lagos date for v6 {{3}}, e.g. "Sat, 12 Dec 2026 · 10:00 AM".
+ * Friendly Lagos date range for v6 {{3}} — start and end datetimes, e.g.
+ * "Sat, 12 Dec 2026 · 10:00 AM – 1:00 PM" (same day) or
+ * "Fri, 25 Dec 2026 · 9:00 AM – Sun, 28 Dec 2026 · 2:00 PM" (multi-day).
  * Assembled from formatToParts (not the locale string) so the shape is
- * stable across Node/ICU versions; '' when the start is missing or invalid.
+ * stable across Node/ICU versions. A missing/invalid end (or an end at or
+ * before the start) falls back to the start alone; a missing/invalid start
+ * yields '' and the caller substitutes its "to be confirmed" fallback.
  */
-export function formatWhatsappEventDate(startAt: string | null | undefined): string {
+export function formatWhatsappEventDate(
+  startAt: string | null | undefined,
+  endAt?: string | null | undefined,
+): string {
   const start = startAt ? new Date(startAt) : null
   if (!start || Number.isNaN(start.getTime())) return ''
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Africa/Lagos',
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).formatToParts(start)
-  const get = (type: string): string =>
-    parts.find((part) => part.type === type)?.value ?? ''
-  const period = get('dayPeriod').toUpperCase()
-  return `${get('weekday')}, ${get('day')} ${get('month')} ${get('year')} · ${get('hour')}:${get('minute')} ${period}`.trim()
+  const formatDay = (date: Date): string => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Africa/Lagos',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).formatToParts(date)
+    const get = (type: string): string =>
+      parts.find((part) => part.type === type)?.value ?? ''
+    const period = get('dayPeriod').toUpperCase()
+    return `${get('weekday')}, ${get('day')} ${get('month')} ${get('year')} · ${get('hour')}:${get('minute')} ${period}`.trim()
+  }
+  const formatTime = (date: Date): string => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Africa/Lagos',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).formatToParts(date)
+    const get = (type: string): string =>
+      parts.find((part) => part.type === type)?.value ?? ''
+    return `${get('hour')}:${get('minute')} ${get('dayPeriod').toUpperCase()}`.trim()
+  }
+  const end = endAt ? new Date(endAt) : null
+  if (!end || Number.isNaN(end.getTime()) || end.getTime() <= start.getTime()) {
+    return formatDay(start)
+  }
+  const dayOf = (date: Date): string =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Lagos',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date)
+  if (dayOf(start) === dayOf(end)) {
+    return `${formatDay(start)} – ${formatTime(end)}`
+  }
+  return `${formatDay(start)} – ${formatDay(end)}`
 }
 
 /** Personalized flyer + invite page link for one ticket code. */

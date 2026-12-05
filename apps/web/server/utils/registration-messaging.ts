@@ -1,6 +1,10 @@
 import type { ParticipantCategory, RegistrationStatus } from '@afc/shared'
 import { escapeHtml, substituteEmailTokens, compileMjml } from './email-template'
-import { ticketQrLink, type WhatsappTemplateComponent } from './whatsapp-transport'
+import {
+  formatWhatsappEventDate,
+  ticketQrLink,
+  type WhatsappTemplateComponent,
+} from './whatsapp-transport'
 
 /**
  * Registration messaging helpers (AFC-1352).
@@ -111,18 +115,7 @@ export function registrationTokenValues(
         })
       : ''
   const category = row.participant_category ?? 'participant'
-  const eventDateTime =
-    start && !Number.isNaN(start.getTime())
-      ? start.toLocaleString('en-NG', {
-          timeZone: 'Africa/Lagos',
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        })
-      : ''
+  const eventDateTime = formatWhatsappEventDate(eventRow.start_at, eventRow.end_at)
   return {
     name,
     first_name: first,
