@@ -7,6 +7,7 @@ import {
   requireCan,
 } from '../../../../utils/portal'
 import { ticketQrPng } from '../../../../utils/ticket-delivery'
+import { logCommsSend } from '../../../../utils/communication-log'
 import { isMinorConfirmation } from '../../../../utils/registration-confirmation'
 import { sendTicketWhatsappDelivery } from '../../../../utils/ticket-send'
 import { directusAdminToken } from '../../../../utils/directus-admin'
@@ -41,6 +42,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
 
   const adminToken = await directusAdminToken(event)
+  const commsServerToken = String(useRuntimeConfig(event).directusServerToken ?? '')
 
   async function adminList<T>(
     collection: string,
@@ -205,6 +207,8 @@ export default defineEventHandler(async (event) => {
       (guidelines.length ? `Guidelines:\n- ${guidelines.join('\n- ')}\n` : '') +
       (eventRow.guidelines_url ? `Full guidelines: ${eventRow.guidelines_url}\n` : '')
     if (email) {
+      // Comms history: the team email is an operational send.
+      const commsContact = String(email)
       try {
         await transporter.sendMail({
           from,
@@ -224,9 +228,28 @@ export default defineEventHandler(async (event) => {
             : [],
         })
         sent += 1
+        if (commsServerToken) {
+          await logCommsSend(event, commsServerToken, {
+            channel: 'email',
+            contact: commsContact,
+            consentBasis: 'legitimate_interest',
+            status: 'sent',
+            messageRef: 'team_notify_email',
+          }).catch(() => null)
+        }
       } catch {
         failures.push(name)
         skipped += 1
+        if (commsServerToken) {
+          await logCommsSend(event, commsServerToken, {
+            channel: 'email',
+            contact: commsContact,
+            consentBasis: 'legitimate_interest',
+            status: 'failed',
+            errorDetail: 'team_email_failed',
+            messageRef: 'team_notify_email',
+          }).catch(() => null)
+        }
       }
     } else {
       skipped += 1
@@ -264,6 +287,7 @@ export default defineEventHandler(async (event) => {
             address: eventRow.address ?? null,
             location: eventRow.location,
           },
+          { serverToken: commsServerToken },
         )
         if (wa.accepted) whatsappSent += 1
         else whatsappSkipped += 1

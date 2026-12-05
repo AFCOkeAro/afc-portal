@@ -321,14 +321,18 @@ export default defineEventHandler(async (event) => {
     // than no email at all).
   }
   try {
-    await sendTicketEmailDelivery(event, ticketRow, ticketEvent)
+    await sendTicketEmailDelivery(event, ticketRow, ticketEvent, {
+      serverToken,
+    })
   } catch {
     // The seat is saved; staff can resend from the registration list.
   }
   // The registration above already assigned a team, so the WhatsApp goes out
   // at once. Only an event with teams but a missed assignment holds.
   try {
-    await sendTicketWhatsappDelivery(event, ticketRow, ticketEvent)
+    await sendTicketWhatsappDelivery(event, ticketRow, ticketEvent, {
+      serverToken,
+    })
   } catch (error) {
     // team_not_assigned (missed assignment) and channel gates stay skipped,
     // never a 500 over a good seat; the team notify resend carries it.

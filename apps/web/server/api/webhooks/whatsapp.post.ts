@@ -1,6 +1,7 @@
 import { createError, defineEventHandler, getHeader, getQuery, readRawBody } from 'h3'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { directusFetch } from '../../utils/directus'
+import { mayAdvanceReceipt, receiptPatchForStatus } from '../../utils/whatsapp-receipts'
 
 interface TemplateStatusValue {
   event?: string
@@ -55,6 +56,53 @@ interface WebhookEntry {
 interface WebhookBody {
   object?: string
   entry?: WebhookEntry[]
+}
+
+async function recordDeliveryReceipt(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  status: MessageStatus,
+): Promise<void> {
+  const wamid = String(status.id ?? '').trim()
+  const patch = receiptPatchForStatus(status.status)
+  if (!wamid || !patch) return
+  const error = status.errors?.[0]
+  const errorDetail =
+    patch.status === 'failed'
+      ? `Meta ${String(error?.code ?? 'unknown')}: ${String(error?.title ?? 'delivery failed').slice(0, 120)}`
+      : null
+  const matches = await directusFetch<{ data: Array<{ id: string; status: string }> }>(
+    event,
+    '/items/communication_recipients',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: { provider_message_id: { _eq: wamid } },
+        fields: 'id,status',
+        limit: 10,
+      },
+    },
+  ).catch(() => null)
+  const now = new Date().toISOString()
+  for (const row of matches?.data ?? []) {
+    if (!mayAdvanceReceipt(row.status, patch.status)) continue
+    const body: Record<string, unknown> = { status: patch.status }
+    if (patch.stampField) body[patch.stampField] = now
+    if (errorDetail) body.error_detail = errorDetail
+    await directusFetch(event, `/items/communication_recipients/${row.id}`, {
+      method: 'PATCH',
+      accessToken: serverToken,
+      body,
+    }).catch(() => null)
+  }
+  console.info(
+    JSON.stringify({
+      event: 'whatsapp_delivery_receipt',
+      wamid,
+      status: patch.status,
+      provider_code: error?.code ?? null,
+    }),
+  )
 }
 
 function signatureMatches(secret: string, raw: string, header: string): boolean {
@@ -166,6 +214,15 @@ export default defineEventHandler(async (event) => {
               error_title: error?.title ?? null,
             }),
           )
+          // Advance the logged recipient row (comms history): open/delivery
+          // status lands here. Best-effort like everything else in this loop.
+          try {
+            await recordDeliveryReceipt(event, serverToken, status)
+          } catch {
+            console.info(
+              JSON.stringify({ event: 'whatsapp_delivery_receipt', outcome: 'failed' }),
+            )
+          }
         }
         // v6 "I Will Attend" taps land here as button messages. The ack is
         // best-effort: a failed lookup or PATCH is logged, never thrown, so

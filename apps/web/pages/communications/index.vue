@@ -158,6 +158,14 @@ const statusOptions = [
           color="neutral"
           variant="ghost"
           size="sm"
+          icon="i-lucide-history"
+          label="History"
+          to="/communications/history"
+        />
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="sm"
           icon="i-lucide-refresh-cw"
           label="Refresh"
           @click="refresh()"

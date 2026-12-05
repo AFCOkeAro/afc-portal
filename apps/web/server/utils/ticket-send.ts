@@ -7,6 +7,7 @@ import {
   buildTicketIcs,
   ticketQrPng,
 } from './ticket-delivery'
+import { logCommsSend, type CommsLogConsentBasis } from './communication-log'
 import {
   buildTicketWhatsappComponents,
   formatWhatsappEventDate,
@@ -133,6 +134,11 @@ export async function sendTicketEmailDelivery(
   event: Parameters<typeof directusFetch>[0],
   row: TicketEmailRegistration,
   eventRow: TicketEmailEvent,
+  logComms?: {
+    serverToken: string
+    consentBasis?: CommsLogConsentBasis
+    messageRef?: string
+  },
 ): Promise<void> {
   if (!row.ticket_code || row.ticket_code.trim() === '') {
     throw createError({
@@ -224,6 +230,9 @@ export async function sendTicketEmailDelivery(
     process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
   )
 
+  const commsServerToken = String(logComms?.serverToken ?? '')
+  const commsConsent = logComms?.consentBasis ?? 'legitimate_interest'
+  const commsRef = logComms?.messageRef ?? 'ticket_confirmation_email'
   try {
     await transporter.sendMail({
       from,
@@ -246,11 +255,30 @@ export async function sendTicketEmailDelivery(
       ],
     })
   } catch {
+    if (commsServerToken && row.email) {
+      await logCommsSend(event, commsServerToken, {
+        channel: 'email',
+        contact: String(row.email),
+        consentBasis: commsConsent,
+        status: 'failed',
+        errorDetail: 'ticket_email_failed',
+        messageRef: commsRef,
+      }).catch(() => null)
+    }
     throw createError({
       statusCode: 502,
       statusMessage: 'The ticket email could not be sent',
       data: { code: 'ticket_email_failed' },
     })
+  }
+  if (commsServerToken && row.email) {
+    await logCommsSend(event, commsServerToken, {
+      channel: 'email',
+      contact: String(row.email),
+      consentBasis: commsConsent,
+      status: 'sent',
+      messageRef: commsRef,
+    }).catch(() => null)
   }
 
   try {
@@ -378,6 +406,11 @@ export async function sendTicketWhatsappDelivery(
   event: Parameters<typeof directusFetch>[0],
   row: TicketEmailRegistration,
   eventRow: TicketEmailEvent,
+  logComms?: {
+    serverToken: string
+    consentBasis?: CommsLogConsentBasis
+    messageRef?: string
+  },
 ): Promise<{
   accepted: boolean
   providerReference: string | null
@@ -455,6 +488,18 @@ export async function sendTicketWhatsappDelivery(
     } catch {
       // Delivery succeeded; a marker write failure must not turn it into an error.
     }
+  }
+  const commsServerToken = String(logComms?.serverToken ?? '')
+  if (commsServerToken && row.phone) {
+    await logCommsSend(event, commsServerToken, {
+      channel: 'whatsapp',
+      contact: String(row.phone),
+      consentBasis: logComms?.consentBasis ?? 'legitimate_interest',
+      status: outcome.accepted ? 'sent' : 'failed',
+      providerReference: outcome.providerReference,
+      errorDetail: outcome.accepted ? null : (outcome.error ?? 'whatsapp_failed'),
+      messageRef: logComms?.messageRef ?? template.providerTemplateId,
+    }).catch(() => null)
   }
   return {
     accepted: outcome.accepted,
