@@ -1,0 +1,258 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { workerClaimSchema } from '@afc/shared'
+import { directusBaseUrl, directusFetch } from '../../utils/directus'
+import {
+  checkPublicRateLimit,
+  evictExpiredPublicRateLimitBuckets,
+  resolveRateLimitKey,
+} from '../../utils/public-rate-limit'
+import { isHoneypotFilled } from '../../utils/public-registration-guard'
+import {
+  findClaimCandidates,
+  WORKER_HEADSHOT_MAX_BYTES,
+  WORKER_HEADSHOT_TYPES,
+} from '../../utils/worker-claims'
+
+/**
+ * POST /api/workers/claim — public worker profile claim (multipart).
+ *
+ * Proof is surname + date of birth plus manual approval by a role-holder:
+ * no OTP channel is universal (no SMS, not every worker has email, not
+ * every phone is on WhatsApp). The headshot is part of the claim and may
+ * ride along here or be added later; a plain background is advised so it
+ * can be stripped to the portrait alone.
+ *
+ * Abuse value is deliberately low: a submit only creates a *pending* row —
+ * no account, no email, no state change — and the edge carries the same
+ * rate limit + honeypot contract as the public registration form. All
+ * store writes ride the server token; the public never touches Directus
+ * credentials.
+ */
+
+let requestsSinceEviction = 0
+
+function fieldErrors(error: {
+  issues: Array<{ path: Array<string | number>; message: string }>
+}) {
+  const fields: Record<string, string> = {}
+  for (const issue of error.issues) {
+    const key = String(issue.path[0] ?? 'form')
+    if (!fields[key]) fields[key] = issue.message
+  }
+  return fields
+}
+
+export default defineEventHandler(async (event) => {
+  const config = useRuntimeConfig(event)
+  const serverToken = String(config.directusServerToken ?? '')
+  if (!serverToken) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Worker claims are not available right now.',
+      data: { code: 'claims_unavailable' },
+    })
+  }
+
+  const clientKey = resolveRateLimitKey(
+    event.node.req.headers as Record<string, string | string[] | undefined>,
+    event.node.req.socket?.remoteAddress,
+  )
+  const limit = checkPublicRateLimit(clientKey)
+  requestsSinceEviction += 1
+  if (requestsSinceEviction >= 100) {
+    requestsSinceEviction = 0
+    evictExpiredPublicRateLimitBuckets()
+  }
+  if (!limit.allowed) {
+    const retrySecs = Math.max(1, Math.ceil(limit.retryAfterMs / 1000))
+    setResponseHeader(event, 'Retry-After', retrySecs)
+    throw createError({
+      statusCode: 429,
+      statusMessage: 'Too many attempts — try again shortly',
+      data: { code: 'rate_limited', retryAfterMs: limit.retryAfterMs },
+    })
+  }
+
+  const parts = await readMultipartFormData(event).catch(() => null)
+  if (!parts) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Submit the claim form to continue',
+      data: { code: 'invalid_claim' },
+    })
+  }
+  const text: Record<string, unknown> = {}
+  for (const part of parts) {
+    if (part.name && !part.filename) {
+      text[part.name] = Buffer.from(part.data).toString('utf8')
+    }
+  }
+  if (isHoneypotFilled(text)) {
+    // Honeypot: answer like a success without writing anything.
+    return { data: { id: null, status: 'pending', matched: false } }
+  }
+
+  const parsed = workerClaimSchema.safeParse(text)
+  if (!parsed.success) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Check the highlighted fields and submit again',
+      data: { code: 'invalid_claim', fields: fieldErrors(parsed.error) },
+    })
+  }
+  const form = parsed.data
+  const email = (form.email ?? '').trim().toLowerCase() || null
+  const phone = (form.phone ?? '').trim() || null
+
+  // The branch gates which reviewers see the claim; refuse an unknown one
+  // rather than filing a claim no reviewer can reach.
+  const branchRow = await directusFetch<{ data: { id: string } | null }>(
+    event,
+    `/items/branches/${form.branch}`,
+    { accessToken: serverToken, query: { fields: 'id' } },
+  ).catch(() => null)
+  if (!branchRow?.data) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Choose your branch from the list',
+      data: { code: 'invalid_claim', fields: { branch: 'Choose your branch' } },
+    })
+  }
+
+  // Headshot is optional and best-effort: a failed upload never blocks the
+  // claim itself — the photo can be added later, per the board rule.
+  let headshotFile: string | null = null
+  let headshotFailed = false
+  const upload = parts.find((part) => part.name === 'headshot' && part.data?.length)
+  if (upload) {
+    if (upload.data.length > WORKER_HEADSHOT_MAX_BYTES) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'That photo is larger than 5 MB',
+        data: { code: 'invalid_claim', fields: { headshot: 'Keep photos under 5 MB' } },
+      })
+    }
+    const mime = String(upload.type ?? 'application/octet-stream')
+    if (!WORKER_HEADSHOT_TYPES.has(mime)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Photos must be JPEG, PNG or WebP',
+        data: {
+          code: 'invalid_claim',
+          fields: { headshot: 'Send a JPEG, PNG or WebP photo' },
+        },
+      })
+    }
+    try {
+      const body = new FormData()
+      body.append(
+        'file',
+        new Blob([new Uint8Array(upload.data)], { type: mime }),
+        String(upload.filename ?? 'headshot'),
+      )
+      const stored = await ($fetch as any)(`${directusBaseUrl(event)}/files`, {
+        method: 'POST',
+        body,
+        headers: { Authorization: `Bearer ${serverToken}` },
+      })
+      headshotFile = String(stored?.data?.id ?? '') || null
+      if (!headshotFile) headshotFailed = true
+    } catch {
+      headshotFailed = true
+    }
+  }
+
+  const candidates = await findClaimCandidates(
+    event,
+    serverToken,
+    form.surname,
+    form.date_of_birth,
+  )
+  const personId = candidates.length === 1 ? candidates[0]!.id : null
+
+  const idempotencyKey =
+    form.idempotency_key?.trim() ||
+    `claim:${form.surname.trim().toLowerCase()}:${form.date_of_birth}:${form.branch}:${(phone ?? '').replace(/\D/g, '')}`
+
+  const existing = await directusFetch<{ data: Array<{ id: string; status: string }> }>(
+    event,
+    '/items/worker_claims',
+    {
+      accessToken: serverToken,
+      query: {
+        filter: { idempotency_key: { _eq: idempotencyKey } },
+        fields: 'id,status',
+        limit: 1,
+      },
+    },
+  ).catch(() => null)
+  if (existing?.data?.[0]) {
+    return {
+      data: {
+        id: existing.data[0]!.id,
+        status: existing.data[0]!.status,
+        matched: personId !== null,
+        duplicate: true as const,
+      },
+    }
+  }
+
+  try {
+    const created = await directusFetch<{ data: { id: string } }>(
+      event,
+      '/items/worker_claims',
+      {
+        method: 'POST',
+        accessToken: serverToken,
+        body: {
+          person: personId,
+          surname: form.surname.trim(),
+          date_of_birth: form.date_of_birth,
+          phone,
+          email,
+          branch: form.branch,
+          headshot_file: headshotFile,
+          status: 'pending',
+          idempotency_key: idempotencyKey,
+        },
+      },
+    )
+    return {
+      data: {
+        id: created.data.id,
+        status: 'pending' as const,
+        matched: personId !== null,
+        headshot: headshotFile
+          ? ('stored' as const)
+          : headshotFailed
+            ? ('failed' as const)
+            : ('missing' as const),
+      },
+    }
+  } catch (error) {
+    // A simultaneous double-submit hits the unique key: return the winner.
+    const replay = await directusFetch<{ data: Array<{ id: string; status: string }> }>(
+      event,
+      '/items/worker_claims',
+      {
+        accessToken: serverToken,
+        query: {
+          filter: { idempotency_key: { _eq: idempotencyKey } },
+          fields: 'id,status',
+          limit: 1,
+        },
+      },
+    ).catch(() => null)
+    if (replay?.data?.[0]) {
+      return {
+        data: {
+          id: replay.data[0]!.id,
+          status: replay.data[0]!.status,
+          matched: personId !== null,
+          duplicate: true as const,
+        },
+      }
+    }
+    throw error
+  }
+})

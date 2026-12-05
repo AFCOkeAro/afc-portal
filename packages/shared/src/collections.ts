@@ -82,6 +82,14 @@ export const COLLECTIONS = {
   serviceAssignments: 'service_assignments',
   visitors: 'visitors',
   /**
+   * Worker profile claims (board directive 2026-12-05). A worker proves who
+   * they are with surname + date of birth (no OTP channel is universal:
+   * no SMS, not all emails, not all phones on WhatsApp), and a role-holder
+   * approves manually. The headshot is part of the claim (plain background
+   * advised so it can be stripped later) and may be added after approval.
+   */
+  workerClaims: 'worker_claims',
+  /**
    * Newcomer journey (AFC-471, data-model-v4 §2). `visitorJourneyStages` is
    * the seedable reference; `visitorFollowUps` the outcome log;
    * `visitorJourneyTransitions` the stage-move audit.

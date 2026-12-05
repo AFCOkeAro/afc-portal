@@ -389,6 +389,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     group: 'people',
     inSidebar: true,
   },
+  {
+    label: 'Worker claims',
+    to: '/workers/claims',
+    icon: 'i-lucide-badge-check',
+    requires: ['worker_claims', 'read'],
+    group: 'people',
+    inSidebar: true,
+  },
 
   // Youth
   {

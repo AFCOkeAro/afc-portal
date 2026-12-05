@@ -349,7 +349,20 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
   },
-  // Newcomer journey (AFC-471, data-model-v4 §5). Stages are reference data:
+  // Worker profile claims (board directive 2026-12-05). Proof is surname +
+  // DOB plus manual approval — no OTP channel is universal — so intake is
+  // open (public route + desk-assisted create) while review/approve stays
+  // with branch leadership inside their own scope.
+  [COLLECTIONS.workerClaims]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [CRU, 'own_branch'],
+    department_leader: [NONE, 'none'],
+    volunteer: [NONE, 'none'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+    registration_assistant: [CR, 'own_branch', 'desk-assisted intake + lookup'],
+  },
   // branch admins manage their own branch rows, everyone else reads. The
   // follow-up log and the transition audit are append-only in spirit (no D
   // for any role -- corrections are new rows); volunteers log intake
