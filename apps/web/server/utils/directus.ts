@@ -74,7 +74,17 @@ export async function directusFetch<T>(
   const userToken =
     session?.accessToken && session.accessToken === token ? session.accessToken : null
 
-  return attemptRequest<T>(event, url, path, options, token, session, userToken, false)
+  return attemptRequest<T>(
+    event,
+    url,
+    path,
+    options,
+    token,
+    session,
+    userToken,
+    false,
+    false,
+  )
 }
 
 async function performDirectusRequest<T>(
@@ -115,6 +125,11 @@ async function performDirectusRequest<T>(
  *   token) is untouched: a rejection there is a deployment fault and still
  *   surfaces as `DirectusAuthError` (500), exactly as before — including the
  *   `/auth/login` flow, which runs with no session.
+ * - a stale scope token never 500s: routes capture `scope.token` once, but an
+ *   earlier call in the same request can refresh (rotating the pair) while a
+ *   later call still carries the old token. The sealed session already holds
+ *   the fresh token, so the later call retries once with it (production
+ *   `GET /api/visitors → 500` via `branchNames` after a `listItems` refresh).
  */
 async function attemptRequest<T>(
   event: H3Event,
@@ -125,6 +140,7 @@ async function attemptRequest<T>(
   session: PortalSessionData | null,
   userToken: string | null,
   retried: boolean,
+  staleRetried: boolean,
 ): Promise<T> {
   try {
     return await performDirectusRequest<T>(url, options, token)
@@ -132,6 +148,28 @@ async function attemptRequest<T>(
     const mapped = mapDirectusError(cause, path)
     if (!(mapped instanceof DirectusAuthError)) {
       throw mapped
+    }
+    if (!staleRetried && readDirectusStatus(cause) === 401) {
+      // The scope token may be stale (see above): re-read the sealed session
+      // and, when it holds a different access token, retry once with it. The
+      // retry carries the fresh session so the user-token refresh path below
+      // still applies if the fresh token is itself rejected. A 403 is never
+      // retried here: it is a permission problem, not a token problem.
+      const live = await readSession(event).catch(() => null)
+      const liveToken = live?.accessToken ?? null
+      if (liveToken && liveToken !== token) {
+        return attemptRequest<T>(
+          event,
+          url,
+          path,
+          options,
+          liveToken,
+          live,
+          liveToken,
+          retried,
+          true,
+        )
+      }
     }
     if (!userToken || !session) {
       throw mapped
@@ -155,6 +193,7 @@ async function attemptRequest<T>(
           session,
           userToken,
           true,
+          staleRetried,
         )
       }
     }
