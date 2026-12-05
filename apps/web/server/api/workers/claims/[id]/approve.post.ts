@@ -11,6 +11,13 @@ import {
   MEMBER_PASSWORD_RESET_EXPIRY_MINUTES,
 } from '../../../../utils/member-password-reset'
 import { claimPersonName, findClaimCandidates } from '../../../../utils/worker-claims'
+import {
+  fetchWorkerSheetRows,
+  normalizeSheetEmail,
+  normalizeSheetPhone,
+  sheetMaritalToStatus,
+  sheetSexToGender,
+} from '../../../../utils/worker-sheet'
 
 /**
  * POST /api/workers/claims/:id/approve — manual approval by a role-holder.
@@ -82,6 +89,71 @@ export default defineEventHandler(async (event) => {
 
   let personId = typeof claim.person === 'string' ? claim.person : null
   if (!personId && parsed.data.person_id) personId = parsed.data.person_id
+  const claimEmail =
+    typeof claim.email === 'string' ? claim.email.trim().toLowerCase() : ''
+  const claimPhone = typeof claim.phone === 'string' ? claim.phone.trim() : ''
+  if (!personId && typeof claim.sheet_wid === 'string' && claim.sheet_wid !== '') {
+    const sheetWid = claim.sheet_wid
+    const rows = await fetchWorkerSheetRows().catch(() => [])
+    const sheetRow = rows.find((row) => row.wid === sheetWid) ?? null
+    if (!sheetRow) {
+      throw createError({
+        statusCode: 409,
+        statusMessage:
+          'The register row for this claim is gone — match the worker manually',
+        data: { code: 'sheet_row_missing' },
+      })
+    }
+    // Import the register row into people first; everything downstream
+    // (headshot, login, no-requeue) then works exactly like a people match.
+    // Worker-supplied contact details win over the register copy.
+    const firstName = sheetRow.firstName.trim()
+    if (!firstName) {
+      throw createError({
+        statusCode: 409,
+        statusMessage:
+          'The register row has no first name — create the person record manually first',
+        data: { code: 'sheet_row_incomplete' },
+      })
+    }
+    const sheetEmail = normalizeSheetEmail(sheetRow.email)
+    const sheetPhone = normalizeSheetPhone(sheetRow.phone)
+    const gender = sheetSexToGender(sheetRow.sex)
+    const maritalStatus = sheetMaritalToStatus(sheetRow.marital)
+    const created = await directusFetch<{ data: { id: string } }>(
+      event,
+      '/items/people',
+      {
+        method: 'POST',
+        accessToken: token,
+        body: {
+          first_name: firstName,
+          last_name: String(claim.surname ?? '').trim() || sheetRow.surname,
+          other_names: sheetRow.otherName || null,
+          ...(gender ? { gender } : {}),
+          date_of_birth: String(claim.date_of_birth ?? sheetRow.birthdate),
+          phone: claimPhone || sheetPhone || null,
+          email: claimEmail || sheetEmail || null,
+          branch: claim.branch,
+          occupation: sheetRow.occupation || null,
+          address: sheetRow.address || null,
+          ...(maritalStatus ? { marital_status: maritalStatus } : {}),
+          membership_status: 'member',
+          member_origin: 'member',
+          person_type: 'member',
+        },
+      },
+    ).catch(() => null)
+    if (!created?.data?.id) {
+      throw createError({
+        statusCode: 502,
+        statusMessage:
+          'The worker record could not be created — fix the details and retry',
+        data: { code: 'person_create_failed' },
+      })
+    }
+    personId = String(created.data.id)
+  }
   if (!personId) {
     const candidates = await findClaimCandidates(
       event,
@@ -120,8 +192,6 @@ export default defineEventHandler(async (event) => {
   let userCreated = false
   let accountExists = false
   let loginEmailSent: boolean | null = null
-  const claimEmail =
-    typeof claim.email === 'string' ? claim.email.trim().toLowerCase() : ''
   const activeUser = await directusFetch<{
     data: Array<{
       id: string

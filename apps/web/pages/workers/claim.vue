@@ -23,6 +23,7 @@ const branchesPending = ref(true)
 const branchesError = ref('')
 const error = ref('')
 const notice = ref('')
+const matchSummary = ref('')
 const submitting = ref(false)
 const submittedId = ref<string | null>(null)
 
@@ -97,11 +98,20 @@ async function submit(): Promise<void> {
         id: string | null
         status: string
         matched: boolean
+        source?: string
         duplicate?: boolean
         already_linked?: boolean
+        sheet_match?: {
+          display_name: string
+          branch: string
+          roles: string[]
+          occupation: string
+        } | null
       }
     }>('/api/workers/claim', body)
     submittedId.value = response.data.id
+    matchSummary.value = ''
+    const sheetHit = response.data.sheet_match
     if (response.data.already_linked) {
       notice.value =
         'This record already has a login. Sign in at /member/login — or use Forgot password if you never set one. No new claim was filed.'
@@ -117,6 +127,12 @@ async function submit(): Promise<void> {
       notice.value = response.data.matched
         ? 'We found your record. A church officer will confirm it shortly.'
         : 'Claim received. A church officer will match it to your record shortly.'
+      if (sheetHit) {
+        const parts = [sheetHit.display_name, sheetHit.branch].filter(Boolean)
+        if (sheetHit.roles.length > 0) parts.push(`Service: ${sheetHit.roles.join(', ')}`)
+        if (sheetHit.occupation) parts.push(sheetHit.occupation)
+        matchSummary.value = parts.join(' · ')
+      }
     }
   } catch (cause) {
     const message =
@@ -141,6 +157,7 @@ async function submit(): Promise<void> {
     </p>
 
     <UAlert v-if="notice" color="success" variant="subtle" :title="notice" class="mt-4" />
+    <p v-if="matchSummary" class="mt-2 text-sm text-gray-600">{{ matchSummary }}</p>
     <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mt-4" />
 
     <form v-if="!submittedId" class="mt-6 space-y-4" @submit.prevent="submit">

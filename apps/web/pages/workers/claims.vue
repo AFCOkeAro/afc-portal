@@ -22,9 +22,31 @@ interface ClaimRow {
   branch_name: string | null
   person_name: string | null
   headshot_file: string | null
+  source: string | null
+  sheet_wid: string | null
   status: string
   review_note: string | null
   created_at: string
+}
+
+interface SheetMatch {
+  wid: string
+  display_name: string
+  branch: string
+  birthdate: string
+  sex: string
+  marital: string
+  phone: string
+  email: string
+  occupation: string
+  next_of_kin: string
+  nok_phone: string
+  address: string
+  roles: string[]
+  ordained: string
+  credentials: string
+  retired: string
+  status: string
 }
 
 interface Candidate {
@@ -41,7 +63,9 @@ const status = ref('pending')
 const rows = ref<ClaimRow[]>([])
 const loading = ref(false)
 const error = ref('')
-const selected = ref<(ClaimRow & { candidates: Candidate[] }) | null>(null)
+const selected = ref<
+  (ClaimRow & { candidates: Candidate[]; sheetMatch: SheetMatch | null }) | null
+>(null)
 const detailLoading = ref(false)
 const personChoice = ref('')
 const rejectReason = ref('')
@@ -83,8 +107,13 @@ async function open(row: ClaimRow): Promise<void> {
     const response = await api.get<{
       data: ClaimRow
       candidates: Candidate[]
+      sheetMatch: SheetMatch | null
     }>(`/api/workers/claims/${row.id}`)
-    selected.value = { ...response.data, candidates: response.candidates }
+    selected.value = {
+      ...response.data,
+      candidates: response.candidates,
+      sheetMatch: response.sheetMatch,
+    }
     if (response.data.person) personChoice.value = response.data.person
     else if (response.candidates.length === 1)
       personChoice.value = response.candidates[0]!.id
@@ -208,6 +237,11 @@ watch(status, () => {
               <span v-if="row.branch_name" class="block text-sm text-gray-500">{{
                 row.branch_name
               }}</span>
+              <span
+                v-if="row.source === 'sheet'"
+                class="mt-0.5 inline-block rounded bg-blue-50 px-1.5 py-px text-xs text-blue-700"
+                >register</span
+              >
             </span>
             <UBadge
               :color="
@@ -240,6 +274,36 @@ watch(status, () => {
         <p v-if="!selected.email" class="mt-1 text-sm text-amber-700">
           No email on file — approval will confirm the record without creating a login.
         </p>
+
+        <div
+          v-if="selected.source === 'sheet'"
+          class="mt-1 inline-block rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700"
+        >
+          Church register match
+        </div>
+
+        <div v-if="selected.sheetMatch" class="mt-3 rounded border p-3 text-sm">
+          <p class="font-medium">
+            Register record: {{ selected.sheetMatch.display_name }}
+          </p>
+          <p class="text-gray-600">
+            {{ selected.sheetMatch.branch }} · Born {{ selected.sheetMatch.birthdate }} ·
+            {{ selected.sheetMatch.sex }} · {{ selected.sheetMatch.marital }}
+          </p>
+          <p v-if="selected.sheetMatch.roles.length > 0" class="text-gray-600">
+            Service: {{ selected.sheetMatch.roles.join(', ') }}
+          </p>
+          <p class="text-gray-600">
+            {{ selected.sheetMatch.occupation }} · {{ selected.sheetMatch.phone }} ·
+            {{ selected.sheetMatch.email }}
+          </p>
+          <p v-if="selected.sheetMatch.address" class="text-gray-600">
+            {{ selected.sheetMatch.address }}
+          </p>
+          <p class="mt-1 text-xs text-gray-500">
+            Approving imports this record into People, then links it like any other match.
+          </p>
+        </div>
 
         <div class="mt-3">
           <p class="text-sm font-medium">Matching worker records (surname + DOB)</p>
