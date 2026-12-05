@@ -77,11 +77,11 @@ BEGIN
   VALUES ('Suite 122 Probe', 'suite-122-probe', now(), now())
   RETURNING id INTO v_event;
 
-  INSERT INTO event_registrations (event, email, phone, ticket_email_sent_at, ticket_whatsapp_sent_at)
+  INSERT INTO event_registrations (event, registrant_first_name, registrant_last_name, registration_status, email, phone, ticket_email_sent_at, ticket_whatsapp_sent_at)
   VALUES
-    (v_event, 'ada@example.org', '+2348031111111', '2026-12-01T09:00:00+00'::timestamptz, NULL),
-    (v_event, 'blessing@example.org', '+2348032222222', NULL, '2026-12-02T10:00:00+00'::timestamptz),
-    (v_event, 'nobody@example.org', '+2348033333333', NULL, NULL);
+    (v_event, 'Ada', 'Suite', 'confirmed', 'ada@example.org', '+2348031111111', '2026-12-01T09:00:00+00'::timestamptz, NULL),
+    (v_event, 'Blessing', 'Suite', 'confirmed', 'blessing@example.org', '+2348032222222', NULL, '2026-12-02T10:00:00+00'::timestamptz),
+    (v_event, 'Nobody', 'Suite', 'confirmed', 'nobody@example.org', '+2348033333333', NULL, NULL);
 END $$;
 
 \i services/directus/schema/migrations/20261205_0126_comms_history_backfill.sql
