@@ -214,10 +214,11 @@ export function buildTicketWhatsappComponents(
     })
   }
   const firstName =
-    input.firstName?.trim() ||
-    input.registrantName.trim().split(/\s+/)[0] ||
-    'there'
-  const overview = [input.eventOverview || input.eventLine, input.teamName ? `Team: ${input.teamName}` : '']
+    input.firstName?.trim() || input.registrantName.trim().split(/\s+/)[0] || 'there'
+  const overview = [
+    input.eventOverview || input.eventLine,
+    input.teamName ? `Team: ${input.teamName}` : '',
+  ]
     .filter((part) => String(part ?? '').trim() !== '')
     .join(' · ')
   components.push({

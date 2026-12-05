@@ -512,10 +512,7 @@ export function buildTicketWhatsappComponentsFor(
   qrLink: string | null,
   qrMediaId?: string | null,
 ): WhatsappTemplateComponent[] {
-  const details = [
-    (input.eventStartAt ?? '').slice(0, 10),
-    input.eventLocation ?? '',
-  ]
+  const details = [(input.eventStartAt ?? '').slice(0, 10), input.eventLocation ?? '']
     .filter(Boolean)
     .join(' · ')
   return buildTicketWhatsappComponents({

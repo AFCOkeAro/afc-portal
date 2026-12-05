@@ -2648,9 +2648,7 @@ async function emailTeams(): Promise<void> {
     }>(`/api/events/${id}/teams/notify`, {})
     teamNotice.value =
       `${response.data.sent} team email${response.data.sent === 1 ? '' : 's'} sent` +
-      (response.data.whatsapp_sent
-        ? ` · ${response.data.whatsapp_sent} WhatsApp`
-        : '') +
+      (response.data.whatsapp_sent ? ` · ${response.data.whatsapp_sent} WhatsApp` : '') +
       (response.data.skipped > 0
         ? `, ${response.data.skipped} skipped (no team or email)`
         : '') +

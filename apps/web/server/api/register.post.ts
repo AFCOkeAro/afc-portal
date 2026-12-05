@@ -579,8 +579,7 @@ export default defineEventHandler(async (event) => {
       },
     },
   ).catch(() => null)
-  const hasTeams =
-    teamResponse === null ? true : (teamResponse.data ?? []).length > 0
+  const hasTeams = teamResponse === null ? true : (teamResponse.data ?? []).length > 0
   if (!hasTeams) {
     await sendTicketWhatsappHook({
       registrationId: created.id,

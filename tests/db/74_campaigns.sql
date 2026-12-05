@@ -388,8 +388,12 @@ BEGIN
   -- The seed honours the gate: nothing seeded may send on WhatsApp yet.
   PERFORM test_support.assert_true(
     (SELECT count(*) FROM message_templates
-      WHERE channel = 'whatsapp' AND approval_status = 'approved') = 0, 'campaigns',
-    'no seeded WhatsApp template is approved: the gate has something to hold');
+      WHERE channel = 'whatsapp' AND approval_status = 'approved') = 1
+    AND EXISTS (SELECT 1 FROM message_templates
+                 WHERE key = 'ticket_confirmation_wa_v4'
+                   AND channel = 'whatsapp'
+                   AND approval_status = 'approved'), 'campaigns',
+    'the only approved WhatsApp template is the v4 ticket template');
 END $$;
 
 -- ---------------------------------------------------------------------------

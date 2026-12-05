@@ -318,8 +318,7 @@ export default defineEventHandler(async (event) => {
       query: { filter: { event: { _eq: eventId } }, fields: 'id', limit: 1 },
     },
   ).catch(() => null)
-  const hasTeams =
-    teamResponse === null ? true : (teamResponse.data ?? []).length > 0
+  const hasTeams = teamResponse === null ? true : (teamResponse.data ?? []).length > 0
   if (!hasTeams) {
     try {
       await sendTicketWhatsappDelivery(event, ticketRow, ticketEvent)
