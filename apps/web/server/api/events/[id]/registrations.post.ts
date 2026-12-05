@@ -3,6 +3,8 @@ import {
   STAFF_CREATE_FORBIDDEN_FIELDS,
   toStaffPayload,
 } from '../../../utils/event-registration-completion'
+import { assignImmediateTeam } from '../../../utils/immediate-team'
+
 import {
   eventScopeFilter,
   findScopedItem,
@@ -75,6 +77,19 @@ export default defineEventHandler(async (event) => {
         branch: branch ?? eventRow.branch ?? null,
       },
     )
+    // Immediate team: staff walk-ins land on a team at once so the Flow
+    // ticket email names it. The Teams tab stays the manual override.
+    // Best-effort — never fails the registration itself.
+    try {
+      await assignImmediateTeam(event, {
+        eventId: id,
+        registrationId: String(created.id),
+        gender: null,
+        serverToken: String(useRuntimeConfig(event).directusServerToken ?? ''),
+      })
+    } catch {
+      // Best-effort only.
+    }
     return { data: { ...created, id: String(created.id) } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

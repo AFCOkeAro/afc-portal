@@ -1,5 +1,6 @@
 import { createError, defineEventHandler, getHeader, readBody } from 'h3'
 import { directusFetch } from '../../utils/directus'
+import { assignImmediateTeam } from '../../utils/immediate-team'
 import { sendTicketEmailDelivery } from '../../utils/ticket-send'
 
 interface RegistrationRow {
@@ -8,6 +9,10 @@ interface RegistrationRow {
   registrant_first_name: string
   registrant_last_name: string
   email: string | null
+  phone: string | null
+  person: string | null
+  team: string | null
+  team_name?: string | null
   registration_status: string
   event: string
   ticket_email_sent_at: string | null
@@ -72,7 +77,7 @@ export default defineEventHandler(async (event) => {
     {
       query: {
         fields:
-          'id,ticket_code,registrant_first_name,registrant_last_name,email,registration_status,event,ticket_email_sent_at',
+          'id,ticket_code,registrant_first_name,registrant_last_name,email,phone,person,team,registration_status,event,ticket_email_sent_at',
       },
     },
   )
@@ -106,6 +111,33 @@ export default defineEventHandler(async (event) => {
   const eventRow = eventResponse.data
   if (!eventRow) {
     throw createError({ statusCode: 502, statusMessage: 'Event facts unavailable' })
+  }
+
+  // Immediate team: the Flow is the durable ticket-email path, so it assigns
+  // as a safety net in case the create route's assignment did not land
+  // (race, older row, staff API path). Best-effort — the email still sends.
+  if (!row.team) {
+    try {
+      const serverToken = String(useRuntimeConfig(event).directusServerToken ?? '')
+      let gender: string | null = null
+      if (row.person) {
+        const person = await directusFetch<{ data: { gender: string | null } }>(
+          event,
+          `/items/people/${row.person}`,
+          { accessToken: serverToken, query: { fields: 'gender' } },
+        ).catch(() => null)
+        gender = person?.data?.gender ?? null
+      }
+      const assigned = await assignImmediateTeam(event, {
+        eventId: row.event,
+        registrationId: row.id,
+        gender,
+        serverToken,
+      })
+      if (assigned) row.team_name = assigned.teamName
+    } catch {
+      // Best-effort: the ticket email still sends with the QR.
+    }
   }
 
   await sendTicketEmailDelivery(event, row, eventRow)

@@ -1,6 +1,7 @@
 import { createError, defineEventHandler, readBody } from 'h3'
 import { missingProfileFields } from '@afc/shared'
 import { directusFetch } from '../../../../utils/directus'
+import { assignImmediateTeam } from '../../../../utils/immediate-team'
 import { readSession } from '../../../../utils/session'
 import {
   sendTicketEmailDelivery,
@@ -303,26 +304,34 @@ export default defineEventHandler(async (event) => {
     end_at: eventRow.end_at,
     location: eventRow.location,
   }
+  // Immediate team: assign before the sends so the ticket email + WhatsApp
+  // name the team at once. Best-effort — the seat is already saved.
+  try {
+    const assigned = await assignImmediateTeam(event, {
+      eventId,
+      registrationId: created.id,
+      gender: person.gender ?? null,
+      serverToken,
+    })
+    if (assigned) ticketRow.team_name = assigned.teamName
+  } catch {
+    // Best-effort: the sends below still go out (email without team rather
+    // than no email at all).
+  }
   try {
     await sendTicketEmailDelivery(event, ticketRow, ticketEvent)
   } catch {
     // The seat is saved; staff can resend from the registration list.
   }
-  // Team events postpone the QR until team assignment; the team notification
-  // then sends the approved v4 message with the team name.
-  const teamResponse = await directusFetch<{ data: Array<{ id: string }> }>(
-    event,
-    '/items/event_teams',
-    {
-      accessToken: serverToken,
-      query: { filter: { event: { _eq: eventId } }, fields: 'id', limit: 1 },
-    },
-  ).catch(() => null)
-  const hasTeams = teamResponse === null ? true : (teamResponse.data ?? []).length > 0
-  if (!hasTeams) {
-    try {
-      await sendTicketWhatsappDelivery(event, ticketRow, ticketEvent)
-    } catch {
+  // The registration above already assigned a team, so the WhatsApp goes out
+  // at once. Only an event with teams but a missed assignment holds.
+  try {
+    await sendTicketWhatsappDelivery(event, ticketRow, ticketEvent)
+  } catch (error) {
+    // team_not_assigned (missed assignment) and channel gates stay skipped,
+    // never a 500 over a good seat; the team notify resend carries it.
+    const code = (error as { data?: { code?: string } })?.data?.code
+    if (code && code !== 'team_not_assigned') {
       // Same best-effort contract as the email leg.
     }
   }
