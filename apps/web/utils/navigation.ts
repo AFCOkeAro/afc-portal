@@ -502,6 +502,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'History',
+    to: '/communications/history',
+    icon: 'i-lucide-history',
+    requires: ['communications', 'read'],
+    group: 'communications',
+    inSidebar: true,
+  },
+  {
     label: 'Hardening status',
     to: '/hardening/status',
     icon: 'i-lucide-shield-check',
