@@ -612,11 +612,11 @@ async function loadInviteStats(): Promise<void> {
 
 /* Registrations tab state (AFC-649 §C): filter bar + bulk select. */
 const regSearch = ref('')
-const regStatus = ref('all')
-const regCheckin = ref('all')
-const regBranch = ref('all')
-const regAgeGroup = ref('all')
-const regCategory = ref('all')
+const regStatuses = ref<string[]>([])
+const regCheckins = ref<string[]>([])
+const regBranches = ref<string[]>([])
+const regAgeGroups = ref<string[]>([])
+const regCategories = ref<string[]>([])
 const regSort = ref('newest')
 const regSortKey = ref('created_at')
 const regSortDir = ref<'asc' | 'desc'>('desc')
@@ -1487,19 +1487,32 @@ function share(count: number): string {
 const filteredRegs = computed<RegistrationRow[]>(() => {
   const needle = regSearch.value.trim().toLowerCase()
   const rows = (event.value?.registrations ?? []).filter((row: RegistrationRow) => {
-    if (regStatus.value !== 'all' && row.registration_status !== regStatus.value)
+    if (
+      regStatuses.value.length > 0 &&
+      !regStatuses.value.includes(row.registration_status)
+    )
       return false
-    if (regCheckin.value === 'in' && row.registration_status !== 'attended') return false
-    if (regCheckin.value === 'not' && row.registration_status === 'attended') return false
+    if (regCheckins.value.includes('in') && !regCheckins.value.includes('not')) {
+      if (row.registration_status !== 'attended') return false
+    } else if (regCheckins.value.includes('not') && !regCheckins.value.includes('in')) {
+      if (row.registration_status === 'attended') return false
+    }
     /* AFC-867: branch + age-group narrow the same scoped rows (existing
      * fields only — gender/marital/membership/mode/education are not
      * collected on registrations and stay out rather than guessed). */
-    if (regBranch.value !== 'all' && String(row.branch ?? '') !== regBranch.value)
-      return false
-    if (regAgeGroup.value !== 'all' && row.age_group !== regAgeGroup.value) return false
     if (
-      regCategory.value !== 'all' &&
-      (row.participant_category ?? 'participant') !== regCategory.value
+      regBranches.value.length > 0 &&
+      !regBranches.value.includes(String(row.branch ?? ''))
+    )
+      return false
+    if (
+      regAgeGroups.value.length > 0 &&
+      !regAgeGroups.value.includes(row.age_group ?? '')
+    )
+      return false
+    if (
+      regCategories.value.length > 0 &&
+      !regCategories.value.includes(row.participant_category ?? 'participant')
     )
       return false
     if (!needle) return true
@@ -1638,7 +1651,6 @@ async function updateSelectedCategory(): Promise<void> {
 }
 
 const regStatusOptions = [
-  { label: 'Status: all', value: 'all' },
   { label: 'Pending', value: 'pending' },
   { label: 'Confirmed', value: 'confirmed' },
   { label: 'Attended', value: 'attended' },
@@ -1649,7 +1661,6 @@ const regStatusOptions = [
 
 /* Review item 8: checked-in filter + sort stay to 2–3 options. */
 const regCheckinOptions = [
-  { label: 'Check-in: all', value: 'all' },
   { label: 'Checked in', value: 'in' },
   { label: 'Not yet', value: 'not' },
 ]
@@ -1657,12 +1668,10 @@ const regCheckinOptions = [
 /* AFC-867: branch + age-group narrow existing fields (scoped branches
  * already loaded for the hero; no new endpoint). */
 const regBranchOptions = computed(() => [
-  { label: 'Branch: all', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
 
 const regCategoryOptions = computed(() => [
-  { label: 'Type: all', value: 'all' },
   ...PARTICIPANT_CATEGORIES.map((value) => ({
     label: PARTICIPANT_CATEGORY_LABELS[value],
     value,
@@ -1670,7 +1679,6 @@ const regCategoryOptions = computed(() => [
 ])
 
 const regAgeGroupOptions = [
-  { label: 'Age: all', value: 'all' },
   { label: 'Adult', value: 'adult' },
   { label: 'Youth', value: 'youth' },
   { label: 'Teen', value: 'teen' },
@@ -3785,33 +3793,49 @@ watch(
                 class="w-full min-w-0 sm:flex-1"
               />
             </div>
-            <USelect
-              v-model="regStatus"
+            <USelectMenu
+              v-model="regStatuses"
               :items="regStatusOptions"
+              value-key="value"
+              multiple
+              placeholder="Status"
               class="w-full lg:w-auto"
               aria-label="Filter by status"
             />
-            <USelect
-              v-model="regCheckin"
+            <USelectMenu
+              v-model="regCheckins"
               :items="regCheckinOptions"
+              value-key="value"
+              multiple
+              placeholder="Check-in"
               class="w-full lg:w-auto"
               aria-label="Filter by check-in"
             />
-            <USelect
-              v-model="regBranch"
+            <USelectMenu
+              v-model="regBranches"
               :items="regBranchOptions"
+              value-key="value"
+              multiple
+              searchable
+              placeholder="Branches"
               class="w-full lg:w-auto"
               aria-label="Filter by branch"
             />
-            <USelect
-              v-model="regAgeGroup"
+            <USelectMenu
+              v-model="regAgeGroups"
               :items="regAgeGroupOptions"
+              value-key="value"
+              multiple
+              placeholder="Age"
               class="w-full lg:w-auto"
               aria-label="Filter by age group"
             />
-            <USelect
-              v-model="regCategory"
+            <USelectMenu
+              v-model="regCategories"
               :items="regCategoryOptions"
+              value-key="value"
+              multiple
+              placeholder="Type"
               class="w-full lg:w-auto"
               aria-label="Filter by participant type"
             />

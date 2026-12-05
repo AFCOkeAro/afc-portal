@@ -3,6 +3,7 @@ import { directusAdminToken } from '../../../utils/directus-admin'
 import {
   getPortalScope,
   mergeFilters,
+  multiQueryValues,
   requireCan,
   scopeFilter,
 } from '../../../utils/portal'
@@ -14,22 +15,20 @@ import {
  * Reads run as the admin token after the portal gate + branch scope, the
  * team-notify precedent: the Directus staff policies predate this
  * collection, and scopeFilter keeps every row inside the reviewer's own
- * branches.
+ * branches. `status` accepts several values (`?status=pending,approved`).
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'worker_claims', 'read')
 
   const query = getQuery(event)
-  const status = typeof query.status === 'string' ? query.status : 'pending'
+  const statuses = multiQueryValues(query.status ?? 'pending', {
+    allowed: ['pending', 'approved', 'rejected', 'all'],
+    code: 'invalid_status',
+    message: 'status must be pending, approved, rejected or all',
+  })
   const filter =
-    status === 'all'
-      ? {}
-      : status === 'approved'
-        ? { status: { _eq: 'approved' } }
-        : status === 'rejected'
-          ? { status: { _eq: 'rejected' } }
-          : { status: { _eq: 'pending' } }
+    !statuses || statuses.includes('all') ? {} : { status: { _in: statuses } }
 
   const token = await directusAdminToken(event)
   const rows = await directusFetch<{
