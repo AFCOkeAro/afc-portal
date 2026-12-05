@@ -2,11 +2,13 @@
 /**
  * Church worker register on Google Sheets (read-only integration).
  *
- * The master worker roster lives in a link-shared Google Sheet. The portal
- * reads it anonymously (no credentials: the sheet is link-readable) and
- * caches rows in memory for 10 minutes. Matching stays surname + DOB, the
- * same rule as the people-table path — a sheet row never auto-links, it
- * only becomes a claim candidate the reviewer confirms.
+ * The master worker roster is a link-shared Google Sheet. The portal reads
+ * it anonymously — no credentials: the sheet is link-readable — through the
+ * CSV export endpoint (the gviz JSON endpoint answers datacenter egress
+ * with a consent page, while the export endpoint serves the file). Rows are
+ * cached in memory for 10 minutes. Matching stays surname + DOB: a sheet
+ * row never auto-links, it only becomes a claim candidate the reviewer
+ * confirms.
  *
  * If the sheet cannot be reached the claim still lands for manual review
  * (people-table match only). Never throws.
@@ -52,130 +54,167 @@ let cached: { at: number; rows: WorkerSheetRow[] } | null = null
 function sheetUrl(): string {
   return (
     `https://docs.google.com/spreadsheets/d/${WORKER_SHEET_DOC_ID}` +
-    `/gviz/tqx?out:json&gid=${WORKER_SHEET_GID}`
+    `/export?format=csv&gid=${WORKER_SHEET_GID}`
   )
 }
 
-/** Parse one gviz `Date(y,m,d)` cell (months are 0-based) to ISO, else ''. */
-export function sheetDateToIso(cell: unknown): string {
-  if (typeof cell === 'string') {
-    const trimmed = cell.trim()
-    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 10)
-    return ''
-  }
-  if (cell && typeof cell === 'object') {
-    const raw = String((cell as { v?: unknown }).v ?? '')
-    const match = /^Date\((\d+),(\d+),(\d+)\)/.exec(raw)
-    if (!match) return ''
-    const year = Number(match[1])
-    const month = Number(match[2]) + 1
-    const day = Number(match[3])
-    if (
-      !Number.isInteger(year) ||
-      !Number.isInteger(month) ||
-      !Number.isInteger(day) ||
-      month < 1 ||
-      month > 12 ||
-      day < 1 ||
-      day > 31
-    )
-      return ''
-    const iso = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    const check = new Date(`${iso}T00:00:00Z`)
-    if (
-      Number.isNaN(check.getTime()) ||
-      check.getUTCFullYear() !== year ||
-      check.getUTCMonth() + 1 !== month ||
-      check.getUTCDate() !== day
-    )
-      return ''
-    return iso
-  }
-  return ''
-}
-
-/** Cell display text: formatted value wins, else the raw value. */
-function cellText(cell: unknown): string {
-  if (cell === null || cell === undefined) return ''
-  if (typeof cell === 'string' || typeof cell === 'number') return String(cell)
-  if (typeof cell === 'object') {
-    const { f, v } = cell as { f?: unknown; v?: unknown }
-    if (typeof f === 'string' && f.trim() !== '') return f.trim()
-    if (typeof v === 'string' || typeof v === 'number') return String(v)
-  }
-  return ''
+const MONTHS: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
 }
 
 /**
- * Parse a gviz JSON response into worker rows. Columns resolve by header
- * label (case-insensitive), so sheet column moves do not break the import.
+ * Sheet display dates look like `24-Jun-83` (two-digit year). The roster
+ * spans roughly 1935–2011, so years at or below (current 2-digit year + 1)
+ * land in the 2000s and the rest in the 1900s. Invalid dates yield ''.
  */
-export function parseWorkerSheet(payload: unknown): WorkerSheetRow[] {
-  const table = (payload as { table?: { cols?: unknown[]; rows?: unknown[] } })?.table
-  if (!table || !Array.isArray(table.cols) || !Array.isArray(table.rows)) return []
-  const labels = table.cols.map((col) =>
-    String((col as { label?: unknown })?.label ?? '')
-      .trim()
-      .toUpperCase(),
+export function sheetDateToIso(value: string): string {
+  const trimmed = String(value ?? '').trim()
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 10)
+  const match = /^(\d{1,2})-([A-Za-z]{3})-(\d{2})$/.exec(trimmed)
+  if (!match) return ''
+  const day = Number(match[1])
+  const month = MONTHS[String(match[2]).toLowerCase()] ?? 0
+  const pivot = Number(String(new Date().getFullYear()).slice(2)) + 1
+  const year =
+    Number(match[3]) <= pivot ? 2000 + Number(match[3]) : 1900 + Number(match[3])
+  if (!day || !month || day < 1 || day > 31) return ''
+  const iso = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  const check = new Date(`${iso}T00:00:00Z`)
+  if (
+    Number.isNaN(check.getTime()) ||
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() + 1 !== month ||
+    check.getUTCDate() !== day
   )
-  const at = (cells: unknown[], label: string): unknown => {
+    return ''
+  return iso
+}
+
+/** Minimal RFC-4180 reader: quoted fields, doubled-quote escapes, CRLF. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let quoted = false
+  let i = 0
+  const pushField = () => {
+    row.push(field)
+    field = ''
+  }
+  const pushRow = () => {
+    rows.push(row)
+    row = []
+  }
+  while (i < text.length) {
+    const char = text[i]!
+    if (quoted) {
+      if (char === '"') {
+        if (text[i + 1] === '"') {
+          field += '"'
+          i += 2
+          continue
+        }
+        quoted = false
+        i += 1
+        continue
+      }
+      field += char
+      i += 1
+      continue
+    }
+    if (char === '"') {
+      quoted = true
+      i += 1
+      continue
+    }
+    if (char === ',') {
+      pushField()
+      i += 1
+      continue
+    }
+    if (char === '\n') {
+      pushField()
+      pushRow()
+      i += 1
+      continue
+    }
+    if (char === '\r') {
+      i += 1
+      continue
+    }
+    field += char
+    i += 1
+  }
+  pushField()
+  if (row.length > 1 || (row.length === 1 && row[0] !== '')) pushRow()
+  return rows
+}
+
+/**
+ * Parse the exported CSV into worker rows. Columns resolve by header label
+ * (case-insensitive), so sheet column moves do not break the import.
+ */
+export function parseWorkerSheetCsv(text: string): WorkerSheetRow[] {
+  const records = parseCsv(text.replace(/^\uFEFF/, ''))
+  if (records.length < 2) return []
+  const labels = (records[0] ?? []).map((header) => header.trim().toUpperCase())
+  const at = (cells: string[], label: string): string => {
     const index = labels.indexOf(label)
-    if (index < 0 || !Array.isArray(cells)) return null
-    const cell = (cells as Array<{ v?: unknown; f?: unknown }>)[index]
-    return cell ?? null
+    if (index < 0) return ''
+    return (cells[index] ?? '').trim()
   }
   const rows: WorkerSheetRow[] = []
-  for (const row of table.rows as Array<{ c?: unknown[] }>) {
-    const cells = row?.c ?? []
-    const surname = cellText(at(cells, 'SURNAME'))
+  for (const cells of records.slice(1)) {
+    const surname = at(cells, 'SURNAME')
     if (!surname) continue
     rows.push({
-      wid: cellText(at(cells, 'WID')),
+      wid: at(cells, 'WID'),
       surname,
-      firstName: cellText(at(cells, 'FIRST NAME')),
-      otherName: cellText(at(cells, 'OTHER NAME')),
-      sex: cellText(at(cells, 'SEX')),
-      branch: cellText(at(cells, 'BRANCH')),
+      firstName: at(cells, 'FIRST NAME'),
+      otherName: at(cells, 'OTHER NAME'),
+      sex: at(cells, 'SEX'),
+      branch: at(cells, 'BRANCH'),
       birthdate: sheetDateToIso(at(cells, 'BIRTHDATE')),
-      marital: cellText(at(cells, 'MARITAL')),
-      phone: cellText(at(cells, 'PHONE')),
-      email: cellText(at(cells, 'EMAIL')),
-      occupation: cellText(at(cells, 'OCCUPATION')),
-      nextOfKin: cellText(at(cells, 'NEXT OF KIN')),
-      nokPhone: cellText(at(cells, 'NOK PHONE')),
-      address: cellText(at(cells, 'HOME ADDRESS')),
+      marital: at(cells, 'MARITAL'),
+      phone: at(cells, 'PHONE'),
+      email: at(cells, 'EMAIL'),
+      occupation: at(cells, 'OCCUPATION'),
+      nextOfKin: at(cells, 'NEXT OF KIN'),
+      nokPhone: at(cells, 'NOK PHONE'),
+      address: at(cells, 'HOME ADDRESS'),
       roles: {
-        pastor: cellText(at(cells, 'PASTOR')),
-        minister: cellText(at(cells, 'MINISTER')),
-        teacher: cellText(at(cells, 'TEACHER')),
-        chorister: cellText(at(cells, 'CHORISTER')),
-        usher: cellText(at(cells, 'USHER')),
-        avs: cellText(at(cells, 'AVS')),
-        altarWorker: cellText(at(cells, 'ALTAR WORKER')),
+        pastor: at(cells, 'PASTOR'),
+        minister: at(cells, 'MINISTER'),
+        teacher: at(cells, 'TEACHER'),
+        chorister: at(cells, 'CHORISTER'),
+        usher: at(cells, 'USHER'),
+        avs: at(cells, 'AVS'),
+        altarWorker: at(cells, 'ALTAR WORKER'),
       },
-      ordained: cellText(at(cells, 'ORDAINED')),
-      credentials: cellText(at(cells, 'CREDENTIALS')),
-      retired: cellText(at(cells, 'RETIRED')),
-      status: cellText(at(cells, 'STATUS')),
+      ordained: at(cells, 'ORDAINED'),
+      credentials: at(cells, 'CREDENTIALS'),
+      retired: at(cells, 'RETIRED'),
+      status: at(cells, 'STATUS'),
     })
   }
   return rows
 }
 
-function unwrapGviz(text: string): unknown | null {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start < 0 || end <= start) return null
-  try {
-    return JSON.parse(text.slice(start, end + 1))
-  } catch {
-    return null
-  }
-}
-
 /**
  * Fetch + cache the register. Best-effort: a fetch or parse failure yields
- * an empty list (callers fall back to people-table matching), never a throw.
+ * the last good snapshot, else an empty list (callers fall back to the
+ * people-table match), never a throw.
  */
 export async function fetchWorkerSheetRows(force = false): Promise<WorkerSheetRow[]> {
   try {
@@ -184,17 +223,21 @@ export async function fetchWorkerSheetRows(force = false): Promise<WorkerSheetRo
     const text = await ($fetch as any)(sheetUrl(), { responseType: 'text' }).catch(
       () => null,
     )
-    if (typeof text !== 'string' || text === '') {
+    if (
+      typeof text !== 'string' ||
+      text === '' ||
+      text.charCodeAt(0) === 60 /* '<' = consent/error page */
+    ) {
       if (cached) return cached.rows
       return []
     }
-    const payload = unwrapGviz(text)
-    if (!payload) {
+    const rows = parseWorkerSheetCsv(text)
+    if (rows.length === 0) {
       if (cached) return cached.rows
       return []
     }
-    cached = { at: Date.now(), rows: parseWorkerSheet(payload) }
-    return cached.rows
+    cached = { at: Date.now(), rows }
+    return rows
   } catch {
     if (cached) return cached.rows
     return []
