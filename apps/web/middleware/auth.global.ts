@@ -51,6 +51,10 @@ const PUBLIC_ROUTES = [
   // Branch attendance kiosk (AFC-1403): no login; the secret code is the key
   // and the only branch it can reach is the one the code was minted for.
   '/attendance/record',
+  // Standing event Rules & Guidelines (AFC-1403 v6 ticket button): linked
+  // from the WhatsApp ticket, so it must render with no session. Static
+  // standing rules only — no roster, no personal data, no fetch.
+  '/rules-and-guidelines',
 ] as const
 
 function isPublic(path: string): boolean {
