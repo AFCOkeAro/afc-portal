@@ -120,7 +120,7 @@ function formatDateTime(value: string | null | undefined): string {
 
       <section id="overview" class="scroll-mt-28">
         <h2 class="sr-only" tabindex="-1">Overview</h2>
-        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="grid grid-cols-4 gap-2 sm:gap-3">
           <NuxtLink :to="`/people?branch=${data.id}`" class="block">
             <StatCard
               label="People"

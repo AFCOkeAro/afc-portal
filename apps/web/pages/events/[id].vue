@@ -2438,6 +2438,7 @@ interface TeamParticipant {
   gender: string
   registration_status: string
   team: string | null
+  team_role: 'member' | 'leader' | 'assistant'
 }
 const TEAM_SUGGESTIONS = [
   { name: 'Jasper', color_name: 'Red', color_hex: '#C0392B' },
@@ -2463,6 +2464,62 @@ const teamForm = reactive({
   color_hex: '#C0392B',
   gender_scope: 'mixed' as 'mixed' | 'male' | 'female',
 })
+const editingTeam = ref<EventTeamRow | null>(null)
+const teamEditSaving = ref(false)
+const teamEditError = ref('')
+const teamEditForm = reactive({
+  name: '',
+  color_name: '',
+  color_hex: '#C0392B',
+  gender_scope: 'mixed' as 'mixed' | 'male' | 'female',
+})
+
+function openTeamEdit(team: EventTeamRow): void {
+  editingTeam.value = team
+  teamEditError.value = ''
+  teamEditForm.name = team.name
+  teamEditForm.color_name = team.color_name ?? ''
+  teamEditForm.color_hex = team.color_hex ?? '#C0392B'
+  teamEditForm.gender_scope = team.gender_scope
+}
+
+async function saveTeamEdit(): Promise<void> {
+  if (!editingTeam.value) return
+  teamEditSaving.value = true
+  teamEditError.value = ''
+  try {
+    await api.patch(`/api/events/${id}/teams/${editingTeam.value.id}`, {
+      name: teamEditForm.name.trim(),
+      color_name: teamEditForm.color_name.trim(),
+      color_hex: teamEditForm.color_hex,
+      gender_scope: teamEditForm.gender_scope,
+    })
+    editingTeam.value = null
+    await loadTeams()
+  } catch (cause) {
+    teamEditError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not save the team.'
+  } finally {
+    teamEditSaving.value = false
+  }
+}
+
+async function setParticipantRole(
+  participant: TeamParticipant,
+  role: string,
+): Promise<void> {
+  try {
+    await api.post(`/api/events/${id}/teams/role`, {
+      registration: participant.id,
+      role,
+    })
+    await loadTeams()
+  } catch (cause) {
+    teamsError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not set that team role.'
+  }
+}
+
 const teamOptions = computed(() => [
   { label: 'No team', value: '' },
   ...teams.value.map((team: EventTeamRow) => ({
@@ -5938,6 +5995,14 @@ watch(
                 </div>
                 <UButton
                   size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-pencil"
+                  aria-label="Edit team"
+                  @click="openTeamEdit(team)"
+                />
+                <UButton
+                  size="xs"
                   color="error"
                   variant="ghost"
                   icon="i-lucide-trash-2"
@@ -5954,7 +6019,8 @@ watch(
                     <th class="py-2 pr-3">Participant</th>
                     <th class="py-2 pr-3">Gender</th>
                     <th class="py-2 pr-3">Status</th>
-                    <th class="py-2">Team</th>
+                    <th class="py-2 pr-3">Team</th>
+                    <th class="py-2">Role</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -5968,13 +6034,28 @@ watch(
                     <td class="py-2 pr-3 capitalize text-gray-500">
                       {{ participant.registration_status }}
                     </td>
-                    <td class="py-2">
+                    <td class="py-2 pr-3">
                       <USelect
                         :model-value="participant.team ?? ''"
                         :items="teamOptions"
                         class="w-48"
                         @update:model-value="
                           (value: string) => setParticipantTeam(participant, value)
+                        "
+                      />
+                    </td>
+                    <td class="py-2">
+                      <USelect
+                        :model-value="participant.team_role"
+                        :items="[
+                          { label: 'Member', value: 'member' },
+                          { label: 'Leader', value: 'leader' },
+                          { label: 'Assistant', value: 'assistant' },
+                        ]"
+                        class="w-36"
+                        :disabled="!participant.team"
+                        @update:model-value="
+                          (value: string) => setParticipantRole(participant, value)
                         "
                       />
                     </td>
@@ -5988,6 +6069,64 @@ watch(
           </div>
         </UCard>
       </section>
+
+      <UModal
+        :open="editingTeam !== null"
+        title="Edit team"
+        @update:open="!$event && (editingTeam = null)"
+      >
+        <template #body>
+          <div class="space-y-3">
+            <UAlert
+              v-if="teamEditError"
+              color="error"
+              variant="subtle"
+              :description="teamEditError"
+            />
+            <UFormField label="Team name">
+              <UInput v-model="teamEditForm.name" class="w-full" />
+            </UFormField>
+            <UFormField label="Colour name">
+              <UInput v-model="teamEditForm.color_name" class="w-full" />
+            </UFormField>
+            <div class="grid grid-cols-2 gap-3">
+              <UFormField label="Colour">
+                <input
+                  v-model="teamEditForm.color_hex"
+                  type="color"
+                  class="h-9 w-full cursor-pointer rounded border border-gray-200 bg-transparent dark:border-gray-700"
+                />
+              </UFormField>
+              <UFormField label="Scope">
+                <USelect
+                  v-model="teamEditForm.gender_scope"
+                  :items="[
+                    { label: 'Mixed', value: 'mixed' },
+                    { label: 'Male only', value: 'male' },
+                    { label: 'Female only', value: 'female' },
+                  ]"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="editingTeam = null"
+            />
+            <UButton
+              label="Save team"
+              :loading="teamEditSaving"
+              @click="saveTeamEdit()"
+            />
+          </div>
+        </template>
+      </UModal>
 
       <!-- FLYER (AFC-1345): admin-controlled template for the public flyer -->
       <section v-if="tab === 'flyer'" aria-label="Event flyer" class="mt-4">

@@ -118,7 +118,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
         description="Computed amounts are limited to area administrators and above (data-model §11.1). Counts and pending flags are shown."
       />
 
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-4 gap-2 sm:gap-3">
         <StatCard label="Branches in period" :value="String(summary.branches)" />
         <StatCard label="Pending board formula" :value="String(summary.pending)" />
         <StatCard

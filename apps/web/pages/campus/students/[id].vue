@@ -142,7 +142,7 @@ async function saveChanges() {
 
     <template v-else-if="row">
       <UCard class="mt-4">
-        <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <dl class="grid grid-cols-4 gap-2 sm:gap-3">
           <div>
             <dt class="text-xs uppercase tracking-wide text-gray-500">Course</dt>
             <dd class="mt-1 text-sm">{{ row.course ?? '—' }}</dd>

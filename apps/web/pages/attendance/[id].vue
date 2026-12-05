@@ -124,7 +124,7 @@ async function submitCheckin(): Promise<void> {
         :description="`${formatDate(session.session_date)} · ${session.branch_name || 'No branch'}`"
       />
 
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-4 gap-2 sm:gap-3">
         <StatCard
           label="Total"
           :value="session.headcount_total ?? 0"

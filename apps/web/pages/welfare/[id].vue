@@ -264,7 +264,7 @@ const trail = computed(
         :description="restrictedMessage"
       />
 
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-4 gap-2 sm:gap-3">
         <StatCard label="Requested" :value="welfareCase.amount_requested || '0.00'" />
         <StatCard label="Assisted" :value="welfareCase.amount_assisted || '0.00'" />
         <StatCard label="Contributed" :value="welfareCase.contribution_total" />
