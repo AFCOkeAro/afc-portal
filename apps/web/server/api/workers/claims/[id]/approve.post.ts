@@ -57,7 +57,8 @@ export default defineEventHandler(async (event) => {
     {
       accessToken: token,
       query: {
-        fields: 'id,person,surname,date_of_birth,phone,email,branch,headshot_file,status',
+        fields:
+          'id,person,surname,date_of_birth,phone,email,branch,headshot_file,source,sheet_wid,status',
       },
     },
   ).catch(() => null)
