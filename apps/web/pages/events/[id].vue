@@ -1255,20 +1255,6 @@ const tab = computed<TabId>(() => {
     : 'overview'
 })
 
-watch(
-  tab,
-  (next: TabId) => {
-    if (next === 'checkin') void loadHandouts()
-    if ((next === 'checkin' || next === 'devices') && canDevices.value) {
-      void loadDevices()
-    }
-    if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
-    if (next === 'teams') void loadTeams()
-    if (next === 'planning') void loadMinutes()
-  },
-  { immediate: true },
-)
-
 function goTab(next: TabId): void {
   void router.replace({ query: { ...route.query, tab: next } })
 }
@@ -2544,6 +2530,20 @@ async function loadTeams(): Promise<void> {
     teamsLoading.value = false
   }
 }
+
+watch(
+  tab,
+  (next: TabId) => {
+    if (next === 'checkin') void loadHandouts()
+    if ((next === 'checkin' || next === 'devices') && canDevices.value) {
+      void loadDevices()
+    }
+    if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
+    if (next === 'teams') void loadTeams()
+    if (next === 'planning') void loadMinutes()
+  },
+  { immediate: true },
+)
 
 async function createTeam(): Promise<void> {
   if (teamSaving.value) return
