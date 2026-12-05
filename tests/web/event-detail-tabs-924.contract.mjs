@@ -47,4 +47,20 @@ describe('event detail tab order', () => {
     assert.match(src, /entry\.id !== 'expenses' \|\| canExpenses/, 'expenses stays gated')
     assert.match(src, /entry\.id !== 'speakers' \|\| canSpeakers/, 'speakers stays gated')
   })
+
+  it('hosts kiosk enrolment inside Check-in instead of a standalone tab', () => {
+    assert.doesNotMatch(src, /id: 'devices', label: 'Kiosk'/, 'no standalone Kiosk tab')
+    assert.doesNotMatch(src, /tab === 'devices'/, 'no devices tab branch')
+    assert.match(
+      src,
+      /if \(value === 'devices'\) return 'checkin'/,
+      'legacy ?tab=devices redirects',
+    )
+    assert.match(
+      src,
+      /<section v-if="canDevices" aria-label="Kiosk devices"/,
+      'registry renders for device readers',
+    )
+    assert.match(src, /loadDevices\(\)/, 'devices still prefetch on checkin landing')
+  })
 })
