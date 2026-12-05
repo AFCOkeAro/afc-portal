@@ -125,9 +125,12 @@ export default defineEventHandler(async (event) => {
 
   const data: { email?: ChannelResult; whatsapp?: ChannelResult } = {}
 
+  const commsServerToken = String(useRuntimeConfig(event).directusServerToken ?? '')
   if (channel === 'email' || channel === 'both') {
     try {
-      await sendTicketEmailDelivery(event, registration, eventRow)
+      await sendTicketEmailDelivery(event, registration, eventRow, {
+        serverToken: commsServerToken,
+      })
       data.email = { status: 'sent' }
     } catch (cause) {
       data.email = failure(cause)
@@ -136,7 +139,9 @@ export default defineEventHandler(async (event) => {
 
   if (channel === 'whatsapp' || channel === 'both') {
     try {
-      const outcome = await sendTicketWhatsappDelivery(event, registration, eventRow)
+      const outcome = await sendTicketWhatsappDelivery(event, registration, eventRow, {
+        serverToken: commsServerToken,
+      })
       data.whatsapp = outcome.accepted
         ? { status: 'sent', provider_reference: outcome.providerReference }
         : {

@@ -20,6 +20,7 @@ import {
   type MessagingRegistration,
   type MessagingTemplate,
 } from '../../../../utils/registration-messaging'
+import { logCommsSend } from '../../../../utils/communication-log'
 import { buildTicketIcs, ticketQrPng } from '../../../../utils/ticket-delivery'
 import {
   resolveWhatsappEnv,
@@ -325,6 +326,16 @@ async function sendEmails(
         html: rendered.html,
         ...(attachments.length > 0 ? { attachments } : {}),
       })
+      const commsServerToken = String(useRuntimeConfig(event).directusServerToken ?? '')
+      if (commsServerToken) {
+        await logCommsSend(event, commsServerToken, {
+          channel: 'email',
+          contact: String(row.email),
+          consentBasis: 'legitimate_interest',
+          status: 'sent',
+          messageRef: `segment:${template.key}`,
+        }).catch(() => null)
+      }
       results.push({
         id: row.id,
         name,
@@ -333,6 +344,17 @@ async function sendEmails(
         detail: 'Email sent.',
       })
     } catch (cause) {
+      const commsServerToken = String(useRuntimeConfig(event).directusServerToken ?? '')
+      if (commsServerToken) {
+        await logCommsSend(event, commsServerToken, {
+          channel: 'email',
+          contact: String(row.email ?? ''),
+          consentBasis: 'legitimate_interest',
+          status: 'failed',
+          errorDetail: detailOf(cause).slice(0, 120),
+          messageRef: `segment:${template.key}`,
+        }).catch(() => null)
+      }
       results.push({
         id: row.id,
         name,
@@ -432,6 +454,18 @@ async function sendWhatsapps(
         language: isTicketTemplate(template) ? env.templateLangTicket : env.templateLang,
         components,
       })
+      const commsServerToken = String(useRuntimeConfig(event).directusServerToken ?? '')
+      if (commsServerToken) {
+        await logCommsSend(event, commsServerToken, {
+          channel: 'whatsapp',
+          contact: String(row.phone),
+          consentBasis: 'legitimate_interest',
+          status: outcome.accepted ? 'sent' : 'failed',
+          providerReference: outcome.providerReference,
+          errorDetail: outcome.accepted ? null : (outcome.error ?? 'whatsapp_failed'),
+          messageRef: `segment:${template.key}`,
+        }).catch(() => null)
+      }
       results.push(
         outcome.accepted
           ? {

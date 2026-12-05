@@ -1,6 +1,7 @@
 import { createError, defineEventHandler, readBody, setHeader } from 'h3'
 import { emailSchema } from '@afc/shared'
 import nodemailer from 'nodemailer'
+import { logCommsSend } from '../../utils/communication-log'
 import { directusFetch } from '../../utils/directus'
 import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
@@ -184,6 +185,7 @@ export default defineEventHandler(async (event) => {
     auth: { user: smtpUser, pass: smtpPassword },
   })
 
+  const commsServerToken = String(useRuntimeConfig(event).directusServerToken ?? '')
   try {
     await transporter.sendMail({
       from,
@@ -194,11 +196,31 @@ export default defineEventHandler(async (event) => {
       html,
     })
   } catch {
+    if (commsServerToken) {
+      await logCommsSend(event, commsServerToken, {
+        channel: 'email',
+        contact: to,
+        consentBasis: 'inviter_vouched',
+        status: 'failed',
+        errorDetail: 'invite_email_failed',
+        messageRef: 'event_invite_email',
+      }).catch(() => null)
+    }
     throw createError({
       statusCode: 502,
       statusMessage: 'The invitation email could not be sent',
       data: { code: 'invite_email_failed' },
     })
+  }
+
+  if (commsServerToken) {
+    await logCommsSend(event, commsServerToken, {
+      channel: 'email',
+      contact: to,
+      consentBasis: 'inviter_vouched',
+      status: 'sent',
+      messageRef: 'event_invite_email',
+    }).catch(() => null)
   }
 
   return { data: { sent: true } }

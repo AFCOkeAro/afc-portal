@@ -66,6 +66,8 @@
  * literals, so `scripts/retention-literal-gate.sh` stays clean.
  */
 
+import type { H3Event } from 'h3'
+import { logCommsSend } from './communication-log'
 import {
   resolveTicketChannel,
   type TicketBlockReason,
@@ -585,6 +587,7 @@ export function resetStubTicketWhatsappSeam(): void {
  * the email leg.
  */
 export async function sendTicketWhatsappHook(input: {
+  event: H3Event
   registrationId: string
   confirmation: ConfirmationInput
   recipient: TicketRecipient
@@ -597,6 +600,13 @@ export async function sendTicketWhatsappHook(input: {
   requireTeam?: boolean
   seam?: TicketWhatsappSendSeam
   log?: (line: string) => void
+  /**
+   * Comms-history logging (comms history UI). When present, an accepted or
+   * provider-refused send writes one communications header + recipient row;
+   * skips are never logged. Best-effort: a log write failure never changes
+   * the returned outcome.
+   */
+  logComms?: { serverToken: string; messageRef: string }
 }): Promise<{ outcome: 'sent' | 'failed' | 'skipped'; reason: string | null }> {
   const emit = input.log ?? (() => {})
   ticketWhatsappMetrics.attempted += 1
@@ -650,6 +660,23 @@ export async function sendTicketWhatsappHook(input: {
       providerReference: null,
       error: 'network_error',
       providerCode: null,
+    }
+  }
+  if (input.logComms) {
+    // Comms history: an attempted send writes one header + recipient row.
+    // A send to a minor only happens with guardian consent (the channel
+    // gate above enforces it), hence the guardian basis.
+    const phone = String(input.recipient.phone ?? '')
+    if (phone !== '') {
+      await logCommsSend(input.event, input.logComms.serverToken, {
+        channel: 'whatsapp',
+        contact: phone,
+        consentBasis: input.recipient.isMinor ? 'guardian' : 'explicit_opt_in',
+        status: result.accepted ? 'sent' : 'failed',
+        providerReference: result.providerReference,
+        errorDetail: result.accepted ? null : (result.error ?? 'whatsapp_failed'),
+        messageRef: input.logComms.messageRef,
+      }).catch(() => null)
     }
   }
   if (result.accepted) {

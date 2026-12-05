@@ -612,6 +612,7 @@ export default defineEventHandler(async (event) => {
   ).catch(() => null)
   const hasTeams = teamResponse === null ? true : (teamResponse.data ?? []).length > 0
   await sendTicketWhatsappHook({
+    event,
     registrationId: created.id,
     confirmation: confirmationInput,
     recipient: whatsappRecipient,
@@ -624,6 +625,9 @@ export default defineEventHandler(async (event) => {
     requireTeam: hasTeams && !assignedTeamName,
     seam: whatsappSeam,
     log: (line) => console.info(line),
+    logComms: whatsappEnv
+      ? { serverToken, messageRef: TICKET_WHATSAPP_TEMPLATE_KEY }
+      : undefined,
   })
 
   return { ...created, confirmation }

@@ -1,5 +1,6 @@
 import { createError, defineEventHandler, readBody, setHeader } from 'h3'
 import { normalizePhoneE164 } from '@afc/shared'
+import { logCommsSend } from '../../utils/communication-log'
 import { directusFetch } from '../../utils/directus'
 import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
@@ -198,6 +199,19 @@ export default defineEventHandler(async (event) => {
       },
     ],
   })
+
+  const commsServerToken = String(useRuntimeConfig(event).directusServerToken ?? '')
+  if (commsServerToken) {
+    await logCommsSend(event, commsServerToken, {
+      channel: 'whatsapp',
+      contact: phone,
+      consentBasis: 'inviter_vouched',
+      status: outcome.accepted ? 'sent' : 'failed',
+      providerReference: outcome.providerReference,
+      errorDetail: outcome.accepted ? null : (outcome.error ?? 'whatsapp_failed'),
+      messageRef: String(template.provider_template_id).trim(),
+    }).catch(() => null)
+  }
 
   if (!outcome.accepted) {
     throw createError({
