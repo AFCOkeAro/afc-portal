@@ -72,6 +72,8 @@ export interface WhatsappRuntimeConfig {
   whatsappTemplateNameTicket?: string | null
   whatsappTemplateNameDigest?: string | null
   whatsappTemplateLang?: string | null
+  /** Approved locale of the TICKET template only; falls back to whatsappTemplateLang. */
+  whatsappTemplateLangTicket?: string | null
   /** Nuxt's PublicRuntimeConfig is an open index type; keep the seam wide. */
   public?: Record<string, unknown> | null
 }
@@ -89,6 +91,12 @@ export interface WhatsappEnv {
   readonly templateNameDigest: string
   /** Template language code, e.g. 'en_US'. */
   readonly templateLang: string
+  /**
+   * Approved locale of the TICKET template (e.g. generic 'en' when Meta
+   * approved it as plain "English"). Falls back to templateLang, so deploys
+   * whose templates share one locale set nothing extra.
+   */
+  readonly templateLangTicket: string
   /**
    * Public base URL of the portal (deploy var SITE_URL, Nuxt key
    * public.siteUrl) — the only public link source for QR images. Empty means
@@ -123,6 +131,10 @@ export function resolveWhatsappEnv(config: WhatsappRuntimeConfig): WhatsappEnv |
     templateNameTicket: trimmed(config.whatsappTemplateNameTicket, ''),
     templateNameDigest: trimmed(config.whatsappTemplateNameDigest, ''),
     templateLang: trimmed(config.whatsappTemplateLang, WHATSAPP_TEMPLATE_LANG_DEFAULT),
+    templateLangTicket: trimmed(
+      config.whatsappTemplateLangTicket,
+      trimmed(config.whatsappTemplateLang, WHATSAPP_TEMPLATE_LANG_DEFAULT),
+    ),
     publicBaseUrl: String(config.public?.siteUrl ?? '')
       .trim()
       .replace(/\/+$/, ''),

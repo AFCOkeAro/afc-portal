@@ -104,11 +104,28 @@ describe('env resolution: names only, stub mode when unset', () => {
     const env = resolveWhatsappEnv({ whatsappToken: 't', whatsappPhoneNumberId: 'p' })
     assert.equal(env.apiVersion, '21.0')
     assert.equal(env.templateLang, 'en_US')
+    assert.equal(env.templateLangTicket, 'en_US')
     // Unapproved templates stay blank: a blank name is refused
     // (missing_template), never a forged send.
     assert.equal(env.templateNameTicket, '')
     assert.equal(env.templateNameDigest, '')
     assert.equal(env.publicBaseUrl, '')
+  })
+
+  it('resolves the ticket language separately, falling back to the shared one', () => {
+    const fallback = resolveWhatsappEnv({
+      whatsappToken: 't',
+      whatsappPhoneNumberId: 'p',
+    })
+    assert.equal(fallback.templateLangTicket, 'en_US')
+    const override = resolveWhatsappEnv({
+      whatsappToken: 't',
+      whatsappPhoneNumberId: 'p',
+      whatsappTemplateLang: 'en_US',
+      whatsappTemplateLangTicket: 'en',
+    })
+    assert.equal(override.templateLang, 'en_US')
+    assert.equal(override.templateLangTicket, 'en')
   })
 
   it('reads the public base URL from public.siteUrl and trims trailing slashes', () => {
