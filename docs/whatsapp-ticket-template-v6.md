@@ -86,7 +86,13 @@ approval_status = 'approved' WHERE key = 'ticket_confirmation_wa_v6'`
 3. Flip the deploy env `WHATSAPP_TEMPLATE_NAME_TICKET` to
    `afc_event_ticket_qr_v6` so the registration-hook seam matches the
    approved template; the DB-driven resend path switches automatically.
-4. Send one staff resend and confirm `sent` (the resend UI now quotes the
+4. Set the ticket locale: the v6 template was approved as plain "English"
+   (generic `en`), NOT `en_US`. `WHATSAPP_TEMPLATE_LANG_TICKET=en` makes
+   ticket sends (hook, resends, team notify, ticket segments) use `en`
+   while digests/invites keep the shared `WHATSAPP_TEMPLATE_LANG=en_US`.
+   A wrong locale answers 132001 (template not found for that
+   name+language pair) even when the name is exactly right.
+5. Send one staff resend and confirm `sent` (the resend UI now quotes the
    numeric provider code on failure, e.g. 132000 = template mismatch).
 
 ## Switching

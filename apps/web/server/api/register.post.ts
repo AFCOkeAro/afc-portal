@@ -1527,7 +1527,7 @@ function makeLiveTicketWhatsappSeam(
         sendKey: `ticket:${registrationId}`,
         to: request.to,
         templateName: env.templateNameTicket,
-        language: env.templateLang,
+        language: env.templateLangTicket,
         components: request.components,
       })
     },

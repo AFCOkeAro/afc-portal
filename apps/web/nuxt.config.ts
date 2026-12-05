@@ -211,6 +211,12 @@ export default defineNuxtConfig({
     whatsappTemplateNameDigest: '',
     /** Template language code, e.g. en_US; empty pins en_US in code. */
     whatsappTemplateLang: '',
+    /**
+     * Approved locale of the TICKET template only (e.g. generic 'en' when
+     * Meta approved it as plain "English"). Empty falls back to
+     * whatsappTemplateLang, so single-locale deploys set nothing extra.
+     */
+    whatsappTemplateLangTicket: '',
     /** Meta app secret for X-Hub-Signature-256 webhook verification. */
     whatsappAppSecret: '',
     /** Echo token for Meta's GET webhook verification. */

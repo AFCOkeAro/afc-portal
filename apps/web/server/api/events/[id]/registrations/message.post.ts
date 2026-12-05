@@ -9,6 +9,7 @@ import {
   requireCan,
 } from '../../../../utils/portal'
 import {
+  isTicketTemplate,
   registrationName,
   registrationTokenValues,
   renderEmailRow,
@@ -428,7 +429,7 @@ async function sendWhatsapps(
         sendKey: `segment:${template.key}:${row.id}:${Date.now()}`,
         to: row.phone,
         templateName: providerTemplate,
-        language: env.templateLang,
+        language: isTicketTemplate(template) ? env.templateLangTicket : env.templateLang,
         components,
       })
       results.push(

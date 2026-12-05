@@ -442,7 +442,7 @@ export async function sendTicketWhatsappDelivery(
     sendKey: `ticket:${row.id}:${Date.now()}`,
     to,
     templateName: template.providerTemplateId,
-    language: env.templateLang,
+    language: env.templateLangTicket,
     components,
   })
   if (outcome.accepted) {
