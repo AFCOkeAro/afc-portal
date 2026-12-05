@@ -2,6 +2,7 @@ import { createError } from 'h3'
 import nodemailer from 'nodemailer'
 import { directusFetch } from './directus'
 import { renderEmailTemplate } from './email-template'
+import { formatEventLine } from './registration-messaging'
 import {
   TICKET_WHATSAPP_TEMPLATE_KEY,
   buildTicketIcs,
@@ -333,9 +334,13 @@ export async function sendTicketWhatsappDelivery(
     ticketQrPng(row.ticket_code, 16),
     row.ticket_code,
   )
-  const overview = [eventRow.start_at, eventRow.location ?? '']
-    .filter(Boolean)
-    .join(' · ')
+  const overview = formatEventLine({
+    id: eventRow.id,
+    title: eventRow.title,
+    start_at: eventRow.start_at,
+    end_at: eventRow.end_at,
+    location: eventRow.location,
+  })
   const components = buildTicketWhatsappComponents({
     registrantName: ticketRegistrationName(row),
     firstName: row.registrant_first_name,
