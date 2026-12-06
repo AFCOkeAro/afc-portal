@@ -66,6 +66,23 @@ export function useAuth() {
   }
 
   async function logout(): Promise<void> {
+    // Remember where the user was so the next sign-in returns here instead
+    // of the dashboard. Auth pages are excluded (a redirect to a login
+    // screen would loop), and only same-origin paths qualify.
+    let redirect: string | null = null
+    try {
+      const here = useRoute().fullPath
+      if (
+        here.startsWith('/') &&
+        !here.startsWith('//') &&
+        !here.startsWith('/login') &&
+        !here.startsWith('/member/')
+      ) {
+        redirect = here
+      }
+    } catch {
+      redirect = null
+    }
     try {
       await api.post('/api/auth/logout')
     } finally {
@@ -74,7 +91,7 @@ export function useAuth() {
       // opposite.
       session.value = null
       impersonatedBy.value = null
-      await navigateTo('/login')
+      await navigateTo(redirect ? { path: '/login', query: { redirect } } : '/login')
     }
   }
 

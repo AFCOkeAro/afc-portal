@@ -1,4 +1,6 @@
-import { departmentGroupCreateSchema } from '@afc/shared'
+import { departmentGroupCreateSchema, normalizePersonTags } from '@afc/shared'
+import { directusAdminToken } from '../../utils/directus-admin'
+import { directusFetch } from '../../utils/directus'
 import { isUniqueViolation } from '../../utils/event-invites'
 import {
   createItem,
@@ -116,6 +118,33 @@ export default defineEventHandler(async (event) => {
         status: 'active',
       })
     }
+  }
+
+  // Tag Manager auto-tag: a new group registers its name as a governed
+  // tag so it can be applied to people. Best-effort and idempotent — a
+  // department must never fail to create because the vocabulary write did.
+  try {
+    const [tagName] = normalizePersonTags(form.name)
+    if (tagName) {
+      const adminToken = await directusAdminToken(event)
+      const existing = await directusFetch<{ data: Array<{ id: string }> }>(
+        event,
+        '/items/tags',
+        {
+          accessToken: adminToken,
+          query: { filter: { name: { _eq: tagName } }, fields: 'id', limit: 1 },
+        },
+      )
+      if ((existing.data ?? []).length === 0) {
+        await directusFetch(event, '/items/tags', {
+          method: 'POST',
+          accessToken: adminToken,
+          body: { name: tagName },
+        })
+      }
+    }
+  } catch {
+    /* Vocabulary write failed; the department itself is already created. */
   }
 
   return { data: { ...created, id: departmentId } }
