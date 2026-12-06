@@ -85,6 +85,21 @@ export default defineEventHandler(async (event) => {
       ? row.tags.filter((tag): tag is string => typeof tag === 'string')
       : []
 
+  /**
+   * Postgres array literal for the `people.tags` text[] column.
+   *
+   * Directus passes a JSON array through as the string '["a"]', which
+   * Postgres rejects as a malformed array literal — writes must send the
+   * '{a,b}' shape instead. Reads come back as real arrays and need no
+   * handling. Elements are always double-quoted with backslash escapes so
+   * tags carrying quotes or backslashes round-trip exactly.
+   */
+  function pgTextArray(tags: string[]): string {
+    const cell = (tag: string): string =>
+      `"${tag.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+    return `{${tags.map(cell).join(',')}}`
+  }
+
   if (form.action === 'archive') {
     for (const [id] of rows) {
       try {
@@ -112,7 +127,7 @@ export default defineEventHandler(async (event) => {
           form.action === 'add-tags'
             ? normalizePersonTags([...existingTags(row), ...tags])
             : existingTags(row).filter((tag) => !tags.includes(tag.toLowerCase()))
-        await updateItem(event, scope, 'people', id, { tags: next })
+        await updateItem(event, scope, 'people', id, { tags: pgTextArray(next) })
         acted.push(id)
       } catch {
         skipped.push({ id, reason: 'could not update tags' })
