@@ -77,8 +77,19 @@ export default defineEventHandler(async (event) => {
         data: { code: 'device_already_active' },
       })
     }
+    if (row.status === 'archived') {
+      throw createError({
+        statusCode: 410,
+        statusMessage: 'That device is archived and cannot be paired again',
+        data: { code: 'device_archived' },
+      })
+    }
 
     const code = newPairingCode()
+    const pairingPath = `/events/${id}/kiosk#pair=${encodeURIComponent(code)}`
+    // The QR carries the whole pairing URL: a tablet camera opens the kiosk
+    // page with the code ready to exchange. The bare code is not openable.
+    const base = String(useRuntimeConfig(event).public?.siteUrl ?? '').replace(/\/+$/, '')
     const updated = await directusFetch<{ data: DeviceRow }>(
       event,
       `/items/event_devices/${deviceId}`,
@@ -102,8 +113,8 @@ export default defineEventHandler(async (event) => {
       data: {
         device: safeDevice(updated.data),
         pairingCode: code,
-        pairingPath: `/events/${id}/kiosk#pair=${encodeURIComponent(code)}`,
-        pairingQrSvg: qrSvgForText(code),
+        pairingPath,
+        pairingQrSvg: qrSvgForText(base ? `${base}${pairingPath}` : code),
       },
     }
   } catch (error) {

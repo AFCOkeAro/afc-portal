@@ -480,7 +480,9 @@ async function confirmCheckIn(): Promise<void> {
       deviceRefusalMessage.value =
         code === 'device_refused'
           ? 'This device is not enrolled for this event. Please go to the welcome desk.'
-          : 'This tablet is not signed in. Please go to the welcome desk.'
+          : code === 'device_closed'
+            ? 'This kiosk needs staff sign-in. Please ask an usher to check you in.'
+            : 'This tablet is not signed in. Please go to the welcome desk.'
       deviceRefused.value = true
       stage.value = 'idle'
       return

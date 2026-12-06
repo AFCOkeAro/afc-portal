@@ -60,6 +60,13 @@ export default defineEventHandler(async (event) => {
       })
     }
     if (row.status === 'retired') return { data: safeDevice(row) }
+    if (row.status === 'archived') {
+      throw createError({
+        statusCode: 410,
+        statusMessage: 'That device is archived and cannot be retired again',
+        data: { code: 'device_archived' },
+      })
+    }
 
     const updated = await directusFetch<{ data: DeviceRow }>(
       event,

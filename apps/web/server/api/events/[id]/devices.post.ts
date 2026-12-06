@@ -25,14 +25,18 @@ const enrollSchema = z.object({
   label: z.string().trim().max(120).default(''),
   kind: z.enum(['kiosk', 'station', 'scanner']).default('kiosk'),
   scope: z.enum(['event', 'branch']).default('event'),
+  // Open kiosks check people in on their own; a closed tablet needs a staff
+  // session (device_closed). Default open — current behaviour.
+  open_access: z.boolean().default(true),
 })
 
 /**
  * POST /api/events/:id/devices — enroll a kiosk, scanner or station.
  *
  * One tap creates the device `pending` and returns its one-time pairing code
- * (QR + text + link). The kiosk scans it and exchanges the code for the
- * credential; the portal user names the device afterwards via the label-only
+ * as a QR, a text code and a link. The QR encodes the full kiosk URL so a
+ * camera scan opens the browser straight on the pairing screen — the code
+ * alone is not enough. The portal user names the device afterwards via the
  * PATCH. Only the credential's SHA-256 hash is ever stored. A Station is
  * a staff-sign-in surface and holds no credential by design.
  */
@@ -129,6 +133,7 @@ export default defineEventHandler(async (event) => {
           label,
           kind: form.kind,
           scope: form.scope,
+          open_access: form.open_access,
           status: pairingCode ? 'pending' : 'active',
           credential_hash: null,
           credential_issued_at: null,
@@ -139,14 +144,20 @@ export default defineEventHandler(async (event) => {
         },
       },
     )
+    // The QR carries the whole pairing URL: a tablet camera opens the kiosk
+    // page with the code ready to exchange. The bare code is not openable.
+    const base = String(useRuntimeConfig(event).public?.siteUrl ?? '').replace(/\/+$/, '')
+    const pairingPath = pairingCode
+      ? `/events/${id}/kiosk#pair=${encodeURIComponent(pairingCode)}`
+      : null
     return {
       data: {
         device: safeDevice(created.data),
         pairingCode,
-        pairingPath: pairingCode
-          ? `/events/${id}/kiosk#pair=${encodeURIComponent(pairingCode)}`
+        pairingPath,
+        pairingQrSvg: pairingCode
+          ? qrSvgForText(base ? `${base}${pairingPath}` : pairingCode)
           : null,
-        pairingQrSvg: pairingCode ? qrSvgForText(pairingCode) : null,
       },
     }
   } catch (error) {
