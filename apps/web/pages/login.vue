@@ -21,7 +21,9 @@ const fieldErrors = ref<Record<string, string>>({})
 
 const redirectTo = computed(() => {
   const value = route.query.redirect
-  return typeof value === 'string' && value.startsWith('/') ? value : '/dashboard'
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
+    ? value
+    : '/dashboard'
 })
 
 async function submit() {

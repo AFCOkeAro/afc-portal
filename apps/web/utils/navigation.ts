@@ -390,6 +390,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Tags',
+    to: '/tags',
+    icon: 'i-lucide-tags',
+    requires: ['people', 'update'],
+    group: 'people',
+    inSidebar: true,
+  },
+  {
     label: 'Worker claims',
     to: '/workers/claims',
     icon: 'i-lucide-badge-check',

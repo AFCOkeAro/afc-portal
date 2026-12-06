@@ -290,6 +290,28 @@ async function markVerified(): Promise<void> {
 const tagInput = ref('')
 const tagBusy = ref(false)
 const tagError = ref('')
+const tagSuggestions = ref<string[]>([])
+
+async function loadTagSuggestions(): Promise<void> {
+  if (!canUpdatePeople.value) return
+  try {
+    const response = await api.get<{ data: Array<{ name: string }> }>('/api/tags')
+    const owned = new Set((person.value?.tags ?? []).map((tag) => String(tag)))
+    tagSuggestions.value = (response.data ?? [])
+      .map((row) => String(row.name ?? ''))
+      .filter((tag) => tag !== '' && !owned.has(tag))
+  } catch {
+    tagSuggestions.value = []
+  }
+}
+
+watch(
+  () => person.value?.tags,
+  () => {
+    void loadTagSuggestions()
+  },
+  { immediate: true },
+)
 
 async function changeTags(
   mode: 'add-tags' | 'remove-tags',
@@ -1109,9 +1131,13 @@ async function toggleStatus(): Promise<void> {
                     v-model="tagInput"
                     class="max-w-xs flex-1"
                     placeholder="usher, choir…"
+                    list="person-tag-suggestions"
                     aria-label="New tag"
                     @keyup.enter="addTag"
                   />
+                  <datalist id="person-tag-suggestions">
+                    <option v-for="name in tagSuggestions" :key="name" :value="name" />
+                  </datalist>
                   <UButton
                     label="Add tag"
                     :loading="tagBusy"
