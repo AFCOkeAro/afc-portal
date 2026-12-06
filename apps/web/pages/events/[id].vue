@@ -81,6 +81,7 @@ const showBlessingForm = ref(false)
 const showWalkinForm = ref(false)
 const showGroupForm = ref(false)
 const showComms = ref(false)
+const showInviteGaps = ref(false)
 const managingRegistration = ref<RegistrationRow | null>(null)
 const sendingRegistration = ref<RegistrationRow | null>(null)
 const showSendOpen = computed({
@@ -3911,6 +3912,15 @@ watch(
               label="Message registrations"
               @click="showComms = true"
             />
+            <UButton
+              v-if="canUpdateRegistrations"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-user-plus"
+              label="Invite not registered"
+              @click="showInviteGaps = true"
+            />
           </span>
         </div>
 
@@ -7116,6 +7126,12 @@ watch(
         :event-title="event.title"
         :registrations="event.registrations"
         :selected-ids="selectedRegistrationIds"
+        @sent="afterRegistrationSaved()"
+      />
+      <EventInviteGapsModal
+        v-model:open="showInviteGaps"
+        :event-id="event.id"
+        :event-title="event.title"
         @sent="afterRegistrationSaved()"
       />
       <RegistrationSendModal
