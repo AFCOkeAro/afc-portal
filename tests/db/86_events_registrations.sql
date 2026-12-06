@@ -386,6 +386,10 @@ ALTER TABLE event_speakers DROP CONSTRAINT IF EXISTS event_speakers_registration
 ALTER TABLE event_rooms DROP CONSTRAINT IF EXISTS event_rooms_event_fkey;
 ALTER TABLE event_room_allocations DROP CONSTRAINT IF EXISTS event_room_allocations_event_fkey;
 ALTER TABLE event_room_allocations DROP CONSTRAINT IF EXISTS event_room_allocations_registration_fkey;
+-- AFC sessions epic: 0130 hangs speaker junctions off sessions and
+-- activities; park them so the 0023 down below can drop its referents.
+DROP TABLE IF EXISTS session_activity_speakers;
+DROP TABLE IF EXISTS attendance_session_speakers;
 \i services/directus/schema/migrations/rollback/20261020_0023_attendance_sessions.down.sql
 
 DO $$
@@ -453,6 +457,9 @@ RESET ROLE;
 
 -- AFC-1400: restore the 0088 schedule detail after the bare 0023 re-apply.
 \i services/directus/schema/migrations/20261202_0088_session_schedule_details.sql
+
+-- AFC sessions epic: restore the parked 0130 junctions.
+\i services/directus/schema/migrations/20261206_0130_session_speakers.sql
 
 -- Restore the 0098 spend categories and programme types (after 0023/0088
 -- rebuilt attendance_sessions; 0098 widens its session_type CHECK).

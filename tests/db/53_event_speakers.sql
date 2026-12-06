@@ -133,6 +133,10 @@ ALTER TABLE IF EXISTS event_resources DROP CONSTRAINT IF EXISTS event_resources_
 ALTER TABLE IF EXISTS session_activities DROP CONSTRAINT IF EXISTS session_activities_speaker_fkey;
 -- AFC-1400: 0088 links attendance_sessions to this table; park that FK too.
 ALTER TABLE IF EXISTS attendance_sessions DROP CONSTRAINT IF EXISTS attendance_sessions_speaker_fkey;
+-- AFC sessions epic: 0130 hangs speaker junctions off this table; park them
+-- so the down script can drop its referent. Restored after re-apply below.
+DROP TABLE IF EXISTS session_activity_speakers;
+DROP TABLE IF EXISTS attendance_session_speakers;
 
 \i services/directus/schema/migrations/rollback/20261028_0053_event_speakers.down.sql
 
@@ -173,6 +177,10 @@ BEGIN
       FOREIGN KEY (speaker) REFERENCES event_speakers(id) ON DELETE SET NULL;
   END IF;
 END $$;
+
+-- AFC sessions epic: restore the parked 0130 junctions now
+-- event_speakers is back.
+\i services/directus/schema/migrations/20261206_0130_session_speakers.sql
 
 DO $$
 BEGIN

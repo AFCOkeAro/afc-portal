@@ -170,7 +170,13 @@ const editError = ref('')
 const newItem = ref<
   Record<
     string,
-    { activity_type: string; title: string; duration: string; speaker: string; speakers: string[] }
+    {
+      activity_type: string
+      title: string
+      duration: string
+      speaker: string
+      speakers: string[]
+    }
   >
 >({})
 const itemSaving = ref(false)
@@ -235,7 +241,12 @@ function sessionSpeakerNames(row: {
   speakers?: string[] | null
   speaker?: string | null
 }): string {
-  const ids = row.speakers && row.speakers.length > 0 ? row.speakers : row.speaker ? [row.speaker] : []
+  const ids =
+    row.speakers && row.speakers.length > 0
+      ? row.speakers
+      : row.speaker
+        ? [row.speaker]
+        : []
   return speakerNamesOf(ids)
 }
 
@@ -269,7 +280,9 @@ function toggleDay(day: string): void {
 }
 
 /** Kanban: pick a day, columns are its venues running side by side. */
-const kanbanDays = computed(() => sessionsByDay.value.map(([day]: [string, ScheduleSession[]]) => day))
+const kanbanDays = computed(() =>
+  sessionsByDay.value.map(([day]: [string, ScheduleSession[]]) => day),
+)
 const kanbanSessions = computed(() =>
   sortedSessions.value.filter((session: ScheduleSession) =>
     kanbanDay.value ? session.session_date === kanbanDay.value : true,
@@ -519,7 +532,13 @@ function itemDraft(sessionId: string): {
 } {
   const found = newItem.value[sessionId]
   if (found) return found
-  const draft = { activity_type: 'music', title: '', duration: '', speaker: '', speakers: [] as string[] }
+  const draft = {
+    activity_type: 'music',
+    title: '',
+    duration: '',
+    speaker: '',
+    speakers: [] as string[],
+  }
   newItem.value = { ...newItem.value, [sessionId]: draft }
   return draft
 }
@@ -543,7 +562,13 @@ async function addItem(sessionId: string): Promise<void> {
     })
     newItem.value = {
       ...newItem.value,
-      [sessionId]: { activity_type: 'music', title: '', duration: '', speaker: '', speakers: [] as string[] },
+      [sessionId]: {
+        activity_type: 'music',
+        title: '',
+        duration: '',
+        speaker: '',
+        speakers: [] as string[],
+      },
     }
     await loadActivities(sessionId)
   } catch (cause) {
