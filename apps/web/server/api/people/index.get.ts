@@ -77,6 +77,7 @@ const PERSON_FIELDS = [
   'institution',
   'graduation_year',
   'post_tertiary_status',
+  'tags',
   'member_origin',
   'other_area',
   'other_branch',
@@ -123,6 +124,7 @@ export default defineEventHandler(async (event) => {
   // Annual profile check (AFC-1367 phase 3): the list is the staff report.
   // `due` includes rows that have never been verified, so a new member and a
   // lapsed member appear in the same work queue. Several values union.
+  const personTags = multiQueryValues(query.tags)
   const profileVerifications = multiQueryValues(query.profile_verification, {
     allowed: ['due', 'verified', 'never'],
     code: 'invalid_profile_verification',
@@ -226,6 +228,9 @@ export default defineEventHandler(async (event) => {
           : { household: { _eq: household } }
         : undefined,
       departmentPersonIds ? { id: { _in: departmentPersonIds } } : undefined,
+      personTags
+        ? { _or: personTags.map((tag) => ({ tags: { _contains: tag } })) }
+        : undefined,
       profileVerifications
         ? { _or: profileVerifications.map(profilePredicate) }
         : undefined,
