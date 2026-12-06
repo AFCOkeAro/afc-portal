@@ -1,4 +1,5 @@
 import { sessionActivityPatchSchema } from '@afc/shared'
+import { directusAdminToken } from '../../../utils/directus-admin'
 import {
   findScopedItem,
   getPortalScope,
@@ -7,6 +8,10 @@ import {
   throwValidation,
   updateItem,
 } from '../../../utils/portal'
+import {
+  assertSpeakersForEvent,
+  writeActivitySpeakers,
+} from '../../../utils/session-speakers'
 
 /**
  * PATCH /api/attendance/activities/:id — retitle, retype, reorder or
@@ -40,7 +45,7 @@ export default defineEventHandler(async (event) => {
     const parsed = sessionActivityPatchSchema.safeParse(await readBody(event))
     if (!parsed.success) throwValidation(parsed.error)
     const form = parsed.data
-    if (form.speaker) {
+    if (form.speaker && !form.speakers) {
       const speaker = await findScopedItem<{ id: string; event: string }>(
         event,
         scope,
@@ -56,7 +61,24 @@ export default defineEventHandler(async (event) => {
         })
       }
     }
-    if (Object.keys(form).length === 0) {
+    // Multi-speaker (0130): an explicit set wins and mirrors its first into
+    // the legacy column; a lone legacy speaker syncs the set (cleared when
+    // the legacy value is cleared).
+    let speakerIds: string[] | null = null
+    let legacySpeaker: string | null | undefined
+    if (form.speakers !== undefined) {
+      speakerIds = await assertSpeakersForEvent(
+        event,
+        scope,
+        form.speakers,
+        session.event,
+      )
+      legacySpeaker = speakerIds[0] ?? null
+    } else if (form.speaker !== undefined) {
+      legacySpeaker = form.speaker ?? null
+      speakerIds = form.speaker ? [String(form.speaker)] : []
+    }
+    if (Object.keys(form).length === 0 && speakerIds === null) {
       throw createError({
         statusCode: 400,
         statusMessage: 'Nothing to update',
@@ -79,9 +101,12 @@ export default defineEventHandler(async (event) => {
           ? { duration_minutes: form.duration_minutes ?? null }
           : {}),
         ...(form.notes !== undefined ? { notes: form.notes ?? null } : {}),
-        ...(form.speaker !== undefined ? { speaker: form.speaker ?? null } : {}),
+        ...(legacySpeaker !== undefined ? { speaker: legacySpeaker } : {}),
       },
     )
+    if (speakerIds !== null) {
+      await writeActivitySpeakers(event, await directusAdminToken(event), id, speakerIds)
+    }
     return { data: updated }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

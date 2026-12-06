@@ -1,4 +1,9 @@
 import { attendanceSessionFormSchema, headcountTotal } from '@afc/shared'
+import { directusAdminToken } from '../../utils/directus-admin'
+import {
+  assertSpeakersForEvent,
+  writeSessionSpeakers,
+} from '../../utils/session-speakers'
 import {
   createItem,
   findScopedItem,
@@ -47,6 +52,15 @@ export default defineEventHandler(async (event) => {
       })
     }
   }
+  // Multi-speaker (0130): validate the set, then mirror the first into the
+  // legacy column so older readers keep working.
+  const speakerIds = await assertSpeakersForEvent(
+    event,
+    scope,
+    form.speakers ?? (form.speaker ? [form.speaker] : []),
+    form.event ?? null,
+  )
+  const leadSpeaker = speakerIds[0] ?? form.speaker ?? null
 
   // AFC-566: the create hits the 0023 sessions register. A missing
   // table surfaces as DirectusAuthError — map it to the named store error,
@@ -66,7 +80,7 @@ export default defineEventHandler(async (event) => {
         start_time: form.start_time ?? null,
         end_time: form.end_time ?? null,
         venue: form.venue ?? null,
-        speaker: form.speaker ?? null,
+        speaker: leadSpeaker,
         join_url: form.join_url ?? null,
         public_visible: form.public_visible,
         requires_checkout: form.requires_checkout,
@@ -79,7 +93,15 @@ export default defineEventHandler(async (event) => {
         recorded_at: new Date().toISOString(),
       },
     )
-    return { data: { ...created, id: String(created.id) } }
+    if (speakerIds.length > 0) {
+      await writeSessionSpeakers(
+        event,
+        await directusAdminToken(event),
+        String(created.id),
+        speakerIds,
+      )
+    }
+    return { data: { ...created, id: String(created.id), speakers: speakerIds } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'attendance_store', '0023')

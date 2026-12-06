@@ -102,6 +102,11 @@ BEGIN
   DELETE FROM attendance_sessions WHERE id = v_session;
 END $test$;
 
+-- AFC sessions epic: 0130 hangs speaker junctions off this table; park them
+-- so the base down/up cycle below can rebuild the bare register.
+DROP TABLE IF EXISTS session_activity_speakers;
+DROP TABLE IF EXISTS attendance_session_speakers;
+
 \i services/directus/schema/migrations/rollback/20261028_0050_session_activities.down.sql
 
 DO $$
@@ -116,6 +121,9 @@ END $$;
 -- AFC-1400: 0083 builds on this table (the speaker link). The rollback above
 -- rebuilt the table bare, so re-apply the later additive slice.
 \i services/directus/schema/migrations/20261202_0083_session_activity_speaker.sql
+
+-- AFC sessions epic: restore the parked 0130 junctions.
+\i services/directus/schema/migrations/20261206_0130_session_speakers.sql
 
 DO $$
 BEGIN

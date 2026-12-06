@@ -2066,3 +2066,36 @@ body.afc .next-steps { padding: 0; }
   .afc-schedule__item { flex-direction: column; gap: 4px; }
   .afc-schedule__time { flex: none; }
 }
+.afc-schedule__venues { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--afc-space-3) 0 var(--afc-space-2); }
+.afc-schedule__chip {
+  padding: 6px 12px;
+  border: 1px solid var(--afc-ink-50);
+  border-radius: 999px;
+  background: var(--afc-paper-0);
+  color: var(--afc-ink-400);
+  font: inherit;
+  font-size: var(--afc-text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.afc-schedule__chip.is-active,
+.afc-schedule__chip:focus-visible {
+  background: var(--afc-blue-600);
+  border-color: var(--afc-blue-600);
+  color: #ffffff;
+  font-weight: 600;
+}
+.afc-schedule__slots { display: grid; gap: 12px; }
+.afc-schedule__slot { margin: 0; padding: 0; }
+.afc-schedule__parallel {
+  margin: 0 0 6px;
+  color: var(--afc-ink-400);
+  font-size: var(--afc-text-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.afc-schedule__list--parallel { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+@media (max-width: 640px) {
+  .afc-schedule__list--parallel { grid-template-columns: 1fr; }
+}

@@ -333,6 +333,10 @@ ALTER TABLE blessing_recipients DROP CONSTRAINT IF EXISTS blessing_recipients_ev
 ALTER TABLE session_activities DROP CONSTRAINT IF EXISTS session_activities_session_fkey;
 -- AFC-883: 0061 links event_resources to sessions the same way; park its FK too.
 ALTER TABLE event_resources DROP CONSTRAINT IF EXISTS event_resources_session_fkey;
+-- AFC sessions epic: 0130 hangs speaker junctions off sessions and
+-- activities; park them so the register drop below can proceed.
+DROP TABLE IF EXISTS session_activity_speakers;
+DROP TABLE IF EXISTS attendance_session_speakers;
 \i services/directus/schema/migrations/rollback/20261020_0023_attendance_sessions.down.sql
 
 DO $$
@@ -356,6 +360,9 @@ END $$;
 
 -- AFC-1400: 0088 adds the schedule detail columns after the base register.
 \i services/directus/schema/migrations/20261202_0088_session_schedule_details.sql
+
+-- AFC sessions epic: restore the parked 0130 junctions.
+\i services/directus/schema/migrations/20261206_0130_session_speakers.sql
 
 -- AFC-826: re-add the parked 0050 FK now the sessions register is back.
 ALTER TABLE session_activities ADD CONSTRAINT session_activities_session_fkey

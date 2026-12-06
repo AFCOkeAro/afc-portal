@@ -939,8 +939,20 @@
     var scheduleSlug = scheduleRoot.getAttribute('data-event') || ''
     var tabsEl = document.getElementById('afc-schedule-tabs')
     var daysEl = document.getElementById('afc-schedule-days')
+    var venuesEl = document.getElementById('afc-schedule-venues')
+    // The venues row is created client-side so older templates without the
+    // container still get venue filtering.
+    if (!venuesEl && daysEl && daysEl.parentNode) {
+      venuesEl = document.createElement('div')
+      venuesEl.id = 'afc-schedule-venues'
+      venuesEl.className = 'afc-schedule__venues'
+      venuesEl.setAttribute('role', 'group')
+      venuesEl.setAttribute('aria-label', 'Filter by venue')
+      daysEl.parentNode.insertBefore(venuesEl, daysEl)
+    }
     var scheduleDays = {}
     var scheduleDay = ''
+    var scheduleVenue = ''
     var scheduleData = []
 
     function scheduleDayLabel(value) {
@@ -957,52 +969,153 @@
       return value ? String(value).slice(0, 5) : ''
     }
 
+    function scheduleSpeakers(row) {
+      if (Array.isArray(row.speaker_names) && row.speaker_names.length) {
+        return row.speaker_names.filter(Boolean).join(', ')
+      }
+      if (Array.isArray(row.speakers) && row.speakers.length) {
+        return row.speakers.filter(Boolean).join(', ')
+      }
+      return row.speaker || ''
+    }
+
+    function dayVenues(day) {
+      var seen = {}
+      scheduleData.forEach(function (row) {
+        if (row.session_date === day && row.venue) seen[row.venue] = true
+      })
+      return Object.keys(seen).sort()
+    }
+
+    function renderScheduleVenues() {
+      if (!venuesEl) return
+      venuesEl.textContent = ''
+      var venues = dayVenues(scheduleDay)
+      if (!venues.length) return
+      var all = document.createElement('button')
+      all.type = 'button'
+      all.className = 'afc-schedule__chip' + (scheduleVenue === '' ? ' is-active' : '')
+      all.textContent = 'All venues'
+      all.setAttribute('aria-pressed', scheduleVenue === '' ? 'true' : 'false')
+      all.addEventListener('click', function () {
+        scheduleVenue = ''
+        renderScheduleVenues()
+        renderScheduleDay()
+      })
+      venuesEl.appendChild(all)
+      venues.forEach(function (venue) {
+        var chip = document.createElement('button')
+        chip.type = 'button'
+        chip.className = 'afc-schedule__chip' + (scheduleVenue === venue ? ' is-active' : '')
+        chip.textContent = venue
+        chip.setAttribute('aria-pressed', scheduleVenue === venue ? 'true' : 'false')
+        chip.addEventListener('click', function () {
+          scheduleVenue = scheduleVenue === venue ? '' : venue
+          renderScheduleVenues()
+          renderScheduleDay()
+        })
+        venuesEl.appendChild(chip)
+      })
+    }
+
+    function scheduleCard(row) {
+      var item = document.createElement('li')
+      item.className = 'afc-schedule__item'
+      var time = document.createElement('span')
+      time.className = 'afc-schedule__time'
+      time.textContent =
+        scheduleTime(row.start_time) +
+        (row.end_time ? '–' + scheduleTime(row.end_time) : '')
+      var copy = document.createElement('div')
+      var title = document.createElement('p')
+      title.className = 'afc-schedule__title'
+      title.textContent = row.session_name || 'Session'
+      copy.appendChild(title)
+      var meta = document.createElement('p')
+      meta.className = 'afc-schedule__meta'
+      meta.textContent = [row.venue, scheduleSpeakers(row)].filter(Boolean).join(' · ')
+      if (meta.textContent) copy.appendChild(meta)
+      if (row.join_url) {
+        var join = document.createElement('a')
+        join.className = 'afc-schedule__join'
+        join.href = row.join_url
+        join.target = '_blank'
+        join.rel = 'noopener'
+        join.textContent = 'Join this session'
+        copy.appendChild(join)
+      }
+      item.appendChild(time)
+      item.appendChild(copy)
+      return item
+    }
+
+    function timeKey(row) {
+      return scheduleTime(row.start_time) + '|' + scheduleTime(row.end_time)
+    }
+
     function renderScheduleDay() {
       if (!daysEl) return
       daysEl.textContent = ''
       var rows = scheduleData.filter(function (row) {
-        return row.session_date === scheduleDay
+        if (row.session_date !== scheduleDay) return false
+        if (scheduleVenue && row.venue !== scheduleVenue) return false
+        return true
       })
       if (!rows.length) {
         var empty = document.createElement('p')
         empty.className = 'afc-body'
-        empty.textContent = 'No sessions published for this day yet.'
+        empty.textContent = scheduleVenue
+          ? 'No sessions in this venue on this day yet.'
+          : 'No sessions published for this day yet.'
         daysEl.appendChild(empty)
         return
       }
-      var list = document.createElement('ul')
-      list.className = 'afc-schedule__list'
+      // A venue filter narrows to one room: keep the flat chronological list.
+      if (scheduleVenue) {
+        var flat = document.createElement('ul')
+        flat.className = 'afc-schedule__list'
+        rows.forEach(function (row) {
+          flat.appendChild(scheduleCard(row))
+        })
+        daysEl.appendChild(flat)
+        return
+      }
+      // Otherwise group by time: sessions sharing a slot run in parallel and
+      // render side by side, one card per venue.
+      var slots = {}
+      var order = []
       rows.forEach(function (row) {
-        var item = document.createElement('li')
-        item.className = 'afc-schedule__item'
-        var time = document.createElement('span')
-        time.className = 'afc-schedule__time'
-        time.textContent =
-          scheduleTime(row.start_time) +
-          (row.end_time ? '–' + scheduleTime(row.end_time) : '')
-        var copy = document.createElement('div')
-        var title = document.createElement('p')
-        title.className = 'afc-schedule__title'
-        title.textContent = row.session_name || 'Session'
-        copy.appendChild(title)
-        var meta = document.createElement('p')
-        meta.className = 'afc-schedule__meta'
-        meta.textContent = [row.venue, row.speaker].filter(Boolean).join(' · ')
-        if (meta.textContent) copy.appendChild(meta)
-        if (row.join_url) {
-          var join = document.createElement('a')
-          join.className = 'afc-schedule__join'
-          join.href = row.join_url
-          join.target = '_blank'
-          join.rel = 'noopener'
-          join.textContent = 'Join this session'
-          copy.appendChild(join)
+        var key = timeKey(row)
+        if (!slots[key]) {
+          slots[key] = []
+          order.push(key)
         }
-        item.appendChild(time)
-        item.appendChild(copy)
-        list.appendChild(item)
+        slots[key].push(row)
       })
-      daysEl.appendChild(list)
+      order.sort()
+      var wrap = document.createElement('div')
+      wrap.className = 'afc-schedule__slots'
+      order.forEach(function (key) {
+        var group = slots[key]
+        var parallel = group.length > 1
+        var block = document.createElement('div')
+        block.className = 'afc-schedule__slot' + (parallel ? ' is-parallel' : '')
+        if (parallel) {
+          var badge = document.createElement('p')
+          badge.className = 'afc-schedule__parallel'
+          badge.textContent = 'Running in parallel'
+          block.appendChild(badge)
+        }
+        var list = document.createElement('ul')
+        list.className =
+          'afc-schedule__list' + (parallel ? ' afc-schedule__list--parallel' : '')
+        group.forEach(function (row) {
+          list.appendChild(scheduleCard(row))
+        })
+        block.appendChild(list)
+        wrap.appendChild(block)
+      })
+      daysEl.appendChild(wrap)
     }
 
     function renderScheduleTabs() {
@@ -1017,7 +1130,9 @@
         button.textContent = scheduleDayLabel(day)
         button.addEventListener('click', function () {
           scheduleDay = day
+          scheduleVenue = ''
           renderScheduleTabs()
+          renderScheduleVenues()
           renderScheduleDay()
         })
         tabsEl.appendChild(button)
@@ -1069,7 +1184,9 @@
       })
       var days = Object.keys(scheduleDays).sort()
       scheduleDay = days.length ? days[0] : ''
+      scheduleVenue = ''
       renderScheduleTabs()
+      renderScheduleVenues()
       renderScheduleDay()
     }
 

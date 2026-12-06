@@ -60,6 +60,8 @@ export const attendanceSessionFormSchema = z.object({
   end_time: optionalTime(),
   venue: optionalText(200),
   speaker: optionalText(36),
+  /** Multi-speaker (0130): the full set; the legacy speaker mirrors the first. */
+  speakers: z.array(z.string().trim().min(1).max(36)).max(20).optional(),
   /** Hybrid breakout link; empty means the single event link/venue applies. */
   join_url: optionalText(500),
   public_visible: z.boolean().default(true),
@@ -86,6 +88,8 @@ export const attendanceSessionSchedulePatchSchema = z.object({
   end_time: z.union([timeSchema, z.literal(''), z.null()]).optional(),
   venue: clearableText(200),
   speaker: clearableText(36),
+  /** Multi-speaker (0130): absent leaves the set alone; [] clears it. */
+  speakers: z.array(z.string().trim().min(1).max(36)).max(20).optional(),
   join_url: clearableText(500),
   public_visible: z.boolean().optional(),
   requires_checkout: z.boolean().optional(),
@@ -248,6 +252,8 @@ export const sessionActivityFormSchema = z.object({
   notes: optionalText(2000),
   /** Optional speaker booking this item belongs to (0083). */
   speaker: z.union([z.string().trim().max(36), z.null()]).optional(),
+  /** Multi-speaker (0130): the full set; the legacy speaker mirrors the first. */
+  speakers: z.array(z.string().trim().min(1).max(36)).max(20).optional(),
 })
 export type SessionActivityForm = z.infer<typeof sessionActivityFormSchema>
 export const sessionActivityPatchSchema = sessionActivityFormSchema.partial()

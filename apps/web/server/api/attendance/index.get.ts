@@ -8,6 +8,8 @@ import {
   scopeFilter,
   throwStoreUnavailable,
 } from '../../utils/portal'
+import { directusAdminToken } from '../../utils/directus-admin'
+import { readSessionSpeakers } from '../../utils/session-speakers'
 
 const FIELDS = [
   'id',
@@ -134,12 +136,26 @@ export default defineEventHandler(async (event) => {
   }
 
   const names = await branchNames(event, scope)
+  // Multi-speaker (0130): one junction read for the whole page. Best-effort
+  // like the split totals below — a missing grant degrades to the legacy
+  // single speaker column, never a failed list.
+  let speakerSets = new Map<string, string[]>()
+  try {
+    speakerSets = await readSessionSpeakers(
+      event,
+      await directusAdminToken(event),
+      result.data.map((row) => String(row.id)),
+    )
+  } catch {
+    speakerSets = new Map<string, string[]>()
+  }
   const rows = result.data.map((row) => ({
     ...row,
     id: String(row.id),
     branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
     records_count: counts.get(String(row.id)) ?? 0,
     split_total: splitTotals.get(String(row.id)) ?? null,
+    speakers: speakerSets.get(String(row.id)) ?? [],
   }))
 
   return { data: rows, meta: result.meta }

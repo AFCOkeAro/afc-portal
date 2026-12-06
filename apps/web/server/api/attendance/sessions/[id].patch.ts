@@ -1,4 +1,9 @@
 import { attendanceSessionSchedulePatchSchema } from '@afc/shared'
+import { directusAdminToken } from '../../../utils/directus-admin'
+import {
+  assertSpeakersForEvent,
+  writeSessionSpeakers,
+} from '../../../utils/session-speakers'
 import {
   findScopedItem,
   getPortalScope,
@@ -67,7 +72,7 @@ export default defineEventHandler(async (event) => {
     if (form.requires_checkout !== undefined)
       patch.requires_checkout = form.requires_checkout
 
-    if (Object.keys(patch).length === 0) {
+    if (Object.keys(patch).length === 0 && form.speakers === undefined) {
       throw createError({
         statusCode: 400,
         statusMessage: 'Nothing to update',
@@ -99,13 +104,35 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    const updated = await updateItem<Record<string, unknown>>(
-      event,
-      scope,
-      'attendance_sessions',
-      id,
-      patch,
-    )
+    // Multi-speaker (0130): an explicit set wins and mirrors its first into
+    // the legacy column; a lone legacy speaker syncs the set so old clients
+    // cannot leave the junction stale.
+    let speakerIds: string[] | null = null
+    if (form.speakers !== undefined) {
+      speakerIds = await assertSpeakersForEvent(
+        event,
+        scope,
+        form.speakers,
+        session.event,
+      )
+      patch.speaker = speakerIds[0] ?? null
+    } else if (form.speaker !== undefined) {
+      speakerIds = patch.speaker ? [String(patch.speaker)] : []
+    }
+
+    let updated: Record<string, unknown> = { id }
+    if (Object.keys(patch).length > 0) {
+      updated = await updateItem<Record<string, unknown>>(
+        event,
+        scope,
+        'attendance_sessions',
+        id,
+        patch,
+      )
+    }
+    if (speakerIds !== null) {
+      await writeSessionSpeakers(event, await directusAdminToken(event), id, speakerIds)
+    }
     return { data: updated }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

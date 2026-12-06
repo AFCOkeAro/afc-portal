@@ -1,5 +1,7 @@
 import type { H3Event } from 'h3'
 import { DirectusAuthError, directusFetch } from '../../../utils/directus'
+import { directusAdminToken } from '../../../utils/directus-admin'
+import { readSessionSpeakers, speakerDisplayNames } from '../../../utils/session-speakers'
 import { applyPublicCors } from '../../../utils/public-cors'
 import { isEventId } from '../../../utils/event-ids'
 
@@ -254,16 +256,39 @@ export default defineEventHandler(async (event: H3Event) => {
           limit: -1,
         },
       })
-      publicSchedule = sessions.data.map((session) => ({
-        id: session.id,
-        session_name: session.session_name,
-        session_date: session.session_date,
-        start_time: session.start_time,
-        end_time: session.end_time,
-        venue: session.venue,
-        speaker: session.speaker,
-        join_url: session.join_url,
-      }))
+      // Multi-speaker (0130): resolve the junction to display names so the
+      // public page never leaks a raw booking id. Best-effort: a failed
+      // lookup degrades to the legacy single speaker column.
+      let speakerSets = new Map<string, string[]>()
+      let names = new Map<string, string>()
+      try {
+        const adminToken = await directusAdminToken(event)
+        speakerSets = await readSessionSpeakers(
+          event,
+          adminToken,
+          (sessions.data ?? []).map((session) => String(session.id)),
+        )
+        const allSpeakerIds = [...new Set([...speakerSets.values()].flat())]
+        names = await speakerDisplayNames(event, adminToken, allSpeakerIds)
+      } catch {
+        speakerSets = new Map<string, string[]>()
+        names = new Map<string, string>()
+      }
+      publicSchedule = sessions.data.map((session) => {
+        const ids = speakerSets.get(String(session.id)) ?? []
+        return {
+          id: session.id,
+          session_name: session.session_name,
+          session_date: session.session_date,
+          start_time: session.start_time,
+          end_time: session.end_time,
+          venue: session.venue,
+          speaker: session.speaker,
+          speakers: ids,
+          speaker_names: ids.map((speakerId) => names.get(speakerId) ?? 'Speaker'),
+          join_url: session.join_url,
+        }
+      })
     } catch {
       publicSchedule = []
     }
