@@ -210,6 +210,7 @@ export default defineEventHandler(async (event) => {
       providerReference: outcome.providerReference,
       errorDetail: outcome.accepted ? null : (outcome.error ?? 'whatsapp_failed'),
       messageRef: String(template.provider_template_id).trim(),
+      event: String(registration.event ?? ''),
     }).catch(() => null)
   }
 

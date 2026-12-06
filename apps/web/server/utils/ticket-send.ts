@@ -263,6 +263,7 @@ export async function sendTicketEmailDelivery(
         status: 'failed',
         errorDetail: 'ticket_email_failed',
         messageRef: commsRef,
+        event: row.event ?? eventRow.id,
       }).catch(() => null)
     }
     throw createError({
@@ -278,6 +279,7 @@ export async function sendTicketEmailDelivery(
       consentBasis: commsConsent,
       status: 'sent',
       messageRef: commsRef,
+      event: row.event ?? eventRow.id,
     }).catch(() => null)
   }
 
@@ -499,6 +501,7 @@ export async function sendTicketWhatsappDelivery(
       providerReference: outcome.providerReference,
       errorDetail: outcome.accepted ? null : (outcome.error ?? 'whatsapp_failed'),
       messageRef: logComms?.messageRef ?? template.providerTemplateId,
+      event: row.event ?? eventRow.id,
     }).catch(() => null)
   }
   return {

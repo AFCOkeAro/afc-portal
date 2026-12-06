@@ -70,6 +70,8 @@ export default defineEventHandler(async (event) => {
   const to = typeof query.to === 'string' && query.to ? query.to : undefined
   const campaign =
     typeof query.campaign === 'string' && query.campaign ? query.campaign : undefined
+  const eventId =
+    typeof query.event === 'string' && query.event ? query.event : undefined
   // Contact search only when the grant exposes contact_value; otherwise the
   // filter is ignored rather than leaking through an existence oracle.
   const canSeeContact = visibleFields(scope, 'communication_recipients', [
@@ -80,24 +82,28 @@ export default defineEventHandler(async (event) => {
       ? query.search.trim()
       : undefined
 
-  // Campaign lives on the header, not the row: resolve matching header ids
-  // first, then constrain recipients to them. A campaign with no sends
-  // returns an empty page rather than every row.
-  let campaignCommunications: string[] | null = null
-  if (campaign) {
-    const headersForCampaign = await listItems<{ id: string }>(
+  // Campaign and event live on the header, not the row: resolve matching
+  // header ids first, then constrain recipients to them. A campaign or
+  // event with no sends returns an empty page rather than every row.
+  let headerCommunications: string[] | null = null
+  const headerFilter = mergeFilters(
+    campaign ? { campaign: { _eq: campaign } } : undefined,
+    eventId ? { event: { _eq: eventId } } : undefined,
+  )
+  if (campaign || eventId) {
+    const headersForFilter = await listItems<{ id: string }>(
       event,
       scope,
       'communications',
       {
-        filter: mergeFilters({ campaign: { _eq: campaign } }, scopeFilter(scope)),
+        filter: mergeFilters(headerFilter, scopeFilter(scope)),
         fields: ['id'],
         limit: -1,
       },
     )
-    campaignCommunications = headersForCampaign.data.map((row) => String(row.id))
-    if (campaignCommunications.length === 0) {
-      return { data: [], meta: { page, limit, total: 0 } }
+    headerCommunications = headersForFilter.data.map((row) => String(row.id))
+    if (headerCommunications.length === 0) {
+      return { data: [], meta: { total: 0, page, limit } }
     }
   }
 
@@ -112,8 +118,8 @@ export default defineEventHandler(async (event) => {
         from ? { created_at: { _gte: from } } : undefined,
         to ? { created_at: { _lte: to } } : undefined,
         search ? { contact_value: { _contains: search } } : undefined,
-        campaignCommunications
-          ? { communication: { _in: campaignCommunications } }
+        headerCommunications
+          ? { communication: { _in: headerCommunications } }
           : undefined,
         scopeFilter(scope),
       ),

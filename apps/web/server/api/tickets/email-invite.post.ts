@@ -204,6 +204,7 @@ export default defineEventHandler(async (event) => {
         status: 'failed',
         errorDetail: 'invite_email_failed',
         messageRef: 'event_invite_email',
+        event: String(registration.event ?? eventRow?.id ?? ''),
       }).catch(() => null)
     }
     throw createError({
@@ -220,6 +221,7 @@ export default defineEventHandler(async (event) => {
       consentBasis: 'inviter_vouched',
       status: 'sent',
       messageRef: 'event_invite_email',
+    event: String(registration.event ?? eventRow?.id ?? ''),
     }).catch(() => null)
   }
 

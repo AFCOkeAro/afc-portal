@@ -626,7 +626,7 @@ export default defineEventHandler(async (event) => {
     seam: whatsappSeam,
     log: (line) => console.info(line),
     logComms: whatsappEnv
-      ? { serverToken, messageRef: TICKET_WHATSAPP_TEMPLATE_KEY }
+      ? { serverToken, messageRef: TICKET_WHATSAPP_TEMPLATE_KEY, eventId: form.event }
       : undefined,
   })
 
