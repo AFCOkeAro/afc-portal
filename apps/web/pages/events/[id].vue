@@ -1704,11 +1704,15 @@ const filteredRegs = computed<RegistrationRow[]>(() => {
       !regAgeGroups.value.includes(row.age_group ?? '')
     )
       return false
-    if (
-      regCategories.value.length > 0 &&
-      !regCategories.value.includes(row.participant_category ?? 'participant')
-    )
-      return false
+    if (regCategories.value.length > 0) {
+      // Multi-tag (0129): a volunteer who also speaks matches both filters.
+      const tags: string[] = [
+        row.participant_category ?? 'participant',
+        ...(row.extra_categories ?? []),
+      ]
+      if (!regCategories.value.some((category: string) => tags.includes(category)))
+        return false
+    }
     if (!needle) return true
     const haystack = [
       row.ticket_code,
@@ -1717,6 +1721,9 @@ const filteredRegs = computed<RegistrationRow[]>(() => {
       row.phone,
       branchNameOf.value(row.branch),
       PARTICIPANT_CATEGORY_LABELS[row.participant_category ?? 'participant'],
+      ...(row.extra_categories ?? []).map(
+        (tag) => PARTICIPANT_CATEGORY_LABELS[tag] ?? tag,
+      ),
     ]
       .filter(Boolean)
       .join(' ')
@@ -1829,6 +1836,45 @@ async function updateSelectedCategory(): Promise<void> {
       try {
         await api.patch(`/api/events/registrations/${rowId}`, {
           participant_category: bulkCategory.value,
+        })
+        updated += 1
+      } catch (cause) {
+        if (cause instanceof ApiRequestError) skipped += 1
+        else throw cause
+      }
+    }
+    bulkMessage.value = `${updated} updated${skipped ? `, ${skipped} skipped` : ''}.`
+    selectedRegs.value = new Set()
+    await refresh()
+  } finally {
+    bulkUpdating.value = false
+  }
+}
+
+/* Mass tag add/remove (0129 multi-tag). The primary category stays on its own
+ * control above; tags layer on top so a volunteer can also be a speaker.
+ * Each row goes through the single-registration route, which drops the
+ * primary value from the tag set so the two can never disagree. */
+const bulkTag = ref<ParticipantCategory>('speaker')
+async function updateSelectedTags(mode: 'add' | 'remove'): Promise<void> {
+  const ids = [...selectedRegs.value]
+  if (ids.length === 0) return
+  const byId = new Map(
+    (event.value?.registrations ?? []).map((row: RegistrationRow) => [row.id, row]),
+  )
+  bulkUpdating.value = true
+  bulkMessage.value = ''
+  let updated = 0
+  let skipped = 0
+  try {
+    for (const rowId of ids) {
+      try {
+        const row = byId.get(rowId)
+        const current = new Set(row?.extra_categories ?? [])
+        if (mode === 'add') current.add(bulkTag.value)
+        else current.delete(bulkTag.value)
+        await api.patch(`/api/events/registrations/${rowId}`, {
+          extra_categories: [...current],
         })
         updated += 1
       } catch (cause) {
@@ -4097,6 +4143,14 @@ watch(
                       ]
                     }}
                   </UBadge>
+                  <UBadge
+                    v-for="tag in registration.extra_categories ?? []"
+                    :key="tag"
+                    color="primary"
+                    variant="subtle"
+                  >
+                    +{{ PARTICIPANT_CATEGORY_LABELS[tag] ?? tag }}
+                  </UBadge>
                   <UBadge v-if="registration.visitor" color="warning" variant="subtle">
                     Visitor
                   </UBadge>
@@ -4246,6 +4300,14 @@ watch(
                           }}
                         </UBadge>
                         <UBadge
+                          v-for="tag in registration.extra_categories ?? []"
+                          :key="tag"
+                          color="primary"
+                          variant="subtle"
+                        >
+                          +{{ PARTICIPANT_CATEGORY_LABELS[tag] ?? tag }}
+                        </UBadge>
+                        <UBadge
                           v-if="registration.visitor"
                           color="warning"
                           variant="subtle"
@@ -4313,6 +4375,30 @@ watch(
                 :loading="bulkUpdating"
                 :disabled="selectedRegs.size === 0"
                 @click="updateSelectedCategory()"
+              />
+              <USelect
+                v-model="bulkTag"
+                :items="bulkCategoryOptions"
+                size="sm"
+                aria-label="Extra tag for selected registrations"
+              />
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="outline"
+                label="Add tag"
+                :loading="bulkUpdating"
+                :disabled="selectedRegs.size === 0"
+                @click="updateSelectedTags('add')"
+              />
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                label="Remove tag"
+                :loading="bulkUpdating"
+                :disabled="selectedRegs.size === 0"
+                @click="updateSelectedTags('remove')"
               />
               <USelect
                 v-model="bulkStatus"

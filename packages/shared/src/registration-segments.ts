@@ -1,15 +1,18 @@
 /**
- * Registration communication segments (AFC-1352).
+ * Registration communication segments (AFC-1352; multi-tag 0129).
  *
  * One source for the list filter, the compose modal and the server route, so
  * "who is in this segment" cannot drift between the preview and the send.
  *
  * Segments read only fields the registrations list already carries:
- * `registration_status` for check-in/no-show and `participant_category` for
- * speakers/senior friends/volunteers. "Selected" is resolved by the caller
- * against the selected ids; it is not a property of a row.
+ * `registration_status` for check-in/no-show and `participant_category` plus
+ * `extra_categories` for speakers/senior friends/volunteers. A row belongs to
+ * a tag segment when the primary category OR any secondary tag names it, so a
+ * volunteer who also speaks appears under both. "Selected" is resolved by the
+ * caller against the selected ids; it is not a property of a row.
  */
 import type { EventRegistration, ParticipantCategory } from './types'
+import { isParticipantCategory } from './types'
 
 export const REGISTRATION_SEGMENTS = [
   'selected',
@@ -37,6 +40,7 @@ export const REGISTRATION_SEGMENT_LABELS: Record<RegistrationSegment, string> = 
 export function registrationMatchesSegment(
   row: Pick<EventRegistration, 'registration_status'> & {
     participant_category?: ParticipantCategory | null
+    extra_categories?: ParticipantCategory[] | null
   },
   segment: RegistrationSegment,
 ): boolean {
@@ -48,12 +52,18 @@ export function registrationMatchesSegment(
     case 'no_show':
       return row.registration_status === 'no_show'
     case 'speaker':
-      return row.participant_category === 'speaker'
     case 'senior_friend':
-      return row.participant_category === 'senior_friend'
     case 'volunteer':
-      return row.participant_category === 'volunteer'
+      if (row.participant_category === segment) return true
+      return Array.isArray(row.extra_categories) && row.extra_categories.includes(segment)
     case 'selected':
       return false
   }
+}
+
+/** True for an array of known participant tags (0129 multi-tag writes). */
+export function isParticipantCategoryArray(
+  value: unknown,
+): value is ParticipantCategory[] {
+  return Array.isArray(value) && value.every((tag) => isParticipantCategory(tag))
 }
