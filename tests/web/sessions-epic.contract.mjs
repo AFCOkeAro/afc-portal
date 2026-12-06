@@ -128,3 +128,12 @@ describe('public agenda: parallel slots and venue filter', () => {
     assert.match(src, /afc-schedule__list--parallel/)
   })
 })
+
+describe('schedule builder: no TDZ on load', () => {
+  it('sortedSessions is declared before the immediate kanban watcher reads it', () => {
+    const src = codeOf('apps/web/components/ScheduleBuilder.vue')
+    const sortedAt = src.indexOf('const sortedSessions = computed(')
+    const watchAt = src.indexOf('watch(\n  kanbanDays,')
+    assert.ok(sortedAt > -1 && watchAt > -1 && sortedAt < watchAt)
+  })
+})
