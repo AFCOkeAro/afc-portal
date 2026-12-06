@@ -45,6 +45,43 @@ export default defineEventHandler(async (event) => {
     return { data: updated }
   }
 
+  // Clearing the member-supplied review flag after the office has checked
+  // the record. Single-field fast path like the status toggle above: the
+  // full person form below knows nothing about this workflow flag. Closing
+  // the open verification tasks rides along best-effort — a task-close
+  // failure never fails the flag clear itself.
+  if (
+    Object.keys(body).length === 1 &&
+    (body as Record<string, unknown>).profile_review_pending === false
+  ) {
+    const updated = await updateItem<Record<string, unknown>>(
+      event,
+      scope,
+      'people',
+      id,
+      { profile_review_pending: false },
+    )
+    try {
+      const open = await listItems<{ id: string | number }>(event, scope, 'tasks', {
+        filter: {
+          related_type: { _eq: 'person' },
+          related_id: { _eq: id },
+          status: { _in: ['todo', 'in_progress', 'blocked'] },
+        },
+        fields: ['id'],
+        limit: -1,
+      })
+      for (const row of open.data ?? []) {
+        await updateItem(event, scope, 'tasks', String(row.id), {
+          status: 'done',
+        }).catch(() => null)
+      }
+    } catch {
+      // The flag is cleared; leftover tasks close from the tasks page.
+    }
+    return { data: updated }
+  }
+
   const parsed = personFormSchema.safeParse(body)
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data

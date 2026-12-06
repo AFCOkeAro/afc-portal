@@ -30,6 +30,7 @@ const permissions = usePermissions()
 const id = String(route.params.id)
 const showEdit = ref(false)
 const savingStatus = ref(false)
+const verifying = ref(false)
 const actionError = ref('')
 const actionNotice = ref('')
 
@@ -265,6 +266,24 @@ async function submitMerge(): Promise<void> {
       (cause as { message?: string }).message ?? 'Could not merge those records'
   } finally {
     merging.value = false
+  }
+}
+
+async function markVerified(): Promise<void> {
+  if (!person.value) return
+  verifying.value = true
+  actionError.value = ''
+  try {
+    await api.patch(`/api/people/${person.value.id}`, {
+      profile_review_pending: false,
+    })
+    await refresh()
+    actionNotice.value = 'Profile verified — the review flag is cleared.'
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string })?.message ?? 'Could not mark verified'
+  } finally {
+    verifying.value = false
   }
 }
 
@@ -636,6 +655,24 @@ async function toggleStatus(): Promise<void> {
         title="Restricted on this account"
         :description="restrictedMessage"
       />
+      <template v-if="person.profile_review_pending">
+        <UAlert
+          class="mb-4"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-user-check"
+          title="Member-supplied update awaiting verification"
+          description="Details on this record were overwritten from a membership form. Confirm against a physical record, then mark verified."
+        />
+        <div v-if="canUpdatePeople" class="mb-4">
+          <UButton
+            :loading="verifying"
+            size="sm"
+            label="Mark verified"
+            @click="markVerified"
+          />
+        </div>
+      </template>
 
       <div id="overview" class="scroll-mt-28">
         <h2 class="sr-only" tabindex="-1">Overview</h2>

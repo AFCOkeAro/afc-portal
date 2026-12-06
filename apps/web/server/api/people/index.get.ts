@@ -32,6 +32,8 @@ const PERSON_FIELDS = [
   'email',
   'address',
   'profile_verified_at',
+  'profile_review_pending',
+  'profile_review_at',
   'household',
   'branch',
   'membership_status',
@@ -126,6 +128,14 @@ export default defineEventHandler(async (event) => {
     code: 'invalid_profile_verification',
     message: 'profile_verification must be due, verified or never',
   })
+  // Member-supplied overwrite review queue (AFC member-claim-review): staff
+  // see who still needs a manual check. `pending` and `reviewed` union, so
+  // both together mean no filtering — same convention as the other enums.
+  const reviewStates = multiQueryValues(query.review_pending, {
+    allowed: ['pending', 'reviewed'],
+    code: 'invalid_review_pending',
+    message: 'review_pending must be pending or reviewed',
+  })
   const verificationCutoff = profileVerificationCutoff()
 
   const SORT_FIELDS = new Set([
@@ -218,6 +228,14 @@ export default defineEventHandler(async (event) => {
       departmentPersonIds ? { id: { _in: departmentPersonIds } } : undefined,
       profileVerifications
         ? { _or: profileVerifications.map(profilePredicate) }
+        : undefined,
+      reviewStates &&
+        !(reviewStates.includes('pending') && reviewStates.includes('reviewed'))
+        ? {
+            profile_review_pending: {
+              _eq: reviewStates.includes('pending'),
+            },
+          }
         : undefined,
       scopeFilter(scope),
     ),

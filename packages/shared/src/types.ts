@@ -223,6 +223,12 @@ export interface Person {
   /** HQ portal worker id (worker register WID, migration 0127). Reserved as
    *  the join key for the future HQ integration; never hand-edited. */
   hq_worker_id?: string | null
+  /** Member-supplied overwrite awaiting office verification (migration 0131).
+   *  Set by the membership intake and member self-service routes whenever
+   *  submitted values replace stored ones; cleared by staff after review. */
+  profile_review_pending?: boolean | null
+  /** When the pending review flag was last raised. */
+  profile_review_at?: string | null
   /** Membership profile (AFC-1355). Optional on old rows. */
   alternate_phone?: string | null
   address_house_number?: string | null

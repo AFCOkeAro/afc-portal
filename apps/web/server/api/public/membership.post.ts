@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
-import { canonicalPhoneDigits, normalizePhoneE164 } from '@afc/shared'
+import { canonicalPhoneDigits, diffProfileUpdates, normalizePhoneE164 } from '@afc/shared'
+import { flagProfileForReview } from '../../utils/profile-review'
 import { z } from 'zod'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
 import { signMembershipToken } from '../../utils/membership-token'
@@ -807,21 +808,121 @@ export default defineEventHandler(async (event) => {
       normalizeEmail(row.last_name) === normalizeEmail(form.last_name),
   )
   if (exact) {
+    // A completed form is a claimed profile: the submitted values overwrite
+    // the stored row, and every overwrite is tagged for office verification.
+    // person_type only ever upgrades (visitor -> member): the public form
+    // cannot demote a member, even when the origin answer says visitor.
+    const storedResponse = await directusFetch<{
+      data: Record<string, unknown> | null
+    }>(event, `/items/people/${exact.id}`, {
+      accessToken: serverToken,
+      query: {
+        fields: [
+          'id',
+          'first_name',
+          'last_name',
+          'gender',
+          'date_of_birth',
+          'phone',
+          'email',
+          'branch',
+          'member_origin',
+          'other_area',
+          'other_branch',
+          'person_type',
+          'membership_status',
+          'is_youth',
+          'guardian',
+          'consent_media',
+          ...Object.keys(profileFields),
+        ].join(','),
+      },
+    }).catch(() => null)
+    const stored = storedResponse?.data ?? {}
+    const supersede: Record<string, unknown> = {
+      first_name: form.first_name,
+      last_name: form.last_name,
+      gender: form.gender,
+      date_of_birth: form.date_of_birth,
+      phone,
+      email,
+      branch: form.member_origin === 'member' ? (branch?.id ?? null) : null,
+      member_origin: form.member_origin,
+      other_area: form.other_area?.trim() || null,
+      other_branch: form.other_branch?.trim() || null,
+      consent_media: form.consent_media,
+      is_youth: age >= 13 && age <= 35,
+      ...profileFields,
+    }
+    if (form.member_origin === 'member') {
+      supersede.person_type = 'member'
+      supersede.membership_status = statusForAge(age)
+    }
+    if (minor && !stored.guardian) {
+      const linked = await findPeople(
+        event,
+        serverToken,
+        guardianEmail,
+        guardianPhone ?? '',
+      )
+        .then((rows) =>
+          rows.find((row) => {
+            const emailMatch = guardianEmail
+              ? normalizeEmail(row.email) === guardianEmail
+              : false
+            const phoneMatch = guardianPhone
+              ? normalizePhoneOrNull(row.phone) === guardianPhone
+              : false
+            return emailMatch || phoneMatch
+          }),
+        )
+        .catch(() => undefined)
+      if (linked) {
+        supersede.guardian = linked.id
+      } else {
+        const name = splitName(form.guardian_name ?? '')
+        const guardianNowIso = new Date().toISOString()
+        try {
+          supersede.guardian = await createPerson(event, serverToken, {
+            first_name: name.first,
+            last_name: name.last,
+            gender: 'unspecified',
+            phone: guardianPhone,
+            email: guardianEmail || null,
+            person_type: 'visitor',
+            membership_status: 'visitor',
+            status: 'active',
+            consent_data: true,
+            consent_signed_at: guardianNowIso,
+            notes: `Guardian for ${form.first_name} ${form.last_name}`,
+          })
+        } catch {
+          // Guardian linking is best-effort on the exact path; the member
+          // row still saves and the office links the guardian on review.
+        }
+      }
+    }
+    const changed = diffProfileUpdates(stored, supersede, Object.keys(supersede))
     try {
       await directusFetch(event, `/items/people/${exact.id}`, {
         method: 'PATCH',
         accessToken: serverToken,
-        body: {
-          ...profileFields,
-          ...(form.member_origin === 'member' && exact.person_type === 'visitor'
-            ? { person_type: 'member', membership_status: statusForAge(age) }
-            : {}),
-        },
+        body: supersede,
       })
     } catch {
       // The membership is already known; a profile refresh failure must not
       // block the event step. Staff can correct the row from the portal.
     }
+    const review =
+      changed.length > 0
+        ? await flagProfileForReview(event, serverToken, {
+            personId: exact.id,
+            displayName: `${form.first_name} ${form.last_name}`,
+            branchId: typeof supersede.branch === 'string' ? supersede.branch : null,
+            changedFields: changed,
+            source: 'membership_intake',
+          })
+        : { flagged: false, taskId: null }
     await writeWhatsappConsent(
       event,
       serverToken,
@@ -853,6 +954,8 @@ export default defineEventHandler(async (event) => {
         age_group: ageGroupForAge(age),
         account_created: account.created,
         account_exists: account.exists,
+        profile_review_pending: review.flagged,
+        changed_fields: changed,
       },
     }
   }
@@ -955,6 +1058,16 @@ export default defineEventHandler(async (event) => {
   )
   await sendWelcome(event, account.created, email, form.first_name)
 
+  // A full-form intake is a claimed profile by definition; the office still
+  // verifies every new member before trusting the record.
+  const intakeReview = await flagProfileForReview(event, serverToken, {
+    personId: createdId,
+    displayName: `${form.first_name} ${form.last_name}`,
+    branchId: branch?.id ?? null,
+    changedFields: [],
+    source: 'membership_intake',
+  })
+
   return {
     data: {
       person_id: createdId,
@@ -968,6 +1081,7 @@ export default defineEventHandler(async (event) => {
       age_group: ageGroupForAge(age),
       account_created: account.created,
       account_exists: account.exists,
+      profile_review_pending: intakeReview.flagged,
     },
   }
 })

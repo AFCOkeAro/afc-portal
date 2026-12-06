@@ -29,6 +29,8 @@ interface PersonRow {
   address_latitude: number | null
   address_longitude: number | null
   profile_verified_at: string | null
+  profile_review_pending: boolean | null
+  profile_review_at: string | null
 }
 
 const PERSON_FIELDS = [
@@ -57,6 +59,8 @@ const PERSON_FIELDS = [
   'address_latitude',
   'address_longitude',
   'profile_verified_at',
+  'profile_review_pending',
+  'profile_review_at',
 ].join(',')
 
 interface BranchRow {
@@ -233,6 +237,7 @@ export default defineEventHandler(async (event) => {
       address_latitude: person.address_latitude,
       address_longitude: person.address_longitude,
       profile_verified_at: person.profile_verified_at,
+      profile_review_pending: (person.profile_review_pending as boolean | null) ?? null,
     },
     profile_status: {
       complete: missingFields.length === 0,
