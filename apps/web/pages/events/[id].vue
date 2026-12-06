@@ -865,7 +865,8 @@ async function loadDevices(): Promise<void> {
     // Pairing happens on the tablet: notice a pending device that just came
     // online so the portal names it without a manual reload.
     const paired = response.data.filter(
-      (row: EventDeviceRow) => row.status === 'active' && before.get(row.id) === 'pending',
+      (row: EventDeviceRow) =>
+        row.status === 'active' && before.get(row.id) === 'pending',
     )
     if (paired.length > 0) {
       deviceNotice.value = `${paired.map((row: EventDeviceRow) => row.label).join(', ')} just paired — use Rename to name it.`

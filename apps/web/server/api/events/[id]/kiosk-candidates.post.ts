@@ -1,10 +1,6 @@
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
-import {
-  getPortalScope,
-  listItems,
-  throwStoreUnavailable,
-} from '../../../utils/portal'
+import { getPortalScope, listItems, throwStoreUnavailable } from '../../../utils/portal'
 import { requireEventArea } from '../../../utils/event-access'
 import { resolveDeviceForEvent, touchDevice } from '../../../utils/device-auth'
 
@@ -63,7 +59,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
-  const needle = String(body.name ?? '').trim().toLowerCase()
+  const needle = String(body.name ?? '')
+    .trim()
+    .toLowerCase()
   if (!needle) {
     throw createError({
       statusCode: 400,
@@ -74,7 +72,7 @@ export default defineEventHandler(async (event) => {
 
   try {
     const rows = device
-      ? (
+      ? ((
           await directusFetch<{ data: Record<string, unknown>[] }>(
             event,
             '/items/event_registrations',
@@ -87,8 +85,8 @@ export default defineEventHandler(async (event) => {
               },
             },
           )
-        ).data ?? []
-      : (
+        ).data ?? [])
+      : ((
           await listItems<Record<string, unknown>>(
             event,
             await getPortalScope(event),
@@ -99,7 +97,7 @@ export default defineEventHandler(async (event) => {
               limit: -1,
             },
           )
-        ).data ?? []
+        ).data ?? [])
     const hits = rows
       .filter((row) => row.registration_status !== 'cancelled')
       .filter((row) =>
