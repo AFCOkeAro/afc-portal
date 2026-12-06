@@ -62,6 +62,16 @@ export default defineEventHandler(async (event) => {
 
   let scope: PortalScope
   if (device) {
+    // Closed tablets are staff-only: the credential alone is not enough, and
+    // the kiosk maps device_closed to its staff-sign-in copy. The staff
+    // session path below still works on the same tablet.
+    if (device.open_access === false) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'This kiosk needs staff sign-in — please ask an usher',
+        data: { code: 'device_closed' },
+      })
+    }
     // The device is the authorization. All reads/writes below run with the
     // server administrator token, scoped explicitly to this event.
     scope = { token: await directusAdminToken(event) } as PortalScope

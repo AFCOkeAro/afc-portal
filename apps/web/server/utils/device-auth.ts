@@ -28,7 +28,9 @@ export interface DeviceRow {
   label: string
   kind: DeviceKind
   scope: DeviceScope
-  status: 'pending' | 'active' | 'retired'
+  status: 'pending' | 'active' | 'retired' | 'archived'
+  /** False makes the tablet staff-only: the check-in route refuses the device path. */
+  open_access: boolean
   credential_issued_at?: string | null
   last_seen_at?: string | null
   retired_at?: string | null
@@ -46,6 +48,7 @@ export const DEVICE_SAFE_FIELDS = [
   'kind',
   'scope',
   'status',
+  'open_access',
   'credential_issued_at',
   'last_seen_at',
   'created_at',
@@ -64,6 +67,7 @@ export function safeDevice(row: DeviceRow): DeviceRow {
     kind: row.kind,
     scope: row.scope,
     status: row.status,
+    open_access: row.open_access ?? true,
     credential_issued_at: row.credential_issued_at ?? null,
     last_seen_at: row.last_seen_at ?? null,
     created_at: row.created_at,
@@ -118,7 +122,16 @@ export async function resolveDeviceForEvent(
       accessToken,
       query: {
         filter: { credential_hash: { _eq: hashDeviceToken(token.trim()) } },
-        fields: ['id', 'event', 'branch', 'label', 'kind', 'scope', 'status'].join(','),
+        fields: [
+          'id',
+          'event',
+          'branch',
+          'label',
+          'kind',
+          'scope',
+          'status',
+          'open_access',
+        ].join(','),
         limit: 1,
       },
     },

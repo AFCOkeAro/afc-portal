@@ -16,16 +16,26 @@ import {
   throwValidation,
 } from '../../../../../utils/portal'
 
-const renameSchema = z.object({
-  label: z.string().trim().min(1, 'Give the device a label').max(120),
-})
+const updateSchema = z
+  .object({
+    label: z.string().trim().min(1, 'Give the device a label').max(120).optional(),
+    // Open kiosks check people in on their own; a closed tablet needs a staff
+    // session (the check-in route refuses the device path with device_closed).
+    open_access: z.boolean().optional(),
+  })
+  .refine((value) => value.label !== undefined || value.open_access !== undefined, {
+    message: 'Send a label, an access choice, or both',
+  })
 
 /**
- * PATCH /api/events/:id/devices/:deviceId — rename a device label.
+ * PATCH /api/events/:id/devices/:deviceId — rename a device and/or flip its
+ * access (open kiosk vs staff-only tablet).
  *
- * Label-only: the kiosk can be labelled after a successful pairing without
- * re-enrolling. Status, credential and pairing fields are never writable
- * here — pairing, re-enroll and retire each keep their own route.
+ * Label + access only: the kiosk can be labelled and gated after a successful
+ * pairing without re-enrolling. Status, credential and pairing fields are
+ * never writable here — pairing, re-enroll, retire and archive each keep
+ * their own route. Retired and archived rows keep their last label and
+ * access for the audit trail.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -39,7 +49,7 @@ export default defineEventHandler(async (event) => {
   }
   requireCan(scope, COLLECTIONS.eventDevices, 'update')
 
-  const parsed = renameSchema.safeParse(await readBody(event))
+  const parsed = updateSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
 
   try {
@@ -68,17 +78,21 @@ export default defineEventHandler(async (event) => {
         data: { code: 'device_not_found' },
       })
     }
-    if (row.status === 'retired') {
+    if (row.status === 'retired' || row.status === 'archived') {
       throw createError({
         statusCode: 409,
-        statusMessage: 'A retired device keeps its last label for the audit trail',
+        statusMessage:
+          'A retired device keeps its last label and access for the audit trail',
         data: { code: 'device_retired' },
       })
     }
+    const body: Record<string, unknown> = {}
+    if (parsed.data.label !== undefined) body.label = parsed.data.label
+    if (parsed.data.open_access !== undefined) body.open_access = parsed.data.open_access
     const updated = await directusFetch<{ data: DeviceRow }>(
       event,
       `/items/event_devices/${deviceId}`,
-      { method: 'PATCH', accessToken, body: { label: parsed.data.label } },
+      { method: 'PATCH', accessToken, body },
     )
     return { data: safeDevice(updated.data) }
   } catch (error) {

@@ -72,6 +72,13 @@ export default defineEventHandler(async (event) => {
         data: { code: 'device_already_active' },
       })
     }
+    if (row.status === 'archived') {
+      throw createError({
+        statusCode: 410,
+        statusMessage: 'That device is archived and cannot be re-enrolled',
+        data: { code: 'device_archived' },
+      })
+    }
 
     const code = row.kind === 'station' ? null : newPairingCode()
     const updated = await directusFetch<{ data: DeviceRow }>(

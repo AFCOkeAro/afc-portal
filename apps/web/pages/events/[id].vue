@@ -685,7 +685,9 @@ interface EventDeviceRow {
   label: string
   kind: DeviceKind
   scope: DeviceScope
-  status: 'pending' | 'active' | 'retired'
+  status: 'pending' | 'active' | 'retired' | 'archived'
+  /** False makes the tablet staff-only: the device credential alone cannot check in. */
+  open_access: boolean
   credential_issued_at: string | null
   last_seen_at: string | null
   created_at: string
@@ -708,10 +710,16 @@ const showDeviceForm = ref(false)
 const showDeviceAdvanced = ref(false)
 const deviceSaving = ref(false)
 const deviceFieldError = ref('')
-const deviceForm = reactive<{ label: string; kind: DeviceKind; scope: DeviceScope }>({
+const deviceForm = reactive<{
+  label: string
+  kind: DeviceKind
+  scope: DeviceScope
+  openAccess: boolean
+}>({
   label: '',
   kind: 'kiosk',
   scope: 'event',
+  openAccess: true,
 })
 const deviceKindOptions = [
   { label: 'Kiosk — self check-in', value: 'kiosk' },
@@ -736,6 +744,19 @@ const deviceToRetire = ref<EventDeviceRow | null>(null)
 const deviceRetiring = ref(false)
 const deviceReenrolling = ref<string | null>(null)
 const devicePairingFor = ref<string | null>(null)
+const deviceArchiving = ref<string | null>(null)
+const deviceAccessSaving = ref<string | null>(null)
+const showArchivedDevices = ref(false)
+
+/**
+ * Archived rows are out of sight but not deleted: the check-in audit keeps
+ * the device label, so no hard delete exists. Retire first, archive after.
+ */
+const visibleDevices = computed(() =>
+  showArchivedDevices.value
+    ? devices.value
+    : devices.value.filter((row: EventDeviceRow) => row.status !== 'archived'),
+)
 
 /**
  * Devices enrolled one-tap carry a numbered placeholder until the portal user
@@ -804,7 +825,9 @@ function deviceStatusLabel(row: EventDeviceRow): string {
     ? 'Active'
     : row.status === 'pending'
       ? 'Awaiting pairing'
-      : 'Retired'
+      : row.status === 'archived'
+        ? 'Archived'
+        : 'Retired'
 }
 
 async function loadSeriesOccurrences(): Promise<void> {
@@ -850,6 +873,7 @@ function openDeviceForm(): void {
   deviceForm.label = ''
   deviceForm.kind = 'kiosk'
   deviceForm.scope = 'event'
+  deviceForm.openAccess = true
   showDeviceAdvanced.value = false
   deviceFieldError.value = ''
   deviceError.value = ''
@@ -875,6 +899,7 @@ async function enrollDevice(): Promise<void> {
       label,
       kind: deviceForm.kind,
       scope: deviceForm.scope,
+      open_access: deviceForm.openAccess,
     })
     showDeviceForm.value = false
     await loadDevices()
@@ -1047,6 +1072,43 @@ async function reenrollDevice(row: EventDeviceRow): Promise<void> {
       cause instanceof ApiRequestError ? cause.message : 'Could not re-enroll that device'
   } finally {
     deviceReenrolling.value = null
+  }
+}
+
+async function archiveDevice(row: EventDeviceRow): Promise<void> {
+  deviceArchiving.value = row.id
+  deviceError.value = ''
+  deviceNotice.value = ''
+  try {
+    await api.post(`/api/events/${id}/devices/${row.id}/archive`, {})
+    deviceNotice.value = `${row.label} archived. Check-ins it recorded keep their device.`
+    await loadDevices()
+  } catch (cause) {
+    deviceError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not archive that device'
+  } finally {
+    deviceArchiving.value = null
+  }
+}
+
+async function toggleDeviceAccess(row: EventDeviceRow): Promise<void> {
+  deviceAccessSaving.value = row.id
+  deviceError.value = ''
+  try {
+    await api.patch(`/api/events/${id}/devices/${row.id}`, {
+      open_access: !row.open_access,
+    })
+    deviceNotice.value = row.open_access
+      ? `${row.label} is now staff-only: the kiosk needs a staff sign-in.`
+      : `${row.label} is now an open kiosk.`
+    await loadDevices()
+  } catch (cause) {
+    deviceError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not change that device\u2019s access'
+  } finally {
+    deviceAccessSaving.value = null
   }
 }
 
@@ -4653,6 +4715,11 @@ watch(
                     {{ activeDeviceCount }} active · {{ pendingDeviceCount }} awaiting ·
                     {{ retiredDeviceCount }} retired
                   </span>
+                  <UCheckbox
+                    v-if="canManageDevices"
+                    v-model="showArchivedDevices"
+                    label="Show archived"
+                  />
                   <UButton
                     v-if="canDevices"
                     :to="`/events/${id}/kiosk`"
@@ -4728,7 +4795,7 @@ watch(
                 </thead>
                 <tbody>
                   <tr
-                    v-for="row in devices"
+                    v-for="row in visibleDevices"
                     :key="row.id"
                     class="border-t border-gray-100 align-top dark:border-gray-800"
                   >
@@ -4791,15 +4858,27 @@ watch(
                       <span v-else-if="row.status === 'retired'">
                         Revoked {{ formatDeviceWhen(row.retired_at) }}
                       </span>
+                      <span v-else-if="row.status === 'archived'">
+                        Shelved · history kept
+                      </span>
                       <span v-else>
                         Paired
                         {{ formatDeviceWhen(row.paired_at ?? row.credential_issued_at) }}
                       </span>
+                      <span
+                        v-if="row.kind !== 'station' && row.status !== 'archived'"
+                        class="mt-1 block"
+                        >{{ row.open_access ? 'Open kiosk' : 'Staff only' }}</span
+                      >
                     </td>
                     <td class="px-3 py-2 text-right">
                       <template v-if="canManageDevices">
                         <UButton
-                          v-if="renamingDeviceId !== row.id && row.status !== 'retired'"
+                          v-if="
+                            renamingDeviceId !== row.id &&
+                            row.status !== 'retired' &&
+                            row.status !== 'archived'
+                          "
                           size="xs"
                           color="neutral"
                           variant="ghost"
@@ -4827,7 +4906,26 @@ watch(
                           @click="reenrollDevice(row)"
                         />
                         <UButton
-                          v-if="row.status !== 'retired'"
+                          v-if="row.status === 'pending' || row.status === 'active'"
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          :icon="row.open_access ? 'i-lucide-lock' : 'i-lucide-lock-open'"
+                          :label="row.open_access ? 'Staff only' : 'Open up'"
+                          :loading="deviceAccessSaving === row.id"
+                          @click="toggleDeviceAccess(row)"
+                        />
+                        <UButton
+                          v-if="row.status === 'retired'"
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          label="Archive"
+                          :loading="deviceArchiving === row.id"
+                          @click="archiveDevice(row)"
+                        />
+                        <UButton
+                          v-if="row.status === 'pending' || row.status === 'active'"
                           size="xs"
                           color="error"
                           variant="ghost"
@@ -4845,6 +4943,8 @@ watch(
               A kiosk or scanner is paired by scanning a one-time QR; a station is active
               immediately. The credential is stored only as a hash and is never shown
               again. Retire a lost device and re-enroll it to issue a new pairing code.
+              Retired rows can be archived out of the list; archiving never deletes — the
+              check-in history keeps the device.
             </p>
           </UCard>
 
@@ -4908,6 +5008,11 @@ watch(
                       class="w-full"
                     />
                   </UFormField>
+                  <UCheckbox
+                    v-model="deviceForm.openAccess"
+                    label="Allow check-in without staff login"
+                    description="Off makes this a staff-only tablet: the kiosk asks for an usher."
+                  />
                 </div>
                 <p class="text-xs text-gray-500">
                   The device is created awaiting pairing. Show its one-time QR and scan it
