@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS event_devices (
 
 DO $$
 DECLARE
+  v_event uuid;
   v_device uuid;
 BEGIN
   PERFORM test_support.assert_true(
@@ -38,8 +39,13 @@ BEGIN
     ),
     'device-access', '124.1: the open_access column exists on event_devices');
 
+  INSERT INTO events (title, start_at, end_at)
+  VALUES ('Suite 124 device probe', TIMESTAMPTZ '2026-12-06 09:00:00+00',
+          TIMESTAMPTZ '2026-12-06 12:00:00+00')
+  RETURNING id INTO v_event;
+
   INSERT INTO event_devices (event, label, kind, scope, status)
-  VALUES (gen_random_uuid(), 'suite 124 kiosk', 'kiosk', 'event', 'pending')
+  VALUES (v_event, 'suite 124 kiosk', 'kiosk', 'event', 'pending')
   RETURNING id INTO v_device;
 
   PERFORM test_support.assert_true(
@@ -48,6 +54,7 @@ BEGIN
 
   UPDATE event_devices SET status = 'retired' WHERE id = v_device;
   UPDATE event_devices SET status = 'archived' WHERE id = v_device;
+
   PERFORM test_support.assert_true(
     (SELECT status FROM event_devices WHERE id = v_device) = 'archived',
     'device-archive', '124.3: a retired row can move to archived');
@@ -60,6 +67,7 @@ BEGIN
     'device-resolver', '124.4: an archived row is not an active row the resolver would honour');
 
   DELETE FROM event_devices WHERE id = v_device;
+  DELETE FROM events WHERE id = v_event;
 END $$;
 
 -- Re-apply: the guard clauses make this a no-op.
