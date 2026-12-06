@@ -5,6 +5,8 @@ import {
   requireCan,
   throwStoreUnavailable,
 } from '../../../../../utils/portal'
+import { directusAdminToken } from '../../../../../utils/directus-admin'
+import { readActivitySpeakers } from '../../../../../utils/session-speakers'
 
 const FIELDS = [
   'id',
@@ -45,7 +47,24 @@ export default defineEventHandler(async (event) => {
         limit: 100,
       },
     )
-    return { data: result.data }
+    // Multi-speaker (0130): one junction read for the whole session,
+    // best-effort — the legacy column stays the fallback.
+    let speakerSets = new Map<string, string[]>()
+    try {
+      speakerSets = await readActivitySpeakers(
+        event,
+        await directusAdminToken(event),
+        (result.data ?? []).map((row) => String(row.id)),
+      )
+    } catch {
+      speakerSets = new Map<string, string[]>()
+    }
+    return {
+      data: (result.data ?? []).map((row) => ({
+        ...row,
+        speakers: speakerSets.get(String(row.id)) ?? [],
+      })),
+    }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'attendance_store', '0050')
