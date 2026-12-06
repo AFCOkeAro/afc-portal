@@ -39,6 +39,36 @@ const householdFilter = ref(queryParam('household') ?? 'all')
 const profileChecks = ref<string[]>(queryParamArray('profile_verification'))
 /** Member-supplied overwrite review queue (member-claim-review). */
 const reviewStates = ref<string[]>(queryParamArray('review_pending'))
+/** Multi-select bulk bar (create household, tag, archive). Selection is
+ * page-local: changing filters or page clears it so staff never act on
+ * rows they can no longer see. */
+const selectedIds = ref<string[]>([])
+const selectedSet = computed(() => new Set(selectedIds.value))
+const pageIds = computed(() => rows.value.map((person: PersonRow) => person.id))
+const pageSelected = computed(
+  () =>
+    pageIds.value.length > 0 &&
+    pageIds.value.every((id: string) => selectedSet.value.has(id)),
+)
+const showBulkHousehold = ref(false)
+const showBulkTags = ref(false)
+const bulkTagsMode = ref<'add' | 'remove'>('add')
+const bulkTagsInput = ref('')
+const bulkHouseholdName = ref('')
+const bulkHeadId = ref<string | undefined>(undefined)
+const bulkBusy = ref(false)
+const bulkNotice = ref('')
+const bulkError = ref('')
+const showBulkArchive = ref(false)
+const canBulkEdit = computed(() => permissions.can(COLLECTIONS.people, 'update'))
+const canBulkHousehold = computed(
+  () => canBulkEdit.value && permissions.can(COLLECTIONS.households, 'create'),
+)
+const bulkHeadOptions = computed(() =>
+  rows.value
+    .filter((person: PersonRow) => selectedSet.value.has(person.id))
+    .map((person: PersonRow) => ({ label: fullName(person), value: person.id })),
+)
 const sortKey = ref('person')
 const sortDir = ref<'asc' | 'desc'>('asc')
 const compare = ref(queryParam('compare_prior_year') === 'true')
@@ -68,6 +98,7 @@ watch(
     householdFilter,
     profileChecks,
     reviewStates,
+    selectedIds,
     sortKey,
     sortDir,
     search,
@@ -327,6 +358,118 @@ function fullName(person: PersonRow): string {
     person.preferred_name ||
     [person.first_name, person.last_name].filter(Boolean).join(' ')
   )
+}
+
+function toggleOne(id: string): void {
+  selectedIds.value = selectedSet.value.has(id)
+    ? selectedIds.value.filter((entry: string) => entry !== id)
+    : [...selectedIds.value, id]
+}
+
+function togglePage(): void {
+  const ids: string[] = pageSelected.value
+    ? selectedIds.value.filter((id: string) => !pageIds.value.includes(id))
+    : [...new Set([...selectedIds.value, ...pageIds.value])]
+  selectedIds.value = ids
+}
+
+function personTags(person: PersonRow): string[] {
+  return Array.isArray(person.tags)
+    ? person.tags.filter((tag): tag is string => typeof tag === 'string')
+    : []
+}
+
+function clearSelection(): void {
+  selectedIds.value = []
+}
+
+function openBulkTags(mode: 'add' | 'remove'): void {
+  bulkTagsMode.value = mode
+  bulkError.value = ''
+  showBulkTags.value = true
+}
+
+function bulkResultMessage(result: {
+  acted: string[]
+  skipped: Array<{ id: string; reason: string }>
+}): string {
+  const parts = [`${result.acted.length} updated`]
+  if (result.skipped.length > 0) {
+    const reasons = [
+      ...new Set(result.skipped.map((entry: { reason: string }) => entry.reason)),
+    ]
+    parts.push(`${result.skipped.length} skipped (${reasons.join('; ')})`)
+  }
+  return parts.join(' · ')
+}
+
+async function runBulk(body: Record<string, unknown>): Promise<boolean> {
+  bulkBusy.value = true
+  bulkError.value = ''
+  try {
+    const result = await api.post<{
+      data: {
+        acted: string[]
+        skipped: Array<{ id: string; reason: string }>
+        household_id?: string
+      }
+    }>('/api/people/bulk', body)
+    bulkNotice.value = bulkResultMessage(result.data)
+    clearSelection()
+    await refresh()
+    return true
+  } catch (cause) {
+    bulkError.value = (cause as { message?: string }).message ?? 'Bulk update failed'
+    return false
+  } finally {
+    bulkBusy.value = false
+  }
+}
+
+async function submitBulkHousehold(): Promise<void> {
+  bulkError.value = ''
+  if (!bulkHeadId.value || !selectedSet.value.has(bulkHeadId.value)) {
+    bulkError.value = 'Pick the head from the selected people'
+    return
+  }
+  const ok = await runBulk({
+    action: 'create-household',
+    person_ids: [...selectedIds.value],
+    head_id: bulkHeadId.value,
+    ...(bulkHouseholdName.value.trim()
+      ? { household_name: bulkHouseholdName.value.trim() }
+      : {}),
+  })
+  if (ok) {
+    showBulkHousehold.value = false
+    bulkHouseholdName.value = ''
+    bulkHeadId.value = undefined
+  }
+}
+
+async function submitBulkTags(): Promise<void> {
+  bulkError.value = ''
+  if (!bulkTagsInput.value.trim()) {
+    bulkError.value = 'Type at least one tag'
+    return
+  }
+  const ok = await runBulk({
+    action: bulkTagsMode.value === 'add' ? 'add-tags' : 'remove-tags',
+    person_ids: [...selectedIds.value],
+    tags: bulkTagsInput.value
+      .split(',')
+      .map((tag: string) => tag.trim())
+      .filter((tag: string) => tag.length > 0),
+  })
+  if (ok) {
+    showBulkTags.value = false
+    bulkTagsInput.value = ''
+  }
+}
+
+async function confirmBulkArchive(): Promise<void> {
+  const ok = await runBulk({ action: 'archive', person_ids: [...selectedIds.value] })
+  if (ok) showBulkArchive.value = false
 }
 
 function profileCheckLabel(person: PersonRow): string {
@@ -747,6 +890,59 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
         :description="error.message"
       />
 
+      <UAlert
+        v-if="bulkNotice"
+        class="mt-4"
+        color="success"
+        variant="subtle"
+        :description="bulkNotice"
+      />
+
+      <div
+        v-if="canBulkEdit && selectedIds.length > 0"
+        class="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+      >
+        <span class="text-sm font-medium"> {{ selectedIds.length }} selected </span>
+        <UButton
+          v-if="canBulkHousehold"
+          size="sm"
+          label="New household"
+          icon="i-lucide-house-plus"
+          @click="showBulkHousehold = true"
+        />
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          label="Add tags"
+          icon="i-lucide-tags"
+          @click="openBulkTags('add')"
+        />
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          label="Remove tags"
+          icon="i-lucide-tag"
+          @click="openBulkTags('remove')"
+        />
+        <UButton
+          size="sm"
+          color="error"
+          variant="outline"
+          label="Archive"
+          icon="i-lucide-archive"
+          @click="showBulkArchive = true"
+        />
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          label="Clear"
+          @click="clearSelection"
+        />
+      </div>
+
       <div v-if="pending" class="mt-8 flex justify-center py-10">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
@@ -767,6 +963,13 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
+              <th v-if="canBulkEdit" class="w-10 px-3 py-2">
+                <UCheckbox
+                  :model-value="pageSelected"
+                  aria-label="Select everyone on this page"
+                  @update:model-value="togglePage"
+                />
+              </th>
               <SortableTh
                 label="Person"
                 sort-key="person"
@@ -826,6 +1029,13 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
               :key="person.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
+              <td v-if="canBulkEdit" class="w-10 px-3 py-3">
+                <UCheckbox
+                  :model-value="selectedSet.has(person.id)"
+                  :aria-label="`Select ${fullName(person)}`"
+                  @update:model-value="toggleOne(person.id)"
+                />
+              </td>
               <td class="px-3 py-3">
                 <div class="flex items-center gap-2">
                   <ProfileAvatar
@@ -844,6 +1054,26 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                     </NuxtLink>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
                       {{ person.gender }}<span v-if="person.is_minor"> · minor</span>
+                    </p>
+                    <p
+                      v-if="personTags(person).length > 0"
+                      class="mt-1 flex max-w-56 flex-wrap gap-1"
+                    >
+                      <UBadge
+                        v-for="tag in personTags(person).slice(0, 3)"
+                        :key="tag"
+                        color="neutral"
+                        variant="subtle"
+                        size="xs"
+                      >
+                        {{ tag }}
+                      </UBadge>
+                      <span
+                        v-if="personTags(person).length > 3"
+                        class="text-xs text-gray-500"
+                      >
+                        +{{ personTags(person).length - 3 }}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -920,6 +1150,124 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
         </div>
       </div>
     </UCard>
+
+    <UModal
+      v-model:open="showBulkHousehold"
+      title="New household from selected"
+      description="The head leads the family. Everyone else defaults by age (under 18 → child, otherwise relative) — adjust roles on the household page after."
+    >
+      <template #body>
+        <div class="space-y-4">
+          <UAlert
+            v-if="bulkError"
+            color="error"
+            variant="subtle"
+            :description="bulkError"
+          />
+          <UFormField label="Head of household" required>
+            <USelect
+              v-model="bulkHeadId"
+              :items="bulkHeadOptions"
+              value-key="value"
+              placeholder="Pick the head…"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Household name (optional)">
+            <UInput
+              v-model="bulkHouseholdName"
+              class="w-full"
+              placeholder="Defaults to “<Head surname> family”"
+            />
+          </UFormField>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showBulkHousehold = false"
+          />
+          <UButton
+            label="Create household"
+            :loading="bulkBusy"
+            @click="submitBulkHousehold"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="showBulkTags"
+      :title="bulkTagsMode === 'add' ? 'Add tags' : 'Remove tags'"
+      description="Comma-separated. Tags are lowercase free text shared across the portal."
+    >
+      <template #body>
+        <div class="space-y-4">
+          <UAlert
+            v-if="bulkError"
+            color="error"
+            variant="subtle"
+            :description="bulkError"
+          />
+          <UFormField label="Tags" required>
+            <UInput
+              v-model="bulkTagsInput"
+              class="w-full"
+              placeholder="usher, choir, welfare"
+            />
+          </UFormField>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showBulkTags = false"
+          />
+          <UButton
+            :label="bulkTagsMode === 'add' ? 'Add tags' : 'Remove tags'"
+            :loading="bulkBusy"
+            @click="submitBulkTags"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="showBulkArchive"
+      title="Archive selected people"
+      :description="`Archive ${selectedIds.length} people? Their records stay for history and consent evidence, and the office can restore them. Member logins keep working.`"
+    >
+      <template #body>
+        <UAlert
+          v-if="bulkError"
+          color="error"
+          variant="subtle"
+          :description="bulkError"
+        />
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showBulkArchive = false"
+          />
+          <UButton
+            color="error"
+            label="Archive"
+            :loading="bulkBusy"
+            @click="confirmBulkArchive"
+          />
+        </div>
+      </template>
+    </UModal>
 
     <PeopleFormModal
       v-model:open="showForm"

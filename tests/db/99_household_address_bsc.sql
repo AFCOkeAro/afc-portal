@@ -126,9 +126,9 @@ BEGIN
   PERFORM test_support.assert_not_raises('directus_app',
     $q$UPDATE people SET bsc = NULL WHERE id IS NULL$q$,
     'households', 'app UPDATEs the member BSC link');
-  PERFORM test_support.assert_raises('directus_app',
+  PERFORM test_support.assert_not_raises('directus_app',
     $q$DELETE FROM households WHERE false$q$,
-    '42501', 'households', 'app cannot DELETE households (0020 ceiling holds)');
+    'households', 'app can DELETE empty households (portal empty-only gate, 0134)');
   PERFORM test_support.assert_raises('directus_app',
     $q$DELETE FROM people WHERE false$q$,
     '42501', 'households', 'app cannot DELETE people (0004 ceiling holds)');

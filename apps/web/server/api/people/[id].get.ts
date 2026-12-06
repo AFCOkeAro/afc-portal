@@ -41,6 +41,7 @@ const PERSON_FIELDS = [
   'hq_worker_id',
   'profile_review_pending',
   'profile_review_at',
+  'tags',
   'alternate_phone',
   'address_house_number',
   'address_street',

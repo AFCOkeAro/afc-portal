@@ -31,6 +31,8 @@ const canEdit = computed(
     permissions.can(COLLECTIONS.households, 'update') &&
     permissions.can(COLLECTIONS.people, 'update'),
 )
+const confirmingDelete = ref(false)
+const deleting = ref(false)
 
 const memberIds = computed(
   () => new Set((household.value?.members ?? []).map((member) => member.id)),
@@ -169,6 +171,28 @@ async function uploadPhoto(event: Event): Promise<void> {
   }
 }
 
+async function deleteHousehold(): Promise<void> {
+  if (!household.value) return
+  if (!confirmingDelete.value) {
+    // Two-step: the first click arms, the second executes. An empty
+    // household is just a container, but deletion is still irreversible.
+    confirmingDelete.value = true
+    return
+  }
+  deleting.value = true
+  actionError.value = ''
+  try {
+    await api.remove(`/api/households/${householdId}`)
+    await navigateTo('/households')
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not delete that household'
+    confirmingDelete.value = false
+  } finally {
+    deleting.value = false
+  }
+}
+
 async function makeHead(personId: string): Promise<void> {
   saving.value = true
   actionError.value = ''
@@ -243,6 +267,20 @@ const sections = computed(() => [
               label="Edit household"
               icon="i-lucide-pencil"
               @click="showEdit = true"
+            />
+          </PermissionGate>
+          <PermissionGate
+            v-if="household.members.length === 0"
+            :collection="COLLECTIONS.households"
+            action="delete"
+          >
+            <UButton
+              :label="confirmingDelete ? 'Confirm delete' : 'Delete'"
+              icon="i-lucide-trash-2"
+              color="error"
+              variant="outline"
+              :loading="deleting"
+              @click="deleteHousehold"
             />
           </PermissionGate>
         </template>
