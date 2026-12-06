@@ -77,6 +77,11 @@
   padding: var(--afc-space-6);
   box-shadow: var(--afc-shadow-sm);
 }
+@media (max-width: 30rem) {
+  .confirm-card {
+    padding: var(--afc-space-4);
+  }
+}
 .confirm-card__head {
   display: flex;
   flex-wrap: wrap;
@@ -111,8 +116,9 @@
 }
 .confirm-qr img {
   display: block;
-  width: 13.75rem;
-  height: 13.75rem;
+  width: min(13.75rem, 100%);
+  height: auto;
+  aspect-ratio: 1;
   border-radius: var(--afc-radius-sm);
   background: var(--afc-paper-0);
 }
