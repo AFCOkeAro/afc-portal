@@ -298,9 +298,9 @@ BEGIN
     $q$UPDATE households SET status = status WHERE id IS NULL$q$,
     'households', 'app flips household status');
 
-  PERFORM test_support.assert_raises('directus_app',
+  PERFORM test_support.assert_not_raises('directus_app',
     $q$DELETE FROM households WHERE false$q$,
-    '42501', 'households', 'app cannot DELETE households (family data)');
+    'households', 'app can DELETE empty households (portal empty-only gate, 0135)');
   PERFORM test_support.assert_raises('directus_app',
     $q$DELETE FROM departments WHERE false$q$,
     '42501', 'households', 'app cannot DELETE departments (board facts)');
@@ -376,6 +376,11 @@ END $$;
 -- column 0027 added; re-apply 0027 (idempotent) so later suites see the
 -- enforced tree.
 \i services/directus/schema/migrations/20261020_0027_groups_multilevel_departments.sql
+
+-- The 0020 down/up cycle above recreates households without the table
+-- DELETE grant 0135 added; re-apply it (idempotent) so the portal
+-- empty-only delete stays permitted for later suites.
+\i services/directus/schema/migrations/20261207_0135_household_delete_grant.sql
 
 DO $$
 BEGIN
