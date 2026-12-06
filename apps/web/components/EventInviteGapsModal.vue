@@ -274,8 +274,7 @@ function resultColor(status: RowResult['status']): 'success' | 'warning' | 'erro
           </div>
           <pre
             class="mt-2 max-h-48 overflow-auto text-xs whitespace-pre-wrap text-gray-600 dark:text-gray-300"
-            >{{ selectedTemplate.body || 'No preview body.' }}</pre
-          >
+            >{{ selectedTemplate.body || 'No preview body.' }}</pre>
           <p class="mt-2 text-xs text-gray-500">
             Tokens are filled for each member. Variables:
             {{ selectedTemplate.variables.join(', ') || 'none' }}.

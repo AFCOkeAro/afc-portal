@@ -8,13 +8,7 @@ import {
   scopeFilter,
 } from '../../../../utils/portal'
 
-const PEOPLE_FIELDS = [
-  'id',
-  'first_name',
-  'last_name',
-  'email',
-  'phone',
-] as const
+const PEOPLE_FIELDS = ['id', 'first_name', 'last_name', 'email', 'phone'] as const
 
 const PREVIEW_LIMIT = 200
 
@@ -40,7 +34,8 @@ export default defineEventHandler(async (event) => {
   requireCan(scope, 'events', 'read')
   requireCan(scope, 'people', 'read')
   const id = getRouterParam(event, 'id')
-  if (!id) throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
+  if (!id)
+    throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
 
   const found = await findScopedItem<{ id: string }>(event, scope, 'events', id, {
     fields: ['id'],
@@ -85,8 +80,7 @@ export default defineEventHandler(async (event) => {
       truncated: (people.data ?? []).length >= PREVIEW_LIMIT,
       people: rows.map((row) => ({
         id: String(row.id),
-        name:
-          `${row.first_name ?? ''} ${row.last_name ?? ''}`.trim() || 'Unnamed member',
+        name: `${row.first_name ?? ''} ${row.last_name ?? ''}`.trim() || 'Unnamed member',
         email: row.email ?? null,
         phone: row.phone ?? null,
       })),

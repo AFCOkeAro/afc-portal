@@ -232,7 +232,15 @@ export default defineEventHandler(async (event) => {
   const failed = results.filter((row) => row.status === 'failed').length
   const skipped = results.filter((row) => row.status === 'skipped').length
   return {
-    data: { channel, template_key: template.key, total: requested.length, sent, failed, skipped, results },
+    data: {
+      channel,
+      template_key: template.key,
+      total: requested.length,
+      sent,
+      failed,
+      skipped,
+      results,
+    },
   }
 })
 
@@ -325,11 +333,38 @@ async function sendEmails(
         text: rendered.text,
         html: rendered.html,
       })
-      await logInvite(event, template.key, eventRow.id, 'email', String(row.email), 'sent')
-      results.push({ id: row.id, name, contact: row.email, status: 'sent', detail: 'Email sent.' })
+      await logInvite(
+        event,
+        template.key,
+        eventRow.id,
+        'email',
+        String(row.email),
+        'sent',
+      )
+      results.push({
+        id: row.id,
+        name,
+        contact: row.email,
+        status: 'sent',
+        detail: 'Email sent.',
+      })
     } catch (cause) {
-      await logInvite(event, template.key, eventRow.id, 'email', String(row.email ?? ''), 'failed', detailOf(cause).slice(0, 120))
-      results.push({ id: row.id, name, contact: row.email, status: 'failed', detail: detailOf(cause) })
+      await logInvite(
+        event,
+        template.key,
+        eventRow.id,
+        'email',
+        String(row.email ?? ''),
+        'failed',
+        detailOf(cause).slice(0, 120),
+      )
+      results.push({
+        id: row.id,
+        name,
+        contact: row.email,
+        status: 'failed',
+        detail: detailOf(cause),
+      })
     }
   }
 }
@@ -363,7 +398,9 @@ async function sendWhatsapps(
       })
       continue
     }
-    const values = registrationTokenValues(row, eventRow, { qrBaseUrl: env.publicBaseUrl })
+    const values = registrationTokenValues(row, eventRow, {
+      qrBaseUrl: env.publicBaseUrl,
+    })
     const missing = templateMissingVariables(template, values)
     if (missing.length > 0) {
       results.push({
@@ -397,11 +434,29 @@ async function sendWhatsapps(
       )
       results.push(
         outcome.accepted
-          ? { id: row.id, name, contact: row.phone, status: 'sent', detail: 'WhatsApp accepted.' }
-          : { id: row.id, name, contact: row.phone, status: 'failed', detail: outcome.error ?? 'WhatsApp provider refused the message.' },
+          ? {
+              id: row.id,
+              name,
+              contact: row.phone,
+              status: 'sent',
+              detail: 'WhatsApp accepted.',
+            }
+          : {
+              id: row.id,
+              name,
+              contact: row.phone,
+              status: 'failed',
+              detail: outcome.error ?? 'WhatsApp provider refused the message.',
+            },
       )
     } catch (cause) {
-      results.push({ id: row.id, name, contact: row.phone, status: 'failed', detail: detailOf(cause) })
+      results.push({
+        id: row.id,
+        name,
+        contact: row.phone,
+        status: 'failed',
+        detail: detailOf(cause),
+      })
     }
   }
 }
