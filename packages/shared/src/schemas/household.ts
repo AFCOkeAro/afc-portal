@@ -26,10 +26,14 @@ export const householdFormSchema = z.object({
       message: 'Enter a valid phone number with country code',
     })
     .optional(),
-  wedding_date: dateSchema
-    .optional()
-    .transform((value) => (value === '' ? undefined : value)),
-  household_head: uuidSchema.optional(),
+  wedding_date: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    dateSchema.optional(),
+  ),
+  household_head: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    uuidSchema.optional(),
+  ),
 })
 
 export type HouseholdForm = z.infer<typeof householdFormSchema>
