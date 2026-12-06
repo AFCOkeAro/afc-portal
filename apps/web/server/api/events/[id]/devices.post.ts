@@ -20,7 +20,9 @@ import {
 } from '../../../utils/portal'
 
 const enrollSchema = z.object({
-  label: z.string().trim().min(1, 'Give the device a label').max(120),
+  // One-tap enroll: the name comes after pairing. Blank is minted
+  // server-side as a numbered placeholder the portal user renames later.
+  label: z.string().trim().max(120).default(''),
   kind: z.enum(['kiosk', 'station', 'scanner']).default('kiosk'),
   scope: z.enum(['event', 'branch']).default('event'),
 })
@@ -28,9 +30,10 @@ const enrollSchema = z.object({
 /**
  * POST /api/events/:id/devices — enroll a kiosk, scanner or station.
  *
- * A kiosk/scanner is created `pending` and gets a one-time pairing code. The
- * admin shows its QR; the kiosk scans it and exchanges the code for the
- * credential. Only the credential's SHA-256 hash is ever stored. A Station is
+ * One tap creates the device `pending` and returns its one-time pairing code
+ * (QR + text + link). The kiosk scans it and exchanges the code for the
+ * credential; the portal user names the device afterwards via the label-only
+ * PATCH. Only the credential's SHA-256 hash is ever stored. A Station is
  * a staff-sign-in surface and holds no credential by design.
  */
 export default defineEventHandler(async (event) => {
@@ -70,6 +73,48 @@ export default defineEventHandler(async (event) => {
 
   const pairingCode = form.kind === 'station' ? null : newPairingCode()
   const expiry = pairingCode ? pairingExpiry() : null
+  // Numbered placeholder for a nameless enroll. Count-scoped per event so two
+  // one-tap enrolls do not share a label; the active-label unique index is
+  // the backstop and its 409 is already handled below.
+  let label = form.label
+  if (!label) {
+    try {
+      const accessToken = await directusAdminToken(event)
+      const counted = await directusFetch<{ data: Array<{ count?: unknown }> }>(
+        event,
+        '/items/event_devices',
+        {
+          accessToken,
+          query: { aggregate: { count: '*' }, filter: { event: { _eq: id } } },
+        },
+      )
+      // Aggregate payloads nest the number one level deep ({ count: N } or
+      // { count: { id: N } }); walk one level rather than trusting a shape.
+      const first = (counted.data?.[0] ?? {}) as Record<string, unknown>
+      const candidates = [
+        first.count,
+        (first.count as Record<string, unknown> | null)?.id,
+      ]
+      let n = 0
+      for (const candidate of candidates) {
+        if (typeof candidate === 'number' && Number.isFinite(candidate)) {
+          n = candidate
+          break
+        }
+        if (
+          typeof candidate === 'string' &&
+          candidate.trim() !== '' &&
+          Number.isFinite(Number(candidate))
+        ) {
+          n = Number(candidate)
+          break
+        }
+      }
+      label = `Unnamed kiosk ${n + 1}`
+    } catch {
+      label = `Unnamed kiosk ${Date.now().toString(36).slice(-6)}`
+    }
+  }
   try {
     const accessToken = await directusAdminToken(event)
     const created = await directusFetch<{ data: DeviceRow }>(
@@ -81,7 +126,7 @@ export default defineEventHandler(async (event) => {
         body: {
           event: id,
           branch,
-          label: form.label,
+          label,
           kind: form.kind,
           scope: form.scope,
           status: pairingCode ? 'pending' : 'active',
