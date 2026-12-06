@@ -26,6 +26,7 @@ register(
 
 const {
   matchWorkerSheet,
+  credentialStanding,
   normalizeSheetEmail,
   normalizeSheetPhone,
   parseWorkerSheetCsv,
@@ -165,6 +166,47 @@ describe('write-back helpers', () => {
     assert.equal(findWidRow([['WID'], ['117590'], ['57561']], '57561'), 3)
     assert.equal(findWidRow([['WID'], ['117590']], 'nope'), null)
     assert.equal(findWidRow(null, '117590'), null)
+  })
+})
+
+describe('credentialStanding', () => {
+  it('lapsing 5 years after issue, expiring in the fifth year', () => {
+    assert.deepEqual(credentialStanding('2021', 2026), {
+      issued: 2021,
+      expires: 2026,
+      standing: 'expiring',
+    })
+    assert.deepEqual(credentialStanding('2020', 2026), {
+      issued: 2020,
+      expires: 2025,
+      standing: 'expired',
+    })
+    assert.deepEqual(credentialStanding('2024', 2026), {
+      issued: 2024,
+      expires: 2029,
+      standing: 'valid',
+    })
+    assert.equal(credentialStanding('', 2026), null)
+    assert.equal(credentialStanding('n/a', 2026), null)
+  })
+
+  it('a worker can hold several categories at once', () => {
+    const row = {
+      roles: {
+        pastor: '',
+        minister: '2018',
+        teacher: '2020',
+        chorister: '',
+        usher: '2021',
+        avs: '',
+        altarWorker: '',
+      },
+    }
+    assert.deepEqual(workerSheetRoles(row), [
+      'Minister (2018)',
+      'Teacher (2020)',
+      'Usher (2021)',
+    ])
   })
 })
 

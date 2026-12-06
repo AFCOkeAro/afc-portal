@@ -45,6 +45,7 @@ interface SheetMatch {
   roles: string[]
   ordained: string
   credentials: string
+  credentials_standing: { issued: number; expires: number; standing: string } | null
   retired: string
   status: string
 }
@@ -294,7 +295,30 @@ watch(status, () => {
             {{ selected.sheetMatch.sex }} · {{ selected.sheetMatch.marital }}
           </p>
           <p v-if="selected.sheetMatch.roles.length > 0" class="text-gray-600">
-            Service: {{ selected.sheetMatch.roles.join(', ') }}
+            Service: {{ selected.sheetMatch.roles.join(', ') }} (a worker can hold
+            several)
+          </p>
+          <p
+            v-if="selected.sheetMatch.credentials_standing"
+            class="font-medium"
+            :class="{
+              'text-red-600':
+                selected.sheetMatch.credentials_standing.standing === 'expired',
+              'text-amber-600':
+                selected.sheetMatch.credentials_standing.standing === 'expiring',
+              'text-green-700':
+                selected.sheetMatch.credentials_standing.standing === 'valid',
+            }"
+          >
+            Credentials {{ selected.sheetMatch.credentials_standing.issued }} ·
+            {{
+              selected.sheetMatch.credentials_standing.standing === 'expired'
+                ? 'expired'
+                : selected.sheetMatch.credentials_standing.standing === 'expiring'
+                  ? 'expires this year'
+                  : 'valid'
+            }}
+            till {{ selected.sheetMatch.credentials_standing.expires }} (5-year rule)
           </p>
           <p class="text-gray-600">
             {{ selected.sheetMatch.occupation }} · {{ selected.sheetMatch.phone }} ·
