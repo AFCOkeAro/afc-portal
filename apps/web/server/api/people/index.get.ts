@@ -1,3 +1,4 @@
+import { normalizePersonTags } from '@afc/shared'
 import type { PersonRow } from '../../../types/portal'
 import {
   AGE_BUCKETS,
@@ -124,7 +125,29 @@ export default defineEventHandler(async (event) => {
   // Annual profile check (AFC-1367 phase 3): the list is the staff report.
   // `due` includes rows that have never been verified, so a new member and a
   // lapsed member appear in the same work queue. Several values union.
-  const personTags = multiQueryValues(query.tags)
+  const personTagFilter = normalizePersonTags(multiQueryValues(query.tags) ?? [])
+  let tagPersonIds: string[] | undefined
+  if (personTagFilter.length > 0) {
+    const scanned = await listItems<{ id: string | number; tags: unknown }>(
+      event,
+      scope,
+      'people',
+      {
+        filter: scopeFilter(scope),
+        fields: ['id', 'tags'],
+        limit: -1,
+      },
+    )
+    tagPersonIds = (scanned.data ?? [])
+      .filter((row) => {
+        const tags = Array.isArray(row.tags) ? row.tags.map((tag) => String(tag)) : []
+        return personTagFilter.some((tag) => tags.includes(tag))
+      })
+      .map((row) => String(row.id))
+    if (tagPersonIds.length === 0) {
+      return { data: [], meta: { total: 0, page, limit } }
+    }
+  }
   const profileVerifications = multiQueryValues(query.profile_verification, {
     allowed: ['due', 'verified', 'never'],
     code: 'invalid_profile_verification',
@@ -228,9 +251,7 @@ export default defineEventHandler(async (event) => {
           : { household: { _eq: household } }
         : undefined,
       departmentPersonIds ? { id: { _in: departmentPersonIds } } : undefined,
-      personTags
-        ? { _or: personTags.map((tag) => ({ tags: { _contains: tag } })) }
-        : undefined,
+      tagPersonIds ? { id: { _in: tagPersonIds } } : undefined,
       profileVerifications
         ? { _or: profileVerifications.map(profilePredicate) }
         : undefined,
