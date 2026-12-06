@@ -37,7 +37,7 @@ const {
   workerSheetRoles,
 } = await import('../../apps/web/server/utils/worker-sheet.ts')
 
-const { claimStatusCell, claimStatusRange, findWidRow } =
+const { claimStatusCell, claimStatusRange, findWidRow, parseStatusColumns } =
   await import('../../apps/web/server/utils/worker-sheet-write.ts')
 
 const HEADER =
@@ -158,8 +158,16 @@ describe('write-back helpers', () => {
       'APPROVED 2026-12-06',
     )
     assert.equal(claimStatusCell('pending', '2026-12-06'), 'PENDING 2026-12-06')
-    assert.equal(claimStatusRange('Register', 5), 'Register!AB5:AC5')
-    assert.equal(claimStatusRange('My Sheet', 12), "'My Sheet'!AB12:AC12")
+    assert.equal(claimStatusRange('Register', 5, 'AB:AC'), 'Register!AB5:AC5')
+    assert.equal(claimStatusRange('My Sheet', 12, 'AB:AC'), "'My Sheet'!AB12:AC12")
+  })
+
+  it('parses the target columns, else read-only', () => {
+    assert.equal(parseStatusColumns('AB:AC'), 'AB:AC')
+    assert.equal(parseStatusColumns(' ab : ac '), 'AB:AC')
+    assert.equal(parseStatusColumns(''), null)
+    assert.equal(parseStatusColumns('AB'), null)
+    assert.equal(parseStatusColumns(undefined), null)
   })
 
   it('finds WID rows by column A (header is row 1)', () => {

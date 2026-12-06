@@ -231,6 +231,14 @@ const profileRows = computed(() => {
     : ''
   return [
     { label: 'Other names', value: text(row.other_names) },
+    ...(row.hq_worker_id
+      ? [
+          {
+            label: 'HQ worker id',
+            value: `WID ${row.hq_worker_id} · reserved HQ join key`,
+          },
+        ]
+      : []),
     { label: 'Alternate phone', value: text(row.alternate_phone) },
     { label: 'Marital status', value: marital },
     { label: 'Profession / Industry', value: text(row.occupation) },
