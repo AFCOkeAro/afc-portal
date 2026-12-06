@@ -39,13 +39,14 @@ BEGIN
     'device-access', '124.1: the open_access column exists on event_devices');
 
   INSERT INTO event_devices (event, label, kind, scope, status)
-  VALUES (gen_random_uuid(), 'suite 124 kiosk', 'kiosk', 'event', 'active')
+  VALUES (gen_random_uuid(), 'suite 124 kiosk', 'kiosk', 'event', 'pending')
   RETURNING id INTO v_device;
 
   PERFORM test_support.assert_true(
     (SELECT open_access FROM event_devices WHERE id = v_device) = true,
     'device-access-default', '124.2: open_access defaults to true (current behaviour)');
 
+  UPDATE event_devices SET status = 'retired' WHERE id = v_device;
   UPDATE event_devices SET status = 'archived' WHERE id = v_device;
   PERFORM test_support.assert_true(
     (SELECT status FROM event_devices WHERE id = v_device) = 'archived',
