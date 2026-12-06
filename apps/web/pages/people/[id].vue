@@ -79,6 +79,7 @@ const guardianProfile = ref<{
   id: string
   first_name: string | null
   last_name: string | null
+  household: string | null
 } | null>(null)
 if (person.value?.guardian) {
   try {
@@ -86,6 +87,7 @@ if (person.value?.guardian) {
       id: string
       first_name: string | null
       last_name: string | null
+      household: string | null
     }>(`/api/people/${person.value.guardian}`)
   } catch {
     guardianProfile.value = null
@@ -121,15 +123,26 @@ async function createHouseholdFromGuardian(): Promise<void> {
   try {
     const guardianId = String(person.value.guardian)
     const surname = guardianProfile.value?.last_name || person.value.last_name || 'Family'
-    const created = await api.post<{ id: string }>('/api/households', {
+    // useApi returns the raw response body: the new id lives under `data`.
+    // Read it defensively — an undefined id previously built a members URL
+    // ending in "undefined" and surfaced as a Directus households failure.
+    const created = await api.post<{ data: { id: string } }>('/api/households', {
       name: `${surname} household`,
       household_head: guardianId,
     })
-    const householdId = String(created.id)
-    if (String(person.value.id) !== guardianId) {
-      await api.post(`/api/households/${householdId}/members`, {
-        person: String(person.value.id),
-      })
+    const householdId = String(created.data?.id ?? '')
+    if (!householdId) {
+      throw new Error(
+        'The household was created but returned no id — nothing was linked.',
+      )
+    }
+    // Link both sides: the guardian (head) unless already homed, and this
+    // person. people.household is the link the roster reads.
+    const linkIds = new Set<string>()
+    if (!guardianProfile.value?.household) linkIds.add(guardianId)
+    linkIds.add(String(person.value.id))
+    for (const pid of linkIds) {
+      await api.post(`/api/households/${householdId}/members`, { person: pid })
     }
     await refresh()
     if (canHouseholds.value) {
