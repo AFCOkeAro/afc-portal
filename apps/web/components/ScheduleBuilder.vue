@@ -147,8 +147,9 @@ function blankSession() {
 const newSession = ref(blankSession())
 const sessionSaving = ref(false)
 const sessionError = ref('')
-/** Portal schedule views: the tall day list stays the default; Kanban lays a day's venues side by side. */
-const scheduleView = ref<'list' | 'kanban'>('list')
+/** Portal schedule views: table first, day-grouped cards, or a Kanban of venues. */
+type ScheduleView = 'table' | 'list' | 'kanban'
+const scheduleView = ref<ScheduleView>('table')
 const kanbanDay = ref('')
 const collapsedDays = ref<string[]>([])
 const concurrentForm = reactive({
@@ -728,10 +729,18 @@ onMounted(() => {
       >
         <UButton
           size="sm"
+          :color="scheduleView === 'table' ? 'primary' : 'neutral'"
+          :variant="scheduleView === 'table' ? 'solid' : 'outline'"
+          icon="i-lucide-table"
+          label="Table"
+          @click="scheduleView = 'table'"
+        />
+        <UButton
+          size="sm"
           :color="scheduleView === 'list' ? 'primary' : 'neutral'"
           :variant="scheduleView === 'list' ? 'solid' : 'outline'"
           icon="i-lucide-list"
-          label="List"
+          label="Groups"
           @click="scheduleView = 'list'"
         />
         <UButton
@@ -749,6 +758,50 @@ onMounted(() => {
           class="w-48"
           aria-label="Kanban day"
         />
+      </div>
+      <div v-if="scheduleView === 'table'" class="overflow-x-auto">
+        <table class="min-w-full text-sm">
+          <thead>
+            <tr
+              class="text-left text-xs font-semibold uppercase tracking-wide text-gray-500"
+            >
+              <th class="px-3 py-2">Date</th>
+              <th class="px-3 py-2">Time</th>
+              <th class="px-3 py-2">Session</th>
+              <th class="px-3 py-2">Type</th>
+              <th class="px-3 py-2">Venue</th>
+              <th class="px-3 py-2">Speakers</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="session in sortedSessions"
+              :key="session.id"
+              class="border-t border-gray-100 align-top dark:border-gray-800"
+            >
+              <td class="whitespace-nowrap px-3 py-2">
+                {{ scheduleDayLabel(session.session_date) }}
+              </td>
+              <td class="whitespace-nowrap px-3 py-2">{{ timeRange(session) || '—' }}</td>
+              <td class="px-3 py-2 font-medium">
+                {{ session.session_name }}
+                <UBadge
+                  v-if="!session.public_visible"
+                  color="warning"
+                  variant="subtle"
+                  size="xs"
+                  class="ml-1"
+                  >Hidden</UBadge
+                >
+              </td>
+              <td class="whitespace-nowrap px-3 py-2">
+                {{ sessionTypeLabel(session.session_type) }}
+              </td>
+              <td class="px-3 py-2">{{ session.venue || '—' }}</td>
+              <td class="px-3 py-2">{{ sessionSpeakerNames(session) || '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
       <div v-if="scheduleView === 'kanban'" class="overflow-x-auto">
         <div class="flex min-w-max items-start gap-3">

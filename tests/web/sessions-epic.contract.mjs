@@ -95,8 +95,16 @@ describe('schedule views: grouped days, kanban, multi-selects', () => {
     assert.match(src, /sessionsByDay/)
     assert.match(src, /collapsedDays/)
     assert.match(src, /scheduleView/)
-    assert.match(src, /List/)
+    assert.match(src, /Table/)
+    assert.match(src, /Groups/)
     assert.match(src, /Kanban/)
+  })
+
+  it('a dense table view lists every session in rows', () => {
+    const src = codeOf('apps/web/components/ScheduleBuilder.vue')
+    assert.match(src, /scheduleView === 'table'/)
+    assert.match(src, /<th class="px-3 py-2">Speakers<\/th>/)
+    assert.match(src, /v-for="session in sortedSessions"/)
   })
 
   it('kanban lays one day out as side-by-side venue columns', () => {
