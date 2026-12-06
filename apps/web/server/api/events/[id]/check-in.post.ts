@@ -21,6 +21,7 @@ import { roomForRegistration } from '../../../utils/accommodation'
 const CHECKIN_FIELDS = [
   'id',
   'event',
+  'person',
   'registrant_first_name',
   'registrant_last_name',
   'ticket_code',
@@ -37,6 +38,81 @@ const CHECKIN_FIELDS = [
   'check_in_device',
   'checked_in_by',
 ]
+
+/** Read one session of this event (server token: works for kiosk + staff). */
+async function readEventSession(
+  event: Parameters<typeof directusFetch>[0],
+  eventId: string,
+  sessionId: string,
+): Promise<{ id: string; session_name: string | null } | null> {
+  try {
+    const response = await directusFetch<{
+      data: Array<{ id: string; session_name: string | null }>
+    }>(event, '/items/attendance_sessions', {
+      accessToken: await directusAdminToken(event),
+      query: {
+        filter: { id: { _eq: sessionId }, event: { _eq: eventId } },
+        fields: 'id,session_name',
+        limit: 1,
+      },
+    })
+    return response.data?.[0] ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Drop the attendance row linking this check-in to its session. Idempotent:
+ * a replayed or second-session tap for the same person+session writes once.
+ * Best-effort by design — a session-link failure must never fail a check-in
+ * that already happened, so callers surface recorded:false in meta.
+ */
+async function recordSessionAttendance(
+  event: Parameters<typeof directusFetch>[0],
+  input: {
+    sessionId: string
+    registration: Record<string, unknown>
+    recordedBy: string | null
+  },
+): Promise<boolean> {
+  const personId = input.registration.person ? String(input.registration.person) : null
+  const attendeeName =
+    `${String(input.registration.registrant_first_name ?? '').trim()} ${String(input.registration.registrant_last_name ?? '').trim()}`.trim()
+  try {
+    const accessToken = await directusAdminToken(event)
+    const existing = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/attendance_records',
+      {
+        accessToken,
+        query: {
+          filter: personId
+            ? { session: { _eq: input.sessionId }, person: { _eq: personId } }
+            : { session: { _eq: input.sessionId }, attendee_name: { _eq: attendeeName } },
+          fields: 'id',
+          limit: 1,
+        },
+      },
+    )
+    if ((existing.data ?? []).length > 0) return true
+    await directusFetch(event, '/items/attendance_records', {
+      method: 'POST',
+      accessToken,
+      body: {
+        session: input.sessionId,
+        person: personId,
+        attendee_name: attendeeName || null,
+        attendance_category: 'member',
+        recorded_by: input.recordedBy,
+        recorded_at: new Date().toISOString(),
+      },
+    })
+    return true
+  } catch {
+    return false
+  }
+}
 
 /**
  * Staff check-in by ticket code or name (AFC-470 §2).
@@ -163,10 +239,42 @@ export default defineEventHandler(async (event) => {
   }
 
   const row = resolution.row as Record<string, unknown>
+  // Optional session assignment (kiosk session picker): the self check-in
+  // also drops an attendance row on the chosen session. The session must
+  // belong to this event; the write happens only alongside a successful
+  // check-in (or an already-attended replay), never for a refused one.
+  const sessionId = typeof body.session_id === 'string' ? body.session_id.trim() : ''
+  let sessionName: string | null = null
+  if (sessionId !== '') {
+    const sessionRow = await readEventSession(event, id, sessionId)
+    if (!sessionRow) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'That session is not part of this event',
+        data: { code: 'session_refused' },
+      })
+    }
+    sessionName = sessionRow.session_name
+  }
+  const recordSession = async (): Promise<{ recorded: boolean }> => {
+    if (sessionId === '') return { recorded: false }
+    const recorded = await recordSessionAttendance(event, {
+      sessionId,
+      registration: row,
+      recordedBy: device
+        ? null
+        : ((scope as { session?: { user?: { id?: string } } }).session?.user?.id ?? null),
+    })
+    return { recorded }
+  }
   // Residential events: the room travels with the check-in result so the
   // kiosk, the desk and the badge can tell the attendee where to go.
   const room = await roomForRegistration(event, String(row.id))
   if (row.registration_status === 'attended') {
+    const session =
+      sessionId !== ''
+        ? { ...(await recordSession()), id: sessionId, name: sessionName }
+        : null
     return {
       data: { ...row, id: String(row.id), room },
       meta: {
@@ -174,6 +282,7 @@ export default defineEventHandler(async (event) => {
         method: device ? 'kiosk' : 'staff',
         device: device?.label ?? null,
         room,
+        session,
       },
     }
   }
@@ -261,6 +370,10 @@ export default defineEventHandler(async (event) => {
       },
     )
     if (station) await touchDevice(event, station.id)
+    const session =
+      sessionId !== ''
+        ? { ...(await recordSession()), id: sessionId, name: sessionName }
+        : null
     return {
       data: { ...updated, id: String(updated.id), room },
       meta: {
@@ -268,6 +381,7 @@ export default defineEventHandler(async (event) => {
         method: device ? 'kiosk' : 'staff',
         device: device?.label ?? station?.label ?? null,
         room,
+        session,
       },
     }
   } catch (error) {

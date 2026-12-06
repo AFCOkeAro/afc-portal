@@ -82,3 +82,33 @@ describe('portal device list notices pairing without reload', () => {
     assert.match(src, /before\.get\(row\.id\) === 'pending'/)
   })
 })
+
+describe('kiosk session pick: every self check-in lands on a session', () => {
+  const src = codeOf('apps/web/pages/events/[id]/kiosk.vue')
+
+  it('loads today’s sessions from the public feed', () => {
+    assert.match(src, /sessionsToday/)
+    assert.match(src, /\/api\/public\/events\/\$\{id\}/)
+    assert.match(src, /session_date/)
+  })
+
+  it('always offers the pick after identity confirm when sessions run today', () => {
+    assert.match(src, /proceedFromConfirm/)
+    assert.match(src, /stage\.value = .session./)
+    assert.match(src, /pickSession/)
+    assert.match(src, /session_id: session\.id/)
+  })
+
+  it('shows the assigned session on the success screen', () => {
+    assert.match(src, /sessionName/)
+    assert.match(src, /Session <strong>/)
+  })
+
+  it('the server scopes the session to the event and records idempotently', () => {
+    const route = codeOf('apps/web/server/api/events/[id]/check-in.post.ts')
+    assert.match(route, /session_id/)
+    assert.match(route, /session_refused/)
+    assert.match(route, /recordSessionAttendance/)
+    assert.match(route, /attendance_records/)
+  })
+})
