@@ -72,9 +72,10 @@ export const householdWizardMemberSchema = z.object({
   /** Optional; appended to last_name (no suffix column exists). */
   suffix: z.string().trim().max(20).optional(),
   gender: householdWizardGenderSchema,
-  date_of_birth: dateSchema
-    .optional()
-    .transform((value) => (value === '' ? undefined : value)),
+  date_of_birth: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    dateSchema.optional(),
+  ),
   phone: wizardPhoneSchema,
   email: wizardEmailSchema,
   /**
@@ -131,9 +132,10 @@ export const householdWizardSchema = z
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
     /** Optional wedding date; stored on households.wedding_date (AFC-771). */
-    wedding_date: dateSchema
-      .optional()
-      .transform((value) => (value === '' ? undefined : value)),
+    wedding_date: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      dateSchema.optional(),
+    ),
     members: z
       .array(householdWizardMemberSchema)
       .min(1, 'Add at least one person')
