@@ -219,6 +219,21 @@ export default defineNuxtConfig({
     whatsappTemplateLangTicket: '',
     /** Meta app secret for X-Hub-Signature-256 webhook verification. */
     whatsappAppSecret: '',
+    /**
+     * Google Sheets service-account for the worker-register write-back
+     * (board directive 2026-12-06). Server-side only, never sent to the
+     * browser. Absent means read-only: the register is still matched via
+     * the public CSV export, but no status is written back — exactly like
+     * a missing WhatsApp token means logging, never sending. The sheet
+     * must be shared with the service-account email (Editor).
+     */
+    googleSheetsClientEmail: '',
+    /** Service-account private key (escaped \n newlines are unescaped in code). */
+    googleSheetsPrivateKey: '',
+    /** Worker register spreadsheet id; defaults to the known register. */
+    googleSheetsSpreadsheetId: '',
+    /** Worker register tab gid; defaults to the known tab. */
+    googleSheetsTabGid: '',
     /** Echo token for Meta's GET webhook verification. */
     whatsappVerifyToken: '',
     /** Shared-secret callback-URL fallback until the app secret is in env. */

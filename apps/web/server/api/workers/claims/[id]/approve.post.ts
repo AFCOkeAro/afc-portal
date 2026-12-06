@@ -18,6 +18,7 @@ import {
   sheetMaritalToStatus,
   sheetSexToGender,
 } from '../../../../utils/worker-sheet'
+import { recordSheetClaimStatus } from '../../../../utils/worker-sheet-write'
 
 /**
  * POST /api/workers/claims/:id/approve — manual approval by a role-holder.
@@ -33,6 +34,9 @@ import {
  * set-password link (same 60-minute HMAC token as the member reset flow);
  * a worker WITHOUT an email is approved with no login — portal sign-in
  * needs an email, so their record is confirmed and their photo stored.
+ * Sheet-sourced approvals import the register row first (stamping
+ * hq_worker_id, the reserved HQ join key) and mirror the outcome back
+ * into the sheet when credentials are configured.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -142,6 +146,10 @@ export default defineEventHandler(async (event) => {
           membership_status: 'member',
           member_origin: 'member',
           person_type: 'member',
+          // HQ portal worker id (sheet WID) — the reserved join key for the
+          // future HQ integration. Unique: a collision fails loudly here
+          // instead of linking the wrong record.
+          hq_worker_id: sheetRow.wid || null,
         },
       },
     ).catch(() => null)
@@ -325,6 +333,16 @@ export default defineEventHandler(async (event) => {
       reviewed_at: new Date().toISOString(),
     },
   })
+
+  // Mirror the outcome into the register (columns AB:AC). Best-effort and
+  // unconfigured-safe: without a service account nothing is written and the
+  // approval still stands — see docs/worker-claim.md.
+  if (typeof claim.sheet_wid === 'string' && claim.sheet_wid !== '') {
+    await recordSheetClaimStatus(event, {
+      wid: claim.sheet_wid,
+      status: 'approved',
+    }).catch(() => null)
+  }
 
   return {
     data: {
