@@ -328,3 +328,37 @@ export function workerSheetRoles(row: Pick<WorkerSheetRow, 'roles'>): string[] {
       /^\d{4}$/.test(year.trim()) ? `${label} (${year.trim()})` : label,
     )
 }
+
+/**
+ * Credential standing for ordained offices (ministers, pastors, overseers).
+ * The Credentials year is the issue year and it lapses 5 years later: a
+ * 2021 credential is good through 2026 and expired from 2027. Returns the
+ * expiry year plus the standing, or null when no usable year is present.
+ */
+export interface CredentialStanding {
+  issued: number
+  expires: number
+  standing: 'valid' | 'expiring' | 'expired'
+}
+
+export function credentialStanding(
+  credentials: string,
+  referenceYear: number = new Date().getFullYear(),
+): CredentialStanding | null {
+  const match = /(\d{4})/.exec(String(credentials ?? ''))
+  if (!match) return null
+  const issued = Number(match[1])
+  if (!Number.isInteger(issued) || issued < 1950 || issued > referenceYear + 1)
+    return null
+  const expires = issued + 5
+  return {
+    issued,
+    expires,
+    standing:
+      referenceYear > expires
+        ? 'expired'
+        : referenceYear === expires
+          ? 'expiring'
+          : 'valid',
+  }
+}

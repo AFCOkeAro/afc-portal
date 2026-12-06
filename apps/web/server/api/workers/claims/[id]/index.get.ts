@@ -3,6 +3,7 @@ import { directusAdminToken } from '../../../../utils/directus-admin'
 import { getPortalScope, requireCan } from '../../../../utils/portal'
 import { claimPersonName, findClaimCandidates } from '../../../../utils/worker-claims'
 import {
+  credentialStanding,
   fetchWorkerSheetRows,
   workerSheetDisplayName,
   workerSheetRoles,
@@ -105,6 +106,7 @@ export default defineEventHandler(async (event) => {
         roles: workerSheetRoles(found),
         ordained: found.ordained,
         credentials: found.credentials,
+        credentials_standing: credentialStanding(found.credentials),
         retired: found.retired,
         status: found.status,
       }
