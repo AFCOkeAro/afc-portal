@@ -1,10 +1,6 @@
 import { directusAdminToken } from '../../utils/directus-admin'
 import { directusFetch } from '../../utils/directus'
-import {
-  getPortalScope,
-  requireCan,
-  throwStoreUnavailable,
-} from '../../utils/portal'
+import { getPortalScope, requireCan, throwStoreUnavailable } from '../../utils/portal'
 
 /**
  * DELETE /api/tags/:id — retire a vocabulary tag everywhere.
@@ -30,7 +26,11 @@ export default defineEventHandler(async (event) => {
     ).catch(() => ({ data: [] as Array<{ id: string; name: string }> }))
     const row = current.data?.[0]
     if (!row) {
-      throw createError({ statusCode: 404, statusMessage: 'That tag does not exist', data: { code: 'tag_not_found' } })
+      throw createError({
+        statusCode: 404,
+        statusMessage: 'That tag does not exist',
+        data: { code: 'tag_not_found' },
+      })
     }
     const name = String(row.name)
 
@@ -43,7 +43,9 @@ export default defineEventHandler(async (event) => {
     ).catch(() => ({ data: [] as Array<{ id: string; tags: unknown }> }))
     let cleaned = 0
     for (const person of people.data ?? []) {
-      const tags = Array.isArray(person.tags) ? person.tags.map((value: unknown) => String(value ?? '')) : []
+      const tags = Array.isArray(person.tags)
+        ? person.tags.map((value: unknown) => String(value ?? ''))
+        : []
       if (!tags.includes(name)) continue
       await directusFetch(event, `/items/people/${person.id}`, {
         method: 'PATCH',

@@ -81,7 +81,9 @@ export default defineEventHandler(async (event) => {
     ).catch(() => ({ data: [] as Array<{ id: string; tags: unknown }> }))
     let moved = 0
     for (const person of people.data ?? []) {
-      const tags = Array.isArray(person.tags) ? person.tags.map((value: unknown) => String(value ?? '')) : []
+      const tags = Array.isArray(person.tags)
+        ? person.tags.map((value: unknown) => String(value ?? ''))
+        : []
       if (!tags.includes(from)) continue
       const next = [...new Set(tags.map((tag: string) => (tag === from ? name : tag)))]
       await directusFetch(event, `/items/people/${person.id}`, {
