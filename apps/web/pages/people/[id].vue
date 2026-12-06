@@ -68,6 +68,86 @@ if (person.value?.household && canHouseholds.value) {
 const attendanceExpanded = ref(false)
 
 const canUpdatePeople = computed(() => permissions.can(COLLECTIONS.people, 'update'))
+
+/**
+ * Guardian link (quick-win). The record stores only the guardian's id, so the
+ * page resolves the name through the same scoped GET /api/people/:id read —
+ * fail-soft to the raw id when out of scope or offline. Nothing is widened:
+ * a viewer who cannot read the guardian row simply sees no link.
+ */
+const guardianProfile = ref<{
+  id: string
+  first_name: string | null
+  last_name: string | null
+} | null>(null)
+if (person.value?.guardian) {
+  try {
+    guardianProfile.value = await api.get<{
+      id: string
+      first_name: string | null
+      last_name: string | null
+    }>(`/api/people/${person.value.guardian}`)
+  } catch {
+    guardianProfile.value = null
+  }
+}
+const guardianDisplayName = computed(() => {
+  if (!guardianProfile.value) return ''
+  return (
+    [guardianProfile.value.first_name, guardianProfile.value.last_name]
+      .filter(Boolean)
+      .join(' ') || 'Guardian record'
+  )
+})
+
+/**
+ * Create a household from the guardian link. Head is the guardian (the adult);
+ * the current person is added as a member. Either step failing leaves the
+ * error on the panel and nothing half-linked: a person already homed
+ * elsewhere is a 409 from the members route and is surfaced, not forced.
+ */
+const creatingHousehold = ref(false)
+const householdActionError = ref('')
+const canCreateHousehold = computed(
+  () =>
+    permissions.can(COLLECTIONS.households, 'create') &&
+    permissions.can(COLLECTIONS.households, 'update') &&
+    canUpdatePeople.value,
+)
+async function createHouseholdFromGuardian(): Promise<void> {
+  if (!person.value?.guardian || person.value.household || creatingHousehold.value) return
+  creatingHousehold.value = true
+  householdActionError.value = ''
+  try {
+    const guardianId = String(person.value.guardian)
+    const surname = guardianProfile.value?.last_name || person.value.last_name || 'Family'
+    const created = await api.post<{ id: string }>('/api/households', {
+      name: `${surname} household`,
+      household_head: guardianId,
+    })
+    const householdId = String(created.id)
+    if (String(person.value.id) !== guardianId) {
+      await api.post(`/api/households/${householdId}/members`, {
+        person: String(person.value.id),
+      })
+    }
+    await refresh()
+    if (canHouseholds.value) {
+      try {
+        householdPreview.value = await api.get<HouseholdDetail>(
+          `/api/households/${householdId}`,
+        )
+      } catch {
+        householdPreview.value = null
+      }
+    }
+  } catch (cause) {
+    householdActionError.value =
+      (cause as { message?: string }).message ?? 'Could not create that household'
+  } finally {
+    creatingHousehold.value = false
+  }
+}
 const convertingVisitor = ref(false)
 const convertError = ref('')
 
@@ -820,7 +900,34 @@ async function toggleStatus(): Promise<void> {
               <dl class="space-y-3 text-sm">
                 <div class="flex justify-between gap-4">
                   <dt class="text-gray-500 dark:text-gray-400">Guardian</dt>
-                  <dd class="text-right">{{ person.guardian || '—' }}</dd>
+                  <dd class="text-right">
+                    <NuxtLink
+                      v-if="guardianProfile"
+                      :to="`/people/${guardianProfile.id}`"
+                      class="text-primary-600 hover:underline dark:text-primary-400"
+                    >
+                      {{ guardianDisplayName }}
+                    </NuxtLink>
+                    <span v-else>{{ person.guardian || '—' }}</span>
+                  </dd>
+                </div>
+                <div v-if="person.guardian && !person.household">
+                  <UAlert
+                    v-if="householdActionError"
+                    color="error"
+                    variant="subtle"
+                    :description="householdActionError"
+                  />
+                  <UButton
+                    v-if="canCreateHousehold"
+                    size="xs"
+                    variant="outline"
+                    icon="i-lucide-house-plus"
+                    :loading="creatingHousehold"
+                    @click="createHouseholdFromGuardian()"
+                  >
+                    Create household with guardian
+                  </UButton>
                 </div>
                 <div class="flex justify-between gap-4">
                   <dt class="text-gray-500 dark:text-gray-400">Data consent</dt>

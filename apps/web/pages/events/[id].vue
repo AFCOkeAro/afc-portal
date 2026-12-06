@@ -729,6 +729,7 @@ const devicePairing = ref<{
   expiresAt: string | null
 } | null>(null)
 const devicePairingCopied = ref(false)
+const devicePairingCodeCopied = ref(false)
 const deviceToRetire = ref<EventDeviceRow | null>(null)
 const deviceRetiring = ref(false)
 const deviceReenrolling = ref<string | null>(null)
@@ -875,6 +876,7 @@ async function enrollDevice(): Promise<void> {
         expiresAt: response.data.device.pairing_expires_at,
       }
       devicePairingCopied.value = false
+      devicePairingCodeCopied.value = false
       showDevicePairing.value = true
       deviceNotice.value = ''
     } else {
@@ -901,6 +903,55 @@ async function copyDevicePairing(): Promise<void> {
   }
 }
 
+async function copyDevicePairingCode(): Promise<void> {
+  const code = devicePairing.value?.code ?? ''
+  if (!code) return
+  try {
+    await navigator.clipboard.writeText(code)
+    devicePairingCodeCopied.value = true
+  } catch {
+    devicePairingCodeCopied.value = false
+    deviceError.value = 'Copy the code from the box below.'
+  }
+}
+
+const renamingDeviceId = ref<string | null>(null)
+const renameLabel = ref('')
+const renameSaving = ref(false)
+const renameError = ref('')
+
+function startRename(row: EventDeviceRow): void {
+  renamingDeviceId.value = row.id
+  renameLabel.value = row.label
+  renameError.value = ''
+}
+
+function cancelRename(): void {
+  renamingDeviceId.value = null
+  renameLabel.value = ''
+  renameError.value = ''
+}
+
+async function saveRename(row: EventDeviceRow): Promise<void> {
+  const label = renameLabel.value.trim()
+  if (!label) {
+    renameError.value = 'Give the device a label the report will show'
+    return
+  }
+  renameSaving.value = true
+  renameError.value = ''
+  try {
+    await api.patch(`/api/events/${id}/devices/${row.id}`, { label })
+    cancelRename()
+    await loadDevices()
+  } catch (cause) {
+    renameError.value =
+      (cause as { message?: string }).message ?? 'Could not rename that device'
+  } finally {
+    renameSaving.value = false
+  }
+}
+
 async function showPairingFor(row: EventDeviceRow): Promise<void> {
   devicePairingFor.value = row.id
   deviceError.value = ''
@@ -924,6 +975,7 @@ async function showPairingFor(row: EventDeviceRow): Promise<void> {
         expiresAt: response.data.device.pairing_expires_at,
       }
       devicePairingCopied.value = false
+      devicePairingCodeCopied.value = false
       showDevicePairing.value = true
     }
   } catch (cause) {
@@ -4653,7 +4705,37 @@ watch(
                     :key="row.id"
                     class="border-t border-gray-100 align-top dark:border-gray-800"
                   >
-                    <td class="px-3 py-2 font-medium">{{ row.label }}</td>
+                    <td class="px-3 py-2 font-medium">
+                      <template v-if="renamingDeviceId === row.id">
+                        <div class="flex items-center gap-1">
+                          <UInput
+                            v-model="renameLabel"
+                            maxlength="120"
+                            class="w-full"
+                            @keyup.enter="saveRename(row)"
+                            @keyup.esc="cancelRename()"
+                          />
+                          <UButton
+                            size="xs"
+                            color="primary"
+                            label="Save"
+                            :loading="renameSaving"
+                            @click="saveRename(row)"
+                          />
+                          <UButton
+                            size="xs"
+                            color="neutral"
+                            variant="ghost"
+                            label="Cancel"
+                            @click="cancelRename()"
+                          />
+                        </div>
+                        <p v-if="renameError" class="mt-1 text-xs text-red-600">
+                          {{ renameError }}
+                        </p>
+                      </template>
+                      <span v-else>{{ row.label }}</span>
+                    </td>
                     <td class="px-3 py-2">{{ deviceKindLabel(row.kind) }}</td>
                     <td class="px-3 py-2">{{ deviceScopeLabel(row) }}</td>
                     <td class="px-3 py-2">
@@ -4689,6 +4771,15 @@ watch(
                     </td>
                     <td class="px-3 py-2 text-right">
                       <template v-if="canManageDevices">
+                        <UButton
+                          v-if="renamingDeviceId !== row.id && row.status !== 'retired'"
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-pencil"
+                          label="Rename"
+                          @click="startRename(row)"
+                        />
                         <UButton
                           v-if="row.status === 'pending'"
                           size="xs"
@@ -4822,6 +4913,23 @@ watch(
                   readonly
                   class="w-full font-mono text-xs"
                 />
+                <p class="text-center text-xs text-gray-500">
+                  No camera? Type this code on the kiosk instead:
+                </p>
+                <div class="flex items-center gap-2">
+                  <UInput
+                    :model-value="devicePairing?.code ?? ''"
+                    readonly
+                    class="w-full font-mono text-sm"
+                  />
+                  <UButton
+                    size="sm"
+                    variant="outline"
+                    icon="i-lucide-copy"
+                    :label="devicePairingCodeCopied ? 'Copied' : 'Copy code'"
+                    @click="copyDevicePairingCode()"
+                  />
+                </div>
                 <UAlert
                   color="warning"
                   variant="subtle"
