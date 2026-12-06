@@ -104,10 +104,9 @@ export async function flagProfileForReview(
         status: 'todo',
         priority: 'normal',
         related_type: 'person',
-        related_id: options.personId,
+        // No created_at/updated_at: the table defaults them, and the app
+        // grant intentionally excludes those columns (least privilege).
         created_by: null,
-        created_at: now,
-        updated_at: now,
       },
     }).catch(() => null)
     return {
