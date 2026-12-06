@@ -14,6 +14,9 @@ onMounted(() => {
 })
 const searchInput = ref('')
 const search = ref('')
+/** Free-text tag filter (comma-separated for several). Debounced like search. */
+const tagInput = ref(queryParam('tags') ?? '')
+const tagFilter = ref(queryParam('tags') ?? '')
 /** Drill-down contract: branch/profile pages link here with ?branch=&status=. */
 function queryParam(name: string): string | null {
   const value = route.query[name]
@@ -87,6 +90,14 @@ watch(searchInput, (value: string) => {
   }, 300)
 })
 
+let tagTimer: ReturnType<typeof setTimeout> | undefined
+watch(tagInput, (value: string) => {
+  clearTimeout(tagTimer)
+  tagTimer = setTimeout(() => {
+    tagFilter.value = value.trim()
+  }, 300)
+})
+
 watch(
   [
     branchIds,
@@ -98,6 +109,7 @@ watch(
     householdFilter,
     profileChecks,
     reviewStates,
+    tagFilter,
     selectedIds,
     sortKey,
     sortDir,
@@ -192,6 +204,7 @@ const query = computed(() => ({
     ? { department: departmentIds.value.join(',') }
     : {}),
   ...(genders.value.length > 0 ? { gender: genders.value.join(',') } : {}),
+  ...(tagFilter.value ? { tags: tagFilter.value } : {}),
   ...(ageBuckets.value.length > 0 ? { age_bucket: ageBuckets.value.join(',') } : {}),
   ...(householdFilter.value !== 'all' ? { household: householdFilter.value } : {}),
   ...(profileChecks.value.length > 0
@@ -790,6 +803,12 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
           placeholder="Profile check"
           class="w-full"
           aria-label="Filter by profile check"
+        />
+        <UInput
+          v-model="tagInput"
+          placeholder="Tag…"
+          class="w-full"
+          aria-label="Filter by tag"
         />
         <USelectMenu
           v-model="reviewStates"
