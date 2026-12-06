@@ -15,6 +15,7 @@ ALTER TABLE event_registrations ADD COLUMN IF NOT EXISTS registrant_last_name te
 
 DO $$
 DECLARE
+  v_event uuid;
   v_reg uuid;
   v_got text;
 BEGIN
@@ -25,8 +26,13 @@ BEGIN
     ),
     'reg-tags', '125.1: the extra_categories column exists on event_registrations');
 
+  INSERT INTO events (title, start_at, end_at)
+  VALUES ('Suite 125 tag probe', TIMESTAMPTZ '2026-12-06 09:00:00+00',
+          TIMESTAMPTZ '2026-12-06 12:00:00+00')
+  RETURNING id INTO v_event;
+
   INSERT INTO event_registrations (event, registrant_first_name, registrant_last_name, participant_category)
-  VALUES (gen_random_uuid(), 'Suite', '125', 'volunteer')
+  VALUES (v_event, 'Suite', '125', 'volunteer')
   RETURNING id INTO v_reg;
 
   PERFORM test_support.assert_true(
@@ -51,6 +57,7 @@ BEGIN
     '125.4: a tag outside the four categories is refused');
 
   DELETE FROM event_registrations WHERE id = v_reg;
+  DELETE FROM events WHERE id = v_event;
 END $$;
 
 -- Re-apply: the guard clauses make this a no-op.
