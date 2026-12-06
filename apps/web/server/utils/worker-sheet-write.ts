@@ -22,6 +22,8 @@ export interface SheetsWriteConfig {
   privateKey: string
   spreadsheetId: string
   tabGid: string
+  /** Target columns for claim status, e.g. "AB:AC". Unset = read-only. */
+  statusColumns: string | null
 }
 
 export function resolveSheetsWriteConfig(
@@ -39,6 +41,7 @@ export function resolveSheetsWriteConfig(
     spreadsheetId:
       String(config.googleSheetsSpreadsheetId ?? '').trim() || WORKER_SHEET_DOC_ID,
     tabGid: String(config.googleSheetsTabGid ?? '').trim() || WORKER_SHEET_GID,
+    statusColumns: parseStatusColumns(config.googleSheetsStatusColumns),
   }
 }
 
@@ -50,11 +53,28 @@ export function claimStatusCell(
   return `${status.toUpperCase()} ${dateISO.slice(0, 10)}`
 }
 
-/** A1 range covering the two portal columns of one 1-based data row. */
-export function claimStatusRange(tabTitle: string, rowNumber: number): string {
+/** Parse an "AB:AC" column pair; null when malformed. */
+export function parseStatusColumns(value: unknown): string | null {
+  const text = String(value ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '')
+  if (!/^[A-Z]+:[A-Z]+$/.test(text)) return null
+  const [start, end] = text.split(':')
+  if (!start || !end || start >= end) return null
+  return `${start}:${end}`
+}
+
+/** A1 range covering the given row in the given columns, e.g. `{title}!AB5:AC5`. */
+export function claimStatusRange(
+  tabTitle: string,
+  rowNumber: number,
+  columns: string,
+): string {
   const title =
     tabTitle.includes(' ') || /[^A-Za-z0-9_]/.test(tabTitle) ? `'${tabTitle}'` : tabTitle
-  return `${title}!AB${rowNumber}:AC${rowNumber}`
+  const [start, end] = columns.split(':')
+  return `${title}!${start}${rowNumber}:${end}${rowNumber}`
 }
 
 /** 1-based sheet row number for a WID in a column-A values response. */
@@ -158,14 +178,23 @@ async function resolveTabTitle(
 
 export interface SheetWriteResult {
   written: boolean
-  reason: 'unconfigured' | 'no-auth' | 'no-tab' | 'not-found' | 'failed' | 'ok'
+  reason:
+    | 'unconfigured'
+    | 'no-target-columns'
+    | 'no-auth'
+    | 'no-tab'
+    | 'not-found'
+    | 'failed'
+    | 'ok'
 }
 
 /**
  * Record one claim outcome on its sheet row (matched by WID in column A).
- * Writes `PORTAL CLAIM` + `PORTAL UPDATED` (columns AB:AC), creating those
- * headers only when both are empty. Best-effort: resolves to a reason,
- * never throws.
+ * Writes into the configured target columns (e.g. "AB:AC"), creating the
+ * `PORTAL CLAIM` / `PORTAL UPDATED` headers only when both are empty.
+ * Without configured columns the call resolves `no-target-columns` and
+ * writes nothing — the portal never invents columns on the office sheet.
+ * Best-effort: resolves to a reason, never throws.
  */
 export async function recordSheetClaimStatus(
   event: Parameters<typeof useRuntimeConfig>[0],
@@ -176,6 +205,8 @@ export async function recordSheetClaimStatus(
     if (!config) return { written: false, reason: 'unconfigured' }
     const token = await serviceAccountToken(config)
     if (!token) return { written: false, reason: 'no-auth' }
+    if (!config.statusColumns) return { written: false, reason: 'no-target-columns' }
+    const [statusStart, statusEnd] = config.statusColumns.split(':') as [string, string]
     const title = await resolveTabTitle(token, config.spreadsheetId, config.tabGid)
     if (!title) return { written: false, reason: 'no-tab' }
     const column = await sheetsApi(
@@ -191,13 +222,13 @@ export async function recordSheetClaimStatus(
     // overwrite an office-owned header.
     const headers = await sheetsApi(
       token,
-      `${config.spreadsheetId}/values/${encodeURIComponent(title)}!AB1:AC1`,
+      `${config.spreadsheetId}/values/${encodeURIComponent(`${title}!${statusStart}1:${statusEnd}1`)}`,
     ).catch(() => null)
     const headerRow = Array.isArray(headers?.values?.[0]) ? headers.values[0] : []
     if (!String(headerRow[0] ?? '').trim() && !String(headerRow[1] ?? '').trim()) {
       await sheetsApi(
         token,
-        `${config.spreadsheetId}/values/${encodeURIComponent(title)}!AB1:AC1`,
+        `${config.spreadsheetId}/values/${encodeURIComponent(`${title}!${statusStart}1:${statusEnd}1`)}`,
         {
           method: 'PUT',
           query: { valueInputOption: 'USER_ENTERED' },
@@ -208,7 +239,7 @@ export async function recordSheetClaimStatus(
     const date = (input.dateISO ?? new Date().toISOString()).slice(0, 10)
     await sheetsApi(
       token,
-      `${config.spreadsheetId}/values/${encodeURIComponent(claimStatusRange(title, rowNumber))}`,
+      `${config.spreadsheetId}/values/${encodeURIComponent(claimStatusRange(title, rowNumber, config.statusColumns))}`,
       {
         method: 'PUT',
         query: { valueInputOption: 'USER_ENTERED' },

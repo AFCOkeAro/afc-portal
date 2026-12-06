@@ -234,6 +234,12 @@ export default defineNuxtConfig({
     googleSheetsSpreadsheetId: '',
     /** Worker register tab gid; defaults to the known tab. */
     googleSheetsTabGid: '',
+    /**
+     * Target columns for the worker-register write-back (e.g. "AB:AC").
+     * Unset means read-only: no status is ever written back. Set it only
+     * after the sheet owner confirms (or creates) those columns.
+     */
+    googleSheetsStatusColumns: '',
     /** Echo token for Meta's GET webhook verification. */
     whatsappVerifyToken: '',
     /** Shared-secret callback-URL fallback until the app secret is in env. */

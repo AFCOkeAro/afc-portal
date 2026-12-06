@@ -38,6 +38,7 @@ const PERSON_FIELDS = [
   'notes',
   'safeguarding_flag',
   'photo_file',
+  'hq_worker_id',
   'alternate_phone',
   'address_house_number',
   'address_street',

@@ -53,23 +53,25 @@ DOB exactly like the people table. A sheet match becomes the claim
 source; approval imports the row into `people` first, then proceeds
 exactly like a people match (headshot, login, no-requeue).
 
-| Sheet column                                               | Portal field                                      | Notes                                                                            |
-| ---------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------- |
-| SURNAME                                                    | `people.last_name`                                | match key (normalised)                                                           |
-| FIRST NAME                                                 | `people.first_name`                               | required for import                                                              |
-| OTHER NAME                                                 | `people.other_names`                              |                                                                                  |
-| SEX                                                        | `people.gender`                                   | Male→male, Female→female                                                         |
-| BRANCH                                                     | reviewer scope only                               | claim branch (dropdown) is authoritative                                         |
-| BIRTHDATE                                                  | `people.date_of_birth`                            | match key; gviz `Date()` months are 0-based                                      |
-| MARITAL                                                    | `people.marital_status`                           | single/married/widowed/divorced/separated                                        |
-| PHONE                                                      | `people.phone`                                    | bare local → `+234…`; worker-supplied wins                                       |
-| EMAIL                                                      | `people.email`                                    | kept only if valid; worker-supplied wins                                         |
-| OCCUPATION                                                 | `people.occupation`                               |                                                                                  |
-| HOME ADDRESS                                               | `people.address`                                  |                                                                                  |
-| NEXT OF KIN / NOK PHONE                                    | review display only                               | no portal field                                                                  |
-| Pastor…Altar Worker (years)                                | review display only                               | e.g. `Usher (2021)`                                                              |
-| Ordained / Credentials / Retired / STATUS / BIRTHDAY / AGE | review display only                               | reference, not imported                                                          |
-| WID                                                        | `worker_claims.sheet_wid` → `people.hq_worker_id` | HQ worker id, reserved join key for the future HQ integration; never hand-edited |
+| Sheet column                           | Portal field                                               | Notes                                                                                                                           |
+| -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| SURNAME                                | `people.last_name`                                         | match key (normalised)                                                                                                          |
+| FIRST NAME                             | `people.first_name`                                        | required for import                                                                                                             |
+| OTHER NAME                             | `people.other_names`                                       |                                                                                                                                 |
+| SEX                                    | `people.gender`                                            | Male→male, Female→female                                                                                                        |
+| BRANCH                                 | reviewer scope only                                        | claim branch (dropdown) is authoritative                                                                                        |
+| BIRTHDATE                              | `people.date_of_birth`                                     | match key; gviz `Date()` months are 0-based                                                                                     |
+| MARITAL                                | `people.marital_status`                                    | single/married/widowed/divorced/separated                                                                                       |
+| PHONE                                  | `people.phone`                                             | bare local → `+234…`; worker-supplied wins                                                                                      |
+| EMAIL                                  | `people.email`                                             | kept only if valid; worker-supplied wins                                                                                        |
+| OCCUPATION                             | `people.occupation`                                        |                                                                                                                                 |
+| HOME ADDRESS                           | `people.address`                                           |                                                                                                                                 |
+| NEXT OF KIN / NOK PHONE                | review display only                                        | no portal field                                                                                                                 |
+| Pastor…Altar Worker (appointment year) | review service lines, e.g. `Usher (2021)`                  | a worker can hold several at once                                                                                               |
+| Ordained year                          | review display                                             | ministers, pastors, overseers                                                                                                   |
+| Credentials year                       | review badge with standing                                 | ministers, pastors, overseers; lapses 5 years after issue (`valid` / `expiring` this year / `expired` via `credentialStanding`) |
+| Retired / STATUS / BIRTHDAY / AGE      | review display only                                        | reference, not imported                                                                                                         |
+| WID                                    | `worker_claims.sheet_wid` → `people.hq_worker_id` (unique) | HQ worker id, reserved join key; a collision fails loudly at approve instead of linking the wrong record                        |
 
 New people rows are stamped `membership_status/member_origin/person_type`
 = member. If the sheet cannot be reached the claim still lands (people
@@ -85,23 +87,25 @@ reserved join key for the future HQ integration: never edit it by hand,
 never reuse it for anything else. The review card shows it next to the
 register name.
 
-## Write-back (optional, needs a service account)
+## Write-back (opt-in, service account required)
 
-With `GOOGLE_SHEETS_CLIENT_EMAIL` + `GOOGLE_SHEETS_PRIVATE_KEY` set, the
-portal writes the claim outcome back into the register (columns AB:AC —
-label them `PORTAL CLAIM` / `PORTAL UPDATED`): `PENDING <date>` on
-creation, `APPROVED <date>` / `REJECTED <date>` on review, matched by WID
-in column A. Without credentials everything still works exactly as
-before — matching, review and approval are credential-free; only the
-write is skipped (logged, never a 500).
+With `GOOGLE_SHEETS_CLIENT_EMAIL` + `GOOGLE_SHEETS_PRIVATE_KEY` set **and**
+an explicit target such as `GOOGLE_SHEETS_STATUS_COLUMNS=AB:AC`, approving
+or rejecting a sheet-sourced claim writes `PENDING`/`APPROVED`/`REJECTED` +
+date into those two columns of the matched row, creating the `PORTAL CLAIM`
+/ `PORTAL UPDATED` headers only when both are empty. Without credentials
+**or** without the target columns, every call resolves `{ written: false }`
+(`unconfigured` / `no-target-columns`) and the claim flow proceeds exactly
+as before — matching, review and approval never depend on the write. The
+portal never invents columns: if the office removes them, writes stop
+instead of recreating anything.
 
 Setup: Google Cloud Console → create a service account → Keys → JSON key;
-share the register sheet with the service-account email (Editor); put the
-client email + private key (`\n` newlines escaped) in the host `.env` as
-`GOOGLE_SHEETS_CLIENT_EMAIL` / `GOOGLE_SHEETS_PRIVATE_KEY` and redeploy
-(`compose.yml` already maps them). Spreadsheet/tab override via
-`GOOGLE_SHEETS_SPREADSHEET_ID` / `GOOGLE_SHEETS_TAB_GID`; defaults are
-the known register.
+share the register sheet with the service-account email (Editor). Put the
+client email, the private key (`\n` newlines escaped) and the target
+columns in the host `.env` and redeploy (`compose.yml` already maps all
+four names). Spreadsheet/tab override via `GOOGLE_SHEETS_SPREADSHEET_ID` /
+`GOOGLE_SHEETS_TAB_GID`; defaults are the known register.
 
 ## Data
 

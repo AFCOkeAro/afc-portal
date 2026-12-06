@@ -220,6 +220,9 @@ export interface Person {
   status: 'active' | 'archived'
   /** Portrait slot (AFC-864): Directus file id, served proxied. Null when unset. */
   photo_file: string | null
+  /** HQ portal worker id (worker register WID, migration 0127). Reserved as
+   *  the join key for the future HQ integration; never hand-edited. */
+  hq_worker_id?: string | null
   /** Membership profile (AFC-1355). Optional on old rows. */
   alternate_phone?: string | null
   address_house_number?: string | null
