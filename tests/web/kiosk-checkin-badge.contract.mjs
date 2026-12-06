@@ -314,7 +314,10 @@ describe('kiosk page: public, confirm-first, no roster, safeguarding states', ()
   it('saves the intent BEFORE posting, queues the print AFTER settling', () => {
     // Flattened: Prettier may reflow either call across lines.
     const flat = flatOf(KIOSK)
-    const saveAt = flat.indexOf('saveCheckInLocalFirst(query)')
+    // The intent records the human-readable ticket/name (print trail and
+    // offline replay); the network post may carry an exact registration_id
+    // from the masked candidate picker instead.
+    const saveAt = flat.indexOf('saveCheckInLocalFirst({')
     const postAt = flat.indexOf('postCheckIn(query)')
     // The online path settles the intent, then queues the print with the
     // server-held name — these exact call shapes are unique to that path.
@@ -333,9 +336,20 @@ describe('kiosk page: public, confirm-first, no roster, safeguarding states', ()
     assert.match(src, /replayQueue/)
   })
 
-  it('never renders a roster: ambiguous answers show a count only', () => {
+  it('never renders a roster: ambiguous answers show masked candidates only', () => {
     assert.match(flatOf(KIOSK), /matches .* registrations/)
-    assert.doesNotMatch(src, /v-for=/)
+    // The masked-contact picker (at most five rows, email/phone masked, pick
+    // by registration id) is the one deliberate exception to the no-list
+    // rule: an attendee recognises their own row, never a roster.
+    assert.match(src, /kiosk-candidates/)
+    assert.match(src, /slice\(0, MAX_CANDIDATES\)|slice\(0, 5\)/)
+    assert.match(src, /email_masked/)
+    assert.match(src, /phone_masked/)
+    assert.match(src, /registration_id: candidate\.id/)
+    // No unmasked contact may reach the template: the only contact-shaped
+    // bindings are the masked ones.
+    const contactBindings = src.match(/candidate\.(email|phone)(?!_masked)/g) ?? []
+    assert.deepEqual(contactBindings, [])
   })
 
   it('already-attended is a notice, not an error', () => {
@@ -469,10 +483,19 @@ describe('auth guard: kiosk + badge public, event detail stays guarded (AFC-999)
   })
 
   it('unauthenticated kiosk and badge leaves pass isPublic (no /login redirect)', () => {
-    for (const p of ['/events/e9/kiosk', '/events/e9/kiosk/', '/events/e9/badge', '/events/e9/badge/']) {
+    for (const p of [
+      '/events/e9/kiosk',
+      '/events/e9/kiosk/',
+      '/events/e9/badge',
+      '/events/e9/badge/',
+    ]) {
       assert.equal(isPublic(p), true, `${p} must be public`)
     }
-    assert.equal(isPublic('/events/e9/kiosk/extra'), true, 'nested kiosk leaf stays public')
+    assert.equal(
+      isPublic('/events/e9/kiosk/extra'),
+      true,
+      'nested kiosk leaf stays public',
+    )
   })
 
   it('bare /events/<id> and /events still redirect (stay guarded)', () => {

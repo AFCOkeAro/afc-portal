@@ -11,9 +11,13 @@
  *  1. Name search EXISTS here though S3 forbade it (attendee-enumeration
  *     worry, D-K5). Mitigations, all enforced server-side by
  *     resolveCheckIn + the check-in route: a name must narrow to exactly one
- *     live row or the server answers 409 with a COUNT (never a roster); this
- *     page renders that count and nothing else. No roster is ever listed.
- *  2. Offline-first outbox EXISTS here though S3 deferred it. Offline taps
+ *     live row or the server answers 409 with a COUNT; the kiosk then offers
+ *     a masked-contact picker (kiosk-candidates: at most five rows, email
+ *     j***@… and phone ***1234 only) so an attendee can recognise their own
+ *     row and check in by exact id. No roster is ever listed.
+ *  2. Scan tab EXISTS here though S3 showed type-only entry: the same camera
+ *     engine as pairing reads the attendee's ticket QR into the ticket flow.
+ *  3. Offline-first outbox EXISTS here though S3 deferred it. Offline taps
  *     store intents (ticket/name + timestamp + client key) in this tablet's
  *     localStorage — no roster cached, nothing enumerable — and replay posts
  *     them through the same route with mode=kiosk, so the child/consent gate
@@ -41,7 +45,7 @@ import {
 definePageMeta({ layout: 'kiosk' })
 
 type Stage = 'idle' | 'confirm' | 'sending' | 'done'
-type Tab = 'ticket' | 'name'
+type Tab = 'ticket' | 'name' | 'scan'
 
 interface DoneResult {
   kind: 'success' | 'already' | 'refusal' | 'queued'
@@ -123,6 +127,9 @@ function startOver(): void {
   result.value = null
   ticketInput.value = ''
   nameInput.value = ''
+  candidates.value = []
+  candidatesError.value = ''
+  stopTicketScan()
 }
 
 function scheduleAutoClear(): void {
@@ -325,8 +332,161 @@ onMounted(() => {
   void initPairing()
 })
 
-/** The one-row query the confirm screen sends — exactly one of the two. */
-function currentQuery(): { ticket_code?: string; name?: string } | null {
+interface GapCandidate {
+  id: string
+  name: string
+  email_masked: string | null
+  phone_masked: string | null
+}
+
+const candidates = ref<GapCandidate[]>([])
+const candidatesLoading = ref(false)
+const candidatesError = ref('')
+
+/**
+ * Masked-contact picker for ambiguous names. The server returns at most five
+ * rows with masked contacts only — enough to recognise your own row, never
+ * a roster. Requires network; offline keeps the count-only refusal.
+ */
+async function loadCandidates(name: string): Promise<void> {
+  candidates.value = []
+  candidatesError.value = ''
+  const needle = name.trim()
+  if (!needle || !navigator.onLine) return
+  if (!deviceToken.value) deviceToken.value = readDeviceToken()
+  candidatesLoading.value = true
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (deviceToken.value) headers['x-afc-device-token'] = deviceToken.value
+    const response = await fetch(`/api/events/${id}/kiosk-candidates`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: needle }),
+    })
+    const body = (await response.json().catch(() => ({}))) as {
+      data?: { candidates?: GapCandidate[] }
+    }
+    if (!response.ok) throw new Error('Candidate lookup failed')
+    candidates.value = Array.isArray(body.data?.candidates)
+      ? body.data.candidates.slice(0, 5)
+      : []
+  } catch {
+    candidatesError.value = 'Could not load matching names — the welcome desk can help.'
+  } finally {
+    candidatesLoading.value = false
+  }
+}
+
+function candidateContact(candidate: GapCandidate): string {
+  return [candidate.email_masked, candidate.phone_masked].filter(Boolean).join(' · ')
+}
+
+async function pickCandidate(candidate: GapCandidate): Promise<void> {
+  // Auto-populate the visible name field, then check in by exact id.
+  nameInput.value = candidate.name
+  tab.value = 'name'
+  await confirmCheckIn({ registration_id: candidate.id, name: candidate.name })
+}
+
+/* ---- Ticket-QR scan tab: same camera engine as pairing, feeding check-in. */
+const scanVideo = ref<HTMLVideoElement | null>(null)
+const scanBusy = ref(false)
+const scanActive = ref(false)
+const scanError = ref('')
+let scanStream: MediaStream | null = null
+let scanFrame: number | null = null
+
+watch(tab, (next: Tab) => {
+  if (next !== 'scan') stopTicketScan()
+})
+
+/** Accept a ticket code, a ticket QR image URL, or a check-in link. */
+function extractTicketCode(raw: string): string {
+  const text = String(raw ?? '').trim()
+  if (!text) return ''
+  const withoutQuery = text.split(/[?#]/)[0] ?? text
+  const parts = withoutQuery.split('/')
+  const last = (parts[parts.length - 1] ?? '').trim()
+  return last || text
+}
+
+async function scanTicketFrame(): Promise<void> {
+  if (!scanActive.value) return
+  const video = scanVideo.value
+  if (video && video.readyState >= 2 && video.videoWidth > 0) {
+    const width = video.videoWidth
+    const height = video.videoHeight
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (context) {
+      context.drawImage(video, 0, 0, width, height)
+      const image = context.getImageData(0, 0, width, height)
+      const found = await decodePairFrame(image.data, width, height)
+      const code = extractTicketCode(found?.data ?? '')
+      if (code) {
+        stopTicketScan()
+        ticketInput.value = code
+        tab.value = 'ticket'
+        goConfirm()
+        return
+      }
+    }
+  }
+  scanFrame = requestAnimationFrame(() => {
+    void scanTicketFrame()
+  })
+}
+
+function stopTicketScan(): void {
+  scanActive.value = false
+  if (scanFrame !== null) {
+    cancelAnimationFrame(scanFrame)
+    scanFrame = null
+  }
+  if (scanVideo.value) scanVideo.value.srcObject = null
+  if (scanStream) {
+    for (const track of scanStream.getTracks()) track.stop()
+    scanStream = null
+  }
+}
+
+async function startTicketScan(): Promise<void> {
+  scanError.value = ''
+  if (!navigator.mediaDevices?.getUserMedia) {
+    scanError.value = 'This browser cannot open the camera. Type the ticket code instead.'
+    return
+  }
+  scanBusy.value = true
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' },
+      audio: false,
+    })
+    scanActive.value = true
+    await nextTick()
+    if (scanVideo.value) {
+      scanVideo.value.srcObject = scanStream
+      await scanVideo.value.play()
+    }
+    void scanTicketFrame()
+  } catch {
+    scanError.value = 'Could not open the camera. Type the ticket code instead.'
+    stopTicketScan()
+  } finally {
+    scanBusy.value = false
+  }
+}
+
+/** The one-row query the confirm screen sends. registration_id comes from the
+ * candidate picker (name disambiguation); the outbox intent still records
+ * the human-readable ticket/name for the print trail and offline replay. */
+function currentQuery(): {
+  ticket_code?: string
+  name?: string
+  registration_id?: string
+} | null {
   const ticket = ticketInput.value.trim()
   const name = nameInput.value.trim()
   if (tab.value === 'ticket' && ticket) return { ticket_code: ticket }
@@ -363,6 +523,7 @@ function refusalFor(code: string, serverName: string): DoneResult {
 async function postCheckIn(query: {
   ticket_code?: string
   name?: string
+  registration_id?: string
 }): Promise<{ data: Record<string, unknown>; already: boolean }> {
   // $fetch, not the shared useApi wrapper: the kiosk must branch on the
   // server's terminal code (checkin_child, …), which lives nested at
@@ -415,14 +576,24 @@ function failureStatus(cause: unknown): number {
   return 0
 }
 
-async function confirmCheckIn(): Promise<void> {
-  const query = currentQuery()
+async function confirmCheckIn(override?: {
+  ticket_code?: string
+  name?: string
+  registration_id?: string
+}): Promise<void> {
+  const query = override ?? currentQuery()
   if (!query) return
   stage.value = 'sending'
   syncMessage.value = ''
+  candidates.value = []
 
   // FIRST: the intent is saved on this device before any network or print.
-  const intent = outbox.saveCheckInLocalFirst(query)
+  // A candidate pick still records the human-readable ticket/name so the
+  // offline replay and the print trail stay meaningful.
+  const intent = outbox.saveCheckInLocalFirst({
+    ticket_code: query.ticket_code,
+    name: query.name,
+  })
   const ticketForPrint = query.ticket_code || ticketInput.value.trim() || intent.key
 
   if (!navigator.onLine) {
@@ -491,6 +662,10 @@ async function confirmCheckIn(): Promise<void> {
     if (code && isTerminalKioskCode(code)) {
       outbox.markIntentSettled(intent.key, 'needs-desk', code)
       if (code === 'checkin_ambiguous') {
+        // Same name, several rows: offer the masked-contact picker instead of
+        // a bare count. Best-effort — offline or failed lookup keeps the
+        // original count-only refusal.
+        await loadCandidates(query.name ?? nameInput.value.trim())
         result.value = {
           kind: 'refusal',
           code,
@@ -568,6 +743,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('online', handleOnline)
   if (clearTimer) clearTimeout(clearTimer)
+  stopTicketScan()
+  stopPairScan()
 })
 
 function handleOnline(): void {
@@ -698,9 +875,19 @@ function handleOnline(): void {
     <section v-else-if="pairState === 'ready' && stage === 'idle'" class="kiosk__body">
       <div class="kiosk__prompt">
         <p class="kiosk__big">Check yourself in</p>
-        <p class="kiosk__muted">Type your ticket code, or search your name</p>
+        <p class="kiosk__muted">Scan your ticket, type the code, or search your name</p>
       </div>
       <div class="kiosk__tabs" role="tablist" aria-label="Find your registration">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'scan'"
+          class="kiosk__tab"
+          :data-on="tab === 'scan'"
+          @click="tab = 'scan'"
+        >
+          Scan
+        </button>
         <button
           type="button"
           role="tab"
@@ -722,7 +909,37 @@ function handleOnline(): void {
           Name
         </button>
       </div>
-      <template v-if="tab === 'ticket'">
+      <template v-if="tab === 'scan'">
+        <video
+          v-if="scanActive"
+          ref="scanVideo"
+          class="kiosk__video"
+          playsinline
+          muted
+        ></video>
+        <button
+          v-if="!scanActive"
+          type="button"
+          class="kiosk__btn kiosk__btn--primary"
+          :disabled="scanBusy"
+          @click="startTicketScan"
+        >
+          {{ scanBusy ? 'Opening camera…' : 'Scan ticket QR' }}
+        </button>
+        <button
+          v-else
+          type="button"
+          class="kiosk__btn kiosk__btn--ghost"
+          @click="stopTicketScan"
+        >
+          Stop camera
+        </button>
+        <p v-if="scanError" class="kiosk__error" role="alert">{{ scanError }}</p>
+        <p v-else class="kiosk__muted">
+          Hold your ticket QR up to the camera, or use a tab above to type instead.
+        </p>
+      </template>
+      <template v-else-if="tab === 'ticket'">
         <label class="kiosk__label" for="kiosk-ticket">Ticket code</label>
         <input
           id="kiosk-ticket"
@@ -748,11 +965,11 @@ function handleOnline(): void {
           @keyup.enter="goConfirm"
         />
         <p class="kiosk__muted">
-          The name must match exactly one registration — otherwise the welcome desk helps
-          you.
+          Several people share a name? Pick yours on the next screen.
         </p>
       </template>
       <button
+        v-if="tab !== 'scan'"
         type="button"
         class="kiosk__btn kiosk__btn--primary"
         :disabled="!currentQuery()"
@@ -894,9 +1111,29 @@ function handleOnline(): void {
             <span aria-hidden="true">✕ </span>That name matches
             {{ result.count }} registrations
           </h2>
-          <p><strong>Please go to the usherer's desk</strong> with your ticket code.</p>
-          <p>This kiosk never lists names — the desk will find you.</p>
+          <p v-if="!candidatesLoading && candidates.length === 0">
+            <strong>Please go to the usherer's desk</strong> with your ticket code.
+          </p>
+          <p v-else><strong>Is one of these you?</strong> Contacts are masked.</p>
         </div>
+        <p v-if="candidatesLoading" class="kiosk__muted">Looking up matching names…</p>
+        <p v-if="candidatesError" class="kiosk__error" role="alert">
+          {{ candidatesError }}
+        </p>
+        <ul v-if="candidates.length > 0" class="kiosk__pick">
+          <li v-for="candidate in candidates" :key="candidate.id">
+            <button
+              type="button"
+              class="kiosk__btn kiosk__btn--ghost kiosk__pick-btn"
+              @click="pickCandidate(candidate)"
+            >
+              <strong>{{ candidate.name }}</strong>
+              <span v-if="candidateContact(candidate)" class="kiosk__muted">{{
+                candidateContact(candidate)
+              }}</span>
+            </button>
+          </li>
+        </ul>
       </template>
 
       <template v-else>
@@ -1051,6 +1288,21 @@ function handleOnline(): void {
   background: var(--ui-color-error-50, var(--afc-status-danger-bg));
   color: var(--ui-color-error-700, var(--afc-status-danger));
   font-size: var(--afc-text-sm);
+}
+.kiosk__pick {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.kiosk__pick-btn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 .kiosk__code {
   font-size: 26px;
