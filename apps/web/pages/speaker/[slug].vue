@@ -193,7 +193,7 @@ onMounted(loadContext)
           <UFormField label="Full name" required class="sm:col-span-2">
             <UInput
               v-model="form.name"
-              placeholder="e.g. Pastor John Adeyemi"
+              placeholder="e.g. John Adeyemi"
               autocomplete="name"
               class="w-full"
               :disabled="!context.open"

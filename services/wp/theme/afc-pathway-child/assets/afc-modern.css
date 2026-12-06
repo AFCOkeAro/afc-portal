@@ -605,6 +605,7 @@ html:has(.afc-topbar) { scroll-padding-top: calc(var(--afc-topbar-h) + var(--afc
   padding: var(--afc-space-5);
 }
 @media (min-width: 48rem) { .afc-container { padding: var(--afc-space-7) var(--afc-space-6); } }
+@media (max-width: 30rem) { .afc-container { padding: var(--afc-space-4); } }
 
 /* ==========================================================================
    3. BUTTON — measured from production .c_button_link
@@ -692,7 +693,11 @@ html:has(.afc-topbar) { scroll-padding-top: calc(var(--afc-topbar-h) + var(--afc
    Norman's constraints: the control only accepts the expected shape, and
    inline validation states the problem next to the thing that is wrong.
    ========================================================================== */
-.afc-field { display: flex; flex-direction: column; gap: var(--afc-space-2); }
+.afc-field { display: flex; flex-direction: column; gap: var(--afc-space-2); min-width: 0; }
+/* Grid children default to min-width: auto, which lets one long unbroken
+   string (email, address suggestion, select option) force the column wider
+   than a small viewport. */
+.afc-field-grid > * { min-width: 0; }
 .afc-field + .afc-field { margin-top: var(--afc-space-5); }
 
 .afc-field__label {
@@ -1963,8 +1968,10 @@ body.afc .next-steps { padding: 0; }
   position: relative;
   z-index: 30;
   margin-top: var(--afc-space-2);
-  max-height: 260px;
+  max-height: min(260px, 40dvh);
   overflow-y: auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
   border: 1px solid var(--afc-ink-50);
   border-radius: var(--afc-radius-md);
   background: var(--afc-paper-0);
@@ -1973,6 +1980,8 @@ body.afc .next-steps { padding: 0; }
 .afc-address-results button {
   display: block;
   width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 10px 12px;
   border: 0;
   border-bottom: 1px solid var(--afc-ink-50);
