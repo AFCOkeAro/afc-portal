@@ -55,6 +55,10 @@ const PUBLIC_ROUTES = [
   // from the WhatsApp ticket, so it must render with no session. Static
   // standing rules only — no roster, no personal data, no fetch.
   '/rules-and-guidelines',
+  // Public worker profile claim (board directive 2026-12-05): no login.
+  // Exact '/workers/claim' only — the prefix check needs the trailing '/'
+  // so the staff review queue at '/workers/claims' stays guarded.
+  '/workers/claim',
 ] as const
 
 function isPublic(path: string): boolean {
