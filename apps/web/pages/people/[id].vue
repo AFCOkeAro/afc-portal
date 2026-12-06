@@ -287,6 +287,41 @@ async function markVerified(): Promise<void> {
   }
 }
 
+const tagInput = ref('')
+const tagBusy = ref(false)
+const tagError = ref('')
+
+async function changeTags(
+  mode: 'add-tags' | 'remove-tags',
+  tags: string[],
+): Promise<void> {
+  if (!person.value) return
+  tagBusy.value = true
+  tagError.value = ''
+  try {
+    await api.post('/api/people/bulk', {
+      action: mode,
+      person_ids: [person.value.id],
+      tags,
+    })
+    await refresh()
+  } catch (cause) {
+    tagError.value = (cause as { message?: string }).message ?? 'Could not update tags'
+  } finally {
+    tagBusy.value = false
+  }
+}
+
+async function addTag(): Promise<void> {
+  if (!tagInput.value.trim()) return
+  await changeTags('add-tags', [tagInput.value.trim()])
+  tagInput.value = ''
+}
+
+async function removeTag(tag: string): Promise<void> {
+  await changeTags('remove-tags', [tag])
+}
+
 async function convertVisitor(): Promise<void> {
   if (!person.value) return
   convertingVisitor.value = true
@@ -1027,6 +1062,63 @@ async function toggleStatus(): Promise<void> {
                     <dd class="mt-1 text-sm whitespace-pre-line">{{ entry.value }}</dd>
                   </div>
                 </dl>
+              </CollapsibleCard>
+            </section>
+
+            <section id="tags" class="scroll-mt-28">
+              <CollapsibleCard :empty="(person.tags ?? []).length === 0">
+                <template #header>
+                  <div>
+                    <h2 class="text-base font-semibold">Tags</h2>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                      Free-text triage labels shared across the portal.
+                    </p>
+                  </div>
+                </template>
+                <UAlert
+                  v-if="tagError"
+                  class="mb-3"
+                  color="error"
+                  variant="subtle"
+                  :description="tagError"
+                />
+                <div v-if="(person.tags ?? []).length > 0" class="flex flex-wrap gap-2">
+                  <UBadge
+                    v-for="tag in person.tags ?? []"
+                    :key="tag"
+                    color="neutral"
+                    variant="subtle"
+                    size="lg"
+                  >
+                    {{ tag }}
+                    <UButton
+                      v-if="canUpdatePeople"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-x"
+                      :aria-label="`Remove tag ${tag}`"
+                      :loading="tagBusy"
+                      @click="removeTag(tag)"
+                    />
+                  </UBadge>
+                </div>
+                <p v-else class="text-sm text-gray-500">No tags yet.</p>
+                <div v-if="canUpdatePeople" class="mt-3 flex gap-2">
+                  <UInput
+                    v-model="tagInput"
+                    class="max-w-xs flex-1"
+                    placeholder="usher, choir…"
+                    aria-label="New tag"
+                    @keyup.enter="addTag"
+                  />
+                  <UButton
+                    label="Add tag"
+                    :loading="tagBusy"
+                    :disabled="!tagInput.trim()"
+                    @click="addTag"
+                  />
+                </div>
               </CollapsibleCard>
             </section>
 
