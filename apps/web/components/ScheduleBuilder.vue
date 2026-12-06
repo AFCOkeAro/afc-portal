@@ -279,36 +279,6 @@ function toggleDay(day: string): void {
     : [...collapsedDays.value, day]
 }
 
-/** Kanban: pick a day, columns are its venues running side by side. */
-const kanbanDays = computed(() =>
-  sessionsByDay.value.map(([day]: [string, ScheduleSession[]]) => day),
-)
-const kanbanSessions = computed(() =>
-  sortedSessions.value.filter((session: ScheduleSession) =>
-    kanbanDay.value ? session.session_date === kanbanDay.value : true,
-  ),
-)
-const kanbanVenues = computed(() => {
-  const venues = new Map<string, ScheduleSession[]>()
-  for (const session of kanbanSessions.value) {
-    const venue = session.venue?.trim() || 'No venue'
-    const list = venues.get(venue) ?? []
-    list.push(session)
-    venues.set(venue, list)
-  }
-  return [...venues.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-})
-
-watch(
-  kanbanDays,
-  (days: string[]) => {
-    if (!kanbanDay.value && days.length > 0) kanbanDay.value = days[0] ?? ''
-    if (kanbanDay.value && !days.includes(kanbanDay.value))
-      kanbanDay.value = days[0] ?? ''
-  },
-  { immediate: true },
-)
-
 async function loadSpeakers(): Promise<void> {
   try {
     const response = await api.get<{ data: ScheduleSpeaker[] }>(
@@ -346,6 +316,36 @@ const venueOptions = computed(() =>
         .filter((value: string | null): value is string => Boolean(value)),
     ),
   ].sort(),
+)
+
+/** Kanban: pick a day, columns are its venues running side by side. */
+const kanbanDays = computed(() =>
+  sessionsByDay.value.map(([day]: [string, ScheduleSession[]]) => day),
+)
+const kanbanSessions = computed(() =>
+  sortedSessions.value.filter((session: ScheduleSession) =>
+    kanbanDay.value ? session.session_date === kanbanDay.value : true,
+  ),
+)
+const kanbanVenues = computed(() => {
+  const venues = new Map<string, ScheduleSession[]>()
+  for (const session of kanbanSessions.value) {
+    const venue = session.venue?.trim() || 'No venue'
+    const list = venues.get(venue) ?? []
+    list.push(session)
+    venues.set(venue, list)
+  }
+  return [...venues.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+})
+
+watch(
+  kanbanDays,
+  (days: string[]) => {
+    if (!kanbanDay.value && days.length > 0) kanbanDay.value = days[0] ?? ''
+    if (kanbanDay.value && !days.includes(kanbanDay.value))
+      kanbanDay.value = days[0] ?? ''
+  },
+  { immediate: true },
 )
 
 function sessionTypeLabel(type: string): string {
