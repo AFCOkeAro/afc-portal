@@ -10,6 +10,8 @@ ALTER TABLE attendance_session_speakers
 ALTER TABLE attendance_session_speakers
   ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT gen_random_uuid();
 ALTER TABLE attendance_session_speakers
+  DROP CONSTRAINT IF EXISTS attendance_session_speakers_pair_unique;
+ALTER TABLE attendance_session_speakers
   ADD CONSTRAINT attendance_session_speakers_pkey PRIMARY KEY (id);
 ALTER TABLE attendance_session_speakers
   ADD CONSTRAINT attendance_session_speakers_pair_unique UNIQUE (session, speaker);
@@ -18,6 +20,8 @@ ALTER TABLE session_activity_speakers
   DROP CONSTRAINT IF EXISTS session_activity_speakers_pkey;
 ALTER TABLE session_activity_speakers
   ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE session_activity_speakers
+  DROP CONSTRAINT IF EXISTS session_activity_speakers_pair_unique;
 ALTER TABLE session_activity_speakers
   ADD CONSTRAINT session_activity_speakers_pkey PRIMARY KEY (id);
 ALTER TABLE session_activity_speakers
