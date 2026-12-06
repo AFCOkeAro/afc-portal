@@ -52,7 +52,9 @@ const empty = (): PersonFormInput => ({
   phone: '',
   email: '',
   address: '',
-  branch: props.branches[0]?.id ?? '',
+  // Never pre-select a branch: a blank record must stay blank so saving
+  // cannot silently assign the first branch in the list.
+  branch: '',
   membership_status: 'member',
   member_since: '',
   guardian: '',
@@ -188,7 +190,9 @@ watch(
         phone: person.phone ?? '',
         email: person.email ?? '',
         address: person.address ?? '',
-        branch: person.branch ?? props.branches[0]?.id ?? '',
+        // Never pre-select a branch on edit either: a blank branch must
+        // render the "Select branch…" placeholder, not the first option.
+        branch: person.branch ?? '',
         membership_status: person.membership_status,
         member_since: person.member_since ?? '',
         guardian: person.guardian ?? '',
