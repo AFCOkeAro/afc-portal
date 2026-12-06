@@ -284,6 +284,8 @@
     "tests/db/125_registration_tags.sql",
     "tests/db/126_session_speakers.sql",
     "tests/db/45_event_budgets.sql",
+    "tests/db/50_session_activities.sql",
+    "tests/db/53_event_speakers.sql",
     "tests/db/59_event_section_visibility.sql",
     "tests/db/71_attendance_counts.sql",
     "tests/db/72_comms_consent.sql",
