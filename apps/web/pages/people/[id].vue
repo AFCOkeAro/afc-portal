@@ -31,6 +31,7 @@ const id = String(route.params.id)
 const showEdit = ref(false)
 const savingStatus = ref(false)
 const actionError = ref('')
+const actionNotice = ref('')
 
 const {
   data: person,
@@ -163,6 +164,111 @@ async function createHouseholdFromGuardian(): Promise<void> {
 }
 const convertingVisitor = ref(false)
 const convertError = ref('')
+
+/**
+ * People-only merge (owner-scoped): fold a duplicate into this record. This
+ * page is the winner; the picker names the loser. The server moves the
+ * loser's registrations, guardian references and household head, then
+ * archives the loser — nothing is deleted, and a loser holding a member
+ * login is refused. The button hides without the people update grant.
+ */
+const showMerge = ref(false)
+const mergeSearch = ref('')
+interface MergeCandidate {
+  id: string
+  first_name: string | null
+  last_name: string | null
+}
+const mergeCandidates = ref<MergeCandidate[]>([])
+const mergeSearching = ref(false)
+const mergeLoserId = ref('')
+const mergeConfirmName = ref('')
+const merging = ref(false)
+const mergeError = ref('')
+let mergeTimer: ReturnType<typeof setTimeout> | null = null
+
+function mergeCandidateName(row: {
+  first_name: string | null
+  last_name: string | null
+}): string {
+  return (
+    [row.first_name, row.last_name].filter(Boolean).join(' ') || 'Unnamed record'
+  )
+}
+
+watch(mergeSearch, (term: string) => {
+  if (mergeTimer) clearTimeout(mergeTimer)
+  if (!showMerge.value) return
+  const needle = term.trim()
+  if (needle.length < 2) {
+    mergeCandidates.value = []
+    return
+  }
+  mergeTimer = setTimeout(() => void searchMergeCandidates(needle), 300)
+})
+
+async function searchMergeCandidates(needle: string): Promise<void> {
+  mergeSearching.value = true
+  try {
+    const response = await api.get<{
+      data: Array<{ id: string; first_name: string | null; last_name: string | null }>
+    }>('/api/people', { query: { search: needle, limit: 10 } })
+    mergeCandidates.value = (response.data ?? []).filter(
+      (row: MergeCandidate) => row.id !== person.value?.id,
+    )
+  } catch {
+    mergeCandidates.value = []
+  } finally {
+    mergeSearching.value = false
+  }
+}
+
+function openMerge(): void {
+  mergeSearch.value = ''
+  mergeCandidates.value = []
+  mergeLoserId.value = ''
+  mergeConfirmName.value = ''
+  mergeError.value = ''
+  showMerge.value = true
+}
+
+async function submitMerge(): Promise<void> {
+  if (!person.value || !mergeLoserId.value || merging.value) return
+  const loser = mergeCandidates.value.find(
+    (row: MergeCandidate) => row.id === mergeLoserId.value,
+  )
+  if (!loser) {
+    mergeError.value = 'Pick the duplicate from the search results.'
+    return
+  }
+  if (mergeConfirmName.value.trim().toLowerCase() !== 'merge') {
+    mergeError.value = 'Type MERGE to confirm.'
+    return
+  }
+  merging.value = true
+  mergeError.value = ''
+  try {
+    const result = await api.post<{
+      data: { moved: { registrations: number; guardians: number; households: number } }
+    }>('/api/people/merge', {
+      winner_id: person.value.id,
+      loser_id: mergeLoserId.value,
+    })
+    const moved = result.data.moved
+    mergeError.value = ''
+    showMerge.value = false
+    await navigateTo(`/people/${person.value.id}`, { replace: true })
+    await refresh()
+    actionNotice.value =
+      `Merged ${mergeCandidateName(loser)}: ${moved.registrations} registrations, ` +
+      `${moved.guardians} guardian links, ${moved.households} households moved.`
+  } catch (cause) {
+    mergeError.value =
+      (cause as { message?: string }).message ?? 'Could not merge those records'
+  } finally {
+    merging.value = false
+  }
+}
 
 async function convertVisitor(): Promise<void> {
   if (!person.value) return
@@ -825,9 +931,23 @@ async function toggleStatus(): Promise<void> {
                     icon="i-lucide-pencil"
                     @click="showEdit = true"
                   />
+                  <UButton
+                    v-if="person.status === 'active'"
+                    color="neutral"
+                    variant="ghost"
+                    label="Merge…"
+                    icon="i-lucide-combine"
+                    @click="openMerge()"
+                  />
                 </div>
               </PermissionGate>
             </div>
+            <UAlert
+              v-if="actionNotice"
+              color="success"
+              variant="subtle"
+              :description="actionNotice"
+            />
 
             <section id="profile-details" class="scroll-mt-28">
               <CollapsibleCard :empty="profileRows.length === 0">
@@ -1103,6 +1223,80 @@ async function toggleStatus(): Promise<void> {
         :show-dob="showDob"
         @saved="refresh()"
       />
+
+      <UModal
+        v-model:open="showMerge"
+        title="Merge a duplicate into here"
+        description="This record survives. The duplicate's registrations, guardian links and household head move here, then the duplicate is archived — never deleted."
+      >
+        <template #body>
+          <div class="space-y-4">
+            <UAlert
+              v-if="mergeError"
+              color="error"
+              variant="subtle"
+              :description="mergeError"
+            />
+            <UFormField
+              label="Duplicate record"
+              hint="Search by name, then pick the record that should disappear."
+            >
+              <UInput
+                v-model="mergeSearch"
+                placeholder="Type at least 2 letters…"
+                class="w-full"
+              />
+            </UFormField>
+            <p v-if="mergeSearching" class="text-xs text-gray-500">Searching…</p>
+            <div v-else-if="mergeCandidates.length > 0" class="space-y-1">
+              <UButton
+                v-for="candidate in mergeCandidates"
+                :key="candidate.id"
+                size="sm"
+                :color="mergeLoserId === candidate.id ? 'primary' : 'neutral'"
+                :variant="mergeLoserId === candidate.id ? 'solid' : 'outline'"
+                :label="mergeCandidateName(candidate)"
+                class="mr-1"
+                @click="mergeLoserId = candidate.id"
+              />
+            </div>
+            <p
+              v-else-if="mergeSearch.trim().length >= 2"
+              class="text-xs text-gray-500"
+            >
+              No matching records.
+            </p>
+            <UFormField
+              v-if="mergeLoserId"
+              label="Type MERGE to confirm"
+              hint="The duplicate is archived after its links move here."
+            >
+              <UInput
+                v-model="mergeConfirmName"
+                placeholder="MERGE"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showMerge = false"
+            />
+            <UButton
+              label="Merge duplicate"
+              icon="i-lucide-combine"
+              :loading="merging"
+              :disabled="!mergeLoserId"
+              @click="submitMerge()"
+            />
+          </div>
+        </template>
+      </UModal>
     </template>
   </div>
 </template>

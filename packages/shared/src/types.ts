@@ -409,6 +409,8 @@ export interface EventRegistration {
   ticket_code: string | null
   registration_status: RegistrationStatus
   participant_category: ParticipantCategory
+  /** Secondary tags beyond the primary category (0129); may be absent on older reads. */
+  extra_categories?: ParticipantCategory[] | null
   source: 'public_form' | 'staff'
   created_at: string
 }

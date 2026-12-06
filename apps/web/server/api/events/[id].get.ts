@@ -85,6 +85,7 @@ const REGISTRATION_FIELDS = [
   'ticket_code',
   'registration_status',
   'participant_category',
+  'extra_categories',
   'source',
   'created_at',
 ]
