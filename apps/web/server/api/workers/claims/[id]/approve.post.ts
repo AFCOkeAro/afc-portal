@@ -18,7 +18,6 @@ import {
   sheetMaritalToStatus,
   sheetSexToGender,
 } from '../../../../utils/worker-sheet'
-import { recordSheetClaimStatus } from '../../../../utils/worker-sheet-write'
 
 /**
  * POST /api/workers/claims/:id/approve — manual approval by a role-holder.
@@ -358,16 +357,6 @@ export default defineEventHandler(async (event) => {
       reviewed_at: new Date().toISOString(),
     },
   })
-
-  // Mirror the outcome into the register (columns AB:AC). Best-effort and
-  // unconfigured-safe: without a service account nothing is written and the
-  // approval still stands — see docs/worker-claim.md.
-  if (typeof claim.sheet_wid === 'string' && claim.sheet_wid !== '') {
-    await recordSheetClaimStatus(event, {
-      wid: claim.sheet_wid,
-      status: 'approved',
-    }).catch(() => null)
-  }
 
   return {
     data: {

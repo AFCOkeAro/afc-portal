@@ -227,15 +227,6 @@ services:
       NUXT_WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
       NUXT_WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
       NUXT_WHATSAPP_WEBHOOK_PATH_TOKEN: ${WHATSAPP_WEBHOOK_PATH_TOKEN:-}
-      # Worker register write-back (board directive 2026-12-06): service
-      # account for portal -> Google Sheets status writes. Names only;
-      # values resolve from the host .env. Absent = read-only mode
-      # (matching still works via the public CSV export).
-      NUXT_GOOGLE_SHEETS_CLIENT_EMAIL: ${GOOGLE_SHEETS_CLIENT_EMAIL:-}
-      NUXT_GOOGLE_SHEETS_PRIVATE_KEY: ${GOOGLE_SHEETS_PRIVATE_KEY:-}
-      NUXT_GOOGLE_SHEETS_SPREADSHEET_ID: ${GOOGLE_SHEETS_SPREADSHEET_ID:-}
-      NUXT_GOOGLE_SHEETS_TAB_GID: ${GOOGLE_SHEETS_TAB_GID:-}
-      NUXT_GOOGLE_SHEETS_STATUS_COLUMNS: ${GOOGLE_SHEETS_STATUS_COLUMNS:-}
       NUXT_PUBLIC_SITE_URL: ${SITE_URL}
       NUXT_SITE_URL: ${SITE_URL}
       NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}

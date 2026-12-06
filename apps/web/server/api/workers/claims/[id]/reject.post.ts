@@ -2,7 +2,6 @@ import { workerClaimRejectSchema } from '@afc/shared'
 import { directusFetch } from '../../../../utils/directus'
 import { directusAdminToken } from '../../../../utils/directus-admin'
 import { getPortalScope, requireCan } from '../../../../utils/portal'
-import { recordSheetClaimStatus } from '../../../../utils/worker-sheet-write'
 
 /**
  * POST /api/workers/claims/:id/reject — manual rejection with a reason.
@@ -69,19 +68,6 @@ export default defineEventHandler(async (event) => {
       reviewed_at: new Date().toISOString(),
     },
   })
-
-  // Mirror the outcome into the register. Best-effort — the rejection stands
-  // with or without it.
-  if (
-    claim.source === 'sheet' &&
-    typeof claim.sheet_wid === 'string' &&
-    claim.sheet_wid !== ''
-  ) {
-    await recordSheetClaimStatus(event, {
-      wid: claim.sheet_wid,
-      status: 'rejected',
-    }).catch(() => null)
-  }
 
   return { data: { id: String(id), status: 'rejected' as const } }
 })
