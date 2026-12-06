@@ -250,24 +250,33 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  // Sheet matches queue once too: a pending claim for the same sheet
-  // identity returns as-is instead of filing a duplicate.
+  // Sheet matches queue once too: a non-rejected claim for the same sheet
+  // row (or the same surname + DOB) returns as-is instead of filing a
+  // duplicate — an approved claim means the worker is already confirmed.
   if (!personId && sheetRow) {
-    const pending = await directusFetch<{
-      data: Array<{ id: string; surname: string; status: string }>
+    const prior = await directusFetch<{
+      data: Array<{
+        id: string
+        surname: string
+        status: string
+        sheet_wid: string | null
+      }>
     }>(event, '/items/worker_claims', {
       accessToken: serverToken,
       query: {
         filter: {
           date_of_birth: { _eq: form.date_of_birth },
-          status: { _eq: 'pending' },
+          status: { _neq: 'rejected' },
         },
-        fields: 'id,surname,status',
+        fields: 'id,surname,status,sheet_wid',
         limit: 20,
       },
     }).catch(() => null)
-    const same = (pending?.data ?? []).find(
+    const same = (prior?.data ?? []).find(
       (row) =>
+        (typeof row.sheet_wid === 'string' &&
+          row.sheet_wid !== '' &&
+          row.sheet_wid === sheetRow.wid) ||
         String(row.surname ?? '')
           .trim()
           .toLowerCase() === form.surname.trim().toLowerCase(),
