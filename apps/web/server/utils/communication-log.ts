@@ -45,6 +45,8 @@ export interface CommsLogInput {
   messageRef?: string | null
   campaign?: string | null
   eventInvite?: string | null
+  /** Event the message was sent for (dashboard + history filters). */
+  event?: string | null
   branch?: string | null
   sourceKind?: CommsLogSourceKind
   consentPolicy?: 'marketing_only' | 'operational_essential' | 'mixed'
@@ -52,6 +54,7 @@ export interface CommsLogInput {
 
 export interface CommsLogHeader {
   source_kind: CommsLogSourceKind
+  event: string | null
   campaign: string | null
   campaign_step: null
   campaign_run: null
@@ -80,12 +83,18 @@ export interface CommsLogRecipient {
 }
 
 /** Pure row builders: unit-testable, no network. */
+function nullIfBlank(value: string | null | undefined): string | null {
+  const text = String(value ?? '').trim()
+  return text === '' ? null : text
+}
+
 export function buildCommsLogRows(
   input: CommsLogInput,
   now: string,
 ): { header: CommsLogHeader; recipient: Omit<CommsLogRecipient, 'communication'> } {
   const header: CommsLogHeader = {
     source_kind: input.sourceKind ?? 'manual',
+    event: nullIfBlank(input.event),
     campaign: input.campaign ?? null,
     campaign_step: null,
     campaign_run: null,

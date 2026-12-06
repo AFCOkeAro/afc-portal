@@ -56,6 +56,7 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]['id']
 const REPORT_SUBTABS = [
+  'Dashboard',
   'Attendance',
   'Feedback',
   'Blessings',
@@ -580,7 +581,7 @@ function handoutHref(item: HandoutItem): string {
 }
 
 const rollups = ref<RegistrationRollups | null>(null)
-const reportSubtab = ref<(typeof REPORT_SUBTABS)[number]>('Attendance')
+const reportSubtab = ref<(typeof REPORT_SUBTABS)[number]>('Dashboard')
 
 /* Overview reach card (moved from Reports): invitations per channel and
  * flyer generations for this programme, both scope-filtered server-side. */
@@ -1230,6 +1231,73 @@ const {
   error,
   refresh,
 } = await useAsyncData(`event-${id}`, () => api.get<EventDetail>(`/api/events/${id}`))
+
+interface EventDashboardTeam {
+  id: string
+  name: string
+  color_name: string | null
+  color_hex: string | null
+  assigned: number
+}
+
+interface EventDashboardRoom {
+  id: string
+  name: string
+  capacity: number
+  allocated: number
+  checked_in: number
+}
+
+interface EventDashboard {
+  teams: EventDashboardTeam[] | null
+  unassigned: number | null
+  accommodation: {
+    enabled: boolean
+    rooms: EventDashboardRoom[] | null
+    capacity: number | null
+    allocated: number | null
+    unallocated: number | null
+  } | null
+  comms: {
+    total: number
+    byChannel: Record<string, number>
+    byStatus: Record<string, number>
+  } | null
+  registrations: {
+    total: number
+    byStatus: Record<string, number>
+    attended: number
+  }
+  ageGroups: Record<string, number>
+  genders: { male: number; female: number; unspecified: number; unknown: number }
+  invites: { total: number; whatsapp: number; sms: number; auto: number } | null
+  flyers: number | null
+}
+
+const {
+  data: dashboard,
+  pending: dashboardPending,
+  error: dashboardError,
+  refresh: refreshDashboard,
+} = await useAsyncData(`event-dashboard-${id}`, () =>
+  api.get<{ data: EventDashboard }>(`/api/events/${id}/dashboard`),
+)
+
+const dash = computed(() => dashboard.value?.data ?? null)
+
+const AGE_GROUP_LABELS: Record<string, string> = {
+  adult: 'Adult',
+  youth: 'Youth (18+)',
+  teen: 'Teen (13–17)',
+  child: 'Child (under 13)',
+  unknown: 'Unknown',
+}
+const AGE_GROUP_ORDER = ['adult', 'youth', 'teen', 'child', 'unknown']
+
+function barPct(part: number, whole: number): number {
+  if (!whole || whole <= 0) return 0
+  return Math.min(100, Math.round((part / whole) * 100))
+}
 
 const canTeams = computed(() => permissions.can(COLLECTIONS.events, 'update'))
 
@@ -4840,6 +4908,355 @@ watch(
         </div>
 
         <UCard class="mt-3">
+          <template v-if="reportSubtab === 'Dashboard'">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold">Event dashboard</h3>
+                <p class="text-xs text-gray-500">
+                  Teams, beds, messages, check-in and who is coming — one glance.
+                </p>
+              </div>
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-refresh-cw"
+                label="Refresh"
+                @click="refreshDashboard()"
+              />
+            </div>
+            <div v-if="dashboardPending" class="py-6 text-center text-sm text-gray-500">
+              Loading the dashboard…
+            </div>
+            <UAlert
+              v-else-if="dashboardError"
+              class="mt-3"
+              color="error"
+              variant="subtle"
+              title="Could not load the dashboard"
+              :description="dashboardError.message"
+            />
+            <div v-else-if="dash">
+              <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+                  <p class="text-xs text-gray-500">Registered</p>
+                  <p class="text-2xl font-bold tabular-nums">
+                    {{ dash.registrations.total }}
+                  </p>
+                </div>
+                <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+                  <p class="text-xs text-gray-500">Checked in</p>
+                  <p class="text-2xl font-bold tabular-nums">
+                    {{ dash.registrations.attended }}
+                  </p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    {{ barPct(dash.registrations.attended, dash.registrations.total) }}%
+                    of registered
+                  </p>
+                </div>
+                <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+                  <p class="text-xs text-gray-500">Teams filled</p>
+                  <p class="text-2xl font-bold tabular-nums">
+                    {{
+                      (dash.teams ?? []).filter(
+                        (team: EventDashboardTeam) => team.assigned > 0,
+                      ).length
+                    }}/{{ (dash.teams ?? []).length }}
+                  </p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    {{ dash.unassigned ?? 0 }} awaiting a team
+                  </p>
+                </div>
+                <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+                  <p class="text-xs text-gray-500">Beds allocated</p>
+                  <p class="text-2xl font-bold tabular-nums">
+                    {{ dash.accommodation?.allocated ?? '—' }}
+                  </p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    <template v-if="dash.accommodation?.capacity">
+                      of {{ dash.accommodation.capacity }} beds
+                    </template>
+                    <template v-else>no rooms set up</template>
+                  </p>
+                </div>
+                <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+                  <p class="text-xs text-gray-500">Messages sent</p>
+                  <p class="text-2xl font-bold tabular-nums">
+                    {{ dash.comms?.total ?? '—' }}
+                  </p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    <template v-if="dash.invites">
+                      {{ dash.invites.total }} invites ·
+                    </template>
+                    <template v-if="dash.flyers !== null && dash.flyers !== undefined">
+                      {{ dash.flyers }} flyers
+                    </template>
+                    <template v-else>—</template>
+                  </p>
+                </div>
+              </div>
+
+              <div class="mt-4 grid gap-4 xl:grid-cols-2">
+                <UCard>
+                  <template #header>
+                    <h4 class="text-sm font-semibold">Registration vs check-in</h4>
+                  </template>
+                  <div
+                    class="h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+                  >
+                    <div
+                      class="h-2.5 rounded-full bg-primary-500"
+                      :style="{
+                        width: `${barPct(dash.registrations.attended, dash.registrations.total)}%`,
+                      }"
+                    />
+                  </div>
+                  <div class="mt-2 flex flex-wrap gap-2">
+                    <UBadge
+                      v-for="(count, label) in dash.registrations.byStatus"
+                      :key="label"
+                      color="neutral"
+                      variant="subtle"
+                    >
+                      {{ label }}: {{ count }}
+                    </UBadge>
+                  </div>
+                </UCard>
+                <UCard>
+                  <template #header>
+                    <h4 class="text-sm font-semibold">Communications</h4>
+                  </template>
+                  <p
+                    v-if="!dash.comms || dash.comms.total === 0"
+                    class="text-sm text-gray-500"
+                  >
+                    No logged sends yet — messages you send from the portal will appear
+                    here.
+                  </p>
+                  <template v-else>
+                    <p class="text-xs font-medium uppercase tracking-wide text-gray-500">
+                      By platform
+                    </p>
+                    <div class="mt-1 flex flex-wrap gap-2">
+                      <UBadge
+                        v-for="(count, channel) in dash.comms.byChannel"
+                        :key="channel"
+                        color="neutral"
+                        variant="subtle"
+                      >
+                        {{ channel }}: {{ count }}
+                      </UBadge>
+                    </div>
+                    <p
+                      class="mt-3 text-xs font-medium uppercase tracking-wide text-gray-500"
+                    >
+                      By status
+                    </p>
+                    <div class="mt-1 flex flex-wrap gap-2">
+                      <UBadge
+                        v-for="(count, status) in dash.comms.byStatus"
+                        :key="status"
+                        :color="status === 'failed' ? 'error' : 'neutral'"
+                        variant="subtle"
+                      >
+                        {{ status }}: {{ count }}
+                      </UBadge>
+                    </div>
+                    <p class="mt-2 text-xs text-gray-500">
+                      Open the
+                      <NuxtLink to="/communications/history" class="underline">
+                        communication history
+                      </NuxtLink>
+                      for the per-recipient log.
+                    </p>
+                  </template>
+                </UCard>
+              </div>
+
+              <div class="mt-4 grid gap-4 xl:grid-cols-2">
+                <UCard>
+                  <template #header>
+                    <h4 class="text-sm font-semibold">Team allocation</h4>
+                  </template>
+                  <p
+                    v-if="!dash.teams || dash.teams.length === 0"
+                    class="text-sm text-gray-500"
+                  >
+                    No teams created yet.
+                  </p>
+                  <ul
+                    v-else
+                    class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
+                  >
+                    <li
+                      v-for="team in dash.teams"
+                      :key="team.id"
+                      class="flex items-center gap-2 py-2"
+                    >
+                      <span
+                        class="size-3 shrink-0 rounded-full border border-gray-200 dark:border-gray-700"
+                        :style="
+                          team.color_hex ? { backgroundColor: team.color_hex } : undefined
+                        "
+                      />
+                      <span class="min-w-0 flex-1 truncate font-medium">{{
+                        team.name
+                      }}</span>
+                      <span class="text-xs text-gray-500">{{
+                        team.color_name ?? ''
+                      }}</span>
+                      <span class="w-16 shrink-0 text-right tabular-nums">{{
+                        team.assigned
+                      }}</span>
+                    </li>
+                    <li class="flex items-center gap-2 py-2">
+                      <span class="min-w-0 flex-1 truncate text-gray-500"
+                        >Unassigned</span
+                      >
+                      <span class="w-16 shrink-0 text-right tabular-nums">
+                        {{ dash.unassigned ?? 0 }}
+                      </span>
+                    </li>
+                  </ul>
+                </UCard>
+                <UCard>
+                  <template #header>
+                    <h4 class="text-sm font-semibold">Accommodation</h4>
+                  </template>
+                  <p
+                    v-if="
+                      !dash.accommodation?.rooms || dash.accommodation.rooms.length === 0
+                    "
+                    class="text-sm text-gray-500"
+                  >
+                    No rooms set up for this event.
+                  </p>
+                  <div v-else class="overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                      <thead>
+                        <tr
+                          class="text-left text-xs uppercase tracking-wide text-gray-500"
+                        >
+                          <th class="py-1 pr-3 font-medium">Room</th>
+                          <th class="py-1 pr-3 text-right font-medium">Capacity</th>
+                          <th class="py-1 pr-3 text-right font-medium">Allocated</th>
+                          <th class="py-1 text-right font-medium">Free</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                        <tr v-for="room in dash.accommodation.rooms" :key="room.id">
+                          <td class="py-1.5 pr-3 font-medium">{{ room.name }}</td>
+                          <td class="py-1.5 pr-3 text-right tabular-nums">
+                            {{ room.capacity }}
+                          </td>
+                          <td class="py-1.5 pr-3 text-right tabular-nums">
+                            {{ room.allocated }}
+                          </td>
+                          <td class="py-1.5 text-right tabular-nums">
+                            {{ Math.max(0, room.capacity - room.allocated) }}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </UCard>
+              </div>
+
+              <div class="mt-4 grid gap-4 xl:grid-cols-2">
+                <UCard>
+                  <template #header>
+                    <h4 class="text-sm font-semibold">Who is coming</h4>
+                  </template>
+                  <p class="text-xs font-medium uppercase tracking-wide text-gray-500">
+                    Age group
+                  </p>
+                  <ul class="mt-1 space-y-1.5">
+                    <li v-for="group in AGE_GROUP_ORDER" :key="group">
+                      <div class="flex items-center gap-2 text-sm">
+                        <span class="w-28 shrink-0">{{
+                          AGE_GROUP_LABELS[group] ?? group
+                        }}</span>
+                        <div
+                          class="h-2 flex-1 overflow-hidden rounded bg-gray-100 dark:bg-gray-800"
+                        >
+                          <div
+                            class="h-2 rounded bg-primary-500"
+                            :style="{
+                              width: `${barPct(dash.ageGroups[group] ?? 0, dash.registrations.total)}%`,
+                            }"
+                          />
+                        </div>
+                        <span class="w-12 shrink-0 text-right tabular-nums">
+                          {{ dash.ageGroups[group] ?? 0 }}
+                        </span>
+                      </div>
+                    </li>
+                  </ul>
+                  <p
+                    class="mt-3 text-xs font-medium uppercase tracking-wide text-gray-500"
+                  >
+                    Sex
+                  </p>
+                  <ul class="mt-1 space-y-1.5">
+                    <li
+                      v-for="entry in [
+                        { label: 'Female', value: dash.genders.female },
+                        { label: 'Male', value: dash.genders.male },
+                        { label: 'Unspecified', value: dash.genders.unspecified },
+                        { label: 'No linked record', value: dash.genders.unknown },
+                      ]"
+                      :key="entry.label"
+                    >
+                      <div class="flex items-center gap-2 text-sm">
+                        <span class="w-28 shrink-0">{{ entry.label }}</span>
+                        <div
+                          class="h-2 flex-1 overflow-hidden rounded bg-gray-100 dark:bg-gray-800"
+                        >
+                          <div
+                            class="h-2 rounded bg-primary-500"
+                            :style="{
+                              width: `${barPct(entry.value, dash.registrations.total)}%`,
+                            }"
+                          />
+                        </div>
+                        <span class="w-12 shrink-0 text-right tabular-nums">{{
+                          entry.value
+                        }}</span>
+                      </div>
+                    </li>
+                  </ul>
+                  <p class="mt-2 text-xs text-gray-500">
+                    Sex is known only where the registration links a membership record.
+                  </p>
+                </UCard>
+                <UCard>
+                  <template #header>
+                    <h4 class="text-sm font-semibold">Invitations & flyers</h4>
+                  </template>
+                  <div v-if="dash.invites" class="flex flex-wrap gap-2">
+                    <UBadge color="neutral" variant="subtle">
+                      Invites: {{ dash.invites.total }}
+                    </UBadge>
+                    <UBadge color="neutral" variant="subtle">
+                      WhatsApp: {{ dash.invites.whatsapp }}
+                    </UBadge>
+                    <UBadge color="neutral" variant="subtle">
+                      SMS: {{ dash.invites.sms }}
+                    </UBadge>
+                    <UBadge color="neutral" variant="subtle">
+                      Auto: {{ dash.invites.auto }}
+                    </UBadge>
+                    <UBadge color="neutral" variant="subtle">
+                      Flyers generated: {{ dash.flyers ?? 0 }}
+                    </UBadge>
+                  </div>
+                  <p v-else class="text-sm text-gray-500">
+                    Invitation stats are unavailable for this role.
+                  </p>
+                </UCard>
+              </div>
+            </div>
+          </template>
           <template v-if="reportSubtab === 'Attendance'">
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div>

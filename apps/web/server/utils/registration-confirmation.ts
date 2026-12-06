@@ -606,7 +606,7 @@ export async function sendTicketWhatsappHook(input: {
    * skips are never logged. Best-effort: a log write failure never changes
    * the returned outcome.
    */
-  logComms?: { serverToken: string; messageRef: string }
+  logComms?: { serverToken: string; messageRef: string; eventId?: string }
 }): Promise<{ outcome: 'sent' | 'failed' | 'skipped'; reason: string | null }> {
   const emit = input.log ?? (() => {})
   ticketWhatsappMetrics.attempted += 1
@@ -672,6 +672,7 @@ export async function sendTicketWhatsappHook(input: {
         channel: 'whatsapp',
         contact: phone,
         consentBasis: input.recipient.isMinor ? 'guardian' : 'explicit_opt_in',
+        event: input.logComms.eventId ?? null,
         status: result.accepted ? 'sent' : 'failed',
         providerReference: result.providerReference,
         errorDetail: result.accepted ? null : (result.error ?? 'whatsapp_failed'),

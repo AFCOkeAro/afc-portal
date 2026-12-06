@@ -83,6 +83,20 @@ describe('comms log writer (pure builders)', () => {
     assert.equal(recipient.sent_at, null)
     assert.equal(recipient.exclusion_reason, null)
   })
+
+  it('coerces a blank event link to null so uuid columns never see an empty string', () => {
+    const { header } = buildCommsLogRows(
+      {
+        channel: 'email',
+        contact: 'ada@example.org',
+        consentBasis: 'legitimate_interest',
+        status: 'sent',
+        event: '   ',
+      },
+      '2026-12-05T10:00:00.000Z',
+    )
+    assert.equal(header.event, null)
+  })
 })
 
 describe('webhook receipt mapping (forward only)', () => {
@@ -134,7 +148,7 @@ describe('history route: filters, joins, grant stripping', () => {
     assert.match(src, /created_at: \{ _gte: from \}/)
     assert.match(src, /created_at: \{ _lte: to \}/)
     assert.match(src, /contact_value: \{ _contains: search \}/)
-    assert.match(src, /communication: \{ _in: campaignCommunications \}/)
+    assert.match(src, /communication: \{ _in: headerCommunications \}/)
   })
 
   it('joins campaign names and event titles for context', () => {
