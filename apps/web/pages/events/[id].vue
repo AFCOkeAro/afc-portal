@@ -1710,7 +1710,8 @@ const filteredRegs = computed<RegistrationRow[]>(() => {
         row.participant_category ?? 'participant',
         ...(row.extra_categories ?? []),
       ]
-      if (!regCategories.value.some((category: string) => tags.includes(category))) return false
+      if (!regCategories.value.some((category: string) => tags.includes(category)))
+        return false
     }
     if (!needle) return true
     const haystack = [

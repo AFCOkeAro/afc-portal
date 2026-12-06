@@ -4,21 +4,12 @@
 -- carries the rest pinned to the same four values. Verifies the column, the
 -- default, the element check, and the rollback.
 
-CREATE TABLE IF NOT EXISTS event_registrations (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  event uuid NOT NULL,
-  person uuid,
-  registrant_first_name text,
-  registrant_last_name text,
-  email text,
-  phone text,
-  ticket_code text,
-  registration_status text NOT NULL DEFAULT 'pending',
-  participant_category text NOT NULL DEFAULT 'participant',
-  branch uuid,
-  team uuid,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
+-- The harness database accumulates minimal table shapes across suites
+-- (122 leaves event_registrations without a category), so add what the
+-- suite reads instead of assuming a fresh CREATE.
+ALTER TABLE event_registrations ADD COLUMN IF NOT EXISTS participant_category text NOT NULL DEFAULT 'participant';
+ALTER TABLE event_registrations ADD COLUMN IF NOT EXISTS registrant_first_name text;
+ALTER TABLE event_registrations ADD COLUMN IF NOT EXISTS registrant_last_name text;
 
 \i services/directus/schema/migrations/20261206_0129_registration_tags.sql
 

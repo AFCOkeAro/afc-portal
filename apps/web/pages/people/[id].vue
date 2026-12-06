@@ -191,9 +191,7 @@ function mergeCandidateName(row: {
   first_name: string | null
   last_name: string | null
 }): string {
-  return (
-    [row.first_name, row.last_name].filter(Boolean).join(' ') || 'Unnamed record'
-  )
+  return [row.first_name, row.last_name].filter(Boolean).join(' ') || 'Unnamed record'
 }
 
 watch(mergeSearch, (term: string) => {
@@ -1260,10 +1258,7 @@ async function toggleStatus(): Promise<void> {
                 @click="mergeLoserId = candidate.id"
               />
             </div>
-            <p
-              v-else-if="mergeSearch.trim().length >= 2"
-              class="text-xs text-gray-500"
-            >
+            <p v-else-if="mergeSearch.trim().length >= 2" class="text-xs text-gray-500">
               No matching records.
             </p>
             <UFormField
@@ -1271,11 +1266,7 @@ async function toggleStatus(): Promise<void> {
               label="Type MERGE to confirm"
               hint="The duplicate is archived after its links move here."
             >
-              <UInput
-                v-model="mergeConfirmName"
-                placeholder="MERGE"
-                class="w-full"
-              />
+              <UInput v-model="mergeConfirmName" placeholder="MERGE" class="w-full" />
             </UFormField>
           </div>
         </template>

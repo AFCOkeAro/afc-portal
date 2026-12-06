@@ -62,9 +62,8 @@ export function registrationMatchesSegment(
 }
 
 /** True for an array of known participant tags (0129 multi-tag writes). */
-export function isParticipantCategoryArray(value: unknown): value is ParticipantCategory[] {
-  return (
-    Array.isArray(value) &&
-    value.every((tag) => isParticipantCategory(tag))
-  )
+export function isParticipantCategoryArray(
+  value: unknown,
+): value is ParticipantCategory[] {
+  return Array.isArray(value) && value.every((tag) => isParticipantCategory(tag))
 }
