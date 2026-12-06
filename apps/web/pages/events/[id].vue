@@ -704,6 +704,7 @@ const devicesLoading = ref(false)
 const deviceError = ref('')
 const deviceNotice = ref('')
 const showDeviceForm = ref(false)
+const showDeviceAdvanced = ref(false)
 const deviceSaving = ref(false)
 const deviceFieldError = ref('')
 const deviceForm = reactive<{ label: string; kind: DeviceKind; scope: DeviceScope }>({
@@ -734,6 +735,16 @@ const deviceToRetire = ref<EventDeviceRow | null>(null)
 const deviceRetiring = ref(false)
 const deviceReenrolling = ref<string | null>(null)
 const devicePairingFor = ref<string | null>(null)
+
+/**
+ * Devices enrolled one-tap carry a numbered placeholder until the portal user
+ * names them after pairing. The banner below points at Rename on the row.
+ */
+const unnamedActiveDevices = computed(() =>
+  devices.value.filter(
+    (row: EventDeviceRow) => row.status === 'active' && /^unnamed kiosk/i.test(row.label),
+  ),
+)
 
 const activeDeviceCount = computed(
   () => devices.value.filter((row: EventDeviceRow) => row.status === 'active').length,
@@ -838,6 +849,7 @@ function openDeviceForm(): void {
   deviceForm.label = ''
   deviceForm.kind = 'kiosk'
   deviceForm.scope = 'event'
+  showDeviceAdvanced.value = false
   deviceFieldError.value = ''
   deviceError.value = ''
   showDeviceForm.value = true
@@ -846,11 +858,9 @@ function openDeviceForm(): void {
 async function enrollDevice(): Promise<void> {
   deviceFieldError.value = ''
   deviceError.value = ''
+  // One-tap enroll (alf.io learning): the name comes after pairing, so an
+  // empty label is minted server-side as a numbered placeholder.
   const label = deviceForm.label.trim()
-  if (!label) {
-    deviceFieldError.value = 'Give the device a label the report will show'
-    return
-  }
   deviceSaving.value = true
   try {
     const response = await api.post<{
@@ -4673,6 +4683,13 @@ watch(
               class="mb-3"
               :description="deviceNotice"
             />
+            <UAlert
+              v-if="unnamedActiveDevices.length > 0"
+              color="info"
+              variant="subtle"
+              class="mb-3"
+              :description="`${unnamedActiveDevices.length} paired ${unnamedActiveDevices.length === 1 ? 'device still needs' : 'devices still need'} a name — use Rename on the row.`"
+            />
 
             <p v-if="devicesLoading" class="py-6 text-center text-sm text-gray-500">
               Loading devices…
@@ -4824,7 +4841,7 @@ watch(
           <UModal
             v-model:open="showDeviceForm"
             title="Enroll a device"
-            description="Name the device and choose whether it is usable only at this event or anywhere in the branch."
+            description="One tap creates the device and shows its one-time code. Scan it from the kiosk, then name the device."
           >
             <template #body>
               <form class="space-y-4" novalidate @submit.prevent="enrollDevice()">
@@ -4835,9 +4852,8 @@ watch(
                   :description="deviceFieldError"
                 />
                 <UFormField
-                  label="Label"
-                  required
-                  hint="What the check-in report will show."
+                  label="Name (optional)"
+                  hint="Leave blank and name it after pairing — the report shows whatever you set."
                 >
                   <UInput
                     v-model="deviceForm.label"
@@ -4846,33 +4862,47 @@ watch(
                     class="w-full"
                   />
                 </UFormField>
-                <UFormField label="Kind">
-                  <USelect
-                    v-model="deviceForm.kind"
-                    :items="deviceKindOptions"
-                    class="w-full"
-                  />
-                </UFormField>
-                <p class="-mt-2 text-xs text-gray-500">
+                <button
+                  type="button"
+                  class="text-xs font-medium text-primary-600 hover:underline dark:text-primary-400"
+                  :aria-expanded="showDeviceAdvanced"
+                  @click="showDeviceAdvanced = !showDeviceAdvanced"
+                >
                   {{
-                    deviceForm.kind === 'station'
-                      ? 'Station: a staffed desk. Staff sign in and check people in; no device credential is issued.'
-                      : deviceForm.kind === 'scanner'
-                        ? 'Scanner: a self-service QR station. Same check-in flow as a kiosk, optimised for scanning a ticket QR.'
-                        : 'Kiosk: a self-service tablet. Attendees check themselves in and print a badge.'
+                    showDeviceAdvanced
+                      ? 'Hide advanced options'
+                      : 'Advanced: device type and reach'
                   }}
-                </p>
-                <UFormField label="Usable at">
-                  <USelect
-                    v-model="deviceForm.scope"
-                    :items="deviceScopeOptions"
-                    class="w-full"
-                  />
-                </UFormField>
+                </button>
+                <div v-if="showDeviceAdvanced" class="space-y-4">
+                  <UFormField label="Kind">
+                    <USelect
+                      v-model="deviceForm.kind"
+                      :items="deviceKindOptions"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <p class="-mt-2 text-xs text-gray-500">
+                    {{
+                      deviceForm.kind === 'station'
+                        ? 'Station: a staffed desk. Staff sign in and check people in; no device credential is issued.'
+                        : deviceForm.kind === 'scanner'
+                          ? 'Scanner: a self-service QR station. Same check-in flow as a kiosk, optimised for scanning a ticket QR.'
+                          : 'Kiosk: a self-service tablet. Attendees check themselves in and print a badge.'
+                    }}
+                  </p>
+                  <UFormField label="Usable at">
+                    <USelect
+                      v-model="deviceForm.scope"
+                      :items="deviceScopeOptions"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
                 <p class="text-xs text-gray-500">
-                  A kiosk or scanner is created awaiting pairing. Show its one-time QR and
-                  scan it from the device; the code expires in 15 minutes. A station is
-                  active immediately.
+                  The device is created awaiting pairing. Show its one-time QR and scan it
+                  from the device; the code expires in 15 minutes. A station is active
+                  immediately.
                 </p>
                 <div class="flex justify-end gap-2">
                   <UButton
@@ -4881,7 +4911,11 @@ watch(
                     label="Cancel"
                     @click="showDeviceForm = false"
                   />
-                  <UButton type="submit" label="Enroll" :loading="deviceSaving" />
+                  <UButton
+                    type="submit"
+                    label="Enroll & show code"
+                    :loading="deviceSaving"
+                  />
                 </div>
               </form>
             </template>
