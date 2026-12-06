@@ -39,6 +39,8 @@ const PERSON_FIELDS = [
   'safeguarding_flag',
   'photo_file',
   'hq_worker_id',
+  'profile_review_pending',
+  'profile_review_at',
   'alternate_phone',
   'address_house_number',
   'address_street',

@@ -1,5 +1,11 @@
 import { z } from 'zod'
-import { isProfileVerificationDue, missingProfileFields, phoneSchema } from '@afc/shared'
+import {
+  diffProfileUpdates,
+  isProfileVerificationDue,
+  missingProfileFields,
+  phoneSchema,
+} from '@afc/shared'
+import { flagProfileForReview } from '../../utils/profile-review'
 import { directusFetch } from '../../utils/directus'
 import { readSession } from '../../utils/session'
 
@@ -196,6 +202,7 @@ export default defineEventHandler(async (event) => {
           'address_latitude',
           'address_longitude',
           'profile_verified_at',
+          'branch',
         ].join(','),
       },
     },
@@ -275,9 +282,29 @@ export default defineEventHandler(async (event) => {
   updates.address = readableAddress(merged) || null
 
   const missing = missingProfileFields(merged)
+  // A complete save is a claimed profile; when the submitted values actually
+  // replaced stored ones the overwrite is tagged for office verification.
+  // Best-effort like the save itself — a review-tag failure never fails it.
+  let reviewPending = Boolean(existing.profile_review_pending)
   if (missing.length === 0) {
     updates.profile_verified_at = new Date().toISOString()
     merged.profile_verified_at = updates.profile_verified_at
+    const changed = diffProfileUpdates(existing, merged, FIELD_KEYS)
+    if (changed.length > 0) {
+      const review = await flagProfileForReview(event, serverToken, {
+        personId,
+        displayName:
+          `${String(merged.first_name ?? '').trim()} ${String(merged.last_name ?? '').trim()}`.trim() ||
+          'Member',
+        branchId:
+          typeof existing.branch === 'string' && existing.branch !== ''
+            ? existing.branch
+            : null,
+        changedFields: changed,
+        source: 'member_self_service',
+      })
+      reviewPending = review.flagged || reviewPending
+    }
   }
 
   await directusFetch(event, `/items/people/${personId}`, {
@@ -296,6 +323,7 @@ export default defineEventHandler(async (event) => {
       needs_update:
         missing.length > 0 ||
         isProfileVerificationDue((merged.profile_verified_at as string | null) ?? null),
+      profile_review_pending: reviewPending,
     },
   }
 })

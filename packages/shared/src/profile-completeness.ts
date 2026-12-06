@@ -70,3 +70,28 @@ export function isProfileVerificationDue(
   next.setUTCFullYear(next.getUTCFullYear() + 1)
   return now >= next.getTime()
 }
+
+/**
+ * Keys whose next value actually differs from the stored row.
+ *
+ * Empty (null/undefined/whitespace-only) counts as equal to empty, so
+ * clearing a field to blank and leaving it blank are the same "no change".
+ * Everything else compares as trimmed text. The membership intake and the
+ * member self-service routes overwrite with the submitted values and raise
+ * the office review flag only for keys listed here — a submit that changes
+ * nothing verifies without queueing work.
+ */
+export function diffProfileUpdates(
+  existing: Record<string, unknown>,
+  next: Record<string, unknown>,
+  keys: readonly string[],
+): string[] {
+  const empty = (value: unknown): boolean =>
+    value === null || value === undefined || String(value).trim() === ''
+  return keys.filter((key) => {
+    const before = existing[key]
+    const after = next[key]
+    if (empty(before) && empty(after)) return false
+    return String(before ?? '').trim() !== String(after ?? '').trim()
+  })
+}

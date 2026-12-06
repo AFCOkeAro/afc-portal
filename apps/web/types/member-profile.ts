@@ -28,6 +28,8 @@ export interface MemberProfile {
   address_latitude: number | null
   address_longitude: number | null
   profile_verified_at: string | null
+  /** Office has not yet checked the latest member-supplied overwrite. */
+  profile_review_pending: boolean | null
 }
 
 export interface MemberProfileStatus {

@@ -37,6 +37,8 @@ const ageBuckets = ref<string[]>(queryParamArray('age_bucket'))
 const householdFilter = ref(queryParam('household') ?? 'all')
 /** Annual profile-check report (AFC-1367 phase 3). */
 const profileChecks = ref<string[]>(queryParamArray('profile_verification'))
+/** Member-supplied overwrite review queue (member-claim-review). */
+const reviewStates = ref<string[]>(queryParamArray('review_pending'))
 const sortKey = ref('person')
 const sortDir = ref<'asc' | 'desc'>('asc')
 const compare = ref(queryParam('compare_prior_year') === 'true')
@@ -65,6 +67,7 @@ watch(
     ageBuckets,
     householdFilter,
     profileChecks,
+    reviewStates,
     sortKey,
     sortDir,
     search,
@@ -162,6 +165,9 @@ const query = computed(() => ({
   ...(householdFilter.value !== 'all' ? { household: householdFilter.value } : {}),
   ...(profileChecks.value.length > 0
     ? { profile_verification: profileChecks.value.join(',') }
+    : {}),
+  ...(reviewStates.value.length > 0
+    ? { review_pending: reviewStates.value.join(',') }
     : {}),
   sort: peopleSortParam.value,
   ...(statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}),
@@ -291,6 +297,11 @@ const profileCheckOptions = [
   { label: 'Due / never verified', value: 'due' },
   { label: 'Verified this year', value: 'verified' },
   { label: 'Never verified', value: 'never' },
+]
+
+const reviewStateOptions = [
+  { label: 'Pending office check', value: 'pending' },
+  { label: 'Reviewed', value: 'reviewed' },
 ]
 
 const genderOptions = [
@@ -636,6 +647,15 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
           placeholder="Profile check"
           class="w-full"
           aria-label="Filter by profile check"
+        />
+        <USelectMenu
+          v-model="reviewStates"
+          :items="reviewStateOptions"
+          value-key="value"
+          multiple
+          placeholder="Verification review"
+          class="w-full"
+          aria-label="Filter by verification review"
         />
         <USelectMenu
           v-model="statuses"
