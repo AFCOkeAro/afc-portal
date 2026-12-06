@@ -153,15 +153,40 @@ export default defineEventHandler(async (event) => {
         },
       },
     ).catch(() => null)
-    if (!created?.data?.id) {
-      throw createError({
-        statusCode: 502,
-        statusMessage:
-          'The worker record could not be created — fix the details and retry',
-        data: { code: 'person_create_failed' },
-      })
+    if (created?.data?.id) {
+      personId = String(created.data.id)
+    } else {
+      // A simultaneous approval may have imported the same sheet row first:
+      // link the existing record instead of failing on the unique WID.
+      const raced = await directusFetch<{
+        data: Array<{ id: string; status: string | null }>
+      }>(event, '/items/people', {
+        accessToken: token,
+        query: {
+          filter: { hq_worker_id: { _eq: sheetWid } },
+          fields: 'id,status',
+          limit: 1,
+        },
+      }).catch(() => null)
+      const winner = raced?.data?.[0] ?? null
+      if (!winner) {
+        throw createError({
+          statusCode: 502,
+          statusMessage:
+            'The worker record could not be created — fix the details and retry',
+          data: { code: 'person_create_failed' },
+        })
+      }
+      if (String(winner.status ?? '') !== 'active') {
+        throw createError({
+          statusCode: 409,
+          statusMessage:
+            'That worker record exists but is archived — restore it instead of claiming again',
+          data: { code: 'person_archived' },
+        })
+      }
+      personId = String(winner.id)
     }
-    personId = String(created.data.id)
   }
   if (!personId) {
     const candidates = await findClaimCandidates(
