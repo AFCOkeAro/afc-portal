@@ -44,7 +44,7 @@ import {
 
 definePageMeta({ layout: 'kiosk' })
 
-type Stage = 'idle' | 'confirm' | 'sending' | 'done'
+type Stage = 'idle' | 'confirm' | 'session' | 'sending' | 'done'
 type Tab = 'ticket' | 'name' | 'scan'
 
 interface DoneResult {
@@ -56,6 +56,8 @@ interface DoneResult {
   code?: string
   /** Match count for ambiguous names — rendered, never a roster. */
   count?: number
+  /** Session this check-in was assigned to (kiosk session picker). */
+  sessionName?: string | null
   /** Residential room for this registration, when allocated. */
   room?: { name: string; building: string | null; notes: string | null } | null
 }
@@ -109,14 +111,53 @@ function displayNameOf(row: Record<string, unknown>): string {
 function loadEventTitle(): void {
   fetch(`/api/public/events/${id}`)
     .then((response) => response.json())
-    .then((feed: { data?: { title?: string } }) => {
-      const title = feed?.data?.title
-      if (title) eventTitle.value = title
-    })
+    .then(
+      (feed: {
+        data?: {
+          title?: string
+          schedule?: Array<{
+            id: string
+            session_name: string
+            session_date: string
+            start_time: string | null
+            end_time: string | null
+            venue: string | null
+          }>
+        }
+      }) => {
+        const title = feed?.data?.title
+        if (title) eventTitle.value = title
+        const rows = Array.isArray(feed?.data?.schedule) ? feed.data.schedule : []
+        const today = new Date()
+        const stamp = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+        sessionsToday.value = rows
+          .filter((row) => String(row.session_date ?? '') === stamp)
+          .map((row) => ({
+            id: String(row.id ?? ''),
+            name: String(row.session_name ?? 'Session'),
+            time:
+              [row.start_time, row.end_time]
+                .map((part) => String(part ?? '').slice(0, 5))
+                .filter(Boolean)
+                .join('–') || '',
+            venue: String(row.venue ?? ''),
+          }))
+          .filter((row) => row.id !== '')
+      },
+    )
     .catch(() => {
       /* Offline or unpublished: the badge falls back to 'Church event'. */
     })
 }
+
+interface KioskSession {
+  id: string
+  name: string
+  time: string
+  venue: string
+}
+
+const sessionsToday = ref<KioskSession[]>([])
 
 function startOver(): void {
   if (clearTimer) {
@@ -498,7 +539,25 @@ function goConfirm(): void {
   if (!currentQuery()) return
   deviceRefused.value = false
   result.value = null
+  candidates.value = []
   stage.value = 'confirm'
+}
+
+/** After identity is confirmed: pick a session first when the event runs
+ * sessions today, otherwise check straight in. */
+function proceedFromConfirm(): void {
+  if (!currentQuery()) return
+  if (sessionsToday.value.length > 0 && navigator.onLine) {
+    stage.value = 'session'
+    return
+  }
+  void confirmCheckIn()
+}
+
+async function pickSession(session: KioskSession): Promise<void> {
+  const base = currentQuery()
+  if (!base) return
+  await confirmCheckIn({ ...base, session_id: session.id })
 }
 
 /**
@@ -524,7 +583,12 @@ async function postCheckIn(query: {
   ticket_code?: string
   name?: string
   registration_id?: string
-}): Promise<{ data: Record<string, unknown>; already: boolean }> {
+  session_id?: string
+}): Promise<{
+  data: Record<string, unknown>
+  already: boolean
+  session?: { id: string; name: string | null; recorded: boolean } | null
+}> {
   // $fetch, not the shared useApi wrapper: the kiosk must branch on the
   // server's terminal code (checkin_child, …), which lives nested at
   // error.data.data.code — the wrapper normalises that away. Same route,
@@ -539,7 +603,10 @@ async function postCheckIn(query: {
   })
   const body = (await response.json().catch(() => ({}))) as {
     data?: Record<string, unknown>
-    meta?: { already?: boolean }
+    meta?: {
+      already?: boolean
+      session?: { id: string; name: string | null; recorded: boolean } | null
+    }
     statusMessage?: string
     message?: string
     code?: string
@@ -559,7 +626,11 @@ async function postCheckIn(query: {
     error.response = { status: response.status, _data: body }
     throw error
   }
-  return { data: body.data ?? {}, already: Boolean(body.meta?.already) }
+  return {
+    data: body.data ?? {},
+    already: Boolean(body.meta?.already),
+    session: body.meta?.session ?? null,
+  }
 }
 
 /** HTTP status out of a $fetch failure (0 when there was no response). */
@@ -580,6 +651,7 @@ async function confirmCheckIn(override?: {
   ticket_code?: string
   name?: string
   registration_id?: string
+  session_id?: string
 }): Promise<void> {
   const query = override ?? currentQuery()
   if (!query) return
@@ -615,7 +687,7 @@ async function confirmCheckIn(override?: {
   }
 
   try {
-    const { data, already } = await postCheckIn(query)
+    const { data, already, session } = await postCheckIn(query)
     const name = displayNameOf(data)
     const ticket = String(data.ticket_code ?? ticketForPrint)
     const at = new Date().toLocaleTimeString()
@@ -632,6 +704,7 @@ async function confirmCheckIn(override?: {
       name,
       ticketCode: ticket,
       at,
+      sessionName: session?.name ?? null,
       room:
         rawRoom && typeof rawRoom.name === 'string'
           ? {
@@ -992,12 +1065,41 @@ function handleOnline(): void {
       <button
         type="button"
         class="kiosk__btn kiosk__btn--primary"
-        @click="confirmCheckIn"
+        @click="proceedFromConfirm"
       >
         ✓ Check me in
       </button>
       <button type="button" class="kiosk__btn kiosk__btn--ghost" @click="stage = 'idle'">
         Clear
+      </button>
+    </section>
+
+    <!-- Session pick: every self check-in lands on a session. -->
+    <section v-else-if="stage === 'session'" class="kiosk__body" aria-live="polite">
+      <p class="kiosk__big">Which session are you attending?</p>
+      <p class="kiosk__muted">Tap yours — the check-in goes to that session.</p>
+      <ul v-if="sessionsToday.length > 0" class="kiosk__pick">
+        <li v-for="session in sessionsToday" :key="session.id">
+          <button
+            type="button"
+            class="kiosk__btn kiosk__btn--ghost kiosk__pick-btn"
+            :disabled="!currentQuery()"
+            @click="pickSession(session)"
+          >
+            <strong>{{ session.name }}</strong>
+            <span v-if="session.time || session.venue" class="kiosk__muted"
+              >{{ session.time }}<span v-if="session.time && session.venue"> · </span
+              >{{ session.venue }}</span
+            >
+          </button>
+        </li>
+      </ul>
+      <button
+        type="button"
+        class="kiosk__btn kiosk__btn--ghost"
+        @click="stage = 'confirm'"
+      >
+        Back
       </button>
     </section>
 
@@ -1018,6 +1120,9 @@ function handleOnline(): void {
           <p>
             Checked in at <strong>{{ result.at }}</strong> · status
             <strong>attended</strong>
+          </p>
+          <p v-if="result.sessionName">
+            Session <strong>{{ result.sessionName }}</strong>
           </p>
           <p v-if="result.room">
             Room <strong>{{ result.room.name }}</strong>
