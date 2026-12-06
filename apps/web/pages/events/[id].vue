@@ -855,10 +855,21 @@ async function loadDevices(): Promise<void> {
   devicesLoading.value = true
   deviceError.value = ''
   try {
+    const before = new Map(
+      devices.value.map((row: EventDeviceRow) => [row.id, row.status] as const),
+    )
     const response = await api.get<{ data: EventDeviceRow[] }>(
       `/api/events/${id}/devices`,
     )
     devices.value = response.data
+    // Pairing happens on the tablet: notice a pending device that just came
+    // online so the portal names it without a manual reload.
+    const paired = response.data.filter(
+      (row: EventDeviceRow) => row.status === 'active' && before.get(row.id) === 'pending',
+    )
+    if (paired.length > 0) {
+      deviceNotice.value = `${paired.map((row: EventDeviceRow) => row.label).join(', ')} just paired — use Rename to name it.`
+    }
   } catch (cause) {
     deviceError.value =
       cause instanceof ApiRequestError
@@ -866,6 +877,31 @@ async function loadDevices(): Promise<void> {
         : 'Could not load the check-in devices'
   } finally {
     devicesLoading.value = false
+  }
+}
+
+let devicePoller: ReturnType<typeof setInterval> | null = null
+
+function stopDevicePolling(): void {
+  if (devicePoller !== null) {
+    clearInterval(devicePoller)
+    devicePoller = null
+  }
+}
+
+function maybeStartDevicePolling(): void {
+  stopDevicePolling()
+  // Light touch: only poll while the Check-in tab is open and something is
+  // still awaiting pairing. Stops on tab switch and unmount.
+  if (tab.value === 'checkin' && canDevices.value) {
+    devicePoller = setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      if (!devices.value.some((row: EventDeviceRow) => row.status === 'pending')) {
+        stopDevicePolling()
+        return
+      }
+      void loadDevices()
+    }, 15000)
   }
 }
 
@@ -2453,6 +2489,11 @@ onMounted(() => {
   void loadCheckinSessions()
   if (canAttendance.value) void loadUnitData()
   if (canExpenses.value) void loadExpenses()
+  maybeStartDevicePolling()
+})
+
+onBeforeUnmount(() => {
+  stopDevicePolling()
 })
 
 async function duplicateEvent(): Promise<void> {
@@ -2786,6 +2827,7 @@ watch(
     if (next === 'checkin' && canDevices.value) {
       void loadDevices()
     }
+    maybeStartDevicePolling()
     if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
     if (next === 'teams') void loadTeams()
     if (next === 'planning') void loadMinutes()

@@ -1,6 +1,7 @@
 import {
   kioskCheckInRefusal,
   resolveCheckIn,
+  type CheckInResolution,
 } from '../../../utils/event-registration-completion'
 import {
   eventScopeFilter,
@@ -99,10 +100,19 @@ export default defineEventHandler(async (event) => {
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
   const hasTicket = String(body.ticket_code ?? '').trim() !== ''
   const hasName = String(body.name ?? '').trim() !== ''
-  if (hasTicket === hasName) {
+  const registrationId =
+    typeof body.registration_id === 'string' ? body.registration_id.trim() : ''
+  if (hasTicket === hasName && registrationId === '') {
     throw createError({
       statusCode: 400,
       statusMessage: 'Send exactly one of ticket_code or name',
+      data: { code: 'checkin_needs_one_query' },
+    })
+  }
+  if (registrationId !== '' && (hasTicket || hasName)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Send either registration_id or a ticket code or name, not both',
       data: { code: 'checkin_needs_one_query' },
     })
   }
@@ -123,10 +133,20 @@ export default defineEventHandler(async (event) => {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'event_store', '0021')
   }
-  const resolution = resolveCheckIn(result.data, {
-    ticket_code: body.ticket_code,
-    name: body.name,
-  })
+  // Kiosk candidate pick: the candidates route already scoped the id to this
+  // event's live rows, and this list is the same event scope — an exact id
+  // either matches here or 404s. No roster leaks: one row in, one row out.
+  const byId = (rows: Record<string, unknown>[], wanted: string): CheckInResolution => {
+    const row = rows.find((candidate) => String(candidate.id) === wanted)
+    return row ? { kind: 'match', row } : { kind: 'not_found' }
+  }
+  const resolution =
+    registrationId !== ''
+      ? byId(result.data, registrationId)
+      : resolveCheckIn(result.data, {
+          ticket_code: body.ticket_code,
+          name: body.name,
+        })
   if (resolution.kind === 'not_found') {
     throw createError({
       statusCode: 404,
