@@ -36,6 +36,9 @@ const {
   workerSheetRoles,
 } = await import('../../apps/web/server/utils/worker-sheet.ts')
 
+const { claimStatusCell, claimStatusRange, findWidRow } =
+  await import('../../apps/web/server/utils/worker-sheet-write.ts')
+
 const HEADER =
   'WID,SURNAME,FIRST NAME,OTHER NAME,SEX,BRANCH,STATUS,BIRTHDATE,BIRTHDAY,AGE,Pastor,Minister,Teacher,Chorister,Usher,AVS,Altar Worker,Ordained,Credentials,Retired,MARITAL,PHONE,EMAIL,OCCUPATION,NEXT OF KIN,NOK PHONE,HOME ADDRESS'
 
@@ -144,6 +147,24 @@ describe('normalisers', () => {
       }),
       'Adeboye Gbenga Adekule',
     )
+  })
+})
+
+describe('write-back helpers', () => {
+  it('builds stable status cells and A1 ranges', () => {
+    assert.equal(
+      claimStatusCell('approved', '2026-12-06T10:00:00Z'),
+      'APPROVED 2026-12-06',
+    )
+    assert.equal(claimStatusCell('pending', '2026-12-06'), 'PENDING 2026-12-06')
+    assert.equal(claimStatusRange('Register', 5), 'Register!AB5:AC5')
+    assert.equal(claimStatusRange('My Sheet', 12), "'My Sheet'!AB12:AC12")
+  })
+
+  it('finds WID rows by column A (header is row 1)', () => {
+    assert.equal(findWidRow([['WID'], ['117590'], ['57561']], '57561'), 3)
+    assert.equal(findWidRow([['WID'], ['117590']], 'nope'), null)
+    assert.equal(findWidRow(null, '117590'), null)
   })
 })
 

@@ -20,6 +20,7 @@ import {
   workerSheetRoles,
   type WorkerSheetRow,
 } from '../../utils/worker-sheet'
+import { recordSheetClaimStatus } from '../../utils/worker-sheet-write'
 
 /**
  * POST /api/workers/claim — public worker profile claim (multipart).
@@ -333,6 +334,14 @@ export default defineEventHandler(async (event) => {
       },
     )
     const matched = personId !== null || sheetRow !== null
+    // Mirror a sheet match into the register (columns AB:AC). Best-effort
+    // and unconfigured-safe — never blocks the claim.
+    if (sheetRow) {
+      await recordSheetClaimStatus(event, {
+        wid: sheetRow.wid,
+        status: 'pending',
+      }).catch(() => null)
+    }
     return {
       data: {
         id: created.data.id,

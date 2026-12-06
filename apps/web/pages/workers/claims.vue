@@ -59,7 +59,7 @@ interface Candidate {
   display_name: string
 }
 
-const statuses = ref<string[]>(['pending'])
+const status = ref('pending')
 const rows = ref<ClaimRow[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -77,18 +77,15 @@ const statusOptions = [
   { label: 'Pending', value: 'pending' },
   { label: 'Approved', value: 'approved' },
   { label: 'Rejected', value: 'rejected' },
+  { label: 'All', value: 'all' },
 ]
-
-function statusQuery(): Record<string, string> {
-  return statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}
-}
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
     const response = await api.get<{ data: ClaimRow[] }>('/api/workers/claims', {
-      query: statusQuery(),
+      query: { status: status.value },
     })
     rows.value = response.data
   } catch (cause) {
@@ -189,7 +186,7 @@ async function reject(): Promise<void> {
 }
 
 onMounted(load)
-watch(statuses, () => {
+watch(status, () => {
   selected.value = null
   void load()
 })
@@ -214,15 +211,7 @@ watch(statuses, () => {
       <div class="flex flex-wrap items-end gap-3">
         <div>
           <label class="mb-1 block text-sm font-medium" for="wc-status">Status</label>
-          <USelectMenu
-            id="wc-status"
-            v-model="statuses"
-            :items="statusOptions"
-            value-key="value"
-            multiple
-            placeholder="All statuses"
-            class="w-full"
-          />
+          <USelect id="wc-status" v-model="status" :items="statusOptions" />
         </div>
         <UButton label="Reload" :loading="loading" @click="load" />
       </div>
@@ -296,6 +285,9 @@ watch(statuses, () => {
         <div v-if="selected.sheetMatch" class="mt-3 rounded border p-3 text-sm">
           <p class="font-medium">
             Register record: {{ selected.sheetMatch.display_name }}
+          </p>
+          <p class="text-xs text-gray-500">
+            Sheet WID {{ selected.sheetMatch.wid }} (HQ worker id)
           </p>
           <p class="text-gray-600">
             {{ selected.sheetMatch.branch }} · Born {{ selected.sheetMatch.birthdate }} ·
