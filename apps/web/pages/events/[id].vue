@@ -52,7 +52,6 @@ const TABS = [
   { id: 'planning', label: 'Planning', icon: 'i-lucide-notebook-pen' },
   { id: 'expenses', label: 'Expenses', icon: 'i-lucide-receipt' },
   { id: 'speakers', label: 'Speakers', icon: 'i-lucide-mic' },
-  { id: 'devices', label: 'Kiosk', icon: 'i-lucide-tablet' },
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
@@ -671,9 +670,10 @@ const canExpenses = computed(() => permissions.can(COLLECTIONS.eventExpenses, 'r
 /* Speakers tab (AFC-843): bookings, hidden without the grant. */
 const canSpeakers = computed(() => permissions.can(COLLECTIONS.eventSpeakers, 'read'))
 
-/* Devices tab (AFC-985 Phase 2): the kiosk/scanner registry. Every self-service
- * check-in names its device; a volunteer sees the live devices but cannot
- * enroll or retire one. */
+/* Devices registry (AFC-985 Phase 2, merged into the Check-in tab on owner
+ * request): the kiosk/scanner registry. Every self-service check-in names
+ * its device; a volunteer sees the live devices but cannot enroll or retire
+ * one. */
 type DeviceKind = 'kiosk' | 'station' | 'scanner'
 type DeviceScope = 'event' | 'branch'
 interface EventDeviceRow {
@@ -1238,7 +1238,6 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
     (entry) =>
       (entry.id !== 'expenses' || canExpenses.value) &&
       (entry.id !== 'speakers' || canSpeakers.value) &&
-      (entry.id !== 'devices' || canDevices.value) &&
       (entry.id !== 'flyer' || canManageFlyer.value) &&
       (entry.id !== 'teams' || canTeams.value) &&
       (entry.id !== 'accommodation' ||
@@ -1250,6 +1249,8 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
 const tab = computed<TabId>(() => {
   const raw = route.query.tab
   const value = Array.isArray(raw) ? raw[0] : raw
+  // Legacy ?tab=devices links land on Check-in, where enrolment now lives.
+  if (value === 'devices') return 'checkin'
   return shownTabs.value.some((entry: (typeof TABS)[number]) => entry.id === value)
     ? (value as TabId)
     : 'overview'
@@ -2543,7 +2544,7 @@ watch(
   tab,
   (next: TabId) => {
     if (next === 'checkin') void loadHandouts()
-    if ((next === 'checkin' || next === 'devices') && canDevices.value) {
+    if (next === 'checkin' && canDevices.value) {
       void loadDevices()
     }
     if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
@@ -4492,320 +4493,321 @@ watch(
             </ul>
           </UCard>
         </div>
-      </section>
 
-      <!-- DEVICES (AFC-985 Phase 2): the kiosk/scanner registry. -->
-      <section v-if="tab === 'devices'" aria-label="Kiosk devices" class="mt-4">
-        <UCard>
-          <template #header>
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 class="text-base font-semibold">Kiosk devices</h2>
-                <p class="mt-1 text-sm text-gray-500">
-                  Every self-service check-in names the device that performed it. A
-                  retired device stops immediately; the check-ins it already recorded keep
-                  their history.
-                </p>
+        <!-- Devices registry merged into Check-in (owner request): the
+           standalone Kiosk tab is gone; enrolment lives where check-in happens. -->
+        <section v-if="canDevices" aria-label="Kiosk devices" class="mt-4">
+          <UCard>
+            <template #header>
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 class="text-base font-semibold">Kiosk devices</h2>
+                  <p class="mt-1 text-sm text-gray-500">
+                    Every self-service check-in names the device that performed it. A
+                    retired device stops immediately; the check-ins it already recorded
+                    keep their history.
+                  </p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs text-gray-500">
+                    {{ activeDeviceCount }} active · {{ pendingDeviceCount }} awaiting ·
+                    {{ retiredDeviceCount }} retired
+                  </span>
+                  <UButton
+                    v-if="canDevices"
+                    :to="`/events/${id}/kiosk`"
+                    target="_blank"
+                    icon="i-lucide-tablet-smartphone"
+                    label="Open kiosk"
+                    color="neutral"
+                    variant="outline"
+                  />
+                  <UButton
+                    v-if="canManageDevices"
+                    icon="i-lucide-plus"
+                    label="Enroll device"
+                    @click="openDeviceForm()"
+                  />
+                </div>
               </div>
-              <div class="flex items-center gap-2">
-                <span class="text-xs text-gray-500">
-                  {{ activeDeviceCount }} active · {{ pendingDeviceCount }} awaiting ·
-                  {{ retiredDeviceCount }} retired
-                </span>
-                <UButton
-                  v-if="canDevices"
-                  :to="`/events/${id}/kiosk`"
-                  target="_blank"
-                  icon="i-lucide-tablet-smartphone"
-                  label="Open kiosk"
-                  color="neutral"
-                  variant="outline"
-                />
-                <UButton
-                  v-if="canManageDevices"
-                  icon="i-lucide-plus"
-                  label="Enroll device"
-                  @click="openDeviceForm()"
-                />
-              </div>
+            </template>
+
+            <UAlert
+              v-if="!canManageDevices"
+              color="info"
+              variant="subtle"
+              class="mb-3"
+              description="Read only: a branch admin enrolls and retires devices."
+            />
+            <UAlert
+              v-if="deviceError"
+              color="error"
+              variant="subtle"
+              class="mb-3"
+              :description="deviceError"
+            />
+            <UAlert
+              v-if="deviceNotice"
+              color="success"
+              variant="subtle"
+              class="mb-3"
+              :description="deviceNotice"
+            />
+
+            <p v-if="devicesLoading" class="py-6 text-center text-sm text-gray-500">
+              Loading devices…
+            </p>
+            <p
+              v-else-if="devices.length === 0"
+              class="rounded-lg border border-dashed border-gray-200 py-8 text-center text-sm text-gray-500 dark:border-gray-700"
+            >
+              No devices enrolled yet. Enroll the kiosk or scanner that will perform self
+              check-in.
+            </p>
+            <div v-else class="overflow-x-auto">
+              <table class="min-w-full text-sm">
+                <thead>
+                  <tr
+                    class="text-left text-xs font-semibold uppercase tracking-wide text-gray-500"
+                  >
+                    <th class="px-3 py-2">Label</th>
+                    <th class="px-3 py-2">Kind</th>
+                    <th class="px-3 py-2">Usable at</th>
+                    <th class="px-3 py-2">Status</th>
+                    <th class="px-3 py-2">Last seen</th>
+                    <th class="px-3 py-2">Credential</th>
+                    <th class="px-3 py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in devices"
+                    :key="row.id"
+                    class="border-t border-gray-100 align-top dark:border-gray-800"
+                  >
+                    <td class="px-3 py-2 font-medium">{{ row.label }}</td>
+                    <td class="px-3 py-2">{{ deviceKindLabel(row.kind) }}</td>
+                    <td class="px-3 py-2">{{ deviceScopeLabel(row) }}</td>
+                    <td class="px-3 py-2">
+                      <span
+                        :class="[
+                          'rounded-full px-2 py-0.5 text-xs font-medium',
+                          row.status === 'active'
+                            ? 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
+                            : row.status === 'pending'
+                              ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+                              : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300',
+                        ]"
+                      >
+                        {{ deviceStatusLabel(row) }}
+                      </span>
+                    </td>
+                    <td class="px-3 py-2">{{ formatDeviceWhen(row.last_seen_at) }}</td>
+                    <td class="px-3 py-2 text-xs text-gray-500">
+                      <span v-if="row.kind === 'station'"
+                        >Staff sign-in · no device credential</span
+                      >
+                      <span v-else-if="row.status === 'pending'">
+                        Awaiting pairing · code expires
+                        {{ formatDeviceWhen(row.pairing_expires_at) }}
+                      </span>
+                      <span v-else-if="row.status === 'retired'">
+                        Revoked {{ formatDeviceWhen(row.retired_at) }}
+                      </span>
+                      <span v-else>
+                        Paired
+                        {{ formatDeviceWhen(row.paired_at ?? row.credential_issued_at) }}
+                      </span>
+                    </td>
+                    <td class="px-3 py-2 text-right">
+                      <template v-if="canManageDevices">
+                        <UButton
+                          v-if="row.status === 'pending'"
+                          size="xs"
+                          color="primary"
+                          variant="ghost"
+                          icon="i-lucide-qr-code"
+                          label="Pairing QR"
+                          :loading="devicePairingFor === row.id"
+                          @click="showPairingFor(row)"
+                        />
+                        <UButton
+                          v-else-if="row.status === 'retired'"
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          label="Re-enroll"
+                          :loading="deviceReenrolling === row.id"
+                          @click="reenrollDevice(row)"
+                        />
+                        <UButton
+                          v-if="row.status !== 'retired'"
+                          size="xs"
+                          color="error"
+                          variant="ghost"
+                          label="Retire"
+                          @click="deviceToRetire = row"
+                        />
+                      </template>
+                      <span v-else class="text-xs text-gray-400">Read only</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-          </template>
+            <p class="mt-3 text-xs text-gray-500">
+              A kiosk or scanner is paired by scanning a one-time QR; a station is active
+              immediately. The credential is stored only as a hash and is never shown
+              again. Retire a lost device and re-enroll it to issue a new pairing code.
+            </p>
+          </UCard>
 
-          <UAlert
-            v-if="!canManageDevices"
-            color="info"
-            variant="subtle"
-            class="mb-3"
-            description="Read only: a branch admin enrolls and retires devices."
-          />
-          <UAlert
-            v-if="deviceError"
-            color="error"
-            variant="subtle"
-            class="mb-3"
-            :description="deviceError"
-          />
-          <UAlert
-            v-if="deviceNotice"
-            color="success"
-            variant="subtle"
-            class="mb-3"
-            :description="deviceNotice"
-          />
-
-          <p v-if="devicesLoading" class="py-6 text-center text-sm text-gray-500">
-            Loading devices…
-          </p>
-          <p
-            v-else-if="devices.length === 0"
-            class="rounded-lg border border-dashed border-gray-200 py-8 text-center text-sm text-gray-500 dark:border-gray-700"
+          <UModal
+            v-model:open="showDeviceForm"
+            title="Enroll a device"
+            description="Name the device and choose whether it is usable only at this event or anywhere in the branch."
           >
-            No devices enrolled yet. Enroll the kiosk or scanner that will perform self
-            check-in.
-          </p>
-          <div v-else class="overflow-x-auto">
-            <table class="min-w-full text-sm">
-              <thead>
-                <tr
-                  class="text-left text-xs font-semibold uppercase tracking-wide text-gray-500"
+            <template #body>
+              <form class="space-y-4" novalidate @submit.prevent="enrollDevice()">
+                <UAlert
+                  v-if="deviceFieldError"
+                  color="error"
+                  variant="subtle"
+                  :description="deviceFieldError"
+                />
+                <UFormField
+                  label="Label"
+                  required
+                  hint="What the check-in report will show."
                 >
-                  <th class="px-3 py-2">Label</th>
-                  <th class="px-3 py-2">Kind</th>
-                  <th class="px-3 py-2">Usable at</th>
-                  <th class="px-3 py-2">Status</th>
-                  <th class="px-3 py-2">Last seen</th>
-                  <th class="px-3 py-2">Credential</th>
-                  <th class="px-3 py-2 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in devices"
-                  :key="row.id"
-                  class="border-t border-gray-100 align-top dark:border-gray-800"
-                >
-                  <td class="px-3 py-2 font-medium">{{ row.label }}</td>
-                  <td class="px-3 py-2">{{ deviceKindLabel(row.kind) }}</td>
-                  <td class="px-3 py-2">{{ deviceScopeLabel(row) }}</td>
-                  <td class="px-3 py-2">
-                    <span
-                      :class="[
-                        'rounded-full px-2 py-0.5 text-xs font-medium',
-                        row.status === 'active'
-                          ? 'bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300'
-                          : row.status === 'pending'
-                            ? 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
-                            : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300',
-                      ]"
-                    >
-                      {{ deviceStatusLabel(row) }}
-                    </span>
-                  </td>
-                  <td class="px-3 py-2">{{ formatDeviceWhen(row.last_seen_at) }}</td>
-                  <td class="px-3 py-2 text-xs text-gray-500">
-                    <span v-if="row.kind === 'station'"
-                      >Staff sign-in · no device credential</span
-                    >
-                    <span v-else-if="row.status === 'pending'">
-                      Awaiting pairing · code expires
-                      {{ formatDeviceWhen(row.pairing_expires_at) }}
-                    </span>
-                    <span v-else-if="row.status === 'retired'">
-                      Revoked {{ formatDeviceWhen(row.retired_at) }}
-                    </span>
-                    <span v-else>
-                      Paired
-                      {{ formatDeviceWhen(row.paired_at ?? row.credential_issued_at) }}
-                    </span>
-                  </td>
-                  <td class="px-3 py-2 text-right">
-                    <template v-if="canManageDevices">
-                      <UButton
-                        v-if="row.status === 'pending'"
-                        size="xs"
-                        color="primary"
-                        variant="ghost"
-                        icon="i-lucide-qr-code"
-                        label="Pairing QR"
-                        :loading="devicePairingFor === row.id"
-                        @click="showPairingFor(row)"
-                      />
-                      <UButton
-                        v-else-if="row.status === 'retired'"
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        label="Re-enroll"
-                        :loading="deviceReenrolling === row.id"
-                        @click="reenrollDevice(row)"
-                      />
-                      <UButton
-                        v-if="row.status !== 'retired'"
-                        size="xs"
-                        color="error"
-                        variant="ghost"
-                        label="Retire"
-                        @click="deviceToRetire = row"
-                      />
-                    </template>
-                    <span v-else class="text-xs text-gray-400">Read only</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="mt-3 text-xs text-gray-500">
-            A kiosk or scanner is paired by scanning a one-time QR; a station is active
-            immediately. The credential is stored only as a hash and is never shown again.
-            Retire a lost device and re-enroll it to issue a new pairing code.
-          </p>
-        </UCard>
+                  <UInput
+                    v-model="deviceForm.label"
+                    maxlength="120"
+                    placeholder="Kiosk — north door"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField label="Kind">
+                  <USelect
+                    v-model="deviceForm.kind"
+                    :items="deviceKindOptions"
+                    class="w-full"
+                  />
+                </UFormField>
+                <p class="-mt-2 text-xs text-gray-500">
+                  {{
+                    deviceForm.kind === 'station'
+                      ? 'Station: a staffed desk. Staff sign in and check people in; no device credential is issued.'
+                      : deviceForm.kind === 'scanner'
+                        ? 'Scanner: a self-service QR station. Same check-in flow as a kiosk, optimised for scanning a ticket QR.'
+                        : 'Kiosk: a self-service tablet. Attendees check themselves in and print a badge.'
+                  }}
+                </p>
+                <UFormField label="Usable at">
+                  <USelect
+                    v-model="deviceForm.scope"
+                    :items="deviceScopeOptions"
+                    class="w-full"
+                  />
+                </UFormField>
+                <p class="text-xs text-gray-500">
+                  A kiosk or scanner is created awaiting pairing. Show its one-time QR and
+                  scan it from the device; the code expires in 15 minutes. A station is
+                  active immediately.
+                </p>
+                <div class="flex justify-end gap-2">
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    label="Cancel"
+                    @click="showDeviceForm = false"
+                  />
+                  <UButton type="submit" label="Enroll" :loading="deviceSaving" />
+                </div>
+              </form>
+            </template>
+          </UModal>
 
-        <UModal
-          v-model:open="showDeviceForm"
-          title="Enroll a device"
-          description="Name the device and choose whether it is usable only at this event or anywhere in the branch."
-        >
-          <template #body>
-            <form class="space-y-4" novalidate @submit.prevent="enrollDevice()">
-              <UAlert
-                v-if="deviceFieldError"
-                color="error"
-                variant="subtle"
-                :description="deviceFieldError"
-              />
-              <UFormField
-                label="Label"
-                required
-                hint="What the check-in report will show."
-              >
+          <UModal
+            v-model:open="showDevicePairing"
+            :dismissible="false"
+            title="Pair this device"
+          >
+            <template #body>
+              <div class="space-y-3">
+                <p class="text-sm">
+                  On <strong>{{ devicePairing?.label }}</strong
+                  >, open the kiosk and choose <strong>Scan pairing QR</strong>. Scan this
+                  code from the device:
+                </p>
+                <img
+                  v-if="devicePairingImage"
+                  :src="devicePairingImage"
+                  alt="One-time pairing QR code"
+                  class="mx-auto h-56 w-56 rounded-lg border border-gray-200 bg-white p-2"
+                />
+                <p class="text-center text-xs text-gray-500">
+                  Or open this link on the device:
+                </p>
                 <UInput
-                  v-model="deviceForm.label"
-                  maxlength="120"
-                  placeholder="Kiosk — north door"
-                  class="w-full"
+                  :model-value="devicePairingUrl"
+                  readonly
+                  class="w-full font-mono text-xs"
                 />
-              </UFormField>
-              <UFormField label="Kind">
-                <USelect
-                  v-model="deviceForm.kind"
-                  :items="deviceKindOptions"
-                  class="w-full"
+                <UAlert
+                  color="warning"
+                  variant="subtle"
+                  :description="`This code is one-time and expires ${formatDeviceWhen(devicePairing?.expiresAt ?? null)}. If it expires, choose Pairing QR again.`"
                 />
-              </UFormField>
-              <p class="-mt-2 text-xs text-gray-500">
-                {{
-                  deviceForm.kind === 'station'
-                    ? 'Station: a staffed desk. Staff sign in and check people in; no device credential is issued.'
-                    : deviceForm.kind === 'scanner'
-                      ? 'Scanner: a self-service QR station. Same check-in flow as a kiosk, optimised for scanning a ticket QR.'
-                      : 'Kiosk: a self-service tablet. Attendees check themselves in and print a badge.'
-                }}
-              </p>
-              <UFormField label="Usable at">
-                <USelect
-                  v-model="deviceForm.scope"
-                  :items="deviceScopeOptions"
-                  class="w-full"
-                />
-              </UFormField>
-              <p class="text-xs text-gray-500">
-                A kiosk or scanner is created awaiting pairing. Show its one-time QR and
-                scan it from the device; the code expires in 15 minutes. A station is
-                active immediately.
-              </p>
-              <div class="flex justify-end gap-2">
+              </div>
+            </template>
+            <template #footer>
+              <div class="flex w-full justify-end gap-2">
                 <UButton
                   color="neutral"
                   variant="ghost"
-                  label="Cancel"
-                  @click="showDeviceForm = false"
+                  label="Close"
+                  @click="showDevicePairing = false"
                 />
-                <UButton type="submit" label="Enroll" :loading="deviceSaving" />
+                <UButton
+                  icon="i-lucide-copy"
+                  :label="devicePairingCopied ? 'Copied' : 'Copy link'"
+                  @click="copyDevicePairing()"
+                />
               </div>
-            </form>
-          </template>
-        </UModal>
+            </template>
+          </UModal>
 
-        <UModal
-          v-model:open="showDevicePairing"
-          :dismissible="false"
-          title="Pair this device"
-        >
-          <template #body>
-            <div class="space-y-3">
+          <UModal
+            :open="deviceToRetire !== null"
+            title="Retire this device?"
+            @update:open="deviceToRetire = $event ? deviceToRetire : null"
+          >
+            <template #body>
               <p class="text-sm">
-                On <strong>{{ devicePairing?.label }}</strong
-                >, open the kiosk and choose <strong>Scan pairing QR</strong>. Scan this
-                code from the device:
+                Retire <strong>{{ deviceToRetire?.label }}</strong
+                >? From the moment you confirm, it stops checking anyone in. Check-ins it
+                already recorded keep their check-in and their device.
               </p>
-              <img
-                v-if="devicePairingImage"
-                :src="devicePairingImage"
-                alt="One-time pairing QR code"
-                class="mx-auto h-56 w-56 rounded-lg border border-gray-200 bg-white p-2"
-              />
-              <p class="text-center text-xs text-gray-500">
-                Or open this link on the device:
-              </p>
-              <UInput
-                :model-value="devicePairingUrl"
-                readonly
-                class="w-full font-mono text-xs"
-              />
-              <UAlert
-                color="warning"
-                variant="subtle"
-                :description="`This code is one-time and expires ${formatDeviceWhen(devicePairing?.expiresAt ?? null)}. If it expires, choose Pairing QR again.`"
-              />
-            </div>
-          </template>
-          <template #footer>
-            <div class="flex w-full justify-end gap-2">
-              <UButton
-                color="neutral"
-                variant="ghost"
-                label="Close"
-                @click="showDevicePairing = false"
-              />
-              <UButton
-                icon="i-lucide-copy"
-                :label="devicePairingCopied ? 'Copied' : 'Copy link'"
-                @click="copyDevicePairing()"
-              />
-            </div>
-          </template>
-        </UModal>
-
-        <UModal
-          :open="deviceToRetire !== null"
-          title="Retire this device?"
-          @update:open="deviceToRetire = $event ? deviceToRetire : null"
-        >
-          <template #body>
-            <p class="text-sm">
-              Retire <strong>{{ deviceToRetire?.label }}</strong
-              >? From the moment you confirm, it stops checking anyone in. Check-ins it
-              already recorded keep their check-in and their device.
-            </p>
-          </template>
-          <template #footer>
-            <div class="flex w-full justify-end gap-2">
-              <UButton
-                color="neutral"
-                variant="ghost"
-                label="Keep it active"
-                @click="deviceToRetire = null"
-              />
-              <UButton
-                color="error"
-                label="Yes, retire it"
-                :loading="deviceRetiring"
-                @click="retireDevice()"
-              />
-            </div>
-          </template>
-        </UModal>
+            </template>
+            <template #footer>
+              <div class="flex w-full justify-end gap-2">
+                <UButton
+                  color="neutral"
+                  variant="ghost"
+                  label="Keep it active"
+                  @click="deviceToRetire = null"
+                />
+                <UButton
+                  color="error"
+                  label="Yes, retire it"
+                  :loading="deviceRetiring"
+                  @click="retireDevice()"
+                />
+              </div>
+            </template>
+          </UModal>
+        </section>
       </section>
 
       <section v-if="tab === 'reports'" aria-label="Reports" class="mt-4">
