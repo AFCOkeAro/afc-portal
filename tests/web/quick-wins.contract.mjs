@@ -32,6 +32,19 @@ describe('quick-wins: guardian link and household-from-guardian', () => {
     assert.match(src, /\/api\/households\/\$\{householdId\}\/members/)
     assert.match(src, /person\.guardian && !person\.household/)
   })
+
+  it('reads the new household id from under the response data wrapper', () => {
+    // useApi returns the raw body: result.data.id. Reading result.id yields
+    // undefined and builds a members URL ending in "undefined".
+    assert.match(src, /api\.post<\{ data: \{ id: string \} \}>\('\/api\/households'/)
+    assert.match(src, /created\.data\?\.id/)
+    assert.match(src, /returned no id/)
+  })
+
+  it('links the guardian head as a member unless already homed', () => {
+    assert.match(src, /guardianProfile\.value\?\.household/)
+    assert.match(src, /linkIds/)
+  })
 })
 
 describe('quick-wins: blank branch stays blank', () => {
