@@ -70,8 +70,7 @@ export default defineEventHandler(async (event) => {
   const to = typeof query.to === 'string' && query.to ? query.to : undefined
   const campaign =
     typeof query.campaign === 'string' && query.campaign ? query.campaign : undefined
-  const eventId =
-    typeof query.event === 'string' && query.event ? query.event : undefined
+  const eventId = typeof query.event === 'string' && query.event ? query.event : undefined
   // Contact search only when the grant exposes contact_value; otherwise the
   // filter is ignored rather than leaking through an existence oracle.
   const canSeeContact = visibleFields(scope, 'communication_recipients', [

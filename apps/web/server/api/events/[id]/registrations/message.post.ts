@@ -334,7 +334,7 @@ async function sendEmails(
           consentBasis: 'legitimate_interest',
           status: 'sent',
           messageRef: `segment:${template.key}`,
-        event: eventRow.id,
+          event: eventRow.id,
         }).catch(() => null)
       }
       results.push({
@@ -354,7 +354,7 @@ async function sendEmails(
           status: 'failed',
           errorDetail: detailOf(cause).slice(0, 120),
           messageRef: `segment:${template.key}`,
-        event: eventRow.id,
+          event: eventRow.id,
         }).catch(() => null)
       }
       results.push({
@@ -466,7 +466,7 @@ async function sendWhatsapps(
           providerReference: outcome.providerReference,
           errorDetail: outcome.accepted ? null : (outcome.error ?? 'whatsapp_failed'),
           messageRef: `segment:${template.key}`,
-        event: eventRow.id,
+          event: eventRow.id,
         }).catch(() => null)
       }
       results.push(

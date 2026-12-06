@@ -221,7 +221,7 @@ export default defineEventHandler(async (event) => {
       consentBasis: 'inviter_vouched',
       status: 'sent',
       messageRef: 'event_invite_email',
-    event: String(registration.event ?? eventRow?.id ?? ''),
+      event: String(registration.event ?? eventRow?.id ?? ''),
     }).catch(() => null)
   }
 

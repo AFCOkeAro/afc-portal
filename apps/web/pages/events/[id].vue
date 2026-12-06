@@ -4950,20 +4950,18 @@ watch(
                     {{ dash.registrations.attended }}
                   </p>
                   <p class="mt-1 text-xs text-gray-500">
-                    {{
-                      barPct(
-                        dash.registrations.attended,
-                        dash.registrations.total,
-                      )
-                    }}% of registered
+                    {{ barPct(dash.registrations.attended, dash.registrations.total) }}%
+                    of registered
                   </p>
                 </div>
                 <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
                   <p class="text-xs text-gray-500">Teams filled</p>
                   <p class="text-2xl font-bold tabular-nums">
-                    {{ (dash.teams ?? []).filter((team: EventDashboardTeam) => team.assigned > 0).length }}/{{
-                      (dash.teams ?? []).length
-                    }}
+                    {{
+                      (dash.teams ?? []).filter(
+                        (team: EventDashboardTeam) => team.assigned > 0,
+                      ).length
+                    }}/{{ (dash.teams ?? []).length }}
                   </p>
                   <p class="mt-1 text-xs text-gray-500">
                     {{ dash.unassigned ?? 0 }} awaiting a team
@@ -5032,8 +5030,8 @@ watch(
                     v-if="!dash.comms || dash.comms.total === 0"
                     class="text-sm text-gray-500"
                   >
-                    No logged sends yet — messages you send from the portal will
-                    appear here.
+                    No logged sends yet — messages you send from the portal will appear
+                    here.
                   </p>
                   <template v-else>
                     <p class="text-xs font-medium uppercase tracking-wide text-gray-500">
@@ -5080,10 +5078,16 @@ watch(
                   <template #header>
                     <h4 class="text-sm font-semibold">Team allocation</h4>
                   </template>
-                  <p v-if="!dash.teams || dash.teams.length === 0" class="text-sm text-gray-500">
+                  <p
+                    v-if="!dash.teams || dash.teams.length === 0"
+                    class="text-sm text-gray-500"
+                  >
                     No teams created yet.
                   </p>
-                  <ul v-else class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+                  <ul
+                    v-else
+                    class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
+                  >
                     <li
                       v-for="team in dash.teams"
                       :key="team.id"
@@ -5091,14 +5095,24 @@ watch(
                     >
                       <span
                         class="size-3 shrink-0 rounded-full border border-gray-200 dark:border-gray-700"
-                        :style="team.color_hex ? { backgroundColor: team.color_hex } : undefined"
+                        :style="
+                          team.color_hex ? { backgroundColor: team.color_hex } : undefined
+                        "
                       />
-                      <span class="min-w-0 flex-1 truncate font-medium">{{ team.name }}</span>
-                      <span class="text-xs text-gray-500">{{ team.color_name ?? '' }}</span>
-                      <span class="w-16 shrink-0 text-right tabular-nums">{{ team.assigned }}</span>
+                      <span class="min-w-0 flex-1 truncate font-medium">{{
+                        team.name
+                      }}</span>
+                      <span class="text-xs text-gray-500">{{
+                        team.color_name ?? ''
+                      }}</span>
+                      <span class="w-16 shrink-0 text-right tabular-nums">{{
+                        team.assigned
+                      }}</span>
                     </li>
                     <li class="flex items-center gap-2 py-2">
-                      <span class="min-w-0 flex-1 truncate text-gray-500">Unassigned</span>
+                      <span class="min-w-0 flex-1 truncate text-gray-500"
+                        >Unassigned</span
+                      >
                       <span class="w-16 shrink-0 text-right tabular-nums">
                         {{ dash.unassigned ?? 0 }}
                       </span>
@@ -5110,7 +5124,9 @@ watch(
                     <h4 class="text-sm font-semibold">Accommodation</h4>
                   </template>
                   <p
-                    v-if="!dash.accommodation?.rooms || dash.accommodation.rooms.length === 0"
+                    v-if="
+                      !dash.accommodation?.rooms || dash.accommodation.rooms.length === 0
+                    "
                     class="text-sm text-gray-500"
                   >
                     No rooms set up for this event.
@@ -5118,7 +5134,9 @@ watch(
                   <div v-else class="overflow-x-auto">
                     <table class="min-w-full text-sm">
                       <thead>
-                        <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                        <tr
+                          class="text-left text-xs uppercase tracking-wide text-gray-500"
+                        >
                           <th class="py-1 pr-3 font-medium">Room</th>
                           <th class="py-1 pr-3 text-right font-medium">Capacity</th>
                           <th class="py-1 pr-3 text-right font-medium">Allocated</th>
@@ -5128,8 +5146,12 @@ watch(
                       <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                         <tr v-for="room in dash.accommodation.rooms" :key="room.id">
                           <td class="py-1.5 pr-3 font-medium">{{ room.name }}</td>
-                          <td class="py-1.5 pr-3 text-right tabular-nums">{{ room.capacity }}</td>
-                          <td class="py-1.5 pr-3 text-right tabular-nums">{{ room.allocated }}</td>
+                          <td class="py-1.5 pr-3 text-right tabular-nums">
+                            {{ room.capacity }}
+                          </td>
+                          <td class="py-1.5 pr-3 text-right tabular-nums">
+                            {{ room.allocated }}
+                          </td>
                           <td class="py-1.5 text-right tabular-nums">
                             {{ Math.max(0, room.capacity - room.allocated) }}
                           </td>
@@ -5151,11 +5173,17 @@ watch(
                   <ul class="mt-1 space-y-1.5">
                     <li v-for="group in AGE_GROUP_ORDER" :key="group">
                       <div class="flex items-center gap-2 text-sm">
-                        <span class="w-28 shrink-0">{{ AGE_GROUP_LABELS[group] ?? group }}</span>
-                        <div class="h-2 flex-1 overflow-hidden rounded bg-gray-100 dark:bg-gray-800">
+                        <span class="w-28 shrink-0">{{
+                          AGE_GROUP_LABELS[group] ?? group
+                        }}</span>
+                        <div
+                          class="h-2 flex-1 overflow-hidden rounded bg-gray-100 dark:bg-gray-800"
+                        >
                           <div
                             class="h-2 rounded bg-primary-500"
-                            :style="{ width: `${barPct(dash.ageGroups[group] ?? 0, dash.registrations.total)}%` }"
+                            :style="{
+                              width: `${barPct(dash.ageGroups[group] ?? 0, dash.registrations.total)}%`,
+                            }"
                           />
                         </div>
                         <span class="w-12 shrink-0 text-right tabular-nums">
@@ -5164,7 +5192,9 @@ watch(
                       </div>
                     </li>
                   </ul>
-                  <p class="mt-3 text-xs font-medium uppercase tracking-wide text-gray-500">
+                  <p
+                    class="mt-3 text-xs font-medium uppercase tracking-wide text-gray-500"
+                  >
                     Sex
                   </p>
                   <ul class="mt-1 space-y-1.5">
@@ -5179,13 +5209,19 @@ watch(
                     >
                       <div class="flex items-center gap-2 text-sm">
                         <span class="w-28 shrink-0">{{ entry.label }}</span>
-                        <div class="h-2 flex-1 overflow-hidden rounded bg-gray-100 dark:bg-gray-800">
+                        <div
+                          class="h-2 flex-1 overflow-hidden rounded bg-gray-100 dark:bg-gray-800"
+                        >
                           <div
                             class="h-2 rounded bg-primary-500"
-                            :style="{ width: `${barPct(entry.value, dash.registrations.total)}%` }"
+                            :style="{
+                              width: `${barPct(entry.value, dash.registrations.total)}%`,
+                            }"
                           />
                         </div>
-                        <span class="w-12 shrink-0 text-right tabular-nums">{{ entry.value }}</span>
+                        <span class="w-12 shrink-0 text-right tabular-nums">{{
+                          entry.value
+                        }}</span>
                       </div>
                     </li>
                   </ul>

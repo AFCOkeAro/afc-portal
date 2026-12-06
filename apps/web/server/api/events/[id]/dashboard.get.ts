@@ -123,7 +123,11 @@ async function fetchTeams(
       '/items/event_teams',
       {
         accessToken: serverToken,
-        query: { filter: { event: { _eq: eventId } }, fields: 'id,name,color_name,color_hex', limit: -1 },
+        query: {
+          filter: { event: { _eq: eventId } },
+          fields: 'id,name,color_name,color_hex',
+          limit: -1,
+        },
       },
     )
     const counts = new Map<string, number>()
@@ -167,16 +171,17 @@ async function fetchGenders(
     return genders
   }
   try {
-    const people = await directusFetch<{ data: Array<{ id: string; gender: string | null }> }>(
-      event,
-      '/items/people',
-      {
-        accessToken: serverToken,
-        query: { filter: { id: { _in: [...personIds] } }, fields: 'id,gender', limit: -1 },
-      },
-    )
+    const people = await directusFetch<{
+      data: Array<{ id: string; gender: string | null }>
+    }>(event, '/items/people', {
+      accessToken: serverToken,
+      query: { filter: { id: { _in: [...personIds] } }, fields: 'id,gender', limit: -1 },
+    })
     const byId = new Map(
-      (people.data ?? []).map((person) => [String(person.id), String(person.gender ?? '').toLowerCase()]),
+      (people.data ?? []).map((person) => [
+        String(person.id),
+        String(person.gender ?? '').toLowerCase(),
+      ]),
     )
     for (const row of registrations) {
       if (!row.person) {
@@ -245,18 +250,16 @@ async function fetchInvites(
 ): Promise<{ invites: EventDashboard['invites']; flyers: EventDashboard['flyers'] }> {
   if (!inviteCapabilities(scope.role).read) return { invites: null, flyers: null }
   try {
-    const grouped = await directusFetch<{ data: Array<{ channel_choice?: unknown; count?: unknown }> }>(
-      event,
-      '/items/event_invites',
-      {
-        accessToken: serverToken,
-        query: {
-          aggregate: { count: '*' },
-          groupBy: ['channel_choice'],
-          filter: mergeFilters({ event: { _eq: eventId } }, scopeFilter(scope)),
-        },
+    const grouped = await directusFetch<{
+      data: Array<{ channel_choice?: unknown; count?: unknown }>
+    }>(event, '/items/event_invites', {
+      accessToken: serverToken,
+      query: {
+        aggregate: { count: '*' },
+        groupBy: ['channel_choice'],
+        filter: mergeFilters({ event: { _eq: eventId } }, scopeFilter(scope)),
       },
-    )
+    })
     let total = 0
     let whatsapp = 0
     let sms = 0
@@ -277,7 +280,10 @@ async function fetchInvites(
         query: { aggregate: { count: '*' }, filter: { event: { _eq: eventId } } },
       },
     )
-    const flyers = (flyerRows.data ?? []).reduce((sum, row) => sum + readCount(row.count), 0)
+    const flyers = (flyerRows.data ?? []).reduce(
+      (sum, row) => sum + readCount(row.count),
+      0,
+    )
     return { invites: { total, whatsapp, sms, auto }, flyers }
   } catch {
     return { invites: null, flyers: null }
@@ -288,7 +294,8 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'events', 'read')
   const id = getRouterParam(event, 'id')
-  if (!id) throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
+  if (!id)
+    throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
 
   const found = await findScopedItem<{ id: string }>(event, scope, 'events', id, {
     fields: ['id'],
