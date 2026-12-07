@@ -49,6 +49,8 @@ export interface HistoryRow extends CommunicationRecipient {
   campaign_name: string | null
   event_title: string | null
   branch_name: string | null
+  /** Template text for message keys, when the reader may see templates. */
+  template_body: string | null
 }
 
 export default defineEventHandler(async (event) => {
@@ -214,6 +216,36 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // Template text behind each message key, so the UI can show what a
+  // row actually said without re-sending anything. Best-effort and gated
+  // on the template read grant like the campaign/event lookups above.
+  const templateKeys = [
+    ...new Set(
+      stripped
+        .map((row) =>
+          String((row as unknown as CommunicationRecipient).message_rendered ?? ''),
+        )
+        .filter((key) => key !== ''),
+    ),
+  ]
+  const templateBodies = new Map<string, string>()
+  if (templateKeys.length > 0 && can(scope, 'message_templates', 'read')) {
+    const templates = await listItems<{ key: string | null; body: string | null }>(
+      event,
+      scope,
+      'message_templates',
+      {
+        filter: { key: { _in: templateKeys } },
+        fields: ['key', 'body'],
+        limit: -1,
+      },
+    ).catch(() => ({ data: [] as Array<{ key: string | null; body: string | null }> }))
+    for (const template of templates.data ?? []) {
+      if (template.key)
+        templateBodies.set(String(template.key), String(template.body ?? ''))
+    }
+  }
+
   const rows: HistoryRow[] = stripped.map((recipient) => {
     const row = recipient as unknown as CommunicationRecipient
     const header = headers.get(String(row.communication))
@@ -230,6 +262,10 @@ export default defineEventHandler(async (event) => {
       campaign_name: campaignName,
       event_title: inviteEvent ? (eventTitles.get(inviteEvent) ?? null) : null,
       branch_name: header?.branch ? (names.get(String(header.branch)) ?? null) : null,
+      template_body:
+        row.message_rendered != null
+          ? (templateBodies.get(String(row.message_rendered)) ?? null)
+          : null,
     }
   })
 
