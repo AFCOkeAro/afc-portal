@@ -111,7 +111,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
           <div class="afc-alert afc-alert--danger form-alert" id="afc-lookup-alert" role="alert" hidden>
             <span id="afc-lookup-alert-text">Enter your surname plus an email address or phone number.</span>
           </div>
-          <div class="afc-field-grid afc-field-grid--2">
+          <div class="afc-field-grid afc-field-grid--2" id="afc-lookup-fields">
             <div class="afc-field">
               <label class="afc-field__label" for="afc-lookup-first">First name</label>
               <input class="afc-input" id="afc-lookup-first" type="text" autocomplete="given-name" maxlength="120" placeholder="First name">
@@ -122,7 +122,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
             <div class="afc-field">
               <label class="afc-field__label" for="afc-lookup-email">Email address <span class="afc-field__req">*</span></label>
-              <input class="afc-input" id="afc-lookup-email" type="email" autocomplete="email" maxlength="255" placeholder="you@example.com">
+              <input class="afc-input" id="afc-lookup-email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="255" placeholder="you@example.com">
             </div>
             <div class="afc-field">
               <label class="afc-field__label" for="afc-lookup-phone">Phone / WhatsApp <span class="afc-field__req">*</span></label>
@@ -139,7 +139,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
           </div>
           <?php if ( '' !== $afc_site_key ) : ?>
             <div id="afc-lookup-turnstile" data-sitekey="<?php echo esc_attr( $afc_site_key ); ?>" style="margin-top:var(--afc-space-4)"></div>
-            <p class="afc-field__help">Complete the human check, then continue.</p>
+            <p class="afc-field__help" id="afc-lookup-check-help">Complete the human check, then continue.</p>
           <?php endif; ?>
           <p id="afc-lookup-status" class="afc-alert afc-alert--warn" role="status" hidden style="margin-top:var(--afc-space-4)"></p>
           <div id="afc-lookup-possible" hidden style="margin-top:var(--afc-space-4)">
@@ -187,11 +187,12 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
               <div class="submit-row" style="margin-top:var(--afc-space-4)">
                 <button type="button" class="afc-btn afc-btn--primary afc-btn--lg afc-btn--block" id="afc-profile-next">Confirm &amp; load my details</button>
                 <p style="margin-top:var(--afc-space-2); text-align:center"><button type="button" class="afc-link-button" id="afc-profile-skip">Skip — I will fill the form myself</button></p>
+                <p style="margin-top:var(--afc-space-2); text-align:center"><button type="button" class="afc-link-button" id="afc-profile-back">&larr; Use different details</button></p>
               </div>
             </div>
           </div>
 
-          <div class="submit-row" style="margin-top:var(--afc-space-4)">
+          <div class="submit-row" id="afc-lookup-actions" style="margin-top:var(--afc-space-4)">
             <button type="button" class="afc-btn afc-btn--primary afc-btn--lg afc-btn--block" id="afc-lookup-next">Check my record &amp; continue</button>
           </div>
         </section>

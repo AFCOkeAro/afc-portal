@@ -58,10 +58,20 @@
     return checked ? checked.value : 'verify'
   }
 
+  function setWrapDisabled(wrap, disabled) {
+    if (!wrap) return
+    var inputs = wrap.querySelectorAll('input')
+    for (var i = 0; i < inputs.length; i++) {
+      inputs[i].disabled = !!disabled
+    }
+  }
+
   function syncMode() {
     var mode = selectedMode()
     if (haveWrap) haveWrap.hidden = mode !== 'verify'
     if (createWrap) createWrap.hidden = mode !== 'create'
+    setWrapDisabled(haveWrap, mode !== 'verify')
+    setWrapDisabled(createWrap, mode !== 'create')
     showAlert('')
   }
 
@@ -83,7 +93,7 @@
         theme: 'light',
         size: 'flexible',
         execution: 'execute',
-        'interaction-only': true,
+        appearance: 'interaction-only',
         retry: 'auto',
         'refresh-expired': 'auto',
         'refresh-timeout': 'auto',
@@ -300,10 +310,19 @@
     })
   }
 
+  function setStep0Visible(visible) {
+    var ids = ['afc-lookup-fields', 'afc-lookup-check-help', 'afc-lookup-actions']
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i])
+      if (el) el.hidden = !visible
+    }
+  }
+
   window.afcLookupIdentity = function (identity) {
     lastIdentity = identity || null
     if (!identity) return
     panel.hidden = false
+    setStep0Visible(false)
     showAlert('')
     showStatus('')
     ensureWidget()
@@ -311,6 +330,24 @@
 
   window.afcLookupNoRecord = function () {
     panel.hidden = true
+    setStep0Visible(true)
+  }
+
+  var backBtn = document.getElementById('afc-profile-back')
+  if (backBtn) {
+    backBtn.addEventListener('click', function () {
+      lastIdentity = null
+      panel.hidden = true
+      showAlert('')
+      showStatus('')
+      setStep0Visible(true)
+      if (step0) {
+        step0.hidden = false
+        step0.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+      var surnameEl = document.getElementById('afc-lookup-surname')
+      if (surnameEl) surnameEl.focus()
+    })
   }
 
   if (nextBtn) {
