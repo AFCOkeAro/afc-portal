@@ -121,6 +121,8 @@ export interface MemberWelcomeEmail {
   firstName: string
   loginUrl: string
   memberUrl: string
+  /** One-click address check (stateless 30-day link). Empty = skip the line. */
+  confirmUrl?: string
 }
 
 /**
@@ -138,9 +140,13 @@ export async function sendMemberWelcomeEmail(
   )
   const name = esc(email.firstName || 'there')
   const fallbackSubject = 'Your Apostolic Faith Church member account'
+  const confirmLine = email.confirmUrl
+    ? `Please confirm this email address (one click, keeps your ticket emails reaching you): ${email.confirmUrl}\n\n`
+    : ''
   const fallbackText =
     `Hello ${name},\n\n` +
     `Your Apostolic Faith Church member account is ready.\n\n` +
+    confirmLine +
     `Sign in: ${email.loginUrl}\n` +
     `Your member page: ${email.memberUrl}\n\n` +
     `If your PATHWAY event registration did not complete, sign in and use the event card on your member page.\n\n` +
@@ -156,6 +162,7 @@ export async function sendMemberWelcomeEmail(
       <p style="margin:0 0 20px;font-size:16px;line-height:1.6;">Your membership record is saved. Sign in to view your ticket or finish your PATHWAY event registration.</p>
       <p style="margin:0 0 20px;"><a href="${esc(email.loginUrl)}" style="display:inline-block;background:#1A63B4;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:999px;font-weight:600;">Sign in to the member portal</a></p>
       <p style="margin:0 0 16px;font-size:15px;line-height:1.7;">Member page: <a href="${esc(email.memberUrl)}">${esc(email.memberUrl)}</a></p>
+      ${email.confirmUrl ? `<p style="margin:0 0 16px;font-size:15px;line-height:1.7;">Please <a href="${esc(email.confirmUrl)}">confirm this email address</a> (one click — keeps your ticket emails reaching you).</p>` : ''}
       <p style="margin:0;font-size:14px;color:#525968;">Need help? Reply to this email or contact events@afcokearo.org.</p>
     </div>
     <div style="background:#29186B;border-radius:0 0 16px 16px;padding:18px 28px;color:#ffffff;font-size:12px;">YDD Lagos North · events@afcokearo.org</div>
@@ -169,6 +176,7 @@ export async function sendMemberWelcomeEmail(
       first_name: email.firstName,
       login_url: email.loginUrl,
       member_url: email.memberUrl,
+      confirm_url: email.confirmUrl ?? '',
     },
     { subject: fallbackSubject, html: fallbackHtml, text: fallbackText },
   )

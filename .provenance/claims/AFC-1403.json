@@ -355,6 +355,7 @@
     "apps/web/types/portal.ts",
     "services/directus/schema/migrations/20261207_0138_expense_funding_source.sql",
     "services/directus/schema/migrations/rollback/20261207_0138_expense_funding_source.down.sql",
+    "services/directus/schema/migrations/20261207_0139_contact_verified.sql",
     "tests/db/130_expense_funding_source.sql",
     "tests/web/expense-funding-source.contract.mjs",
     "apps/web/server/api/households/index.get.ts",

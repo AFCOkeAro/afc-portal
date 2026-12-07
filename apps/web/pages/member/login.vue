@@ -13,6 +13,9 @@ const errorMessage = ref<string | null>(null)
 // AFC-1314: the reset flow redirects here with ?reset=1 after a successful
 // set-password, so the member sees the next step instead of a bare form.
 const justReset = computed(() => route.query.reset === '1')
+// The welcome-email confirm link lands here with ?verified=1 after the
+// address check stamps the record.
+const justVerified = computed(() => route.query.verified === '1')
 
 async function submit() {
   submitting.value = true
@@ -46,6 +49,16 @@ async function submit() {
       icon="i-lucide-circle-check"
       title="Your password is set"
       description="Sign in with the password you just chose."
+    />
+
+    <UAlert
+      v-if="justVerified"
+      class="mt-4"
+      color="success"
+      variant="subtle"
+      icon="i-lucide-mail-check"
+      title="Email confirmed"
+      description="That address is confirmed — it stays on your record for tickets and updates."
     />
 
     <form class="mt-6 space-y-4" @submit.prevent="submit">

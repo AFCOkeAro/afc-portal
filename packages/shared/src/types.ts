@@ -237,6 +237,10 @@ export interface Person {
    *  (migration 0136), e.g. ["Teacher (2019)"]. Stamped on worker-claim
    *  approval; backfilled by WID match. */
   worker_roles?: string[] | null
+  /** Welcome-email confirm link clicked. Null = unverified (migration 0139). */
+  email_verified_at?: string | null
+  /** WhatsApp delivery receipt reached this number. Null = unverified. */
+  phone_verified_at?: string | null
   /** Membership profile (AFC-1355). Optional on old rows. */
   alternate_phone?: string | null
   address_house_number?: string | null

@@ -37,6 +37,7 @@ import {
   randomMemberResetToken,
 } from './member-password-reset'
 import { flagProfileForReview } from './profile-review'
+import { signEmailConfirmToken } from './email-confirm'
 
 export type RegistrationIdentityStatus =
   'member-claim' | 'linked' | 'created' | 'ambiguous' | 'unmatched'
@@ -233,16 +234,22 @@ async function provisionLogin(
 async function sendWelcome(
   event: DirectusEvent,
   siteUrl: string,
+  personId: string,
   email: string,
   firstName: string,
 ): Promise<boolean> {
   if (!memberMailTransportConfigured()) return false
+  const config = useRuntimeConfig(event)
+  const confirmUrl =
+    `${siteUrl}/api/public/email-confirm?token=` +
+    signEmailConfirmToken(String(config.sessionSecret ?? ''), personId, email)
   try {
     await sendMemberWelcomeEmail(event, {
       to: email,
       firstName,
       loginUrl: `${siteUrl}/member/login`,
       memberUrl: `${siteUrl}/member`,
+      confirmUrl,
     })
     return true
   } catch {
@@ -470,7 +477,7 @@ export async function resolveRegistrationIdentity(
     )
     const welcomeEmailSent =
       provision.created && email !== ''
-        ? await sendWelcome(event, siteUrl, email, form.firstName.trim() || 'there')
+        ? await sendWelcome(event, siteUrl, pid, email, form.firstName.trim() || 'there')
         : false
     if (email === '') {
       return {
