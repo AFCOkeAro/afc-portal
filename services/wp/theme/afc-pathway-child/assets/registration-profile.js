@@ -39,6 +39,18 @@
   }
   var profileToken = ''
   var profileWidget = null
+
+  // Turnstile tokens are single-use: a token the server has verified is
+  // spent, and sending it again fails closed. Take it exactly once per
+  // read and reset the widget so the next attempt mints a fresh one.
+  function takeProfileToken() {
+    var t = profileToken || ''
+    profileToken = ''
+    try {
+      if (profileWidget && window.turnstile && window.turnstile.reset) window.turnstile.reset(profileWidget)
+    } catch (e) {}
+    return t
+  }
   var lastIdentity = null
 
   function showAlert(message) {
@@ -114,7 +126,7 @@
 
   function turnstileToken() {
     if (!sitekey) return Promise.resolve('')
-    if (profileToken) return Promise.resolve(profileToken)
+    if (profileToken) return Promise.resolve(takeProfileToken())
     if (!profileWidget || !window.turnstile || !window.turnstile.execute) {
       return Promise.resolve('')
     }
@@ -129,7 +141,7 @@
         waited += 250
         if (profileToken || waited >= 30000) {
           clearInterval(timer)
-          resolve(profileToken || '')
+          resolve(takeProfileToken())
         }
       }, 250)
     })
