@@ -108,7 +108,118 @@ function displayNameOf(row: Record<string, unknown>): string {
   return code || 'Guest'
 }
 
-function loadEventTitle(): void {
+function applyScheduleRows(
+  rows: Array<{
+    id?: unknown
+    session_name?: unknown
+    session_date?: unknown
+    start_time?: unknown
+    end_time?: unknown
+    venue?: unknown
+  }>,
+  scope: string = 'today_or_upcoming',
+): void {
+  const today = new Date()
+  const stamp = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const toPickable = (row: {
+    id?: unknown
+    session_name?: unknown
+    session_date?: unknown
+    start_time?: unknown
+    end_time?: unknown
+    venue?: unknown
+  }): KioskSession => ({
+    id: String(row.id ?? ''),
+    date: String(row.session_date ?? ''),
+    name: String(row.session_name ?? 'Session'),
+    time:
+      [row.start_time, row.end_time]
+        .map((part) => String(part ?? '').slice(0, 5))
+        .filter(Boolean)
+        .join('–') || '',
+    venue: String(row.venue ?? ''),
+  })
+  const todays = rows
+    .filter((row) => String(row.session_date ?? '') === stamp)
+    .map(toPickable)
+    .filter((row) => row.id !== '')
+  const normalized =
+    scope === 'today' || scope === 'all_upcoming' ? scope : 'today_or_upcoming'
+  kioskScope.value = normalized
+  if (normalized === 'today') {
+    sessionsToday.value = todays
+    upcomingSessions.value = todays
+    sessionsLookahead.value = false
+    return
+  }
+  if (normalized === 'all_upcoming') {
+    const all = rows
+      .filter((row) => String(row.session_date ?? '') >= stamp)
+      .sort((a, b) =>
+        String(a.session_date ?? '').localeCompare(String(b.session_date ?? '')),
+      )
+      .slice(0, 100)
+      .map(toPickable)
+      .filter((row) => row.id !== '')
+    sessionsToday.value = []
+    upcomingSessions.value = all
+    sessionsLookahead.value = todays.length === 0 && all.length > 0
+    return
+  }
+  // Nothing scheduled today (rehearsals, early arrivals, testing): fall
+  // back to upcoming sessions so the picker — and the check-in — still
+  // lands on a real session instead of skipping the choice silently.
+  const upcoming =
+    todays.length > 0
+      ? todays
+      : rows
+          .filter((row) => String(row.session_date ?? '') >= stamp)
+          .sort((a, b) =>
+            String(a.session_date ?? '').localeCompare(String(b.session_date ?? '')),
+          )
+          .slice(0, 30)
+          .map(toPickable)
+          .filter((row) => row.id !== '')
+  sessionsToday.value = todays
+  upcomingSessions.value = upcoming
+  sessionsLookahead.value = todays.length === 0 && upcoming.length > 0
+}
+
+async function loadEventTitle(): Promise<void> {
+  const storedToken = deviceToken.value || readDeviceToken()
+  if (storedToken) {
+    try {
+      const response = await fetch(`/api/events/${id}/kiosk-sessions`, {
+        headers: { 'x-afc-device-token': storedToken },
+      })
+      if (response.ok) {
+        const body = (await response.json()) as {
+          data?: Array<{
+            id: string
+            session_name: string
+            session_date: string
+            start_time: string | null
+            end_time: string | null
+            venue: string | null
+          }>
+          scope?: string
+        }
+        const rows = Array.isArray(body?.data) ? body.data : []
+        if (rows.length > 0) {
+          applyScheduleRows(rows, String(body?.scope ?? 'today_or_upcoming'))
+          fetch(`/api/public/events/${id}`)
+            .then((response) => response.json())
+            .then((feed: { data?: { title?: string } }) => {
+              if (feed?.data?.title) eventTitle.value = feed.data.title
+            })
+            .catch(() => {})
+          return
+        }
+      }
+    } catch {
+      /* Fall through to the public feed below. */
+    }
+  }
   fetch(`/api/public/events/${id}`)
     .then((response) => response.json())
     .then(
@@ -128,49 +239,7 @@ function loadEventTitle(): void {
         const title = feed?.data?.title
         if (title) eventTitle.value = title
         const rows = Array.isArray(feed?.data?.schedule) ? feed.data.schedule : []
-        const today = new Date()
-        const stamp = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-        const toPickable = (row: {
-          id?: unknown
-          session_name?: unknown
-          session_date?: unknown
-          start_time?: unknown
-          end_time?: unknown
-          venue?: unknown
-        }): KioskSession => ({
-          id: String(row.id ?? ''),
-          date: String(row.session_date ?? ''),
-          name: String(row.session_name ?? 'Session'),
-          time:
-            [row.start_time, row.end_time]
-              .map((part) => String(part ?? '').slice(0, 5))
-              .filter(Boolean)
-              .join('–') || '',
-          venue: String(row.venue ?? ''),
-        })
-        const todays = rows
-          .filter((row) => String(row.session_date ?? '') === stamp)
-          .map(toPickable)
-          .filter((row) => row.id !== '')
-        // Nothing scheduled today (rehearsals, early arrivals, testing): fall
-        // back to upcoming sessions so the picker — and the check-in — still
-        // lands on a real session instead of skipping the choice silently.
-        const upcoming =
-          todays.length > 0
-            ? todays
-            : rows
-                .filter((row) => String(row.session_date ?? '') >= stamp)
-                .sort((a, b) =>
-                  String(a.session_date ?? '').localeCompare(
-                    String(b.session_date ?? ''),
-                  ),
-                )
-                .slice(0, 30)
-                .map(toPickable)
-                .filter((row) => row.id !== '')
-        sessionsToday.value = todays
-        upcomingSessions.value = upcoming
-        sessionsLookahead.value = todays.length === 0 && upcoming.length > 0
+        applyScheduleRows(rows)
       },
     )
     .catch(() => {
@@ -189,6 +258,8 @@ interface KioskSession {
 const sessionsToday = ref<KioskSession[]>([])
 const upcomingSessions = ref<KioskSession[]>([])
 const sessionsLookahead = ref(false)
+/** Operator-chosen picker width (today / today_or_upcoming / all_upcoming). */
+const kioskScope = ref('today_or_upcoming')
 /** Today's sessions when any run today, otherwise the upcoming ones. */
 const pickableSessions = computed(() =>
   sessionsToday.value.length > 0 ? sessionsToday.value : upcomingSessions.value,

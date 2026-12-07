@@ -122,6 +122,46 @@ const checkinBadgeUrl = computed(() => {
   }
 })
 const checkinSession = ref('arrival')
+/* Kiosk picker width (migration 0137): which sessions the kiosk offers. */
+const kioskScopeOptions = [
+  { label: 'Today only', value: 'today' },
+  { label: 'Today, else upcoming', value: 'today_or_upcoming' },
+  { label: 'All upcoming sessions', value: 'all_upcoming' },
+]
+const kioskScope = ref('today_or_upcoming')
+const kioskScopeSaving = ref(false)
+const kioskScopeError = ref('')
+watch(
+  () =>
+    (event.value as unknown as { kiosk_session_scope?: string } | null)
+      ?.kiosk_session_scope,
+  (value: string | undefined) => {
+    if (value === 'today' || value === 'today_or_upcoming' || value === 'all_upcoming') {
+      kioskScope.value = value
+    }
+  },
+  { immediate: true },
+)
+async function saveKioskScope(value: string): Promise<void> {
+  kioskScopeError.value = ''
+  if (value !== 'today' && value !== 'today_or_upcoming' && value !== 'all_upcoming')
+    return
+  kioskScopeSaving.value = true
+  try {
+    await api.patch(`/api/events/${id}/kiosk-session-scope`, {
+      kiosk_session_scope: value,
+    })
+    if (event.value) {
+      ;(event.value as unknown as { kiosk_session_scope?: string }).kiosk_session_scope =
+        value
+    }
+  } catch (e) {
+    kioskScopeError.value =
+      e instanceof Error ? e.message : 'Could not save the kiosk scope.'
+  } finally {
+    kioskScopeSaving.value = false
+  }
+}
 const checkinSessions = ref<
   Array<{
     id: string
@@ -4498,6 +4538,24 @@ watch(
                   </p>
                 </div>
               </div>
+            </UCard>
+
+            <UCard v-if="canEdit">
+              <UFormField
+                label="Kiosk sessions"
+                description="Which sessions the kiosk offers for self check-in."
+              >
+                <USelect
+                  v-model="kioskScope"
+                  :items="kioskScopeOptions"
+                  :loading="kioskScopeSaving"
+                  class="w-full"
+                  @update:model-value="saveKioskScope"
+                />
+              </UFormField>
+              <p v-if="kioskScopeError" class="mt-2 text-sm text-red-600">
+                {{ kioskScopeError }}
+              </p>
             </UCard>
 
             <div

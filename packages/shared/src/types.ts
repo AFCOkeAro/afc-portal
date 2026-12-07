@@ -348,6 +348,12 @@ export interface EventRecord {
   speakers_visibility: 'draft' | 'private' | 'public' | 'login' | 'custom'
   resources_visibility: 'draft' | 'private' | 'public' | 'login' | 'custom'
   schedule_visibility: 'draft' | 'private' | 'public' | 'login' | 'custom'
+  /**
+   * Kiosk session picker scope (migration 0137). Optional until the column
+   * lands everywhere: the kiosk and the event form both default to
+   * `today_or_upcoming` when it is absent.
+   */
+  kiosk_session_scope?: 'today' | 'today_or_upcoming' | 'all_upcoming'
   /** AFC-871 programme sections (jsonb arrays, staff-managed). */
   speakers: Array<Record<string, unknown>>
   resources: Array<Record<string, unknown>>
