@@ -260,6 +260,7 @@ add_action( 'wp_ajax_afc_schedule', 'afc_schedule_proxy' );
 function afc_schedule_proxy() {
 	$event = afc_get_public_event( afc_public_event_id() );
 	wp_send_json( is_array( $event ) ? $event : array( 'data' => array( 'schedule' => array() ) ) );
+}
 
 add_action( 'wp_ajax_nopriv_afc_ystc_lookup', 'afc_handle_ystc_lookup' );
 add_action( 'wp_ajax_afc_ystc_lookup', 'afc_handle_ystc_lookup' );
@@ -366,7 +367,6 @@ function afc_handle_ystc_profile() {
 		wp_send_json_error( array( 'code' => 'profile_unavailable' ), 503 );
 	}
 	wp_send_json_success( $body['data'] );
-}
 }
 
 function afc_get_branches() {
