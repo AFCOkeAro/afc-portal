@@ -181,6 +181,11 @@
       var step2 = form.querySelector('[data-afc-step="2"]')
       if (step2) step2.hidden = true
       step0.hidden = false
+      var step0Ids = ['afc-lookup-fields', 'afc-lookup-check-help', 'afc-lookup-actions']
+      for (var r = 0; r < step0Ids.length; r++) {
+        var rEl = document.getElementById(step0Ids[r])
+        if (rEl) rEl.hidden = false
+      }
       if (possibleBox) possibleBox.hidden = true
       showStatus('')
       showAlert('')
