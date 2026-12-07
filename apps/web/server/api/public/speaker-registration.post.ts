@@ -1,6 +1,24 @@
 import { createError, defineEventHandler, readBody, setHeader } from 'h3'
+import { createHash } from 'node:crypto'
 import { normalizePhoneE164 } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
+import {
+  resolveTicketWhatsappRecipient,
+  sendTicketWhatsappHook,
+} from '../../utils/registration-confirmation'
+import type { TicketWhatsappSendSeam } from '../../utils/registration-confirmation'
+import {
+  resolveWhatsappEnv,
+  sendTicketWhatsappTemplate,
+  ticketQrLink,
+  uploadTicketQrMedia,
+  type WhatsappEnv,
+} from '../../utils/whatsapp-transport'
+import {
+  TICKET_WHATSAPP_TEMPLATE_KEY,
+  ticketQrPng,
+  type TicketTemplateRef,
+} from '../../utils/ticket-delivery'
 import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
 import { verifySpeakerLink } from '../../utils/speaker-link'
@@ -13,6 +31,10 @@ interface EventRow {
   status: string
   visibility: string
   registration_open: boolean | null
+  start_at: string | null
+  end_at: string | null
+  location: string
+  address: string | null
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -49,6 +71,9 @@ export default defineEventHandler(async (event) => {
     .trim()
     .toLowerCase()
   const phone = normalizePhoneE164(String(body?.phone ?? ''))
+  // WhatsApp ticket opt-in (unchecked by default): the same explicit-consent
+  // rule as ordinary registrations — no box, no message.
+  const consentWhatsapp = body?.consent_whatsapp === true
 
   if (!key || (!UUID.test(key) && !SLUG.test(key))) {
     throw createError({ statusCode: 400, statusMessage: 'A valid event is required' })
@@ -110,7 +135,8 @@ export default defineEventHandler(async (event) => {
       query: {
         filter: UUID.test(key) ? { id: { _eq: key } } : { slug: { _eq: key } },
         limit: 1,
-        fields: 'id,slug,title,branch,status,visibility,registration_open',
+        fields:
+          'id,slug,title,branch,status,visibility,registration_open,start_at,end_at,location,address',
       },
     },
   )
@@ -156,6 +182,7 @@ export default defineEventHandler(async (event) => {
         registered: true,
         already_registered: true,
         ticket_code: existing.data[0].ticket_code,
+        whatsapp: null,
       },
     }
   }
@@ -210,11 +237,191 @@ export default defineEventHandler(async (event) => {
     },
   })
 
+  // WhatsApp ticket leg (opt-in only): the same approved-template seam as
+  // ordinary registrations — same gates (template approval, consent,
+  // opt-out, rate limit), same history logging, best-effort and never a
+  // 500 over a good registration. Speakers are not team members, so the
+  // event title fills the team slot and the leg is never held for a team.
+  let whatsapp: { outcome: string; reason: string | null } | null = null
+  if (consentWhatsapp) {
+    try {
+      const wrote = await writeSpeakerWhatsappConsent(event, serverToken, phone)
+      const personConsent = wrote
+        ? await readSpeakerWhatsappConsent(event, serverToken, phone)
+        : null
+      const recipient = resolveTicketWhatsappRecipient({ phone }, personConsent)
+      const whatsappEnv = resolveWhatsappEnv(useRuntimeConfig(event))
+      const templateRef = await readSpeakerTicketWhatsappTemplate(event, serverToken)
+      const ticketCode = String(created.data.ticket_code ?? '').trim()
+      const qrMediaId =
+        whatsappEnv && ticketCode
+          ? await uploadTicketQrMedia(
+              whatsappEnv,
+              ticketQrPng(ticketCode, 16),
+              ticketCode,
+            ).catch(() => null)
+          : null
+      const confirmation = {
+        registrationId: created.data.id,
+        registrantFirstName: names.first,
+        eventTitle: row.title,
+        eventStartAt: row.start_at,
+        eventEndAt: row.end_at,
+        eventLocation: row.location,
+        eventAddress: row.address ?? null,
+        ticketCode: created.data.ticket_code,
+        registrationStatus: 'confirmed' as const,
+        ageGroup: 'adult',
+        guardianName: null,
+      }
+      const sent = await sendTicketWhatsappHook({
+        event,
+        registrationId: created.data.id,
+        confirmation,
+        recipient,
+        template: templateRef ?? { approvalStatus: null, providerTemplateId: null },
+        qrLink: whatsappEnv ? ticketQrLink(whatsappEnv.publicBaseUrl, ticketCode) : null,
+        qrMediaId,
+        teamName: row.title,
+        requireTeam: false,
+        seam: whatsappEnv
+          ? makeLiveSpeakerTicketSeam(whatsappEnv, created.data.id)
+          : undefined,
+        log: (line) => console.info(line),
+        logComms: whatsappEnv
+          ? { serverToken, messageRef: TICKET_WHATSAPP_TEMPLATE_KEY, eventId: row.id }
+          : undefined,
+      })
+      whatsapp = { outcome: sent.outcome, reason: sent.reason }
+    } catch {
+      // A WhatsApp failure is a logged outcome, never a registration failure.
+      if (!whatsapp) whatsapp = { outcome: 'failed', reason: 'whatsapp_failed' }
+    }
+  }
+
   return {
     data: {
       registered: true,
       already_registered: false,
       ticket_code: created.data.ticket_code,
+      whatsapp,
     },
   }
 })
+
+/**
+ * Event-only WhatsApp consent row (mirrors register.post.ts): the speaker
+ * has no person record, so the opt-in is recorded against the contact hash.
+ * Fail closed — a failed write means no send.
+ */
+function hashSpeakerContactPhone(phone: string): string {
+  const normalised = phone.trim().replace(/[\s\-().]+/g, '')
+  return `sha256:${createHash('sha256').update(normalised, 'utf8').digest('hex')}`
+}
+
+async function writeSpeakerWhatsappConsent(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  phone: string,
+): Promise<boolean> {
+  try {
+    await directusFetch(event, '/items/consent_records', {
+      method: 'POST',
+      accessToken: serverToken,
+      body: {
+        contact_hash: hashSpeakerContactPhone(phone),
+        channel: 'whatsapp',
+        granted: true,
+        consent_type: 'channel',
+        basis: 'explicit_opt_in',
+        method: 'digital',
+        captured_at: new Date().toISOString(),
+      },
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function readSpeakerWhatsappConsent(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  phone: string,
+): Promise<{ consentWhatsapp: boolean; optedOut: boolean } | null> {
+  try {
+    const response = await directusFetch<{
+      data: Array<{ granted: boolean | null }>
+    }>(event, '/items/consent_records', {
+      accessToken: serverToken,
+      query: {
+        filter: {
+          contact_hash: { _eq: hashSpeakerContactPhone(phone) },
+          channel: { _eq: 'whatsapp' },
+        },
+        fields: 'granted',
+        sort: '-captured_at',
+        limit: 1,
+      },
+    })
+    const latest = response.data?.[0]
+    if (!latest) return null
+    return {
+      consentWhatsapp: latest.granted === true,
+      optedOut: latest.granted === false,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Approved ticket template lookup (mirrors register.post.ts): fail closed,
+ * an unreadable template reads as unapproved and the WhatsApp leg records a
+ * `template_not_approved` skip instead of sending.
+ */
+async function readSpeakerTicketWhatsappTemplate(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+): Promise<TicketTemplateRef | null> {
+  try {
+    const response = await directusFetch<{
+      data: Array<{ approval_status: string | null; provider_template_id: string | null }>
+    }>(event, '/items/message_templates', {
+      method: 'GET',
+      accessToken: serverToken,
+      query: {
+        filter: { key: { _eq: TICKET_WHATSAPP_TEMPLATE_KEY } },
+        limit: 1,
+        fields: 'approval_status,provider_template_id',
+      },
+    })
+    const row = response.data[0]
+    if (!row) return null
+    return {
+      approvalStatus: row.approval_status ?? null,
+      providerTemplateId: row.provider_template_id ?? null,
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Live transport seam (mirrors register.post.ts; stub mode records instead). */
+function makeLiveSpeakerTicketSeam(
+  env: WhatsappEnv,
+  registrationId: string,
+): TicketWhatsappSendSeam {
+  return {
+    async send(request) {
+      return sendTicketWhatsappTemplate({
+        env,
+        sendKey: `ticket:${registrationId}`,
+        to: request.to,
+        templateName: env.templateNameTicket,
+        language: env.templateLangTicket,
+        components: request.components,
+      })
+    },
+  }
+}

@@ -29,11 +29,18 @@ const token = typeof route.query.t === 'string' ? route.query.t : ''
 const context = ref<SpeakerContext | null>(null)
 const loading = ref(true)
 const loadError = ref('')
-const form = reactive({ name: '', sex: '', phone: '', email: '' })
+const form = reactive({
+  name: '',
+  sex: '',
+  phone: '',
+  email: '',
+  consent_whatsapp: false,
+})
 const saving = ref(false)
 const submitError = ref('')
 const done = ref(false)
 const ticketCode = ref('')
+const whatsappOutcome = ref<string | null>(null)
 
 const dateLabel = computed(() => {
   const value = context.value?.event.start_at
@@ -101,16 +108,25 @@ async function submit(): Promise<void> {
         sex: form.sex,
         phone: form.phone.trim(),
         email: form.email.trim(),
+        consent_whatsapp: form.consent_whatsapp,
       }),
     })
     const body = (await response.json().catch(() => ({}))) as {
-      data?: { registered?: boolean; ticket_code?: string | null }
+      data?: {
+        registered?: boolean
+        ticket_code?: string | null
+        whatsapp?: { outcome?: string; reason?: string | null } | null
+      }
       message?: string
     }
     if (!response.ok || !body.data?.registered) {
       throw new Error(body.message || 'Could not register you as a speaker.')
     }
     ticketCode.value = body.data.ticket_code ?? ''
+    whatsappOutcome.value =
+      typeof body.data?.whatsapp === 'object' && body.data.whatsapp !== null
+        ? String((body.data.whatsapp as { outcome?: unknown }).outcome ?? '')
+        : null
     done.value = true
   } catch (cause) {
     submitError.value =
@@ -153,6 +169,9 @@ onMounted(loadContext)
         <p v-if="ticketCode" class="mt-4 text-sm text-gray-600">
           Your ticket code:
           <strong class="font-mono">{{ ticketCode }}</strong>
+        </p>
+        <p v-if="whatsappOutcome === 'sent'" class="mt-2 text-sm text-gray-600">
+          Your ticket is also on its way on WhatsApp.
         </p>
         <p class="mt-4 text-xs text-gray-500">
           {{ context?.event.title
@@ -236,6 +255,13 @@ onMounted(loadContext)
             We use these details only to contact you about this programme. No membership
             form is created.
           </p>
+          <UFormField label="WhatsApp updates" class="sm:col-span-2">
+            <UCheckbox
+              v-model="form.consent_whatsapp"
+              label="Send my ticket on WhatsApp"
+              :disabled="!context.open"
+            />
+          </UFormField>
           <div class="sm:col-span-2">
             <UButton
               type="submit"
