@@ -741,26 +741,33 @@ function afc_handle_ystc_register() {
 		afc_registration_redirect( 'verification-failed' );
 	}
 	if ( 409 === $membership_code ) {
-		afc_registration_redirect( 'membership-exists' );
-	}
-	if ( 400 === $membership_code ) {
-		$membership_body = json_decode( wp_remote_retrieve_body( $membership_response ), true );
-		$fields = array();
-		if ( isset( $membership_body['data']['fields'] ) && is_array( $membership_body['data']['fields'] ) ) {
-			$fields = array_keys( $membership_body['data']['fields'] );
+		// Existing member: continue to the event step WITHOUT a token.
+		// The portal matches surname + contact itself there (link, create
+		// or escalate) and provisions sign-in, so a known member is never
+		// stranded at a dead end. No PII is logged.
+		$membership_token = '';
+		$person_id        = '';
+		error_log( 'afc_registration_membership_exists_continue' );
+	} else {
+		if ( 400 === $membership_code ) {
+			$membership_body = json_decode( wp_remote_retrieve_body( $membership_response ), true );
+			$fields = array();
+			if ( isset( $membership_body['data']['fields'] ) && is_array( $membership_body['data']['fields'] ) ) {
+				$fields = array_keys( $membership_body['data']['fields'] );
+			}
+			// Field names only; no values and no personal data.
+			error_log( 'afc_registration_membership_invalid fields=' . implode( ',', array_map( 'sanitize_key', $fields ) ) );
+			afc_registration_redirect( 'invalid', implode( ',', array_map( 'sanitize_key', $fields ) ) );
 		}
-		// Field names only; no values and no personal data.
-		error_log( 'afc_registration_membership_invalid fields=' . implode( ',', array_map( 'sanitize_key', $fields ) ) );
-		afc_registration_redirect( 'invalid', implode( ',', array_map( 'sanitize_key', $fields ) ) );
-	}
-	if ( 200 !== $membership_code && 201 !== $membership_code ) {
-		afc_registration_redirect( 'event-error' );
-	}
-	$membership_body = json_decode( wp_remote_retrieve_body( $membership_response ), true );
-	$person_id       = isset( $membership_body['data']['person_id'] ) ? (string) $membership_body['data']['person_id'] : '';
-	$membership_token = isset( $membership_body['data']['membership_token'] ) ? (string) $membership_body['data']['membership_token'] : '';
-	if ( '' === $person_id || '' === $membership_token ) {
-		afc_registration_redirect( 'event-error' );
+		if ( 200 !== $membership_code && 201 !== $membership_code ) {
+			afc_registration_redirect( 'event-error' );
+		}
+		$membership_body = json_decode( wp_remote_retrieve_body( $membership_response ), true );
+		$person_id       = isset( $membership_body['data']['person_id'] ) ? (string) $membership_body['data']['person_id'] : '';
+		$membership_token = isset( $membership_body['data']['membership_token'] ) ? (string) $membership_body['data']['membership_token'] : '';
+		if ( '' === $person_id || '' === $membership_token ) {
+			afc_registration_redirect( 'event-error' );
+		}
 	}
 
 	$age_group = afc_age_group( $age );
@@ -781,8 +788,12 @@ function afc_handle_ystc_register() {
 		'allergies'                => $allergies,
 		'emergency_contact_name'   => $emergency_name,
 		'emergency_contact_phone'  => $emergency_phone,
-		'membership_token'         => $membership_token,
 	);
+	// The membership claim rides only when the membership step issued one.
+	// Without it the portal resolves surname + contact itself.
+	if ( '' !== $membership_token ) {
+		$event_payload['membership_token'] = $membership_token;
+	}
 
 	$event_response = afc_post_json( $register_url, $event_payload, wp_generate_uuid4() );
 	if ( is_wp_error( $event_response ) ) {
@@ -805,5 +816,11 @@ function afc_handle_ystc_register() {
 	$event_body = json_decode( wp_remote_retrieve_body( $event_response ), true );
 	$ref        = is_array( $event_body ) && isset( $event_body['ticket_code'] ) ? sanitize_text_field( (string) $event_body['ticket_code'] ) : '';
 	$reg_status = is_array( $event_body ) && isset( $event_body['registration_status'] ) ? sanitize_key( (string) $event_body['registration_status'] ) : 'pending';
+	// Identity outcome only (linked / created / ambiguous / ...); no PII.
+	// Proves the portal match engaged on the token-less path.
+	$identity_status = is_array( $event_body ) && isset( $event_body['identity']['status'] ) ? sanitize_key( (string) $event_body['identity']['status'] ) : '';
+	if ( '' !== $identity_status ) {
+		error_log( 'afc_registration_identity status=' . $identity_status );
+	}
 	afc_registration_redirect( 'waitlisted' === $reg_status ? 'waitlisted' : 'success', $ref );
 }
