@@ -255,8 +255,8 @@
       step1.hidden = true
       step2.hidden = false
       if (progressBar) progressBar.style.width = '100%'
-      if (progressLabel) progressLabel.textContent = 'Step 2 of 2 — event registration'
-      if (progressPct) progressPct.textContent = 'Step 2 of 2'
+      if (progressLabel) progressLabel.textContent = 'Step 3 of 3 — confirm & register'
+      if (progressPct) progressPct.textContent = 'Step 3 of 3'
       renderTurnstile()
       step2.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
@@ -267,9 +267,9 @@
     back.addEventListener('click', function () {
       step2.hidden = true
       step1.hidden = false
-      if (progressBar) progressBar.style.width = '35%'
-      if (progressLabel) progressLabel.textContent = 'Step 1 of 2 — membership'
-      if (progressPct) progressPct.textContent = 'Step 1 of 2'
+      if (progressBar) progressBar.style.width = '60%'
+      if (progressLabel) progressLabel.textContent = 'Step 2 of 3 — membership'
+      if (progressPct) progressPct.textContent = 'Step 2 of 3'
       step1.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
   }
