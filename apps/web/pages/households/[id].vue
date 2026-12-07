@@ -118,6 +118,11 @@ async function searchPeople(term: string): Promise<void> {
   }
 }
 
+function cancelLink(): void {
+  showLink.value = false
+  linkRole.value = undefined
+}
+
 async function linkMember(personId: string): Promise<void> {
   saving.value = true
   actionError.value = ''
@@ -701,10 +706,7 @@ const sections = computed(() => [
               color="neutral"
               variant="ghost"
               label="Cancel"
-              @click="
-                showLink = false
-                linkRole = undefined
-              "
+              @click="cancelLink()"
             />
             <UButton
               label="Link member"
