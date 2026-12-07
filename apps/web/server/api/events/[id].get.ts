@@ -47,6 +47,7 @@ const EVENT_FIELDS = [
   'speakers_visibility',
   'resources_visibility',
   'schedule_visibility',
+  'kiosk_session_scope',
   'speakers',
   'resources',
   'schedule',
