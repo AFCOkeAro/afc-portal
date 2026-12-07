@@ -39,10 +39,7 @@ const schema = z.object({
 
 let requestsSinceEviction = 0
 
-async function verifyTurnstile(
-  event: H3Event,
-  token: string,
-): Promise<void> {
+async function verifyTurnstile(event: H3Event, token: string): Promise<void> {
   const config = useRuntimeConfig(event)
   const secret = String(config.turnstileSecretKey ?? '')
   if (!secret) {
@@ -204,7 +201,8 @@ export default defineEventHandler(async (event) => {
   const match = matchIdentityPerson(candidates, contact)
   return {
     data: {
-      status: match.status === 'one' ? 'exact' : match.status === 'many' ? 'possible' : 'none',
+      status:
+        match.status === 'one' ? 'exact' : match.status === 'many' ? 'possible' : 'none',
     },
   }
 })
