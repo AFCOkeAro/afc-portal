@@ -138,6 +138,22 @@
   // Steps 1–2 stay hidden until step 0 resolves.
   step1.hidden = true
 
+
+  // Main-form password is redundant once step 1b has proven ownership
+  // (verify) or minted the login (create): the server ignores a repeat
+  // password when a login already exists. Hide + disable it then; the
+  // step-1 validator skips disabled fields and the submit omits them.
+  function setMainPasswordVisible(visible) {
+    var grid = document.getElementById('afc-password-grid')
+    if (grid) grid.hidden = !visible
+    var fields = form.querySelectorAll('#afc-password-grid input')
+    for (var i = 0; i < fields.length; i++) {
+      fields[i].disabled = !visible
+      fields[i].required = !!visible
+    }
+    window.afcIdentityProven = !!visible === false
+  }
+
   function copyIntoForm() {
     var map = [
       ['afc-first-name', firstEl],
@@ -156,6 +172,7 @@
   }
 
   function openForm(mode) {
+    setMainPasswordVisible(true)
     copyIntoForm()
     var note = document.getElementById('afc-lookup-mode-note')
     if (!note) {
@@ -192,6 +209,7 @@
       step1.hidden = true
       var step2 = form.querySelector('[data-afc-step="2"]')
       if (step2) step2.hidden = true
+      setMainPasswordVisible(true)
       step0.hidden = false
       var step0Ids = ['afc-lookup-fields', 'afc-lookup-check-help', 'afc-lookup-actions']
       for (var r = 0; r < step0Ids.length; r++) {
