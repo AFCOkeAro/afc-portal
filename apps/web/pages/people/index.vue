@@ -96,7 +96,7 @@ function openBulkHousehold(): void {
   bulkRoles.value = next
   showBulkHousehold.value = true
 }
-watch(bulkHeadId, (head) => {
+watch(bulkHeadId, (head: string | undefined) => {
   for (const person of rows.value) {
     if (!selectedSet.value.has(person.id)) continue
     if (person.id === head) bulkRoles.value[person.id] = 'head_of_household'

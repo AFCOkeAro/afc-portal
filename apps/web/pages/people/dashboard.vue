@@ -76,13 +76,13 @@ onMounted(async () => {
 const pins = computed<MapPin[]>(() =>
   nodes.value
     .filter(
-      (row) =>
+      (row: MapNode) =>
         row.lat !== null &&
         row.lng !== null &&
         ((row.kind === 'household' && showHouseholds.value) ||
           (row.kind === 'person' && showPersons.value)),
     )
-    .map((row) => ({
+    .map((row: MapNode) => ({
       id: row.id,
       kind: row.kind === 'household' ? 'households' : 'persons',
       kindLabel: row.kind === 'household' ? 'Household' : 'Person',
