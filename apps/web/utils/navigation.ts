@@ -372,9 +372,19 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
 
-  // People
+  // People — hub with three tabs (dashboard, people list, household list).
+  // Tags and worker claims live under Admin now: governed vocabularies
+  // and claim review are administrative surfaces, not the daily roster.
   {
-    label: 'Persons',
+    label: 'Dashboard',
+    to: '/people/dashboard',
+    icon: 'i-lucide-layout-dashboard',
+    requires: ['people', 'read'],
+    group: 'people',
+    inSidebar: true,
+  },
+  {
+    label: 'People list',
     to: '/people',
     icon: 'i-lucide-users',
     requires: ['people', 'read'],
@@ -382,26 +392,10 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    label: 'Household (Family)',
+    label: 'Household list',
     to: '/households',
     icon: 'i-lucide-house',
     requires: ['households', 'read'],
-    group: 'people',
-    inSidebar: true,
-  },
-  {
-    label: 'Tags',
-    to: '/tags',
-    icon: 'i-lucide-tags',
-    requires: ['people', 'update'],
-    group: 'people',
-    inSidebar: true,
-  },
-  {
-    label: 'Worker claims',
-    to: '/workers/claims',
-    icon: 'i-lucide-badge-check',
-    requires: ['worker_claims', 'read'],
     group: 'people',
     inSidebar: true,
   },
@@ -527,6 +521,22 @@ export const NAVIGATION: readonly NavigationItem[] = [
   },
 
   // Admin
+  {
+    label: 'Tags',
+    to: '/tags',
+    icon: 'i-lucide-tags',
+    requires: ['people', 'update'],
+    group: 'admin',
+    inSidebar: true,
+  },
+  {
+    label: 'Worker claims',
+    to: '/workers/claims',
+    icon: 'i-lucide-badge-check',
+    requires: ['worker_claims', 'read'],
+    group: 'admin',
+    inSidebar: true,
+  },
   // AFC-672: the admin Branches / Zones / Bible Study Centres entries are
   // removed — the single worship Churches entry above is the only sidebar
   // path to those registers. The old routes still resolve as deep-link

@@ -10,6 +10,7 @@
 import { z } from 'zod'
 import { uuidSchema } from './common'
 import { ageInYears } from './person'
+import { householdRoleSchema } from './household-wizard'
 
 /** At most 50 people per bulk submit: a bulk bar is triage, not an importer. */
 export const BULK_IDS_MAX = 50
@@ -63,6 +64,9 @@ export const peopleBulkSchema = z.discriminatedUnion('action', [
     person_ids: personIds,
     head_id: uuidSchema,
     household_name: z.string().trim().max(255).optional(),
+    /** Explicit per-person roles. Omitted people fall back to the age rule;
+     * the head is always stamped head_of_household whatever is sent. */
+    roles: z.record(uuidSchema, householdRoleSchema).optional(),
   }),
   z.object({
     action: z.literal('add-tags'),

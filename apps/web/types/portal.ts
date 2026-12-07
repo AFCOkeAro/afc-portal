@@ -162,6 +162,8 @@ export interface HouseholdRow extends Household {
   branch_name: string | null
   member_count: number
   created_at?: string | null
+  head_name?: string | null
+  surnames?: string[]
 }
 
 export interface HouseholdMemberRow {

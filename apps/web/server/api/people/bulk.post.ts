@@ -169,6 +169,7 @@ export default defineEventHandler(async (event) => {
     status: 'active',
   })
   const householdId = String(created.id)
+  const explicitRoles = form.action === 'create-household' ? (form.roles ?? {}) : {}
   for (const [id, row] of rows) {
     try {
       await updateItem(event, scope, 'people', id, {
@@ -176,7 +177,7 @@ export default defineEventHandler(async (event) => {
         household_role:
           id === form.head_id
             ? 'head_of_household'
-            : defaultHouseholdRole(row.date_of_birth),
+            : (explicitRoles[id] ?? defaultHouseholdRole(row.date_of_birth)),
       })
       acted.push(id)
     } catch {

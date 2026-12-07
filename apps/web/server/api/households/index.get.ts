@@ -26,6 +26,11 @@ const HOUSEHOLD_FIELDS = [
 export interface HouseholdRow extends Household {
   branch_name: string | null
   member_count: number
+  /** Head's display name, resolved from the member rows below. */
+  head_name: string | null
+  /** Distinct member surnames (upper-cased, sorted): how multi-surname
+   * families are told apart when the household name only carries the head's. */
+  surnames: string[]
 }
 
 export default defineEventHandler(async (event) => {
@@ -50,6 +55,8 @@ export default defineEventHandler(async (event) => {
     meta: { total: number; page: number; limit: number }
   }
   const counts = new Map<string, number>()
+  const surnames = new Map<string, Set<string>>()
+  const peopleById = new Map<string, { first: string; last: string }>()
   try {
     result = await listItems<Record<string, unknown>>(event, scope, 'households', {
       filter: mergeFilters(
@@ -68,19 +75,30 @@ export default defineEventHandler(async (event) => {
       const members = await listItems<{
         id: string | number
         household: string | null
+        first_name: string | null
+        last_name: string | null
       }>(event, scope, 'people', {
         filter: mergeFilters(
           { household: { _in: ids } },
           { status: { _eq: 'active' } },
           scopeFilter(scope),
         ),
-        fields: ['id', 'household'],
+        fields: ['id', 'household', 'first_name', 'last_name'],
         limit: -1,
       })
       for (const member of members.data) {
         if (!member.household) continue
         const key = String(member.household)
         counts.set(key, (counts.get(key) ?? 0) + 1)
+        const last = String(member.last_name ?? '').trim()
+        if (last) {
+          if (!surnames.has(key)) surnames.set(key, new Set())
+          surnames.get(key)?.add(last)
+        }
+        peopleById.set(String(member.id), {
+          first: String(member.first_name ?? '').trim(),
+          last,
+        })
       }
     }
   } catch (error) {
@@ -89,12 +107,22 @@ export default defineEventHandler(async (event) => {
   }
 
   const names = await branchNames(event, scope)
-  const rows: HouseholdRow[] = result.data.map((row) => ({
-    ...(row as unknown as Household),
-    id: String(row.id),
-    branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
-    member_count: counts.get(String(row.id)) ?? 0,
-  }))
+  const rows: HouseholdRow[] = result.data.map((row) => {
+    const key = String(row.id)
+    const headId = row.household_head ? String(row.household_head) : null
+    const head = headId ? peopleById.get(headId) : undefined
+    const headName = head
+      ? [head.first, head.last].filter(Boolean).join(' ') || null
+      : null
+    return {
+      ...(row as unknown as Household),
+      id: key,
+      branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
+      member_count: counts.get(key) ?? 0,
+      head_name: headName,
+      surnames: [...(surnames.get(key) ?? [])].sort((a, b) => a.localeCompare(b)),
+    }
+  })
 
   return { data: rows, meta: result.meta }
 })
