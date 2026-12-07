@@ -75,6 +75,15 @@ const linkSearch = ref('')
 const linkResults = ref<PersonRow[]>([])
 const linkPending = ref(false)
 const linkSelected = ref<string | undefined>(undefined)
+/* Role stamped on people.household_role at link time; head also names
+   households.household_head. Empty keeps the person's current role. */
+const linkRoleOptions = [
+  { label: 'Head of household', value: 'head_of_household' },
+  { label: 'Spouse', value: 'spouse' },
+  { label: 'Child', value: 'child' },
+  { label: 'Relative', value: 'relative' },
+]
+const linkRole = ref<string | undefined>(undefined)
 let linkTimer: ReturnType<typeof setTimeout> | undefined
 
 const linkOptions = computed(() =>
@@ -109,14 +118,22 @@ async function searchPeople(term: string): Promise<void> {
   }
 }
 
+function cancelLink(): void {
+  showLink.value = false
+  linkRole.value = undefined
+}
+
 async function linkMember(personId: string): Promise<void> {
   saving.value = true
   actionError.value = ''
   try {
-    await api.post(`/api/households/${householdId}/members`, { person: personId })
+    const body: { person: string; role?: string } = { person: personId }
+    if (linkRole.value) body.role = linkRole.value
+    await api.post(`/api/households/${householdId}/members`, body)
     showLink.value = false
     linkSearch.value = ''
     linkSelected.value = undefined
+    linkRole.value = undefined
     linkResults.value = []
     await refresh()
   } catch (cause) {
@@ -659,8 +676,21 @@ const sections = computed(() => [
             @update:search-term="onLinkSearchTerm"
           />
           <p v-if="linkSelected" class="mt-4 text-sm text-gray-500 dark:text-gray-400">
-            Pick Link below to add the selected person to this household.
+            Pick a role and Link below to add the selected person to this household.
           </p>
+          <UFormField
+            v-if="linkSelected"
+            label="Role in household"
+            class="mt-4"
+            hint="Empty keeps the person's current role."
+          >
+            <USelect
+              v-model="linkRole"
+              :items="linkRoleOptions"
+              placeholder="Select a role (optional)"
+              class="w-full"
+            />
+          </UFormField>
           <p
             v-else-if="
               linkSearch.trim().length >= 2 && linkResults.length === 0 && !linkPending
@@ -676,7 +706,7 @@ const sections = computed(() => [
               color="neutral"
               variant="ghost"
               label="Cancel"
-              @click="showLink = false"
+              @click="cancelLink()"
             />
             <UButton
               label="Link member"

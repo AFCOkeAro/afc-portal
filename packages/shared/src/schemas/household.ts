@@ -14,6 +14,7 @@
  */
 import { z } from 'zod'
 import { dateSchema, optionalNote, optionalText, phoneSchema, uuidSchema } from './common'
+import { householdRoleSchema } from './household-wizard'
 
 export const householdFormSchema = z.object({
   name: z.string().trim().min(1, 'Name the household').max(255),
@@ -47,11 +48,16 @@ export type HouseholdPatch = z.infer<typeof householdPatchSchema>
 
 /**
  * Link a person into a household (`people.household` M2O, data-model §2.3).
- * The household id comes from the route; the body names exactly one person.
+ * The household id comes from the route; the body names exactly one person
+ * plus, optionally, their place in the family. A chosen role is stamped on
+ * `people.household_role` in the same write; `head_of_household` also names
+ * the row on `households.household_head`, mirroring the wizard and the
+ * Make-head action. Omit it to keep the person's current role untouched.
  * Unlink uses the same shape and clears the field server-side.
  */
 export const householdMemberLinkSchema = z.object({
   person: uuidSchema,
+  role: householdRoleSchema.optional(),
 })
 export type HouseholdMemberLink = z.infer<typeof householdMemberLinkSchema>
 

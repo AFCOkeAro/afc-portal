@@ -34,6 +34,21 @@ export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number]
 /** events.currency precedent (NGN/USD/GBP); the 0044 default is NGN. */
 const EXPENSE_CURRENCIES = ['NGN', 'USD', 'GBP'] as const
 
+/** Where the spend came from (migration 0138). */
+export const EXPENSE_FUNDING_SOURCES = [
+  'parent_church',
+  'youth_group',
+  'individual',
+] as const
+
+export type ExpenseFundingSource = (typeof EXPENSE_FUNDING_SOURCES)[number]
+
+export const EXPENSE_FUNDING_SOURCE_LABELS: Record<ExpenseFundingSource, string> = {
+  parent_church: 'Parent church',
+  youth_group: 'Youth group',
+  individual: 'Individual',
+}
+
 export const expenseFormSchema = z
   .object({
     // AFC-825: register-backed (expense_categories). The route verifies
@@ -43,6 +58,7 @@ export const expenseFormSchema = z
     category_other_label: optionalText(120),
     amount: requiredMoneySchema,
     currency: z.enum(EXPENSE_CURRENCIES).default('NGN'),
+    funding_source: z.enum(EXPENSE_FUNDING_SOURCES).default('parent_church'),
     spent_on: dateSchema,
     receipt: uuidSchema.optional(),
     notes: optionalNote(),
@@ -81,6 +97,7 @@ export function toExpensePayload(
     category_other_label: form.category_other_label ?? null,
     amount: form.amount,
     currency: form.currency,
+    funding_source: form.funding_source,
     spent_on: form.spent_on,
     receipt: form.receipt ?? null,
     notes: form.notes ?? null,
