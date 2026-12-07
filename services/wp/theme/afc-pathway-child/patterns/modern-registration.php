@@ -77,9 +77,9 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
   <div class="reg-layout__form reg-form-column">
 
     <div class="form-progress" role="status" aria-label="Form progress">
-      <p class="afc-label afc-label--muted" style="margin:0" id="afc-progress-label">Step 1 of 2 — membership</p>
-      <div class="afc-progress" aria-hidden="true"><div class="afc-progress__bar" id="afc-progress-bar" style="width:35%"></div></div>
-      <span class="form-progress__pct" id="afc-progress-pct">Step 1 of 2</span>
+      <p class="afc-label afc-label--muted" style="margin:0" id="afc-progress-label">Step 1 of 3 — find your record</p>
+      <div class="afc-progress" aria-hidden="true"><div class="afc-progress__bar" id="afc-progress-bar" style="width:20%"></div></div>
+      <span class="form-progress__pct" id="afc-progress-pct">Step 1 of 3</span>
     </div>
 
     <div class="afc-alert afc-alert--danger form-alert" id="afc-form-alert" role="alert" hidden>
@@ -96,6 +96,105 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
       <div id="afc-inapp-help" class="afc-alert afc-alert--warn" hidden>
         <p><strong>Opened inside another app?</strong> WhatsApp, Facebook and Instagram browsers sometimes cannot run the verification check. If it does not appear, copy this link and open it in Chrome or Safari.</p>
         <p><button type="button" id="afc-inapp-copy" class="afc-btn afc-btn--ghost">Copy page link</button></p>
+      </div>
+
+      <div data-afc-step="0">
+        <section class="form-section" aria-labelledby="afc-sec0-title">
+          <div class="form-section__head">
+            <h2 class="form-section__title" id="afc-sec0-title">Find your record first</h2>
+          </div>
+          <p class="afc-body" style="font-size:var(--afc-text-sm); color:var(--afc-text-secondary)">
+            Tell us who you are. If we already hold your membership record you will
+            review and update it and create your login; otherwise you continue to
+            the full membership form.
+          </p>
+          <div class="afc-alert afc-alert--danger form-alert" id="afc-lookup-alert" role="alert" hidden>
+            <span id="afc-lookup-alert-text">Enter your surname plus an email address or phone number.</span>
+          </div>
+          <div class="afc-field-grid afc-field-grid--2">
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-lookup-first">First name</label>
+              <input class="afc-input" id="afc-lookup-first" type="text" autocomplete="given-name" maxlength="120" placeholder="First name">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-lookup-surname">Surname <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-lookup-surname" type="text" autocomplete="family-name" maxlength="120" placeholder="Surname">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-lookup-email">Email address <span class="afc-field__req">*</span></label>
+              <input class="afc-input" id="afc-lookup-email" type="email" autocomplete="email" maxlength="255" placeholder="you@example.com">
+            </div>
+            <div class="afc-field">
+              <label class="afc-field__label" for="afc-lookup-phone">Phone / WhatsApp <span class="afc-field__req">*</span></label>
+              <div class="afc-phone">
+                <select class="afc-select afc-phone__code" id="afc-lookup-phone-country" aria-label="Country code">
+                  <?php foreach ( afc_phone_countries() as $afc_code => $afc_label ) : ?>
+                    <option value="<?php echo esc_attr( $afc_code ); ?>" <?php selected( '+234', $afc_code ); ?>><?php echo esc_html( $afc_label ); ?></option>
+                  <?php endforeach; ?>
+                </select>
+                <input class="afc-input" id="afc-lookup-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" pattern="[0-9 ]{6,14}" placeholder="803 123 4567">
+              </div>
+              <p class="afc-field__help">Email or phone is enough — one of them plus your surname.</p>
+            </div>
+          </div>
+          <?php if ( '' !== $afc_site_key ) : ?>
+            <div id="afc-lookup-turnstile" data-sitekey="<?php echo esc_attr( $afc_site_key ); ?>" style="margin-top:var(--afc-space-4)"></div>
+            <p class="afc-field__help">Complete the human check, then continue.</p>
+          <?php endif; ?>
+          <p id="afc-lookup-status" class="afc-alert afc-alert--warn" role="status" hidden style="margin-top:var(--afc-space-4)"></p>
+          <div id="afc-lookup-possible" hidden style="margin-top:var(--afc-space-4)">
+            <p class="afc-body" style="font-size:var(--afc-text-sm)">
+              We hold record(s) that could be yours but cannot match them exactly.
+              If you already have a member login, please
+              <a class="afc-link" id="afc-lookup-login-link" href="#">sign in to the member portal</a>
+              to review your details and finish the event registration there. Otherwise,
+              contact the church office (events@afcokearo.org) so we link the right
+              record — or check the spelling above and try again.
+            </p>
+          </div>
+          <div id="afc-profile-step" hidden style="margin-top:var(--afc-space-4)">
+            <div class="form-section" aria-labelledby="afc-profile-title">
+              <h3 class="form-section__title" id="afc-profile-title">Confirm it is you</h3>
+              <p class="afc-body" style="font-size:var(--afc-text-sm); color:var(--afc-text-secondary)">
+                We found your record. Prove it is yours and we will fill the form with
+                your saved details for review.
+              </p>
+              <div class="afc-alert afc-alert--danger form-alert" id="afc-profile-alert" role="alert" hidden>
+                <span id="afc-profile-alert-text">That did not match. Try again.</span>
+              </div>
+              <div class="afc-field">
+                <label class="afc-choice"><input type="radio" name="afc-profile-mode" value="verify" checked> <span class="afc-choice__text">I already have a member password</span></label>
+                <label class="afc-choice"><input type="radio" name="afc-profile-mode" value="create"> <span class="afc-choice__text">Create my member login now</span></label>
+              </div>
+              <div class="afc-field" id="afc-profile-have-wrap">
+                <label class="afc-field__label" for="afc-profile-password">Member password</label>
+                <input class="afc-input" id="afc-profile-password" type="password" autocomplete="current-password" placeholder="Your member password">
+              </div>
+              <div id="afc-profile-create-wrap" hidden>
+                <div class="afc-field-grid afc-field-grid--2">
+                  <div class="afc-field">
+                    <label class="afc-field__label" for="afc-profile-new">Create password</label>
+                    <input class="afc-input" id="afc-profile-new" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters">
+                  </div>
+                  <div class="afc-field">
+                    <label class="afc-field__label" for="afc-profile-new-confirm">Confirm password</label>
+                    <input class="afc-input" id="afc-profile-new-confirm" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat the password">
+                  </div>
+                </div>
+              </div>
+              <div id="afc-profile-turnstile" style="margin-top:var(--afc-space-4)"></div>
+              <p id="afc-profile-status" class="afc-alert afc-alert--warn" role="status" hidden style="margin-top:var(--afc-space-4)"></p>
+              <div class="submit-row" style="margin-top:var(--afc-space-4)">
+                <button type="button" class="afc-btn afc-btn--primary afc-btn--lg afc-btn--block" id="afc-profile-next">Confirm &amp; load my details</button>
+                <p style="margin-top:var(--afc-space-2); text-align:center"><button type="button" class="afc-link-button" id="afc-profile-skip">Skip — I will fill the form myself</button></p>
+              </div>
+            </div>
+          </div>
+
+          <div class="submit-row" style="margin-top:var(--afc-space-4)">
+            <button type="button" class="afc-btn afc-btn--primary afc-btn--lg afc-btn--block" id="afc-lookup-next">Check my record &amp; continue</button>
+          </div>
+        </section>
       </div>
 
       <div data-afc-step="1">
@@ -508,7 +607,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
 
         <div class="submit-row" style="margin-top:var(--afc-space-6)">
           <button type="button" class="afc-btn afc-btn--primary afc-btn--lg afc-btn--block" id="afc-step1-next">Continue to event registration</button>
-          <p class="submit-row__note">Step 1 of 2 — you can go back and edit before submitting.</p>
+          <p class="submit-row__note">Step 3 of 3 — you can go back and edit before submitting.</p>
         </div>
       </div>
 

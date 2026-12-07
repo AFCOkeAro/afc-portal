@@ -170,7 +170,7 @@
     ],
     'membership-exists': [
       'You may already be a member.',
-      'Contact the church office so we can link your existing record and finish the event registration.',
+      'Sign in at afc.afcokearo.org/member/login to review your details and finish the event registration there. Otherwise contact the church office so we link the right record.',
     ],
     'verification-failed': [
       'Verification did not pass.',
