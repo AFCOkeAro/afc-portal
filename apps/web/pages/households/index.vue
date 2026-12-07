@@ -131,6 +131,8 @@ function formatDate(value: string | null | undefined): string {
       </template>
     </PageHeader>
 
+    <PeopleHubTabs active="households" />
+
     <CustomFormRenderer module="households" class="mt-4" />
 
     <UCard>
@@ -240,7 +242,14 @@ function formatDate(value: string | null | undefined): string {
                       {{ household.name || 'Unnamed household' }}
                     </NuxtLink>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ household.head_name || 'No head set' }} ·
                       {{ household.phone || 'No phone' }}
+                    </p>
+                    <p
+                      v-if="(household.surnames ?? []).length > 1"
+                      class="text-xs text-gray-500 dark:text-gray-400"
+                    >
+                      Surnames: {{ (household.surnames ?? []).join(', ') }}
                     </p>
                   </div>
                 </div>
