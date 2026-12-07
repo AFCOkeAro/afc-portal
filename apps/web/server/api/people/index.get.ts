@@ -187,7 +187,7 @@ export default defineEventHandler(async (event) => {
   // carry no join date and would otherwise all pile up as nulls first.
   const sort =
     requestedSort === 'recent'
-      ? 'created_at:desc,last_name'
+      ? '-created_at,last_name'
       : requestedSort === 'first_name'
         ? 'first_name,last_name'
         : sortAllowed
