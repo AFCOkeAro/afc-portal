@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLLECTIONS, isProfileVerificationDue } from '@afc/shared'
+import { COLLECTIONS, isProfileVerificationDue, joinDateOf } from '@afc/shared'
 import type { BranchSummary, DepartmentRow, Paginated, PersonRow } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
@@ -72,8 +72,25 @@ const bulkHeadOptions = computed(() =>
     .filter((person: PersonRow) => selectedSet.value.has(person.id))
     .map((person: PersonRow) => ({ label: fullName(person), value: person.id })),
 )
-const sortKey = ref('person')
-const sortDir = ref<'asc' | 'desc'>('asc')
+const PEOPLE_SORT_KEYS = [
+  'person',
+  'contact',
+  'branch',
+  'membership',
+  'profile',
+  'age',
+  'status',
+  'recent',
+] as const
+type PeopleSortKey = (typeof PEOPLE_SORT_KEYS)[number]
+const initialSort = queryParam('sort')
+const sortKey = ref<PeopleSortKey>(
+  (PEOPLE_SORT_KEYS as readonly string[]).includes(initialSort ?? '')
+    ? (initialSort as PeopleSortKey)
+    : 'person',
+)
+/** Recent registrations read newest-first; every other key reads A-Z. */
+const sortDir = ref<'asc' | 'desc'>(sortKey.value === 'recent' ? 'desc' : 'asc')
 const compare = ref(queryParam('compare_prior_year') === 'true')
 const groupBy = ref<'branch' | 'zone'>(
   queryParam('group_by') === 'zone' ? 'zone' : 'branch',
@@ -176,6 +193,7 @@ const PEOPLE_SORT_FIELDS: Record<string, string[]> = {
   profile: ['profile_verified_at'],
   age: ['date_of_birth'],
   status: ['status'],
+  recent: ['date_created'],
 }
 
 const peopleSortParam = computed(() => {
@@ -187,9 +205,16 @@ function togglePeopleSort(key: string): void {
   if (sortKey.value === key) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
-    sortKey.value = key
-    sortDir.value = 'asc'
+    sortKey.value = key as PeopleSortKey
+    sortDir.value = key === 'recent' ? 'desc' : 'asc'
   }
+}
+
+function joinLabel(person: PersonRow): string {
+  const iso = joinDateOf(person)
+  if (!iso) return '—'
+  const date = new Date(`${iso}T00:00:00`)
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString()
 }
 
 const query = computed(() => ({
@@ -1018,6 +1043,13 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 @sort="togglePeopleSort"
               />
               <SortableTh
+                label="Joined"
+                sort-key="recent"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="togglePeopleSort"
+              />
+              <SortableTh
                 label="Profile check"
                 sort-key="profile"
                 :active-key="sortKey"
@@ -1115,6 +1147,9 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 <UBadge :color="profileCheckColor(person)" variant="subtle">
                   {{ profileCheckLabel(person) }}
                 </UBadge>
+              </td>
+              <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                {{ joinLabel(person) }}
               </td>
               <td
                 v-if="showDob"
