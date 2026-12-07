@@ -82,7 +82,7 @@ const summary = computed(() => summaryData.value?.data ?? null)
 const ageBucketOrder = ['0-12', '13-17', '18-25', '26-40', '41-60', '60+', 'unknown']
 const ageRows = computed(() => {
   const total = summary.value?.total ?? 0
-  return ageBucketOrder.map((bucket) => {
+  return ageBucketOrder.map((bucket: string) => {
     const count = summary.value?.age_buckets[bucket] ?? 0
     const gender = summary.value?.age_gender?.[bucket] ?? {
       male: 0,
@@ -118,7 +118,10 @@ const genderFemalePct = computed(() =>
   genderTotal.value === 0 ? 0 : 100 - genderMalePct.value,
 )
 
-const limitOptions = [10, 20, 50, 100].map((n) => ({ label: String(n), value: n }))
+const limitOptions = [10, 20, 50, 100].map((n: number) => ({
+  label: String(n),
+  value: n,
+}))
 const recentPeopleLimit = ref(10)
 const recentHouseholdsLimit = ref(10)
 
@@ -127,6 +130,7 @@ interface RecentPerson {
   preferred_name?: string | null
   first_name: string
   last_name: string
+  branch?: string | null
   branch_name?: string | null
   created_at?: string | null
 }
@@ -136,6 +140,7 @@ interface RecentHousehold {
   name: string | null
   head_name?: string | null
   member_count?: number | null
+  branch?: string | null
   created_at?: string | null
 }
 
@@ -171,9 +176,158 @@ const { data: recentHouseholdsData, pending: recentHouseholdsPending } =
   )
 const recentHouseholds = computed(() =>
   [...(recentHouseholdsData.value?.data ?? [])]
-    .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+    .sort((a: RecentHousehold, b: RecentHousehold) =>
+      String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')),
+    )
     .slice(0, recentHouseholdsLimit.value),
 )
+
+/** Households-by-branch table pages five rows at a time. */
+const byBranchPage = ref(1)
+const BY_BRANCH_PAGE_SIZE = 5
+const byBranchPageCount = computed(() =>
+  Math.max(1, Math.ceil((summary.value?.by_branch.length ?? 0) / BY_BRANCH_PAGE_SIZE)),
+)
+const byBranchRows = computed(() => {
+  const start = (byBranchPage.value - 1) * BY_BRANCH_PAGE_SIZE
+  return (summary.value?.by_branch ?? []).slice(start, start + BY_BRANCH_PAGE_SIZE)
+})
+watch(byBranchPageCount, (pages: number) => {
+  if (byBranchPage.value > pages) byBranchPage.value = pages
+})
+
+/**
+ * Dashboard scope filter: narrows the map and the recent lists to the
+ * selected areas / zones / branches (conference centres imply their
+ * branch; halls follow their branch). Headline figures stay account-scoped.
+ */
+const dashboardScope = ref({
+  areas: [] as string[],
+  zones: [] as string[],
+  branches: [] as string[],
+  bscs: [] as string[],
+  centres: [] as string[],
+})
+
+interface ScopeBranchRow {
+  id: string
+  zone: string | null
+  area: string | null
+}
+interface ScopeCentreRow {
+  id: string
+  branch: string | null
+}
+
+const { data: scopeBranchesData } = await useAsyncData('dashboard-scope-branches', () =>
+  api.get<ScopeBranchRow[]>('/api/branches'),
+)
+const { data: scopeCentresData } = await useAsyncData('dashboard-scope-centres', () =>
+  api.get<ScopeCentreRow[]>('/api/conference-centres'),
+)
+const scopeBranchRows = computed(() => scopeBranchesData.value ?? [])
+const scopeCentreRows = computed(() => scopeCentresData.value ?? [])
+
+const scopeActive = computed(() => {
+  const scope = dashboardScope.value
+  return (
+    scope.areas.length > 0 ||
+    scope.zones.length > 0 ||
+    scope.branches.length > 0 ||
+    scope.bscs.length > 0 ||
+    scope.centres.length > 0
+  )
+})
+
+/** Branch ids that survive the scope, or null when nothing is selected. */
+const allowedBranchIds = computed((): Set<string> | null => {
+  const scope = dashboardScope.value
+  if (!scopeActive.value) return null
+  const byId = new Map<string, ScopeBranchRow>(
+    scopeBranchRows.value.map((row: ScopeBranchRow): [string, ScopeBranchRow] => [
+      String(row.id),
+      row,
+    ]),
+  )
+  const centreBranches = new Set(
+    scopeCentreRows.value
+      .filter(
+        (row: ScopeCentreRow) => scope.centres.includes(String(row.id)) && row.branch,
+      )
+      .map((row: ScopeCentreRow) => String(row.branch)),
+  )
+  let ids = new Set<string>(Array.from(byId.keys()))
+  if (scope.branches.length > 0) {
+    ids = new Set(scope.branches.filter((id: string) => ids.has(id)))
+  } else if (scope.centres.length > 0) {
+    ids = new Set([...ids].filter((id: string) => centreBranches.has(id)))
+  }
+  if (scope.zones.length > 0) {
+    ids = new Set(
+      [...ids].filter((id: string) => {
+        const zone = byId.get(id)?.zone
+        return !zone || scope.zones.includes(String(zone))
+      }),
+    )
+  }
+  if (scope.areas.length > 0) {
+    ids = new Set(
+      [...ids].filter((id: string) => {
+        const area = byId.get(id)?.area
+        return !area || scope.areas.includes(String(area))
+      }),
+    )
+  }
+  return ids
+})
+
+const nodeById = computed(
+  () =>
+    new Map<string, MapNode>(
+      nodes.value.map((row: MapNode): [string, MapNode] => [row.id, row]),
+    ),
+)
+
+function nodeAncestorId(row: MapNode, kind: MapNode['kind']): string | null {
+  let current: MapNode | undefined = row
+  const seen = new Set<string>()
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    if (current.kind === kind) return current.id
+    current = current.parentId ? nodeById.value.get(current.parentId) : undefined
+  }
+  return null
+}
+
+function nodeInScope(row: MapNode): boolean {
+  const scope = dashboardScope.value
+  const areaId = nodeAncestorId(row, 'area')
+  if (scope.areas.length > 0 && areaId && !scope.areas.includes(areaId)) return false
+  const zoneId = nodeAncestorId(row, 'zone')
+  if (scope.zones.length > 0 && zoneId && !scope.zones.includes(zoneId)) return false
+  const branchId = nodeAncestorId(row, 'branch')
+  if (allowedBranchIds.value && branchId && !allowedBranchIds.value.has(branchId)) {
+    return false
+  }
+  if (row.kind === 'bsc' && scope.bscs.length > 0 && !scope.bscs.includes(row.id)) {
+    return false
+  }
+  return true
+}
+
+const filteredRecentPeople = computed(() => {
+  if (!allowedBranchIds.value) return recentPeople.value
+  return recentPeople.value.filter(
+    (row: RecentPerson) => !row.branch || allowedBranchIds.value!.has(String(row.branch)),
+  )
+})
+const filteredRecentHouseholds = computed(() => {
+  if (!allowedBranchIds.value) return recentHouseholds.value
+  return recentHouseholds.value.filter(
+    (row: RecentHousehold) =>
+      !row.branch || allowedBranchIds.value!.has(String(row.branch)),
+  )
+})
 
 const nodes = ref<MapNode[]>([])
 const mapLoading = ref(true)
@@ -200,7 +354,8 @@ const pins = computed<MapPin[]>(() =>
         row.lat !== null &&
         row.lng !== null &&
         ((row.kind === 'household' && showHouseholds.value) ||
-          (row.kind === 'person' && showPersons.value)),
+          (row.kind === 'person' && showPersons.value)) &&
+        nodeInScope(row),
     )
     .map((row: MapNode) => ({
       id: row.id,
@@ -228,6 +383,8 @@ const pins = computed<MapPin[]>(() =>
     />
     <PeopleHubTabs active="dashboard" />
 
+    <ScopeFilter v-model="dashboardScope" class="mb-4" />
+
     <UCard class="mb-4">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h2 class="text-base font-semibold">People dashboard</h2>
@@ -251,7 +408,7 @@ const pins = computed<MapPin[]>(() =>
       />
 
       <div v-else-if="summary" class="mt-4 space-y-6">
-        <div class="grid grid-cols-4 gap-2 sm:gap-3">
+        <div class="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5">
           <NuxtLink to="/people?status=active">
             <StatCard
               label="Active members"
@@ -259,20 +416,23 @@ const pins = computed<MapPin[]>(() =>
               :hint="`${summary.total} total · ${summary.inactive} archived`"
             />
           </NuxtLink>
-          <NuxtLink to="/people?gender=male&status=all">
-            <StatCard
-              label="Male"
-              :value="summary.gender.male"
-              hint="Open filtered list"
-            />
-          </NuxtLink>
-          <NuxtLink to="/people?gender=female&status=all">
-            <StatCard
-              label="Female"
-              :value="summary.gender.female"
-              hint="Open filtered list"
-            />
-          </NuxtLink>
+          <UCard>
+            <p class="text-xs text-gray-500">Gender split — tap a side</p>
+            <div class="mt-1 flex items-baseline justify-between gap-2">
+              <NuxtLink
+                to="/people?gender=male&status=all"
+                class="text-2xl font-bold tabular-nums hover:text-primary-600"
+              >
+                {{ summary.gender.male }} M
+              </NuxtLink>
+              <NuxtLink
+                to="/people?gender=female&status=all"
+                class="text-2xl font-bold tabular-nums hover:text-primary-600"
+              >
+                {{ summary.gender.female }} F
+              </NuxtLink>
+            </div>
+          </UCard>
           <NuxtLink v-if="summary.households_visible" to="/households">
             <StatCard
               label="Households"
@@ -286,6 +446,16 @@ const pins = computed<MapPin[]>(() =>
             value="—"
             hint="Hidden: this account cannot read households"
           />
+          <NuxtLink
+            v-if="summary.households_visible"
+            to="/people?household=unlinked&status=all"
+          >
+            <StatCard
+              label="Not in a family"
+              :value="summary.family.unlinked_people"
+              hint="Open the list"
+            />
+          </NuxtLink>
           <NuxtLink to="/people?profile_verification=due">
             <StatCard
               label="Profile check due"
@@ -359,7 +529,33 @@ const pins = computed<MapPin[]>(() =>
 
         <div class="grid gap-6 lg:grid-cols-2">
           <div>
-            <h3 class="text-sm font-semibold">Households by branch</h3>
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-semibold">Households by branch</h3>
+              <div
+                v-if="byBranchPageCount > 1"
+                class="flex items-center gap-1 text-xs text-gray-500"
+              >
+                <UButton
+                  icon="i-lucide-chevron-left"
+                  variant="ghost"
+                  size="xs"
+                  :disabled="byBranchPage <= 1"
+                  aria-label="Previous branch page"
+                  @click="byBranchPage = Math.max(1, byBranchPage - 1)"
+                />
+                <span class="tabular-nums"
+                  >{{ byBranchPage }} / {{ byBranchPageCount }}</span
+                >
+                <UButton
+                  icon="i-lucide-chevron-right"
+                  variant="ghost"
+                  size="xs"
+                  :disabled="byBranchPage >= byBranchPageCount"
+                  aria-label="Next branch page"
+                  @click="byBranchPage = Math.min(byBranchPageCount, byBranchPage + 1)"
+                />
+              </div>
+            </div>
             <p v-if="!summary.households_visible" class="mt-1 text-xs text-gray-500">
               Hidden: this account cannot read households — people counts still hold.
             </p>
@@ -375,7 +571,7 @@ const pins = computed<MapPin[]>(() =>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="row in summary.by_branch" :key="row.branch">
+                <tr v-for="row in byBranchRows" :key="row.branch">
                   <td class="py-1.5 font-medium">
                     {{ row.branch_name ?? 'Unassigned' }}
                   </td>
@@ -437,18 +633,12 @@ const pins = computed<MapPin[]>(() =>
         </div>
 
         <p class="text-xs text-gray-500 dark:text-gray-400">
-          <NuxtLink
-            to="/people?household=unlinked&status=all"
-            class="hover:text-primary-600"
-          >
-            {{ summary.family.unlinked_people }} people are not linked to any household
-          </NuxtLink>
-          · aggregates only, no names, birth dates, addresses or contacts in this payload.
+          Aggregates only, no names, birth dates, addresses or contacts in this payload.
         </p>
       </div>
     </UCard>
 
-    <div class="mt-4 grid gap-4 xl:grid-cols-2">
+    <div class="mt-4 grid gap-4 lg:grid-cols-2">
       <UCard>
         <template #header>
           <div class="flex items-center justify-between gap-2">
@@ -469,11 +659,11 @@ const pins = computed<MapPin[]>(() =>
           />
         </div>
         <ul
-          v-else-if="recentPeople.length > 0"
+          v-else-if="filteredRecentPeople.length > 0"
           class="divide-y divide-gray-100 dark:divide-gray-800"
         >
           <li
-            v-for="person in recentPeople"
+            v-for="person in filteredRecentPeople"
             :key="person.id"
             class="flex items-center justify-between gap-2 py-2 text-sm"
           >
@@ -488,7 +678,9 @@ const pins = computed<MapPin[]>(() =>
             </span>
           </li>
         </ul>
-        <p v-else class="py-2 text-sm text-gray-500">No people on record yet.</p>
+        <p v-else class="py-2 text-sm text-gray-500">
+          No people on record yet — or none in the selected scope.
+        </p>
         <UButton
           to="/people?sort=recent"
           size="xs"
@@ -518,11 +710,11 @@ const pins = computed<MapPin[]>(() =>
           />
         </div>
         <ul
-          v-else-if="recentHouseholds.length > 0"
+          v-else-if="filteredRecentHouseholds.length > 0"
           class="divide-y divide-gray-100 dark:divide-gray-800"
         >
           <li
-            v-for="household in recentHouseholds"
+            v-for="household in filteredRecentHouseholds"
             :key="household.id"
             class="flex items-center justify-between gap-2 py-2 text-sm"
           >
@@ -539,7 +731,9 @@ const pins = computed<MapPin[]>(() =>
             </span>
           </li>
         </ul>
-        <p v-else class="py-2 text-sm text-gray-500">No households on record yet.</p>
+        <p v-else class="py-2 text-sm text-gray-500">
+          No households on record yet — or none in the selected scope.
+        </p>
         <UButton
           to="/households?sort=created"
           size="xs"

@@ -37,11 +37,12 @@ const statuses = ref<string[]>(queryParamArray('status', ['active']))
 /** Dashboard deep-link filters (AFC-576): honoured by the list route. */
 const genders = ref<string[]>(queryParamArray('gender'))
 const ageBuckets = ref<string[]>(queryParamArray('age_bucket'))
-/** Family link filter (AFC-1403): the route already honours
- * `household=unlinked`; this exposes it beside the other filters. */
+/** Family link filter: unlinked shows people with no household, linked
+ * shows only people already in a family. */
 const householdFilterOptions = [
   { label: 'All people', value: 'all' },
   { label: 'Not in a family', value: 'unlinked' },
+  { label: 'In a family', value: 'linked' },
 ]
 const householdFilter = ref(queryParam('household') ?? 'all')
 /** Annual profile-check report (AFC-1367 phase 3). */

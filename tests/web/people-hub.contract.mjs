@@ -37,9 +37,10 @@ describe('people hub nav (one entry, lists live under tabs)', () => {
   })
 })
 
-describe('people hub tabs (People / Household, no List suffix)', () => {
-  it('the shared tab bar links the two lists', () => {
+describe('people hub tabs (Dashboard / People / Household)', () => {
+  it('the shared tab bar links all three pages', () => {
     const src = codeOf('apps/web/components/PeopleHubTabs.vue')
+    assert.match(src, /label: 'Dashboard', to: '\/people\/dashboard'/)
     assert.match(src, /label: 'People', to: '\/people'/)
     assert.match(src, /label: 'Household', to: '\/households'/)
     assert.doesNotMatch(src, /People list/)
@@ -133,5 +134,113 @@ describe('bulk create-household names every role up front', () => {
     assert.match(src, /bulkSelectedPeople/)
     assert.match(src, /bulkRoleOptions/)
     assert.match(src, /bulkRoles\[person\.id\]/)
+  })
+
+  it('already-housed people are skipped, never re-homed', () => {
+    const src = codeOf('apps/web/server/api/people/bulk.post.ts')
+    assert.match(src, /already belongs to a household/)
+    assert.match(src, /already in a household/)
+    assert.match(src, /freeRows/)
+  })
+})
+
+describe('dashboard gender card links both lists', () => {
+  const src = codeOf('apps/web/pages/people/dashboard.vue')
+
+  it('shows one card with two clickable figures', () => {
+    assert.match(src, /Gender split/)
+    assert.match(src, /to="\/people\?gender=male&status=all"/)
+    assert.match(src, /to="\/people\?gender=female&status=all"/)
+    assert.doesNotMatch(src, /label="Male"/)
+    assert.doesNotMatch(src, /label="Female"/)
+  })
+})
+
+describe('dashboard unlinked-people card', () => {
+  it('links straight to the unlinked filter', () => {
+    const src = codeOf('apps/web/pages/people/dashboard.vue')
+    assert.match(src, /Not in a family/)
+    assert.match(src, /to="\/people\?household=unlinked&status=all"/)
+  })
+})
+
+describe('dashboard branch table pages five at a time', () => {
+  it('paginates with previous and next arrows', () => {
+    const src = codeOf('apps/web/pages/people/dashboard.vue')
+    assert.match(src, /byBranchPage/)
+    assert.match(src, /byBranchPageCount/)
+    assert.match(src, /byBranchRows/)
+    assert.match(src, /aria-label="Previous branch page"/)
+    assert.match(src, /aria-label="Next branch page"/)
+  })
+})
+
+describe('in-a-family filter on the people list', () => {
+  it('the Family filter offers all, unlinked and linked', () => {
+    const src = codeOf('apps/web/pages/people/index.vue')
+    assert.match(src, /householdFilterOptions/)
+    assert.match(src, /value: 'linked'/)
+    assert.match(src, /In a family/)
+  })
+
+  it('the list route maps linked to a not-null household', () => {
+    const src = codeOf('apps/web/server/api/people/index.get.ts')
+    assert.match(src, /household === 'linked'/)
+    assert.match(src, /\{ household: \{ _nnull: true \} \}/)
+  })
+})
+
+describe('bulk create-household never re-homes', () => {
+  it('housed people are skipped with a reason', () => {
+    const src = codeOf('apps/web/server/api/people/bulk.post.ts')
+    assert.match(src, /already in a household/)
+    assert.match(src, /freeRows/)
+  })
+
+  it('a housed head is refused', () => {
+    const src = codeOf('apps/web/server/api/people/bulk.post.ts')
+    assert.match(
+      src,
+      /head.*already belongs to a household|already belongs to a household/,
+    )
+  })
+})
+
+describe('dashboard scope filter', () => {
+  it('offers area, zone, branch, BSC and conference centre', () => {
+    const src = codeOf('apps/web/components/ScopeFilter.vue')
+    assert.match(src, /areas/)
+    assert.match(src, /zones/)
+    assert.match(src, /branches/)
+    assert.match(src, /bscs/)
+    assert.match(src, /centres/)
+    assert.match(src, /\/api\/conference-centres/)
+  })
+
+  it('cascades downwards and prunes stale picks', () => {
+    const src = codeOf('apps/web/components/ScopeFilter.vue')
+    assert.match(src, /zoneOptions/)
+    assert.match(src, /branchOptions/)
+    assert.match(src, /centreOptions/)
+    assert.match(src, /prune\(/)
+  })
+
+  it('the dashboard wires scope into map and recents', () => {
+    const src = codeOf('apps/web/pages/people/dashboard.vue')
+    assert.match(src, /ScopeFilter/)
+    assert.match(src, /dashboardScope/)
+    assert.match(src, /allowedBranchIds/)
+    assert.match(src, /nodeInScope/)
+    assert.match(src, /filteredRecentPeople/)
+    assert.match(src, /filteredRecentHouseholds/)
+  })
+})
+
+describe('conference centres list route', () => {
+  it('is hierarchy-scoped like the BSC list', () => {
+    const src = codeOf('apps/web/server/api/conference-centres.get.ts')
+    assert.match(src, /requireCan\(scope, 'conference_centres', 'read'\)/)
+    assert.match(src, /zoneScopeFilter/)
+    assert.match(src, /sort: 'name'/)
   })
 })
