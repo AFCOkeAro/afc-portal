@@ -25,6 +25,7 @@ import {
   celebrationsToCalendarItems,
   type CelebrationRow as FeedCelebrationRow,
 } from '../utils/celebration-feed'
+import { joinDateOf } from '@afc/shared'
 import { collectPeopleSummary } from '../utils/people-summary'
 
 const EVENT_FIELDS = [
@@ -453,6 +454,68 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   )
   const openWelfare = openWelfareResult.value
 
+  // New registrations (dashboard recent-joiners): the newest active records
+  // in scope, names included — the same directory data the reader already
+  // sees on the people/household lists, so no new PII surface. People gate
+  // on the people read grant; families reuse the household gate below.
+  const canSeePeople = can(scope, 'people', 'read')
+  const recentJoinsResult = await settleSection(
+    'recentJoins',
+    (async () => {
+      const [recentPeople, recentHouseholds] = await Promise.all([
+        canSeePeople
+          ? listItems<Record<string, unknown>>(event, scope, 'people', {
+              filter: mergeFilters({ status: { _eq: 'active' } }, branchFilter),
+              fields: [
+                'id',
+                'first_name',
+                'last_name',
+                'member_since',
+                'date_created',
+                'branch',
+              ],
+              sort: '-date_created',
+              limit: 5,
+            })
+          : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 5 } }),
+        canHouseholds
+          ? listItems<Record<string, unknown>>(event, scope, 'households', {
+              filter: mergeFilters({ status: { _eq: 'active' } }, branchFilter),
+              fields: ['id', 'name', 'date_created', 'branch'],
+              sort: '-date_created',
+              limit: 5,
+            })
+          : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 5 } }),
+      ])
+      const personName = (row: Record<string, unknown>): string =>
+        [row.first_name, row.last_name]
+          .map((part) => String(part ?? '').trim())
+          .filter(Boolean)
+          .join(' ') || 'Unnamed person'
+      return {
+        people: recentPeople.data.map((row) => ({
+          id: String(row.id),
+          name: personName(row),
+          date: joinDateOf({
+            member_since: row.member_since,
+            date_created: row.date_created,
+          }),
+          branch_name:
+            typeof row.branch === 'string' ? (names.get(row.branch) ?? null) : null,
+        })),
+        households: recentHouseholds.data.map((row) => ({
+          id: String(row.id),
+          name: String(row.name ?? '').trim() || 'Unnamed family',
+          date: joinDateOf({ member_since: null, date_created: row.date_created }),
+          branch_name:
+            typeof row.branch === 'string' ? (names.get(row.branch) ?? null) : null,
+        })),
+      }
+    })(),
+    { people: [], households: [] },
+  )
+  const recentJoins = recentJoinsResult.value
+
   const currentAttendance = currentSessions.data.reduce(
     (sum, session) => sum + Number(session.headcount_total ?? 0),
     0,
@@ -738,6 +801,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     peopleSummaryResult,
     sundayClassesResult,
     sundaySessionsResult,
+    recentJoinsResult,
     upcomingRegistrationsResult,
     openFollowUpsResult,
     openWelfareResult,
@@ -775,6 +839,11 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       households: family.households,
       avg_members: family.avg_members,
       unlinked_people: family.unlinked_people,
+      households_visible: householdsVisible,
+    },
+    recentJoins: {
+      people: recentJoins.people,
+      households: recentJoins.households,
       households_visible: householdsVisible,
     },
     sundaySchool: {

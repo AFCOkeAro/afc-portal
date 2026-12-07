@@ -52,15 +52,22 @@ const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
-const sortKey = ref('name')
-const sortDir = ref<'asc' | 'desc'>('asc')
+const sortKeys = ['name', 'branch', 'members', 'wedding_date', 'created'] as const
+const initialSort = typeof route.query.sort === 'string' ? route.query.sort : null
+const sortKey = ref<string>(
+  (sortKeys as readonly string[]).includes(initialSort ?? '')
+    ? (initialSort as string)
+    : 'name',
+)
+/** New households read newest-first; every other key reads A-Z. */
+const sortDir = ref<'asc' | 'desc'>(sortKey.value === 'created' ? 'desc' : 'asc')
 
 function toggleSort(key: string): void {
   if (sortKey.value === key) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   } else {
     sortKey.value = key
-    sortDir.value = 'asc'
+    sortDir.value = key === 'created' ? 'desc' : 'asc'
   }
 }
 
@@ -74,6 +81,8 @@ const sortedRows = computed(() => {
         return Number(row.member_count ?? 0)
       case 'wedding_date':
         return row.wedding_date ?? ''
+      case 'created':
+        return row.date_created ?? ''
       default:
         return (row.name ?? '').toLowerCase()
     }
@@ -196,6 +205,13 @@ function formatDate(value: string | null | undefined): string {
                 :direction="sortDir"
                 @sort="toggleSort"
               />
+              <SortableTh
+                label="Created"
+                sort-key="created"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="toggleSort"
+              />
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -237,6 +253,9 @@ function formatDate(value: string | null | undefined): string {
               </td>
               <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
                 {{ formatDate(household.wedding_date) }}
+              </td>
+              <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                {{ formatDate(household.date_created) }}
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton
