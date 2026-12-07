@@ -161,7 +161,7 @@ export interface PersonAttendanceHistory {
 export interface HouseholdRow extends Household {
   branch_name: string | null
   member_count: number
-  date_created?: string | null
+  created_at?: string | null
 }
 
 export interface HouseholdMemberRow {

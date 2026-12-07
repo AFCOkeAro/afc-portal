@@ -58,7 +58,7 @@ export function isProfileComplete(row: Record<string, unknown>): boolean {
 /** The two dates a registration can be read from. */
 export interface JoinDateRow {
   member_since: unknown
-  date_created?: unknown
+  created_at?: unknown
 }
 
 /**
@@ -72,7 +72,7 @@ export function joinDateOf(row: JoinDateRow): string | null {
     typeof row.member_since === 'string' ? row.member_since.trim().slice(0, 10) : ''
   if (/^\d{4}-\d{2}-\d{2}$/.test(memberSince)) return memberSince
   const created =
-    typeof row.date_created === 'string' ? row.date_created.trim().slice(0, 10) : ''
+    typeof row.created_at === 'string' ? row.created_at.trim().slice(0, 10) : ''
   if (/^\d{4}-\d{2}-\d{2}$/.test(created)) return created
   return null
 }

@@ -471,18 +471,18 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
                 'first_name',
                 'last_name',
                 'member_since',
-                'date_created',
+                'created_at',
                 'branch',
               ],
-              sort: '-date_created',
+              sort: '-created_at',
               limit: 5,
             })
           : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 5 } }),
         canHouseholds
           ? listItems<Record<string, unknown>>(event, scope, 'households', {
               filter: mergeFilters({ status: { _eq: 'active' } }, branchFilter),
-              fields: ['id', 'name', 'date_created', 'branch'],
-              sort: '-date_created',
+              fields: ['id', 'name', 'created_at', 'branch'],
+              sort: '-created_at',
               limit: 5,
             })
           : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 5 } }),
@@ -498,7 +498,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           name: personName(row),
           date: joinDateOf({
             member_since: row.member_since,
-            date_created: row.date_created,
+            created_at: row.created_at,
           }),
           branch_name:
             typeof row.branch === 'string' ? (names.get(row.branch) ?? null) : null,
@@ -506,7 +506,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         households: recentHouseholds.data.map((row) => ({
           id: String(row.id),
           name: String(row.name ?? '').trim() || 'Unnamed family',
-          date: joinDateOf({ member_since: null, date_created: row.date_created }),
+          date: joinDateOf({ member_since: null, created_at: row.created_at }),
           branch_name:
             typeof row.branch === 'string' ? (names.get(row.branch) ?? null) : null,
         })),

@@ -193,7 +193,7 @@ const PEOPLE_SORT_FIELDS: Record<string, string[]> = {
   profile: ['profile_verified_at'],
   age: ['date_of_birth'],
   status: ['status'],
-  recent: ['date_created'],
+  recent: ['created_at'],
 }
 
 const peopleSortParam = computed(() => {
