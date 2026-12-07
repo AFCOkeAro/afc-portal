@@ -51,6 +51,18 @@
   var lookupToken = ''
   var lookupWidget = null
 
+  // Turnstile tokens are single-use: a token the server has verified is
+  // spent, and sending it again fails closed. Take it exactly once per
+  // read and reset the widget so the next attempt mints a fresh one.
+  function takeLookupToken() {
+    var t = lookupToken || ''
+    lookupToken = ''
+    try {
+      if (lookupWidget && window.turnstile && window.turnstile.reset) window.turnstile.reset(lookupWidget)
+    } catch (e) {}
+    return t
+  }
+
   function showAlert(message) {
     if (!alertBox) return
     if (alertText) alertText.textContent = message
@@ -102,7 +114,7 @@
 
   function turnstileToken() {
     if (!sitekey) return Promise.resolve('')
-    if (lookupToken) return Promise.resolve(lookupToken)
+    if (lookupToken) return Promise.resolve(takeLookupToken())
     if (!lookupWidget || !window.turnstile || !window.turnstile.execute) {
       return Promise.resolve('')
     }
@@ -117,7 +129,7 @@
         waited += 250
         if (lookupToken || waited >= 30000) {
           clearInterval(timer)
-          resolve(lookupToken || '')
+          resolve(takeLookupToken())
         }
       }, 250)
     })
