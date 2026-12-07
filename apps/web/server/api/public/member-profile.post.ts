@@ -145,16 +145,9 @@ const PROFILE_FIELDS = [
   'address_city',
   'address_state',
   'address_country',
-  'guardian_name',
-  'guardian_phone',
-  'guardian_email',
-  'allergies',
-  'medical_notes',
-  'emergency_contact_name',
-  'emergency_contact_phone',
+  'guardian',
   'consent_data',
   'consent_media',
-  'consent_whatsapp',
 ].join(',')
 
 function splitPhone(digits: string): { country: string; local: string } {
@@ -373,10 +366,42 @@ export default defineEventHandler(async (event) => {
 
   const phone = splitPhone(String(stored.phone ?? ''))
   const alternate = splitPhone(String(stored.alternate_phone ?? ''))
-  const guardian = splitPhone(String(stored.guardian_phone ?? ''))
   const text = (value: unknown): string | null => {
     const trimmed = String(value ?? '').trim()
     return trimmed === '' ? null : trimmed
+  }
+
+  // Guardian details live on the linked guardian row, not on the member.
+  // Registration-scoped notes (allergies, medical, emergency contacts,
+  // WhatsApp consent) live on event registrations and consent records, so
+  // they are intentionally absent here: prefill covers the membership
+  // profile, never the event payload.
+  let guardianName: string | null = null
+  let guardianPhone: string | null = null
+  let guardianPhoneCountry = '+234'
+  let guardianEmail: string | null = null
+  if (stored.guardian) {
+    const guardianRow = await directusFetch<{ data: Record<string, unknown> | null }>(
+      event,
+      `/items/people/${String(stored.guardian)}`,
+      {
+        accessToken: serverToken,
+        query: { fields: 'id,first_name,last_name,phone,email' },
+      },
+    )
+      .then((response) => response.data)
+      .catch(() => null)
+    if (guardianRow) {
+      guardianName =
+        [guardianRow.first_name, guardianRow.last_name]
+          .map((part) => String(part ?? '').trim())
+          .filter(Boolean)
+          .join(' ') || null
+      const guardianDigits = splitPhone(String(guardianRow.phone ?? ''))
+      guardianPhone = guardianDigits.local || null
+      guardianPhoneCountry = guardianDigits.country
+      guardianEmail = text(guardianRow.email)
+    }
   }
   return {
     data: {
@@ -421,17 +446,12 @@ export default defineEventHandler(async (event) => {
         address_city: text(stored.address_city),
         address_state: text(stored.address_state),
         address_country: text(stored.address_country),
-        guardian_name: text(stored.guardian_name),
-        guardian_phone: guardian.local || null,
-        guardian_phone_country: guardian.country,
-        guardian_email: text(stored.guardian_email),
-        allergies: text(stored.allergies),
-        medical_notes: text(stored.medical_notes),
-        emergency_contact_name: text(stored.emergency_contact_name),
-        emergency_contact_phone: text(stored.emergency_contact_phone),
+        guardian_name: guardianName,
+        guardian_phone: guardianPhone,
+        guardian_phone_country: guardianPhoneCountry,
+        guardian_email: guardianEmail,
         consent_data: stored.consent_data ?? null,
         consent_media: stored.consent_media ?? null,
-        consent_whatsapp: stored.consent_whatsapp ?? null,
       },
     },
   }
