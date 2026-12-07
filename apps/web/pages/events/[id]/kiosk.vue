@@ -130,19 +130,47 @@ function loadEventTitle(): void {
         const rows = Array.isArray(feed?.data?.schedule) ? feed.data.schedule : []
         const today = new Date()
         const stamp = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-        sessionsToday.value = rows
+        const toPickable = (row: {
+          id?: unknown
+          session_name?: unknown
+          session_date?: unknown
+          start_time?: unknown
+          end_time?: unknown
+          venue?: unknown
+        }): KioskSession => ({
+          id: String(row.id ?? ''),
+          date: String(row.session_date ?? ''),
+          name: String(row.session_name ?? 'Session'),
+          time:
+            [row.start_time, row.end_time]
+              .map((part) => String(part ?? '').slice(0, 5))
+              .filter(Boolean)
+              .join('–') || '',
+          venue: String(row.venue ?? ''),
+        })
+        const todays = rows
           .filter((row) => String(row.session_date ?? '') === stamp)
-          .map((row) => ({
-            id: String(row.id ?? ''),
-            name: String(row.session_name ?? 'Session'),
-            time:
-              [row.start_time, row.end_time]
-                .map((part) => String(part ?? '').slice(0, 5))
-                .filter(Boolean)
-                .join('–') || '',
-            venue: String(row.venue ?? ''),
-          }))
+          .map(toPickable)
           .filter((row) => row.id !== '')
+        // Nothing scheduled today (rehearsals, early arrivals, testing): fall
+        // back to upcoming sessions so the picker — and the check-in — still
+        // lands on a real session instead of skipping the choice silently.
+        const upcoming =
+          todays.length > 0
+            ? todays
+            : rows
+                .filter((row) => String(row.session_date ?? '') >= stamp)
+                .sort((a, b) =>
+                  String(a.session_date ?? '').localeCompare(
+                    String(b.session_date ?? ''),
+                  ),
+                )
+                .slice(0, 30)
+                .map(toPickable)
+                .filter((row) => row.id !== '')
+        sessionsToday.value = todays
+        upcomingSessions.value = upcoming
+        sessionsLookahead.value = todays.length === 0 && upcoming.length > 0
       },
     )
     .catch(() => {
@@ -152,12 +180,19 @@ function loadEventTitle(): void {
 
 interface KioskSession {
   id: string
+  date: string
   name: string
   time: string
   venue: string
 }
 
 const sessionsToday = ref<KioskSession[]>([])
+const upcomingSessions = ref<KioskSession[]>([])
+const sessionsLookahead = ref(false)
+/** Today's sessions when any run today, otherwise the upcoming ones. */
+const pickableSessions = computed(() =>
+  sessionsToday.value.length > 0 ? sessionsToday.value : upcomingSessions.value,
+)
 
 function startOver(): void {
   if (clearTimer) {
@@ -547,11 +582,22 @@ function goConfirm(): void {
  * sessions today, otherwise check straight in. */
 function proceedFromConfirm(): void {
   if (!currentQuery()) return
-  if (sessionsToday.value.length > 0 && navigator.onLine) {
+  if (pickableSessions.value.length > 0 && navigator.onLine) {
     stage.value = 'session'
     return
   }
   void confirmCheckIn()
+}
+
+function sessionDayLabel(value: string): string {
+  if (!value) return ''
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })
 }
 
 async function pickSession(session: KioskSession): Promise<void> {
@@ -1077,9 +1123,15 @@ function handleOnline(): void {
     <!-- Session pick: every self check-in lands on a session. -->
     <section v-else-if="stage === 'session'" class="kiosk__body" aria-live="polite">
       <p class="kiosk__big">Which session are you attending?</p>
-      <p class="kiosk__muted">Tap yours — the check-in goes to that session.</p>
-      <ul v-if="sessionsToday.length > 0" class="kiosk__pick">
-        <li v-for="session in sessionsToday" :key="session.id">
+      <p class="kiosk__muted">
+        {{
+          sessionsLookahead
+            ? 'Nothing runs today — pick an upcoming session.'
+            : 'Tap yours — the check-in goes to that session.'
+        }}
+      </p>
+      <ul v-if="pickableSessions.length > 0" class="kiosk__pick">
+        <li v-for="session in pickableSessions" :key="session.id">
           <button
             type="button"
             class="kiosk__btn kiosk__btn--ghost kiosk__pick-btn"
@@ -1087,6 +1139,9 @@ function handleOnline(): void {
             @click="pickSession(session)"
           >
             <strong>{{ session.name }}</strong>
+            <span v-if="sessionsLookahead" class="kiosk__muted">{{
+              sessionDayLabel(session.date)
+            }}</span>
             <span v-if="session.time || session.venue" class="kiosk__muted"
               >{{ session.time }}<span v-if="session.time && session.venue"> · </span
               >{{ session.venue }}</span

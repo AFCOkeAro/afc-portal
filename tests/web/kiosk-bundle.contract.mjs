@@ -104,6 +104,13 @@ describe('kiosk session pick: every self check-in lands on a session', () => {
     assert.match(src, /Session <strong>/)
   })
 
+  it('falls back to upcoming sessions when none run today', () => {
+    assert.match(src, /upcomingSessions/)
+    assert.match(src, /sessionsLookahead/)
+    assert.match(src, /Nothing runs today/)
+    assert.match(src, /pickableSessions/)
+  })
+
   it('the server scopes the session to the event and records idempotently', () => {
     const route = codeOf('apps/web/server/api/events/[id]/check-in.post.ts')
     assert.match(route, /session_id/)
