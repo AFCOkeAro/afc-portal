@@ -99,7 +99,25 @@ add_action( 'wp_enqueue_scripts', function () {
 		wp_localize_script( 'afc-registration', 'afcRegistration', array(
 			'googleMapsKey' => $afc_maps_key,
 			'country'       => 'NG',
+			'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
+			'lookupNonce'   => wp_create_nonce( 'afc_ystc_lookup' ),
+			'profileNonce'  => wp_create_nonce( 'afc_ystc_profile' ),
+			'memberLoginUrl' => afc_member_login_url(),
 		) );
+		wp_enqueue_script(
+			'afc-registration-lookup',
+			get_stylesheet_directory_uri() . '/assets/registration-lookup.js',
+			array( 'afc-registration' ),
+			$afc_ver( '/assets/registration-lookup.js' ),
+			true
+		);
+		wp_enqueue_script(
+			'afc-registration-profile',
+			get_stylesheet_directory_uri() . '/assets/registration-profile.js',
+			array( 'afc-registration', 'afc-registration-lookup' ),
+			$afc_ver( '/assets/registration-profile.js' ),
+			true
+		);
 	}
 	if ( function_exists( 'is_page' ) && is_page( 'confirmation' ) ) {
 		wp_enqueue_style(
@@ -194,6 +212,18 @@ function afc_portal_membership_url() {
 	return afc_portal_base_url() . '/api/public/membership';
 }
 
+function afc_portal_lookup_url() {
+	return afc_portal_base_url() . '/api/public/registration-lookup';
+}
+
+function afc_portal_member_profile_url() {
+	return afc_portal_base_url() . '/api/public/member-profile';
+}
+
+function afc_member_login_url() {
+	return afc_portal_base_url() . '/member/login';
+}
+
 function afc_portal_branches_url() {
 	return afc_portal_base_url() . '/api/public/branches';
 }
@@ -230,6 +260,113 @@ add_action( 'wp_ajax_afc_schedule', 'afc_schedule_proxy' );
 function afc_schedule_proxy() {
 	$event = afc_get_public_event( afc_public_event_id() );
 	wp_send_json( is_array( $event ) ? $event : array( 'data' => array( 'schedule' => array() ) ) );
+
+add_action( 'wp_ajax_nopriv_afc_ystc_lookup', 'afc_handle_ystc_lookup' );
+add_action( 'wp_ajax_afc_ystc_lookup', 'afc_handle_ystc_lookup' );
+/**
+ * Step 0 identity check: surname + email/phone to the portal lookup.
+ * Nonce-gated; the portal answers exact/possible/none and no person data
+ * is returned or stored — the browser only learns which step comes next.
+ */
+function afc_handle_ystc_lookup() {
+	check_ajax_referer( 'afc_ystc_lookup' );
+	$surname    = isset( $_POST['surname'] ) ? sanitize_text_field( wp_unslash( $_POST['surname'] ) ) : '';
+	$first_name = isset( $_POST['first_name'] ) ? sanitize_text_field( wp_unslash( $_POST['first_name'] ) ) : '';
+	$email      = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+	$phone      = afc_combine_phone(
+		isset( $_POST['phone_country'] ) ? sanitize_text_field( wp_unslash( $_POST['phone_country'] ) ) : '+234',
+		isset( $_POST['phone'] ) ? wp_unslash( $_POST['phone'] ) : ''
+	);
+	$token      = isset( $_POST['turnstile_token'] ) ? sanitize_text_field( wp_unslash( $_POST['turnstile_token'] ) ) : '';
+	if ( '' === $surname || ( '' === $email && '' === trim( $phone, " +\t\n\r\0\x0B" ) ) ) {
+		wp_send_json_error( array( 'code' => 'invalid_lookup' ), 400 );
+	}
+	if ( '' !== $email && ! is_email( $email ) ) {
+		wp_send_json_error( array( 'code' => 'invalid_lookup' ), 400 );
+	}
+	$response = afc_post_json(
+		afc_portal_lookup_url(),
+		array(
+			'surname'         => $surname,
+			'first_name'      => $first_name,
+			'email'           => $email,
+			'phone'           => $phone,
+			'turnstile_token' => $token,
+		),
+		wp_generate_uuid4()
+	);
+	if ( is_wp_error( $response ) ) {
+		wp_send_json_error( array( 'code' => 'lookup_unavailable' ), 503 );
+	}
+	if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+		wp_send_json_error( array( 'code' => 'lookup_unavailable' ), 503 );
+	}
+	$body   = json_decode( wp_remote_retrieve_body( $response ), true );
+	$status = isset( $body['data']['status'] ) ? (string) $body['data']['status'] : '';
+	if ( ! in_array( $status, array( 'exact', 'possible', 'none' ), true ) ) {
+		wp_send_json_error( array( 'code' => 'lookup_unavailable' ), 503 );
+	}
+	wp_send_json_success( array( 'status' => $status ) );
+}
+
+add_action( 'wp_ajax_nopriv_afc_ystc_profile', 'afc_handle_ystc_profile' );
+add_action( 'wp_ajax_afc_ystc_profile', 'afc_handle_ystc_profile' );
+/**
+ * Step 1b ownership proof: verify an existing member password or mint the
+ * first login, then return the stored profile for prefill. Gated exactly
+ * like the lookup (nonce + human + exact contact match enforced by the
+ * portal); the browser only sees the record after proving ownership.
+ */
+function afc_handle_ystc_profile() {
+	check_ajax_referer( 'afc_ystc_profile' );
+	$surname    = isset( $_POST['surname'] ) ? sanitize_text_field( wp_unslash( $_POST['surname'] ) ) : '';
+	$first_name = isset( $_POST['first_name'] ) ? sanitize_text_field( wp_unslash( $_POST['first_name'] ) ) : '';
+	$email      = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+	$phone      = afc_combine_phone(
+		isset( $_POST['phone_country'] ) ? sanitize_text_field( wp_unslash( $_POST['phone_country'] ) ) : '+234',
+		isset( $_POST['phone'] ) ? wp_unslash( $_POST['phone'] ) : ''
+	);
+	$password   = isset( $_POST['password'] ) ? (string) wp_unslash( $_POST['password'] ) : '';
+	$intent     = isset( $_POST['intent'] ) ? sanitize_key( wp_unslash( $_POST['intent'] ) ) : '';
+	$token      = isset( $_POST['turnstile_token'] ) ? sanitize_text_field( wp_unslash( $_POST['turnstile_token'] ) ) : '';
+	if ( '' === $surname || '' === $email || ! is_email( $email ) || '' === trim( $phone, " +\t\n\r\0\x0B" ) ) {
+		wp_send_json_error( array( 'code' => 'invalid_profile' ), 400 );
+	}
+	if ( strlen( $password ) < 8 ) {
+		wp_send_json_error( array( 'code' => 'invalid_profile' ), 400 );
+	}
+	if ( ! in_array( $intent, array( 'verify', 'create' ), true ) ) {
+		wp_send_json_error( array( 'code' => 'invalid_profile' ), 400 );
+	}
+	$response = afc_post_json(
+		afc_portal_member_profile_url(),
+		array(
+			'surname'         => $surname,
+			'first_name'      => $first_name,
+			'email'           => $email,
+			'phone'           => $phone,
+			'password'        => $password,
+			'intent'          => $intent,
+			'turnstile_token' => $token,
+		),
+		wp_generate_uuid4()
+	);
+	if ( is_wp_error( $response ) ) {
+		wp_send_json_error( array( 'code' => 'profile_unavailable' ), 503 );
+	}
+	$code = (int) wp_remote_retrieve_response_code( $response );
+	if ( 200 !== $code ) {
+		$body = json_decode( wp_remote_retrieve_body( $response ), true );
+		$reason = isset( $body['data']['code'] ) ? (string) $body['data']['code'] : 'profile_unavailable';
+		$status = in_array( $code, array( 400, 401, 403, 409, 429 ), true ) ? $code : 503;
+		wp_send_json_error( array( 'code' => $reason ), $status );
+	}
+	$body = json_decode( wp_remote_retrieve_body( $response ), true );
+	if ( ! is_array( $body ) || ! isset( $body['data']['profile'] ) || ! is_array( $body['data']['profile'] ) ) {
+		wp_send_json_error( array( 'code' => 'profile_unavailable' ), 503 );
+	}
+	wp_send_json_success( $body['data'] );
+}
 }
 
 function afc_get_branches() {
@@ -790,7 +927,11 @@ function afc_handle_ystc_register() {
 		'emergency_contact_phone'  => $emergency_phone,
 	);
 	// The membership claim rides only when the membership step issued one.
-	// Without it the portal resolves surname + contact itself.
+	// Without it the portal resolves surname + contact itself. The event
+	// step always carries its own one-time Turnstile token: the claim
+	// path skips verification via tv, but the token-less path must pass
+	// the challenge itself.
+	$event_payload['turnstile_token'] = $turnstile;
 	if ( '' !== $membership_token ) {
 		$event_payload['membership_token'] = $membership_token;
 	}

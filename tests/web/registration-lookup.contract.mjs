@@ -25,13 +25,13 @@ describe('registration identity check (step 0 of the public form)', () => {
 
   it('answers a tri-state with no person data', () => {
     assert.match(src, /matchIdentityPerson\(candidates, contact\)/)
-    assert.match(src, /status: match\.status === 'one' \? 'exact'/)
+    assert.match(src, /status:\s+match\.status === 'one' \? 'exact'/)
     assert.match(src, /'possible'/)
     assert.match(src, /'none'/)
   })
 
   it('answers with the status only — no person payload', () => {
-    assert.match(src, /return \{\s+data: \{\s+status: /)
+    assert.match(src, /return \{\s+data: \{\s+status:/)
     assert.doesNotMatch(src, /person_id/)
     assert.doesNotMatch(src, /membership_token/)
   })
