@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 /**
  * Message template management (AFC-1327).
  *
@@ -244,6 +245,7 @@ async function save(): Promise<void> {
 
 <template>
   <div class="space-y-4">
+    <SectionHubTabs group="communications" active="/communications/templates" />
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 class="text-xl font-semibold">Message templates</h1>

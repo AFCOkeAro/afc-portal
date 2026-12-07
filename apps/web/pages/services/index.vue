@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, ServiceRow, Paginated } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -161,6 +162,7 @@ function formatDate(value: string): string {
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="events" active="/services" />
 
     <DashboardStrip :items="stripItems" />
 

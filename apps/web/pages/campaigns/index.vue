@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Campaign catalogue (AFC-527, wireframes v3 screen 11, US-C1 + US-C5).
@@ -170,6 +171,7 @@ async function pauseAll(): Promise<void> {
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="communications" active="/campaigns" />
 
     <PermissionGate :collection="COLLECTIONS.communications" action="create">
       <UCard v-if="canPauseAll" class="mb-4 border-red-200 dark:border-red-900">

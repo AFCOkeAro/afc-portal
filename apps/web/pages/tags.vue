@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 /**
  * Tag Manager: the governed people-tag vocabulary.
  *
@@ -119,6 +120,7 @@ async function removeTag(row: TagRow): Promise<void> {
 
 <template>
   <div class="space-y-4">
+    <SectionHubTabs group="admin" active="/tags" />
     <div>
       <h1 class="text-lg font-semibold">Tag Manager</h1>
       <p class="mt-1 text-sm text-gray-500">

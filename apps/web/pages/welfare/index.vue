@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, Paginated, PersonRow, WelfareCaseRow } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: ['staff', 'welfare'] })
 
@@ -220,6 +221,7 @@ const priorityColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'>
         </div>
       </template>
     </PageHeader>
+    <SectionHubTabs group="welfare" active="/welfare" />
 
     <CustomFormRenderer module="welfare_cases" class="mt-4" />
 

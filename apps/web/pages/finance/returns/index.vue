@@ -3,6 +3,7 @@ import { COLLECTIONS } from '@afc/shared'
 import { ApiRequestError } from '~/composables/useApi'
 import type { Paginated } from '~/types/portal'
 import type { FinancialRecordRow, WecaReturnRow } from '~/types/finance'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: ['staff', 'finance'] })
 
@@ -204,6 +205,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
         </div>
       </template>
     </PageHeader>
+    <SectionHubTabs group="finance" active="/finance/returns" />
 
     <DashboardStrip :items="stripItems" />
 

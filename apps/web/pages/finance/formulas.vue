@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { WecaFormulaRow } from '~/types/finance'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: ['staff', 'finance'] })
 
@@ -53,6 +54,7 @@ function rulesText(row: WecaFormulaRow): string[] {
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="finance" active="/finance/formulas" />
 
     <UAlert
       v-if="error"

@@ -5,6 +5,7 @@ import {
   renderMessageTemplate,
   whatsappTemplateReady,
 } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * New Communication — configure step (AFC-869, Rock-solid reference).
@@ -216,6 +217,7 @@ const laterError = computed(() => {
       title="New Communication"
       description="Step 1 · Configure — recipients, medium, classification and schedule. Template selection follows in the next step."
     />
+    <SectionHubTabs group="communications" active="/communications/new" />
 
     <PermissionGate :collection="COLLECTIONS.communications" action="create">
       <UAlert

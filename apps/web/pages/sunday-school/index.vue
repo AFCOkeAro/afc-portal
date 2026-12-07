@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, Paginated, SundaySchoolClassRow } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -82,6 +83,7 @@ const statusOptions = [
       title="Sunday School"
       description="Scoped classes. Enrolment is the class students count; students are found through the scoped people pool on each class page."
     />
+    <SectionHubTabs group="worship" active="/sunday-school" />
 
     <PermissionGate :collection="COLLECTIONS.sundaySchoolClasses" action="read">
       <UCard>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Funerals under Family (AFC-884): the household's farewell register.
@@ -194,6 +195,7 @@ onMounted(() => {
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="family" active="/funerals" />
 
     <div class="mb-4 flex flex-wrap gap-1" role="tablist" aria-label="Funeral sections">
       <UButton

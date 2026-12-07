@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS, LEAVE_TYPES, workingDaysBetween } from '@afc/shared'
 import type { LeaveType } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Time Off (AFC-1058 cutover over AFC-896 + AFC-927): Time Off and Annual
@@ -469,6 +470,7 @@ watch([approvalsQuery, canApprove], () => {
       title="Time Off"
       description="Annual leave in one place — balances, requests and approvals. Allowances count in working days (Mon–Fri)."
     />
+    <SectionHubTabs group="office" active="/time-off" />
     <!-- Tabs (AFC-896): one section, `?tab=` deep-links (events detail precedent). -->
     <nav aria-label="Time off sections" class="mt-4">
       <div

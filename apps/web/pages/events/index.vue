@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, EventRow, Paginated } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Programmes list (AFC-649 §A): card grid matching the reference —
@@ -237,6 +238,7 @@ const loadError = computed(() => upcomingError.value ?? pastError.value ?? null)
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="events" active="/events" />
 
     <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
       <UIcon name="i-lucide-map-pin" class="mr-1 inline size-3" />{{ scopeLabel }}

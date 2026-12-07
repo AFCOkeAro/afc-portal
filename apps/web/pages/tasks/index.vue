@@ -6,6 +6,7 @@ import {
   expandTaskTemplate,
   getTaskTemplate,
 } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -264,6 +265,7 @@ function isOverdue(row: Record<string, unknown>): boolean {
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="office" active="/tasks" />
 
     <CustomFormRenderer module="tasks" class="mt-4" />
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Staff invitation management (AFC-527, US-E3).
@@ -205,6 +206,7 @@ async function act(id: string, action: 'approve' | 'retry' | 'withdraw'): Promis
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="events" active="/invites" />
 
     <DashboardStrip :items="stripItems" />
 

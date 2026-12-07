@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { AttendanceSessionRow, BranchSummary, Paginated } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -217,6 +218,7 @@ function typeLabel(value: string): string {
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="worship" active="/attendance/report" />
 
     <DashboardStrip :items="stripItems" />
 

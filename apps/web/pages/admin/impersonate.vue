@@ -9,6 +9,7 @@
  * the banner (layouts/default) marks the preview and exits it.
  */
 import type { EntityOption } from '~/components/EntitySelect.vue'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -101,6 +102,7 @@ async function start(): Promise<void> {
 
 <template>
   <div class="mx-auto max-w-2xl space-y-6">
+    <SectionHubTabs group="admin" active="/admin/impersonate" />
     <div>
       <h1 class="text-xl font-semibold">Preview a scope</h1>
       <p class="mt-1 text-sm text-gray-500">
