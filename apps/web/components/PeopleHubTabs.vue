@@ -1,18 +1,18 @@
 <script setup lang="ts">
 /**
- * People hub tabs (dashboard / people list / household list).
+ * People hub tabs (People / Household).
  *
- * One shared tab bar so the three People-section pages read as one hub:
- * the active tab is set by the page, navigation is plain route links.
+ * One shared tab bar so the two lists read as one hub. The active tab
+ * is set by the page; the dashboard shows the same bar with neither tab
+ * active. Navigation is plain route links.
  */
 defineProps<{
   active: 'dashboard' | 'people' | 'households'
 }>()
 
 const tabs = [
-  { label: 'Dashboard', to: '/people/dashboard', key: 'dashboard' },
-  { label: 'People list', to: '/people', key: 'people' },
-  { label: 'Household list', to: '/households', key: 'households' },
+  { label: 'People', to: '/people', key: 'people' },
+  { label: 'Household', to: '/households', key: 'households' },
 ] as const
 </script>
 

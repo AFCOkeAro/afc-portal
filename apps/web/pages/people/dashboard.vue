@@ -14,46 +14,138 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 
+interface PeopleSummaryBranchRow {
+  branch: string
+  branch_name: string | null
+  people: number
+  households: number
+}
+
+interface PeopleSummaryZoneRow {
+  zone: string
+  zone_name: string | null
+  households: number
+  people: number
+}
+
 interface PeopleSummary {
   total: number
   active: number
   inactive: number
   gender: { male: number; female: number; not_recorded: number }
+  age_buckets: Record<string, number>
+  age_gender: Record<string, { male: number; female: number; not_recorded: number }>
+  profile_check: { due: number; verified: number; never: number }
   family: { households: number; avg_members: number; unlinked_people: number }
+  by_branch: PeopleSummaryBranchRow[]
+  by_zone: PeopleSummaryZoneRow[]
+  households_visible: boolean
 }
 
-interface MapNode {
-  id: string
-  kind: 'area' | 'zone' | 'branch' | 'bsc' | 'household' | 'person'
-  name: string
-  code: string | null
-  lat: number | null
-  lng: number | null
-  parentId: string | null
-  href: string
-  breadcrumb: string[]
-}
-
-interface MapPin {
-  id: string
-  kind: 'households' | 'persons'
-  kindLabel: string
-  name: string
-  code: string
-  address: string | null
-  contact: string | null
-  leader: string | null
-  lat: number
-  lng: number
-  href: string
-  isAreaHq: boolean
-  isZonalHq: boolean
-}
-
-const { data: summaryData } = await useAsyncData('people-hub-summary', () =>
+const {
+  data: summaryData,
+  pending: summaryPending,
+  error: summaryError,
+} = await useAsyncData('people-summary', () =>
   api.get<{ data: PeopleSummary }>('/api/people/summary'),
 )
+
 const summary = computed(() => summaryData.value?.data ?? null)
+const ageBucketOrder = ['0-12', '13-17', '18-25', '26-40', '41-60', '60+', 'unknown']
+const ageRows = computed(() => {
+  const total = summary.value?.total ?? 0
+  return ageBucketOrder.map((bucket) => {
+    const count = summary.value?.age_buckets[bucket] ?? 0
+    const gender = summary.value?.age_gender?.[bucket] ?? {
+      male: 0,
+      female: 0,
+      not_recorded: 0,
+    }
+    const known = gender.male + gender.female
+    const malePct = known === 0 ? 0 : Math.round((gender.male / known) * 100)
+    const femalePct = known === 0 ? 0 : 100 - malePct
+    const sharePct = total === 0 ? 0 : Math.round((count / total) * 100)
+    return {
+      bucket,
+      count,
+      male: gender.male,
+      female: gender.female,
+      notRecorded: gender.not_recorded,
+      malePct,
+      femalePct,
+      sharePct: count > 0 ? Math.max(2, sharePct) : 0,
+    }
+  })
+})
+const genderTotal = computed(() => {
+  const g = summary.value?.gender
+  return (g?.male ?? 0) + (g?.female ?? 0)
+})
+const genderMalePct = computed(() =>
+  genderTotal.value === 0
+    ? 0
+    : Math.round(((summary.value?.gender.male ?? 0) / genderTotal.value) * 100),
+)
+const genderFemalePct = computed(() =>
+  genderTotal.value === 0 ? 0 : 100 - genderMalePct.value,
+)
+
+const limitOptions = [10, 20, 50, 100].map((n) => ({ label: String(n), value: n }))
+const recentPeopleLimit = ref(10)
+const recentHouseholdsLimit = ref(10)
+
+interface RecentPerson {
+  id: string
+  preferred_name?: string | null
+  first_name: string
+  last_name: string
+  branch_name?: string | null
+  created_at?: string | null
+}
+
+interface RecentHousehold {
+  id: string
+  name: string | null
+  head_name?: string | null
+  member_count?: number | null
+  created_at?: string | null
+}
+
+function recentPersonName(row: RecentPerson): string {
+  return (
+    row.preferred_name ||
+    [row.first_name, row.last_name].filter(Boolean).join(' ') ||
+    'Unnamed person'
+  )
+}
+
+function recentDate(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString()
+}
+
+const { data: recentPeopleData, pending: recentPeoplePending } = await useAsyncData(
+  'people-hub-recent-people',
+  () =>
+    api.get<{ data: RecentPerson[] }>('/api/people', {
+      query: { page: 1, limit: recentPeopleLimit.value, sort: 'recent', status: 'all' },
+    }),
+  { watch: [recentPeopleLimit] },
+)
+const recentPeople = computed(() => recentPeopleData.value?.data ?? [])
+
+const { data: recentHouseholdsData, pending: recentHouseholdsPending } =
+  await useAsyncData('people-hub-recent-households', () =>
+    api.get<{ data: RecentHousehold[] }>('/api/households', {
+      query: { page: 1, limit: 100 },
+    }),
+  )
+const recentHouseholds = computed(() =>
+  [...(recentHouseholdsData.value?.data ?? [])]
+    .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+    .slice(0, recentHouseholdsLimit.value),
+)
 
 const nodes = ref<MapNode[]>([])
 const mapLoading = ref(true)
@@ -108,50 +200,325 @@ const pins = computed<MapPin[]>(() =>
     />
     <PeopleHubTabs active="dashboard" />
 
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <UCard class="mb-4">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 class="text-base font-semibold">People dashboard</h2>
+        <p class="text-xs text-gray-500 dark:text-gray-400">
+          Scoped to the branches this account can see · every figure links to its filtered
+          list
+        </p>
+      </div>
+
+      <div v-if="summaryPending" class="mt-4 flex justify-center py-6">
+        <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+      </div>
+
+      <UAlert
+        v-else-if="summaryError"
+        class="mt-4"
+        color="error"
+        variant="subtle"
+        title="Could not load the dashboard"
+        :description="summaryError.message"
+      />
+
+      <div v-else-if="summary" class="mt-4 space-y-6">
+        <div class="grid grid-cols-4 gap-2 sm:gap-3">
+          <NuxtLink to="/people?status=active">
+            <StatCard
+              label="Active members"
+              :value="summary.active"
+              :hint="`${summary.total} total · ${summary.inactive} archived`"
+            />
+          </NuxtLink>
+          <NuxtLink to="/people?gender=male&status=all">
+            <StatCard
+              label="Male"
+              :value="summary.gender.male"
+              hint="Open filtered list"
+            />
+          </NuxtLink>
+          <NuxtLink to="/people?gender=female&status=all">
+            <StatCard
+              label="Female"
+              :value="summary.gender.female"
+              hint="Open filtered list"
+            />
+          </NuxtLink>
+          <NuxtLink v-if="summary.households_visible" to="/households">
+            <StatCard
+              label="Households"
+              :value="summary.family.households"
+              :hint="`Avg ${summary.family.avg_members} members · ${summary.family.unlinked_people} unlinked`"
+            />
+          </NuxtLink>
+          <StatCard
+            v-else
+            label="Households"
+            value="—"
+            hint="Hidden: this account cannot read households"
+          />
+          <NuxtLink to="/people?profile_verification=due">
+            <StatCard
+              label="Profile check due"
+              :value="summary.profile_check.due"
+              :hint="`${summary.profile_check.never} never verified · open the list`"
+            />
+          </NuxtLink>
+        </div>
+
+        <div class="grid gap-6 lg:grid-cols-2">
+          <div>
+            <h3 class="text-sm font-semibold">Gender</h3>
+            <div
+              class="mt-2 flex h-3 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+              role="img"
+              :aria-label="`${summary.gender.male} male, ${summary.gender.female} female`"
+            >
+              <div class="bg-sky-500" :style="{ width: `${genderMalePct}%` }" />
+              <div class="flex-1 bg-rose-400" />
+            </div>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Male {{ genderMalePct }}% · Female {{ genderFemalePct }}%
+              <span v-if="summary.gender.not_recorded > 0">
+                · {{ summary.gender.not_recorded }} not recorded (data-quality footnote —
+                the form defaults to unspecified)
+              </span>
+            </p>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-semibold">Age distribution</h3>
+            <ul class="mt-2 space-y-1.5">
+              <li
+                v-for="row in ageRows"
+                :key="row.bucket"
+                class="flex items-center gap-2 text-sm"
+              >
+                <NuxtLink
+                  :to="`/people?age_bucket=${encodeURIComponent(row.bucket)}&status=all`"
+                  class="w-16 shrink-0 font-medium text-gray-700 hover:text-primary-600 dark:text-gray-300"
+                >
+                  {{ row.bucket === 'unknown' ? 'Unknown' : row.bucket }}
+                </NuxtLink>
+                <div class="flex-1">
+                  <div
+                    class="h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+                    :style="{ width: `${row.sharePct}%` }"
+                    :aria-label="`${row.bucket}: ${row.male} male, ${row.female} female`"
+                  >
+                    <div class="flex h-full">
+                      <div class="bg-sky-500" :style="{ width: `${row.malePct}%` }" />
+                      <div class="bg-rose-400" :style="{ width: `${row.femalePct}%` }" />
+                    </div>
+                  </div>
+                  <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    Male {{ row.malePct }}% · Female {{ row.femalePct }}%
+                    <span v-if="row.notRecorded > 0">
+                      · {{ row.notRecorded }} not recorded
+                    </span>
+                  </p>
+                </div>
+                <span
+                  class="w-12 shrink-0 text-right tabular-nums text-gray-600 dark:text-gray-300"
+                >
+                  {{ row.count }}
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="grid gap-6 lg:grid-cols-2">
+          <div>
+            <h3 class="text-sm font-semibold">Households by branch</h3>
+            <p v-if="!summary.households_visible" class="mt-1 text-xs text-gray-500">
+              Hidden: this account cannot read households — people counts still hold.
+            </p>
+            <table
+              v-else-if="summary.by_branch.length > 0"
+              class="mt-2 min-w-full text-sm"
+            >
+              <thead>
+                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                  <th class="py-1 font-medium">Branch</th>
+                  <th class="py-1 text-right font-medium">People</th>
+                  <th class="py-1 text-right font-medium">Households</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="row in summary.by_branch" :key="row.branch">
+                  <td class="py-1.5 font-medium">
+                    {{ row.branch_name ?? 'Unassigned' }}
+                  </td>
+                  <td class="py-1.5 text-right tabular-nums">
+                    <NuxtLink
+                      :to="`/people?branch=${encodeURIComponent(row.branch)}&status=all`"
+                      class="hover:text-primary-600"
+                    >
+                      {{ row.people }}
+                    </NuxtLink>
+                  </td>
+                  <td class="py-1.5 text-right tabular-nums">
+                    <NuxtLink
+                      :to="`/households?branch=${encodeURIComponent(row.branch)}`"
+                      class="hover:text-primary-600"
+                    >
+                      {{ row.households }}
+                    </NuxtLink>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="mt-1 text-sm text-gray-500">No scoped records yet.</p>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-semibold">Households by zone</h3>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Pin map deferred — address text only, so zone counts stand in for the map
+              (schemas/household.ts).
+            </p>
+            <table v-if="summary.by_zone.length > 0" class="mt-2 min-w-full text-sm">
+              <thead>
+                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                  <th class="py-1 font-medium">Zone</th>
+                  <th class="py-1 text-right font-medium">People</th>
+                  <th class="py-1 text-right font-medium">Households</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="row in summary.by_zone" :key="row.zone">
+                  <td class="py-1.5 font-medium">
+                    <NuxtLink
+                      v-if="row.zone !== 'unassigned'"
+                      :to="`/zones/${encodeURIComponent(row.zone)}`"
+                      class="hover:text-primary-600"
+                    >
+                      {{ row.zone_name ?? row.zone }}
+                    </NuxtLink>
+                    <span v-else>Unassigned</span>
+                  </td>
+                  <td class="py-1.5 text-right tabular-nums">{{ row.people }}</td>
+                  <td class="py-1.5 text-right tabular-nums">{{ row.households }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="mt-1 text-sm text-gray-500">No scoped records yet.</p>
+          </div>
+        </div>
+
+        <p class="text-xs text-gray-500 dark:text-gray-400">
+          <NuxtLink
+            to="/people?household=unlinked&status=all"
+            class="hover:text-primary-600"
+          >
+            {{ summary.family.unlinked_people }} people are not linked to any household
+          </NuxtLink>
+          · aggregates only, no names, birth dates, addresses or contacts in this payload.
+        </p>
+      </div>
+    </UCard>
+
+    <div class="mt-4 grid gap-4 xl:grid-cols-2">
       <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ summary?.total ?? '—' }}</p>
-        <p class="text-xs text-gray-500">People on record</p>
+        <template #header>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold">Recent people</h2>
+            <USelect
+              v-model="recentPeopleLimit"
+              :items="limitOptions"
+              size="xs"
+              class="w-24"
+              aria-label="How many recent people to show"
+            />
+          </div>
+        </template>
+        <div v-if="recentPeoplePending" class="flex justify-center py-6">
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-5 animate-spin text-gray-400"
+          />
+        </div>
+        <ul
+          v-else-if="recentPeople.length > 0"
+          class="divide-y divide-gray-100 dark:divide-gray-800"
+        >
+          <li
+            v-for="person in recentPeople"
+            :key="person.id"
+            class="flex items-center justify-between gap-2 py-2 text-sm"
+          >
+            <NuxtLink
+              :to="`/people/${person.id}`"
+              class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+            >
+              {{ recentPersonName(person) }}
+            </NuxtLink>
+            <span class="shrink-0 text-xs text-gray-500">
+              {{ person.branch_name || '—' }} · {{ recentDate(person.created_at) }}
+            </span>
+          </li>
+        </ul>
+        <p v-else class="py-2 text-sm text-gray-500">No people on record yet.</p>
         <UButton
-          to="/people"
+          to="/people?sort=recent"
           size="xs"
           variant="ghost"
-          label="Open people list"
+          label="See all people"
           class="mt-2"
         />
       </UCard>
+
       <UCard>
-        <p class="text-2xl font-bold tabular-nums">
-          {{ summary?.family.households ?? '—' }}
-        </p>
-        <p class="text-xs text-gray-500">
-          Households · avg {{ summary?.family.avg_members ?? '—' }} members
-        </p>
+        <template #header>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold">Recent households</h2>
+            <USelect
+              v-model="recentHouseholdsLimit"
+              :items="limitOptions"
+              size="xs"
+              class="w-24"
+              aria-label="How many recent households to show"
+            />
+          </div>
+        </template>
+        <div v-if="recentHouseholdsPending" class="flex justify-center py-6">
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-5 animate-spin text-gray-400"
+          />
+        </div>
+        <ul
+          v-else-if="recentHouseholds.length > 0"
+          class="divide-y divide-gray-100 dark:divide-gray-800"
+        >
+          <li
+            v-for="household in recentHouseholds"
+            :key="household.id"
+            class="flex items-center justify-between gap-2 py-2 text-sm"
+          >
+            <NuxtLink
+              :to="`/households/${household.id}`"
+              class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+            >
+              {{ household.name || 'Unnamed household' }}
+            </NuxtLink>
+            <span class="shrink-0 text-xs text-gray-500">
+              {{ household.head_name || 'No head' }} ·
+              {{ household.member_count ?? 0 }} members ·
+              {{ recentDate(household.created_at) }}
+            </span>
+          </li>
+        </ul>
+        <p v-else class="py-2 text-sm text-gray-500">No households on record yet.</p>
         <UButton
-          to="/households"
+          to="/households?sort=created"
           size="xs"
           variant="ghost"
-          label="Open household list"
+          label="See all households"
           class="mt-2"
         />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">
-          {{ summary?.family.unlinked_people ?? '—' }}
-        </p>
-        <p class="text-xs text-gray-500">People not in any family</p>
-        <UButton
-          to="/people?household=unlinked"
-          size="xs"
-          variant="ghost"
-          label="Show them"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ pins.length }}</p>
-        <p class="text-xs text-gray-500">Households + people pinned on the map</p>
-        <UButton to="/map" size="xs" variant="ghost" label="Open full map" class="mt-2" />
       </UCard>
     </div>
 

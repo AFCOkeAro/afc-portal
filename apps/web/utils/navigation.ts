@@ -72,7 +72,7 @@ export const NAVIGATION_GROUPS: readonly NavigationGroupDef[] = [
   { key: 'outreach', label: 'Outreach', icon: 'i-lucide-radar', to: '/departments' },
   { key: 'welfare', label: 'Welfare', icon: 'i-lucide-heart-handshake', to: '/visitors' },
   { key: 'worship', label: 'Worship', icon: 'i-lucide-church', to: '/departments' },
-  { key: 'people', label: 'People', icon: 'i-lucide-users', to: '/people' },
+  { key: 'people', label: 'People', icon: 'i-lucide-users', to: '/people/dashboard' },
   { key: 'youth', label: 'Youth', icon: 'i-lucide-sparkles', to: '/campus' },
   // AFC-845: the section is Programs (routes stay /events; no URL churn).
   { key: 'events', label: 'Programs', icon: 'i-lucide-calendar-days', to: '/events' },
@@ -372,30 +372,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
 
-  // People — hub with three tabs (dashboard, people list, household list).
-  // Tags and worker claims live under Admin now: governed vocabularies
-  // and claim review are administrative surfaces, not the daily roster.
+  // People hub: one sidebar entry landing on the dashboard; the People /
+  // Household tabs on the pages do the rest. Tags and worker claims live
+  // under Admin now: governed vocabularies and claim review are
+  // administrative surfaces, not the daily roster.
   {
-    label: 'Dashboard',
+    label: 'People',
     to: '/people/dashboard',
-    icon: 'i-lucide-layout-dashboard',
-    requires: ['people', 'read'],
-    group: 'people',
-    inSidebar: true,
-  },
-  {
-    label: 'People list',
-    to: '/people',
     icon: 'i-lucide-users',
     requires: ['people', 'read'],
-    group: 'people',
-    inSidebar: true,
-  },
-  {
-    label: 'Household list',
-    to: '/households',
-    icon: 'i-lucide-house',
-    requires: ['households', 'read'],
     group: 'people',
     inSidebar: true,
   },
