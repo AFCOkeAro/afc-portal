@@ -790,7 +790,11 @@ function afc_handle_ystc_register() {
 		'emergency_contact_phone'  => $emergency_phone,
 	);
 	// The membership claim rides only when the membership step issued one.
-	// Without it the portal resolves surname + contact itself.
+	// Without it the portal resolves surname + contact itself. The event
+	// step always carries its own one-time Turnstile token: the claim
+	// path skips verification via tv, but the token-less path must pass
+	// the challenge itself.
+	$event_payload['turnstile_token'] = $turnstile;
 	if ( '' !== $membership_token ) {
 		$event_payload['membership_token'] = $membership_token;
 	}
