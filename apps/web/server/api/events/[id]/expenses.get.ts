@@ -22,6 +22,7 @@ const EXPENSE_FIELDS = [
   'category_other_label',
   'amount',
   'currency',
+  'funding_source',
   'spent_on',
   'receipt',
   'notes',

@@ -2,6 +2,7 @@
 import {
   COLLECTIONS,
   EXPENSE_CATEGORIES,
+  EXPENSE_FUNDING_SOURCE_LABELS,
   expenseFormSchema,
   PARTICIPANT_CATEGORIES,
   PARTICIPANT_CATEGORY_LABELS,
@@ -3023,9 +3024,39 @@ const expenseForm = ref({
   category_other_label: '',
   amount: '',
   currency: 'NGN',
+  funding_source: 'parent_church',
   spent_on: new Date().toISOString().slice(0, 10),
   notes: '',
 })
+
+const expenseFundingOptions = [
+  { label: 'Parent church', value: 'parent_church' },
+  { label: 'Youth group', value: 'youth_group' },
+  { label: 'Individual', value: 'individual' },
+]
+
+function expenseFundingLabel(row: ExpenseRow): string {
+  const key = String(row.funding_source ?? 'parent_church')
+  return (
+    EXPENSE_FUNDING_SOURCE_LABELS[key as keyof typeof EXPENSE_FUNDING_SOURCE_LABELS] ??
+    key.replace(/_/g, ' ')
+  )
+}
+
+/** Funding-source filter for the ledger; 'all' disables it. */
+const expenseFundingFilter = ref('all')
+const expenseFundingFilterOptions = [
+  { label: 'All sources', value: 'all' },
+  ...expenseFundingOptions,
+]
+const filteredExpenses = computed(() =>
+  expenseFundingFilter.value === 'all'
+    ? expenses.value
+    : expenses.value.filter(
+        (row: ExpenseRow) =>
+          String(row.funding_source ?? 'parent_church') === expenseFundingFilter.value,
+      ),
+)
 
 const expenseReceiptFile = ref<File | null>(null)
 const expenseReceiptName = ref('')
@@ -3090,7 +3121,7 @@ const expenseBreakdownPeak = computed(() =>
 )
 
 const expenseTotal = computed(() =>
-  expenses.value.reduce(
+  filteredExpenses.value.reduce(
     (sum: number, row: ExpenseRow) => sum + Number(row.amount ?? 0),
     0,
   ),
@@ -3322,6 +3353,7 @@ async function submitExpense(): Promise<void> {
     category_other_label: expenseForm.value.category_other_label || undefined,
     amount: expenseForm.value.amount,
     currency: expenseForm.value.currency,
+    funding_source: expenseForm.value.funding_source,
     spent_on: expenseForm.value.spent_on,
     notes: expenseForm.value.notes || undefined,
   })
@@ -3364,6 +3396,7 @@ async function submitExpense(): Promise<void> {
         : {}),
       amount: parsed.data.amount,
       currency: parsed.data.currency,
+      funding_source: parsed.data.funding_source,
       spent_on: parsed.data.spent_on,
       ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
       ...(receipt ? { receipt } : {}),
@@ -3374,6 +3407,7 @@ async function submitExpense(): Promise<void> {
       category_other_label: '',
       amount: '',
       currency: 'NGN',
+      funding_source: 'parent_church',
       spent_on: new Date().toISOString().slice(0, 10),
       notes: '',
     }
@@ -6393,6 +6427,13 @@ watch(
             <UIcon name="i-lucide-map-pin" class="mr-1 inline size-3" />{{ scopePill }}
           </span>
           <span class="ml-auto flex gap-2">
+            <USelect
+              v-model="expenseFundingFilter"
+              :items="expenseFundingFilterOptions"
+              size="sm"
+              aria-label="Filter expenses by funding source"
+              class="w-40"
+            />
             <UButton
               v-if="canRecordExpenses"
               size="sm"
@@ -6677,7 +6718,7 @@ watch(
           :description="expensesError"
         />
         <EmptyState
-          v-else-if="expenses.length === 0"
+          v-else-if="filteredExpenses.length === 0"
           title="No expenses recorded"
           description="Spend recorded against this programme will appear here."
         />
@@ -6691,12 +6732,13 @@ watch(
                   <th class="px-3 py-2 font-medium">Date</th>
                   <th class="px-3 py-2 font-medium">Category</th>
                   <th class="px-3 py-2 font-medium">Amount</th>
+                  <th class="px-3 py-2 font-medium">Funded by</th>
                   <th class="px-3 py-2 font-medium">Notes</th>
                   <th class="px-3 py-2 font-medium">Receipt</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="row in expenses" :key="row.id">
+                <tr v-for="row in filteredExpenses" :key="row.id">
                   <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
                     {{ formatDay(row.spent_on) }}
                   </td>
@@ -6705,6 +6747,9 @@ watch(
                   </td>
                   <td class="px-3 py-3 tabular-nums">
                     {{ formatExpenseAmount(row) }}
+                  </td>
+                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                    {{ expenseFundingLabel(row) }}
                   </td>
                   <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
                     {{ row.notes || '—' }}
@@ -6746,6 +6791,7 @@ watch(
                         : '—'
                     }}
                   </td>
+                  <td class="px-3 py-2" />
                   <td class="px-3 py-2" />
                   <td class="px-3 py-2" />
                 </tr>
@@ -7464,6 +7510,17 @@ watch(
               :error="expenseFieldErrors.category_other_label"
             >
               <UInput v-model="expenseForm.category_other_label" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Funded by"
+              required
+              :error="expenseFieldErrors.funding_source"
+            >
+              <USelect
+                v-model="expenseForm.funding_source"
+                :items="expenseFundingOptions"
+                class="w-full"
+              />
             </UFormField>
             <div class="grid gap-4 sm:grid-cols-2">
               <UFormField label="Amount" required :error="expenseFieldErrors.amount">

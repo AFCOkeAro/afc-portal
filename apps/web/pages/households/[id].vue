@@ -701,7 +701,10 @@ const sections = computed(() => [
               color="neutral"
               variant="ghost"
               label="Cancel"
-              @click="showLink = false; linkRole = undefined"
+              @click="
+                showLink = false
+                linkRole = undefined
+              "
             />
             <UButton
               label="Link member"

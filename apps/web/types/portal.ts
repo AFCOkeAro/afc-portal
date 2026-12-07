@@ -310,6 +310,8 @@ export interface ExpenseRow {
   /** Decimal string (numeric(12,2) is not a float); absent for non-finance roles. */
   amount?: string | number | null
   currency: string
+  /** Where the spend came from (0138); older cached rows may omit it. */
+  funding_source?: 'parent_church' | 'youth_group' | 'individual' | null
   spent_on: string
   receipt: string | null
   notes?: string | null
