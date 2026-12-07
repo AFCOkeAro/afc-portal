@@ -159,6 +159,36 @@ export default defineEventHandler(async (event) => {
       },
     })
   }
+  if (head.household) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'The head already belongs to a household — unlink them first',
+      data: {
+        code: 'validation_error',
+        fields: { head_id: 'The head already belongs to a household' },
+      },
+    })
+  }
+  // A person belongs to at most one household: anyone already linked stays
+  // where they are instead of being silently re-homed by a bulk action.
+  const freeRows = new Map<string, BulkPerson>()
+  for (const [id, row] of rows) {
+    if (row.household) {
+      skipped.push({ id, reason: 'already in a household — unlink first' })
+    } else {
+      freeRows.set(id, row)
+    }
+  }
+  if (freeRows.size === 0) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Everyone selected already belongs to a household',
+      data: {
+        code: 'validation_error',
+        fields: { person_ids: 'Select unlinked people' },
+      },
+    })
+  }
   const branch = resolveBranch(scope, head.branch)
   const created = await createItem<{ id: string | number }>(event, scope, 'households', {
     name:
@@ -170,7 +200,7 @@ export default defineEventHandler(async (event) => {
   })
   const householdId = String(created.id)
   const explicitRoles = form.action === 'create-household' ? (form.roles ?? {}) : {}
-  for (const [id, row] of rows) {
+  for (const [id, row] of freeRows) {
     try {
       await updateItem(event, scope, 'people', id, {
         household: householdId,

@@ -294,7 +294,9 @@ export default defineEventHandler(async (event) => {
       household
         ? household === 'unlinked'
           ? { household: { _null: true } }
-          : { household: { _eq: household } }
+          : household === 'linked'
+            ? { household: { _nnull: true } }
+            : { household: { _eq: household } }
         : undefined,
       departmentPersonIds ? { id: { _in: departmentPersonIds } } : undefined,
       tagPersonIds ? { id: { _in: tagPersonIds } } : undefined,
