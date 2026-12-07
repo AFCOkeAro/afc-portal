@@ -23,7 +23,7 @@ register(
   ),
 )
 
-const { diffProfileUpdates, isProfileComplete } =
+const { diffProfileSnapshot, diffProfileUpdates, isProfileComplete } =
   await import('../../packages/shared/src/profile-completeness.ts')
 
 describe('diffProfileUpdates', () => {
@@ -93,6 +93,36 @@ describe('claimed profile completeness', () => {
         address_country: 'Nigeria',
       }),
       true,
+    )
+  })
+})
+
+describe('diffProfileSnapshot', () => {
+  it('captures before and after for changed keys only', () => {
+    assert.deepEqual(
+      diffProfileSnapshot(
+        { first_name: 'Ada', phone: '+2348012345678', email: 'a@x.com' },
+        { first_name: 'Adaeze', phone: '+2348012345678', email: 'a@x.com' },
+        ['first_name', 'phone', 'email'],
+      ),
+      { first_name: { from: 'Ada', to: 'Adaeze' } },
+    )
+  })
+  it('agrees with diffProfileUpdates on the changed set', () => {
+    const existing = { a: '1', b: '2', c: null }
+    const next = { a: 'CHANGED', b: '2', c: '' }
+    const keys = ['a', 'b', 'c']
+    assert.deepEqual(
+      Object.keys(diffProfileSnapshot(existing, next, keys)),
+      diffProfileUpdates(existing, next, keys),
+    )
+  })
+  it('keeps nulls so decline can clear a newly set field', () => {
+    assert.deepEqual(
+      diffProfileSnapshot({ occupation: null }, { occupation: 'Teacher' }, [
+        'occupation',
+      ]),
+      { occupation: { from: null, to: 'Teacher' } },
     )
   })
 })

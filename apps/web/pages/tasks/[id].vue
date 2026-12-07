@@ -85,6 +85,76 @@ async function saveRaci(): Promise<void> {
 }
 
 const title = computed(() => String(data.value?.data?.title ?? 'Task'))
+
+/* Verification compare (AFC-1403): person review tasks carry the
+ * before/after snapshot captured pre-write. Approve confirms the live
+ * values; decline restores the `from` side. Both clear the review flag
+ * and close the task through the resolve endpoint. */
+const taskRow = computed(() => (data.value?.data ?? {}) as Record<string, unknown>)
+const isPersonReview = computed(
+  () =>
+    taskRow.value.related_type === 'person' &&
+    typeof taskRow.value.related_id === 'string' &&
+    taskRow.value.related_id !== '' &&
+    ['todo', 'in_progress', 'blocked'].includes(String(taskRow.value.status ?? '')),
+)
+const reviewSnapshot = computed(
+  (): Record<string, { from?: unknown; to?: unknown }> | null => {
+    const snap: unknown = taskRow.value.review_snapshot
+    return snap && typeof snap === 'object'
+      ? (snap as Record<string, { from?: unknown; to?: unknown }>)
+      : null
+  },
+)
+const reviewRows = computed(() => {
+  const snap: Record<string, { from?: unknown; to?: unknown }> | null =
+    reviewSnapshot.value
+  if (!snap) return []
+  return Object.entries(snap).map(([field, sides]) => ({
+    field,
+    label: field
+      .split('_')
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(' '),
+    from: sides?.from ?? null,
+    to: sides?.to ?? null,
+  }))
+})
+const resolveBusy = ref(false)
+const declineReason = ref('')
+const showDecline = ref(false)
+
+function renderValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—'
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
+async function resolveReview(decision: 'approve' | 'decline') {
+  error.value = ''
+  if (decision === 'decline' && declineReason.value.trim().length < 3) {
+    error.value = 'Give a reason so the record shows why the details were restored.'
+    return
+  }
+  resolveBusy.value = true
+  try {
+    await api.post(`/api/tasks/${id}/resolve`, {
+      decision,
+      ...(decision === 'decline' ? { reason: declineReason.value.trim() } : {}),
+    })
+    declineReason.value = ''
+    showDecline.value = false
+    await refresh()
+  } catch (cause) {
+    error.value = (cause as { message?: string }).message ?? 'Could not settle the review'
+  } finally {
+    resolveBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -139,6 +209,101 @@ const title = computed(() => String(data.value?.data?.title ?? 'Task'))
             <dd class="mt-1">{{ data.data.description ?? '—' }}</dd>
           </div>
         </dl>
+      </UCard>
+
+      <UCard v-if="isPersonReview">
+        <template #header>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-semibold">Verification compare</h2>
+            <UButton
+              :to="`/people/${taskRow.related_id}`"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              icon="i-lucide-external-link"
+              label="Open person record"
+            />
+          </div>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Member-supplied values are already live. Approve confirms them; decline
+            restores the previous values.
+          </p>
+        </template>
+        <UAlert
+          v-if="error"
+          class="mb-3"
+          color="error"
+          variant="subtle"
+          title="Could not settle the review"
+          :description="error"
+        />
+        <p v-if="reviewRows.length === 0" class="text-sm text-gray-500">
+          New record — nothing was overwritten, so there is nothing to compare. Approve to
+          clear the review flag or decline with a reason.
+        </p>
+        <div v-else class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                <th class="py-1 pr-3">Field</th>
+                <th class="py-1 pr-3">Was</th>
+                <th class="py-1">Now</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in reviewRows" :key="row.field">
+                <td class="py-2 pr-3 font-medium">{{ row.label }}</td>
+                <td class="py-2 pr-3 whitespace-pre-line text-gray-500">
+                  {{ renderValue(row.from) }}
+                </td>
+                <td class="py-2 whitespace-pre-line">{{ renderValue(row.to) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <PermissionGate :collection="COLLECTIONS.tasks" action="update">
+          <div class="mt-4 flex flex-wrap gap-2">
+            <UButton
+              label="Approve"
+              color="primary"
+              icon="i-lucide-check"
+              :loading="resolveBusy"
+              @click="resolveReview('approve')"
+            />
+            <UButton
+              v-if="!showDecline"
+              label="Decline"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-undo-2"
+              @click="showDecline = true"
+            />
+          </div>
+          <div v-if="showDecline" class="mt-3 space-y-2">
+            <UFormField label="Reason" name="decline_reason" required>
+              <UTextarea
+                v-model="declineReason"
+                :rows="2"
+                placeholder="Why are the previous values being restored?"
+                class="w-full"
+              />
+            </UFormField>
+            <div class="flex gap-2">
+              <UButton
+                label="Confirm decline"
+                color="error"
+                :loading="resolveBusy"
+                @click="resolveReview('decline')"
+              />
+              <UButton
+                label="Cancel"
+                color="neutral"
+                variant="ghost"
+                @click="showDecline = false"
+              />
+            </div>
+          </div>
+        </PermissionGate>
       </UCard>
 
       <UCard>

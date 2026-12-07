@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import {
-  diffProfileUpdates,
+  diffProfileSnapshot,
   isProfileVerificationDue,
   missingProfileFields,
   phoneSchema,
@@ -289,7 +289,8 @@ export default defineEventHandler(async (event) => {
   if (missing.length === 0) {
     updates.profile_verified_at = new Date().toISOString()
     merged.profile_verified_at = updates.profile_verified_at
-    const changed = diffProfileUpdates(existing, merged, FIELD_KEYS)
+    const snapshot = diffProfileSnapshot(existing, merged, FIELD_KEYS)
+    const changed = Object.keys(snapshot)
     if (changed.length > 0) {
       const review = await flagProfileForReview(event, serverToken, {
         personId,
@@ -301,6 +302,7 @@ export default defineEventHandler(async (event) => {
             ? existing.branch
             : null,
         changedFields: changed,
+        snapshot,
         source: 'member_self_service',
       })
       reviewPending = review.flagged || reviewPending
