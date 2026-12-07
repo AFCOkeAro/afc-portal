@@ -83,30 +83,29 @@ export async function writeSessionSpeakers(
   sessionId: string,
   speakerIds: string[],
 ): Promise<void> {
-  const existing = await directusFetch<{ data: Array<{ speaker: string }> }>(
-    event,
-    '/items/attendance_session_speakers',
-    {
-      accessToken,
-      query: { filter: { session: { _eq: sessionId } }, fields: 'speaker', limit: -1 },
-    },
-  ).catch(() => ({ data: [] as Array<{ speaker: string }> }))
+  const existing = await directusFetch<{
+    data: Array<{ id: string | number; speaker: string }>
+  }>(event, '/items/attendance_session_speakers', {
+    accessToken,
+    query: { filter: { session: { _eq: sessionId } }, fields: 'id,speaker', limit: -1 },
+  }).catch(() => ({ data: [] as Array<{ id: string | number; speaker: string }> }))
   const ids = [...new Set(speakerIds.map(String).filter(Boolean))]
-  const oldIds = new Set((existing.data ?? []).map((row) => String(row.speaker)))
+  const oldBySpeaker = new Map(
+    (existing.data ?? []).map((row) => [String(row.speaker), String(row.id)]),
+  )
   for (const speaker of ids) {
-    if (oldIds.has(speaker)) continue
+    if (oldBySpeaker.has(speaker)) continue
     await directusFetch(event, '/items/attendance_session_speakers', {
       method: 'POST',
       accessToken,
       body: { session: sessionId, speaker },
     })
   }
-  for (const speaker of oldIds) {
+  for (const [speaker, rowId] of oldBySpeaker) {
     if (ids.includes(speaker)) continue
-    await directusFetch(event, '/items/attendance_session_speakers', {
+    await directusFetch(event, `/items/attendance_session_speakers/${rowId}`, {
       method: 'DELETE',
       accessToken,
-      query: { filter: { session: { _eq: sessionId }, speaker: { _eq: speaker } } },
     })
   }
 }
@@ -214,30 +213,29 @@ export async function writeActivitySpeakers(
   activityId: string,
   speakerIds: string[],
 ): Promise<void> {
-  const existing = await directusFetch<{ data: Array<{ speaker: string }> }>(
-    event,
-    '/items/session_activity_speakers',
-    {
-      accessToken,
-      query: { filter: { activity: { _eq: activityId } }, fields: 'speaker', limit: -1 },
-    },
-  ).catch(() => ({ data: [] as Array<{ speaker: string }> }))
+  const existing = await directusFetch<{
+    data: Array<{ id: string | number; speaker: string }>
+  }>(event, '/items/session_activity_speakers', {
+    accessToken,
+    query: { filter: { activity: { _eq: activityId } }, fields: 'id,speaker', limit: -1 },
+  }).catch(() => ({ data: [] as Array<{ id: string | number; speaker: string }> }))
   const ids = [...new Set(speakerIds.map(String).filter(Boolean))]
-  const oldIds = new Set((existing.data ?? []).map((row) => String(row.speaker)))
+  const oldBySpeaker = new Map(
+    (existing.data ?? []).map((row) => [String(row.speaker), String(row.id)]),
+  )
   for (const speaker of ids) {
-    if (oldIds.has(speaker)) continue
+    if (oldBySpeaker.has(speaker)) continue
     await directusFetch(event, '/items/session_activity_speakers', {
       method: 'POST',
       accessToken,
       body: { activity: activityId, speaker },
     })
   }
-  for (const speaker of oldIds) {
+  for (const [speaker, rowId] of oldBySpeaker) {
     if (ids.includes(speaker)) continue
-    await directusFetch(event, '/items/session_activity_speakers', {
+    await directusFetch(event, `/items/session_activity_speakers/${rowId}`, {
       method: 'DELETE',
       accessToken,
-      query: { filter: { activity: { _eq: activityId }, speaker: { _eq: speaker } } },
     })
   }
 }
