@@ -1,5 +1,9 @@
 import type { H3Event } from 'h3'
-import { canonicalPhoneDigits, diffProfileUpdates, normalizePhoneE164 } from '@afc/shared'
+import {
+  canonicalPhoneDigits,
+  diffProfileSnapshot,
+  normalizePhoneE164,
+} from '@afc/shared'
 import { flagProfileForReview } from '../../utils/profile-review'
 import { z } from 'zod'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
@@ -902,7 +906,8 @@ export default defineEventHandler(async (event) => {
         }
       }
     }
-    const changed = diffProfileUpdates(stored, supersede, Object.keys(supersede))
+    const snapshot = diffProfileSnapshot(stored, supersede, Object.keys(supersede))
+    const changed = Object.keys(snapshot)
     try {
       await directusFetch(event, `/items/people/${exact.id}`, {
         method: 'PATCH',
@@ -920,6 +925,7 @@ export default defineEventHandler(async (event) => {
             displayName: `${form.first_name} ${form.last_name}`,
             branchId: typeof supersede.branch === 'string' ? supersede.branch : null,
             changedFields: changed,
+            snapshot,
             source: 'membership_intake',
           })
         : { flagged: false, taskId: null }

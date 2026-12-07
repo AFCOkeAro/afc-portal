@@ -27,6 +27,8 @@ interface FlagOptions {
   branchId: string | null
   changedFields: string[]
   source: ProfileReviewSource
+  /** Before/after values for the changed fields, captured pre-write. */
+  snapshot?: Record<string, { from: unknown; to: unknown }>
 }
 
 const OPEN_TASK_STATUSES = ['todo', 'in_progress', 'blocked'] as const
@@ -64,7 +66,19 @@ export async function flagProfileForReview(
         },
       },
     ).catch(() => null)
-    if (open?.data?.[0]) return { flagged: true, taskId: String(open.data[0].id) }
+    if (open?.data?.[0]) {
+      // A repeat submit refreshes the compare view on the still-open task
+      // rather than filing a second one; a missing snapshot stays missing.
+      const taskId = String(open.data[0].id)
+      if (options.snapshot && Object.keys(options.snapshot).length > 0) {
+        await directusFetch(event, `/items/tasks/${taskId}`, {
+          method: 'PATCH',
+          accessToken: serverToken,
+          body: { review_snapshot: options.snapshot },
+        }).catch(() => null)
+      }
+      return { flagged: true, taskId }
+    }
 
     if (!options.branchId) return { flagged: true, taskId: null }
 
@@ -105,6 +119,11 @@ export async function flagProfileForReview(
         priority: 'normal',
         related_type: 'person',
         related_id: options.personId,
+        // The compare view reads this; decline restores the `from` side.
+        // Absent on new records (nothing to compare) — never a failure.
+        ...(options.snapshot && Object.keys(options.snapshot).length > 0
+          ? { review_snapshot: options.snapshot }
+          : {}),
         // No created_at/updated_at: the table defaults them, and the app
         // grant intentionally excludes those columns (least privilege).
         created_by: null,

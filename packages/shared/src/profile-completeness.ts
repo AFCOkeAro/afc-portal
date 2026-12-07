@@ -108,12 +108,30 @@ export function diffProfileUpdates(
   next: Record<string, unknown>,
   keys: readonly string[],
 ): string[] {
+  return Object.keys(diffProfileSnapshot(existing, next, keys))
+}
+
+/**
+ * Before/after snapshot for the changed keys: `{ field: { from, to } }`.
+ * Captured BEFORE the overwrite write so the review task can render
+ * was-vs-now and decline can restore the `from` side. Values ride through
+ * as stored (JSONB-safe primitives); comparison follows diffProfileUpdates
+ * exactly — one rule, one implementation.
+ */
+export function diffProfileSnapshot(
+  existing: Record<string, unknown>,
+  next: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, { from: unknown; to: unknown }> {
   const empty = (value: unknown): boolean =>
     value === null || value === undefined || String(value).trim() === ''
-  return keys.filter((key) => {
-    const before = existing[key]
-    const after = next[key]
-    if (empty(before) && empty(after)) return false
-    return String(before ?? '').trim() !== String(after ?? '').trim()
-  })
+  const snapshot: Record<string, { from: unknown; to: unknown }> = {}
+  for (const key of keys) {
+    const before = existing[key] ?? null
+    const after = next[key] ?? null
+    if (empty(before) && empty(after)) continue
+    if (String(before ?? '').trim() === String(after ?? '').trim()) continue
+    snapshot[key] = { from: before, to: after }
+  }
+  return snapshot
 }
