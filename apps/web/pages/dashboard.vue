@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { DashboardData } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -102,6 +103,7 @@ function formatDate(value: string | null | undefined): string {
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="dashboard" active="/dashboard" />
 
     <SectionNav v-if="data && !error" :sections="sections" />
 

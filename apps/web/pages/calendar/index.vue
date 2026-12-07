@@ -9,6 +9,7 @@ import {
   todayISO,
 } from '~/utils/calendar-ranges'
 import type { CalendarView, CalendarViewItem } from '~/utils/calendar-ranges'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -234,6 +235,7 @@ const stripItems = computed(() => {
       title="Calendar"
       description="Services, events, programmes and celebrations in your scope. Select an entry for its detail."
     />
+    <SectionHubTabs group="dashboard" active="/calendar" />
 
     <DashboardStrip :items="stripItems" />
 

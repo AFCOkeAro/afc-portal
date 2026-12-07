@@ -5,6 +5,7 @@ import type {
   AttendanceReportPeriod,
   BranchSummary,
 } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -147,6 +148,7 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="worship" active="/attendance/report" />
 
     <UCard>
       <div class="grid grid-cols-4 gap-2 sm:gap-3">

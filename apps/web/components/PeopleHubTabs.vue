@@ -11,6 +11,7 @@ defineProps<{
 }>()
 
 const tabs = [
+  { label: 'Dashboard', to: '/people/dashboard', key: 'dashboard' },
   { label: 'People', to: '/people', key: 'people' },
   { label: 'Household', to: '/households', key: 'households' },
 ] as const

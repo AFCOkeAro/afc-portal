@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { TriggerChainView } from '~/components/WorkflowTriggerChain.vue'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Workflow trigger-chain preview (AFC-868, sample: Upon Joining a Group).
@@ -92,6 +93,7 @@ function applyFilters(): void {
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="office" active="/workflows" />
 
     <PermissionGate :collection="COLLECTIONS.communications" action="read">
       <div class="mb-4 grid max-w-2xl gap-3 sm:grid-cols-2">

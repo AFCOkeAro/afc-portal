@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -76,6 +77,7 @@ async function pauseAll(): Promise<void> {
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="communications" active="/hardening/status" />
 
     <UAlert
       v-if="error"

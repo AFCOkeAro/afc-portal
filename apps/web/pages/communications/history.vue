@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Communication history for staff (comms history UI).
@@ -165,6 +166,7 @@ const statusOptions = [
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="communications" active="/communications/history" />
 
     <PermissionGate :collection="COLLECTIONS.communications" action="read">
       <div class="mb-4 grid max-w-4xl gap-3 sm:grid-cols-5">

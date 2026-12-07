@@ -2,6 +2,7 @@
 import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, Paginated } from '~/types/portal'
 import type { FinancialRecordRow } from '~/types/finance'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: ['staff', 'finance'] })
 
@@ -167,6 +168,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
         </div>
       </template>
     </PageHeader>
+    <SectionHubTabs group="finance" active="/finance/records" />
 
     <UAlert
       v-if="!amountsVisible"

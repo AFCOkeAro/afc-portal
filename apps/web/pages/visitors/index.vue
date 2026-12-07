@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, Paginated, VisitorRow } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -233,6 +234,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="welfare" active="/visitors" />
 
     <CustomFormRenderer module="visitors" class="mt-4" />
 

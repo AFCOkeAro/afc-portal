@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ApiRequestError } from '~/composables/useApi'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -201,6 +202,7 @@ onMounted(() => {
       title="Map"
       description="Zones, branches, BSCs, households and people with the links between them."
     />
+    <SectionHubTabs group="dashboard" active="/map" />
 
     <UCard class="mt-4">
       <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-5">

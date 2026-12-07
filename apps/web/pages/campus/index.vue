@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -55,6 +56,7 @@ const sections = [
       title="Campus care"
       description="WAEC/UTME coaching, student care, AFCF handshake, financial support and NYSC — one church database, campus segment."
     />
+    <SectionHubTabs group="youth" active="/campus" />
 
     <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <PermissionGate

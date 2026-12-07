@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 /**
  * My invitations + member self-service (AFC-527, wireframes v3 screen 9,
  * US-E2 + member self-service).
@@ -118,6 +119,7 @@ async function withdraw(id: string): Promise<void> {
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="events" active="/me/invitations" />
 
     <DashboardStrip :items="stripItems" />
 

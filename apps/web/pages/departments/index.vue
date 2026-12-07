@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { BranchSummary, DepartmentRow } from '~/types/portal'
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -153,6 +154,7 @@ const branchOptions = computed(() => [
       title="Departments"
       description="Ministry departments and their members, within the branches this account can see. Area-wide departments carry no branch."
     />
+    <SectionHubTabs group="office" active="/departments" />
 
     <DashboardStrip :items="stripItems" />
 

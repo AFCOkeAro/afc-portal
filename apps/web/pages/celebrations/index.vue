@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CELEBRATION_TYPES, CELEBRATION_VISIBILITIES, COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, CelebrationRow, Paginated } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Celebrations feed (AFC-538 finding 4, US-C4 AC1, owner: CTO MediaTech).
@@ -231,6 +232,7 @@ function formatDate(value: string, recurring: boolean): string {
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="welfare" active="/celebrations" />
 
     <DashboardStrip :items="stripItems" />
 

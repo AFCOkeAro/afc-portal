@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS, type CollectionName } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Prior-year CSV import (AFC-485).
@@ -169,6 +170,7 @@ function resetResult(): void {
 
 <template>
   <div>
+    <SectionHubTabs group="admin" active="/imports" />
     <header class="mb-6">
       <h1 class="text-xl font-semibold">Data import</h1>
       <p class="mt-1 text-sm text-gray-500">

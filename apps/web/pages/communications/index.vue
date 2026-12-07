@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Delivery-log list for staff (AFC-527, US-C2 AC4 + data-model-v4 §5.1).
@@ -172,6 +173,7 @@ const statusOptions = [
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="communications" active="/communications" />
 
     <DashboardStrip :items="stripItems" />
 

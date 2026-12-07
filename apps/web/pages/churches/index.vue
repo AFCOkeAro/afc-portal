@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { BranchSummary, BscSummary, ZoneSummary } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Merged Churches surface (AFC-672).
@@ -290,6 +291,7 @@ function clearFilters(): void {
       title="Churches"
       description="Zones, branches and Bible Study Centres in one place. Oke-Aro is the Area and Oke Aro zonal headquarters; zonal HQ branches are marked on the map. Rows without coordinates are listed below — never plotted at 0,0."
     />
+    <SectionHubTabs group="worship" active="/churches" />
 
     <DashboardStrip :items="stripItems" />
 

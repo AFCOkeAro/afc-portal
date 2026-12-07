@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { BLESSING_TYPES, COLLECTIONS } from '@afc/shared'
 import type { BlessingBreakdownRow, BlessingRow, BranchSummary } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -191,6 +192,7 @@ function formatDate(value: string): string {
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="worship" active="/blessings" />
 
     <CustomFormRenderer module="blessings" class="mt-4" />
 

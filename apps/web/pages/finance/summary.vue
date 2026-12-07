@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FinanceSummary } from '~/types/finance'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: ['staff', 'finance'] })
 
@@ -95,6 +96,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
         </div>
       </template>
     </PageHeader>
+    <SectionHubTabs group="finance" active="/finance/summary" />
 
     <UAlert
       v-if="error"

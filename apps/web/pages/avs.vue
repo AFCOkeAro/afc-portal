@@ -4,6 +4,7 @@ import {
   OUTREACH_LOCATION_CATEGORIES,
   OUTREACH_LOCATION_OWNERSHIP,
 } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * AVS — outreach mission fields (AFC-841) with AFC-900 tabs.
@@ -380,6 +381,7 @@ watch(secretaryLocationId, (id: string) => {
       title="AVS"
       description="Outreach mission fields — the Outreach List of visited locations plus their assigned secretaries."
     />
+    <SectionHubTabs group="outreach" active="/avs" />
     <nav aria-label="AVS sections" class="mt-4">
       <div
         class="flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"

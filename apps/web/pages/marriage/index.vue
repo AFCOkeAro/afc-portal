@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Single Marriage section (AFC-898): matters, the pipeline and the conducted
@@ -219,6 +220,7 @@ const reportTotal = computed(
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="family" active="/marriage" />
 
     <nav aria-label="Marriage sections" class="mt-4">
       <div

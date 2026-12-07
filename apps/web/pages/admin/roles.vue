@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 /**
  * Roles & permissions admin (AFC-669): modules, bundles, custom roles and
  * assignment — replacing the old redirect-to-Directus stub.
@@ -623,6 +624,7 @@ await useAsyncData('admin-zones-branches', async () => {
       title="Roles & permissions"
       description="Modules, assignable bundles, custom roles and who holds them."
     />
+    <SectionHubTabs group="admin" active="/admin/roles" />
 
     <div v-if="loading" class="flex justify-center py-16">
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />

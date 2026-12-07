@@ -8,6 +8,7 @@ import {
   type WorshipTemplate,
 } from '@afc/shared'
 import type { BranchSummary } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -122,6 +123,7 @@ async function submitPlan(): Promise<void> {
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="events" active="/services/templates" />
 
     <PermissionGate :collection="COLLECTIONS.sundayServices" action="read">
       <UAlert

@@ -2,6 +2,7 @@
 import { COLLECTIONS } from '@afc/shared'
 import type { CollectionName, PermissionAction } from '@afc/shared'
 import type { CustomFormRow } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
  * Forms hub (AFC-840 phase 1, AFC-897): every data-entry point in one directory.
@@ -139,6 +140,7 @@ const canManageCustomForms = computed(() =>
         />
       </template>
     </PageHeader>
+    <SectionHubTabs group="office" active="/forms" />
 
     <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <UCard v-for="card in visibleCards" :key="card.to">

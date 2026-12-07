@@ -5,6 +5,7 @@ import {
   YOUTH_EMPLOYMENT_STATUSES,
 } from '@afc/shared'
 import type { BranchSummary, Paginated, YouthRow } from '~/types/portal'
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -191,6 +192,7 @@ const statusOptions = [
         </PermissionGate>
       </template>
     </PageHeader>
+    <SectionHubTabs group="youth" active="/youth" />
 
     <DashboardStrip :items="stripItems" />
 
