@@ -119,7 +119,7 @@ interface LoginAccount {
   member_person: string | null
 }
 
-async function findLogin(
+export async function findLogin(
   event: DirectusEvent,
   serverToken: string,
   personId: string,
