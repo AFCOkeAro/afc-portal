@@ -95,7 +95,39 @@ const submitted = ref<{
   ticket_code: string | null
   registration_status: string
   confirmation?: 'sent' | 'failed' | 'skipped'
+  identity?: {
+    status: string
+    login_email_sent: boolean
+    welcome_email_sent: boolean
+    account_exists: boolean
+    message: string
+  } | null
 } | null>(null)
+
+/** Next-step panel copy for the identity outcome behind the registration. */
+const identityTitle = computed(() => {
+  const status = submitted.value?.identity?.status
+  if (status === 'linked') return 'We found your record'
+  if (status === 'created') return 'Membership created'
+  if (status === 'member-claim') return 'Membership linked'
+  return 'Registration received'
+})
+const identityColor = computed(() => {
+  const outcome = submitted.value?.identity
+  if (!outcome) return 'neutral' as const
+  if (
+    outcome.status === 'linked' ||
+    outcome.status === 'created' ||
+    outcome.status === 'member-claim'
+  ) {
+    return outcome.login_email_sent ||
+      outcome.welcome_email_sent ||
+      outcome.account_exists
+      ? ('success' as const)
+      : ('warning' as const)
+  }
+  return 'neutral' as const
+})
 const errorMessage = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 
@@ -340,6 +372,7 @@ async function submit() {
       ticket_code: body.ticket_code ?? null,
       registration_status: body.registration_status ?? 'pending',
       confirmation: body.confirmation,
+      identity: body.identity ?? null,
     }
   } catch {
     errorMessage.value = 'The registration could not be submitted.'
@@ -366,6 +399,13 @@ interface RegistrationPostResult {
   ticket_code?: string | null
   registration_status?: string
   confirmation?: 'sent' | 'failed' | 'skipped'
+  identity?: {
+    status: string
+    login_email_sent: boolean
+    welcome_email_sent: boolean
+    account_exists: boolean
+    message: string
+  } | null
   statusMessage?: string
   message?: string
   data?: { fields?: Record<string, string> }
@@ -447,6 +487,14 @@ async function postRegistration(
         >
           A confirmation email has been sent — check your inbox for the ticket code.
         </p>
+        <UAlert
+          v-if="submitted.identity"
+          class="mt-3 text-left"
+          :color="identityColor"
+          variant="subtle"
+          :title="identityTitle"
+          :description="submitted.identity.message"
+        />
       </div>
     </UCard>
 
@@ -705,6 +753,13 @@ async function postRegistration(
               <dd>{{ form.consent_whatsapp ? 'Yes' : 'No' }}</dd>
             </div>
           </dl>
+          <UAlert
+            class="mt-4"
+            color="info"
+            variant="subtle"
+            title="What happens next"
+            description="We check these details against church records. If we find you, this registration links to your record and we email you a sign-in link; otherwise we create your membership record. Either way your event place is booked right away — nothing waits on verification."
+          />
         </div>
 
         <UAlert

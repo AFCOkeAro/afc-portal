@@ -11,6 +11,10 @@ import { DirectusAuthError, directusFetch } from '../utils/directus'
 import { isEventId } from '../utils/event-ids'
 import { verifyMembershipToken } from '../utils/membership-token'
 import {
+  resolveRegistrationIdentity,
+  type RegistrationIdentity,
+} from '../utils/registration-identity'
+import {
   checkPublicRateLimit,
   evictExpiredPublicRateLimitBuckets,
   resolveRateLimitKey,
@@ -299,6 +303,34 @@ export default defineEventHandler(async (event) => {
     await verifyTurnstileIfConfigured(event, rawBody)
   }
 
+  // Identity resolution state (AFC-1403 §8). A membership claim already
+  // names the person; otherwise the event form resolves surname + contact
+  // itself AFTER the seat is safely written — identity work never blocks
+  // the registration.
+  let identityPid: string | null = membershipClaim?.pid ?? null
+  let identity: RegistrationIdentity = membershipClaim
+    ? {
+        status: 'member-claim',
+        pid: membershipClaim.pid,
+        loginEmailSent: false,
+        welcomeEmailSent: false,
+        accountExists: false,
+        message:
+          'Your membership record is linked to this registration. Sign in at the member portal to manage it.',
+      }
+    : {
+        status: 'unmatched',
+        pid: null,
+        loginEmailSent: false,
+        welcomeEmailSent: false,
+        accountExists: false,
+        message:
+          'Your event place is booked. The church office will link your membership record.',
+      }
+  const siteUrl = String(
+    config.public?.siteUrl ?? config.siteUrl ?? 'https://afc.afcokearo.org',
+  ).replace(/\/+$/, '')
+
   const eventRow = await loadPublicEvent(event, publicToken, form.event)
   if (!eventRow) {
     // 404, not 403: an anonymous caller is not told whether an internal event
@@ -443,8 +475,38 @@ export default defineEventHandler(async (event) => {
   if (replay) {
     if (membershipClaim) {
       await linkRegistrationToPerson(event, serverToken, replay.id, membershipClaim.pid)
+    } else {
+      // A retry heals a crash between the seat write and identity work:
+      // the match re-resolves and links without re-mailing (mails only
+      // ever go out on creation).
+      identity = await resolveRegistrationIdentity(event, serverToken, siteUrl, {
+        firstName: form.registrant_first_name,
+        surname: form.registrant_last_name,
+        phone: form.phone ?? '',
+        email: form.email ?? '',
+        dateOfBirth: form.date_of_birth ?? '',
+        ageGroup: form.age_group,
+        branchId: null,
+        guardianName: form.guardian_name ?? '',
+        guardianPhone: form.guardian_phone ?? '',
+        guardianEmail: form.guardian_email ?? '',
+        consentWhatsapp: form.consent_whatsapp === true,
+      })
+      identityPid = identity.pid
+      if (identityPid) {
+        await directusFetch(event, `/items/event_registrations/${replay.id}`, {
+          method: 'PATCH',
+          accessToken: serverToken,
+          body: { person: identityPid },
+        }).catch(() => null)
+      }
     }
-    return { ...replay, replay: true as const, confirmation: 'skipped' as const }
+    return {
+      ...replay,
+      replay: true as const,
+      confirmation: 'skipped' as const,
+      identity: summarizeIdentity(identity),
+    }
   }
 
   // The public form sends the human branch code (e.g. OKE-ARO) while
@@ -465,6 +527,33 @@ export default defineEventHandler(async (event) => {
   )
   if (membershipClaim) {
     await linkRegistrationToPerson(event, serverToken, created.id, membershipClaim.pid)
+  } else {
+    // Identity resolution runs only now — the seat is safe, so a person
+    // write or mail failure degrades to `unmatched`, never to a lost seat.
+    identity = await resolveRegistrationIdentity(event, serverToken, siteUrl, {
+      firstName: form.registrant_first_name,
+      surname: form.registrant_last_name,
+      phone: form.phone ?? '',
+      email: form.email ?? '',
+      dateOfBirth: form.date_of_birth ?? '',
+      ageGroup: form.age_group,
+      branchId:
+        typeof form.branch === 'string' && BRANCH_UUID.test(form.branch)
+          ? form.branch
+          : null,
+      guardianName: form.guardian_name ?? '',
+      guardianPhone: form.guardian_phone ?? '',
+      guardianEmail: form.guardian_email ?? '',
+      consentWhatsapp: form.consent_whatsapp === true,
+    })
+    identityPid = identity.pid
+    if (identityPid) {
+      await directusFetch(event, `/items/event_registrations/${created.id}`, {
+        method: 'PATCH',
+        accessToken: serverToken,
+        body: { person: identityPid },
+      }).catch(() => null)
+    }
   }
 
   // Immediate team (board request): every registration lands on a team at
@@ -473,10 +562,10 @@ export default defineEventHandler(async (event) => {
   let assignedTeamName: string | null = null
   try {
     let gender: string | null = null
-    if (membershipClaim) {
+    if (identityPid) {
       const personRow = await directusFetch<{ data: { gender: string | null } }>(
         event,
-        `/items/people/${membershipClaim.pid}`,
+        `/items/people/${identityPid}`,
         { accessToken: serverToken, query: { fields: 'gender' } },
       ).catch(() => null)
       gender = personRow?.data?.gender ?? null
@@ -556,10 +645,10 @@ export default defineEventHandler(async (event) => {
   const whatsappEnv = resolveWhatsappEnv(useRuntimeConfig(event))
   const templateRef = await readTicketWhatsappTemplate(event, serverToken)
   const preliminaryRecipient = resolveTicketWhatsappRecipient(form, null)
-  let personConsent = membershipClaim
-    ? await readPersonWhatsappConsent(event, serverToken, membershipClaim.pid)
+  let personConsent = identityPid
+    ? await readPersonWhatsappConsent(event, serverToken, identityPid)
     : null
-  if (!membershipClaim && preliminaryRecipient.phone) {
+  if (!identityPid && preliminaryRecipient.phone) {
     // Event-only registration: record the public opt-in/refusal against the
     // contact hash, then read it back. A failed write fails closed (no send).
     const wrote = await writeContactWhatsappConsent(
@@ -630,7 +719,7 @@ export default defineEventHandler(async (event) => {
       : undefined,
   })
 
-  return { ...created, confirmation }
+  return { ...created, confirmation, identity: summarizeIdentity(identity) }
 })
 
 /**
@@ -1578,4 +1667,25 @@ async function linkRegistrationToPerson(
 
 function normalizePhoneDigits(value: string | undefined): string {
   return canonicalPhoneDigits(value)
+}
+
+/**
+ * The public shape of identity resolution: status + mail flags + the
+ * next-step message. The person id stays server-side — the response
+ * confirms a match, never which row.
+ */
+function summarizeIdentity(identity: RegistrationIdentity): {
+  status: RegistrationIdentity['status']
+  login_email_sent: boolean
+  welcome_email_sent: boolean
+  account_exists: boolean
+  message: string
+} {
+  return {
+    status: identity.status,
+    login_email_sent: identity.loginEmailSent,
+    welcome_email_sent: identity.welcomeEmailSent,
+    account_exists: identity.accountExists,
+    message: identity.message,
+  }
 }
