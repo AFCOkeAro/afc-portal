@@ -85,8 +85,10 @@ const branches = computed(() => branchesData.value ?? [])
 const bscs = computed(() => bscsData.value ?? [])
 const centres = computed(() => centresData.value ?? [])
 
-function toOptions(rows: Array<{ id: unknown; name: unknown }>) {
-  return rows.map((row) => ({
+function toOptions(
+  rows: Array<{ id: unknown; name: unknown }>,
+): Array<{ label: string; value: string }> {
+  return rows.map((row: { id: unknown; name: unknown }) => ({
     label: String(row.name ?? 'Unnamed'),
     value: String(row.id),
   }))
@@ -97,7 +99,9 @@ const zoneOptions = computed(() => {
   const rows =
     scope.areas.length === 0
       ? zones.value
-      : zones.value.filter((row) => row.area && scope.areas.includes(String(row.area)))
+      : zones.value.filter(
+          (row: ZoneRow) => row.area && scope.areas.includes(String(row.area)),
+        )
   return toOptions(rows)
 })
 
@@ -105,7 +109,7 @@ const branchOptions = computed(() => {
   const scope = props.modelValue
   return toOptions(
     branches.value.filter(
-      (row) =>
+      (row: BranchRow) =>
         (scope.areas.length === 0 ||
           (row.area && scope.areas.includes(String(row.area)))) &&
         (scope.zones.length === 0 ||
@@ -118,7 +122,7 @@ const bscOptions = computed(() => {
   const scope = props.modelValue
   return toOptions(
     bscs.value.filter(
-      (row) =>
+      (row: BscRow) =>
         (scope.zones.length === 0 ||
           (row.zone && scope.zones.includes(String(row.zone)))) &&
         (scope.branches.length === 0 ||
@@ -131,7 +135,7 @@ const centreOptions = computed(() => {
   const scope = props.modelValue
   return toOptions(
     centres.value.filter(
-      (row) =>
+      (row: CentreRow) =>
         (scope.zones.length === 0 ||
           (row.zone && scope.zones.includes(String(row.zone)))) &&
         (scope.branches.length === 0 ||
@@ -146,23 +150,23 @@ function setPatch(patch: Partial<ScopeSelection>): void {
 
 /** Drop child picks that fell out of scope when a parent changed. */
 function prune(ids: string[], options: Array<{ value: string }>): string[] {
-  const visible = new Set(options.map((option) => option.value))
-  return ids.filter((id) => visible.has(id))
+  const visible = new Set(options.map((option: { value: string }) => option.value))
+  return ids.filter((id: string) => visible.has(id))
 }
 
-watch(zoneOptions, (options) => {
+watch(zoneOptions, (options: Array<{ label: string; value: string }>) => {
   const kept = prune(props.modelValue.zones, options)
   if (kept.length !== props.modelValue.zones.length) setPatch({ zones: kept })
 })
-watch(branchOptions, (options) => {
+watch(branchOptions, (options: Array<{ label: string; value: string }>) => {
   const kept = prune(props.modelValue.branches, options)
   if (kept.length !== props.modelValue.branches.length) setPatch({ branches: kept })
 })
-watch(bscOptions, (options) => {
+watch(bscOptions, (options: Array<{ label: string; value: string }>) => {
   const kept = prune(props.modelValue.bscs, options)
   if (kept.length !== props.modelValue.bscs.length) setPatch({ bscs: kept })
 })
-watch(centreOptions, (options) => {
+watch(centreOptions, (options: Array<{ label: string; value: string }>) => {
   const kept = prune(props.modelValue.centres, options)
   if (kept.length !== props.modelValue.centres.length) setPatch({ centres: kept })
 })

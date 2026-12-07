@@ -82,7 +82,7 @@ const summary = computed(() => summaryData.value?.data ?? null)
 const ageBucketOrder = ['0-12', '13-17', '18-25', '26-40', '41-60', '60+', 'unknown']
 const ageRows = computed(() => {
   const total = summary.value?.total ?? 0
-  return ageBucketOrder.map((bucket) => {
+  return ageBucketOrder.map((bucket: string) => {
     const count = summary.value?.age_buckets[bucket] ?? 0
     const gender = summary.value?.age_gender?.[bucket] ?? {
       male: 0,
@@ -118,7 +118,10 @@ const genderFemalePct = computed(() =>
   genderTotal.value === 0 ? 0 : 100 - genderMalePct.value,
 )
 
-const limitOptions = [10, 20, 50, 100].map((n) => ({ label: String(n), value: n }))
+const limitOptions = [10, 20, 50, 100].map((n: number) => ({
+  label: String(n),
+  value: n,
+}))
 const recentPeopleLimit = ref(10)
 const recentHouseholdsLimit = ref(10)
 
@@ -173,7 +176,9 @@ const { data: recentHouseholdsData, pending: recentHouseholdsPending } =
   )
 const recentHouseholds = computed(() =>
   [...(recentHouseholdsData.value?.data ?? [])]
-    .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
+    .sort((a: RecentHousehold, b: RecentHousehold) =>
+      String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')),
+    )
     .slice(0, recentHouseholdsLimit.value),
 )
 
@@ -187,7 +192,7 @@ const byBranchRows = computed(() => {
   const start = (byBranchPage.value - 1) * BY_BRANCH_PAGE_SIZE
   return (summary.value?.by_branch ?? []).slice(start, start + BY_BRANCH_PAGE_SIZE)
 })
-watch(byBranchPageCount, (pages) => {
+watch(byBranchPageCount, (pages: number) => {
   if (byBranchPage.value > pages) byBranchPage.value = pages
 })
 
@@ -238,21 +243,28 @@ const scopeActive = computed(() => {
 const allowedBranchIds = computed((): Set<string> | null => {
   const scope = dashboardScope.value
   if (!scopeActive.value) return null
-  const byId = new Map(scopeBranchRows.value.map((row) => [String(row.id), row]))
+  const byId = new Map<string, ScopeBranchRow>(
+    scopeBranchRows.value.map((row: ScopeBranchRow): [string, ScopeBranchRow] => [
+      String(row.id),
+      row,
+    ]),
+  )
   const centreBranches = new Set(
     scopeCentreRows.value
-      .filter((row) => scope.centres.includes(String(row.id)) && row.branch)
-      .map((row) => String(row.branch)),
+      .filter(
+        (row: ScopeCentreRow) => scope.centres.includes(String(row.id)) && row.branch,
+      )
+      .map((row: ScopeCentreRow) => String(row.branch)),
   )
-  let ids = new Set<string>(byId.keys())
+  let ids = new Set<string>(Array.from(byId.keys()))
   if (scope.branches.length > 0) {
-    ids = new Set(scope.branches.filter((id) => ids.has(id)))
+    ids = new Set(scope.branches.filter((id: string) => ids.has(id)))
   } else if (scope.centres.length > 0) {
-    ids = new Set([...ids].filter((id) => centreBranches.has(id)))
+    ids = new Set([...ids].filter((id: string) => centreBranches.has(id)))
   }
   if (scope.zones.length > 0) {
     ids = new Set(
-      [...ids].filter((id) => {
+      [...ids].filter((id: string) => {
         const zone = byId.get(id)?.zone
         return !zone || scope.zones.includes(String(zone))
       }),
@@ -260,7 +272,7 @@ const allowedBranchIds = computed((): Set<string> | null => {
   }
   if (scope.areas.length > 0) {
     ids = new Set(
-      [...ids].filter((id) => {
+      [...ids].filter((id: string) => {
         const area = byId.get(id)?.area
         return !area || scope.areas.includes(String(area))
       }),
@@ -269,7 +281,12 @@ const allowedBranchIds = computed((): Set<string> | null => {
   return ids
 })
 
-const nodeById = computed(() => new Map(nodes.value.map((row) => [row.id, row])))
+const nodeById = computed(
+  () =>
+    new Map<string, MapNode>(
+      nodes.value.map((row: MapNode): [string, MapNode] => [row.id, row]),
+    ),
+)
 
 function nodeAncestorId(row: MapNode, kind: MapNode['kind']): string | null {
   let current: MapNode | undefined = row
@@ -301,13 +318,14 @@ function nodeInScope(row: MapNode): boolean {
 const filteredRecentPeople = computed(() => {
   if (!allowedBranchIds.value) return recentPeople.value
   return recentPeople.value.filter(
-    (row) => !row.branch || allowedBranchIds.value!.has(String(row.branch)),
+    (row: RecentPerson) => !row.branch || allowedBranchIds.value!.has(String(row.branch)),
   )
 })
 const filteredRecentHouseholds = computed(() => {
   if (!allowedBranchIds.value) return recentHouseholds.value
   return recentHouseholds.value.filter(
-    (row) => !row.branch || allowedBranchIds.value!.has(String(row.branch)),
+    (row: RecentHousehold) =>
+      !row.branch || allowedBranchIds.value!.has(String(row.branch)),
   )
 })
 
