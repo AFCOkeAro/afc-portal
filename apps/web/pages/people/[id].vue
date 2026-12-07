@@ -806,6 +806,19 @@ async function toggleStatus(): Promise<void> {
                   <span class="min-w-0 break-all"
                     ><span class="sr-only">Email: </span>{{ person.email || '—' }}</span
                   >
+                  <UBadge
+                    v-if="person.email"
+                    :color="person.email_verified_at ? 'success' : 'warning'"
+                    variant="subtle"
+                    size="xs"
+                    :title="
+                      person.email_verified_at
+                        ? `Confirmed ${person.email_verified_at}`
+                        : 'Never confirmed — suspected dead if old'
+                    "
+                  >
+                    {{ person.email_verified_at ? 'confirmed' : 'unconfirmed' }}
+                  </UBadge>
                 </li>
                 <li
                   class="flex min-h-11 items-start gap-3 rounded-md px-1 py-1.5"
@@ -818,6 +831,19 @@ async function toggleStatus(): Promise<void> {
                   <span class="min-w-0"
                     ><span class="sr-only">Phone: </span>{{ person.phone || '—' }}</span
                   >
+                  <UBadge
+                    v-if="person.phone"
+                    :color="person.phone_verified_at ? 'success' : 'warning'"
+                    variant="subtle"
+                    size="xs"
+                    :title="
+                      person.phone_verified_at
+                        ? `WhatsApp delivered ${person.phone_verified_at}`
+                        : 'No delivery ever recorded — suspected dead if old'
+                    "
+                  >
+                    {{ person.phone_verified_at ? 'reached' : 'unreached' }}
+                  </UBadge>
                 </li>
                 <li
                   class="flex min-h-11 items-start gap-3 rounded-md px-1 py-1.5"

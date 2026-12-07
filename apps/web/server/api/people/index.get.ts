@@ -80,6 +80,9 @@ const PERSON_FIELDS = [
   'graduation_year',
   'post_tertiary_status',
   'tags',
+  'worker_roles',
+  'email_verified_at',
+  'phone_verified_at',
   'member_origin',
   'other_area',
   'other_branch',
@@ -162,6 +165,44 @@ export default defineEventHandler(async (event) => {
     code: 'invalid_review_pending',
     message: 'review_pending must be pending or reviewed',
   })
+  // Suspected-dead contacts (AFC dead-contacts): staff work the addresses
+  // and numbers no round-trip ever confirmed. `unverified_email` / phone
+  // mean a value is on record but never checked; `verified` means at
+  // least one channel checked out.
+  const contactStates = multiQueryValues(query.contact_verification, {
+    allowed: ['unverified_email', 'unverified_phone', 'verified'],
+    code: 'invalid_contact_verification',
+    message:
+      'contact_verification must be unverified_email, unverified_phone or verified',
+  })
+
+  type ContactPredicate = Record<string, unknown>
+  const contactPredicates = (states: string[]): ContactPredicate[] => {
+    const out: ContactPredicate[] = []
+    for (const state of states) {
+      if (state === 'unverified_email') {
+        out.push({
+          _and: [
+            { email: { _nnull: true } },
+            { email: { _neq: '' } },
+            { email_verified_at: { _null: true } },
+          ],
+        })
+      } else if (state === 'unverified_phone') {
+        out.push({
+          _and: [
+            { phone: { _nnull: true } },
+            { phone: { _neq: '' } },
+            { phone_verified_at: { _null: true } },
+          ],
+        })
+      } else {
+        out.push({ email_verified_at: { _nnull: true } })
+        out.push({ phone_verified_at: { _nnull: true } })
+      }
+    }
+    return out
+  }
   const verificationCutoff = profileVerificationCutoff()
 
   const SORT_FIELDS = new Set([
@@ -266,6 +307,11 @@ export default defineEventHandler(async (event) => {
             profile_review_pending: {
               _eq: reviewStates.includes('pending'),
             },
+          }
+        : undefined,
+      contactStates && contactStates.length > 0
+        ? {
+            _or: contactPredicates(contactStates),
           }
         : undefined,
       scopeFilter(scope),

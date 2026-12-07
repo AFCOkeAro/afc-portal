@@ -71,19 +71,23 @@ async function recordDeliveryReceipt(
     patch.status === 'failed'
       ? `Meta ${String(error?.code ?? 'unknown')}: ${String(error?.title ?? 'delivery failed').slice(0, 120)}`
       : null
-  const matches = await directusFetch<{ data: Array<{ id: string; status: string }> }>(
-    event,
-    '/items/communication_recipients',
-    {
-      accessToken: serverToken,
-      query: {
-        filter: { provider_message_id: { _eq: wamid } },
-        fields: 'id,status',
-        limit: 10,
-      },
+  const matches = await directusFetch<{
+    data: Array<{
+      id: string
+      status: string
+      channel: string
+      contact_value: string | null
+    }>
+  }>(event, '/items/communication_recipients', {
+    accessToken: serverToken,
+    query: {
+      filter: { provider_message_id: { _eq: wamid } },
+      fields: 'id,status,channel,contact_value',
+      limit: 10,
     },
-  ).catch(() => null)
+  }).catch(() => null)
   const now = new Date().toISOString()
+  let phoneDigits = ''
   for (const row of matches?.data ?? []) {
     if (!mayAdvanceReceipt(row.status, patch.status)) continue
     const body: Record<string, unknown> = { status: patch.status }
@@ -94,6 +98,20 @@ async function recordDeliveryReceipt(
       accessToken: serverToken,
       body,
     }).catch(() => null)
+    // A delivery receipt proves the number is live: remember it on the
+    // matching person row so the office stops guessing about dead phones.
+    // Sent alone proves nothing (accepted by Meta, not the handset).
+    if (
+      row.channel === 'whatsapp' &&
+      (patch.status === 'delivered' || patch.status === 'read') &&
+      typeof row.contact_value === 'string'
+    ) {
+      const digits = row.contact_value.replace(/\D/g, '')
+      if (digits.length >= 7 && digits.length > phoneDigits.length) phoneDigits = digits
+    }
+  }
+  if (phoneDigits !== '') {
+    await stampPhoneVerified(event, serverToken, phoneDigits, now).catch(() => null)
   }
   console.info(
     JSON.stringify({
@@ -103,6 +121,45 @@ async function recordDeliveryReceipt(
       provider_code: error?.code ?? null,
     }),
   )
+}
+
+/**
+ * Stamp phone_verified_at on every person whose stored number is the
+ * delivered one. Comparison is on the last 10 digits when both sides are
+ * long enough (0803… vs +234803… are the same handset); shorter values
+ * compare exactly so a short code never verifies a real number.
+ */
+async function stampPhoneVerified(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  digits: string,
+  now: string,
+): Promise<void> {
+  const tail = digits.slice(-7)
+  const rows = await directusFetch<{
+    data: Array<{ id: string; phone: string | null }>
+  }>(event, '/items/people', {
+    accessToken: serverToken,
+    query: {
+      filter: { phone: { _icontains: tail } },
+      fields: 'id,phone',
+      limit: 20,
+    },
+  }).catch(() => null)
+  const sameNumber = (stored: string | null): boolean => {
+    const a = String(stored ?? '').replace(/\D/g, '')
+    if (a === '' || a.length < 7) return false
+    if (a.length >= 10 && digits.length >= 10) return a.slice(-10) === digits.slice(-10)
+    return a === digits
+  }
+  const hits = (rows?.data ?? []).filter((row) => sameNumber(row.phone))
+  for (const hit of hits) {
+    await directusFetch(event, `/items/people/${hit.id}`, {
+      method: 'PATCH',
+      accessToken: serverToken,
+      body: { phone_verified_at: now },
+    }).catch(() => null)
+  }
 }
 
 function signatureMatches(secret: string, raw: string, header: string): boolean {

@@ -8,6 +8,7 @@ import { flagProfileForReview } from '../../utils/profile-review'
 import { z } from 'zod'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
 import { signMembershipToken } from '../../utils/membership-token'
+import { signEmailConfirmToken } from '../../utils/email-confirm'
 import {
   memberMailTransportConfigured,
   sendMemberWelcomeEmail,
@@ -66,17 +67,23 @@ function portalBaseUrl(event: H3Event): string {
 async function sendWelcome(
   event: H3Event,
   created: boolean,
+  personId: string,
   email: string,
   firstName: string,
 ): Promise<void> {
   if (!created || !memberMailTransportConfigured()) return
   const base = portalBaseUrl(event)
+  const config = useRuntimeConfig(event)
+  const confirmUrl =
+    `${base}/api/public/email-confirm?token=` +
+    signEmailConfirmToken(String(config.sessionSecret ?? ''), personId, email)
   try {
     await sendMemberWelcomeEmail(event, {
       to: email,
       firstName,
       loginUrl: `${base}/member/login`,
       memberUrl: `${base}/member`,
+      confirmUrl,
     })
   } catch {
     // The account exists; a welcome-mail failure is reported nowhere and
@@ -946,7 +953,7 @@ export default defineEventHandler(async (event) => {
       form.last_name,
       form.password,
     )
-    await sendWelcome(event, account.created, email, form.first_name)
+    await sendWelcome(event, account.created, exact.id, email, form.first_name)
     return {
       data: {
         person_id: exact.id,
@@ -1062,7 +1069,7 @@ export default defineEventHandler(async (event) => {
     form.last_name,
     form.password,
   )
-  await sendWelcome(event, account.created, email, form.first_name)
+  await sendWelcome(event, account.created, createdId, email, form.first_name)
 
   // A full-form intake is a claimed profile by definition; the office still
   // verifies every new member before trusting the record.
