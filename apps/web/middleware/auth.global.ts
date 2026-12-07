@@ -44,6 +44,7 @@ const PUBLIC_ROUTES = [
   '/member/login',
   '/member/forgot',
   '/member/reset',
+  '/member/setup',
   '/register',
   '/p',
   '/programmes',

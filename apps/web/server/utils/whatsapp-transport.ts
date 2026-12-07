@@ -711,3 +711,127 @@ export function whatsappTransportFor(
   const env = resolveWhatsappEnv(config)
   return env ? makeLiveWhatsappTransport(env, options) : stubWhatsapp
 }
+
+// ---------------------------------------------------------------------------
+// Member set-password WhatsApp (AFC-1403, template afc_member_setup_link_v3).
+// Body carries the first name; the URL button carries ONLY the token
+// suffix (Meta appends it to .../member/setup?token=), mirroring the
+// ticket flow where only the ticket code is sent. Never throws: callers
+// treat messaging as best-effort so registration never fails on it.
+// ---------------------------------------------------------------------------
+
+/** Approved member set-password template (UTILITY, en_US). */
+export const MEMBER_SETUP_WHATSAPP_TEMPLATE = 'afc_member_setup_link_v3'
+/** Approved locale of the member set-password template. */
+export const MEMBER_SETUP_WHATSAPP_LANG = 'en_US'
+
+export function buildMemberSetupWhatsappComponents(input: {
+  firstName: string
+  setupToken: string
+}): WhatsappTemplateComponent[] {
+  const name = String(input.firstName ?? '').trim() || 'Friend'
+  return [
+    { type: 'body', parameters: [{ type: 'text', text: name }] },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: String(input.setupToken ?? '').trim() }],
+    },
+  ]
+}
+
+export async function sendMemberSetupWhatsappTemplate(input: {
+  env: WhatsappEnv
+  sendKey: string
+  to: string
+  firstName: string
+  setupToken: string
+  templateName: string
+  language: string
+  fetchImpl?: WhatsappFetch
+}): Promise<WhatsappSendOutcome> {
+  const to = toE164Digits(input.to)
+  if (to.length < 7) {
+    return {
+      sendKey: input.sendKey,
+      accepted: false,
+      providerReference: null,
+      error: 'invalid_recipient',
+      providerCode: null,
+    }
+  }
+  if (input.templateName === '' || String(input.setupToken ?? '').trim() === '') {
+    return {
+      sendKey: input.sendKey,
+      accepted: false,
+      providerReference: null,
+      error: 'missing_template',
+      providerCode: null,
+    }
+  }
+  const components = buildMemberSetupWhatsappComponents({
+    firstName: input.firstName,
+    setupToken: input.setupToken,
+  })
+  const payload = buildWhatsappTemplatePayload({
+    to,
+    templateName: input.templateName,
+    language: input.language,
+    components,
+  })
+  const doFetch: WhatsappFetch =
+    input.fetchImpl ?? (globalThis.fetch as unknown as WhatsappFetch)
+  let response: Awaited<ReturnType<WhatsappFetch>>
+  try {
+    response = await doFetch(whatsappMessagesUrl(input.env), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${input.env.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5_000),
+    })
+  } catch {
+    return {
+      sendKey: input.sendKey,
+      accepted: false,
+      providerReference: null,
+      error: 'network_error',
+      providerCode: null,
+    }
+  }
+  if (response.ok) {
+    let providerReference: string | null = null
+    try {
+      const body = (await response.json()) as { messages?: Array<{ id?: unknown }> }
+      const id = body.messages?.[0]?.id
+      providerReference = typeof id === 'string' && id.trim() !== '' ? id : null
+    } catch {
+      providerReference = null
+    }
+    return {
+      sendKey: input.sendKey,
+      accepted: true,
+      providerReference,
+      error: null,
+      providerCode: null,
+    }
+  }
+  let providerCode: number | null = null
+  try {
+    const body = (await response.json()) as { error?: { code?: unknown } }
+    const code = body.error?.code
+    providerCode = typeof code === 'number' ? code : null
+  } catch {
+    providerCode = null
+  }
+  return {
+    sendKey: input.sendKey,
+    accepted: false,
+    providerReference: null,
+    error: 'http_error',
+    providerCode,
+  }
+}
