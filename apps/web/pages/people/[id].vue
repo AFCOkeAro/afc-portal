@@ -11,6 +11,7 @@ import {
   SECONDARY_DEPARTMENT_LABELS,
   SECONDARY_LEVEL_LABELS,
   SUNDAY_SCHOOL_CLASS_LABELS,
+  parseWorkerRoleLabel,
   type EducationLevel,
   type MaritalStatus,
   type MemberOrigin,
@@ -291,6 +292,11 @@ const tagInput = ref('')
 const tagBusy = ref(false)
 const tagError = ref('')
 const tagSuggestions = ref<string[]>([])
+
+/** Register offices (role + appointment year) parsed from stored labels. */
+const workerDepartments = computed(() =>
+  (person.value?.worker_roles ?? []).map((label) => parseWorkerRoleLabel(String(label))),
+)
 
 async function loadTagSuggestions(): Promise<void> {
   if (!canUpdatePeople.value) return
@@ -1145,6 +1151,49 @@ async function toggleStatus(): Promise<void> {
                     @click="addTag"
                   />
                 </div>
+              </CollapsibleCard>
+            </section>
+
+            <section id="worker-departments" class="scroll-mt-28">
+              <CollapsibleCard :empty="workerDepartments.length === 0">
+                <template #header>
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <h2 class="text-base font-semibold">Worker departments</h2>
+                      <p class="text-xs text-gray-500 dark:text-gray-400">
+                        Offices from the church register with appointment year.
+                      </p>
+                    </div>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ workerDepartments.length }} office{{
+                        workerDepartments.length === 1 ? '' : 's'
+                      }}
+                    </span>
+                  </div>
+                </template>
+                <EmptyState
+                  v-if="workerDepartments.length === 0"
+                  title="No register offices recorded"
+                  description="Stamped from the church register when a worker claim is approved."
+                />
+                <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <li
+                    v-for="office in workerDepartments"
+                    :key="office.role"
+                    class="flex items-center justify-between gap-3 py-2"
+                  >
+                    <span class="text-sm font-medium text-gray-900 dark:text-white">
+                      {{ office.role }}
+                    </span>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">
+                      {{
+                        office.year == null
+                          ? 'year not recorded'
+                          : `appointed ${office.year}`
+                      }}
+                    </span>
+                  </li>
+                </ul>
               </CollapsibleCard>
             </section>
 

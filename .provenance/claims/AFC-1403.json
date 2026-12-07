@@ -232,6 +232,7 @@
     "services/directus/schema/migrations/20261206_0133_member_profile_review.sql",
     "services/directus/schema/migrations/20261207_0134_tags.sql",
     "services/directus/schema/migrations/20261207_0135_household_delete_grant.sql",
+    "services/directus/schema/migrations/20261207_0136_worker_roles.sql",
     "services/directus/schema/migrations/rollback/20261202_0093_blessings_event_branch_optional.down.sql",
     "services/directus/schema/migrations/rollback/20261202_0094_blessing_writer_timestamps.down.sql",
     "services/directus/schema/migrations/rollback/20261202_0095_programme_attendance_types.down.sql",

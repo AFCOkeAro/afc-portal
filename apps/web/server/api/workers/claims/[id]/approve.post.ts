@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { workerClaimReviewSchema } from '@afc/shared'
+import { toPostgresTextArray, workerClaimReviewSchema } from '@afc/shared'
 import { directusFetch } from '../../../../utils/directus'
 import { directusAdminToken } from '../../../../utils/directus-admin'
 import { getPortalScope, requireCan } from '../../../../utils/portal'
@@ -17,6 +17,8 @@ import {
   normalizeSheetPhone,
   sheetMaritalToStatus,
   sheetSexToGender,
+  workerSheetRoles,
+  type WorkerSheetRow,
 } from '../../../../utils/worker-sheet'
 
 /**
@@ -96,10 +98,11 @@ export default defineEventHandler(async (event) => {
   const claimEmail =
     typeof claim.email === 'string' ? claim.email.trim().toLowerCase() : ''
   const claimPhone = typeof claim.phone === 'string' ? claim.phone.trim() : ''
+  let sheetRow: WorkerSheetRow | null = null
   if (!personId && typeof claim.sheet_wid === 'string' && claim.sheet_wid !== '') {
     const sheetWid = claim.sheet_wid
     const rows = await fetchWorkerSheetRows().catch(() => [])
-    const sheetRow = rows.find((row) => row.wid === sheetWid) ?? null
+    sheetRow = rows.find((row) => row.wid === sheetWid) ?? null
     if (!sheetRow) {
       throw createError({
         statusCode: 409,
@@ -220,6 +223,19 @@ export default defineEventHandler(async (event) => {
       statusMessage: 'That worker record was not found',
       data: { code: 'person_not_found' },
     })
+  }
+
+  // Stamp the register offices (role + appointment year, migration 0136).
+  // One PATCH covers all three resolution paths (fresh import, raced
+  // winner, candidate match); a role-less sheet row clears nothing and
+  // overwrites nothing, so re-approvals stay idempotent.
+  const registerRoles = sheetRow ? workerSheetRoles(sheetRow) : []
+  if (registerRoles.length > 0) {
+    await directusFetch(event, `/items/people/${personId}`, {
+      method: 'PATCH',
+      accessToken: token,
+      body: { worker_roles: toPostgresTextArray(registerRoles) },
+    }).catch(() => null)
   }
 
   let userCreated = false

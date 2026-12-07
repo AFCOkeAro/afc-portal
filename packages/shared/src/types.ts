@@ -233,6 +233,10 @@ export interface Person {
   profile_review_at?: string | null
   /** Staff free tags for bulk triage (migration 0132). Lowercase, deduped. */
   tags?: string[] | null
+  /** Worker departments with appointment year from the church register
+   *  (migration 0136), e.g. ["Teacher (2019)"]. Stamped on worker-claim
+   *  approval; backfilled by WID match. */
+  worker_roles?: string[] | null
   /** Membership profile (AFC-1355). Optional on old rows. */
   alternate_phone?: string | null
   address_house_number?: string | null

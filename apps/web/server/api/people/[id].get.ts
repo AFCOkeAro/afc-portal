@@ -42,6 +42,7 @@ const PERSON_FIELDS = [
   'profile_review_pending',
   'profile_review_at',
   'tags',
+  'worker_roles',
   'alternate_phone',
   'address_house_number',
   'address_street',
