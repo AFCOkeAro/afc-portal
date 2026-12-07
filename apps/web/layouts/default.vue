@@ -166,6 +166,46 @@ watch(mobileOpen, (open: boolean) => {
   }
 })
 
+/**
+ * Edge-swipe navigation (mobile only). A swipe right starting at the left
+ * edge opens the menu drawer; a swipe left closes it. Thresholds are small
+ * on purpose (24px travel, 32px edge zone) so the gesture works one-handed,
+ * vertical scrolling always wins (a mostly-vertical gesture is ignored),
+ * and desktop widths never trigger — the drawer only exists below lg.
+ */
+const SWIPE_EDGE_PX = 32
+const SWIPE_THRESHOLD_PX = 24
+const SWIPE_DESKTOP_MIN_PX = 1024
+let swipeStart: { x: number; y: number } | null = null
+
+function onSwipeStart(event: TouchEvent): void {
+  const touch = event.changedTouches[0]
+  if (!touch) return
+  swipeStart = { x: touch.clientX, y: touch.clientY }
+}
+
+function onSwipeEnd(event: TouchEvent): void {
+  const start = swipeStart
+  swipeStart = null
+  if (!start) return
+  const touch = event.changedTouches[0]
+  if (!touch) return
+  try {
+    if (window.innerWidth >= SWIPE_DESKTOP_MIN_PX) return
+  } catch {
+    return
+  }
+  const dx = touch.clientX - start.x
+  const dy = touch.clientY - start.y
+  // Vertical suppression: scrolling the page never toggles the drawer.
+  if (Math.abs(dx) < SWIPE_THRESHOLD_PX || Math.abs(dy) >= Math.abs(dx)) return
+  if (dx > 0) {
+    if (!mobileOpen.value && start.x <= SWIPE_EDGE_PX) mobileOpen.value = true
+  } else if (mobileOpen.value) {
+    mobileOpen.value = false
+  }
+}
+
 onMounted(() => {
   window.addEventListener('keydown', onEscape)
 })
@@ -241,7 +281,11 @@ const menuItems = computed(() => [
 </script>
 
 <template>
-  <div class="min-h-screen lg:flex">
+  <div
+    class="min-h-screen lg:flex"
+    @touchstart.passive="onSwipeStart"
+    @touchend.passive="onSwipeEnd"
+  >
     <!-- Mobile drawer backdrop. -->
     <div
       v-if="mobileOpen"
