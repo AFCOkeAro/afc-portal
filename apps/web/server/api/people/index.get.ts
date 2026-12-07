@@ -39,7 +39,7 @@ const PERSON_FIELDS = [
   'branch',
   'membership_status',
   'member_since',
-  'date_created',
+  'created_at',
   'guardian',
   'consent_data',
   'consent_media',
@@ -175,7 +175,7 @@ export default defineEventHandler(async (event) => {
     'date_of_birth',
     'status',
     'member_since',
-    'date_created',
+    'created_at',
   ])
   const requestedSort = typeof query.sort === 'string' ? query.sort : ''
   const sortParts = requestedSort.split(',').map((part) => part.trim())
@@ -187,7 +187,7 @@ export default defineEventHandler(async (event) => {
   // carry no join date and would otherwise all pile up as nulls first.
   const sort =
     requestedSort === 'recent'
-      ? 'date_created:desc,last_name'
+      ? 'created_at:desc,last_name'
       : requestedSort === 'first_name'
         ? 'first_name,last_name'
         : sortAllowed

@@ -82,7 +82,7 @@ const sortedRows = computed(() => {
       case 'wedding_date':
         return row.wedding_date ?? ''
       case 'created':
-        return row.date_created ?? ''
+        return row.created_at ?? ''
       default:
         return (row.name ?? '').toLowerCase()
     }
@@ -255,7 +255,7 @@ function formatDate(value: string | null | undefined): string {
                 {{ formatDate(household.wedding_date) }}
               </td>
               <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
-                {{ formatDate(household.date_created) }}
+                {{ formatDate(household.created_at) }}
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton
