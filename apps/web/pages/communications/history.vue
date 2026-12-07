@@ -30,6 +30,7 @@ interface HistoryRow {
   channel: string
   consent_basis: string
   message_rendered: string | null
+  template_body: string | null
   status: string
   exclusion_reason: string | null
   provider_message_id: string | null
@@ -51,6 +52,35 @@ const to = ref(queryParam('to') ?? '')
 const search = ref(queryParam('search') ?? '')
 const page = ref(1)
 const limit = 25
+const expandedId = ref<string | null>(null)
+const resendingId = ref<string | null>(null)
+const resendNotice = ref('')
+const resendError = ref('')
+
+function toggleRow(id: string): void {
+  expandedId.value = expandedId.value === id ? null : id
+}
+
+async function resendRow(row: { id: string; status: string }): Promise<void> {
+  if (row.status !== 'failed' || resendingId.value) return
+  resendingId.value = row.id
+  resendNotice.value = ''
+  resendError.value = ''
+  try {
+    const result = await api.post<{ data: { resent: boolean; channel: string } }>(
+      `/api/communications/recipients/${row.id}/resend`,
+      {},
+    )
+    resendNotice.value = `Resent via ${result.data.channel}. A new history row tracks the retry.`
+    expandedId.value = null
+    await refresh()
+  } catch (cause) {
+    const error = cause as { message?: string }
+    resendError.value = error.message ?? 'Could not resend this message'
+  } finally {
+    resendingId.value = null
+  }
+}
 
 const canRead = computed(() => permissions.can(COLLECTIONS.communications, 'read'))
 
@@ -188,6 +218,20 @@ const statusOptions = [
         title="Could not load the history"
         :description="error.message"
       />
+      <UAlert
+        v-if="resendNotice"
+        class="mt-4"
+        color="success"
+        variant="subtle"
+        :description="resendNotice"
+      />
+      <UAlert
+        v-if="resendError"
+        class="mt-4"
+        color="error"
+        variant="subtle"
+        :description="resendError"
+      />
 
       <div v-if="pending" class="mt-8 flex justify-center py-10">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
@@ -207,6 +251,7 @@ const statusOptions = [
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
+                <th class="px-3 py-2"><span class="sr-only">Details</span></th>
                 <th class="px-3 py-2 font-medium">Date · Time</th>
                 <th class="px-3 py-2 font-medium">Recipient</th>
                 <th class="px-3 py-2 font-medium">Platform</th>
@@ -217,46 +262,138 @@ const statusOptions = [
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-              <tr v-for="row in rows" :key="row.id">
-                <td class="whitespace-nowrap px-3 py-2 tabular-nums">
-                  {{ formatDateTime(row.sent_at ?? row.created_at) }}
-                </td>
-                <td class="px-3 py-2">
-                  {{ row.contact_value ?? 'withheld for this role' }}
-                </td>
-                <td class="px-3 py-2">
-                  <UBadge color="neutral" variant="subtle">{{ row.channel }}</UBadge>
-                </td>
-                <td
-                  class="max-w-56 truncate px-3 py-2 text-xs text-gray-600 dark:text-gray-300"
-                >
-                  {{
-                    row.campaign_name ??
-                    row.event_title ??
-                    row.communication_source ??
-                    '—'
-                  }}
-                  <p v-if="row.error_detail" class="truncate text-xs text-red-600">
-                    {{ row.error_detail }}
-                  </p>
-                </td>
-                <td class="px-3 py-2">
-                  <NuxtLink
-                    :to="`/communications/${row.communication}`"
-                    class="underline decoration-dotted"
+              <template v-for="row in rows" :key="row.id">
+                <tr class="hover:bg-gray-50 dark:hover:bg-gray-900/60">
+                  <td class="px-3 py-2">
+                    <UButton
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      :icon="
+                        expandedId === row.id
+                          ? 'i-lucide-chevron-down'
+                          : 'i-lucide-chevron-right'
+                      "
+                      :aria-label="
+                        expandedId === row.id ? 'Hide details' : 'Show details'
+                      "
+                      @click="toggleRow(row.id)"
+                    />
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2 tabular-nums">
+                    {{ formatDateTime(row.sent_at ?? row.created_at) }}
+                  </td>
+                  <td class="px-3 py-2">
+                    {{ row.contact_value ?? 'withheld for this role' }}
+                  </td>
+                  <td class="px-3 py-2">
+                    <UBadge color="neutral" variant="subtle">{{ row.channel }}</UBadge>
+                  </td>
+                  <td
+                    class="max-w-56 truncate px-3 py-2 text-xs text-gray-600 dark:text-gray-300"
                   >
-                    <UBadge :color="statusColor(row.status)" variant="subtle">
-                      {{ row.status }}
-                    </UBadge>
-                  </NuxtLink>
-                </td>
-                <td class="whitespace-nowrap px-3 py-2 tabular-nums">
-                  {{ formatDateTime(row.delivered_at) }}
-                </td>
-                <td class="whitespace-nowrap px-3 py-2 tabular-nums">
-                  {{ formatDateTime(row.read_at) }}
-                </td>
-              </tr>
+                    {{
+                      row.campaign_name ??
+                      row.event_title ??
+                      row.communication_source ??
+                      '—'
+                    }}
+                    <p v-if="row.error_detail" class="truncate text-xs text-red-600">
+                      {{ row.error_detail }}
+                    </p>
+                  </td>
+                  <td class="px-3 py-2">
+                    <NuxtLink
+                      :to="`/communications/${row.communication}`"
+                      class="underline decoration-dotted"
+                    >
+                      <UBadge :color="statusColor(row.status)" variant="subtle">
+                        {{ row.status }}
+                      </UBadge>
+                    </NuxtLink>
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2 tabular-nums">
+                    {{ formatDateTime(row.delivered_at) }}
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2 tabular-nums">
+                    {{ formatDateTime(row.read_at) }}
+                  </td>
+                </tr>
+                <tr v-if="expandedId === row.id">
+                  <td colspan="8" class="bg-gray-50 px-4 py-3 dark:bg-gray-900/60">
+                    <dl class="grid gap-2 text-xs sm:grid-cols-2">
+                      <div>
+                        <dt class="font-medium text-gray-500 dark:text-gray-400">
+                          Message
+                        </dt>
+                        <dd
+                          class="mt-0.5 whitespace-pre-wrap text-gray-700 dark:text-gray-300"
+                        >
+                          {{ row.template_body || row.message_rendered || '—' }}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="font-medium text-gray-500 dark:text-gray-400">
+                          Reference
+                        </dt>
+                        <dd class="mt-0.5 text-gray-700 dark:text-gray-300">
+                          {{ row.message_rendered || '—' }}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="font-medium text-gray-500 dark:text-gray-400">
+                          Consent basis
+                        </dt>
+                        <dd class="mt-0.5 text-gray-700 dark:text-gray-300">
+                          {{ row.consent_basis }}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="font-medium text-gray-500 dark:text-gray-400">
+                          Provider id
+                        </dt>
+                        <dd class="mt-0.5 font-mono text-gray-700 dark:text-gray-300">
+                          {{ row.provider_message_id || '—' }}
+                        </dd>
+                      </div>
+                      <div class="sm:col-span-2">
+                        <dt class="font-medium text-gray-500 dark:text-gray-400">
+                          Failure detail
+                        </dt>
+                        <dd class="mt-0.5 text-gray-700 dark:text-gray-300">
+                          {{ row.error_detail || '—' }}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="font-medium text-gray-500 dark:text-gray-400">Sent</dt>
+                        <dd class="mt-0.5 tabular-nums text-gray-700 dark:text-gray-300">
+                          {{ formatDateTime(row.sent_at) }}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt class="font-medium text-gray-500 dark:text-gray-400">
+                          Branch
+                        </dt>
+                        <dd class="mt-0.5 text-gray-700 dark:text-gray-300">
+                          {{ row.branch_name || '—' }}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div v-if="row.status === 'failed'" class="mt-3">
+                      <UButton
+                        size="sm"
+                        label="Resend"
+                        icon="i-lucide-rotate-ccw"
+                        :loading="resendingId === row.id"
+                        @click="resendRow(row)"
+                      />
+                      <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        Re-sends the same message to the same {{ row.channel }} contact.
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
