@@ -304,6 +304,7 @@
   }
 
   function revealStep1(mode) {
+    setMainPasswordVisible(false)
     showStep1Framed(
       mode === 'verify'
         ? 'Welcome back — your saved details are filled below. Review and update anything, then continue.'
@@ -320,6 +321,22 @@
         'We found your record — review and update your details below, then set your member password to create your login.',
       )
     })
+  }
+
+
+  // Main-form password is redundant once step 1b has proven ownership
+  // (verify) or minted the login (create): the server ignores a repeat
+  // password when a login already exists. Hide + disable it then; the
+  // step-1 validator skips disabled fields and the submit omits them.
+  function setMainPasswordVisible(visible) {
+    var grid = document.getElementById('afc-password-grid')
+    if (grid) grid.hidden = !visible
+    var fields = form.querySelectorAll('#afc-password-grid input')
+    for (var i = 0; i < fields.length; i++) {
+      fields[i].disabled = !visible
+      fields[i].required = !!visible
+    }
+    window.afcIdentityProven = !!visible === false
   }
 
   function setStep0Visible(visible) {
@@ -353,6 +370,7 @@
       showAlert('')
       showStatus('')
       setStep0Visible(true)
+      setMainPasswordVisible(true)
       if (step0) {
         step0.hidden = false
         step0.scrollIntoView({ behavior: 'smooth', block: 'start' })

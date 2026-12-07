@@ -788,13 +788,19 @@
     }
   }
 
+  // Google Places is dormant: the key's project currently denies
+  // places.googleapis.com (403 PERMISSION_DENIED), which left visitors
+  // with a dead suggestions box and no fallback. Photon (OpenStreetMap)
+  // is the live provider until the key is fixed — flip
+  // GOOGLE_PLACES_LIVE to re-enable the Google widget.
+  var GOOGLE_PLACES_LIVE = false
   window.afcInitPlaces = function () {
     if (!addressSearch || !window.google || !window.google.maps) {
       enablePhotonFallback()
       return
     }
     var places = window.google.maps.places
-    if (places && typeof places.PlaceAutocompleteElement === 'function') {
+    if (GOOGLE_PLACES_LIVE && places && typeof places.PlaceAutocompleteElement === 'function') {
       // Places API (New). The key project uses the new API, so the legacy
       // Autocomplete widget is not available.
       addressSearch.hidden = true
@@ -830,7 +836,7 @@
       }
       return
     }
-    if (places && typeof places.Autocomplete === 'function') {
+    if (GOOGLE_PLACES_LIVE && places && typeof places.Autocomplete === 'function') {
       var autocomplete = new places.Autocomplete(addressSearch, {
         types: ['address'],
         componentRestrictions: { country: 'ng' },

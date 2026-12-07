@@ -354,7 +354,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
           </div>
 
-          <div class="afc-field-grid afc-field-grid--2">
+          <div class="afc-field-grid afc-field-grid--2" id="afc-password-grid">
             <div class="afc-field">
               <label class="afc-field__label" for="afc-password">Member password <span class="afc-field__req">*</span></label>
               <input class="afc-input" id="afc-password" name="password" type="password" autocomplete="new-password" minlength="8" required="required" placeholder="At least 8 characters">
