@@ -285,6 +285,7 @@ function afc_handle_ystc_lookup() {
 	if ( '' !== $email && ! is_email( $email ) ) {
 		wp_send_json_error( array( 'code' => 'invalid_lookup' ), 400 );
 	}
+	error_log( 'afc_diag lookup entry token_len=' . strlen( $token ) );
 	$response = afc_post_json(
 		afc_portal_lookup_url(),
 		array(
@@ -297,9 +298,14 @@ function afc_handle_ystc_lookup() {
 		wp_generate_uuid4()
 	);
 	if ( is_wp_error( $response ) ) {
+		error_log( 'afc_diag lookup portal unreachable' );
 		wp_send_json_error( array( 'code' => 'lookup_unavailable' ), 503 );
 	}
 	if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+		$diag_code = (int) wp_remote_retrieve_response_code( $response );
+		$diag_body = json_decode( wp_remote_retrieve_body( $response ), true );
+		$diag_reason = ( is_array( $diag_body ) && isset( $diag_body['data']['code'] ) ) ? sanitize_key( (string) $diag_body['data']['code'] ) : 'none';
+		error_log( 'afc_diag lookup portal_code=' . $diag_code . ' reason=' . $diag_reason . ' token_len=' . strlen( $token ) );
 		wp_send_json_error( array( 'code' => 'lookup_unavailable' ), 503 );
 	}
 	$body   = json_decode( wp_remote_retrieve_body( $response ), true );
@@ -307,6 +313,7 @@ function afc_handle_ystc_lookup() {
 	if ( ! in_array( $status, array( 'exact', 'possible', 'none' ), true ) ) {
 		wp_send_json_error( array( 'code' => 'lookup_unavailable' ), 503 );
 	}
+	error_log( 'afc_diag lookup ok status=' . sanitize_key( $status ) );
 	wp_send_json_success( array( 'status' => $status ) );
 }
 
@@ -339,6 +346,7 @@ function afc_handle_ystc_profile() {
 	if ( ! in_array( $intent, array( 'verify', 'create' ), true ) ) {
 		wp_send_json_error( array( 'code' => 'invalid_profile' ), 400 );
 	}
+	error_log( 'afc_diag profile entry intent=' . $intent . ' token_len=' . strlen( $token ) );
 	$response = afc_post_json(
 		afc_portal_member_profile_url(),
 		array(
@@ -353,6 +361,7 @@ function afc_handle_ystc_profile() {
 		wp_generate_uuid4()
 	);
 	if ( is_wp_error( $response ) ) {
+		error_log( 'afc_diag profile portal unreachable intent=' . $intent );
 		wp_send_json_error( array( 'code' => 'profile_unavailable' ), 503 );
 	}
 	$code = (int) wp_remote_retrieve_response_code( $response );
@@ -360,8 +369,10 @@ function afc_handle_ystc_profile() {
 		$body = json_decode( wp_remote_retrieve_body( $response ), true );
 		$reason = isset( $body['data']['code'] ) ? (string) $body['data']['code'] : 'profile_unavailable';
 		$status = in_array( $code, array( 400, 401, 403, 409, 429 ), true ) ? $code : 503;
+		error_log( 'afc_diag profile portal_code=' . $code . ' reason=' . sanitize_key( $reason ) . ' intent=' . $intent . ' token_len=' . strlen( $token ) );
 		wp_send_json_error( array( 'code' => $reason ), $status );
 	}
+	error_log( 'afc_diag profile ok intent=' . $intent );
 	$body = json_decode( wp_remote_retrieve_body( $response ), true );
 	if ( ! is_array( $body ) || ! isset( $body['data']['profile'] ) || ! is_array( $body['data']['profile'] ) ) {
 		wp_send_json_error( array( 'code' => 'profile_unavailable' ), 503 );
