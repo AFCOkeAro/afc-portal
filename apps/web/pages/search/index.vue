@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
+
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
