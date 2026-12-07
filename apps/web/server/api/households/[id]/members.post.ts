@@ -14,7 +14,9 @@ import {
  * The link is the `people.household` M2O, so both grants are required: the
  * caller must be allowed to edit the household AND the person row. Moving a
  * person who already belongs to another household is a 409: unlink first, so
- * a mistyped id cannot silently re-home a child.
+ * a mistyped id cannot silently re-home a child. An optional `role` stamps
+ * `people.household_role` in the same write; `head_of_household` also names
+ * the row on `households.household_head`, mirroring the wizard and Make-head.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -53,15 +55,25 @@ export default defineEventHandler(async (event) => {
         },
       })
     }
-    if (current === id) return { data: { id: String(person.id), household: id } }
+    const role = parsed.data.role ?? null
+    if (current === id && role === null) {
+      return { data: { id: String(person.id), household: id } }
+    }
 
+    const personBody: Record<string, unknown> = { household: id }
+    if (role !== null) personBody.household_role = role
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,
       'people',
       parsed.data.person,
-      { household: id },
+      personBody,
     )
+    if (role === 'head_of_household') {
+      await updateItem(event, scope, 'households', id, {
+        household_head: String(person.id),
+      })
+    }
     return { data: { id: String(updated.id), household: id } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
