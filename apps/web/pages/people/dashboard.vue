@@ -42,6 +42,34 @@ interface PeopleSummary {
   households_visible: boolean
 }
 
+interface MapNode {
+  id: string
+  kind: 'area' | 'zone' | 'branch' | 'bsc' | 'household' | 'person'
+  name: string
+  code: string | null
+  lat: number | null
+  lng: number | null
+  parentId: string | null
+  href: string
+  breadcrumb: string[]
+}
+
+interface MapPin {
+  id: string
+  kind: 'households' | 'persons'
+  kindLabel: string
+  name: string
+  code: string
+  address: string | null
+  contact: string | null
+  leader: string | null
+  lat: number
+  lng: number
+  href: string
+  isAreaHq: boolean
+  isZonalHq: boolean
+}
+
 const {
   data: summaryData,
   pending: summaryPending,
