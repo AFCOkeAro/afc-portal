@@ -27,7 +27,8 @@ const scopeSchema = z.object({
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   const id = getRouterParam(event, 'id')
-  if (!id) throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
+  if (!id)
+    throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
 
   if (!can(scope, 'events', 'update')) {
     await requireEventArea(event, scope, id, 'details', {
@@ -44,15 +45,13 @@ export default defineEventHandler(async (event) => {
       fields: ['id'],
       scope: eventScopeFilter(scope),
     })
-    const updated = await directusFetch<{ data: { id: string; kiosk_session_scope: string } }>(
-      event,
-      `/items/events/${id}`,
-      {
-        method: 'PATCH',
-        accessToken: await directusAdminToken(event),
-        body: { kiosk_session_scope: parsed.data.kiosk_session_scope },
-      },
-    )
+    const updated = await directusFetch<{
+      data: { id: string; kiosk_session_scope: string }
+    }>(event, `/items/events/${id}`, {
+      method: 'PATCH',
+      accessToken: await directusAdminToken(event),
+      body: { kiosk_session_scope: parsed.data.kiosk_session_scope },
+    })
     return {
       data: {
         id: String(updated.data.id),

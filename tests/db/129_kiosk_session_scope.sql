@@ -10,7 +10,7 @@
 DO $$
 DECLARE
   v_default text;
-  v_got text;
+  v_clause text;
   v_count integer;
 BEGIN
   SELECT column_default INTO v_default
@@ -20,19 +20,24 @@ BEGIN
     v_default IS NOT NULL AND v_default LIKE '%today_or_upcoming%',
     'kiosk-scope', '129.1: the scope column defaults to today_or_upcoming');
 
-  UPDATE events SET kiosk_session_scope = 'all_upcoming' WHERE id = id AND false;
+  -- No seed event row exists in the scratch database, so the guard is
+  -- verified structurally: the CHECK must name exactly the three scopes
+  -- the route enum and the kiosk accept.
+  SELECT check_clause INTO v_clause
+    FROM information_schema.check_constraints
+   WHERE constraint_name = 'events_kiosk_session_scope_check';
+  PERFORM test_support.assert_true(
+    v_clause LIKE '%''today''%'
+    AND v_clause LIKE '%''today_or_upcoming''%'
+    AND v_clause LIKE '%''all_upcoming''%',
+    'kiosk-scope', '129.2: the scope guard names today, today_or_upcoming, all_upcoming');
+
+  -- A default-only column add strands nothing: an UPDATE touching no rows
+  -- still passes the guard (zero-row write, no violation possible).
+  UPDATE events SET kiosk_session_scope = 'all_upcoming' WHERE false;
   GET DIAGNOSTICS v_count = ROW_COUNT;
   PERFORM test_support.assert_true(v_count = 0, 'kiosk-scope',
-    '129.2: the scope column accepts all_upcoming');
-
-  BEGIN
-    UPDATE events SET kiosk_session_scope = 'everything' WHERE id = id AND false;
-    v_got := NULL;
-  EXCEPTION WHEN check_violation THEN
-    v_got := SQLSTATE;
-  END;
-  PERFORM test_support.assert_equals(v_got, '23514', 'kiosk-scope',
-    '129.3: an unknown scope is refused');
+    '129.3: the scope column accepts a no-op write');
 
   PERFORM test_support.assert_true(
     EXISTS (

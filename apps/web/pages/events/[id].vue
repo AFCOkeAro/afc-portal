@@ -132,8 +132,10 @@ const kioskScope = ref('today_or_upcoming')
 const kioskScopeSaving = ref(false)
 const kioskScopeError = ref('')
 watch(
-  () => (event.value as unknown as { kiosk_session_scope?: string } | null)?.kiosk_session_scope,
-  (value) => {
+  () =>
+    (event.value as unknown as { kiosk_session_scope?: string } | null)
+      ?.kiosk_session_scope,
+  (value: string | undefined) => {
     if (value === 'today' || value === 'today_or_upcoming' || value === 'all_upcoming') {
       kioskScope.value = value
     }
@@ -142,17 +144,20 @@ watch(
 )
 async function saveKioskScope(value: string): Promise<void> {
   kioskScopeError.value = ''
-  if (value !== 'today' && value !== 'today_or_upcoming' && value !== 'all_upcoming') return
+  if (value !== 'today' && value !== 'today_or_upcoming' && value !== 'all_upcoming')
+    return
   kioskScopeSaving.value = true
   try {
     await api.patch(`/api/events/${id}/kiosk-session-scope`, {
       kiosk_session_scope: value,
     })
     if (event.value) {
-      ;(event.value as unknown as { kiosk_session_scope?: string }).kiosk_session_scope = value
+      ;(event.value as unknown as { kiosk_session_scope?: string }).kiosk_session_scope =
+        value
     }
   } catch (e) {
-    kioskScopeError.value = e instanceof Error ? e.message : 'Could not save the kiosk scope.'
+    kioskScopeError.value =
+      e instanceof Error ? e.message : 'Could not save the kiosk scope.'
   } finally {
     kioskScopeSaving.value = false
   }

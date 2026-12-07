@@ -143,7 +143,8 @@ function applyScheduleRows(
     .filter((row) => String(row.session_date ?? '') === stamp)
     .map(toPickable)
     .filter((row) => row.id !== '')
-  const normalized = scope === 'today' || scope === 'all_upcoming' ? scope : 'today_or_upcoming'
+  const normalized =
+    scope === 'today' || scope === 'all_upcoming' ? scope : 'today_or_upcoming'
   kioskScope.value = normalized
   if (normalized === 'today') {
     sessionsToday.value = todays
@@ -174,9 +175,7 @@ function applyScheduleRows(
       : rows
           .filter((row) => String(row.session_date ?? '') >= stamp)
           .sort((a, b) =>
-            String(a.session_date ?? '').localeCompare(
-              String(b.session_date ?? ''),
-            ),
+            String(a.session_date ?? '').localeCompare(String(b.session_date ?? '')),
           )
           .slice(0, 30)
           .map(toPickable)
