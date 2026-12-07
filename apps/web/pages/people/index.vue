@@ -37,6 +37,12 @@ const statuses = ref<string[]>(queryParamArray('status', ['active']))
 /** Dashboard deep-link filters (AFC-576): honoured by the list route. */
 const genders = ref<string[]>(queryParamArray('gender'))
 const ageBuckets = ref<string[]>(queryParamArray('age_bucket'))
+/** Family link filter (AFC-1403): the route already honours
+ * `household=unlinked`; this exposes it beside the other filters. */
+const householdFilterOptions = [
+  { label: 'All people', value: 'all' },
+  { label: 'Not in a family', value: 'unlinked' },
+]
 const householdFilter = ref(queryParam('household') ?? 'all')
 /** Annual profile-check report (AFC-1367 phase 3). */
 const profileChecks = ref<string[]>(queryParamArray('profile_verification'))
@@ -59,6 +65,46 @@ const bulkTagsMode = ref<'add' | 'remove'>('add')
 const bulkTagsInput = ref('')
 const bulkHouseholdName = ref('')
 const bulkHeadId = ref<string | undefined>(undefined)
+/* Per-person family roles for the bulk household dialog. The head row is
+ * locked to head_of_household; everyone else starts on the same age rule
+ * the route applies (under 18 → child, otherwise relative) and stays
+ * editable so spouses are named at creation, not on review. */
+const bulkRoles = ref<
+  Record<string, 'head_of_household' | 'spouse' | 'child' | 'relative'>
+>({})
+const bulkRoleOptions = [
+  { label: 'Spouse', value: 'spouse' },
+  { label: 'Child', value: 'child' },
+  { label: 'Relative', value: 'relative' },
+]
+const bulkSelectedPeople = computed(() =>
+  rows.value.filter((person: PersonRow) => selectedSet.value.has(person.id)),
+)
+function bulkDefaultRole(person: PersonRow): 'child' | 'relative' {
+  return person.age !== null && person.age < 18 ? 'child' : 'relative'
+}
+function openBulkHousehold(): void {
+  const head =
+    bulkHeadId.value && selectedSet.value.has(bulkHeadId.value)
+      ? bulkHeadId.value
+      : undefined
+  const next: Record<string, 'head_of_household' | 'spouse' | 'child' | 'relative'> = {}
+  for (const person of rows.value) {
+    if (!selectedSet.value.has(person.id)) continue
+    next[person.id] = person.id === head ? 'head_of_household' : bulkDefaultRole(person)
+  }
+  bulkRoles.value = next
+  showBulkHousehold.value = true
+}
+watch(bulkHeadId, (head) => {
+  for (const person of rows.value) {
+    if (!selectedSet.value.has(person.id)) continue
+    if (person.id === head) bulkRoles.value[person.id] = 'head_of_household'
+    else if (bulkRoles.value[person.id] === 'head_of_household') {
+      bulkRoles.value[person.id] = bulkDefaultRole(person)
+    }
+  }
+})
 const bulkBusy = ref(false)
 const bulkNotice = ref('')
 const bulkError = ref('')
@@ -470,6 +516,11 @@ async function submitBulkHousehold(): Promise<void> {
     bulkError.value = 'Pick the head from the selected people'
     return
   }
+  const roles: Record<string, string> = {}
+  for (const id of selectedIds.value) {
+    const role = bulkRoles.value[id]
+    if (role) roles[id] = role
+  }
   const ok = await runBulk({
     action: 'create-household',
     person_ids: [...selectedIds.value],
@@ -477,11 +528,13 @@ async function submitBulkHousehold(): Promise<void> {
     ...(bulkHouseholdName.value.trim()
       ? { household_name: bulkHouseholdName.value.trim() }
       : {}),
+    ...(Object.keys(roles).length > 0 ? { roles } : {}),
   })
   if (ok) {
     showBulkHousehold.value = false
     bulkHouseholdName.value = ''
     bulkHeadId.value = undefined
+    bulkRoles.value = {}
   }
 }
 
@@ -537,6 +590,8 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
         </PermissionGate>
       </template>
     </PageHeader>
+
+    <PeopleHubTabs active="people" />
 
     <CustomFormRenderer module="people" class="mt-4" />
 
@@ -853,6 +908,14 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
           class="w-full"
           aria-label="Filter by status"
         />
+        <USelect
+          v-model="householdFilter"
+          :items="householdFilterOptions"
+          value-key="value"
+          placeholder="Family"
+          class="w-full"
+          aria-label="Filter by family link"
+        />
         <UFormField label="Compare with prior year">
           <USwitch v-model="compare" />
         </UFormField>
@@ -952,7 +1015,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
           size="sm"
           label="New household"
           icon="i-lucide-house-plus"
-          @click="showBulkHousehold = true"
+          @click="openBulkHousehold()"
         />
         <UButton
           size="sm"
@@ -1208,7 +1271,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
     <UModal
       v-model:open="showBulkHousehold"
       title="New household from selected"
-      description="The head leads the family. Everyone else defaults by age (under 18 → child, otherwise relative) — adjust roles on the household page after."
+      description="The head leads the family. Everyone else starts on the age rule (under 18 → child, otherwise relative) — set spouses here so nothing waits for review."
     >
       <template #body>
         <div class="space-y-4">
@@ -1233,6 +1296,30 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
               class="w-full"
               placeholder="Defaults to “<Head surname> family”"
             />
+          </UFormField>
+          <UFormField label="Roles in the family">
+            <ul class="space-y-2">
+              <li
+                v-for="person in bulkSelectedPeople"
+                :key="person.id"
+                class="flex items-center gap-2"
+              >
+                <span class="min-w-0 flex-1 truncate text-sm">{{
+                  fullName(person)
+                }}</span>
+                <USelect
+                  v-if="person.id !== bulkHeadId"
+                  v-model="bulkRoles[person.id]"
+                  :items="bulkRoleOptions"
+                  value-key="value"
+                  class="w-36 shrink-0"
+                  :aria-label="`Role for ${fullName(person)}`"
+                />
+                <span v-else class="w-36 shrink-0 text-sm text-gray-500">
+                  Head of household
+                </span>
+              </li>
+            </ul>
           </UFormField>
         </div>
       </template>
