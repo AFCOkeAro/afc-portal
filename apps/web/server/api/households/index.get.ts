@@ -20,6 +20,7 @@ const HOUSEHOLD_FIELDS = [
   'primary_contact',
   'notes',
   'photo_file',
+  'created_at',
 ]
 
 export interface HouseholdRow extends Household {

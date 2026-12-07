@@ -55,6 +55,28 @@ export function isProfileComplete(row: Record<string, unknown>): boolean {
   return missingProfileFields(row).length === 0
 }
 
+/** The two dates a registration can be read from. */
+export interface JoinDateRow {
+  member_since: unknown
+  created_at?: unknown
+}
+
+/**
+ * The date a row counts as registered: the member's own join date when the
+ * record carries one, else the day the record was created. Powers the
+ * dashboard "new registrations" lists and the people-directory Recent sort
+ * from one rule, so both surfaces agree on what "new" means.
+ */
+export function joinDateOf(row: JoinDateRow): string | null {
+  const memberSince =
+    typeof row.member_since === 'string' ? row.member_since.trim().slice(0, 10) : ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(memberSince)) return memberSince
+  const created =
+    typeof row.created_at === 'string' ? row.created_at.trim().slice(0, 10) : ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(created)) return created
+  return null
+}
+
 /**
  * A member confirms the record once a year. Null means "never confirmed", so
  * every existing member is asked once on the first sign-in after this ships.

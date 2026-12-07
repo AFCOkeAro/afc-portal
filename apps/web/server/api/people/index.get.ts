@@ -39,6 +39,7 @@ const PERSON_FIELDS = [
   'branch',
   'membership_status',
   'member_since',
+  'created_at',
   'guardian',
   'consent_data',
   'consent_media',
@@ -174,15 +175,19 @@ export default defineEventHandler(async (event) => {
     'date_of_birth',
     'status',
     'member_since',
+    'created_at',
   ])
   const requestedSort = typeof query.sort === 'string' ? query.sort : ''
   const sortParts = requestedSort.split(',').map((part) => part.trim())
   const sortAllowed =
     requestedSort !== '' &&
     sortParts.every((part) => SORT_FIELDS.has(part.replace(/^-/, '')))
+  // `recent` is the dashboard deep link: newest records first by creation
+  // stamp. Creation order (not member_since) because bulk-imported rows
+  // carry no join date and would otherwise all pile up as nulls first.
   const sort =
     requestedSort === 'recent'
-      ? 'member_since:desc,last_name'
+      ? 'created_at:desc,last_name'
       : requestedSort === 'first_name'
         ? 'first_name,last_name'
         : sortAllowed

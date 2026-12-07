@@ -161,6 +161,7 @@ export interface PersonAttendanceHistory {
 export interface HouseholdRow extends Household {
   branch_name: string | null
   member_count: number
+  created_at?: string | null
 }
 
 export interface HouseholdMemberRow {
@@ -410,6 +411,15 @@ export interface WelfareDetail extends WelfareCaseRow {
   events: WelfareEvent[]
 }
 
+/** One row of the dashboard "new registrations" lists. */
+export interface DashboardRecentJoin {
+  id: string
+  name: string
+  /** member_since when the record carries one, else the creation day. */
+  date: string | null
+  branch_name: string | null
+}
+
 export interface DashboardAttendancePoint {
   date: string
   total: number
@@ -471,6 +481,13 @@ export interface DashboardData {
     upcomingCelebrations: number
   }
   attendanceTrend: DashboardAttendancePoint[]
+  /** Newest active records (AFC dashboard recent-joiners): names are
+   * directory data the reader already sees on the people list. */
+  recentJoins: {
+    people: DashboardRecentJoin[]
+    households: DashboardRecentJoin[]
+    households_visible: boolean
+  }
   upcomingEvents: EventRow[]
   followUps: VisitorRow[]
   welfareCases: WelfareCaseRow[]

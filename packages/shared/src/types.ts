@@ -223,6 +223,8 @@ export interface Person {
   /** HQ portal worker id (worker register WID, migration 0127). Reserved as
    *  the join key for the future HQ integration; never hand-edited. */
   hq_worker_id?: string | null
+  /** Directus creation stamp. Selected only where recency is rendered. */
+  created_at?: string | null
   /** Member-supplied overwrite awaiting office verification (migration 0133).
    *  Set by the membership intake and member self-service routes whenever
    *  submitted values replace stored ones; cleared by staff after review. */
