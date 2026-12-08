@@ -25,7 +25,7 @@
   var cfg = window.afcRegistration || {}
   var ajaxUrl = cfg.ajaxUrl || ''
   var lookupNonce = cfg.lookupNonce || ''
-  var memberLoginUrl = cfg.memberLoginUrl || 'https://afc.afcokearo.org/member/login'
+  var memberLoginUrl = cfg.memberLoginUrl || 'https://office.afcokearo.org/member/login'
 
   var firstEl = document.getElementById('afc-lookup-first')
   var surnameEl = document.getElementById('afc-lookup-surname')

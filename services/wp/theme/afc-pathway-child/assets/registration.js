@@ -350,7 +350,7 @@
       message = 'Registration is closed. Please contact the church office.'
     } else if (status === 'event-error') {
       message =
-        'Your membership was saved, but the event place was not confirmed. Sign in at afc.afcokearo.org/member/login to finish.'
+        'Your membership was saved, but the event place was not confirmed. Sign in at office.afcokearo.org/member/login to finish.'
     } else if (status === 'waitlisted') {
       message = 'The event is full. You are on the waitlist.'
     } else {

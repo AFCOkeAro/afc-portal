@@ -19,7 +19,7 @@
  * This is the config-flag rollback path — not a redeploy.
  *
  * Config (host .htaccess / PHP-FPM env):
- *   AFC_PORTAL_REGISTER_URL  https://afc.afcokearo.org/api/register
+ *   AFC_PORTAL_REGISTER_URL  https://office.afcokearo.org/api/register
  *   AFC_YSTC_REGISTRATION_OPEN  open|closed
  *   AFC_YSTC_EVENT_ID        portal event UUID for this form
  *   AFC_TURNSTILE_SITE_KEY   public Cloudflare Turnstile site key
@@ -205,7 +205,7 @@ function afc_portal_base_url() {
 	if ( '' !== $url ) {
 		return preg_replace( '#/api/register/?$#', '', $url );
 	}
-	return 'https://afc.afcokearo.org';
+	return 'https://office.afcokearo.org';
 }
 
 function afc_portal_membership_url() {

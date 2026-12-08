@@ -17,7 +17,7 @@
   var cfg = window.afcRegistration || {}
   var ajaxUrl = cfg.ajaxUrl || ''
   var profileNonce = cfg.profileNonce || ''
-  var memberLoginUrl = cfg.memberLoginUrl || 'https://afc.afcokearo.org/member/login'
+  var memberLoginUrl = cfg.memberLoginUrl || 'https://office.afcokearo.org/member/login'
 
   var panel = document.getElementById('afc-profile-step')
   if (!panel) return

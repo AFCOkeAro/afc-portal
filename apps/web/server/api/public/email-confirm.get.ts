@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
   const token = String(getQuery(event).token ?? '')
   const siteUrl = String(
-    config.public?.siteUrl ?? config.siteUrl ?? 'https://afc.afcokearo.org',
+    config.public?.siteUrl ?? config.siteUrl ?? 'https://office.afcokearo.org',
   ).replace(/\/+$/, '')
   const claim = verifyEmailConfirmToken(String(config.sessionSecret ?? ''), token)
   if (!claim) {

@@ -67,7 +67,7 @@ const POST_TERTIARY_STATUSES = [
 
 function portalBaseUrl(event: H3Event): string {
   const configured = String(useRuntimeConfig(event).public?.siteUrl ?? '').trim()
-  return (configured || 'https://afc.afcokearo.org').replace(/\/+$/, '')
+  return (configured || 'https://office.afcokearo.org').replace(/\/+$/, '')
 }
 
 async function sendWelcome(
