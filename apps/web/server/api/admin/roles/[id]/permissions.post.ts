@@ -45,19 +45,45 @@ export default defineEventHandler(async (event) => {
   const collection = typeof body?.collection === 'string' ? body.collection : ''
   const action = typeof body?.action === 'string' ? body.action : ''
   const knownCollections = new Set<string>(Object.values(COLLECTIONS))
-  // `users:read` (usually with an own-row filter) is the session bootstrap:
-  // login reads /users/me with the user's own token, so a custom role
-  // without it fails closed to zero grants.
-  const selfRead = collection === 'users' && action === 'read'
-  const storedCollection = selfRead ? 'directus_users' : collection
+  // AFC-1427: `users` and `directus_users` are the same collection — normalize
+  // before any check so a caller cannot walk past the system denylist by
+  // submitting the portal key instead of the Directus name.
+  const normalizedCollection = collection === 'users' ? 'directus_users' : collection
   if (
-    (!knownCollections.has(collection) && !selfRead) ||
+    (!knownCollections.has(collection) && !knownCollections.has(normalizedCollection)) ||
     !ACTIONS.includes(action as never)
   ) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Unknown collection or action',
       data: { code: 'validation_error' },
+    })
+  }
+  const storedCollection = normalizedCollection
+  // AFC-1427 (the 2026-12-08 security review H1). The session bootstrap read
+  // this route used to allow on custom roles — `directus_users:read` with
+  // `fields: ['*']` and NO row filter — was an unrestricted read of every
+  // staff account, and the same shape with `action: 'update'` was the first
+  // half of a full privilege-escalation chain: an area admin could mint a
+  // custom role holding unrestricted `directus_users:update`, assign that
+  // role to their OWN account through PATCH /api/admin/users (no self-edit
+  // guard there), and then rewrite any user's Directus `role` to the
+  // Administrator system role — super admin, without ever meeting the
+  // AFC-1077 one-way door.
+  //
+  // A custom role must therefore never receive a grant on a Directus system
+  // collection, in any action, with any filter. `directus_users` needs are
+  // already covered: role creation (POST /api/admin/roles) seeds the policy
+  // with the exact own-row bootstrap (`fields` pinned to the session shape +
+  // `{"id": {"_eq": "$CURRENT_USER.id"}}`, mirroring the seeded built-ins),
+  // and nothing else in the portal needs raw Directus-system access from a
+  // staff token. Every other `directus_*` grant on a custom role was pure
+  // escalation surface.
+  if (storedCollection.startsWith('directus_')) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'System collections cannot be granted to a custom role',
+      data: { code: 'system_collection_forbidden' },
     })
   }
   // Optional row filter (a Directus filter object), e.g. {"zone":{"_eq":"…"}}.

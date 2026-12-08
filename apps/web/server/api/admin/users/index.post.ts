@@ -68,7 +68,8 @@ async function roleIdByName(
 }
 
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  const scope = await requireArea(event)
+  const actor = scope.session.user
   const adminToken = await directusAdminToken(event)
   const body = await readBody<Record<string, unknown>>(event)
 
@@ -89,6 +90,11 @@ export default defineEventHandler(async (event) => {
   // submit); area admins keep every other assignment.
   if (staffRole === 'super_admin' || staffRole === 'Administrator') {
     await requireSuperAdmin(event)
+  }
+  // AFC-1427 (mirrors PATCH /api/admin/users/:id): minting an area_admin is
+  // creating a peer of the actor — behind the same one-way door.
+  if (staffRole === 'area_admin' && actor.staffRole !== 'super_admin') {
+    invalid('Area admins are minted by a super admin', { staff_role: 'Not allowed' })
   }
   const builtIn = (STAFF_ROLES as readonly string[]).includes(staffRole)
   const roleName = builtIn ? (BUILT_IN_ROLE_NAMES[staffRole] ?? null) : staffRole
@@ -176,6 +182,56 @@ export default defineEventHandler(async (event) => {
       { accessToken: adminToken, query: { fields: 'area' } },
     )
     area = row.data?.area ?? null
+  }
+
+  // AFC-1427: scope containment, same rule as PATCH /api/admin/users/:id —
+  // an area admin may only create accounts inside their own area. The
+  // coverage resolution above derives area from the branch/zone, so the
+  // resolved links are what get checked here; the pickers that feed this
+  // route are already area-scoped and this is the backstop.
+  if (actor.staffRole !== 'super_admin') {
+    if (!scope.areaId) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Your account has no area link, so it cannot assign user scope',
+        data: { code: 'out_of_scope' },
+      })
+    }
+    if (branch) {
+      const branchRow = await directusFetch<{ data: { area: string | null } | null }>(
+        event,
+        `/items/branches/${branch}`,
+        { accessToken: adminToken, query: { fields: 'area' } },
+      ).catch(() => null)
+      if (branchRow?.data?.area && branchRow.data.area !== scope.areaId) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That branch is outside your area',
+          data: { code: 'out_of_scope' },
+        })
+      }
+    }
+    if (zone) {
+      const zoneRow = await directusFetch<{ data: { area: string | null } | null }>(
+        event,
+        `/items/zones/${zone}`,
+        { accessToken: adminToken, query: { fields: 'area' } },
+      ).catch(() => null)
+      if (zoneRow?.data?.area && zoneRow.data.area !== scope.areaId) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That zone is outside your area',
+          data: { code: 'out_of_scope' },
+        })
+      }
+    }
+    if (area && area !== scope.areaId) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'You can only create users inside your own area',
+        data: { code: 'out_of_scope' },
+      })
+    }
   }
 
   // Invite first so Directus sends the set-password email; this route never
