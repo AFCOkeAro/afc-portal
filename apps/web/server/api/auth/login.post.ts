@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto'
 import type { H3Event } from 'h3'
 import type { AuthSession, LoginCredentials, PortalUser } from '@afc/shared'
 import { loginCredentialsSchema } from '@afc/shared'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
 import { STUB_ACCESS_TOKEN, clearPortalSession, writeSession } from '../../utils/session'
+import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
 import { findStubIdentity, stubAuthEnabled } from '../../utils/stub-identities'
 
 /**
@@ -17,10 +19,55 @@ import { findStubIdentity, stubAuthEnabled } from '../../utils/stub-identities'
  *     unexercised — the Directus project does not exist yet, so the honest
  *     statement is that it has never returned a token.
  *
+ * RATE LIMIT (AFC-1428, the 2026-12-08 security review P0). This was the one
+ * identity edge with no throttle: register, member-password, member-otp,
+ * worker claim and every public route already call the shared limiter, login
+ * did not, and an unthrottled credential-stuffing edge against a portal that
+ * holds children's membership, welfare and finance data is not a residual
+ * risk anyone accepted in writing. Two buckets, stricter than the register
+ * edge because a login attempt is cheap to script:
+ *
+ *   - `login-ip:<CDN-attested IP>` — 20/min. Checked BEFORE any session
+ *     work, so an over-budget source burns nothing but the bucket check.
+ *   - `login-email:<sha256(normalized email)>` — 8/min. The email is hashed
+ *     for the bucket key (the map is process memory, but the key should not
+ *     carry raw addresses), and checked after the body parses. Both buckets
+ *     count every attempt, success included: v1 is an attempt budget, not a
+ *     failure counter; a per-account failure counter with success-reset is
+ *     the recorded follow-up (see the task).
+ *
+ * Over either budget the answer is 429 with a Retry-After. Unlike the
+ * member-password ack, a distinguishable 429 leaks nothing here: the bucket
+ * only fills because the caller filled it, and the response must be honest
+ * to a locked-out staff member trying to work.
+ *
  * The user's own token, not the scoped server token, is stored: the grants the
  * Directus policy applies to that token are what the portal is built around.
  */
+
+/** Logins per IP per minute. Overridable for office networks behind one NAT. */
+const LOGIN_MAX_PER_IP = positiveIntEnv('AFC_LOGIN_RATE_MAX_IP', 20)
+/** Logins per hashed email per minute. */
+const LOGIN_MAX_PER_EMAIL = positiveIntEnv('AFC_LOGIN_RATE_MAX_EMAIL', 8)
+
+function positiveIntEnv(name: string, fallback: number): number {
+  const parsed = Number(process.env[name])
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback
+}
+
 export default defineEventHandler(async (event) => {
+  const headers = event.node.req.headers as Record<string, string | string[] | undefined>
+  const socket = event.node.req.socket?.remoteAddress
+
+  const ipLimit = checkPublicRateLimit(
+    resolveRateLimitKey(headers, socket, 'login-ip'),
+    Date.now(),
+    { maxRequests: LOGIN_MAX_PER_IP },
+  )
+  if (!ipLimit.allowed) {
+    return loginRateLimited(event, ipLimit.retryAfterMs)
+  }
+
   // A stale session must not survive a new sign-in.
   await clearPortalSession(event)
 
@@ -36,6 +83,17 @@ export default defineEventHandler(async (event) => {
     })
   }
   const credentials = parsed.data as LoginCredentials
+
+  const emailLimit = checkPublicRateLimit(
+    `login-email:${createHash('sha256')
+      .update(credentials.email.trim().toLowerCase())
+      .digest('hex')}`,
+    Date.now(),
+    { maxRequests: LOGIN_MAX_PER_EMAIL },
+  )
+  if (!emailLimit.allowed) {
+    return loginRateLimited(event, emailLimit.retryAfterMs)
+  }
 
   const { accessToken, refreshToken, user } = stubAuthEnabled(event)
     ? stubSession(credentials)
@@ -164,4 +222,18 @@ function fieldErrors(error: { issues: Array<{ path: PropertyKey[]; message: stri
     if (key && !fields[key]) fields[key] = issue.message
   }
   return fields
+}
+
+/**
+ * The single 429 both budgets return. `retryAfterMs` is the limiter's own
+ * number; H3 turns the thrown error into the response and the header we set
+ * here travels with it.
+ */
+function loginRateLimited(event: H3Event, retryAfterMs: number) {
+  setResponseHeader(event, 'retry-after', Math.max(1, Math.ceil(retryAfterMs / 1000)))
+  throw createError({
+    statusCode: 429,
+    statusMessage: 'Too many login attempts. Try again shortly.',
+    data: { code: 'login_rate_limited', retryAfterMs },
+  })
 }

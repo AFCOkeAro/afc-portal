@@ -1,0 +1,14 @@
+{
+  "issue": "AFC-1428",
+  "authorName": "Operator (2026-12-08 security review session)",
+  "claimedAt": "2026-12-08T00:00:00Z",
+  "status": "Phase: code complete on fix/security-hardening-20261208; awaiting merge + deploy + QA verify",
+  "paths": [
+    ".provenance/claims/AFC-1428.json",
+    "apps/web/server/api/auth/login.post.ts",
+    "apps/web/server/utils/public-rate-limit.ts",
+    "tests/web/login-rate-limit.contract.mjs"
+  ],
+  "basis": "AFC-1428 (2026-12-08 security review P0): /api/auth/login was the one identity edge with no throttle. The route now runs two buckets through the existing shared limiter before any session work: login-ip (CDN-attested IP, 20/min, env AFC_LOGIN_RATE_MAX_IP) and login-email (sha256 of the normalized address, 8/min, env AFC_LOGIN_RATE_MAX_EMAIL). Over-budget answers 429 with Retry-After and code login_rate_limited. Both buckets count every attempt; a per-account failure counter with success-reset is the recorded follow-up. checkPublicRateLimit gained an optional per-call budget so the register edge keeps its default unchanged.",
+  "verification": "Behavior: tests/web/login-rate-limit.contract.mjs runs the real limiter module (17 node --test assertions incl. budget override, window reset, IP/email independence, hashed keys, ordering before clearPortalSession). Wiring: source pins for both bucket keys, 429 code, and the pre-session check ordering. Full run in the worktree: login-rate-limit + security-headers 17/17 pass; public-registration-hardening, member-password-reset, impersonation, member-profile re-run shows only the 2 failures that pre-exist on b861a81 (writeSession replace-semantics regex, member-profile QR). Typecheck 0 errors, lint 0 errors."
+}
