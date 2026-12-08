@@ -11,6 +11,12 @@ interface SessionRow {
   id: string
 }
 
+/** Accepted submissions per kiosk code (AFC-1429 F3). */
+const KIOSK_CODE_MAX_USES = (() => {
+  const parsed = Number(process.env.AFC_KIOSK_CODE_MAX_USES)
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 5
+})()
+
 async function listOne<T>(
   event: Parameters<typeof directusFetch>[0],
   path: string,
@@ -34,12 +40,12 @@ async function listOne<T>(
  * service report agree.
  *
  * RATE LIMIT (AFC-1429). This POST writes Sunday-service rows with the
- * admin token, gated solely by the code, and the code is reusable for its
- * 14-day window — so an unthrottled POST is a write oracle. 10 submissions
- * per source per minute under the shared limiter's `kiosk:` prefix: one
- * kiosk tablet needs one submission per service, so this caps abuse, not
- * church attendance. (The use_count cap / single-use question is tracked
- * separately in the same task — this throttle only bounds the rate.)
+ * admin token, gated solely by the code. Two bounds work together: the
+ * shared limiter's `kiosk:` prefix throttles each source to 10 submissions
+ * per minute (one kiosk tablet needs one submission per service, so this
+ * caps abuse, not church attendance), and F3 caps the code itself at
+ * AFC_KIOSK_CODE_MAX_USES accepted submissions so a leaked code cannot keep
+ * rewriting attendance for its whole 14-day window.
  */
 export default defineEventHandler(async (event) => {
   const verdict = checkPublicRateLimit(
@@ -77,6 +83,24 @@ export default defineEventHandler(async (event) => {
       statusCode: 404,
       statusMessage: 'That code is not valid or has expired',
       data: { code: 'kiosk_code_invalid' },
+    })
+  }
+
+  // AFC-1429 F3 (2026-12-08 review, blocking/high): the throttle bounds the
+  // RATE of submissions, but the code itself stayed reusable without a cap —
+  // every reuse rewrites the Sunday-service rows with the admin token, so a
+  // leaked code could keep rewriting a branch's attendance for its whole
+  // 14-day window. The code is now a bounded resource: after
+  // AFC_KIOSK_CODE_MAX_USES accepted submissions (default 5 — an initial
+  // submission plus corrections by the same branch secretary) the office
+  // issues a fresh code instead. 409, not 404: the code IS valid, it is
+  // spent — the distinction tells the branch secretary what to ask for.
+  const uses = Number(codeRow.use_count ?? 0)
+  if (uses >= KIOSK_CODE_MAX_USES) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'This code has been used too many times — ask the office for a fresh one',
+      data: { code: 'kiosk_code_exhausted' },
     })
   }
 

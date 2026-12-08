@@ -4,7 +4,11 @@ import type { AuthSession, LoginCredentials, PortalUser } from '@afc/shared'
 import { loginCredentialsSchema } from '@afc/shared'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
 import { STUB_ACCESS_TOKEN, clearPortalSession, writeSession } from '../../utils/session'
-import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
+import {
+  checkPublicRateLimit,
+  evictExpiredPublicRateLimitBuckets,
+  resolveRateLimitKey,
+} from '../../utils/public-rate-limit'
 import { findStubIdentity, stubAuthEnabled } from '../../utils/stub-identities'
 
 /**
@@ -55,9 +59,22 @@ function positiveIntEnv(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback
 }
 
+/** Eviction cadence, mirroring the register edge (review DF2). */
+let loginRequestsSinceEviction = 0
+
 export default defineEventHandler(async (event) => {
   const headers = event.node.req.headers as Record<string, string | string[] | undefined>
   const socket = event.node.req.socket?.remoteAddress
+
+  // DF2 (2026-12-08 review): the register edge runs opportunistic eviction
+  // every 100th request so the 10k-bucket map cannot grow with the internet;
+  // login adds two key families (IP + hashed email), so it must participate
+  // the same way or a random-email spray washes live buckets out faster.
+  loginRequestsSinceEviction += 1
+  if (loginRequestsSinceEviction >= 100) {
+    loginRequestsSinceEviction = 0
+    evictExpiredPublicRateLimitBuckets()
+  }
 
   const ipLimit = checkPublicRateLimit(
     resolveRateLimitKey(headers, socket, 'login-ip'),
@@ -85,6 +102,12 @@ export default defineEventHandler(async (event) => {
   const credentials = parsed.data as LoginCredentials
 
   const emailLimit = checkPublicRateLimit(
+    // DF3 (2026-12-08 review): Directus matches the login address as stored
+    // (exact-string comparison at /auth/login), and the sha256 here keys on
+    // trim + lowercase. Lowercasing can only MERGE address variants into one
+    // bucket — a conservative direction that can never split one account
+    // into several 8/min budgets — so the per-account bound holds even for
+    // addresses Directus treats as one identity.
     `login-email:${createHash('sha256')
       .update(credentials.email.trim().toLowerCase())
       .digest('hex')}`,

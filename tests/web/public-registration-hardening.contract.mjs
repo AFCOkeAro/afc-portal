@@ -647,20 +647,30 @@ describe('F4: dedupe replay plus bot signal, sequenced honestly', () => {
 
   it('Turnstile verifies before seat allocation when the deploy configures it', () => {
     const src = codeOf(ROUTE)
-    assert.match(src, /verifyTurnstileIfConfigured/)
-    assert.match(src, /turnstile_token/)
-    assert.match(src, /bot_verification_required/)
-    assert.match(src, /bot_verification_failed/)
+    // AFC-1429 F4: the verifier was extracted into server/utils/turnstile.ts
+    // (shared with speaker-registration); the route pins the call and its
+    // ordering — the challenge is verified BEFORE any seat is allocated.
+    assert.match(src, /verifyTurnstileIfConfigured\(event, rawBody, 'register'\)/)
+    assert.ok(
+      src.lastIndexOf("verifyTurnstileIfConfigured(event, rawBody, 'register')") <
+        src.lastIndexOf('await createWithRaceGuard('),
+      'the Turnstile check runs before seat allocation',
+    )
+    const verify = read('apps/web/server/utils/turnstile.ts')
+    assert.match(verify, /turnstile_token/)
+    assert.match(verify, /bot_verification_required/)
+    assert.match(verify, /bot_verification_failed/)
     const config = read('apps/web/nuxt.config.ts')
     assert.match(config, /turnstileSecretKey/)
   })
 
   it('a missing Turnstile secret closes the form in production, not silently', () => {
-    const src = codeOf(ROUTE)
-    assert.match(src, /bot_verification_unavailable/)
-    assert.match(src, /NODE_ENV.*production/)
-    assert.match(read(ROUTE), /written CEO/)
-    assert.match(read(ROUTE), /risk-acceptance/)
+    // The fail-closed contract lives in the shared verifier (AFC-1429 F4).
+    const verify = read('apps/web/server/utils/turnstile.ts')
+    assert.match(verify, /bot_verification_unavailable/)
+    assert.match(verify, /NODE_ENV.*production/)
+    assert.match(verify, /written CEO/)
+    assert.match(verify, /risk-acceptance/)
   })
 
   it('the Turnstile secret is server-only (never in the public block)', () => {
@@ -910,7 +920,9 @@ describe('AFC-1230 F3: both new secrets are wired (empty) into deploy surfaces',
   it('the route still fails closed when either is absent (hygiene, not behavior change)', () => {
     const src = codeOf(ROUTE)
     assert.match(src, /NUXT_DIRECTUS_WRITER_TOKEN is not configured/)
-    assert.match(src, /bot_verification_unavailable/)
+    // AFC-1429 F4: the turnstile half of this fail-closed pair lives in the
+    // shared verifier now (bot_verification_unavailable on no secret).
+    assert.match(read('apps/web/server/utils/turnstile.ts'), /bot_verification_unavailable/)
   })
 })
 
