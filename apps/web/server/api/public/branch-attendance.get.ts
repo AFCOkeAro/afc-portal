@@ -31,7 +31,11 @@ export default defineEventHandler(async (event) => {
     { maxRequests: 30 },
   )
   if (!verdict.allowed) {
-    setResponseHeader(event, 'retry-after', Math.max(1, Math.ceil(verdict.retryAfterMs / 1000)))
+    setResponseHeader(
+      event,
+      'retry-after',
+      Math.max(1, Math.ceil(verdict.retryAfterMs / 1000)),
+    )
     throw createError({
       statusCode: 429,
       statusMessage: 'Too many kiosk requests. Try again shortly.',

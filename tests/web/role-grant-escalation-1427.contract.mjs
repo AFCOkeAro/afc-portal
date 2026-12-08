@@ -65,27 +65,43 @@ describe('AFC-1427 link 1: no system-collection grants on custom roles', () => {
 describe('AFC-1427 link 2: target discipline on user assignment', () => {
   it('PATCH refuses self-edits unless the actor is a super admin', () => {
     assert.match(userPatch, /self_edit_forbidden/)
-    assert.match(userPatch, /target\.data\.id === actor\.id && actor\.staffRole !== 'super_admin'/)
+    assert.match(
+      userPatch,
+      /target\.data\.id === actor\.id && actor\.staffRole !== 'super_admin'/,
+    )
   })
 
   it('PATCH refuses super_admin and fellow area_admin targets (demotion included)', () => {
     assert.match(
       userPatch,
-      /target\.data\.staff_role === 'super_admin' \|\| target\.data\.staff_role === 'area_admin'/,
+      /target\.data\.staff_role === 'super_admin' \|\|[\s\S]{0,120}?target\.data\.staff_role === 'area_admin'/,
     )
     assert.match(userPatch, /managed by a super admin/)
   })
 
   it('PATCH and POST both require a super admin to mint an area_admin peer', () => {
-    for (const [name, src] of [['PATCH', userPatch], ['POST', userPost]]) {
-      assert.match(src, /staffRole === 'area_admin'/, `${name} checks the area_admin mint`)
-      assert.match(src, /Area admins are minted by a super admin/, `${name} names the rule`)
+    for (const [name, src] of [
+      ['PATCH', userPatch],
+      ['POST', userPost],
+    ]) {
+      assert.match(
+        src,
+        /staffRole === 'area_admin'/,
+        `${name} checks the area_admin mint`,
+      )
+      assert.match(
+        src,
+        /Area admins are minted by a super admin/,
+        `${name} names the rule`,
+      )
     }
   })
 
   it('PATCH reads the target user before writing it', () => {
     const readIdx = userPatch.indexOf('`/users/${id}`')
-    const writeIdx = userPatch.indexOf("`/users/${id}`, {\n    accessToken: adminToken,\n    method: 'PATCH'")
+    const writeIdx = userPatch.indexOf(
+      "`/users/${id}`, {\n    accessToken: adminToken,\n    method: 'PATCH'",
+    )
     assert.ok(readIdx > -1, 'target lookup exists')
     assert.ok(writeIdx > -1, 'target write exists')
     assert.ok(readIdx < writeIdx, 'the target is READ before it is written')

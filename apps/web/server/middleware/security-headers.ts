@@ -55,7 +55,7 @@ const CSP = [
   "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org",
   "connect-src 'self' https://challenges.cloudflare.com https://api.iconify.design",
   "font-src 'self' data:",
-  "frame-src https://challenges.cloudflare.com",
+  'frame-src https://challenges.cloudflare.com',
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

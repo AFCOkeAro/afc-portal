@@ -46,10 +46,13 @@ export async function verifyTurnstileIfConfigured(
   }
   let ok: boolean
   try {
-    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-      method: 'POST',
-      body: new URLSearchParams({ secret, response: token }),
-    })
+    const response = await fetch(
+      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+      {
+        method: 'POST',
+        body: new URLSearchParams({ secret, response: token }),
+      },
+    )
     const verdict = (await response.json()) as {
       success?: boolean
       'error-codes'?: string[]

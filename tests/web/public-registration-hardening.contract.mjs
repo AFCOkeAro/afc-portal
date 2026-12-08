@@ -922,7 +922,10 @@ describe('AFC-1230 F3: both new secrets are wired (empty) into deploy surfaces',
     assert.match(src, /NUXT_DIRECTUS_WRITER_TOKEN is not configured/)
     // AFC-1429 F4: the turnstile half of this fail-closed pair lives in the
     // shared verifier now (bot_verification_unavailable on no secret).
-    assert.match(read('apps/web/server/utils/turnstile.ts'), /bot_verification_unavailable/)
+    assert.match(
+      read('apps/web/server/utils/turnstile.ts'),
+      /bot_verification_unavailable/,
+    )
   })
 })
 

@@ -147,7 +147,8 @@ export default defineEventHandler(async (event) => {
   // by a super admin only. (Demotion is as dangerous as promotion here: the
   // old code let an area admin set a super admin's staff_role to 'volunteer'.)
   if (
-    (target.data.staff_role === 'super_admin' || target.data.staff_role === 'area_admin') &&
+    (target.data.staff_role === 'super_admin' ||
+      target.data.staff_role === 'area_admin') &&
     actor.staffRole !== 'super_admin'
   ) {
     throw createError({

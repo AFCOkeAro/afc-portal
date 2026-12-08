@@ -58,7 +58,11 @@ export default defineEventHandler(async (event) => {
     { maxRequests: 10 },
   )
   if (!verdict.allowed) {
-    setResponseHeader(event, 'retry-after', Math.max(1, Math.ceil(verdict.retryAfterMs / 1000)))
+    setResponseHeader(
+      event,
+      'retry-after',
+      Math.max(1, Math.ceil(verdict.retryAfterMs / 1000)),
+    )
     throw createError({
       statusCode: 429,
       statusMessage: 'Too many kiosk submissions. Try again shortly.',
@@ -99,7 +103,8 @@ export default defineEventHandler(async (event) => {
   if (uses >= KIOSK_CODE_MAX_USES) {
     throw createError({
       statusCode: 409,
-      statusMessage: 'This code has been used too many times — ask the office for a fresh one',
+      statusMessage:
+        'This code has been used too many times — ask the office for a fresh one',
       data: { code: 'kiosk_code_exhausted' },
     })
   }

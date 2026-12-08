@@ -30,32 +30,56 @@ const composable = read('apps/web/composables/useTurnstile.ts')
 describe('AFC-1429 F4: the verifier is a shared, route-named util', () => {
   it('server/utils/turnstile.ts exists with the fail-closed contract', () => {
     assert.match(util, /export async function verifyTurnstileIfConfigured/)
-    assert.match(util, /bot_verification_unavailable[\s\S]{0,200}503|statusCode: 503[\s\S]{0,400}bot_verification_unavailable/,
-      'no secret in production closes the form')
+    assert.match(
+      util,
+      /bot_verification_unavailable[\s\S]{0,200}503|statusCode: 503[\s\S]{0,400}bot_verification_unavailable/,
+      'no secret in production closes the form',
+    )
     assert.match(util, /bot_verification_required/, 'no token answers 400')
-    assert.match(util, /bot_verification_failed[\s\S]{0,400}statusCode: 403|statusCode: 403[\s\S]{0,400}bot_verification_failed/,
-      'rejected challenge answers 403')
+    assert.match(
+      util,
+      /bot_verification_failed[\s\S]{0,400}statusCode: 403|statusCode: 403[\s\S]{0,400}bot_verification_failed/,
+      'rejected challenge answers 403',
+    )
     assert.match(util, /challenges\.cloudflare\.com\/turnstile\/v0\/siteverify/)
   })
 
   it('the rejection log names the route, never the token', () => {
     assert.match(util, /route,/)
-    assert.doesNotMatch(util, /console\.warn\([\s\S]*?body\.turnstile_token/, 'no token in logs')
+    assert.doesNotMatch(
+      util,
+      /console\.warn\([\s\S]*?body\.turnstile_token/,
+      'no token in logs',
+    )
   })
 
   it('register.post.ts imports the shared util and keeps no private copy', () => {
-    assert.match(register, /import \{ verifyTurnstileIfConfigured \} from '\.\.\/utils\/turnstile'/)
+    assert.match(
+      register,
+      /import \{ verifyTurnstileIfConfigured \} from '\.\.\/utils\/turnstile'/,
+    )
     assert.doesNotMatch(register, /async function verifyTurnstileIfConfigured/)
     assert.match(register, /verifyTurnstileIfConfigured\(event, rawBody, 'register'\)/)
   })
 
   it('speaker-registration calls the verifier before any write', () => {
-    assert.match(speaker, /import \{ verifyTurnstileIfConfigured \} from '\.\.\/\.\.\/utils\/turnstile'/)
-    assert.match(speaker, /verifyTurnstileIfConfigured\(event, body, 'speaker-register'\)/)
-    const verifyIdx = speaker.indexOf("verifyTurnstileIfConfigured(event, body, 'speaker-register')")
+    assert.match(
+      speaker,
+      /import \{ verifyTurnstileIfConfigured \} from '\.\.\/\.\.\/utils\/turnstile'/,
+    )
+    assert.match(
+      speaker,
+      /verifyTurnstileIfConfigured\(event, body, 'speaker-register'\)/,
+    )
+    const verifyIdx = speaker.indexOf(
+      "verifyTurnstileIfConfigured(event, body, 'speaker-register')",
+    )
     const writeIdx = speaker.indexOf("}>(event, '/items/event_registrations'")
     assert.ok(verifyIdx > -1, 'speaker route verifies')
-    assert.ok(writeIdx === -1 || verifyIdx < writeIdx, 'verification runs before the first write')
+    assert.ok(
+      writeIdx === -1 || verifyIdx < writeIdx,
+      'verification runs before the first write',
+    )
   })
 })
 
@@ -68,7 +92,11 @@ describe('AFC-1429 F4: the speaker page renders the widget and sends the token',
 
   it('mints at submit, refuses empty tokens client-side, and sends turnstile_token', () => {
     assert.match(speakerPage, /await turnstile\.execute\(\)/)
-    assert.match(speakerPage, /turnstile\.enabled && !turnstileToken/, 'no solved challenge -> no submit')
+    assert.match(
+      speakerPage,
+      /turnstile\.enabled && !turnstileToken/,
+      'no solved challenge -> no submit',
+    )
     assert.match(speakerPage, /turnstile_token: turnstileToken/)
   })
 

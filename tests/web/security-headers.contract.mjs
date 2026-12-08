@@ -19,7 +19,9 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const MW = 'apps/web/server/middleware/security-headers.ts'
-const src = existsSync(path.join(root, MW)) ? readFileSync(path.join(root, MW), 'utf8') : null
+const src = existsSync(path.join(root, MW))
+  ? readFileSync(path.join(root, MW), 'utf8')
+  : null
 
 describe('AFC-1429 security headers middleware', () => {
   it('exists and is registered as a Nitro server middleware', () => {
@@ -56,7 +58,11 @@ describe('AFC-1429 security headers middleware', () => {
 
   it('allows exactly the third-party origins the app loads', () => {
     assert.ok(src)
-    assert.match(src, /https:\/\/challenges\.cloudflare\.com/, 'Turnstile script/frame/connect')
+    assert.match(
+      src,
+      /https:\/\/challenges\.cloudflare\.com/,
+      'Turnstile script/frame/connect',
+    )
     assert.match(src, /tile\.openstreetmap\.org/, 'Leaflet map tiles')
     assert.match(src, /api\.iconify\.design/, '@nuxt/icon client fetches')
     // No wildcard script sources beyond self + Turnstile.
