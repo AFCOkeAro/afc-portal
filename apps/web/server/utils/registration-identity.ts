@@ -36,6 +36,11 @@ import {
   MEMBER_PASSWORD_RESET_EXPIRY_MINUTES,
   randomMemberResetToken,
 } from './member-password-reset'
+import {
+  MEMBER_SETUP_WHATSAPP_LANG,
+  resolveWhatsappEnv,
+  sendMemberSetupWhatsappTemplate,
+} from './whatsapp-transport'
 import { flagProfileForReview } from './profile-review'
 import { signEmailConfirmToken } from './email-confirm'
 
@@ -159,13 +164,23 @@ async function provisionLogin(
   siteUrl: string,
   person: { id: string; firstName: string; lastName: string },
   email: string,
+  phone: string,
 ): Promise<{
   created: boolean
   exists: boolean
   resetSent: boolean
+  resetUrl: string | null
+  resetWhatsappSent: boolean
   collision: boolean
 }> {
-  const none = { created: false, exists: false, resetSent: false, collision: false }
+  const none = {
+    created: false,
+    exists: false,
+    resetSent: false,
+    resetUrl: null,
+    resetWhatsappSent: false,
+    collision: false,
+  }
   if (email === '') return none
   const existing = await findLogin(event, serverToken, person.id, email).catch(() => null)
   if (existing) {
@@ -198,6 +213,8 @@ async function provisionLogin(
   // HMAC-stored, 60 minutes. A mail failure keeps the login — the owner
   // can always use Forgot password.
   let resetSent: boolean
+  let resetToken = ''
+  let resetUrl: string | null = null
   try {
     const config = useRuntimeConfig(event)
     await directusFetch(event, '/items/member_password_reset_tokens', {
@@ -205,7 +222,8 @@ async function provisionLogin(
       accessToken: serverToken,
       query: { filter: JSON.stringify({ person: { _eq: person.id } }) },
     }).catch(() => null)
-    const resetToken = randomMemberResetToken()
+    resetToken = randomMemberResetToken()
+    resetUrl = `${siteUrl}/member/reset?token=${resetToken}`
     const requestedAt = new Date()
     await directusFetch(event, '/items/member_password_reset_tokens', {
       method: 'POST',
@@ -222,13 +240,63 @@ async function provisionLogin(
     await sendMemberPasswordResetEmail(event, {
       to: email,
       firstName: person.firstName,
-      resetUrl: `${siteUrl}/member/reset?token=${resetToken}`,
+      resetUrl: String(resetUrl ?? ''),
     })
     resetSent = true
   } catch {
     resetSent = false
   }
-  return { created: true, exists: false, resetSent, collision: false }
+  // Same link over WhatsApp when we have a reachable number: the approved
+  // set-password template carries the name in the body and the token as
+  // the URL-button variable. Best-effort only — a miss never fails the
+  // registration, and the email/Forgot-password paths still deliver it.
+  let resetWhatsappSent = false
+  if (resetToken !== '' && resetUrl !== null) {
+    try {
+      const whatsappEnv = resolveWhatsappEnv(useRuntimeConfig(event))
+      if (whatsappEnv !== null) {
+        const templateRow = await directusFetch<{
+          data: Array<{ provider_template_id: string | null }>
+        }>(event, '/items/message_templates', {
+          accessToken: serverToken,
+          query: {
+            filter: JSON.stringify({
+              key: { _eq: 'member_setup_link_wa' },
+              channel: { _eq: 'whatsapp' },
+              active: { _eq: true },
+            }),
+            fields: 'provider_template_id',
+            limit: 1,
+          },
+        }).catch(() => null)
+        const providerName = String(
+          templateRow?.data?.[0]?.provider_template_id ?? '',
+        ).trim()
+        if (providerName !== '') {
+          const outcome = await sendMemberSetupWhatsappTemplate({
+            env: whatsappEnv,
+            sendKey: `member-setup:${person.id}`,
+            to: phone,
+            firstName: person.firstName,
+            setupToken: resetToken,
+            templateName: providerName,
+            language: MEMBER_SETUP_WHATSAPP_LANG,
+          })
+          resetWhatsappSent = outcome.accepted
+        }
+      }
+    } catch {
+      resetWhatsappSent = false
+    }
+  }
+  return {
+    created: true,
+    exists: false,
+    resetSent,
+    resetUrl,
+    resetWhatsappSent,
+    collision: false,
+  }
 }
 
 async function sendWelcome(
@@ -373,6 +441,7 @@ export async function resolveRegistrationIdentity(
           lastName: String(person.last_name ?? form.surname).trim(),
         },
         email,
+        phone,
       )
       if (provision.collision) {
         return {
@@ -474,6 +543,7 @@ export async function resolveRegistrationIdentity(
         lastName: form.surname.trim(),
       },
       email,
+      form.phone,
     )
     const welcomeEmailSent =
       provision.created && email !== ''
