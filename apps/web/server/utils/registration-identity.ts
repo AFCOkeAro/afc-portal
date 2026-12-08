@@ -289,7 +289,14 @@ async function provisionLogin(
       resetWhatsappSent = false
     }
   }
-  return { created: true, exists: false, resetSent, resetUrl, resetWhatsappSent, collision: false }
+  return {
+    created: true,
+    exists: false,
+    resetSent,
+    resetUrl,
+    resetWhatsappSent,
+    collision: false,
+  }
 }
 
 async function sendWelcome(

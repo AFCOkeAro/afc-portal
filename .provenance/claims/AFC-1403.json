@@ -356,6 +356,8 @@
     "services/directus/schema/migrations/20261207_0138_expense_funding_source.sql",
     "services/directus/schema/migrations/rollback/20261207_0138_expense_funding_source.down.sql",
     "services/directus/schema/migrations/20261207_0139_contact_verified.sql",
+    "services/directus/schema/migrations/20261208_0140_member_setup_link_v3.sql",
+    "services/directus/schema/migrations/rollback/20261208_0140_member_setup_link_v3.down.sql",
     "tests/db/130_expense_funding_source.sql",
     "tests/web/expense-funding-source.contract.mjs",
     "apps/web/server/api/households/index.get.ts",

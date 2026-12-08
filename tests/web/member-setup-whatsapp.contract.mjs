@@ -72,7 +72,10 @@ describe('member setup template identity', () => {
   })
 
   it('falls back to Friend for a blank name', () => {
-    const [body] = buildMemberSetupWhatsappComponents({ firstName: '  ', setupToken: 'X' })
+    const [body] = buildMemberSetupWhatsappComponents({
+      firstName: '  ',
+      setupToken: 'X',
+    })
     assert.deepEqual(body.parameters, [{ type: 'text', text: 'Friend' }])
   })
 })
@@ -92,7 +95,11 @@ describe('member setup send outcome mapping', () => {
     let seen = null
     const fetchImpl = async (url, init) => {
       seen = { url, init: { ...init, body: JSON.parse(init.body) } }
-      return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'wamid.X' }] }) }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ messages: [{ id: 'wamid.X' }] }),
+      }
     }
     const outcome = await sendMemberSetupWhatsappTemplate({ ...base, fetchImpl })
     assert.equal(outcome.accepted, true)
@@ -110,10 +117,18 @@ describe('member setup send outcome mapping', () => {
       called += 1
       return { ok: true, status: 200, json: async () => ({}) }
     }
-    const badPhone = await sendMemberSetupWhatsappTemplate({ ...base, to: '123', fetchImpl })
+    const badPhone = await sendMemberSetupWhatsappTemplate({
+      ...base,
+      to: '123',
+      fetchImpl,
+    })
     assert.equal(badPhone.accepted, false)
     assert.equal(badPhone.error, 'invalid_recipient')
-    const noToken = await sendMemberSetupWhatsappTemplate({ ...base, setupToken: '  ', fetchImpl })
+    const noToken = await sendMemberSetupWhatsappTemplate({
+      ...base,
+      setupToken: '  ',
+      fetchImpl,
+    })
     assert.equal(noToken.accepted, false)
     assert.equal(noToken.error, 'missing_template')
     assert.equal(called, 0)
@@ -130,7 +145,9 @@ describe('member setup send outcome mapping', () => {
       fetchImpl: async () => ({
         ok: false,
         status: 400,
-        json: async () => ({ error: { code: 132000, message: 'number template mismatch' } }),
+        json: async () => ({
+          error: { code: 132000, message: 'number template mismatch' },
+        }),
       }),
     })
     assert.equal(failed.accepted, false)

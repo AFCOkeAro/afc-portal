@@ -16,7 +16,10 @@ const token = computed(() => {
   return typeof value === 'string' ? value.trim() : ''
 })
 
-await navigateTo({ path: '/member/reset', query: { token: token.value } }, { replace: true })
+await navigateTo(
+  { path: '/member/reset', query: { token: token.value } },
+  { replace: true },
+)
 </script>
 
 <template>

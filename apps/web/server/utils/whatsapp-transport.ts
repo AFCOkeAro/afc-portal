@@ -803,7 +803,7 @@ export async function sendMemberSetupWhatsappTemplate(input: {
     }
   }
   if (response.ok) {
-    let providerReference: string | null = null
+    let providerReference: string | null
     try {
       const body = (await response.json()) as { messages?: Array<{ id?: unknown }> }
       const id = body.messages?.[0]?.id
@@ -819,7 +819,7 @@ export async function sendMemberSetupWhatsappTemplate(input: {
       providerCode: null,
     }
   }
-  let providerCode: number | null = null
+  let providerCode: number | null
   try {
     const body = (await response.json()) as { error?: { code?: unknown } }
     const code = body.error?.code
