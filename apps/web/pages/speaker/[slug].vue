@@ -42,6 +42,12 @@ const done = ref(false)
 const ticketCode = ref('')
 const whatsappOutcome = ref<string | null>(null)
 
+// AFC-1429 F4: the server requires `turnstile_token` whenever the deploy
+// sets the secret (same fail-closed contract as register/membership), so the
+// form renders the widget and mints a fresh token per submit attempt.
+const turnstileEl = ref<HTMLElement | null>(null)
+const turnstile = useTurnstile(turnstileEl)
+
 const dateLabel = computed(() => {
   const value = context.value?.event.start_at
   if (!value) return ''
@@ -98,6 +104,14 @@ async function submit(): Promise<void> {
   }
   saving.value = true
   try {
+    const turnstileToken = await turnstile.execute()
+    if (turnstile.enabled && !turnstileToken) {
+      submitError.value = turnstile.failed
+        ? 'Human verification failed to load — refresh the page and try again.'
+        : 'Complete the human verification and try again.'
+      saving.value = false
+      return
+    }
     const response = await fetch('/api/public/speaker-registration', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -109,6 +123,7 @@ async function submit(): Promise<void> {
         phone: form.phone.trim(),
         email: form.email.trim(),
         consent_whatsapp: form.consent_whatsapp,
+        turnstile_token: turnstileToken,
       }),
     })
     const body = (await response.json().catch(() => ({}))) as {
@@ -118,8 +133,12 @@ async function submit(): Promise<void> {
         whatsapp?: { outcome?: string; reason?: string | null } | null
       }
       message?: string
+      data_code?: string
     }
     if (!response.ok || !body.data?.registered) {
+      // A rejected or expired challenge must get a fresh one: reset the
+      // widget so the next submit mints a new token (tokens are one-time).
+      turnstile.reset()
       throw new Error(body.message || 'Could not register you as a speaker.')
     }
     ticketCode.value = body.data.ticket_code ?? ''
@@ -262,6 +281,12 @@ onMounted(loadContext)
               :disabled="!context.open"
             />
           </UFormField>
+          <div v-if="turnstile.enabled" class="sm:col-span-2">
+            <div ref="turnstileEl" />
+            <p v-if="turnstile.failed" class="mt-2 text-xs text-red-600">
+              Human verification failed to load. Refresh the page and try again.
+            </p>
+          </div>
           <div class="sm:col-span-2">
             <UButton
               type="submit"

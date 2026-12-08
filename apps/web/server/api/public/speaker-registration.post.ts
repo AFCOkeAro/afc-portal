@@ -22,6 +22,7 @@ import {
 import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
 import { verifySpeakerLink } from '../../utils/speaker-link'
+import { verifyTurnstileIfConfigured } from '../../utils/turnstile'
 
 interface EventRow {
   id: string
@@ -118,6 +119,16 @@ export default defineEventHandler(async (event) => {
     setHeader(event, 'Retry-After', Math.max(1, Math.ceil(limit.retryAfterMs / 1000)))
     throw createError({ statusCode: 429, statusMessage: 'Try again shortly' })
   }
+
+  // AFC-1429 F4 (2026-12-08 review): parity with the register edge. The
+  // speaker form was the one public write route without Turnstile — rate
+  // limit + honeypot only — while the register/membership/profile/lookup
+  // edges all verify. Same fail-closed contract as everywhere else: with the
+  // secret configured the client must pass a Cloudflare challenge; in
+  // production with no secret the form closes (503) instead of silently
+  // running honeypot-only. The speaker page renders the widget and sends
+  // `turnstile_token` (pages/speaker/[slug].vue), mirroring register.vue.
+  await verifyTurnstileIfConfigured(event, body, 'speaker-register')
 
   const config = useRuntimeConfig(event)
   const serverToken = String(config.directusServerToken ?? '')

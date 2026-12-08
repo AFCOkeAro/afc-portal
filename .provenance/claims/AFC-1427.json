@@ -1,0 +1,15 @@
+{
+  "issue": "AFC-1427",
+  "authorName": "Operator (2026-12-08 security review session)",
+  "claimedAt": "2026-12-08T00:00:00Z",
+  "status": "Phase: code complete on fix/security-hardening-20261208; awaiting merge + deploy + QA verify",
+  "paths": [
+    ".provenance/claims/AFC-1427.json",
+    "apps/web/server/api/admin/roles/[id]/permissions.post.ts",
+    "apps/web/server/api/admin/users/[id].patch.ts",
+    "apps/web/server/api/admin/users/index.post.ts",
+    "tests/web/role-grant-escalation-1427.contract.mjs"
+  ],
+  "basis": "AFC-1427 (2026-12-08 security review H1/H3, the critical finding). Three links closed: (1) roles/[id]/permissions.post.ts - the custom-role path no longer grants ANY Directus system collection: the route normalizes the portal `users` key to `directus_users` BEFORE the checks (so the denylist cannot be walked past by submitting the portal name), refuses every `directus_*` collection with 403 + system_collection_forbidden, and drops the old wide-open selfRead escape hatch (directus_users:read with fields ['*'] and no row filter). The session bootstrap is already seeded correctly at role creation (POST /api/admin/roles seeds directus_users:read with pinned fields + {\"id\":{\"_eq\":\"$CURRENT_USER.id\"}}), so nothing legitimate is lost. (2) users/[id].patch.ts - target discipline: reads the target before writing; refuses self-edits (self_edit_forbidden, super admin may self-edit), refuses super_admin/area_admin targets (demotion included), refuses minting an area_admin peer, and validates incoming coverage links - branch area, zone area and explicit area must equal the actor's areaId (out_of_scope); area admins with no area link fail closed; super admins keep fleet-wide reach. (3) users/index.post.ts - mirrors the area_admin mint rule and runs the same containment on the resolved branch/zone/area BEFORE the invite is sent. Behavior change, deliberate: area admins can no longer create other area admins (that is now a super-admin decision, consistent with the AFC-1077 one-way door).",
+  "verification": "tests/web/role-grant-escalation-1427.contract.mjs: 13/13 wiring pins (denylist + normalization + no-selfRead + read-before-write + self-edit/outranking/mint/containment ordering, POST containment before invite). Adjacent suites re-run green: role-overrides, super-admin-grant-gate-1077, roles-people-914, worker-roles, demo-admin-1089, household-link-role (62/62). Typecheck 0 errors, lint 0 errors, production build green. Runtime QA still owed (same concession as every source-level suite in this repo): exercise the Roles tab as an area admin on staging - normal assignment flows inside one area must keep working; directus_* grant attempts must 403."
+}

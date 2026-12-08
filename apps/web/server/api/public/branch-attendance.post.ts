@@ -5,10 +5,17 @@ import {
   findKioskCode,
   kioskTotal,
 } from '../../utils/branch-attendance'
+import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
 
 interface SessionRow {
   id: string
 }
+
+/** Accepted submissions per kiosk code (AFC-1429 F3). */
+const KIOSK_CODE_MAX_USES = (() => {
+  const parsed = Number(process.env.AFC_KIOSK_CODE_MAX_USES)
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 5
+})()
 
 async function listOne<T>(
   event: Parameters<typeof directusFetch>[0],
@@ -31,8 +38,38 @@ async function listOne<T>(
  * branch, one service date and one service type. The route writes the same
  * rows the staff Attendance page reads, so the branch report and the Sunday
  * service report agree.
+ *
+ * RATE LIMIT (AFC-1429). This POST writes Sunday-service rows with the
+ * admin token, gated solely by the code. Two bounds work together: the
+ * shared limiter's `kiosk:` prefix throttles each source to 10 submissions
+ * per minute (one kiosk tablet needs one submission per service, so this
+ * caps abuse, not church attendance), and F3 caps the code itself at
+ * AFC_KIOSK_CODE_MAX_USES accepted submissions so a leaked code cannot keep
+ * rewriting attendance for its whole 14-day window.
  */
 export default defineEventHandler(async (event) => {
+  const verdict = checkPublicRateLimit(
+    resolveRateLimitKey(
+      event.node.req.headers as Record<string, string | string[] | undefined>,
+      event.node.req.socket?.remoteAddress,
+      'kiosk',
+    ),
+    Date.now(),
+    { maxRequests: 10 },
+  )
+  if (!verdict.allowed) {
+    setResponseHeader(
+      event,
+      'retry-after',
+      Math.max(1, Math.ceil(verdict.retryAfterMs / 1000)),
+    )
+    throw createError({
+      statusCode: 429,
+      statusMessage: 'Too many kiosk submissions. Try again shortly.',
+      data: { code: 'kiosk_rate_limited', retryAfterMs: verdict.retryAfterMs },
+    })
+  }
+
   const token = await directusAdminToken(event)
 
   const parsed = branchAttendanceSubmissionSchema.safeParse(await readBody(event))
@@ -50,6 +87,25 @@ export default defineEventHandler(async (event) => {
       statusCode: 404,
       statusMessage: 'That code is not valid or has expired',
       data: { code: 'kiosk_code_invalid' },
+    })
+  }
+
+  // AFC-1429 F3 (2026-12-08 review, blocking/high): the throttle bounds the
+  // RATE of submissions, but the code itself stayed reusable without a cap —
+  // every reuse rewrites the Sunday-service rows with the admin token, so a
+  // leaked code could keep rewriting a branch's attendance for its whole
+  // 14-day window. The code is now a bounded resource: after
+  // AFC_KIOSK_CODE_MAX_USES accepted submissions (default 5 — an initial
+  // submission plus corrections by the same branch secretary) the office
+  // issues a fresh code instead. 409, not 404: the code IS valid, it is
+  // spent — the distinction tells the branch secretary what to ask for.
+  const uses = Number(codeRow.use_count ?? 0)
+  if (uses >= KIOSK_CODE_MAX_USES) {
+    throw createError({
+      statusCode: 409,
+      statusMessage:
+        'This code has been used too many times — ask the office for a fresh one',
+      data: { code: 'kiosk_code_exhausted' },
     })
   }
 

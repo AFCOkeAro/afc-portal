@@ -16,6 +16,15 @@ import { directusAdminToken } from '../../../utils/directus-admin'
  *
  * Custom staff-role values are accepted only when a Directus role of that
  * exact name exists; built-ins map to the seeded display-name roles.
+ *
+ * TARGET DISCIPLINE (AFC-1427, 2026-12-08 security review H1/H3). Before
+ * any write, the route refuses: self-edits (only a super admin may change
+ * their own account here), targets whose current staff_role outranks the
+ * actor (super admin and fellow area-admin accounts are super-admin
+ * managed — demotion included), minting an `area_admin` peer, and coverage
+ * links outside the actor's area (an area admin grafts users into their own
+ * area only — branch/zone/area links were previously accepted as raw
+ * UUIDs).
  */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -54,7 +63,8 @@ async function roleIdByName(
 }
 
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  const scope = await requireArea(event)
+  const actor = scope.session.user
   const adminToken = await directusAdminToken(event)
   const id = String(getRouterParam(event, 'id') ?? '')
   const body = await readBody<Record<string, unknown>>(event)
@@ -73,6 +83,18 @@ export default defineEventHandler(async (event) => {
   // submit); area admins keep every other assignment.
   if (staffRole === 'super_admin' || staffRole === 'Administrator') {
     await requireSuperAdmin(event)
+  }
+  // AFC-1427 (2026-12-08 security review H1/H3): minting an area_admin is
+  // creating a peer — the rank that manages roles, permissions and users —
+  // so it sits behind the same one-way door as super_admin. Without this, an
+  // area admin could mint new area admins (and graft them into any area's
+  // data through the scope links below).
+  if (staffRole === 'area_admin' && actor.staffRole !== 'super_admin') {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Area admins are minted by a super admin',
+      data: { code: 'forbidden' },
+    })
   }
   const builtIn = (STAFF_ROLES as readonly string[]).includes(staffRole)
   const roleName = builtIn ? (BUILT_IN_ROLE_NAMES[staffRole] ?? null) : staffRole
@@ -94,9 +116,119 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // AFC-1427: target discipline. Before this route checked nothing about the
+  // TARGET — any area admin could re-scope, demote or kneecap ANY account,
+  // including a super admin's, and including their own.
+  interface TargetUser {
+    id: string
+    staff_role: string | null
+  }
+  const target = await directusFetch<{ data: TargetUser | null }>(event, `/users/${id}`, {
+    accessToken: adminToken,
+    query: { fields: 'id,staff_role' },
+  }).catch(() => null)
+  if (!target?.data) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'User not found',
+      data: { code: 'not_found' },
+    })
+  }
+  // Self-edit: the account a user most wants to elevate is their own. Only a
+  // super admin may change their own account through this route.
+  if (target.data.id === actor.id && actor.staffRole !== 'super_admin') {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Ask a super admin to change your own account',
+      data: { code: 'self_edit_forbidden' },
+    })
+  }
+  // Equal-or-higher targets: super admin and area-admin accounts are managed
+  // by a super admin only. (Demotion is as dangerous as promotion here: the
+  // old code let an area admin set a super admin's staff_role to 'volunteer'.)
+  if (
+    (target.data.staff_role === 'super_admin' ||
+      target.data.staff_role === 'area_admin') &&
+    actor.staffRole !== 'super_admin'
+  ) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Super admins and area admins are managed by a super admin',
+      data: { code: 'forbidden' },
+    })
+  }
+
   const branch = asUuid(body?.branch)
   const zone = asUuid(body?.zone)
   const area = asUuid(body?.area)
+
+  // AFC-1427: scope containment. An area admin may only graft a user into
+  // their OWN area — before this check, the coverage links accepted any
+  // UUIDs, so an area admin could point a user (or their own volunteer) at
+  // another area's branch/zone/area and read that area's rows through the
+  // portal's scope filters. The editor UI derives `area` from the selected
+  // branch, so the branch is the authority; the zone and the explicit area
+  // link are checked against the actor's area too. Unresolvable links
+  // (branch with no area set) stay allowed: the picker that feeds this route
+  // is already area-scoped, and this is the backstop, not the only gate.
+  if (actor.staffRole !== 'super_admin') {
+    if (!scope.areaId) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Your account has no area link, so it cannot assign user scope',
+        data: { code: 'out_of_scope' },
+      })
+    }
+    if (branch) {
+      const branchRow = await directusFetch<{ data: { area: string | null } | null }>(
+        event,
+        `/items/branches/${branch}`,
+        { accessToken: adminToken, query: { fields: 'area' } },
+      ).catch(() => null)
+      if (!branchRow?.data) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'Unknown branch',
+          data: { code: 'validation_error', fields: { branch: 'Unknown branch' } },
+        })
+      }
+      if (branchRow.data.area && branchRow.data.area !== scope.areaId) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That branch is outside your area',
+          data: { code: 'out_of_scope' },
+        })
+      }
+    }
+    if (zone) {
+      const zoneRow = await directusFetch<{ data: { area: string | null } | null }>(
+        event,
+        `/items/zones/${zone}`,
+        { accessToken: adminToken, query: { fields: 'area' } },
+      ).catch(() => null)
+      if (!zoneRow?.data) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'Unknown zone',
+          data: { code: 'validation_error', fields: { zone: 'Unknown zone' } },
+        })
+      }
+      if (zoneRow.data.area && zoneRow.data.area !== scope.areaId) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That zone is outside your area',
+          data: { code: 'out_of_scope' },
+        })
+      }
+    }
+    if (area && area !== scope.areaId) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'You can only assign users inside your own area',
+        data: { code: 'out_of_scope' },
+      })
+    }
+  }
 
   await directusFetch(event, `/users/${id}`, {
     accessToken: adminToken,
