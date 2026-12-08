@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import {
   COLLECTIONS,
   TASK_TEMPLATES,
@@ -157,6 +158,7 @@ onMounted(() => {
       title="Workflows & Tasks"
       description="Task templates and individual tasks in one place."
     />
+    <SectionHubTabs group="office" active="/workflows" />
     <nav aria-label="Workflows sections" class="mt-4">
       <div
         class="flex gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"

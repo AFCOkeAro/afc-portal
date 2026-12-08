@@ -353,6 +353,7 @@ const pins = computed<MapPin[]>(() =>
       (row: MapNode) =>
         row.lat !== null &&
         row.lng !== null &&
+        !(Number(row.lat) === 0 && Number(row.lng) === 0) &&
         ((row.kind === 'household' && showHouseholds.value) ||
           (row.kind === 'person' && showPersons.value)) &&
         nodeInScope(row),

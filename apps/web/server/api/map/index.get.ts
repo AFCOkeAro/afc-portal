@@ -2,7 +2,7 @@ import { can, listItems, getPortalScope, requireCan } from '../../utils/portal'
 
 interface MapNode {
   id: string
-  kind: 'area' | 'zone' | 'branch' | 'bsc' | 'household' | 'person'
+  kind: 'area' | 'zone' | 'branch' | 'bsc' | 'conference_centre' | 'household' | 'person'
   name: string
   code: string | null
   lat: number | null
@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'branches', 'read')
 
-  const [areas, zones, branches, bscs, households, people] = await Promise.all([
+  const [areas, zones, branches, bscs, centres, households, people] = await Promise.all([
     listItems<{ id: string; name: string }>(event, scope, 'areas', {
       fields: ['id', 'name'],
       limit: -1,
@@ -38,12 +38,18 @@ export default defineEventHandler(async (event) => {
       limit: -1,
     }),
     listItems<Record<string, unknown>>(event, scope, 'branches', {
-      fields: ['id', 'name', 'code', 'zone', 'area', 'geo_lat', 'geo_lng'],
+      fields: ['id', 'name', 'code', 'zone', 'area', 'headquarters_type', 'geo_lat', 'geo_lng'],
       limit: -1,
     }),
     can(scope, 'bible_study_centres', 'read')
       ? listItems<Record<string, unknown>>(event, scope, 'bible_study_centres', {
           fields: ['id', 'name', 'code', 'parent_branch', 'zone', 'geo_lat', 'geo_lng'],
+          limit: -1,
+        })
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    can(scope, 'conference_centres', 'read')
+      ? listItems<Record<string, unknown>>(event, scope, 'conference_centres', {
+          fields: ['id', 'name', 'code', 'zone', 'branch', 'geo_lat', 'geo_lng'],
           limit: -1,
         })
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
@@ -133,6 +139,47 @@ export default defineEventHandler(async (event) => {
       parentId: bsc.parent_branch ? String(bsc.parent_branch) : null,
       href: `/bscs/${bsc.id}`,
       breadcrumb: [...crumb, String(bsc.name ?? '')].filter(Boolean),
+    })
+  }
+  // Areas pin at their HQ branch: real coordinates, never invented. An area
+  // without an HQ that carries coordinates stays off the map.
+  const hqByArea = new Map<string, Record<string, unknown>>()
+  for (const branch of branches.data) {
+    if (branch.headquarters_type !== 'area') continue
+    const key = String(branch.area ?? '')
+    if (!key || hqByArea.has(key)) continue
+    if (coord(branch.geo_lat) === null || coord(branch.geo_lng) === null) continue
+    hqByArea.set(key, branch)
+  }
+  for (const area of areas.data) {
+    const hq = hqByArea.get(String(area.id))
+    if (!hq) continue
+    nodes.push({
+      id: String(area.id),
+      kind: 'area',
+      name: String(area.name ?? 'Area'),
+      code: null,
+      lat: coord(hq.geo_lat),
+      lng: coord(hq.geo_lng),
+      parentId: null,
+      href: `/areas/${area.id}`,
+      breadcrumb: [String(area.name ?? 'Area')],
+    })
+  }
+  for (const centre of centres.data) {
+    const branchId = centre.branch ? String(centre.branch) : null
+    const crumb = breadcrumbForBranch(branchId)
+    const zoneId = centre.zone ? String(centre.zone) : null
+    nodes.push({
+      id: String(centre.id),
+      kind: 'conference_centre',
+      name: String(centre.name ?? 'Conference Centre'),
+      code: centre.code ? String(centre.code) : null,
+      lat: coord(centre.geo_lat),
+      lng: coord(centre.geo_lng),
+      parentId: branchId ?? zoneId,
+      href: branchId ? `/branches/${branchId}` : zoneId ? `/zones/${zoneId}` : '/churches',
+      breadcrumb: [...crumb, String(centre.name ?? 'Conference Centre')].filter(Boolean),
     })
   }
   for (const household of households.data) {

@@ -10,7 +10,7 @@ import 'leaflet/dist/leaflet.css'
  */
 interface ChurchMapPin {
   id: string
-  kind: 'branches' | 'zones' | 'bscs' | 'households' | 'persons'
+  kind: 'branches' | 'zones' | 'bscs' | 'conference_centres' | 'areas' | 'households' | 'persons'
   kindLabel: string
   name: string
   code: string
@@ -57,6 +57,7 @@ function pinColor(pin: ChurchMapPin): string {
   if (pin.kind === 'branches') return '#15803d'
   if (pin.kind === 'households') return '#0f766e'
   if (pin.kind === 'persons') return '#b91c1c'
+  if (pin.kind === 'areas') return '#b45309'
   return '#7e22ce'
 }
 
@@ -66,6 +67,8 @@ function pinGlyph(pin: ChurchMapPin): string {
   if (pin.kind === 'branches') return '•'
   if (pin.kind === 'households') return 'H'
   if (pin.kind === 'persons') return 'P'
+  if (pin.kind === 'areas') return 'A'
+  if (pin.kind === 'conference_centres') return 'C'
   return 'B'
 }
 
@@ -101,7 +104,8 @@ async function renderMarkers(): Promise<void> {
   markers.clear()
   const pts: Array<[number, number]> = []
   for (const pin of props.pins) {
-    if (pin.lat === null || pin.lng === null) continue
+    if (pin.lat === null || pin.lng === null || (pin.lat === 0 && pin.lng === 0))
+      continue
     const color = pinColor(pin)
     const icon = leaflet.divIcon({
       className: 'afc-church-pin',
