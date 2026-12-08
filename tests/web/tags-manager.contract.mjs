@@ -93,8 +93,13 @@ describe('sign-in returns to the page you left', () => {
     assert.match(src, /startsWith\('\/'\)/)
   })
 
-  it('the sign-in page refuses protocol-relative redirects', () => {
-    const src = codeOf('apps/web/pages/login.vue')
-    assert.match(src, /!value\.startsWith\('\/\/'\)/)
+  it('the staff sign-in page refuses protocol-relative redirects', () => {
+    // AFC-1454: /login is the member default now; the staff entrance is /staff/login.
+    const src = codeOf('apps/web/pages/staff/login.vue')
+    // The staff entrance carries no redirect parameter at all, so the
+    // protocol-relative open-redirect surface the old page validated is gone
+    // by construction rather than by a check.
+    assert.doesNotMatch(src, /redirect=/)
+    assert.match(src, /navigateTo\('\/dashboard'/)
   })
 })

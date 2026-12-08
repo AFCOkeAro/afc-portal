@@ -56,7 +56,10 @@ const GUARD = 'apps/web/middleware/auth.global.ts'
 const hash = (token, pepper) => createHmac('sha256', pepper).update(token).digest('hex')
 
 /** Mirrors normalizeMemberEmail. */
-const normalize = (value) => String(value ?? '').trim().toLowerCase()
+const normalize = (value) =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase()
 
 /** Mirrors isMemberPersonRow: member type, or child/youth/member status. */
 const isMemberRow = (row) =>
@@ -89,7 +92,10 @@ describe('member password reset: availability gate precedes everything', () => {
   it('the gate block never references the input email', () => {
     const gateBlock = request.slice(0, request.indexOf('readBody'))
     assert.ok(!gateBlock.includes('body.email'), 'no email read before the gate')
-    assert.ok(!gateBlock.includes('normalizeMemberEmail(body'), 'no normalization before the gate')
+    assert.ok(
+      !gateBlock.includes('normalizeMemberEmail(body'),
+      'no normalization before the gate',
+    )
   })
 
   it('SMTP-unconfigured answers identically for known and unknown email', () => {
@@ -97,8 +103,15 @@ describe('member password reset: availability gate precedes everything', () => {
     // paths never diverge before it: this is the structural proof the
     // 503 cannot be an existence oracle.
     const src = read(REQUEST)
-    assert.ok(src.includes('identical for every input'), 'the ordering is stated in the route')
-    assert.doesNotMatch(src, /not_found|no_member|unknown_email/, 'no oracle code exists anywhere')
+    assert.ok(
+      src.includes('identical for every input'),
+      'the ordering is stated in the route',
+    )
+    assert.doesNotMatch(
+      src,
+      /not_found|no_member|unknown_email/,
+      'no oracle code exists anywhere',
+    )
   })
 })
 
@@ -123,12 +136,21 @@ describe('member password reset: enumeration resistance', () => {
       ['statusMessage: MEMBER_PASSWORD_RESET_UNAVAILABLE'],
       'the only statusMessage is the shared availability constant',
     )
-    assert.ok(!request.includes('statusCode: 429'), 'throttling fails to the ack, never a 429')
+    assert.ok(
+      !request.includes('statusCode: 429'),
+      'throttling fails to the ack, never a 429',
+    )
   })
 
   it('per-IP and per-email rate limits both feed the same ack', () => {
-    assert.ok(request.includes("resolveRateLimitKey("), 'per-IP key via the shared resolver')
-    assert.ok(request.includes("'member-reset-ip'"), 'own bucket prefix, not the register budget')
+    assert.ok(
+      request.includes('resolveRateLimitKey('),
+      'per-IP key via the shared resolver',
+    )
+    assert.ok(
+      request.includes("'member-reset-ip'"),
+      'own bucket prefix, not the register budget',
+    )
     assert.ok(
       request.includes('`member-reset-email:'),
       'per-email bucket keyed by a hash, not the raw address',
@@ -185,7 +207,10 @@ describe('member password reset: token discipline', () => {
   it('a new request prunes the person previous tokens first', () => {
     const pruneAt = request.indexOf("method: 'DELETE'")
     assert.ok(pruneAt >= 0, 'the route prunes prior tokens')
-    assert.ok(request.includes('person: { _eq: person.id }'), 'prune is scoped to the person')
+    assert.ok(
+      request.includes('person: { _eq: person.id }'),
+      'prune is scoped to the person',
+    )
   })
 
   it('no PII or token value is ever logged', () => {
@@ -199,23 +224,32 @@ describe('member password reset: single-use + expiry on the reset route', () => 
   const reset = codeOf(RESET)
 
   it('the consume is atomic and filtered on unused + unexpired', () => {
-    assert.ok(reset.includes("used_at: { _null: true }"), 'single-use filter')
-    assert.ok(reset.includes('expires_at: { _gt: nowIso }'), 'expiry enforced in the same UPDATE')
-    assert.ok(reset.includes('token_hash: { _eq: tokenHash }'), 'bound to the presented token')
+    assert.ok(reset.includes('used_at: { _null: true }'), 'single-use filter')
+    assert.ok(
+      reset.includes('expires_at: { _gt: nowIso }'),
+      'expiry enforced in the same UPDATE',
+    )
+    assert.ok(
+      reset.includes('token_hash: { _eq: tokenHash }'),
+      'bound to the presented token',
+    )
     assert.ok(reset.includes('.length !== 1'), 'the rowcount is required')
   })
 
   it('a replay or an expired token is refused by the rowcount', () => {
     assert.ok(reset.includes('invalid_or_expired_token'), 'the refusal is named')
-    const consumeAt = reset.indexOf("used_at: { _null: true }")
+    const consumeAt = reset.indexOf('used_at: { _null: true }')
     const rowcountAt = reset.indexOf('.length !== 1')
-    assert.ok(consumeAt >= 0 && rowcountAt > consumeAt, 'the rowcount is checked after the consume')
+    assert.ok(
+      consumeAt >= 0 && rowcountAt > consumeAt,
+      'the rowcount is checked after the consume',
+    )
   })
 
   it('verification is timing-safe before anything is consumed', () => {
     assert.ok(reset.includes('memberResetHashesEqual'), 'timing-safe compare on the hash')
     const compareAt = reset.indexOf('memberResetHashesEqual')
-    const consumeAt = reset.indexOf("used_at: { _null: true }")
+    const consumeAt = reset.indexOf('used_at: { _null: true }')
     assert.ok(compareAt >= 0 && compareAt < consumeAt, 'the compare precedes the consume')
   })
 })
@@ -227,7 +261,7 @@ describe('member password reset: staff-collision refusal (item 4 parity)', () =>
   it('the reset path refuses with the distinct code BEFORE consuming', () => {
     assert.ok(reset.includes('account_exists_contact_office'), 'distinct refusal code')
     const collisionAt = reset.indexOf('account_exists_contact_office')
-    const consumeAt = reset.indexOf("used_at: { _null: true }")
+    const consumeAt = reset.indexOf('used_at: { _null: true }')
     assert.ok(
       collisionAt >= 0 && collisionAt < consumeAt,
       'the refusal touches nothing: it precedes the consume',
@@ -240,7 +274,7 @@ describe('member password reset: staff-collision refusal (item 4 parity)', () =>
       'ensureMemberUser carries the same refusal',
     )
     const collisionAt = membership.indexOf('account_exists_contact_office')
-    const createAt = membership.indexOf("role: NO_ACCESS_ROLE")
+    const createAt = membership.indexOf('role: NO_ACCESS_ROLE')
     assert.ok(
       collisionAt >= 0 && collisionAt < createAt,
       'the collision branch precedes the account creation',
@@ -248,7 +282,7 @@ describe('member password reset: staff-collision refusal (item 4 parity)', () =>
   })
 
   it('the password write happens only after the consume', () => {
-    const consumeAt = reset.indexOf("used_at: { _null: true }")
+    const consumeAt = reset.indexOf('used_at: { _null: true }')
     const patchAt = reset.indexOf('body: { password: parsed.data.password }')
     assert.ok(
       consumeAt >= 0 && patchAt > consumeAt,
@@ -262,7 +296,7 @@ describe('member password reset: staff-collision refusal (item 4 parity)', () =>
     const createBody = reset.slice(createAt, createAt + 700)
     for (const field of [
       'staff_role',
-      "role: MEMBER_NO_ACCESS_ROLE",
+      'role: MEMBER_NO_ACCESS_ROLE',
       'person: row.person',
       'status',
     ]) {
@@ -274,16 +308,31 @@ describe('member password reset: staff-collision refusal (item 4 parity)', () =>
 describe('member password reset: input bounds parity', () => {
   it('the reset schema matches the membership password bounds', () => {
     const reset = codeOf(RESET)
-    assert.ok(reset.includes('min(MEMBER_PASSWORD_MIN_LENGTH)'), 'min from the shared constant')
-    assert.ok(reset.includes('max(MEMBER_PASSWORD_MAX_LENGTH)'), 'max from the shared constant')
+    assert.ok(
+      reset.includes('min(MEMBER_PASSWORD_MIN_LENGTH)'),
+      'min from the shared constant',
+    )
+    assert.ok(
+      reset.includes('max(MEMBER_PASSWORD_MAX_LENGTH)'),
+      'max from the shared constant',
+    )
     const membership = codeOf(MEMBERSHIP)
-    assert.ok(membership.includes('min(8).max(128)'), 'the membership schema stays 8..128')
+    assert.ok(
+      membership.includes('min(8).max(128)'),
+      'the membership schema stays 8..128',
+    )
   })
 
   it('the member lookup mirror excludes visitors', () => {
     assert.equal(isMemberRow({ person_type: 'member', membership_status: null }), true)
-    assert.equal(isMemberRow({ person_type: 'visitor', membership_status: 'member' }), true)
-    assert.equal(isMemberRow({ person_type: 'visitor', membership_status: 'visitor' }), false)
+    assert.equal(
+      isMemberRow({ person_type: 'visitor', membership_status: 'member' }),
+      true,
+    )
+    assert.equal(
+      isMemberRow({ person_type: 'visitor', membership_status: 'visitor' }),
+      false,
+    )
     assert.equal(isMemberRow({ person_type: null, membership_status: 'youth' }), true)
     assert.equal(isMemberRow({ person_type: null, membership_status: null }), false)
   })
@@ -308,15 +357,17 @@ describe('member password reset: the mailed link lands on public pages', () => {
     assert.ok(forgot.includes('response.message'), 'the ack shown is the server message')
   })
 
-  it('the reset page redirects to /member/login?reset=1 on success', () => {
+  it('the reset page redirects to /login?reset=1 on success', () => {
     const page = codeOf('apps/web/pages/member/reset.vue')
     assert.ok(page.includes("'/api/auth/member-password/reset'"), 'correct endpoint')
-    assert.ok(page.includes("'/member/login?reset=1'"), 'the signed redirect target')
-    assert.ok(page.includes("hasToken"), 'a missing token is handled, not submitted')
+    assert.ok(page.includes("'/login?reset=1'"), 'the signed redirect target')
+    assert.ok(page.includes('hasToken'), 'a missing token is handled, not submitted')
   })
 
   it('the login page links both entry points', () => {
-    const login = read('apps/web/pages/member/login.vue')
+    // AFC-1454: the form is the shared component behind the default /login
+    // and the /member/login alias.
+    const login = read('apps/web/components/MemberLoginForm.vue')
     assert.ok(login.includes('Forgot password?'), 'forgot link present')
     assert.ok(login.includes('Set your password'), 'first-time hint present')
     const links = login.match(/to="\/member\/forgot"/g) ?? []
@@ -327,7 +378,10 @@ describe('member password reset: the mailed link lands on public pages', () => {
   it('the member profile shows the QR beside the text code', () => {
     const profile = codeOf('apps/web/pages/member/index.vue')
     assert.ok(profile.includes('TicketQr'), 'the QR component renders on the profile')
-    assert.ok(profile.includes('registration.ticket_code'), 'the value is the ticket code')
+    assert.ok(
+      profile.includes('registration.ticket_code'),
+      'the value is the ticket code',
+    )
     const guard2 = profile.indexOf('v-if="registration.ticket_code"')
     assert.ok(guard2 >= 0, 'the QR renders only when a code exists')
   })

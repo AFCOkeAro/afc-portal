@@ -114,11 +114,11 @@ async function submit(): Promise<void> {
     const sheetHit = response.data.sheet_match
     if (response.data.already_linked) {
       notice.value =
-        'This record already has a login. Sign in at /member/login — or use Forgot password if you never set one. No new claim was filed.'
+        'This record already has a login. Sign in at /login — or use Forgot password if you never set one. No new claim was filed.'
       submittedId.value = 'linked'
     } else if (response.data.duplicate && response.data.status === 'approved') {
       notice.value =
-        'This record was already confirmed. Sign in at /member/login to see your full data and complete anything missing.'
+        'This record was already confirmed. Sign in at /login to see your full data and complete anything missing.'
       submittedId.value = response.data.id
     } else if (response.data.duplicate) {
       notice.value =

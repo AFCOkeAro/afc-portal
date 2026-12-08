@@ -7,7 +7,7 @@ import { ApiRequestError } from '~/composables/useApi'
  * Reached from the emailed link (/member/reset?token=…), so it renders
  * without a session (auth.global.ts PUBLIC_ROUTES). The token stays in the
  * URL; the password is only ever POSTed to /api/auth/member-password/reset.
- * Success redirects to /member/login?reset=1 where the sign-in page shows
+ * Success redirects to /login?reset=1 where the sign-in page shows
  * the "your password is set" notice.
  */
 definePageMeta({ layout: 'auth' })
@@ -42,7 +42,7 @@ async function submit() {
       token: token.value,
       password: password.value,
     })
-    await navigateTo('/member/login?reset=1', { replace: true })
+    await navigateTo('/login?reset=1', { replace: true })
   } catch (cause) {
     errorMessage.value =
       cause instanceof ApiRequestError

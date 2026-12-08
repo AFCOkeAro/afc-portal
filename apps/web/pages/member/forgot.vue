@@ -91,7 +91,7 @@ async function submit() {
     />
 
     <p class="mt-6 text-sm text-gray-500">
-      <NuxtLink to="/member/login" class="text-primary">Back to member sign in</NuxtLink>
+      <NuxtLink to="/login" class="text-primary">Back to member sign in</NuxtLink>
     </p>
   </UCard>
 </template>

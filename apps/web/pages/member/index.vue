@@ -4,6 +4,7 @@ import type { MemberProfileResponse } from '~/types/member-profile'
 definePageMeta({ layout: 'member' })
 
 const api = useApi()
+const auth = useAuth()
 const data = ref<MemberProfileResponse | null>(null)
 const pending = ref(true)
 const error = ref<Error | null>(null)
@@ -22,7 +23,19 @@ async function load(): Promise<void> {
     const response = await fetch(new URL('/api/member/me', useRequestURL()), {
       headers,
     })
-    if (!response.ok) throw new Error('We could not load your member record.')
+    if (!response.ok) {
+      // AFC-1453: a 401 here means the session died between the guard's
+      // check and this read (expired OTP session, lapsed time-box, revoked
+      // session). A dead error card stranded the member until a manual
+      // relogin — invalidate and send them to sign-in instead, which is the
+      // recovery the card was asking for anyway.
+      if (response.status === 401) {
+        auth.invalidate()
+        await navigateTo('/login', { replace: true })
+        return
+      }
+      throw new Error('We could not load your member record.')
+    }
     data.value = (await response.json()) as MemberProfileResponse
     // Owner rule: a member missing a required profile field, or due the
     // annual check, finishes it before using the rest of the member portal.

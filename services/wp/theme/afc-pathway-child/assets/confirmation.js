@@ -21,6 +21,13 @@
   var params = new URLSearchParams(window.location.search)
   var code = (params.get('ref') || '').trim()
   var status = params.get('status') || 'success'
+  // AFC-1454: an existing member re-registering already has a login — the
+  // portal emailed a set-password link instead of applying the form password,
+  // so the copy says exactly that.
+  var accountOutcome = params.get('account') || ''
+  if (status === 'success' && accountOutcome === 'exists' && states['success-existing']) {
+    status = 'success-existing'
+  }
   // On a validation failure the same `ref` query carries the field list, not a
   // ticket code. Never render that as a ticket.
   var hasCode = status !== 'invalid' && /^[A-Za-z0-9._-]{1,64}$/.test(code)
@@ -152,6 +159,15 @@
       'You’re registered.',
       'Your place at the Youth Summit + Teen Camp 2026 is reserved. Keep your ticket code for check-in.',
     ],
+    // AFC-1454: an existing member just re-registered. Their login already
+    // exists, so the form password was not applied — the emailed one-time
+    // link is the way in.
+    'success-existing': [
+      'You’re registered — and your member login already exists.',
+      params.urlParams.get('passwordlink') === '1'
+        ? 'We did NOT overwrite your password. We emailed you a secure one-time link — open it to set your password, then sign in at afc.afcokearo.org/login with your email and that new password.'
+        : 'Your password was not changed. If you need a new one, choose “Forgot password?” at afc.afcokearo.org/login and we email you a secure link.',
+    ],
     waitlisted: [
       'You’re on the waitlist.',
       'The event is full. We saved your details and will contact you if a place opens.',
@@ -170,7 +186,7 @@
     ],
     'membership-exists': [
       'You may already be a member.',
-      'Sign in at afc.afcokearo.org/member/login to review your details and finish the event registration there. Otherwise contact the church office so we link the right record.',
+      'Sign in at afc.afcokearo.org/login to review your details and finish the event registration there. Otherwise contact the church office so we link the right record.',
     ],
     'verification-failed': [
       'Verification did not pass.',
@@ -178,7 +194,7 @@
     ],
     'event-error': [
       'Your membership was saved, but the event place was not confirmed.',
-      'Sign in at afc.afcokearo.org/member/login to finish your event registration. Your membership details are already saved.',
+      'Sign in at afc.afcokearo.org/login to finish your event registration. Your membership details are already saved.',
     ],
     error: ['Something went wrong.', 'Please try again in a moment.'],
   }
