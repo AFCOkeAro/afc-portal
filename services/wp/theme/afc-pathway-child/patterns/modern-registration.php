@@ -70,7 +70,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
     <div class="afc-card rail-card">
       <p class="afc-label afc-label--muted" style="margin:0 0 var(--afc-space-3)">Questions</p>
       <p class="afc-body" style="font-size:var(--afc-text-sm); color:var(--afc-text-secondary)">Write to <!--email_off--><a class="afc-link afc-link--tall" href="mailto:events@afcokearo.org">events@afcokearo.org</a><!--/email_off--> — or ask an usher after any Sunday service.</p>
-      <p class="afc-body" style="font-size:var(--afc-text-sm); color:var(--afc-text-secondary); margin-top:var(--afc-space-3)">Already a member? <a class="afc-link afc-link--tall" href="https://afc.afcokearo.org/login">Sign in to the member portal</a>.</p>
+      <p class="afc-body" style="font-size:var(--afc-text-sm); color:var(--afc-text-secondary); margin-top:var(--afc-space-3)">Already a member? <a class="afc-link afc-link--tall" href="https://office.afcokearo.org/login">Sign in to the member portal</a>.</p>
     </div>
   </aside>
 

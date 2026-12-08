@@ -165,8 +165,8 @@
     'success-existing': [
       'You’re registered — and your member login already exists.',
       params.urlParams.get('passwordlink') === '1'
-        ? 'We did NOT overwrite your password. We emailed you a secure one-time link — open it to set your password, then sign in at afc.afcokearo.org/login with your email and that new password.'
-        : 'Your password was not changed. If you need a new one, choose “Forgot password?” at afc.afcokearo.org/login and we email you a secure link.',
+        ? 'We did NOT overwrite your password. We emailed you a secure one-time link — open it to set your password, then sign in at office.afcokearo.org/login with your email and that new password.'
+        : 'Your password was not changed. If you need a new one, choose “Forgot password?” at office.afcokearo.org/login and we email you a secure link.',
     ],
     waitlisted: [
       'You’re on the waitlist.',
@@ -186,7 +186,7 @@
     ],
     'membership-exists': [
       'You may already be a member.',
-      'Sign in at afc.afcokearo.org/login to review your details and finish the event registration there. Otherwise contact the church office so we link the right record.',
+      'Sign in at office.afcokearo.org/login to review your details and finish the event registration there. Otherwise contact the church office so we link the right record.',
     ],
     'verification-failed': [
       'Verification did not pass.',
@@ -194,7 +194,7 @@
     ],
     'event-error': [
       'Your membership was saved, but the event place was not confirmed.',
-      'Sign in at afc.afcokearo.org/login to finish your event registration. Your membership details are already saved.',
+      'Sign in at office.afcokearo.org/login to finish your event registration. Your membership details are already saved.',
     ],
     error: ['Something went wrong.', 'Please try again in a moment.'],
   }

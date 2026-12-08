@@ -329,7 +329,7 @@ export default defineEventHandler(async (event) => {
           'Your event place is booked. The church office will link your membership record.',
       }
   const siteUrl = String(
-    config.public?.siteUrl ?? config.siteUrl ?? 'https://afc.afcokearo.org',
+    config.public?.siteUrl ?? config.siteUrl ?? 'https://office.afcokearo.org',
   ).replace(/\/+$/, '')
 
   const eventRow = await loadPublicEvent(event, publicToken, form.event)

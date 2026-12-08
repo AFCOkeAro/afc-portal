@@ -5,7 +5,7 @@
  * Categories: afc
  * Description: PATHWAY registration confirmation — modern ticket card, add-to-calendar, friend invitations (WhatsApp deep link / email), and a client-side shareable flyer. The ticket code in the URL is the bearer key; the page reads only safe event facts.
  */
-$afc_api  = function_exists( 'afc_portal_base_url' ) ? afc_portal_base_url() : 'https://afc.afcokearo.org';
+$afc_api  = function_exists( 'afc_portal_base_url' ) ? afc_portal_base_url() : 'https://office.afcokearo.org';
 $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
 ?>
 <!-- wp:html -->
@@ -30,7 +30,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
       </div>
       <p class="afc-meta" id="afc-confirm-fallback">If your code does not appear, open the link in your confirmation email.</p>
       <p id="afc-membership-continue" hidden style="margin-top:var(--afc-space-3)">
-        <a class="afc-btn afc-btn--primary" href="https://afc.afcokearo.org/member/login">Sign in to finish event registration</a>
+        <a class="afc-btn afc-btn--primary" href="https://office.afcokearo.org/member/login">Sign in to finish event registration</a>
       </p>
     </div>
   </div>

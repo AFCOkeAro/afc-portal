@@ -112,7 +112,7 @@ export default defineEventHandler(async (event) => {
   )
 
   const base = String(
-    useRuntimeConfig(event).public?.siteUrl ?? 'https://afc.afcokearo.org',
+    useRuntimeConfig(event).public?.siteUrl ?? 'https://office.afcokearo.org',
   )
     .trim()
     .replace(/\/+$/, '')
