@@ -41,6 +41,13 @@ const { data: counts } = await useAsyncData('office-dashboard-counts', async () 
   departments: await countOf('/api/departments'),
 }))
 
+const composition = computed(() => [
+  { label: 'Minutes', value: counts.value?.minutes ?? 0, accent: 'blue' as const },
+  { label: 'Open tasks', value: counts.value?.openTasks ?? 0, accent: 'amber' as const },
+  { label: 'Transfers', value: counts.value?.transfers ?? 0, accent: 'violet' as const },
+  { label: 'Departments', value: counts.value?.departments ?? 0, accent: 'green' as const },
+])
+
 const { data: recentTasksData } = await useAsyncData(
   'office-dashboard-tasks',
   async () => {
@@ -87,51 +94,39 @@ function minutesTitle(row: Record<string, unknown>): string {
     <SectionHubTabs group="office" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.minutes ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Meeting minutes</p>
-        <UButton
-          to="/minutes"
-          size="xs"
-          variant="ghost"
-          label="Open minutes"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.openTasks ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Open tasks · {{ counts?.tasks ?? '—' }} total</p>
-        <UButton
-          to="/tasks?status=todo"
-          size="xs"
-          variant="ghost"
-          label="Open tasks"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.transfers ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Monetary transfers</p>
-        <UButton
-          to="/transfers"
-          size="xs"
-          variant="ghost"
-          label="Open transfers"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.departments ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Departments</p>
-        <UButton
-          to="/departments"
-          size="xs"
-          variant="ghost"
-          label="Open departments"
-          class="mt-2"
-        />
-      </UCard>
+      <ScoreCard
+            label="Meeting minutes"
+            :value=" counts?.minutes ?? '—' "
+            accent="blue"
+            to="/minutes"
+          />
+      <ScoreCard
+            label="Open tasks"
+            :value=" counts?.openTasks ?? '—' "
+            :hint="`${ counts?.tasks ?? '—' } total`"
+            accent="green"
+            to="/tasks?status=todo"
+          />
+      <ScoreCard
+            label="Monetary transfers"
+            :value=" counts?.transfers ?? '—' "
+            accent="amber"
+            to="/transfers"
+          />
+      <ScoreCard
+            label="Departments"
+            :value=" counts?.departments ?? '—' "
+            accent="rose"
+            to="/departments"
+          />
     </div>
+
+    <UCard class="mt-4">
+      <template #header>
+        <h2 class="text-sm font-semibold">Workload composition</h2>
+      </template>
+      <DonutChart :segments="composition" />
+    </UCard>
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
       <UCard>

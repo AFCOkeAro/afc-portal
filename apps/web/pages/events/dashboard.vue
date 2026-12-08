@@ -28,6 +28,12 @@ const { data: counts } = await useAsyncData('programs-dashboard-counts', async (
   services: await countOf('/api/services'),
 }))
 
+const composition = computed(() => [
+  { label: 'Events', value: counts.value?.events ?? 0, accent: 'violet' as const },
+  { label: 'Invitations', value: counts.value?.invites ?? 0, accent: 'blue' as const },
+  { label: 'Services', value: counts.value?.services ?? 0, accent: 'green' as const },
+])
+
 const { data: upcomingEvents } = await useAsyncData(
   'programs-dashboard-upcoming',
   async () => {
@@ -51,39 +57,24 @@ const { data: upcomingEvents } = await useAsyncData(
     <SectionHubTabs group="events" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.events ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Events</p>
-        <UButton
-          to="/events"
-          size="xs"
-          variant="ghost"
-          label="Open events"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.invites ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Invitations</p>
-        <UButton
-          to="/invites"
-          size="xs"
-          variant="ghost"
-          label="Open invitations"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.services ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Sunday services</p>
-        <UButton
-          to="/services"
-          size="xs"
-          variant="ghost"
-          label="Open services"
-          class="mt-2"
-        />
-      </UCard>
+      <ScoreCard
+        label="Events"
+        :value=" counts?.events ?? '—' "
+        accent="blue"
+        to="/events"
+      />
+      <ScoreCard
+        label="Invitations"
+        :value=" counts?.invites ?? '—' "
+        accent="green"
+        to="/invites"
+      />
+      <ScoreCard
+        label="Sunday services"
+        :value=" counts?.services ?? '—' "
+        accent="amber"
+        to="/services"
+      />
       <UCard>
         <p class="text-2xl font-bold tabular-nums">→</p>
         <p class="text-xs text-gray-500">Plan from a template</p>
@@ -96,6 +87,13 @@ const { data: upcomingEvents } = await useAsyncData(
         />
       </UCard>
     </div>
+
+    <UCard class="mt-4">
+      <template #header>
+        <h2 class="text-sm font-semibold">Programs composition</h2>
+      </template>
+      <DonutChart :segments="composition" />
+    </UCard>
 
     <UCard class="mt-4">
       <template #header><h2 class="text-sm font-semibold">Upcoming events</h2></template>

@@ -27,6 +27,12 @@ const { data: counts } = await useAsyncData('admin-dashboard-counts', async () =
   users: await countOf('/api/admin/users'),
 }))
 
+const composition = computed(() => [
+  { label: 'Branches', value: counts.value?.branches ?? 0, accent: 'teal' as const },
+  { label: 'Worker claims', value: counts.value?.claims ?? 0, accent: 'amber' as const },
+  { label: 'Portal users', value: counts.value?.users ?? 0, accent: 'blue' as const },
+])
+
 async function recent(url: string) {
   try {
     return await api.get<PaginatedResponse>(url, {
@@ -50,39 +56,24 @@ const { data: recentClaims } = await useAsyncData('admin-dashboard-claims', () =
     <SectionHubTabs group="admin" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.branches ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Branches</p>
-        <UButton
-          to="/branches"
-          size="xs"
-          variant="ghost"
-          label="Open branches"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.claims ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Worker claims</p>
-        <UButton
-          to="/workers/claims"
-          size="xs"
-          variant="ghost"
-          label="Open claims"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.users ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Portal users</p>
-        <UButton
-          to="/admin/roles"
-          size="xs"
-          variant="ghost"
-          label="Open roles"
-          class="mt-2"
-        />
-      </UCard>
+      <ScoreCard
+            label="Branches"
+            :value=" counts?.branches ?? '—' "
+            accent="blue"
+            to="/branches"
+          />
+      <ScoreCard
+            label="Worker claims"
+            :value=" counts?.claims ?? '—' "
+            accent="green"
+            to="/workers/claims"
+          />
+      <ScoreCard
+            label="Portal users"
+            :value=" counts?.users ?? '—' "
+            accent="amber"
+            to="/admin/roles"
+          />
       <UCard>
         <p class="text-2xl font-bold tabular-nums">→</p>
         <p class="text-xs text-gray-500">Bulk data entry</p>
@@ -95,6 +86,13 @@ const { data: recentClaims } = await useAsyncData('admin-dashboard-claims', () =
         />
       </UCard>
     </div>
+
+    <UCard class="mt-4">
+      <template #header>
+        <h2 class="text-sm font-semibold">Admin composition</h2>
+      </template>
+      <DonutChart :segments="composition" />
+    </UCard>
 
     <UCard class="mt-4">
       <template #header

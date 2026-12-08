@@ -34,6 +34,20 @@ const { data: counts } = await useAsyncData('family-dashboard-counts', async () 
   funerals: await countOf('/api/funerals'),
 }))
 
+const composition = computed(() => [
+  {
+    label: 'Marriage matters',
+    value: counts.value?.matters ?? 0,
+    accent: 'rose' as const,
+  },
+  {
+    label: 'Pipeline cases',
+    value: counts.value?.pipeline ?? 0,
+    accent: 'amber' as const,
+  },
+  { label: 'Funerals', value: counts.value?.funerals ?? 0, accent: 'slate' as const },
+])
+
 async function recent(url: string, sort: string) {
   try {
     return await api.get<PaginatedResponse>(url, { query: { page: 1, limit: 5, sort } })
@@ -59,46 +73,38 @@ const { data: recentFunerals } = await useAsyncData('family-dashboard-funerals',
     <SectionHubTabs group="family" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.matters ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Marriage matters</p>
-        <UButton
-          to="/marriage"
-          size="xs"
-          variant="ghost"
-          label="Open marriage"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.pipeline ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Marriage pipeline cases</p>
-        <UButton
-          to="/marriage?tab=pipeline"
-          size="xs"
-          variant="ghost"
-          label="Open pipeline"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.funerals ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Funeral cases</p>
-        <UButton
-          to="/funerals"
-          size="xs"
-          variant="ghost"
-          label="Open funerals"
-          class="mt-2"
-        />
-      </UCard>
+      <ScoreCard
+        label="Marriage matters"
+        :value="counts?.matters ?? '—'"
+        accent="blue"
+        to="/marriage"
+      />
+      <ScoreCard
+        label="Marriage pipeline cases"
+        :value="counts?.pipeline ?? '—'"
+        accent="green"
+        to="/marriage?tab=pipeline"
+      />
+      <ScoreCard
+        label="Funeral cases"
+        :value="counts?.funerals ?? '—'"
+        accent="amber"
+        to="/funerals"
+      />
     </div>
+
+    <UCard class="mt-4">
+      <template #header>
+        <h2 class="text-sm font-semibold">Caseload composition</h2>
+      </template>
+      <DonutChart :segments="composition" />
+    </UCard>
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
       <UCard>
-        <template #header
-          ><h2 class="text-sm font-semibold">Recent marriage matters</h2></template
-        >
+        <template #header>
+          <h2 class="text-sm font-semibold">Recent marriage matters</h2>
+        </template>
         <ul
           v-if="(recentMarriages?.data ?? []).length > 0"
           class="divide-y divide-gray-100 dark:divide-gray-800"
@@ -121,9 +127,9 @@ const { data: recentFunerals } = await useAsyncData('family-dashboard-funerals',
         <UButton to="/marriage" size="xs" variant="ghost" label="See all" class="mt-2" />
       </UCard>
       <UCard>
-        <template #header
-          ><h2 class="text-sm font-semibold">Recent funerals</h2></template
-        >
+        <template #header>
+          <h2 class="text-sm font-semibold">Recent funerals</h2>
+        </template>
         <ul
           v-if="(recentFunerals?.data ?? []).length > 0"
           class="divide-y divide-gray-100 dark:divide-gray-800"

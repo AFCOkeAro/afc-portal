@@ -2,6 +2,7 @@
 /**
  * Welfare dashboard (hub tab 1): visitors, celebrations, welfare cases.
  */
+import type { JourneyFunnel } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -33,6 +34,26 @@ const { data: counts } = await useAsyncData('welfare-dashboard-counts', async ()
   casesTotal: await countOf('/api/welfare'),
 }))
 
+const composition = computed(() => [
+  { label: 'Visitors', value: counts.value?.visitors ?? 0, accent: 'blue' as const },
+  { label: 'Celebrations', value: counts.value?.celebrations ?? 0, accent: 'violet' as const },
+  { label: 'Open cases', value: counts.value?.cases ?? 0, accent: 'rose' as const },
+])
+const funnelSteps = computed(() =>
+  (funnelData.value?.stages ?? []).map((stage) => ({
+    label: String(stage.key ?? '').replace(/_/g, ' '),
+    value: stage.visitors ?? 0,
+  })),
+)
+
+const { data: funnelData } = await useAsyncData('welfare-dashboard-funnel', async () => {
+  try {
+    return await api.get<JourneyFunnel>('/api/visitors/funnel')
+  } catch {
+    return { stages: [] } as unknown as JourneyFunnel
+  }
+})
+
 async function recent(url: string) {
   try {
     return await api.get<PaginatedResponse>(url, {
@@ -59,41 +80,25 @@ const { data: recentCases } = await useAsyncData('welfare-dashboard-cases', () =
     <SectionHubTabs group="welfare" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.visitors ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Visitors</p>
-        <UButton
-          to="/visitors"
-          size="xs"
-          variant="ghost"
-          label="Open visitors"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.celebrations ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Celebrations</p>
-        <UButton
-          to="/celebrations"
-          size="xs"
-          variant="ghost"
-          label="Open celebrations"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.cases ?? '—' }}</p>
-        <p class="text-xs text-gray-500">
-          Open welfare cases · {{ counts?.casesTotal ?? '—' }} total
-        </p>
-        <UButton
-          to="/welfare?status=open"
-          size="xs"
-          variant="ghost"
-          label="Open cases"
-          class="mt-2"
-        />
-      </UCard>
+      <ScoreCard
+            label="Visitors"
+            :value=" counts?.visitors ?? '—' "
+            accent="blue"
+            to="/visitors"
+          />
+      <ScoreCard
+            label="Celebrations"
+            :value=" counts?.celebrations ?? '—' "
+            accent="green"
+            to="/celebrations"
+          />
+      <ScoreCard
+            label="Open welfare cases"
+            :value=" counts?.cases ?? '—' "
+            :hint="`${ counts?.casesTotal ?? '—' } total`"
+            accent="amber"
+            to="/welfare?status=open"
+          />
       <UCard>
         <p class="text-2xl font-bold tabular-nums">→</p>
         <p class="text-xs text-gray-500">Follow-up funnel lives on Visitors</p>
@@ -106,6 +111,27 @@ const { data: recentCases } = await useAsyncData('welfare-dashboard-cases', () =
         />
       </UCard>
     </div>
+
+    <UCard class="mt-4">
+      <template #header>
+        <div class="flex items-baseline justify-between gap-2">
+          <h2 class="text-sm font-semibold">Newcomer funnel</h2>
+          <UButton
+            to="/visitors?tab=funnel"
+            size="xs"
+            variant="ghost"
+            label="Open funnel"
+          />
+        </div>
+      </template>
+      <FunnelBar :steps="funnelSteps" />
+    </UCard>
+    <UCard class="mt-4">
+      <template #header>
+        <h2 class="text-sm font-semibold">Caseload composition</h2>
+      </template>
+      <DonutChart :segments="composition" />
+    </UCard>
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
       <UCard>

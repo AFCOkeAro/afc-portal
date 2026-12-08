@@ -27,6 +27,16 @@ const { data: counts } = await useAsyncData('youth-dashboard-counts', async () =
   youth: await countOf('/api/youth'),
 }))
 
+const composition = computed(() => [
+  {
+    label: 'Programmes',
+    value: counts.value?.programmes ?? 0,
+    accent: 'violet' as const,
+  },
+  { label: 'Students', value: counts.value?.students ?? 0, accent: 'blue' as const },
+  { label: 'Youth profiles', value: counts.value?.youth ?? 0, accent: 'green' as const },
+])
+
 async function recent(url: string) {
   try {
     return await api.get<PaginatedResponse>(url, {
@@ -53,40 +63,38 @@ const { data: recentYouth } = await useAsyncData('youth-dashboard-youth', () =>
     <SectionHubTabs group="youth" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.programmes ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Coaching programmes</p>
-        <UButton
-          to="/campus"
-          size="xs"
-          variant="ghost"
-          label="Open teenagers"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.students ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Campus students</p>
-        <UButton
-          to="/campus/students"
-          size="xs"
-          variant="ghost"
-          label="Open students"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.youth ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Youth profiles</p>
-        <UButton to="/youth" size="xs" variant="ghost" label="Open youth" class="mt-2" />
-      </UCard>
+      <ScoreCard
+        label="Coaching programmes"
+        :value="counts?.programmes ?? '—'"
+        accent="violet"
+        to="/campus"
+      />
+      <ScoreCard
+        label="Campus students"
+        :value="counts?.students ?? '—'"
+        accent="blue"
+        to="/campus/students"
+      />
+      <ScoreCard
+        label="Youth profiles"
+        :value="counts?.youth ?? '—'"
+        accent="green"
+        to="/youth"
+      />
     </div>
+
+    <UCard class="mt-4">
+      <template #header>
+        <h2 class="text-sm font-semibold">Youth composition</h2>
+      </template>
+      <DonutChart :segments="composition" />
+    </UCard>
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
       <UCard>
-        <template #header
-          ><h2 class="text-sm font-semibold">Recent students</h2></template
-        >
+        <template #header>
+          <h2 class="text-sm font-semibold">Recent students</h2>
+        </template>
         <ul
           v-if="(recentStudents?.data ?? []).length > 0"
           class="divide-y divide-gray-100 dark:divide-gray-800"
@@ -114,9 +122,9 @@ const { data: recentYouth } = await useAsyncData('youth-dashboard-youth', () =>
         />
       </UCard>
       <UCard>
-        <template #header
-          ><h2 class="text-sm font-semibold">Recent youth profiles</h2></template
-        >
+        <template #header>
+          <h2 class="text-sm font-semibold">Recent youth profiles</h2>
+        </template>
         <ul
           v-if="(recentYouth?.data ?? []).length > 0"
           class="divide-y divide-gray-100 dark:divide-gray-800"

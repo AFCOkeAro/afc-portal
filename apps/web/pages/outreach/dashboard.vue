@@ -26,6 +26,11 @@ const { data: counts } = await useAsyncData('outreach-dashboard-counts', async (
   secretaries: await countOf('/api/outreach-secretaries'),
 }))
 
+const composition = computed(() => [
+  { label: 'Locations', value: counts.value?.locations ?? 0, accent: 'teal' as const },
+  { label: 'Secretaries', value: counts.value?.secretaries ?? 0, accent: 'blue' as const },
+])
+
 const { data: recentLocations } = await useAsyncData(
   'outreach-dashboard-recent',
   async () => {
@@ -49,34 +54,32 @@ const { data: recentLocations } = await useAsyncData(
     <SectionHubTabs group="outreach" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.locations ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Outreach locations</p>
-        <UButton to="/avs" size="xs" variant="ghost" label="Open AVS" class="mt-2" />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.secretaries ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Secretaries</p>
-        <UButton
-          to="/avs?tab=secretaries"
-          size="xs"
-          variant="ghost"
-          label="Open secretaries"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.locations ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Visited (outreach list)</p>
-        <UButton
-          to="/avs"
-          size="xs"
-          variant="ghost"
-          label="Open outreach list"
-          class="mt-2"
-        />
-      </UCard>
+      <ScoreCard
+            label="Outreach locations"
+            :value=" counts?.locations ?? '—' "
+            accent="blue"
+            to="/avs"
+          />
+      <ScoreCard
+            label="Secretaries"
+            :value=" counts?.secretaries ?? '—' "
+            accent="blue"
+            to="/avs?tab=secretaries"
+          />
+      <ScoreCard
+            label="Visited (outreach list)"
+            :value=" counts?.locations ?? '—' "
+            accent="green"
+            to="/avs"
+          />
     </div>
+
+    <UCard class="mt-4">
+      <template #header>
+        <h2 class="text-sm font-semibold">Outreach composition</h2>
+      </template>
+      <DonutChart :segments="composition" />
+    </UCard>
 
     <UCard class="mt-4">
       <template #header><h2 class="text-sm font-semibold">Recent locations</h2></template>

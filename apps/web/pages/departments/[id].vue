@@ -473,14 +473,13 @@ function formatDate(value: string | null | undefined): string {
                 aria-label="Guide title"
               />
             </UFormField>
-            <UFormField label="Body">
-              <UTextarea
-                v-model="guideForm.body"
-                placeholder="Markdown instructions for this department"
-                aria-label="Guide body"
-                :rows="8"
-              />
-            </UFormField>
+            <MinutesBodyEditor
+              v-model="guideForm.body"
+              textarea-id="guide-body"
+              label="Body"
+              hint="Markdown instructions for this department."
+              :rows="8"
+            />
             <UFormField label="Order" hint="Lower sorts first">
               <UInput
                 v-model="guideForm.sort_order"
