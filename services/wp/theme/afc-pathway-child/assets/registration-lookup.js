@@ -254,7 +254,10 @@
         return
       }
       checkBtn.disabled = true
-      showStatus('Checking our records…')
+      // AFC-1456: name the human-check phase honestly - the member sees a
+      // silent pause for up to 30s while the token mints, which read as
+      // "Turnstile will not load".
+      showStatus('Verifying you are human, then checking our records…')
       turnstileToken().then(function (token) {
         var body = new URLSearchParams()
         body.append('action', 'afc_ystc_lookup')
@@ -281,7 +284,7 @@
             checkBtn.disabled = false
             if (!payload || payload.success !== true || !payload.data) {
               showStatus('')
-              showAlert('The check did not complete — try again in a moment.')
+              showAlert('The human check did not finish. Tap “Check my record & continue” again — or reload the page if it keeps failing.')
               return
             }
             var status = payload.data.status
@@ -312,7 +315,7 @@
           .catch(function () {
             checkBtn.disabled = false
             showStatus('')
-            showAlert('The check did not complete — try again in a moment.')
+            showAlert('The human check did not finish. Tap “Check my record & continue” again — or reload the page if it keeps failing.')
           })
       })
     })
