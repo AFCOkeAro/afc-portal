@@ -1,121 +1,13 @@
 <script setup lang="ts">
-import { ApiRequestError } from '~/composables/useApi'
-
+/**
+ * `/member/login` — the original member sign-in URL, kept for bookmarks and
+ * emailed links. It renders the same shared form as the default `/login`
+ * (AFC-1454); both surfaces route the signed-in member to `/member` and a
+ * signed-in staff identity to `/dashboard`.
+ */
 definePageMeta({ layout: 'auth' })
-
-const route = useRoute()
-const auth = useAuth()
-const email = ref('')
-const password = ref('')
-const submitting = ref(false)
-const errorMessage = ref<string | null>(null)
-
-// AFC-1314: the reset flow redirects here with ?reset=1 after a successful
-// set-password, so the member sees the next step instead of a bare form.
-const justReset = computed(() => route.query.reset === '1')
-// The welcome-email confirm link lands here with ?verified=1 after the
-// address check stamps the record.
-const justVerified = computed(() => route.query.verified === '1')
-
-async function submit() {
-  submitting.value = true
-  errorMessage.value = null
-  try {
-    await auth.login({ email: email.value, password: password.value })
-    await navigateTo('/member', { replace: true })
-  } catch (cause) {
-    errorMessage.value =
-      cause instanceof ApiRequestError
-        ? cause.message
-        : 'Member sign-in failed. Check your email and password.'
-  } finally {
-    submitting.value = false
-  }
-}
 </script>
 
 <template>
-  <UCard>
-    <h2 class="text-base font-semibold">Member sign in</h2>
-    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-      Use the email and password you chose when you registered.
-    </p>
-
-    <UAlert
-      v-if="justReset"
-      class="mt-4"
-      color="success"
-      variant="subtle"
-      icon="i-lucide-circle-check"
-      title="Your password is set"
-      description="Sign in with the password you just chose."
-    />
-
-    <UAlert
-      v-if="justVerified"
-      class="mt-4"
-      color="success"
-      variant="subtle"
-      icon="i-lucide-mail-check"
-      title="Email confirmed"
-      description="That address is confirmed — it stays on your record for tickets and updates."
-    />
-
-    <form class="mt-6 space-y-4" @submit.prevent="submit">
-      <UFormField label="Email address" name="email" required>
-        <UInput
-          v-model="email"
-          type="email"
-          name="email"
-          autocomplete="username"
-          required
-          class="w-full"
-          placeholder="you@example.com"
-        />
-      </UFormField>
-
-      <UFormField label="Password" name="password" required>
-        <UInput
-          v-model="password"
-          type="password"
-          name="password"
-          autocomplete="current-password"
-          required
-          class="w-full"
-        />
-      </UFormField>
-
-      <UAlert
-        v-if="errorMessage"
-        color="error"
-        variant="subtle"
-        icon="i-lucide-triangle-alert"
-        :description="errorMessage"
-        role="alert"
-      />
-
-      <UButton
-        type="submit"
-        block
-        :loading="submitting"
-        label="Sign in"
-        trailing-icon="i-lucide-arrow-right"
-      />
-    </form>
-
-    <div class="mt-4 space-y-1 text-sm">
-      <p>
-        <NuxtLink to="/member/forgot" class="text-primary">Forgot password?</NuxtLink>
-      </p>
-      <p class="text-gray-500 dark:text-gray-400">
-        No password yet, or first time here?
-        <NuxtLink to="/member/forgot" class="text-primary">Set your password</NuxtLink>
-        — we email you a link.
-      </p>
-    </div>
-
-    <p class="mt-6 text-sm text-gray-500">
-      <NuxtLink to="/" class="text-primary">Back to the church site</NuxtLink>
-    </p>
-  </UCard>
+  <MemberLoginForm />
 </template>

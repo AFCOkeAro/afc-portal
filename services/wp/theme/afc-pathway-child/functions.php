@@ -979,5 +979,28 @@ function afc_handle_ystc_register() {
 	if ( '' !== $identity_status ) {
 		error_log( 'afc_registration_identity status=' . $identity_status );
 	}
-	afc_registration_redirect( 'waitlisted' === $reg_status ? 'waitlisted' : 'success', $ref );
+	// AFC-1454: the membership step reports the login outcome so the
+	// confirmation page can say the ONE true thing: a brand-new member logs
+	// in with the password they chose; an existing member whose account
+	// predates the form gets a set-password LINK in their email instead
+	// (the form password is never applied blind — that would be a takeover
+	// primitive). No PII travels in the redirect args.
+	$account_exists     = isset( $membership_body['data']['account_exists'] ) ? (bool) $membership_body['data']['account_exists'] : false;
+	$password_link_sent = isset( $membership_body['data']['password_link_sent'] ) ? (bool) $membership_body['data']['password_link_sent'] : false;
+	$status             = 'waitlisted' === $reg_status ? 'waitlisted' : 'success';
+	if ( 'success' === $status && $account_exists ) {
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'status'      => 'success',
+					'ref'         => $ref,
+					'account'     => 'exists',
+					'passwordlink' => $password_link_sent ? '1' : '0',
+				),
+				home_url( '/register/confirmation/' )
+			)
+		);
+		exit;
+	}
+	afc_registration_redirect( $status, $ref );
 }

@@ -41,6 +41,8 @@ import { isPublicKioskLeaf } from '~/utils/kiosk-public'
 const PUBLIC_ROUTES = [
   '/',
   '/login',
+  // AFC-1454: the staff entrance lives beside the member default.
+  '/staff/login',
   '/member/login',
   '/member/forgot',
   '/member/reset',
@@ -79,7 +81,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
     if (!session) {
       if (isPublic(to.path)) return
-      if (isMemberRoute) return navigateTo('/member/login', { replace: true })
+      if (isMemberRoute) return navigateTo('/login', { replace: true })
       return navigateTo(
         {
           path: '/login',
@@ -106,6 +108,12 @@ export default defineNuxtRouteMiddleware(async (to) => {
     }
 
     if (to.path === '/member/login') {
+      return navigateTo(isMember ? '/member' : '/dashboard', { replace: true })
+    }
+    // AFC-1454: the staff entrance sends a signed-in identity to its own
+    // shell — a member at the staff URL has no business in the staff shell,
+    // and a staff member re-entering it just goes home.
+    if (to.path === '/staff/login') {
       return navigateTo(isMember ? '/member' : '/dashboard', { replace: true })
     }
 

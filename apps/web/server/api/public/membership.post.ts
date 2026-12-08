@@ -8,9 +8,15 @@ import { flagProfileForReview } from '../../utils/profile-review'
 import { z } from 'zod'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
 import { signMembershipToken, verifyMembershipToken } from '../../utils/membership-token'
+import {
+  MEMBER_PASSWORD_RESET_EXPIRY_MINUTES,
+  hashMemberResetToken,
+  randomMemberResetToken,
+} from '../../utils/member-password-reset'
 import { signEmailConfirmToken } from '../../utils/email-confirm'
 import {
   memberMailTransportConfigured,
+  sendMemberPasswordResetEmail,
   sendMemberWelcomeEmail,
 } from '../../utils/member-mail'
 import {
@@ -81,7 +87,7 @@ async function sendWelcome(
     await sendMemberWelcomeEmail(event, {
       to: email,
       firstName,
-      loginUrl: `${base}/member/login`,
+      loginUrl: `${base}/login`,
       memberUrl: `${base}/member`,
       confirmUrl,
     })
@@ -466,6 +472,8 @@ async function createPerson(
 interface MemberAccountResult {
   created: boolean
   exists: boolean
+  /** AFC-1454: the set-password link was emailed (existing member-owned account). */
+  password_link_sent?: boolean
 }
 
 /**
@@ -474,6 +482,63 @@ interface MemberAccountResult {
  * never needs a Directus grant. `person` is the link the member session uses
  * to find its own record.
  */
+/**
+ * Email the member's one-time set-password link (AFC-1454).
+ *
+ * Mirrors the core of POST /api/auth/member-password/request (prune -> mint
+ * -> store the keyed hash -> send) so a form-filling member whose account
+ * already exists gets the ONE-CLICK recovery instead of the silent password
+ * drop that left them at "incorrect password". Never blocks the membership
+ * response: every failure answers false and the confirmation page still
+ * points at the manual forgot-password route.
+ */
+async function sendMemberSetPasswordLink(
+  event: H3Event,
+  serverToken: string,
+  personId: string,
+  email: string,
+  firstName: string,
+): Promise<boolean> {
+  if (!memberMailTransportConfigured()) return false
+  const config = useRuntimeConfig(event)
+  const siteUrl = String(config.siteUrl ?? '').replace(/\/+$/, '')
+  const pepper = String(config.sessionSecret ?? '')
+  if (!siteUrl || !pepper) return false
+  try {
+    // One live token per person: the request route prunes before minting so
+    // an older link cannot be replayed after a newer request.
+    await directusFetch(event, '/items/member_password_reset_tokens', {
+      method: 'DELETE',
+      accessToken: serverToken,
+      query: { filter: JSON.stringify({ person: { _eq: personId } }) },
+    })
+    const token = randomMemberResetToken()
+    const tokenHash = hashMemberResetToken(token, pepper)
+    const requestedAt = new Date()
+    const expiresAt = new Date(
+      requestedAt.getTime() + MEMBER_PASSWORD_RESET_EXPIRY_MINUTES * 60 * 1000,
+    )
+    await directusFetch(event, '/items/member_password_reset_tokens', {
+      method: 'POST',
+      accessToken: serverToken,
+      body: {
+        person: personId,
+        token_hash: tokenHash,
+        requested_at: requestedAt.toISOString(),
+        expires_at: expiresAt.toISOString(),
+      },
+    })
+    await sendMemberPasswordResetEmail(event, {
+      to: email,
+      firstName,
+      resetUrl: `${siteUrl}/member/reset?token=${token}`,
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function ensureMemberUser(
   event: H3Event,
   serverToken: string,
@@ -520,7 +585,29 @@ async function ensureMemberUser(
         data: { code: 'account_exists_contact_office' },
       })
     }
-    return { created: false, exists: true }
+    // AFC-1454 (the 2026-12-08 member-login bug report: "after filling the
+    // form, members still can't login — incorrect password"). The old shape
+    // returned exists:true and SILENTLY DISCARDED the password the member
+    // just typed: their pre-existing account kept its old password (or no
+    // password), the form answered success, and the first sign-in failed
+    // with "incorrect password" — reproduced end-to-end on staging
+    // (repro-pw: form submit #2 -> 200, login with the new password -> 401).
+    //
+    // The password is deliberately NOT set blind: this is a public route, and
+    // "submit a form with someone else's email + your own password" would be
+    // an account-takeover primitive. The email-verified path already exists
+    // — the member set-password link (AFC-1314/ADR-0014). Mint one NOW, so
+    // the member's next step is one click, and tell the caller it was sent
+    // (the WP confirmation page words it: "we emailed you a secure link to
+    // set your password").
+    const passwordLinkSent = await sendMemberSetPasswordLink(
+      event,
+      serverToken,
+      personId,
+      email,
+      firstName,
+    )
+    return { created: false, exists: true, password_link_sent: passwordLinkSent }
   }
 
   try {
@@ -1103,6 +1190,7 @@ export default defineEventHandler(async (event) => {
         age_group: ageGroupForAge(age),
         account_created: account.created,
         account_exists: account.exists,
+        password_link_sent: account.password_link_sent ?? false,
         profile_review_pending: review.flagged,
         changed_fields: changed,
       },
@@ -1230,6 +1318,7 @@ export default defineEventHandler(async (event) => {
       age_group: ageGroupForAge(age),
       account_created: account.created,
       account_exists: account.exists,
+      password_link_sent: account.password_link_sent ?? false,
       profile_review_pending: intakeReview.flagged,
     },
   }
