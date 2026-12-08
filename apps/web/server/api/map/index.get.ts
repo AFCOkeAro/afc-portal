@@ -38,7 +38,16 @@ export default defineEventHandler(async (event) => {
       limit: -1,
     }),
     listItems<Record<string, unknown>>(event, scope, 'branches', {
-      fields: ['id', 'name', 'code', 'zone', 'area', 'headquarters_type', 'geo_lat', 'geo_lng'],
+      fields: [
+        'id',
+        'name',
+        'code',
+        'zone',
+        'area',
+        'headquarters_type',
+        'geo_lat',
+        'geo_lng',
+      ],
       limit: -1,
     }),
     can(scope, 'bible_study_centres', 'read')
@@ -178,7 +187,11 @@ export default defineEventHandler(async (event) => {
       lat: coord(centre.geo_lat),
       lng: coord(centre.geo_lng),
       parentId: branchId ?? zoneId,
-      href: branchId ? `/branches/${branchId}` : zoneId ? `/zones/${zoneId}` : '/churches',
+      href: branchId
+        ? `/branches/${branchId}`
+        : zoneId
+          ? `/zones/${zoneId}`
+          : '/churches',
       breadcrumb: [...crumb, String(centre.name ?? 'Conference Centre')].filter(Boolean),
     })
   }

@@ -18,7 +18,14 @@ interface MapNode {
 
 interface MapPin {
   id: string
-  kind: 'branches' | 'zones' | 'bscs' | 'conference_centres' | 'areas' | 'households' | 'persons'
+  kind:
+    | 'branches'
+    | 'zones'
+    | 'bscs'
+    | 'conference_centres'
+    | 'areas'
+    | 'households'
+    | 'persons'
   kindLabel: string
   name: string
   code: string
