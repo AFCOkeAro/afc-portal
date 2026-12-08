@@ -2619,38 +2619,6 @@ const generatedPreview = computed(
       .filter((line: string) => /^[-*]\s*\[ \]/.test(line.trim())).length,
 )
 
-function escapeMinute(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
-function renderMarkdown(value: string): string {
-  const lines = escapeMinute(value).split('\n')
-  let html = ''
-  let inList = false
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (/^[-*]\s+/.test(trimmed) || /^[-*]\s*\[.\]/.test(trimmed)) {
-      if (!inList) {
-        html += '<ul>'
-        inList = true
-      }
-      html += `<li>${trimmed.replace(/^[-*]\s*(\[[ xX]\]\s*)?/, '')}</li>`
-      continue
-    }
-    if (inList) {
-      html += '</ul>'
-      inList = false
-    }
-    if (trimmed === '') html += '<br/>'
-    else if (trimmed.startsWith('### ')) html += `<h3>${trimmed.slice(4)}</h3>`
-    else if (trimmed.startsWith('## ')) html += `<h2>${trimmed.slice(3)}</h2>`
-    else if (trimmed.startsWith('# ')) html += `<h1>${trimmed.slice(2)}</h1>`
-    else
-      html += `<p>${trimmed.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*(.+?)\*/g, '<em>$1</em>')}</p>`
-  }
-  if (inList) html += '</ul>'
-  return html
-}
-
 async function loadMinutes(): Promise<void> {
   minutesLoading.value = true
   minutesError.value = ''
@@ -6297,7 +6265,7 @@ watch(
             :description="minutesNotice"
           />
 
-          <div class="grid gap-4 xl:grid-cols-2">
+          <div class="grid gap-4">
             <UCard>
               <template #header>
                 <div class="flex items-center justify-between gap-2">
@@ -6324,17 +6292,13 @@ watch(
                 <UFormField label="Meeting date">
                   <UInput v-model="minuteForm.meeting_date" type="date" class="w-full" />
                 </UFormField>
-                <UFormField
+                <MinutesBodyEditor
+                  v-model="minuteForm.body_markdown"
+                  textarea-id="event-minute-body"
                   label="Minutes (Markdown)"
                   hint="Use - [ ] for an action item. Add @Name, due:YYYY-MM-DD, priority:high and block:reason."
-                >
-                  <UTextarea
-                    v-model="minuteForm.body_markdown"
-                    :rows="14"
-                    class="w-full font-mono text-sm"
-                    placeholder="# Planning meeting&#10;&#10;- [ ] Confirm venue @Tanimowo due:2026-12-10 priority:high&#10;- [ ] Collect quotes block:waiting for printer"
-                  />
-                </UFormField>
+                  :rows="14"
+                />
                 <p class="text-xs text-gray-500">
                   {{ generatedPreview }} action item{{
                     generatedPreview === 1 ? '' : 's'
@@ -6347,20 +6311,6 @@ watch(
                   @click="saveMinute()"
                 />
               </div>
-            </UCard>
-
-            <UCard>
-              <template #header>
-                <h2 class="text-base font-semibold">Preview</h2>
-              </template>
-              <div
-                v-if="minuteForm.body_markdown.trim()"
-                class="prose prose-sm max-w-none dark:prose-invert"
-                v-html="renderMarkdown(minuteForm.body_markdown)"
-              />
-              <p v-else class="text-sm text-gray-500">
-                Type the minutes and a formatted preview appears here.
-              </p>
             </UCard>
           </div>
 

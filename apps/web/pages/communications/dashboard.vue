@@ -27,6 +27,16 @@ const { data: counts } = await useAsyncData('comms-dashboard-counts', async () =
   announcements: await countOf('/api/announcements'),
 }))
 
+const composition = computed(() => [
+  { label: 'Messages', value: counts.value?.messages ?? 0, accent: 'blue' as const },
+  { label: 'Campaigns', value: counts.value?.campaigns ?? 0, accent: 'violet' as const },
+  {
+    label: 'Announcements',
+    value: counts.value?.announcements ?? 0,
+    accent: 'amber' as const,
+  },
+])
+
 async function recent(url: string) {
   try {
     return await api.get<PaginatedResponse>(url, {
@@ -53,39 +63,24 @@ const { data: recentCampaigns } = await useAsyncData('comms-dashboard-campaigns'
     <SectionHubTabs group="communications" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.messages ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Messages sent</p>
-        <UButton
-          to="/communications"
-          size="xs"
-          variant="ghost"
-          label="Open delivery log"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.campaigns ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Campaigns</p>
-        <UButton
-          to="/campaigns"
-          size="xs"
-          variant="ghost"
-          label="Open campaigns"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.announcements ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Announcements</p>
-        <UButton
-          to="/announcements"
-          size="xs"
-          variant="ghost"
-          label="Open announcements"
-          class="mt-2"
-        />
-      </UCard>
+      <ScoreCard
+        label="Messages sent"
+        :value="counts?.messages ?? '—'"
+        accent="blue"
+        to="/communications"
+      />
+      <ScoreCard
+        label="Campaigns"
+        :value="counts?.campaigns ?? '—'"
+        accent="green"
+        to="/campaigns"
+      />
+      <ScoreCard
+        label="Announcements"
+        :value="counts?.announcements ?? '—'"
+        accent="amber"
+        to="/announcements"
+      />
       <UCard>
         <p class="text-2xl font-bold tabular-nums">+</p>
         <p class="text-xs text-gray-500">Start a new message</p>
@@ -98,6 +93,13 @@ const { data: recentCampaigns } = await useAsyncData('comms-dashboard-campaigns'
         />
       </UCard>
     </div>
+
+    <UCard class="mt-4">
+      <template #header>
+        <h2 class="text-sm font-semibold">Comms composition</h2>
+      </template>
+      <DonutChart :segments="composition" />
+    </UCard>
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
       <UCard>

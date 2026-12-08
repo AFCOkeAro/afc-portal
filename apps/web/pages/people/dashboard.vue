@@ -105,18 +105,44 @@ const ageRows = computed(() => {
     }
   })
 })
-const genderTotal = computed(() => {
+const genderSegments = computed(() => {
   const g = summary.value?.gender
-  return (g?.male ?? 0) + (g?.female ?? 0)
+  return [
+    { label: 'Male', value: g?.male ?? 0, accent: 'blue' as const },
+    { label: 'Female', value: g?.female ?? 0, accent: 'rose' as const },
+    { label: 'Not recorded', value: g?.not_recorded ?? 0, accent: 'slate' as const },
+  ]
 })
-const genderMalePct = computed(() =>
-  genderTotal.value === 0
-    ? 0
-    : Math.round(((summary.value?.gender.male ?? 0) / genderTotal.value) * 100),
-)
-const genderFemalePct = computed(() =>
-  genderTotal.value === 0 ? 0 : 100 - genderMalePct.value,
-)
+const profileSegments = computed(() => {
+  const check = summary.value?.profile_check
+  return [
+    { label: 'Verified', value: check?.verified ?? 0, accent: 'green' as const },
+    { label: 'Due', value: check?.due ?? 0, accent: 'amber' as const },
+    { label: 'Never', value: check?.never ?? 0, accent: 'slate' as const },
+  ]
+})
+const ageItems = computed((): Array<{ label: string; value: number; to: string }> => {
+  const items: Array<{ label: string; value: number; to: string }> = []
+  for (const row of ageRows.value) {
+    items.push({
+      label: row.bucket === 'unknown' ? 'Unknown' : row.bucket,
+      value: row.count,
+      to: `/people?age_bucket=${encodeURIComponent(row.bucket)}&status=all`,
+    })
+  }
+  return items
+})
+const branchItems = computed((): Array<{ label: string; value: number; to: string }> => {
+  const items: Array<{ label: string; value: number; to: string }> = []
+  for (const row of byBranchRows.value) {
+    items.push({
+      label: row.branch_name ?? 'Unassigned',
+      value: row.people,
+      to: `/people?branch=${encodeURIComponent(row.branch)}&status=all`,
+    })
+  }
+  return items
+})
 
 const limitOptions = [10, 20, 50, 100].map((n: number) => ({
   label: String(n),
@@ -409,123 +435,84 @@ const pins = computed<MapPin[]>(() =>
       />
 
       <div v-else-if="summary" class="mt-4 space-y-6">
-        <div class="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5">
-          <NuxtLink to="/people?status=active">
-            <StatCard
-              label="Active members"
-              :value="summary.active"
-              :hint="`${summary.total} total · ${summary.inactive} archived`"
-            />
-          </NuxtLink>
-          <UCard>
-            <p class="text-xs text-gray-500">Gender split — tap a side</p>
-            <div class="mt-1 flex items-baseline justify-between gap-2">
-              <NuxtLink
-                to="/people?gender=male&status=all"
-                class="text-2xl font-bold tabular-nums hover:text-primary-600"
-              >
-                {{ summary.gender.male }} M
-              </NuxtLink>
-              <NuxtLink
-                to="/people?gender=female&status=all"
-                class="text-2xl font-bold tabular-nums hover:text-primary-600"
-              >
-                {{ summary.gender.female }} F
-              </NuxtLink>
-            </div>
-          </UCard>
-          <NuxtLink v-if="summary.households_visible" to="/households">
-            <StatCard
-              label="Households"
-              :value="summary.family.households"
-              :hint="`Avg ${summary.family.avg_members} members · ${summary.family.unlinked_people} unlinked`"
-            />
-          </NuxtLink>
-          <StatCard
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ScoreCard
+            label="Active members"
+            :value="summary.active"
+            :hint="`${summary.total} total · ${summary.inactive} archived`"
+            accent="blue"
+            to="/people?status=active"
+          />
+          <ScoreCard
+            v-if="summary.households_visible"
+            label="Households"
+            :value="summary.family.households"
+            :hint="`Avg ${summary.family.avg_members} members`"
+            accent="green"
+            to="/households"
+          />
+          <ScoreCard
             v-else
             label="Households"
             value="—"
             hint="Hidden: this account cannot read households"
+            accent="slate"
           />
-          <NuxtLink
+          <ScoreCard
             v-if="summary.households_visible"
+            label="Not in a family"
+            :value="summary.family.unlinked_people"
+            hint="Open the list"
+            accent="amber"
             to="/people?household=unlinked&status=all"
-          >
-            <StatCard
-              label="Not in a family"
-              :value="summary.family.unlinked_people"
-              hint="Open the list"
-            />
-          </NuxtLink>
-          <NuxtLink to="/people?profile_verification=due">
-            <StatCard
-              label="Profile check due"
-              :value="summary.profile_check.due"
-              :hint="`${summary.profile_check.never} never verified · open the list`"
-            />
-          </NuxtLink>
+          />
+          <ScoreCard
+            label="Profile check due"
+            :value="summary.profile_check.due"
+            :hint="`${summary.profile_check.never} never verified`"
+            accent="rose"
+            to="/people?profile_verification=due"
+          />
         </div>
 
         <div class="grid gap-6 lg:grid-cols-2">
-          <div>
-            <h3 class="text-sm font-semibold">Gender</h3>
-            <div
-              class="mt-2 flex h-3 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
-              role="img"
-              :aria-label="`${summary.gender.male} male, ${summary.gender.female} female`"
-            >
-              <div class="bg-sky-500" :style="{ width: `${genderMalePct}%` }" />
-              <div class="flex-1 bg-rose-400" />
-            </div>
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              Male {{ genderMalePct }}% · Female {{ genderFemalePct }}%
-              <span v-if="summary.gender.not_recorded > 0">
-                · {{ summary.gender.not_recorded }} not recorded (data-quality footnote —
-                the form defaults to unspecified)
-              </span>
+          <UCard>
+            <template #header>
+              <h3 class="text-sm font-semibold">Gender</h3>
+            </template>
+            <DonutChart
+              :segments="genderSegments"
+              :center-label="String(summary.total)"
+            />
+            <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              Tap a scorecard above for the filtered list. Not recorded is a data-quality
+              footnote — the form defaults to unspecified.
             </p>
-          </div>
+          </UCard>
+          <UCard>
+            <template #header>
+              <h3 class="text-sm font-semibold">Annual profile check</h3>
+            </template>
+            <ProgressMeter
+              :segments="profileSegments"
+              :headline="String(summary.profile_check.due)"
+              hint="due for verification"
+            />
+            <UButton
+              to="/people?profile_verification=due"
+              size="xs"
+              variant="ghost"
+              label="Open the due list"
+              class="mt-3"
+            />
+          </UCard>
 
-          <div>
-            <h3 class="text-sm font-semibold">Age distribution</h3>
-            <ul class="mt-2 space-y-1.5">
-              <li
-                v-for="row in ageRows"
-                :key="row.bucket"
-                class="flex items-center gap-2 text-sm"
-              >
-                <NuxtLink
-                  :to="`/people?age_bucket=${encodeURIComponent(row.bucket)}&status=all`"
-                  class="w-16 shrink-0 font-medium text-gray-700 hover:text-primary-600 dark:text-gray-300"
-                >
-                  {{ row.bucket === 'unknown' ? 'Unknown' : row.bucket }}
-                </NuxtLink>
-                <div class="flex-1">
-                  <div
-                    class="h-2.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
-                    :style="{ width: `${row.sharePct}%` }"
-                    :aria-label="`${row.bucket}: ${row.male} male, ${row.female} female`"
-                  >
-                    <div class="flex h-full">
-                      <div class="bg-sky-500" :style="{ width: `${row.malePct}%` }" />
-                      <div class="bg-rose-400" :style="{ width: `${row.femalePct}%` }" />
-                    </div>
-                  </div>
-                  <p class="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
-                    Male {{ row.malePct }}% · Female {{ row.femalePct }}%
-                    <span v-if="row.notRecorded > 0">
-                      · {{ row.notRecorded }} not recorded
-                    </span>
-                  </p>
-                </div>
-                <span
-                  class="w-12 shrink-0 text-right tabular-nums text-gray-600 dark:text-gray-300"
-                >
-                  {{ row.count }}
-                </span>
-              </li>
-            </ul>
-          </div>
+          <UCard class="lg:col-span-2">
+            <template #header>
+              <h3 class="text-sm font-semibold">Age distribution</h3>
+            </template>
+            <BarChart :items="ageItems" />
+          </UCard>
         </div>
 
         <div class="grid gap-6 lg:grid-cols-2">
@@ -560,41 +547,11 @@ const pins = computed<MapPin[]>(() =>
             <p v-if="!summary.households_visible" class="mt-1 text-xs text-gray-500">
               Hidden: this account cannot read households — people counts still hold.
             </p>
-            <table
+            <BarChart
               v-else-if="summary.by_branch.length > 0"
-              class="mt-2 min-w-full text-sm"
-            >
-              <thead>
-                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                  <th class="py-1 font-medium">Branch</th>
-                  <th class="py-1 text-right font-medium">People</th>
-                  <th class="py-1 text-right font-medium">Households</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="row in byBranchRows" :key="row.branch">
-                  <td class="py-1.5 font-medium">
-                    {{ row.branch_name ?? 'Unassigned' }}
-                  </td>
-                  <td class="py-1.5 text-right tabular-nums">
-                    <NuxtLink
-                      :to="`/people?branch=${encodeURIComponent(row.branch)}&status=all`"
-                      class="hover:text-primary-600"
-                    >
-                      {{ row.people }}
-                    </NuxtLink>
-                  </td>
-                  <td class="py-1.5 text-right tabular-nums">
-                    <NuxtLink
-                      :to="`/households?branch=${encodeURIComponent(row.branch)}`"
-                      class="hover:text-primary-600"
-                    >
-                      {{ row.households }}
-                    </NuxtLink>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+              :items="branchItems"
+              class="mt-2"
+            />
             <p v-else class="mt-1 text-sm text-gray-500">No scoped records yet.</p>
           </div>
 

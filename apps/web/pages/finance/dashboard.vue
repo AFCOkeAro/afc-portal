@@ -36,6 +36,26 @@ const { data: counts } = await useAsyncData('finance-dashboard-counts', async ()
   returns: await countOf('/api/finance/returns'),
 }))
 
+const wecaItems = computed(() => {
+  const get = (raw: unknown): number => {
+    const n = Number(raw ?? 0)
+    return Number.isFinite(n) ? n : 0
+  }
+  return [
+    { label: 'MF', value: get(summary.value?.mf_total), accent: 'blue' as const },
+    {
+      label: 'Intervention',
+      value: get(summary.value?.intervention_total),
+      accent: 'green' as const,
+    },
+    {
+      label: 'Faith City',
+      value: get(summary.value?.faith_city_total),
+      accent: 'violet' as const,
+    },
+  ]
+})
+
 const { data: summaryData } = await useAsyncData(
   'finance-dashboard-summary',
   async () => {
@@ -63,6 +83,10 @@ const { data: recentRecords } = await useAsyncData(
   },
 )
 
+function formatWeca(value: number): string {
+  return formatMoney(String(value))
+}
+
 function formatMoney(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'
   const parsed = Number(value)
@@ -80,53 +104,42 @@ function formatMoney(value: unknown): string {
     <SectionHubTabs group="finance" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.records ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Financial records</p>
-        <UButton
-          to="/finance/records"
-          size="xs"
-          variant="ghost"
-          label="Open records"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.formulas ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Formulas</p>
-        <UButton
-          to="/finance/formulas"
-          size="xs"
-          variant="ghost"
-          label="Open formulas"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">{{ counts?.returns ?? '—' }}</p>
-        <p class="text-xs text-gray-500">Returns</p>
-        <UButton
-          to="/finance/returns"
-          size="xs"
-          variant="ghost"
-          label="Open returns"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">
-          {{ summary ? formatMoney(summary.remittance_total) : '—' }}
-        </p>
-        <p class="text-xs text-gray-500">Due · {{ period }}</p>
-        <UButton
-          to="/finance/summary"
-          size="xs"
-          variant="ghost"
-          label="Open summary"
-          class="mt-2"
-        />
-      </UCard>
+      <ScoreCard
+        label="Financial records"
+        :value="counts?.records ?? '—'"
+        accent="blue"
+        to="/finance/records"
+      />
+      <ScoreCard
+        label="Formulas"
+        :value="counts?.formulas ?? '—'"
+        accent="green"
+        to="/finance/formulas"
+      />
+      <ScoreCard
+        label="Returns"
+        :value="counts?.returns ?? '—'"
+        accent="amber"
+        to="/finance/returns"
+      />
+      <ScoreCard
+        label="Due"
+        :value="summary ? formatMoney(summary.remittance_total) : '—'"
+        :hint="period"
+        accent="rose"
+        to="/finance/summary"
+      />
     </div>
+
+    <UCard class="mt-4">
+      <template #header>
+        <div class="flex items-baseline justify-between gap-2">
+          <h2 class="text-sm font-semibold">Monthly WECA · {{ period }}</h2>
+          <UButton to="/finance/summary" size="xs" variant="ghost" label="Open summary" />
+        </div>
+      </template>
+      <BarChart :items="wecaItems" :format="formatWeca" />
+    </UCard>
 
     <UCard class="mt-4">
       <template #header><h2 class="text-sm font-semibold">Recent records</h2></template>

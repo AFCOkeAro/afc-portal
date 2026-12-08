@@ -58,9 +58,40 @@ const attendanceChange = computed(() => {
   return `${change >= 0 ? '+' : ''}${change}% vs prior 30 days`
 })
 
-const trendMax = computed(() =>
-  Math.max(1, ...(data.value?.attendanceTrend.map((point) => point.total) ?? [1])),
-)
+const attendanceDelta = computed(() => {
+  const current = data.value?.metrics.attendanceCurrent ?? 0
+  const prior = data.value?.metrics.attendancePrior ?? 0
+  return current - prior
+})
+
+/** Trend points arrive per branch per date; the chart plots the daily totals. */
+const trendByDate = computed((): Array<{ date: string; total: number }> => {
+  const totals = new Map<string, number>()
+  for (const point of data.value?.attendanceTrend ?? []) {
+    totals.set(point.date, (totals.get(point.date) ?? 0) + point.total)
+  }
+  const rows: Array<{ date: string; total: number }> = []
+  for (const [date, total] of totals.entries()) rows.push({ date, total })
+  rows.sort((x, y) => (x.date < y.date ? -1 : 1))
+  return rows
+})
+const trendLabels = computed((): string[] => {
+  const labels: string[] = []
+  for (const row of trendByDate.value) {
+    const parsed = new Date(`${row.date}T00:00:00`)
+    labels.push(
+      Number.isNaN(parsed.getTime())
+        ? row.date.slice(5)
+        : parsed.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
+    )
+  }
+  return labels
+})
+const trendValues = computed((): number[] => {
+  const values: number[] = []
+  for (const row of trendByDate.value) values.push(row.total)
+  return values
+})
 
 function formatDateTime(value: string): string {
   const date = new Date(value)
@@ -122,93 +153,76 @@ function formatDate(value: string | null | undefined): string {
     <template v-else-if="data">
       <section id="overview" class="scroll-mt-28">
         <h2 class="sr-only" tabindex="-1">Overview</h2>
-        <div class="grid grid-cols-4 gap-2 sm:gap-3">
-          <NuxtLink to="/people" class="block transition hover:-translate-y-0.5">
-            <StatCard
-              label="People"
-              :value="data.metrics.people"
-              hint="Active records in scope"
-            />
-          </NuxtLink>
-          <NuxtLink to="/events" class="block transition hover:-translate-y-0.5">
-            <StatCard
-              label="Upcoming events"
-              :value="data.metrics.upcomingEvents"
-              :hint="`${data.metrics.upcomingRegistrations} registrations`"
-            />
-          </NuxtLink>
-          <NuxtLink to="/attendance" class="block transition hover:-translate-y-0.5">
-            <StatCard
-              label="Attendance · 30 days"
-              :value="data.metrics.attendanceCurrent"
-              :hint="attendanceChange"
-            />
-          </NuxtLink>
-          <NuxtLink
-            v-if="canVisitors"
-            to="/visitors?status=open"
-            class="block transition hover:-translate-y-0.5"
-          >
-            <StatCard
-              label="Open follow-ups"
-              :value="data.metrics.openFollowUps"
-              hint="Visitors awaiting a next step"
-            />
-          </NuxtLink>
-        </div>
-
-        <div class="mt-4 grid grid-cols-4 gap-2 sm:gap-3">
-          <NuxtLink
-            v-if="canWelfare"
-            to="/welfare?status=open"
-            class="block transition hover:-translate-y-0.5"
-          >
-            <StatCard
-              label="Open welfare"
-              :value="data.metrics.openWelfare"
-              hint="Open and in-progress cases"
-            />
-          </NuxtLink>
-          <NuxtLink to="/branches" class="block transition hover:-translate-y-0.5">
-            <StatCard
-              label="Branches"
-              :value="data.scope.branchCount"
-              hint="Active branches in scope"
-            />
-          </NuxtLink>
-          <NuxtLink
-            v-if="canHouseholds"
-            to="/households"
-            class="block transition hover:-translate-y-0.5"
-          >
-            <StatCard
-              label="Households"
-              :value="data.metrics.households"
-              :hint="`Avg ${data.family.avg_members} members`"
-            />
-          </NuxtLink>
-          <NuxtLink
-            v-if="canSundaySchool"
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ScoreCard
+            label="People"
+            :value="data.metrics.people"
+            hint="Active records in scope"
+            accent="blue"
+            to="/people"
+          />
+          <ScoreCard
+            label="Upcoming events"
+            :value="data.metrics.upcomingEvents"
+            :hint="`${data.metrics.upcomingRegistrations} registrations`"
+            accent="violet"
+            to="/events"
+          />
+          <ScoreCard
+            label="Attendance · 30 days"
+            :value="data.metrics.attendanceCurrent"
+            :hint="attendanceChange"
+            :delta="attendanceDelta"
+            accent="green"
             to="/attendance"
-            class="block transition hover:-translate-y-0.5"
-          >
-            <StatCard
-              label="Sunday school"
-              :value="data.metrics.sundaySchoolClasses"
-              :hint="`${data.metrics.sundaySchoolEnrolment} enrolled`"
-            />
-          </NuxtLink>
-          <NuxtLink
+          />
+          <ScoreCard
+            v-if="canVisitors"
+            label="Open follow-ups"
+            :value="data.metrics.openFollowUps"
+            hint="Visitors awaiting a next step"
+            accent="amber"
+            to="/visitors?status=open"
+          />
+          <ScoreCard
+            v-if="canWelfare"
+            label="Open welfare"
+            :value="data.metrics.openWelfare"
+            hint="Open and in-progress cases"
+            accent="rose"
+            to="/welfare?status=open"
+          />
+          <ScoreCard
+            label="Branches"
+            :value="data.scope.branchCount"
+            hint="Active branches in scope"
+            accent="teal"
+            to="/branches"
+          />
+          <ScoreCard
+            v-if="canHouseholds"
+            label="Households"
+            :value="data.metrics.households"
+            :hint="`Avg ${data.family.avg_members} members`"
+            accent="green"
+            to="/households"
+          />
+          <ScoreCard
+            v-if="canSundaySchool"
+            label="Sunday school"
+            :value="data.metrics.sundaySchoolClasses"
+            :hint="`${data.metrics.sundaySchoolEnrolment} enrolled`"
+            accent="indigo"
+            to="/attendance"
+          />
+          <ScoreCard
             v-if="canCelebrations"
+            label="Celebrations · 30 days"
+            :value="data.metrics.upcomingCelebrations"
+            hint="Birthdays and anniversaries"
+            accent="amber"
             to="/celebrations"
-            class="block transition hover:-translate-y-0.5"
-          >
-            <StatCard
-              label="Celebrations · 30 days"
-              :value="data.metrics.upcomingCelebrations"
-              hint="Birthdays and anniversaries"
-            />
-          </NuxtLink>
+          />
         </div>
       </section>
 
@@ -328,25 +342,11 @@ function formatDate(value: string | null | undefined): string {
             <UButton class="mt-4" to="/attendance" label="Go to attendance" />
           </EmptyState>
 
-          <div v-else class="flex h-56 items-end gap-2 overflow-x-auto pb-2">
-            <div
-              v-for="point in data.attendanceTrend"
-              :key="`${point.date}-${point.branch_name ?? 'area'}`"
-              class="flex min-w-8 flex-1 flex-col items-center justify-end gap-1"
-              :title="`${point.date}: ${point.total}${point.branch_name ? ` · ${point.branch_name}` : ''}`"
-            >
-              <span class="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">{{
-                point.total
-              }}</span>
-              <div
-                class="w-full rounded-t bg-primary-500/80 transition hover:bg-primary-600"
-                :style="{ height: `${Math.max(4, (point.total / trendMax) * 170)}px` }"
-              />
-              <span class="whitespace-nowrap text-[10px] text-gray-400">{{
-                point.date.slice(5)
-              }}</span>
-            </div>
-          </div>
+          <TrendChart
+            v-else
+            :series="[{ label: 'Attendance', values: trendValues, accent: 'green' }]"
+            :labels="trendLabels"
+          />
         </CollapsibleCard>
 
         <CollapsibleCard
