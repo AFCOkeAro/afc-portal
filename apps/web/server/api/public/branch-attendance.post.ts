@@ -5,6 +5,7 @@ import {
   findKioskCode,
   kioskTotal,
 } from '../../utils/branch-attendance'
+import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
 
 interface SessionRow {
   id: string
@@ -31,8 +32,34 @@ async function listOne<T>(
  * branch, one service date and one service type. The route writes the same
  * rows the staff Attendance page reads, so the branch report and the Sunday
  * service report agree.
+ *
+ * RATE LIMIT (AFC-1429). This POST writes Sunday-service rows with the
+ * admin token, gated solely by the code, and the code is reusable for its
+ * 14-day window — so an unthrottled POST is a write oracle. 10 submissions
+ * per source per minute under the shared limiter's `kiosk:` prefix: one
+ * kiosk tablet needs one submission per service, so this caps abuse, not
+ * church attendance. (The use_count cap / single-use question is tracked
+ * separately in the same task — this throttle only bounds the rate.)
  */
 export default defineEventHandler(async (event) => {
+  const verdict = checkPublicRateLimit(
+    resolveRateLimitKey(
+      event.node.req.headers as Record<string, string | string[] | undefined>,
+      event.node.req.socket?.remoteAddress,
+      'kiosk',
+    ),
+    Date.now(),
+    { maxRequests: 10 },
+  )
+  if (!verdict.allowed) {
+    setResponseHeader(event, 'retry-after', Math.max(1, Math.ceil(verdict.retryAfterMs / 1000)))
+    throw createError({
+      statusCode: 429,
+      statusMessage: 'Too many kiosk submissions. Try again shortly.',
+      data: { code: 'kiosk_rate_limited', retryAfterMs: verdict.retryAfterMs },
+    })
+  }
+
   const token = await directusAdminToken(event)
 
   const parsed = branchAttendanceSubmissionSchema.safeParse(await readBody(event))
