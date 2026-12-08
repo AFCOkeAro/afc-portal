@@ -4,6 +4,7 @@ import { matchIdentityPerson, type IdentityCandidate } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
 import { findLogin } from '../../utils/registration-identity'
 import { MEMBER_NO_ACCESS_ROLE } from '../../utils/member-password-reset'
+import { signMembershipToken } from '../../utils/membership-token'
 import {
   checkPublicRateLimit,
   evictExpiredPublicRateLimitBuckets,
@@ -407,6 +408,20 @@ export default defineEventHandler(async (event) => {
     data: {
       has_login: true,
       person_id: personId,
+      // AFC-1452: a signed, 30-minute claim minted AFTER the password proof.
+      // The membership step (POST /api/public/membership) honours it as
+      // ownership evidence when the prefilled details are edited and the
+      // contact no longer matches the record exactly — so the WP flow stays
+      // one-pass end to end instead of dead-ending at 409 membership_exists
+      // right after the member just proved who they are. Same claim shape
+      // the membership route itself issues; the event step still requires
+      // the membership step to complete.
+      membership_token: signMembershipToken(event, {
+        pid: personId,
+        email: form.email.trim().toLowerCase(),
+        phone: String(form.phone).replace(/\D/g, ''),
+        tv: true,
+      }),
       profile: {
         first_name: text(stored.first_name),
         last_name: text(stored.last_name),

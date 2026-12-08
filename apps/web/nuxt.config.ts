@@ -295,6 +295,13 @@ export default defineNuxtConfig({
     '/manifest.webmanifest': {
       headers: { 'cache-control': 'public, max-age=0, must-revalidate' },
     },
+    // AFC-1452: /members is the URL people naturally type for the member
+    // area (the confirmation copy says "member login"). Before this, the
+    // unknown route bounced visitors into the STAFF login form with a
+    // /members redirect — the loop behind the "session ended" reports. The
+    // server-side 301 answers the direct hit before any auth machinery;
+    // pages/members.vue catches client-side navigations.
+    '/members': { redirect: { to: '/member', statusCode: 301 } },
   },
 
   // The app manifest is Nuxt's build-polling feature for a statically served

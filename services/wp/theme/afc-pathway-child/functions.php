@@ -708,6 +708,10 @@ function afc_handle_ystc_register() {
 	$turnstile      = isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : '';
 	$password        = isset( $_POST['password'] ) ? (string) wp_unslash( $_POST['password'] ) : '';
 	$password_confirm = isset( $_POST['password_confirm'] ) ? (string) wp_unslash( $_POST['password_confirm'] ) : '';
+	// AFC-1452: the step-1b ownership proof (member-profile) mints a signed,
+	// 30-minute membership claim; the portal honours it when the prefilled
+	// details were edited and the contact no longer matches the record.
+	$membership_token = isset( $_POST['membership_token'] ) ? sanitize_text_field( wp_unslash( $_POST['membership_token'] ) ) : '';
 
 	$age      = afc_age_from_dob( $dob );
 	$is_minor = null !== $age && $age < 18;
@@ -860,6 +864,7 @@ function afc_handle_ystc_register() {
 		'address_latitude'  => $address_latitude,
 		'address_longitude' => $address_longitude,
 		'password'          => $password,
+		'membership_token'  => $membership_token,
 		'consent_data'      => true,
 		'consent_media'     => $consent_media,
 		'consent_whatsapp'  => $consent_whatsapp,

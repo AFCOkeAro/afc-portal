@@ -463,6 +463,20 @@
             }
             showStatus('')
             fillStep1(payload.data.profile)
+            // AFC-1452: carry the signed 30-minute claim the portal minted
+            // AFTER the password proof. The membership step honours it when
+            // the reviewed details no longer match the record exactly, so a
+            // corrected phone or spelling still completes in one pass.
+            var tokenInput = form.querySelector('input[name="membership_token"]')
+            if (!tokenInput && payload.data.membership_token) {
+              tokenInput = document.createElement('input')
+              tokenInput.type = 'hidden'
+              tokenInput.name = 'membership_token'
+              form.appendChild(tokenInput)
+            }
+            if (tokenInput && payload.data.membership_token) {
+              tokenInput.value = payload.data.membership_token
+            }
             panel.hidden = true
             revealStep1(mode)
           })

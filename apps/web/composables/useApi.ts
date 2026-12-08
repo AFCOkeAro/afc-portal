@@ -116,7 +116,7 @@ function readStatus(cause: unknown): number {
   return (cause as { response?: { status?: number } })?.response?.status ?? 0
 }
 
-function toApiRequestError(cause: unknown, method: string, path: string): Error {
+export function toApiRequestError(cause: unknown, method: string, path: string): Error {
   if (cause instanceof ApiRequestError) return cause
 
   const response = (cause as { response?: { status?: number; _data?: unknown } })
@@ -144,9 +144,26 @@ function toApiRequestError(cause: unknown, method: string, path: string): Error 
     : undefined
 
   if (status === 401) {
+    // AFC-1452: the blanket rewrite here used to mask EVERY 401 — including
+    // the login route's own "Email address or password is incorrect" and the
+    // member-login failures — so a first-time sign-in error read as
+    // "Your session has ended", a sentence that is nonsense for someone who
+    // never had a session. The server's own statusMessage is the honest
+    // answer (requireSession says "Sign in to continue"; the login and OTP
+    // routes name what failed); the blanket is now only the fallback for a
+    // 401 that carries no message at all.
+    const serverMessage =
+      (typeof body?.statusMessage === 'string' && body.statusMessage) ||
+      (typeof body?.message === 'string' && body.message) ||
+      (typeof nested?.message === 'string' && nested.message) ||
+      ''
     return new ApiRequestError(401, {
-      code: 'unauthenticated',
-      message: 'Your session has ended. Sign in again.',
+      ...(nested ?? {}),
+      code:
+        nested && typeof nested.code === 'string' && nested.code.length > 0
+          ? nested.code
+          : 'unauthenticated',
+      message: serverMessage || 'Your session has ended. Sign in again.',
     })
   }
   if (status === 403) {
