@@ -7,7 +7,7 @@ import {
 import { flagProfileForReview } from '../../utils/profile-review'
 import { z } from 'zod'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
-import { signMembershipToken } from '../../utils/membership-token'
+import { signMembershipToken, verifyMembershipToken } from '../../utils/membership-token'
 import { signEmailConfirmToken } from '../../utils/email-confirm'
 import {
   memberMailTransportConfigured,
@@ -113,6 +113,12 @@ const optionalYear = z.preprocess(
 const NO_ACCESS_ROLE = 'b9f6ca03-313f-533d-9315-851744a4b21d'
 
 const schema = z.object({
+  membership_token: z
+    .string()
+    .trim()
+    .max(2048)
+    .optional()
+    .or(z.literal('')),
   first_name: z.string().trim().min(1).max(120),
   last_name: z.string().trim().min(1).max(120),
   other_names: z.string().trim().max(255).optional().or(z.literal('')),
@@ -346,12 +352,98 @@ async function findPeople(
   return response.data ?? []
 }
 
+/**
+ * Identity proof for the partial-match path (AFC-1452, the 2026-12-08
+ * member-flow review). The exact-match path (same email + phone + last
+ * name) already continues seamlessly; a PARTIAL match — the normal case for
+ * an existing member whose phone or name spelling drifted from the church
+ * record — used to 409 and dead-end the whole WP flow, discarding the form.
+ *
+ * When the form supplied a password, the submitter can now PROVE they own
+ * the existing record: the member account for that email (and ONLY a member
+ * account — staff_role none + No Access role, so a staff password typed
+ * into the public form never completes a claim) is verified through the
+ * real Directus /auth/login. On success the linked person row is returned
+ * and the handler runs the same supersede-and-continue flow as the exact
+ * path, so one submit completes BOTH the membership update and the event
+ * registration.
+ *
+ * Enumeration safety: a wrong password or a missing member account returns
+ * null and the handler keeps the unchanged 409 membership_exists — no new
+ * oracle, no different message, no timing shape beyond the one /auth/login
+ * attempt the rate limiter already bounds.
+ */
+async function verifyPasswordClaim(
+  event: H3Event,
+  serverToken: string,
+  email: string,
+  password: string | undefined,
+): Promise<PersonRow | undefined> {
+  if (!password || !email) return undefined
+  interface ClaimUser {
+    id: string
+    email: string | null
+    role: string | null
+    staff_role: string | null
+    person: string | null
+    member_person: string | null
+  }
+  let user: ClaimUser | null = null
+  try {
+    const found = await directusFetch<{ data: ClaimUser[] }>(event, '/users', {
+      accessToken: serverToken,
+      query: {
+        filter: JSON.stringify({ email: { _eq: email } }),
+        fields: 'id,email,role,staff_role,person,member_person',
+        limit: 1,
+      },
+    })
+    user = found.data?.[0] ?? null
+  } catch {
+    // An unreadable user store must not invent a claim; the handler's own
+    // people lookup has already failed closed above for that shape.
+    return undefined
+  }
+  if (!user?.email) return undefined
+  if (
+    String(user.staff_role ?? 'none') !== 'none' ||
+    String(user.role ?? '') !== NO_ACCESS_ROLE
+  ) {
+    return undefined
+  }
+  try {
+    await directusFetch(event, '/auth/login', {
+      method: 'POST',
+      body: { email: user.email, password },
+    })
+  } catch (error) {
+    if (error instanceof DirectusAuthError) return undefined
+    // Not a credentials failure: an infrastructure error here must surface
+    // as the 5xx it is, not as a silent "no claim" (which would answer 409
+    // for a Directus outage).
+    throw error
+  }
+  const personId = user.member_person || user.person || null
+  if (!personId) return undefined
+  const row = await directusFetch<{ data: PersonRow | null }>(
+    event,
+    `/items/people/${personId}`,
+    {
+      accessToken: serverToken,
+      query: {
+        fields:
+          'id,first_name,last_name,email,phone,date_of_birth,membership_status,person_type',
+      },
+    },
+  ).catch(() => null)
+  return row?.data ?? undefined
+}
+
 async function createPerson(
   event: H3Event,
   serverToken: string,
   payload: Record<string, unknown>,
-): Promise<string> {
-  try {
+): Promise<string> {  try {
     const response = await directusFetch<{ data: { id: string } }>(
       event,
       '/items/people',
@@ -812,12 +904,58 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const exact = existing.find(
+  let exact = existing.find(
     (row) =>
       normalizeEmail(row.email) === email &&
       normalizePhoneOrNull(row.phone) === phone &&
       normalizeEmail(row.last_name) === normalizeEmail(form.last_name),
   )
+
+  // AFC-1452: partial-match continuation. When the record exists but the
+  // form's details drift from it (phone changed, name spelling, guardian
+  // record vs member record), the submitter can still complete everything in
+  // one pass by proving identity — two evidence channels, in order:
+  //
+  //   1. A signed membership_token minted by the member-profile step AFTER a
+  //      password proof (registration-profile.js stashes it in the form).
+  //      The claim is honoured only when its email and phone equal the
+  //      submitted contact, so the proof travels with THIS submission.
+  //   2. The form password, verified live against the member account for
+  //      that email (member logins only — staff accounts refuse).
+  //
+  // On success `exact` becomes the verified person and the flow below runs
+  // exactly as it does for an exact match; on failure the unchanged 409
+  // below fires and the WP confirmation copy explains the claim paths.
+  let passwordVerified = false
+  let tokenVerified = false
+  if (!exact && existing.length > 0) {
+    const claim = verifyMembershipToken(event, form.membership_token)
+    if (claim && claim.pid) {
+      const claimEmail = normalizeEmail(claim.email)
+      const claimPhone = claim.phone
+      if (claimEmail === email && claimPhone === canonicalPhoneDigits(phone)) {
+        const claimed = await directusFetch<{ data: PersonRow | null }>(
+          event,
+          `/items/people/${claim.pid}`,
+          {
+            accessToken: serverToken,
+            query: {
+              fields:
+                'id,first_name,last_name,email,phone,date_of_birth,membership_status,person_type',
+            },
+          },
+        ).catch(() => null)
+        if (claimed?.data) {
+          exact = claimed.data
+          tokenVerified = true
+        }
+      }
+    }
+    if (!exact && form.password) {
+      exact = await verifyPasswordClaim(event, serverToken, email, form.password)
+      passwordVerified = exact !== null
+    }
+  }
   if (exact) {
     // A completed form is a claimed profile: the submitted values overwrite
     // the stored row, and every overwrite is tagged for office verification.
@@ -964,6 +1102,8 @@ export default defineEventHandler(async (event) => {
           tv: true,
         }),
         existing: true,
+        password_verified: passwordVerified,
+        identity_token_verified: tokenVerified,
         age_group: ageGroupForAge(age),
         account_created: account.created,
         account_exists: account.exists,
