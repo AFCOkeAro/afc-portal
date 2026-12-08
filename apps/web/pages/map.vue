@@ -6,7 +6,7 @@ definePageMeta({ middleware: 'staff' })
 
 interface MapNode {
   id: string
-  kind: 'area' | 'zone' | 'branch' | 'bsc' | 'household' | 'person'
+  kind: 'area' | 'zone' | 'branch' | 'bsc' | 'conference_centre' | 'household' | 'person'
   name: string
   code: string | null
   lat: number | null
@@ -18,7 +18,14 @@ interface MapNode {
 
 interface MapPin {
   id: string
-  kind: 'branches' | 'zones' | 'bscs' | 'households' | 'persons'
+  kind:
+    | 'branches'
+    | 'zones'
+    | 'bscs'
+    | 'conference_centres'
+    | 'areas'
+    | 'households'
+    | 'persons'
   kindLabel: string
   name: string
   code: string
@@ -38,25 +45,39 @@ const loading = ref(true)
 const error = ref('')
 const showLinks = ref(true)
 const kinds = ref({
+  area: true,
   zone: true,
   branch: true,
   bsc: true,
+  conferenceCentre: true,
   household: true,
   person: true,
 })
 const selectedZones = ref<string[]>([])
 const selectedBranches = ref<string[]>([])
 const selectedBscs = ref<string[]>([])
+const selectedAreas = ref<string[]>([])
+const selectedCentres = ref<string[]>([])
 const selectedHouseholds = ref<string[]>([])
 const selectedPersons = ref<string[]>([])
 
 const KIND_META: Record<MapNode['kind'], { label: string; pin: MapPin['kind'] }> = {
-  area: { label: 'Area', pin: 'zones' },
+  area: { label: 'Area', pin: 'areas' },
   zone: { label: 'Zone', pin: 'zones' },
   branch: { label: 'Branch', pin: 'branches' },
   bsc: { label: 'BSC', pin: 'bscs' },
+  conference_centre: { label: 'Conference Centre', pin: 'conference_centres' },
   household: { label: 'Household', pin: 'households' },
   person: { label: 'Person', pin: 'persons' },
+}
+
+/** A record needs real coordinates: null and (0, 0) are both missing data. */
+function hasCoords(row: MapNode): boolean {
+  return (
+    row.lat !== null &&
+    row.lng !== null &&
+    !(Number(row.lat) === 0 && Number(row.lng) === 0)
+  )
 }
 
 const nodeById = computed(() => new Map(nodes.value.map((row: MapNode) => [row.id, row])))
@@ -85,12 +106,15 @@ function branchOf(row: MapNode): string | null {
 
 const visibleNodes = computed(() =>
   nodes.value.filter((row: MapNode) => {
-    if (row.kind === 'area') return false
+    if (row.kind === 'area' && !kinds.value.area) return false
     if (row.kind === 'zone' && !kinds.value.zone) return false
     if (row.kind === 'branch' && !kinds.value.branch) return false
     if (row.kind === 'bsc' && !kinds.value.bsc) return false
+    if (row.kind === 'conference_centre' && !kinds.value.conferenceCentre) return false
     if (row.kind === 'household' && !kinds.value.household) return false
     if (row.kind === 'person' && !kinds.value.person) return false
+    if (row.kind === 'area' && selectedAreas.value.length > 0)
+      return selectedAreas.value.includes(row.id)
     if (
       selectedZones.value.length > 0 &&
       !selectedZones.value.includes(zoneOf(row) ?? '')
@@ -103,6 +127,8 @@ const visibleNodes = computed(() =>
       return false
     if (row.kind === 'bsc' && selectedBscs.value.length > 0)
       return selectedBscs.value.includes(row.id)
+    if (row.kind === 'conference_centre' && selectedCentres.value.length > 0)
+      return selectedCentres.value.includes(row.id)
     if (row.kind === 'household' && selectedHouseholds.value.length > 0)
       return selectedHouseholds.value.includes(row.id)
     if (row.kind === 'person') {
@@ -119,7 +145,7 @@ const visibleNodes = computed(() =>
 
 const pins = computed<MapPin[]>(() =>
   visibleNodes.value
-    .filter((row: MapNode) => row.lat !== null && row.lng !== null)
+    .filter((row: MapNode) => hasCoords(row))
     .map((row: MapNode) => ({
       id: row.id,
       kind: KIND_META[row.kind].pin,
@@ -137,15 +163,25 @@ const pins = computed<MapPin[]>(() =>
     })),
 )
 
+const SPINE_KINDS: ReadonlySet<MapNode['kind']> = new Set([
+  'area',
+  'zone',
+  'branch',
+  'bsc',
+  'conference_centre',
+])
+
+/** One line per spine link only: households and people never draw lines, so
+ *  the map reads Area -> zone -> branches -> BSC / Conference Centre. */
 const links = computed(() => {
   const result: Array<{
     from: { lat: number; lng: number }
     to: { lat: number; lng: number }
   }> = []
   for (const row of visibleNodes.value) {
-    if (row.lat === null || row.lng === null) continue
+    if (!SPINE_KINDS.has(row.kind) || !hasCoords(row)) continue
     const parent = row.parentId ? nodeById.value.get(row.parentId) : undefined
-    if (!parent || parent.lat === null || parent.lng === null) continue
+    if (!parent || !SPINE_KINDS.has(parent.kind) || !hasCoords(parent)) continue
     result.push({
       from: { lat: Number(parent.lat), lng: Number(parent.lng) },
       to: { lat: Number(row.lat), lng: Number(row.lng) },
@@ -180,12 +216,16 @@ function reset(): void {
   selectedZones.value = []
   selectedBranches.value = []
   selectedBscs.value = []
+  selectedAreas.value = []
+  selectedCentres.value = []
   selectedHouseholds.value = []
   selectedPersons.value = []
   kinds.value = {
+    area: true,
     zone: true,
     branch: true,
     bsc: true,
+    conferenceCentre: true,
     household: true,
     person: true,
   }
@@ -200,12 +240,23 @@ onMounted(() => {
   <div>
     <PageHeader
       title="Map"
-      description="Zones, branches, BSCs, households and people with the links between them."
+      description="Areas, zones, branches, BSCs, conference centres, households and people with the links between them."
     />
     <SectionHubTabs group="dashboard" active="/map" />
 
     <UCard class="mt-4">
       <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <UFormField label="Areas">
+          <USelectMenu
+            v-model="selectedAreas"
+            :items="options('area')"
+            multiple
+            searchable
+            value-key="value"
+            placeholder="All areas"
+            class="w-full"
+          />
+        </UFormField>
         <UFormField label="Zones">
           <USelectMenu
             v-model="selectedZones"
@@ -239,6 +290,17 @@ onMounted(() => {
             class="w-full"
           />
         </UFormField>
+        <UFormField label="Conference centres">
+          <USelectMenu
+            v-model="selectedCentres"
+            :items="options('conference_centre')"
+            multiple
+            searchable
+            value-key="value"
+            placeholder="All centres"
+            class="w-full"
+          />
+        </UFormField>
         <UFormField label="Households">
           <USelectMenu
             v-model="selectedHouseholds"
@@ -264,9 +326,11 @@ onMounted(() => {
       </div>
 
       <div class="mt-4 flex flex-wrap items-center gap-3">
+        <UCheckbox v-model="kinds.area" label="Areas" />
         <UCheckbox v-model="kinds.zone" label="Zones" />
         <UCheckbox v-model="kinds.branch" label="Branches" />
         <UCheckbox v-model="kinds.bsc" label="BSCs" />
+        <UCheckbox v-model="kinds.conferenceCentre" label="Conference centres" />
         <UCheckbox v-model="kinds.household" label="Households" />
         <UCheckbox v-model="kinds.person" label="People" />
         <UCheckbox v-model="showLinks" label="Show connection lines" />

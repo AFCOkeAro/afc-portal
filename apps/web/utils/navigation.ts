@@ -113,16 +113,6 @@ export const NAVIGATION_GROUPS: readonly NavigationGroupDef[] = [
 export const NAVIGATION: readonly NavigationItem[] = [
   // Dashboard
   {
-    label: 'Dashboard',
-    to: '/dashboard',
-    icon: 'i-lucide-layout-dashboard',
-    // Every staff role holds a read grant on `branches`, so this resolves for all
-    // of them and disappears for a session with no grants at all.
-    requires: ['branches', 'read'],
-    group: 'dashboard',
-    inSidebar: true,
-  },
-  {
     label: 'Map',
     to: '/map',
     icon: 'i-lucide-map',
@@ -378,14 +368,6 @@ export const NAVIGATION: readonly NavigationItem[] = [
     requires: ['attendance_sessions', 'read'],
     group: 'worship',
     inSidebar: true,
-    children: [
-      {
-        label: 'Attendance',
-        to: '/attendance',
-        icon: 'i-lucide-clipboard-check',
-        requires: ['attendance_sessions', 'read'],
-      },
-    ],
   },
   {
     // Bulk entry + individual mapping (AFC-671); reports live on the page.
@@ -475,7 +457,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
   },
   {
     label: 'Workflows',
-    to: '/workflows',
+    to: '/communications/chains',
     icon: 'i-lucide-git-branch',
     requires: ['communications', 'read'],
     group: 'communications',
