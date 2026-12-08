@@ -64,10 +64,10 @@ describe('rich dashboards (chart kit, no new dependencies)', () => {
 
   it('people dashboard charts gender, age, branches and verification', () => {
     const src = codeOf('apps/web/pages/people/dashboard.vue')
-    assert.match(src, /<DonutChart :segments="genderSegments"/)
-    assert.match(src, /<BarChart :items="ageItems"/)
+    assert.match(src, /<DonutChart[\s\S]*?:segments="genderSegments"/)
+    assert.match(src, /<BarChart[\s\S]*?:items="ageItems"/)
     assert.match(src, /<BarChart[\s\S]*?:items="branchItems"/)
-    assert.match(src, /<ProgressMeter/)
+    assert.match(src, /<ProgressMeter[\s\S]*?segments="profileSegments"/)
     assert.match(src, /<ScoreCard/)
   })
 
@@ -80,14 +80,14 @@ describe('rich dashboards (chart kit, no new dependencies)', () => {
 
   it('welfare dashboard funnels newcomers and composes the caseload', () => {
     const src = codeOf('apps/web/pages/welfare/dashboard.vue')
-    assert.match(src, /<FunnelBar :steps="funnelSteps"/)
+    assert.match(src, /<FunnelBar[\s\S]*?:steps="funnelSteps"/)
     assert.match(src, /\/api\/visitors\/funnel/)
-    assert.match(src, /<DonutChart :segments="composition"/)
+    assert.match(src, /<DonutChart[\s\S]*?:segments="composition"/)
   })
 
   it('finance dashboard bars the monthly WECA stack', () => {
     const src = codeOf('apps/web/pages/finance/dashboard.vue')
-    assert.match(src, /<BarChart :items="wecaItems"/)
+    assert.match(src, /<BarChart[\s\S]*?:items="wecaItems"/)
     assert.match(src, /mf_total/)
   })
 

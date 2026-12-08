@@ -60,7 +60,9 @@ const deltaUp = computed(() => (props.delta ?? 0) >= 0)
         :style="{ background: color }"
         aria-hidden="true"
       />
-      <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+      <p
+        class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400"
+      >
         {{ label }}
       </p>
       <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-white">

@@ -65,19 +65,19 @@ const { data: recentCampaigns } = await useAsyncData('comms-dashboard-campaigns'
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <ScoreCard
         label="Messages sent"
-        :value=" counts?.messages ?? '—' "
+        :value="counts?.messages ?? '—'"
         accent="blue"
         to="/communications"
       />
       <ScoreCard
         label="Campaigns"
-        :value=" counts?.campaigns ?? '—' "
+        :value="counts?.campaigns ?? '—'"
         accent="green"
         to="/campaigns"
       />
       <ScoreCard
         label="Announcements"
-        :value=" counts?.announcements ?? '—' "
+        :value="counts?.announcements ?? '—'"
         accent="amber"
         to="/announcements"
       />

@@ -36,7 +36,11 @@ const { data: counts } = await useAsyncData('welfare-dashboard-counts', async ()
 
 const composition = computed(() => [
   { label: 'Visitors', value: counts.value?.visitors ?? 0, accent: 'blue' as const },
-  { label: 'Celebrations', value: counts.value?.celebrations ?? 0, accent: 'violet' as const },
+  {
+    label: 'Celebrations',
+    value: counts.value?.celebrations ?? 0,
+    accent: 'violet' as const,
+  },
   { label: 'Open cases', value: counts.value?.cases ?? 0, accent: 'rose' as const },
 ])
 const funnelSteps = computed(() =>
@@ -81,24 +85,24 @@ const { data: recentCases } = await useAsyncData('welfare-dashboard-cases', () =
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <ScoreCard
-            label="Visitors"
-            :value=" counts?.visitors ?? '—' "
-            accent="blue"
-            to="/visitors"
-          />
+        label="Visitors"
+        :value="counts?.visitors ?? '—'"
+        accent="blue"
+        to="/visitors"
+      />
       <ScoreCard
-            label="Celebrations"
-            :value=" counts?.celebrations ?? '—' "
-            accent="green"
-            to="/celebrations"
-          />
+        label="Celebrations"
+        :value="counts?.celebrations ?? '—'"
+        accent="green"
+        to="/celebrations"
+      />
       <ScoreCard
-            label="Open welfare cases"
-            :value=" counts?.cases ?? '—' "
-            :hint="`${ counts?.casesTotal ?? '—' } total`"
-            accent="amber"
-            to="/welfare?status=open"
-          />
+        label="Open welfare cases"
+        :value="counts?.cases ?? '—'"
+        :hint="`${counts?.casesTotal ?? '—'} total`"
+        accent="amber"
+        to="/welfare?status=open"
+      />
       <UCard>
         <p class="text-2xl font-bold tabular-nums">→</p>
         <p class="text-xs text-gray-500">Follow-up funnel lives on Visitors</p>

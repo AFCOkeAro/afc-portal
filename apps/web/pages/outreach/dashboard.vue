@@ -28,7 +28,11 @@ const { data: counts } = await useAsyncData('outreach-dashboard-counts', async (
 
 const composition = computed(() => [
   { label: 'Locations', value: counts.value?.locations ?? 0, accent: 'teal' as const },
-  { label: 'Secretaries', value: counts.value?.secretaries ?? 0, accent: 'blue' as const },
+  {
+    label: 'Secretaries',
+    value: counts.value?.secretaries ?? 0,
+    accent: 'blue' as const,
+  },
 ])
 
 const { data: recentLocations } = await useAsyncData(
@@ -55,23 +59,23 @@ const { data: recentLocations } = await useAsyncData(
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <ScoreCard
-            label="Outreach locations"
-            :value=" counts?.locations ?? '—' "
-            accent="blue"
-            to="/avs"
-          />
+        label="Outreach locations"
+        :value="counts?.locations ?? '—'"
+        accent="blue"
+        to="/avs"
+      />
       <ScoreCard
-            label="Secretaries"
-            :value=" counts?.secretaries ?? '—' "
-            accent="blue"
-            to="/avs?tab=secretaries"
-          />
+        label="Secretaries"
+        :value="counts?.secretaries ?? '—'"
+        accent="blue"
+        to="/avs?tab=secretaries"
+      />
       <ScoreCard
-            label="Visited (outreach list)"
-            :value=" counts?.locations ?? '—' "
-            accent="green"
-            to="/avs"
-          />
+        label="Visited (outreach list)"
+        :value="counts?.locations ?? '—'"
+        accent="green"
+        to="/avs"
+      />
     </div>
 
     <UCard class="mt-4">

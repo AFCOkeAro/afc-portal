@@ -22,8 +22,7 @@ const total = computed(() => {
 
 const labelText = computed(() => {
   const parts: string[] = []
-  for (const segment of props.segments)
-    parts.push(`${segment.label}: ${segment.value}`)
+  for (const segment of props.segments) parts.push(`${segment.label}: ${segment.value}`)
   return parts.join(', ')
 })
 
@@ -56,7 +55,14 @@ const rings = computed(() => {
       :aria-label="labelText"
       class="-rotate-90"
     >
-      <circle cx="60" cy="60" r="50" fill="none" class="stroke-gray-100 dark:stroke-gray-800" :stroke-width="thickness" />
+      <circle
+        cx="60"
+        cy="60"
+        r="50"
+        fill="none"
+        class="stroke-gray-100 dark:stroke-gray-800"
+        :stroke-width="thickness"
+      />
       <circle
         v-for="ring in rings"
         :key="ring.label"

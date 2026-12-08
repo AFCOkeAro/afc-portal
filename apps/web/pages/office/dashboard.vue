@@ -45,7 +45,11 @@ const composition = computed(() => [
   { label: 'Minutes', value: counts.value?.minutes ?? 0, accent: 'blue' as const },
   { label: 'Open tasks', value: counts.value?.openTasks ?? 0, accent: 'amber' as const },
   { label: 'Transfers', value: counts.value?.transfers ?? 0, accent: 'violet' as const },
-  { label: 'Departments', value: counts.value?.departments ?? 0, accent: 'green' as const },
+  {
+    label: 'Departments',
+    value: counts.value?.departments ?? 0,
+    accent: 'green' as const,
+  },
 ])
 
 const { data: recentTasksData } = await useAsyncData(
@@ -95,30 +99,30 @@ function minutesTitle(row: Record<string, unknown>): string {
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <ScoreCard
-            label="Meeting minutes"
-            :value=" counts?.minutes ?? '—' "
-            accent="blue"
-            to="/minutes"
-          />
+        label="Meeting minutes"
+        :value="counts?.minutes ?? '—'"
+        accent="blue"
+        to="/minutes"
+      />
       <ScoreCard
-            label="Open tasks"
-            :value=" counts?.openTasks ?? '—' "
-            :hint="`${ counts?.tasks ?? '—' } total`"
-            accent="green"
-            to="/tasks?status=todo"
-          />
+        label="Open tasks"
+        :value="counts?.openTasks ?? '—'"
+        :hint="`${counts?.tasks ?? '—'} total`"
+        accent="green"
+        to="/tasks?status=todo"
+      />
       <ScoreCard
-            label="Monetary transfers"
-            :value=" counts?.transfers ?? '—' "
-            accent="amber"
-            to="/transfers"
-          />
+        label="Monetary transfers"
+        :value="counts?.transfers ?? '—'"
+        accent="amber"
+        to="/transfers"
+      />
       <ScoreCard
-            label="Departments"
-            :value=" counts?.departments ?? '—' "
-            accent="rose"
-            to="/departments"
-          />
+        label="Departments"
+        :value="counts?.departments ?? '—'"
+        accent="rose"
+        to="/departments"
+      />
     </div>
 
     <UCard class="mt-4">

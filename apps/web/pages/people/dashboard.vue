@@ -480,10 +480,13 @@ const pins = computed<MapPin[]>(() =>
             <template #header>
               <h3 class="text-sm font-semibold">Gender</h3>
             </template>
-            <DonutChart :segments="genderSegments" :center-label="String(summary.total)" />
+            <DonutChart
+              :segments="genderSegments"
+              :center-label="String(summary.total)"
+            />
             <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-              Tap a scorecard above for the filtered list. Not recorded is a
-              data-quality footnote — the form defaults to unspecified.
+              Tap a scorecard above for the filtered list. Not recorded is a data-quality
+              footnote — the form defaults to unspecified.
             </p>
           </UCard>
           <UCard>
@@ -504,7 +507,7 @@ const pins = computed<MapPin[]>(() =>
             />
           </UCard>
 
-<UCard class="lg:col-span-2">
+          <UCard class="lg:col-span-2">
             <template #header>
               <h3 class="text-sm font-semibold">Age distribution</h3>
             </template>

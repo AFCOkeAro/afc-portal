@@ -8,7 +8,12 @@ import { chartColor, type ChartAccent } from '~/utils/charts'
  */
 const props = withDefaults(
   defineProps<{
-    series: Array<{ label: string; values: number[]; accent?: ChartAccent; dashed?: boolean }>
+    series: Array<{
+      label: string
+      values: number[]
+      accent?: ChartAccent
+      dashed?: boolean
+    }>
     labels: string[]
     height?: number
   }>(),
@@ -21,8 +26,7 @@ const PAD = { left: 8, right: 8, top: 12, bottom: 26 }
 
 const max = computed(() => {
   let peak = 0
-  for (const s of props.series)
-    for (const v of s.values) peak = Math.max(peak, v)
+  for (const s of props.series) for (const v of s.values) peak = Math.max(peak, v)
   return peak > 0 ? peak * 1.15 : 1
 })
 
@@ -37,7 +41,8 @@ function points(values: number[]): string {
   const innerH = H - PAD.top - PAD.bottom
   return values
     .map((v, i) => {
-      const x = PAD.left + (values.length === 1 ? innerW / 2 : (i / (values.length - 1)) * innerW)
+      const x =
+        PAD.left + (values.length === 1 ? innerW / 2 : (i / (values.length - 1)) * innerW)
       const y = PAD.top + innerH - (Math.max(0, v) / max.value) * innerH
       return `${x.toFixed(1)},${y.toFixed(1)}`
     })
@@ -53,7 +58,9 @@ function area(values: number[]): string {
 }
 
 const ticks = computed(() => {
-  const shown = props.labels.filter((_, i) => i % Math.ceil(props.labels.length / 6) === 0)
+  const shown = props.labels.filter(
+    (_, i) => i % Math.ceil(props.labels.length / 6) === 0,
+  )
   return shown
 })
 
@@ -93,8 +100,17 @@ function tickX(index: number): number {
         <circle
           v-for="(v, i) in s.values"
           :key="`${s.label}-${i}`"
-          :cx="W && s.values.length === 1 ? W / 2 : PAD.left + (i / Math.max(1, s.values.length - 1)) * (W - PAD.left - PAD.right)"
-          :cy="PAD.top + (H - PAD.top - PAD.bottom) - (Math.max(0, v) / max) * (H - PAD.top - PAD.bottom)"
+          :cx="
+            W && s.values.length === 1
+              ? W / 2
+              : PAD.left +
+                (i / Math.max(1, s.values.length - 1)) * (W - PAD.left - PAD.right)
+          "
+          :cy="
+            PAD.top +
+            (H - PAD.top - PAD.bottom) -
+            (Math.max(0, v) / max) * (H - PAD.top - PAD.bottom)
+          "
           r="3"
           :fill="chartColor(si, s.accent)"
         >

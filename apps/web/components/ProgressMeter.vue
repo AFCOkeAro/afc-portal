@@ -23,8 +23,7 @@ const total = computed(() => {
 
 const labelText = computed(() => {
   const parts: string[] = []
-  for (const segment of props.segments)
-    parts.push(`${segment.label}: ${segment.value}`)
+  for (const segment of props.segments) parts.push(`${segment.label}: ${segment.value}`)
   return parts.join(', ')
 })
 </script>
@@ -32,7 +31,10 @@ const labelText = computed(() => {
 <template>
   <div>
     <div class="flex flex-wrap items-baseline justify-between gap-2">
-      <p v-if="headline" class="text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
+      <p
+        v-if="headline"
+        class="text-2xl font-bold tabular-nums text-gray-900 dark:text-white"
+      >
         {{ headline }}
       </p>
       <p v-if="hint" class="text-xs text-gray-500 dark:text-gray-400">{{ hint }}</p>
@@ -54,7 +56,11 @@ const labelText = computed(() => {
       />
     </div>
     <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      <li v-for="(segment, index) in segments" :key="segment.label" class="flex items-center gap-1.5">
+      <li
+        v-for="(segment, index) in segments"
+        :key="segment.label"
+        class="flex items-center gap-1.5"
+      >
         <span
           class="inline-block size-2.5 rounded-full"
           :style="{ background: chartColor(index, segment.accent) }"

@@ -59,19 +59,19 @@ const { data: upcomingEvents } = await useAsyncData(
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <ScoreCard
         label="Events"
-        :value=" counts?.events ?? '—' "
+        :value="counts?.events ?? '—'"
         accent="blue"
         to="/events"
       />
       <ScoreCard
         label="Invitations"
-        :value=" counts?.invites ?? '—' "
+        :value="counts?.invites ?? '—'"
         accent="green"
         to="/invites"
       />
       <ScoreCard
         label="Sunday services"
-        :value=" counts?.services ?? '—' "
+        :value="counts?.services ?? '—'"
         accent="amber"
         to="/services"
       />

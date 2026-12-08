@@ -62,29 +62,29 @@ const { data: recentBlessings } = await useAsyncData('worship-dashboard-blessing
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <ScoreCard
-            label="Sunday school classes"
-            :value=" counts?.classes ?? '—' "
-            accent="blue"
-            to="/sunday-school"
-          />
+        label="Sunday school classes"
+        :value="counts?.classes ?? '—'"
+        accent="blue"
+        to="/sunday-school"
+      />
       <ScoreCard
-            label="Attendance sessions"
-            :value=" counts?.sessions ?? '—' "
-            accent="green"
-            to="/attendance"
-          />
+        label="Attendance sessions"
+        :value="counts?.sessions ?? '—'"
+        accent="green"
+        to="/attendance"
+      />
       <ScoreCard
-            label="Blessings"
-            :value=" counts?.blessings ?? '—' "
-            accent="amber"
-            to="/blessings"
-          />
+        label="Blessings"
+        :value="counts?.blessings ?? '—'"
+        accent="amber"
+        to="/blessings"
+      />
       <ScoreCard
-            label="Churches (zones + branches)"
-            :value=" counts?.churches ?? '—' "
-            accent="rose"
-            to="/churches"
-          />
+        label="Churches (zones + branches)"
+        :value="counts?.churches ?? '—'"
+        accent="rose"
+        to="/churches"
+      />
     </div>
 
     <UCard class="mt-4">

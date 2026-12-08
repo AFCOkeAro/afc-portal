@@ -57,23 +57,23 @@ const { data: recentClaims } = await useAsyncData('admin-dashboard-claims', () =
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <ScoreCard
-            label="Branches"
-            :value=" counts?.branches ?? '—' "
-            accent="blue"
-            to="/branches"
-          />
+        label="Branches"
+        :value="counts?.branches ?? '—'"
+        accent="blue"
+        to="/branches"
+      />
       <ScoreCard
-            label="Worker claims"
-            :value=" counts?.claims ?? '—' "
-            accent="green"
-            to="/workers/claims"
-          />
+        label="Worker claims"
+        :value="counts?.claims ?? '—'"
+        accent="green"
+        to="/workers/claims"
+      />
       <ScoreCard
-            label="Portal users"
-            :value=" counts?.users ?? '—' "
-            accent="amber"
-            to="/admin/roles"
-          />
+        label="Portal users"
+        :value="counts?.users ?? '—'"
+        accent="amber"
+        to="/admin/roles"
+      />
       <UCard>
         <p class="text-2xl font-bold tabular-nums">→</p>
         <p class="text-xs text-gray-500">Bulk data entry</p>

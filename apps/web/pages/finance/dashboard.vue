@@ -105,42 +105,37 @@ function formatMoney(value: unknown): string {
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <ScoreCard
-            label="Financial records"
-            :value=" counts?.records ?? '—' "
-            accent="blue"
-            to="/finance/records"
-          />
+        label="Financial records"
+        :value="counts?.records ?? '—'"
+        accent="blue"
+        to="/finance/records"
+      />
       <ScoreCard
-            label="Formulas"
-            :value=" counts?.formulas ?? '—' "
-            accent="green"
-            to="/finance/formulas"
-          />
+        label="Formulas"
+        :value="counts?.formulas ?? '—'"
+        accent="green"
+        to="/finance/formulas"
+      />
       <ScoreCard
-            label="Returns"
-            :value=" counts?.returns ?? '—' "
-            accent="amber"
-            to="/finance/returns"
-          />
+        label="Returns"
+        :value="counts?.returns ?? '—'"
+        accent="amber"
+        to="/finance/returns"
+      />
       <ScoreCard
-            label="Due"
-            :value="summary ? formatMoney(summary.remittance_total) : '—'"
-            :hint="period"
-            accent="rose"
-            to="/finance/summary"
-          />
+        label="Due"
+        :value="summary ? formatMoney(summary.remittance_total) : '—'"
+        :hint="period"
+        accent="rose"
+        to="/finance/summary"
+      />
     </div>
 
     <UCard class="mt-4">
       <template #header>
         <div class="flex items-baseline justify-between gap-2">
           <h2 class="text-sm font-semibold">Monthly WECA · {{ period }}</h2>
-          <UButton
-            to="/finance/summary"
-            size="xs"
-            variant="ghost"
-            label="Open summary"
-          />
+          <UButton to="/finance/summary" size="xs" variant="ghost" label="Open summary" />
         </div>
       </template>
       <BarChart :items="wecaItems" :format="formatWeca" />

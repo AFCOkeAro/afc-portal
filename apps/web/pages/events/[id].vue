@@ -2619,8 +2619,6 @@ const generatedPreview = computed(
       .filter((line: string) => /^[-*]\s*\[ \]/.test(line.trim())).length,
 )
 
-
-
 async function loadMinutes(): Promise<void> {
   minutesLoading.value = true
   minutesError.value = ''
@@ -6314,7 +6312,6 @@ watch(
                 />
               </div>
             </UCard>
-
           </div>
 
           <UCard class="mt-4">

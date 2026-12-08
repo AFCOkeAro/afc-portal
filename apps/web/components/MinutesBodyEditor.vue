@@ -77,7 +77,9 @@ function insertLine(snippet: string): void {
 }
 
 function insertTable(): void {
-  insertLine('\n| Column 1 | Column 2 |\n|----------|----------|\n|          |          |\n')
+  insertLine(
+    '\n| Column 1 | Column 2 |\n|----------|----------|\n|          |          |\n',
+  )
 }
 
 function insertLink(): void {
@@ -263,11 +265,11 @@ function insertLink(): void {
       </div>
     </div>
 
-      <p v-if="hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        {{ hint }}
-      </p>
-      <p v-if="fieldError" class="mt-1 text-sm text-red-600 dark:text-red-400">
-        {{ fieldError }}
-      </p>
+    <p v-if="hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+      {{ hint }}
+    </p>
+    <p v-if="fieldError" class="mt-1 text-sm text-red-600 dark:text-red-400">
+      {{ fieldError }}
+    </p>
   </div>
 </template>
