@@ -113,12 +113,7 @@ const optionalYear = z.preprocess(
 const NO_ACCESS_ROLE = 'b9f6ca03-313f-533d-9315-851744a4b21d'
 
 const schema = z.object({
-  membership_token: z
-    .string()
-    .trim()
-    .max(2048)
-    .optional()
-    .or(z.literal('')),
+  membership_token: z.string().trim().max(2048).optional().or(z.literal('')),
   first_name: z.string().trim().min(1).max(120),
   last_name: z.string().trim().min(1).max(120),
   other_names: z.string().trim().max(255).optional().or(z.literal('')),
@@ -443,7 +438,8 @@ async function createPerson(
   event: H3Event,
   serverToken: string,
   payload: Record<string, unknown>,
-): Promise<string> {  try {
+): Promise<string> {
+  try {
     const response = await directusFetch<{ data: { id: string } }>(
       event,
       '/items/people',

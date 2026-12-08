@@ -115,10 +115,16 @@ describe('AFC-1452: membership password-verified continuation', () => {
   })
 
   it('wrong-password answers stay a 409; infrastructure errors surface as 5xx', () => {
-    assert.match(membership, /if \(error instanceof DirectusAuthError\) return undefined/,
-      'credentials failure -> no claim, unchanged 409')
-    assert.match(membership, /throw error\s*\n\s*}\n\s*const personId/,
-      'non-auth failure re-throws (a Directus outage must not read as membership_exists)')
+    assert.match(
+      membership,
+      /if \(error instanceof DirectusAuthError\) return undefined/,
+      'credentials failure -> no claim, unchanged 409',
+    )
+    assert.match(
+      membership,
+      /throw error\s*\n\s*}\n\s*const personId/,
+      'non-auth failure re-throws (a Directus outage must not read as membership_exists)',
+    )
   })
 
   it('the handler only tries the password proof on a partial match, after the exact match misses', () => {
@@ -138,33 +144,54 @@ describe('AFC-1452: membership password-verified continuation', () => {
 
   it('the exact-match behaviour is untouched: same supersede comment, same token shape', () => {
     assert.match(membership, /A completed form is a claimed profile/)
-    assert.match(membership, /membership_token: signMembershipToken\(event, \{\s*pid: exact\.id/)
+    assert.match(
+      membership,
+      /membership_token: signMembershipToken\(event, \{\s*pid: exact\.id/,
+    )
   })
 })
 
 describe('AFC-1452: the membership_token claim channel', () => {
   it('membership.post honours a signed claim only at the submitted contact', () => {
     assert.match(membership, /verifyMembershipToken\(event, form\.membership_token\)/)
-    assert.match(membership, /claimEmail === email && claimPhone === canonicalPhoneDigits\(phone\)/,
-      'the proof must travel with THIS submission, not just any valid claim')
-    assert.match(membership, /membership_token: z\s*\n?\s*\.string\(\)/, 'the schema accepts the claim')
+    assert.match(
+      membership,
+      /claimEmail === email && claimPhone === canonicalPhoneDigits\(phone\)/,
+      'the proof must travel with THIS submission, not just any valid claim',
+    )
+    assert.match(
+      membership,
+      /membership_token: z\s*\n?\s*\.string\(\)/,
+      'the schema accepts the claim',
+    )
   })
 
   it('member-profile mints the claim AFTER the password proof, for verify and create both', () => {
     const profile = read('apps/web/server/api/public/member-profile.post.ts')
-    assert.match(profile, /import \{ signMembershipToken \} from '\.\.\/\.\.\/utils\/membership-token'/)
+    assert.match(
+      profile,
+      /import \{ signMembershipToken \} from '\.\.\/\.\.\/utils\/membership-token'/,
+    )
     const verifyBranch = profile.indexOf("if (form.intent === 'verify')")
     const mint = profile.indexOf('membership_token: signMembershipToken(event, {')
     assert.ok(verifyBranch > -1 && mint > -1)
-    assert.ok(mint > verifyBranch, 'the claim is minted after both proof branches, never before')
+    assert.ok(
+      mint > verifyBranch,
+      'the claim is minted after both proof branches, never before',
+    )
     assert.match(profile, /tv: true/, 'the claim records the Turnstile proof')
   })
 
   it('the WP layer carries the claim end to end', () => {
     const functionsPhp = read('services/wp/theme/afc-pathway-child/functions.php')
-    assert.match(functionsPhp, /\$membership_token = isset\( \$_POST\['membership_token'\] \)/)
+    assert.match(
+      functionsPhp,
+      /\$membership_token = isset\( \$_POST\['membership_token'\] \)/,
+    )
     assert.match(functionsPhp, /'membership_token'\s+=> \$membership_token/)
-    const profileJs = read('services/wp/theme/afc-pathway-child/assets/registration-profile.js')
+    const profileJs = read(
+      'services/wp/theme/afc-pathway-child/assets/registration-profile.js',
+    )
     assert.match(profileJs, /tokenInput\.name = 'membership_token'/)
     assert.match(profileJs, /payload\.data\.membership_token/)
   })
