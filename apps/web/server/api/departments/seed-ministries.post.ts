@@ -1,9 +1,5 @@
-import { departmentMinistryCreateSchema, normalizePersonTags } from '@afc/shared'
-
-// Unit shape mirrors departmentMinistryCreateSchema (minus area): the
-// registry type guards the seed payload if a unit ever fans out
-// through the POST route.
-void departmentMinistryCreateSchema
+import { normalizePersonTags } from '@afc/shared'
+import type { DepartmentMinistryCreate } from '@afc/shared'
 import { directusAdminToken } from '../../utils/directus-admin'
 import { directusFetch } from '../../utils/directus'
 import {
@@ -54,7 +50,7 @@ const UNITS = [
   key: string
   name: string
   code: string
-  type: string
+  type: DepartmentMinistryCreate['department_type']
   match: RegExp
 }>
 
