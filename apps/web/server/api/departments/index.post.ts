@@ -57,14 +57,6 @@ export default defineEventHandler(async (event) => {
   // branch when given, else the area — one of them must resolve.
   let branch: string | null = null
   if (!isMinistry && !area) {
-    event,
-    scope,
-    'areas',
-    form.area,
-    {
-      fields: ['id'],
-    },
-  ).catch(() => null)
     throw createError({
       statusCode: 403,
       statusMessage: 'That area is outside your scope',
