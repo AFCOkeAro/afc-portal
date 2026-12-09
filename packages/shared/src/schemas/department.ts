@@ -19,7 +19,27 @@
 import { z } from 'zod'
 import { uuidSchema } from './common'
 
-export const DEPARTMENT_MEMBER_ROLES = ['member', 'leader', 'assistant'] as const
+export const DEPARTMENT_MEMBER_ROLES = [
+  'member',
+  'leader',
+  'assistant',
+  'treasurer',
+  'secretary',
+] as const
+
+/** Board-managed ministry types from data-model §2.2. Ministries are created
+ *  once by the area team and edited freely after. */
+export const DEPARTMENT_MINISTRY_TYPES = [
+  'worship',
+  'welfare',
+  'outreach',
+  'children',
+  'media',
+  'ushering',
+  'admin',
+  'teens',
+  'youth',
+] as const
 
 /**
  * Link a person into a department. The department id comes from the route;
@@ -58,17 +78,54 @@ export const departmentGroupCreateSchema = z.object({
 })
 export type DepartmentGroupCreate = z.infer<typeof departmentGroupCreateSchema>
 
+/** Create a ministry unit (board-shaped §2.2 types, app-editable after).
+ *  Branch-set or area-wide (branch null); the area team seeds the five
+ *  ministry units (Teacher, Usher, AVS, Minister, Chorister) once. */
+export const departmentMinistryCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Name the ministry').max(200),
+  code: z
+    .string()
+    .trim()
+    .min(1, 'Give the ministry a code')
+    .max(40)
+    .regex(/^[A-Z0-9][A-Z0-9-]*$/, 'Code uses capitals, digits and dashes'),
+  department_type: z.enum(DEPARTMENT_MINISTRY_TYPES),
+  branch: uuidSchema.nullable().optional(),
+  area: uuidSchema.optional(),
+  description: z.string().trim().max(2000).optional(),
+  leader_person: uuidSchema.optional(),
+})
+export type DepartmentMinistryCreate = z.infer<typeof departmentMinistryCreateSchema>
+
 /**
  * Edit a group (AFC-758). Name/description/status/leader only — scope
  * placement (branch/zone/area) and type never move through the app.
  */
 export const departmentGroupPatchSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
+  code: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .regex(/^[A-Z0-9][A-Z0-9-]*$/, 'Code uses capitals, digits and dashes')
+    .optional(),
   description: z.string().trim().max(2000).nullable().optional(),
   status: z.enum(['active', 'inactive']).optional(),
   leader_person: uuidSchema.nullable().optional(),
 })
+
+/** Archive (soft-delete) a department: status flip only. Rows never delete. */
+export const departmentArchiveSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+})
 export type DepartmentGroupPatch = z.infer<typeof departmentGroupPatchSchema>
+
+/** Archive (soft-delete) a department: status flip only. Rows never delete. */
+export const departmentArchiveSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+})
+export type DepartmentArchive = z.infer<typeof departmentArchiveSchema>
 
 /**
  * Create a department guide (AFC-800, parent AFC-759). Guides are
