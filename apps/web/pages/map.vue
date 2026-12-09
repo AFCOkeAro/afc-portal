@@ -143,12 +143,16 @@ const visibleNodes = computed(() =>
   }),
 )
 
-const zoneNameById = computed(
-  () => new Map(nodes.value.filter((n) => n.kind === 'zone').map((n: MapNode) => [n.id, n.name] as const),
-)
-const areaNameById = computed(
-  () => new Map(nodes.value.filter((n) => n.kind === 'area').map((n) => [n.id, n.name] as const)),
-)
+const zoneNameById = computed(() => {
+  const map = new Map<string, string>()
+  for (const n of nodes.value) if (n.kind === 'zone') map.set(n.id, n.name)
+  return map
+})
+const areaNameById = computed(() => {
+  const map = new Map<string, string>()
+  for (const n of nodes.value) if (n.kind === 'area') map.set(n.id, n.name)
+  return map
+})
 
 function zoneAreaOf(row: MapNode): { zone: string | null; area: string | null } {
   const chain = [row, ...ancestors(row)]
