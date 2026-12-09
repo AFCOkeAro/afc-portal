@@ -95,6 +95,34 @@ function openCreate(kind: 'ministry' | 'group'): void {
   groupMessage.value = ''
   showCreate.value = true
 }
+const isAreaTeam = computed(() => {
+  const role = (useAuth().user.value as { staffRole?: string } | null)?.staffRole
+  return role === 'area_admin' || role === 'super_admin'
+})
+const seedSaving = ref(false)
+async function seedMinistries(): Promise<void> {
+  seedSaving.value = true
+  groupMessage.value = ''
+  try {
+    const areaId =
+      groupArea.value !== ''
+        ? groupArea.value
+        : ((areaOptions.value[0]?.value as string | undefined) ?? '')
+    const res = await api.post<
+      Array<{ unit: string; linked: number; skipped: number }>
+    >('/api/departments/seed-ministries', {}, { query: areaId ? { area: areaId } : {} })
+    const parts = (res.data ?? []).map((r) => `${r.unit}: ${r.linked} linked`)
+    groupIsError.value = false
+    groupMessage.value = `Seeded ministry units — ${parts.join(', ')}.`
+    await refreshDepartments()
+  } catch (cause) {
+    groupIsError.value = true
+    groupMessage.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not seed ministry units.'
+  } finally {
+    seedSaving.value = false
+  }
+}
 const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 const showCreate = ref(false)
 const groupName = ref('')
@@ -212,7 +240,16 @@ const createBranchOptions = computed(() => [
         />
       </div>
 
-      <div v-if="canCreateGroup" class="mt-3 flex justify-end gap-2">
+      <div v-if="canCreateGroup" class="mt-3 flex flex-wrap justify-end gap-2">
+        <UButton
+          v-if="isAreaTeam"
+          label="Seed ministry units"
+          icon="i-lucide-sprout"
+          color="neutral"
+          variant="outline"
+          :loading="seedSaving"
+          @click="seedMinistries"
+        />
         <UButton
           label="New ministry"
           icon="i-lucide-plus"

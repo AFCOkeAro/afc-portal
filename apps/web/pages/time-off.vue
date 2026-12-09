@@ -195,6 +195,7 @@ function queryParam(name: string): string | null {
 }
 const mine = ref(queryParam('mine') !== '0')
 const requestStatus = ref(queryParam('status') ?? 'all')
+const requestSearch = ref('')
 const approvalStatus = ref('pending')
 
 /** Same-page query sync (tasks ?mine= pattern, default inverted to Mine). */
@@ -623,12 +624,18 @@ watch([approvalsQuery, canApprove], () => {
     <!-- REQUESTS: Mine-default, avatars + names, pending-row edit -->
     <section v-else-if="tab === 'requests'" aria-label="Leave requests" class="mt-4">
       <UCard>
-        <div class="grid gap-3 sm:grid-cols-[220px_1fr]">
+        <div class="grid gap-3 lg:grid-cols-[220px_220px_1fr_auto]">
           <USelect
             v-model="requestStatus"
             :items="statusOptions"
             class="w-full"
             aria-label="Filter by status"
+          />
+          <UInput
+            v-model="requestSearch"
+            placeholder="Search requester…"
+            class="w-full"
+            aria-label="Search requester"
           />
           <UCheckbox v-model="mine" label="Mine only" name="mine" />
         </div>
@@ -784,7 +791,7 @@ watch([approvalsQuery, canApprove], () => {
     <!-- APPROVALS: update-grant queue, restricted notice otherwise -->
     <section v-else-if="tab === 'approvals'" aria-label="Leave approvals" class="mt-4">
       <UCard v-if="canApprove">
-        <div class="grid gap-3 sm:grid-cols-[220px_1fr]">
+        <div class="grid gap-3 lg:grid-cols-[220px_220px_1fr_auto]">
           <USelect
             v-model="approvalStatus"
             :items="statusOptions"
