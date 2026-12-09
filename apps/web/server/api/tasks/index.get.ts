@@ -52,7 +52,9 @@ export default defineEventHandler(async (event) => {
   // Probe rows never count: fixture titles (TEST/PROBE/seed markers) stay
   // in the register but leave the portal list, same rule as minutes.
   const probe = /(^|\b)(test|probe|seed|sample|demo)(\b|[_-])/i
-  const live = (data ?? []).filter((row) => !probe.test(String(row.title ?? '')))
+  const live = (data ?? []).filter(
+    (row) => !probe.test(String(row.title ?? '')),
+  )
   const rows = stripHiddenMany(scope, 'tasks', live)
   const { ownerByTask, personNames } = await resolveTaskPeople(event, scope, rows)
   const nameOf = (value: unknown): string | null =>
