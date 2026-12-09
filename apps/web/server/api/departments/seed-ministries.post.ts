@@ -48,7 +48,7 @@ const UNITS = [
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'departments', 'create')
-  if (scope.session.user.staffRole !== 'area_admin' && scope.session.staffRole !== 'super_admin') {
+  if (scope.session.user.staffRole !== 'area_admin' && scope.session.user.staffRole !== 'super_admin') {
     throw createError({
       statusCode: 403,
       statusMessage: 'Only the area team can seed ministry units',
