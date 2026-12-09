@@ -18,7 +18,17 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
 
   const id = String(getRouterParam(event, 'id'))
-  await findScopedItem(event, scope, 'tasks', id, { scope: scopeFilter(scope) })
+  // Zone-aware: branch predicate for branch staff, zone predicate for zone
+  // staff, open for area — mirroring the read/update Directus policies so
+  // the zone page's own seats approve instead of 403ing.
+  const zoneScope = await import('../../utils/portal').then((m) =>
+    scope.isArea
+      ? {}
+      : scope.zoneIds.length > 0
+        ? m.zoneScopeFilter(scope)
+        : m.scopeFilter(scope),
+  )
+  await findScopedItem(event, scope, 'tasks', id, { scope: zoneScope })
 
   const now = new Date().toISOString()
   const updated = await updateItem<Record<string, unknown>>(event, scope, 'tasks', id, {

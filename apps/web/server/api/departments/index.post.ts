@@ -1,4 +1,8 @@
-import { departmentGroupCreateSchema, normalizePersonTags } from '@afc/shared'
+import {
+  departmentGroupCreateSchema,
+  departmentMinistryCreateSchema,
+  normalizePersonTags,
+} from '@afc/shared'
 import { directusAdminToken } from '../../utils/directus-admin'
 import { directusFetch } from '../../utils/directus'
 import { isUniqueViolation } from '../../utils/event-invites'
@@ -13,37 +17,78 @@ import {
 } from '../../utils/portal'
 
 /**
- * POST /api/departments — create a group (AFC-758). Staff may create groups
- * only: any other department_type is refused with a named code (the schema
- * only accepts the group literal), and groups are area-scoped (branch must
- * be null with an area set — the Groups 1-4 precedent). A leader, when
- * given, is linked as a junction leader row in the same request (reactive
- * semantics mirror the member link route: re-link reactivates).
+ * POST /api/departments — create a group or ministry unit (UX round 4).
+ *
+ * Groups (AFC-758): staff-created, area-scoped (branch null + area set —
+ * the Groups 1-4 precedent). Ministries: the board-shaped §2.2 types, now
+ * creatable once by the area team and edited freely after. Both link an
+ * optional leader as a junction leader row in the same request. Scope
+ * placement and type never move after creation (PATCH keeps that rule).
  * Failures carry { code, fields }, never a bare 500.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'departments', 'create')
 
-  const parsed = departmentGroupCreateSchema.safeParse(await readBody(event))
+  const raw = await readBody(event)
+  const kind =
+    raw && typeof raw === 'object' && 'department_type' in (raw as object)
+      ? String((raw as Record<string, unknown>).department_type)
+      : 'group'
+  const isMinistry = kind !== 'group'
+  const parsed = isMinistry
+    ? departmentMinistryCreateSchema.safeParse(raw)
+    : departmentGroupCreateSchema.safeParse(raw)
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
-  const area = await findScopedItem<Record<string, unknown>>(
-    event,
-    scope,
-    'areas',
-    form.area,
-    {
-      fields: ['id'],
-    },
-  ).catch(() => null)
-  if (!area) {
+  const area = form.area
+    ? await findScopedItem<Record<string, unknown>>(
+        event,
+        scope,
+        'areas',
+        String(form.area),
+        {
+          fields: ['id'],
+        },
+      ).catch(() => null)
+    : null
+  // Groups require an area (area-scoped precedent). Ministries take the
+  // branch when given, else the area — one of them must resolve.
+  let branch: string | null = null
+  if (!isMinistry && !area) {
     throw createError({
       statusCode: 403,
       statusMessage: 'That area is outside your scope',
       data: { code: 'area_out_of_scope', fields: { area: 'Choose an area you can see' } },
     })
+  }
+  if (isMinistry) {
+    const ministry = form as {
+      branch?: string | null
+      area?: string
+      department_type: string
+    }
+    if (ministry.branch) {
+      const row = await findScopedItem<Record<string, unknown>>(
+        event,
+        scope,
+        'branches',
+        String(ministry.branch),
+        { fields: ['id', 'area'] },
+      ).catch(() => null)
+      if (!row) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That branch is outside your scope',
+          data: {
+            code: 'branch_out_of_scope',
+            fields: { branch: 'Choose a branch you can see' },
+          },
+        })
+      }
+      branch = String(row.id)
+    }
   }
 
   let created: Record<string, unknown>
@@ -51,12 +96,19 @@ export default defineEventHandler(async (event) => {
     created = await createItem<Record<string, unknown>>(event, scope, 'departments', {
       name: form.name,
       code: form.code,
-      department_type: 'group',
-      branch: null,
+      department_type: isMinistry
+        ? (form as { department_type: string }).department_type
+        : 'group',
+      branch,
       zone: null,
-      area: form.area,
-      leader_person: form.leader_person ?? null,
-      description: form.description ?? null,
+      area: isMinistry
+        ? branch
+          ? null
+          : ((form as { area?: string }).area ?? null)
+        : ((form as { area: string }).area ?? null),
+      leader_person: (form as { leader_person?: string | null }).leader_person ?? null,
+      description: ((form as { description?: string | null }).description ?? null) as
+        string | null,
       status: 'active',
     })
   } catch (cause) {
