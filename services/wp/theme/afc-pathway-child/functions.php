@@ -745,23 +745,52 @@ function afc_handle_ystc_register() {
 			&& in_array( $post_tertiary_status, array( 'graduated', 'nysc_awaiting', 'nysc_serving', 'postgraduate' ), true );
 	}
 
-	if (
-		strlen( $first ) < 1 ||
-		strlen( $last ) < 1 ||
-		! in_array( $gender, array( 'male', 'female' ), true ) ||
-		'' === $email ||
-		! is_email( $email ) ||
-		! afc_phone_is_valid( $phone ) ||
-		null === $age ||
-		! in_array( $marital, $allowed_marital, true ) ||
-		! in_array( $member_origin, $allowed_origins, true ) ||
-		! $branch_valid ||
-		! in_array( $education, $allowed_education, true ) ||
-		! $education_valid ||
-		! in_array( $employment, $allowed_employment, true ) ||
-		! $consent_data
-	) {
-		afc_registration_redirect( 'invalid' );
+	// AFC-1457: name the failing check in the redirect ref. The generic
+	// 'invalid' redirect with no field list was the "yet another error"
+	// report: the member sees 'check the highlighted fields' with nothing
+	// highlighted, because the JS mirror does not cover every server check
+	// (branch validity per origin, education sub-fields, employment). Each
+	// check now redirects with its own field names; the confirmation page
+	// lists them.
+	$invalid_fields = array();
+	if ( strlen( $first ) < 1 || strlen( $last ) < 1 ) {
+		$invalid_fields[] = 'first_name,last_name';
+	}
+	if ( ! in_array( $gender, array( 'male', 'female' ), true ) ) {
+		$invalid_fields[] = 'gender';
+	}
+	if ( '' === $email || ! is_email( $email ) ) {
+		$invalid_fields[] = 'email';
+	}
+	if ( ! afc_phone_is_valid( $phone ) ) {
+		$invalid_fields[] = 'phone';
+	}
+	if ( null === $age ) {
+		$invalid_fields[] = 'date_of_birth';
+	}
+	if ( ! in_array( $marital, $allowed_marital, true ) ) {
+		$invalid_fields[] = 'marital_status';
+	}
+	if ( ! in_array( $member_origin, $allowed_origins, true ) ) {
+		$invalid_fields[] = 'member_origin';
+	}
+	if ( ! $branch_valid ) {
+		$invalid_fields[] = 'member_origin' === $member_origin ? 'branch_code' : 'other_area,other_branch';
+	}
+	if ( ! in_array( $education, $allowed_education, true ) ) {
+		$invalid_fields[] = 'education_level';
+	}
+	if ( ! $education_valid ) {
+		$invalid_fields[] = 'education_level';
+	}
+	if ( ! in_array( $employment, $allowed_employment, true ) ) {
+		$invalid_fields[] = 'employment_status';
+	}
+	if ( ! $consent_data ) {
+		$invalid_fields[] = 'consent_data';
+	}
+	if ( ! empty( $invalid_fields ) ) {
+		afc_registration_redirect( 'invalid', implode( ',', $invalid_fields ) );
 	}
 
 	// Owner rule 2026-12-02: a complete address is required before a

@@ -456,7 +456,7 @@
               } else if (code === 'invalid_login') {
                 showAlert('That password does not match our records — try again.')
               } else {
-                showAlert('The check did not complete — try again in a moment.')
+                showAlert('The human check did not finish — tap the button again, or reload the page.')
               }
               showStatus('')
               return
@@ -483,7 +483,7 @@
           .catch(function () {
             nextBtn.disabled = false
             showStatus('')
-            showAlert('The check did not complete — try again in a moment.')
+            showAlert('The human check did not finish — tap the button again, or reload the page.')
           })
       })
     })
