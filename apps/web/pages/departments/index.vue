@@ -108,10 +108,14 @@ async function seedMinistries(): Promise<void> {
       groupArea.value !== ''
         ? groupArea.value
         : ((areaOptions.value[0]?.value as string | undefined) ?? '')
-    const res = await api.post<
-      Array<{ unit: string; linked: number; skipped: number }>
-    >('/api/departments/seed-ministries', {}, { query: areaId ? { area: areaId } : {} })
-    const parts = (res.data ?? []).map((r) => `${r.unit}: ${r.linked} linked`)
+    const res = await api.post<{ data: Array<{ unit: string; linked: number; skipped: number }> }>(
+      '/api/departments/seed-ministries',
+      {},
+      { query: areaId ? { area: areaId } : {} },
+    )
+    const parts = (res.data ?? []).map(
+      (r: { unit: string; linked: number }) => `${r.unit}: ${r.linked} linked`,
+    )
     groupIsError.value = false
     groupMessage.value = `Seeded ministry units — ${parts.join(', ')}.`
     await refreshDepartments()

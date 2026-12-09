@@ -53,7 +53,7 @@ export default defineEventHandler(async (event) => {
     scope,
     'campaign_steps',
     id,
-    { ...patch, updated_at: new Date().toISOString() },
+    { ...patch, updated_at: new Date().toISOString() } as Record<string, unknown>,
   )
   return { data: { ...updated, id: String((updated as Record<string, unknown>).id ?? id) } }
 })
