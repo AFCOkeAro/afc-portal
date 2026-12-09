@@ -115,10 +115,6 @@ export const departmentGroupPatchSchema = z.object({
   leader_person: uuidSchema.nullable().optional(),
 })
 
-/** Archive (soft-delete) a department: status flip only. Rows never delete. */
-export const departmentArchiveSchema = z.object({
-  reason: z.string().trim().max(500).optional(),
-})
 export type DepartmentGroupPatch = z.infer<typeof departmentGroupPatchSchema>
 
 /** Archive (soft-delete) a department: status flip only. Rows never delete. */
