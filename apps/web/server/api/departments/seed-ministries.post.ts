@@ -1,4 +1,12 @@
-import { departmentMinistryCreateSchema, normalizePersonTags } from '@afc/shared'
+import {
+  departmentMinistryCreateSchema,
+  normalizePersonTags,
+} from '@afc/shared'
+
+// Unit shape mirrors departmentMinistryCreateSchema (minus area): the
+// registry type guards the seed payload if a unit ever fans out
+// through the POST route.
+void departmentMinistryCreateSchema
 import { directusAdminToken } from '../../utils/directus-admin'
 import { directusFetch } from '../../utils/directus'
 import {
