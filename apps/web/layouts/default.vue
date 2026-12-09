@@ -46,15 +46,11 @@ const sections = computed(() =>
 )
 
 /**
- * Accordion sidebar state. Exactly one section is open at a time: opening a
- * section closes the others, and the choice persists per browser in
- * localStorage. SSR renders collapsed and hydration restores on mount. The
- * section holding the current route opens automatically on navigation, so
- * the menu always reflects where the account is.
+ * AFC-1460: the sidebar is a SINGLE link per section - the hub dashboard each
+ * group already owns, whose tab menu (SectionHubTabs) carries every capability.
+ * The old accordion state machine (expanded keys, chevrons, nested children)
+ * duplicated the hub tabs one level up and hid routes behind a second click.
  */
-const SIDEBAR_EXPANDED_KEY = 'afc:sidebar-expanded-v1'
-const expandedKeys = ref<string[]>([])
-
 /**
  * Mobile drawer state. Below the lg breakpoint the menu lives behind a
  * hamburger button in the brand row instead of pushing content down the
@@ -80,32 +76,6 @@ function toggleRail(): void {
   }
 }
 
-function isExpanded(key: string): boolean {
-  return expandedKeys.value.includes(key)
-}
-
-function persistExpanded(): void {
-  try {
-    window.localStorage.setItem(SIDEBAR_EXPANDED_KEY, JSON.stringify(expandedKeys.value))
-  } catch {
-    // Storage unavailable (private mode, disabled) — sidebar still works,
-    // state just resets to collapsed on next load.
-  }
-}
-
-function toggleSection(key: string): void {
-  expandedKeys.value = isExpanded(key) ? [] : [key]
-  persistExpanded()
-}
-
-/** A header tap is an explicit selection: open that section at once, even
- *  when the route watcher cannot tell it apart (shared canonical routes,
- *  or a page whose path matches no single item). */
-function selectSection(key: string): void {
-  expandedKeys.value = [key]
-  persistExpanded()
-}
-
 /** The section holding a path. Group canonical routes win first (the headers
  *  navigate to those, and two groups share /departments): on an exact group
  *  match the already-open group is kept so a tap never jumps sections.
@@ -115,10 +85,7 @@ function sectionForPath(path: string): string | null {
   const exact = NAVIGATION_GROUPS.filter((group) => group.to === path).map(
     (group) => group.key,
   )
-  if (exact.length === 1) return exact[0] ?? null
-  if (exact.length > 1) {
-    return exact.find((key) => isExpanded(key)) ?? exact[0] ?? null
-  }
+  if (exact.length >= 1) return exact[0] ?? null
   let best: { key: string; length: number } | null = null
   const candidates: Array<{ to: string; key: string }> = []
   for (const section of sections.value) {
@@ -132,25 +99,23 @@ function sectionForPath(path: string): string | null {
     if (path === to || path.startsWith(`${to}/`)) {
       if (!best || to.length > best.length) {
         best = { key, length: to.length }
-      } else if (to.length === best.length && key !== best.key && isExpanded(key)) {
-        best = { key, length: to.length }
       }
     }
   }
   return best?.key ?? null
 }
 
+// The route change itself is tracked by activeSection (computed above); the
+// watcher only closes the mobile drawer on navigation.
 watch(
   () => route.path,
-  (path: string) => {
+  () => {
     mobileOpen.value = false
-    const current = sectionForPath(path)
-    if (current !== null && !isExpanded(current)) {
-      expandedKeys.value = [current]
-      persistExpanded()
-    }
   },
 )
+
+/** The section the current route belongs to - drives the sidebar active state. */
+const activeSection = computed(() => sectionForPath(route.path))
 
 /** Escape closes the mobile drawer; the open drawer locks body scroll so
  *  the page underneath stays put. */
@@ -220,23 +185,6 @@ onUnmounted(() => {
 })
 
 onMounted(() => {
-  try {
-    const raw = window.localStorage.getItem(SIDEBAR_EXPANDED_KEY)
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw)
-      if (Array.isArray(parsed)) {
-        const keys = parsed.filter((k): k is string => typeof k === 'string')
-        if (keys.length > 0) expandedKeys.value = [keys[0]]
-      }
-    }
-  } catch {
-    expandedKeys.value = []
-  }
-  if (expandedKeys.value.length === 0) {
-    const current = sectionForPath(route.path)
-    if (current !== null) expandedKeys.value = [current]
-  }
-
   try {
     railCollapsed.value = window.localStorage.getItem(SIDEBAR_RAIL_KEY) === 'true'
   } catch {
@@ -346,69 +294,20 @@ const menuItems = computed(() => [
       >
         <!-- Full menu: overlay drawer on mobile, static sidebar on desktop. -->
         <div id="portal-sections-nav" :class="railCollapsed ? 'lg:hidden' : ''">
-          <div v-for="section in sections" :key="section.key" class="mt-4 first:mt-1">
-            <div class="flex items-center gap-1">
-              <NuxtLink
-                :to="section.to"
-                class="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-1 text-xs font-semibold uppercase tracking-wide text-gray-500 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 dark:text-gray-400 dark:hover:bg-gray-800"
-                :title="`Open ${section.label}`"
-                @click="selectSection(section.key)"
-              >
-                <UIcon :name="section.icon" class="size-4 shrink-0" />
-                <span class="truncate">{{ section.label }}</span>
-              </NuxtLink>
-              <button
-                type="button"
-                :aria-expanded="isExpanded(section.key) ? 'true' : 'false'"
-                :aria-controls="`sidebar-section-${section.key}`"
-                :aria-label="`${isExpanded(section.key) ? 'Collapse' : 'Expand'} ${section.label}`"
-                class="rounded-md p-1 text-gray-500 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 dark:text-gray-400 dark:hover:bg-gray-800"
-                @click="toggleSection(section.key)"
-              >
-                <UIcon
-                  name="i-lucide-chevron-down"
-                  class="size-4 shrink-0 transition-transform"
-                  :class="{ 'rotate-180': isExpanded(section.key) }"
-                />
-              </button>
-            </div>
-            <ul
-              v-if="isExpanded(section.key)"
-              :id="`sidebar-section-${section.key}`"
-              class="mt-1 space-y-1"
+          <div v-for="section in sections" :key="section.key" class="mt-1 first:mt-0">
+            <!-- AFC-1460: one link per section. The hub dashboard each link
+                 opens already carries the tab menu with every capability, so
+                 the sidebar no longer nests a second copy of it. -->
+            <NuxtLink
+              :to="section.to"
+              :aria-current="activeSection === section.key ? 'true' : undefined"
+              class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-800"
+              active-class="bg-gray-200 font-medium text-gray-900 dark:bg-gray-800 dark:text-white"
+              :title="`Open ${section.label}`"
             >
-              <li
-                v-for="(item, index) in section.items"
-                :key="`${section.key}:${index}:${item.to}`"
-              >
-                <NuxtLink
-                  :to="item.to"
-                  class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-700 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-800"
-                  active-class="bg-gray-200 font-medium text-gray-900 dark:bg-gray-800 dark:text-white"
-                >
-                  <UIcon :name="item.icon" class="size-5 shrink-0" />
-                  <span>{{ item.label }}</span>
-                </NuxtLink>
-                <ul
-                  v-if="item.children.length > 0"
-                  class="ml-8 mt-1 space-y-1 border-l border-gray-200 pl-2 dark:border-gray-800"
-                >
-                  <li
-                    v-for="child in item.children"
-                    :key="`${section.key}:${item.to}:${child.to}`"
-                  >
-                    <NuxtLink
-                      :to="child.to"
-                      class="flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-800"
-                      active-class="bg-gray-200 font-medium text-gray-900 dark:bg-gray-800 dark:text-white"
-                    >
-                      <UIcon :name="child.icon" class="size-4 shrink-0" />
-                      <span>{{ child.label }}</span>
-                    </NuxtLink>
-                  </li>
-                </ul>
-              </li>
-            </ul>
+              <UIcon :name="section.icon" class="size-5 shrink-0" />
+              <span>{{ section.label }}</span>
+            </NuxtLink>
           </div>
 
           <p
@@ -429,31 +328,17 @@ const menuItems = computed(() => [
               'mt-2 border-t border-gray-200 pt-2 dark:border-gray-800': index > 0,
             }"
           >
-            <template
-              v-for="(item, index) in section.items"
-              :key="`${section.key}:${index}:${item.to}`"
+            <!-- AFC-1460: one icon per section (the hub the tabs live in). -->
+            <NuxtLink
+              :to="section.to"
+              :title="section.label"
+              :aria-label="section.label"
+              :aria-current="activeSection === section.key ? 'true' : undefined"
+              class="flex items-center justify-center rounded-lg p-2 text-gray-700 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-800"
+              active-class="bg-gray-200 text-gray-900 dark:bg-gray-800 dark:text-white"
             >
-              <NuxtLink
-                :to="item.to"
-                :title="item.label"
-                :aria-label="item.label"
-                class="flex items-center justify-center rounded-lg p-2 text-gray-700 hover:bg-gray-200 dark:text-gray-200 dark:hover:bg-gray-800"
-                active-class="bg-gray-200 text-gray-900 dark:bg-gray-800 dark:text-white"
-              >
-                <UIcon :name="item.icon" class="size-5 shrink-0" />
-              </NuxtLink>
-              <NuxtLink
-                v-for="child in item.children"
-                :key="`${section.key}:${item.to}:${child.to}`"
-                :to="child.to"
-                :title="`${item.label} / ${child.label}`"
-                :aria-label="`${item.label} / ${child.label}`"
-                class="flex items-center justify-center rounded-lg p-2 text-gray-500 hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-800"
-                active-class="bg-gray-200 text-gray-900 dark:bg-gray-800 dark:text-white"
-              >
-                <UIcon :name="child.icon" class="size-4 shrink-0" />
-              </NuxtLink>
-            </template>
+              <UIcon :name="section.icon" class="size-5 shrink-0" />
+            </NuxtLink>
           </div>
         </div>
       </nav>
