@@ -317,6 +317,7 @@ function formatDate(value: string | null | undefined): string {
                   icon="i-lucide-pencil"
                   label="Edit"
                   @click="openEditDept"
+                />
                 <UButton
                   v-if="department.status === 'active'"
                   size="xs"
