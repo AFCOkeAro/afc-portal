@@ -55,5 +55,7 @@ export default defineEventHandler(async (event) => {
     id,
     { ...patch, updated_at: new Date().toISOString() } as Record<string, unknown>,
   )
-  return { data: { ...updated, id: String((updated as Record<string, unknown>).id ?? id) } }
+  return {
+    data: { ...updated, id: String((updated as Record<string, unknown>).id ?? id) },
+  }
 })

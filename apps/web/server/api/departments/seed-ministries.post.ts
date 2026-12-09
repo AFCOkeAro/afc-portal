@@ -1,7 +1,4 @@
-import {
-  departmentMinistryCreateSchema,
-  normalizePersonTags,
-} from '@afc/shared'
+import { departmentMinistryCreateSchema, normalizePersonTags } from '@afc/shared'
 import { directusAdminToken } from '../../utils/directus-admin'
 import { directusFetch } from '../../utils/directus'
 import { isUniqueViolation } from '../../utils/event-invites'
@@ -26,7 +23,13 @@ import {
  * Returns per-unit created/exists counts plus linked/skipped counts.
  */
 const UNITS = [
-  { key: 'teacher', name: 'Teacher', code: 'TEACHERS', type: 'worship', match: /^teacher/i },
+  {
+    key: 'teacher',
+    name: 'Teacher',
+    code: 'TEACHERS',
+    type: 'worship',
+    match: /^teacher/i,
+  },
   { key: 'usher', name: 'Usher', code: 'USHERS', type: 'ushering', match: /^usher/i },
   { key: 'avs', name: 'AVS', code: 'AVS', type: 'outreach', match: /^avs(\s|$|\()/i },
   {
@@ -48,7 +51,10 @@ const UNITS = [
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'departments', 'create')
-  if (scope.session.user.staffRole !== 'area_admin' && scope.session.user.staffRole !== 'super_admin') {
+  if (
+    scope.session.user.staffRole !== 'area_admin' &&
+    scope.session.user.staffRole !== 'super_admin'
+  ) {
     throw createError({
       statusCode: 403,
       statusMessage: 'Only the area team can seed ministry units',
@@ -131,10 +137,7 @@ export default defineEventHandler(async (event) => {
         'people_departments',
         {
           filter: {
-            _and: [
-              { departments: { _eq: departmentId } },
-              { people: { _eq: personId } },
-            ],
+            _and: [{ departments: { _eq: departmentId } }, { people: { _eq: personId } }],
           },
           fields: ['id', 'status'],
           limit: 1,

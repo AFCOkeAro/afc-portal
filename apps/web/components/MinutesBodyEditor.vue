@@ -116,7 +116,9 @@ function richToMarkdown(root: HTMLElement): string {
       for (const li of Array.from(node.querySelectorAll(':scope > li'))) {
         const checked = li.querySelector('input[type="checkbox"]')
         if (checked) {
-          push(`- [${(checked as HTMLInputElement).checked ? 'x' : ' '}] ${elText(li).trim()}`)
+          push(
+            `- [${(checked as HTMLInputElement).checked ? 'x' : ' '}] ${elText(li).trim()}`,
+          )
         } else {
           push(`- ${elText(li).trim()}`)
         }
@@ -149,7 +151,9 @@ function richToMarkdown(root: HTMLElement): string {
         ),
       )
       if (rows.length > 0) {
-        const widths = rows[0]!.map((_, i) => Math.max(...rows.map((r) => r[i]?.length ?? 0), 3))
+        const widths = rows[0]!.map((_, i) =>
+          Math.max(...rows.map((r) => r[i]?.length ?? 0), 3),
+        )
         rows.forEach((cells, ri) => {
           push(`| ${cells.map((c, i) => c.padEnd(widths[i] ?? 3)).join(' | ')} |`)
           if (ri === 0) push(`|${widths.map((w) => '-'.repeat(w + 2)).join('|')}|`)
@@ -211,9 +215,12 @@ function paintRich(): void {
   }
 }
 
-watch(() => props.modelValue, () => {
-  nextTick(paintRich)
-})
+watch(
+  () => props.modelValue,
+  () => {
+    nextTick(paintRich)
+  },
+)
 
 onMounted(() => {
   lastCommitted = props.modelValue ?? ''
@@ -256,7 +263,9 @@ function insertLine(snippet: string): void {
 }
 
 function insertTable(): void {
-  insertLine('\n| Column 1 | Column 2 |\n|----------|----------|\n|          |          |\n')
+  insertLine(
+    '\n| Column 1 | Column 2 |\n|----------|----------|\n|          |          |\n',
+  )
 }
 
 function insertLink(): void {
@@ -437,8 +446,7 @@ function applyList(kind: 'ul' | 'ol'): void {
         </summary>
         <pre
           class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-2 font-mono dark:bg-gray-900"
-          >{{ modelValue || '(empty)' }}</pre
-        >
+          >{{ modelValue || '(empty)' }}</pre>
       </details>
     </div>
 

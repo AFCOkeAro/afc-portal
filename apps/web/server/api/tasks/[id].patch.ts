@@ -21,14 +21,12 @@ export default defineEventHandler(async (event) => {
   // Zone-aware: branch predicate for branch staff, zone predicate for zone
   // staff, open for area — mirroring the read/update Directus policies so
   // the zone page's own seats approve instead of 403ing.
-  const zoneScope = (
-    await import('../../utils/portal').then((m) =>
-      scope.isArea
-        ? {}
-        : scope.zoneIds.length > 0
-          ? m.zoneScopeFilter(scope)
-          : m.scopeFilter(scope),
-    )
+  const zoneScope = await import('../../utils/portal').then((m) =>
+    scope.isArea
+      ? {}
+      : scope.zoneIds.length > 0
+        ? m.zoneScopeFilter(scope)
+        : m.scopeFilter(scope),
   )
   await findScopedItem(event, scope, 'tasks', id, { scope: zoneScope })
 
