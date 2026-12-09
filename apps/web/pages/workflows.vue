@@ -13,9 +13,6 @@ const api = useApi()
 const permissions = usePermissions()
 const { branchOptions } = useBranchOptions()
 const canCreate = computed(() => permissions.can(COLLECTIONS.tasks, 'create'))
-const canEditChains = computed(() =>
-  permissions.can(COLLECTIONS.communications, 'create'),
-)
 const openTemplate = ref<string | null>(null)
 const applyForm = ref<Record<string, { branch: string; baseDate: string }>>({})
 const applying = ref(false)

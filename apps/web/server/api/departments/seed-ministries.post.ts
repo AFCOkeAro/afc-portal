@@ -1,7 +1,6 @@
 import { departmentMinistryCreateSchema, normalizePersonTags } from '@afc/shared'
 import { directusAdminToken } from '../../utils/directus-admin'
 import { directusFetch } from '../../utils/directus'
-import { isUniqueViolation } from '../../utils/event-invites'
 import {
   createItem,
   findScopedItem,
@@ -87,36 +86,35 @@ export default defineEventHandler(async (event) => {
 
   for (const unit of UNITS) {
     // Reuse the existing unit when the code already exists.
-    let departmentId: string | null = null
     const existing = await listItems<Record<string, unknown>>(
       event,
       scope,
       'departments',
       { filter: { code: { _eq: unit.code } }, fields: ['id'], limit: 1 },
     ).catch(() => null)
-    if (existing && existing.data[0]) {
-      departmentId = String(existing.data[0].id)
-    } else {
-      const created = await createItem<Record<string, unknown>>(
-        event,
-        scope,
-        'departments',
-        {
-          name: unit.name,
-          code: unit.code,
-          department_type: unit.type,
-          branch: null,
-          zone: null,
-          area,
-          leader_person: null,
-          description: `${unit.name} ministry unit (seeded UX round 4).`,
-          status: 'active',
-        },
-      )
-      departmentId = String(created.id)
-    }
-    void departmentMinistryCreateSchema
-
+    const departmentId =
+      existing && existing.data[0]
+        ? String(existing.data[0].id)
+        : String(
+            (
+              await createItem<Record<string, unknown>>(
+                event,
+                scope,
+                'departments',
+                {
+                  name: unit.name,
+                  code: unit.code,
+                  department_type: unit.type,
+                  branch: null,
+                  zone: null,
+                  area,
+                  leader_person: null,
+                  description: `${unit.name} ministry unit (seeded UX round 4).`,
+                  status: 'active',
+                },
+              )
+            ).id,
+          )
     // Auto-assign: every person whose worker_roles prefix matches.
     const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
       filter: {},

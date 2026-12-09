@@ -68,7 +68,7 @@ const query = computed(() => ({
   ...(status.value !== 'all' ? { status: status.value } : {}),
 }))
 
-const { data, pending, error, refresh } = await useAsyncData(
+const { data, pending, error } = await useAsyncData(
   'delivery-log',
   () =>
     api.get<{ data: LogRow[]; meta: { total: number } }>('/api/communications', {

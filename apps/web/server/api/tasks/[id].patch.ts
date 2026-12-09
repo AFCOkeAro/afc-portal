@@ -3,7 +3,6 @@ import {
   findScopedItem,
   getPortalScope,
   requireCan,
-  scopeFilter,
   throwValidation,
   updateItem,
 } from '../../utils/portal'
