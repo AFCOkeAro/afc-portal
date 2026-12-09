@@ -87,6 +87,8 @@ const REGISTRATION_FIELDS = [
   'registration_status',
   'ticket_email_sent_at',
   'ticket_whatsapp_sent_at',
+  'ticket_email_sent_at',
+  'ticket_whatsapp_sent_at',
   'participant_category',
   'extra_categories',
   'source',

@@ -216,6 +216,22 @@ const requests = ref<LeaveRow[]>([])
 const requestsPending = ref(false)
 const requestsError = ref('')
 
+/** Requester-name search across both tabs (server already scope-filters). */
+const filteredRequests = computed(() => {
+  const term = requestSearch.value.trim().toLowerCase()
+  if (!term) return requests.value
+  return requests.value.filter((row) =>
+    String(row.requester_name ?? '').toLowerCase().includes(term),
+  )
+})
+const filteredApprovals = computed(() => {
+  const term = requestSearch.value.trim().toLowerCase()
+  if (!term) return approvals.value
+  return approvals.value.filter((row) =>
+    String(row.requester_name ?? '').toLowerCase().includes(term),
+  )
+})
+
 const approvalsQuery = computed(() => ({
   ...(approvalStatus.value !== 'all' ? { status: approvalStatus.value } : {}),
 }))
@@ -646,7 +662,7 @@ watch([approvalsQuery, canApprove], () => {
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr
-                v-for="row in requests"
+                v-for="row in filteredRequests"
                 :key="row.id"
                 class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >
@@ -806,7 +822,7 @@ watch([approvalsQuery, canApprove], () => {
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr
-                v-for="row in approvals"
+                v-for="row in filteredApprovals"
                 :key="row.id"
                 class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >

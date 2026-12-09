@@ -4386,6 +4386,46 @@ watch(
                       {{ formatDay(registration.created_at) }}
                     </td>
                     <td class="hidden px-3 py-3 xl:table-cell">
+                      <div class="flex flex-wrap gap-1" aria-label="Confirmation receipts">
+                        <UBadge
+                          v-if="
+                            (
+                              registration as unknown as Record<string, unknown>
+                            ).ticket_email_sent_at
+                          "
+                          color="success"
+                          variant="subtle"
+                          title="Registration email received"
+                        >
+                          &#9993; Email
+                        </UBadge>
+                        <UBadge
+                          v-if="
+                            (
+                              registration as unknown as Record<string, unknown>
+                            ).ticket_whatsapp_sent_at
+                          "
+                          color="success"
+                          variant="subtle"
+                          title="WhatsApp ticket received"
+                        >
+                          &#9742; WhatsApp
+                        </UBadge>
+                        <span
+                          v-if="
+                            !(
+                              registration as unknown as Record<string, unknown>
+                            ).ticket_email_sent_at &&
+                            !(
+                              registration as unknown as Record<string, unknown>
+                            ).ticket_whatsapp_sent_at
+                          "
+                          class="text-xs text-gray-400"
+                          >&mdash;</span
+                        >
+                      </div>
+                    </td>
+                    <td class="hidden px-3 py-3 xl:table-cell">
                       <div
                         class="flex flex-wrap gap-1"
                         aria-label="Confirmation receipts"
