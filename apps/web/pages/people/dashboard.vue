@@ -447,7 +447,7 @@ const pins = computed<MapPin[]>(() =>
             v-if="summary.households_visible"
             label="Households"
             :value="summary.family.households"
-            :hint="`Avg ${summary.family.avg_members} members`"
+            :hint="`Avg ${Math.round(summary.family.avg_members)} members`"
             accent="green"
             to="/households"
           />

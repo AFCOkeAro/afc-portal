@@ -153,7 +153,7 @@ function formatDate(value: string | null | undefined): string {
     <template v-else-if="data">
       <section id="overview" class="scroll-mt-28">
         <h2 class="sr-only" tabindex="-1">Overview</h2>
-        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <ScoreCard
             label="People"
             :value="data.metrics.people"
@@ -203,7 +203,7 @@ function formatDate(value: string | null | undefined): string {
             v-if="canHouseholds"
             label="Households"
             :value="data.metrics.households"
-            :hint="`Avg ${data.family.avg_members} members`"
+            :hint="`Avg ${Math.round(data.family.avg_members)} members`"
             accent="green"
             to="/households"
           />
@@ -513,7 +513,7 @@ function formatDate(value: string | null | undefined): string {
             <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
               <dt class="text-xs text-gray-500 dark:text-gray-400">Avg members</dt>
               <dd class="text-xl font-semibold tabular-nums">
-                {{ data.family.avg_members }}
+                {{ Math.round(data.family.avg_members) }}
               </dd>
             </div>
             <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-900">

@@ -35,6 +35,13 @@ import {
  * the failure. A successful retry writes a fresh history row through the
  * delivery path itself, so the audit trail shows the retry as its own send
  * and the original failed row stays untouched.
+ *
+ * Event resolution (same-event only): the communication header's event FK
+ * first (the event the failure was logged against), else the matching
+ * invite-linked event for the row's contact, else fail closed. A search
+ * across every event would let a stale contact match a different event's
+ * seat, so the resend replays onto the same event it failed for — or not
+ * at all.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -106,19 +113,33 @@ export default defineEventHandler(async (event) => {
       data: { code: 'resend_not_supported' },
     })
   }
-  const communication = await findScopedItem<{ id: string; event: string | null }>(
-    event,
-    scope,
-    'communications',
-    String(row.communication),
-    { fields: ['id', 'event'] },
-  )
-  const eventId = communication.event ? String(communication.event) : null
+  const communication = await findScopedItem<{
+    id: string
+    event: string | null
+    event_invite: string | null
+  }>(event, scope, 'communications', String(row.communication), {
+    fields: ['id', 'event', 'event_invite'],
+  })
+  let eventId = communication.event ? String(communication.event) : null
+  // Fallback: ticket-table invites carry event_invite + recipient contact,
+  // so the event the recipient row belongs to is recoverable even when the
+  // header's event FK was not stamped at log time.
+  if (!eventId && communication.event_invite) {
+    const invite = await findScopedItem<{ event: string | null }>(
+      event,
+      scope,
+      'event_invites',
+      String(communication.event_invite),
+      { fields: ['event'] },
+    ).catch(() => null)
+    if (invite?.event) eventId = String(invite.event)
+  }
   if (!eventId) {
     throw createError({
       statusCode: 409,
-      statusMessage: 'Only ticket sends can be retried from history right now',
-      data: { code: 'resend_not_supported' },
+      statusMessage:
+        'This failed send is not linked to an event, so it cannot be retried. Re-send it from the event page instead.',
+      data: { code: 'no_matching_registration' },
     })
   }
 

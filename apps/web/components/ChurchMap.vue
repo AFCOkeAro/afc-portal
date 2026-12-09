@@ -60,8 +60,11 @@ function esc(value: unknown): string {
 
 function pinColor(pin: ChurchMapPin): string {
   if (pin.isAreaHq) return '#b45309'
-  if (pin.isZonalHq || pin.kind === 'zones') return '#1d4ed8'
+  if (pin.isZonalHq) return '#2563eb'
+  if (pin.kind === 'zones') return '#1d4ed8'
   if (pin.kind === 'branches') return '#15803d'
+  if (pin.kind === 'conference_centres') return '#0d9488'
+  if (pin.kind === 'bscs') return '#7e22ce'
   if (pin.kind === 'households') return '#0f766e'
   if (pin.kind === 'persons') return '#b91c1c'
   if (pin.kind === 'areas') return '#b45309'
@@ -70,13 +73,15 @@ function pinColor(pin: ChurchMapPin): string {
 
 function pinGlyph(pin: ChurchMapPin): string {
   if (pin.isAreaHq) return '★'
-  if (pin.isZonalHq || pin.kind === 'zones') return 'Z'
+  if (pin.isZonalHq) return 'Z'
+  if (pin.kind === 'zones') return 'Z'
   if (pin.kind === 'branches') return '•'
+  if (pin.kind === 'conference_centres') return 'C'
+  if (pin.kind === 'bscs') return 'B'
   if (pin.kind === 'households') return 'H'
   if (pin.kind === 'persons') return 'P'
   if (pin.kind === 'areas') return 'A'
-  if (pin.kind === 'conference_centres') return 'C'
-  return 'B'
+  return '?'
 }
 
 function popupHtml(pin: ChurchMapPin): string {

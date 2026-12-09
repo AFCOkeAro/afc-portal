@@ -173,11 +173,27 @@ const SPINE_KINDS: ReadonlySet<MapNode['kind']> = new Set([
 
 /** One line per spine link only: households and people never draw lines, so
  *  the map reads Area -> zone -> branches -> BSC / Conference Centre. */
+interface MapLink {
+  from: { lat: number; lng: number }
+  to: { lat: number; lng: number }
+  parentName: string
+  childName: string
+  parentKind: string
+  childKind: string
+}
+
+function shortKind(kind: MapNode['kind']): string {
+  if (kind === 'conference_centre') return 'Conference centre'
+  if (kind === 'bsc') return 'BSC'
+  return kind[0]!.toUpperCase() + kind.slice(1)
+}
+
+function linkLabel(link: MapLink): string {
+  return `${link.parentName} (${shortKind(link.parentKind as MapNode['kind'])}) → ${link.childName} (${shortKind(link.childKind as MapNode['kind'])})`
+}
+
 const links = computed(() => {
-  const result: Array<{
-    from: { lat: number; lng: number }
-    to: { lat: number; lng: number }
-  }> = []
+  const result: MapLink[] = []
   for (const row of visibleNodes.value) {
     if (!SPINE_KINDS.has(row.kind) || !hasCoords(row)) continue
     const parent = row.parentId ? nodeById.value.get(row.parentId) : undefined
@@ -185,6 +201,10 @@ const links = computed(() => {
     result.push({
       from: { lat: Number(parent.lat), lng: Number(parent.lng) },
       to: { lat: Number(row.lat), lng: Number(row.lng) },
+      parentName: parent.name,
+      childName: row.name,
+      parentKind: parent.kind,
+      childKind: row.kind,
     })
   }
   return result
@@ -353,43 +373,104 @@ onMounted(() => {
       :description="error"
     />
 
-    <div class="mt-4 grid gap-4 xl:grid-cols-[2fr_1fr]">
-      <UCard>
-        <div v-if="loading" class="flex justify-center py-16">
-          <UIcon
-            name="i-lucide-loader-circle"
-            class="size-6 animate-spin text-gray-400"
+    <UCard class="mt-4">
+      <div
+        class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-300"
+        aria-label="Map legend"
+      >
+        <span class="inline-flex items-center gap-1"
+          ><span
+            class="inline-block size-3 rounded-full"
+            style="background-color: #b45309"
           />
-        </div>
-        <ChurchMap v-else :pins="pins" :links="links" :show-links="showLinks" />
-        <p v-if="!loading && pins.length === 0" class="mt-3 text-sm text-gray-500">
-          No mapped records match these filters. Records without coordinates stay in the
-          list on the right.
-        </p>
-      </UCard>
-
-      <UCard>
-        <template #header>
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-base font-semibold">Connections</h2>
-            <UBadge color="neutral" variant="subtle">{{ visibleNodes.length }}</UBadge>
+          Area</span
+        >
+        <span class="inline-flex items-center gap-1"
+          ><span
+            class="inline-block size-3 rounded-full"
+            style="background-color: #1d4ed8"
+          />
+          Zone</span
+        >
+        <span class="inline-flex items-center gap-1"
+          ><span
+            class="inline-block size-3 rounded-full"
+            style="background-color: #15803d"
+          />
+          Branch</span
+        >
+        <span class="inline-flex items-center gap-1"
+          ><span
+            class="inline-block size-3 rounded-full"
+            style="background-color: #0d9488"
+          />
+          Conference centre</span
+        >
+        <span class="inline-flex items-center gap-1"
+          ><span
+            class="inline-block size-3 rounded-full"
+            style="background-color: #7e22ce"
+          />
+          Bible Study Centre</span
+        >
+        <span class="inline-flex items-center gap-1"
+          ><span
+            class="inline-block size-3 rounded-full"
+            style="background-color: #0f766e"
+          />
+          Family (household)</span
+        >
+        <span class="inline-flex items-center gap-1"
+          ><span
+            class="inline-block size-3 rounded-full"
+            style="background-color: #b91c1c"
+          />
+          Person</span
+        >
+      </div>
+      <div class="grid gap-4 xl:grid-cols-[2fr_1fr]">
+        <div>
+          <div v-if="loading" class="flex justify-center py-16">
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-gray-400"
+            />
           </div>
-        </template>
-        <ul class="max-h-[520px] space-y-2 overflow-y-auto text-sm">
-          <li
-            v-for="row in visibleNodes"
-            :key="row.id"
-            class="rounded-lg border border-gray-100 p-2 dark:border-gray-800"
-          >
-            <NuxtLink :to="row.href" class="font-medium hover:text-primary-600">
-              {{ row.name }}
-            </NuxtLink>
-            <p class="mt-1 text-xs text-gray-500">
-              {{ row.breadcrumb.join(' → ') }}
-            </p>
-          </li>
-        </ul>
-      </UCard>
-    </div>
+          <ChurchMap v-else :pins="pins" :links="links" :show-links="showLinks" />
+          <p v-if="!loading && pins.length === 0" class="mt-3 text-sm text-gray-500">
+            No mapped records match these filters. Records without coordinates stay in the
+            list on the right.
+          </p>
+        </div>
+
+        <UCard>
+          <template #header>
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-base font-semibold">Connections</h2>
+              <UBadge color="neutral" variant="subtle">{{ visibleNodes.length }}</UBadge>
+            </div>
+          </template>
+          <ul class="max-h-[520px] space-y-2 overflow-y-auto text-sm">
+            <li
+              v-for="row in links"
+              :key="`${row.from.lat},${row.from.lng}-${row.to.lat},${row.to.lng}`"
+              class="rounded-lg border border-gray-100 p-2 dark:border-gray-800"
+            >
+              <p class="font-medium">
+                {{ linkLabel(row) }}
+              </p>
+              <p class="mt-1 text-xs text-gray-500">
+                {{ row.from.lat.toFixed(4) }}, {{ row.from.lng.toFixed(4) }} →
+                {{ row.to.lat.toFixed(4) }}, {{ row.to.lng.toFixed(4) }}
+              </p>
+            </li>
+          </ul>
+          <p v-if="!loading && links.length === 0" class="mt-3 text-sm text-gray-500">
+            No parent-child links among the records on the map. Untick Households/People
+            or add coordinates to see the hierarchy lines.
+          </p>
+        </UCard>
+      </div>
+    </UCard>
   </div>
 </template>
