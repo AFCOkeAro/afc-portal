@@ -5,21 +5,45 @@ import {
   requireCan,
   scopeFilter,
 } from '../../utils/portal'
+import { logScopedQuery } from '../../utils/office'
 
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'office_minutes', 'read')
 
   const id = String(getRouterParam(event, 'id'))
-  const row = await findScopedItem<Record<string, unknown>>(
-    event,
-    scope,
-    'office_minutes',
-    id,
-    {
-      scope: scopeFilter(scope),
-    },
-  )
+  let row: Record<string, unknown>
+  try {
+    row = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'office_minutes',
+      id,
+      {
+        scope: scopeFilter(scope),
+      },
+    )
+  } catch (cause) {
+    // Creator self-read (AFC minutes UX): the author of a minute reads
+    // their own row even outside their current branch scope. The lookup
+    // still requires the row's creator to be the session user — nothing
+    // else widens. Super admin is unscoped upstream by design.
+    if ((cause as { statusCode?: number })?.statusCode !== 404) throw cause
+    const own = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'office_minutes',
+      id,
+      {
+        scope: {
+          created_by: { _eq: scope.session.user.id },
+        } as never,
+      },
+    ).catch(() => null)
+    if (!own) throw cause
+    logScopedQuery(scope, 'minutes.creator_self_read', { id })
+    row = own
+  }
   const attendees = await listItems<Record<string, unknown>>(
     event,
     scope,

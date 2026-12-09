@@ -111,7 +111,19 @@ export interface ConferenceCentre {
   status: 'active' | 'inactive'
 }
 
-/** Sunday School class under a branch/zone (§2.6). */
+/** Sunday School class under a branch/zone (§2.6, UX round 4 levels).
+ *
+ * Level model: every branch member sits in one level class — Elementary
+ * (2-13), Intermediate (13-18), Adult (18+), Sign Language, Nursing
+ * Parent — optionally broken into sub-classes (language: Igbo / Yoruba /
+ * Hausa; cohort: Intermediate Girls, Yoruba Odokunrin (Boys)). Levels are
+ * conventions over class_name + parent class, not a migration: the level
+ * and parent linkage ride `level` / `parent_class` fields when present and
+ * fall back to name matching, so old rows keep working.
+ */
+export type SundaySchoolLevel =
+  'elementary' | 'intermediate' | 'adult' | 'sign_language' | 'nursing_parent'
+
 export interface SundaySchoolClass {
   id: string
   class_name: string
@@ -121,6 +133,10 @@ export interface SundaySchoolClass {
   teacher: string | null
   students_count: number | null
   status: 'active' | 'inactive'
+  /** Round-4 level + sub-class linkage (absent on pre-round-4 rows). */
+  level?: SundaySchoolLevel | null
+  parent_class?: string | null
+  language?: string | null
 }
 
 /** AVS centre — a weekday/school-based outreach centre (§2.7). */

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import DeliveryLogPanel from '~/components/DeliveryLogPanel.vue'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
@@ -18,6 +19,7 @@ definePageMeta({ middleware: 'staff' })
 const api = useApi()
 const permissions = usePermissions()
 const route = useRoute()
+const router = useRouter()
 
 function queryParam(name: string): string | null {
   const value = route.query[name]
@@ -45,6 +47,24 @@ interface HistoryRow {
   event_title: string | null
   branch_name: string | null
 }
+
+type CommsView = 'messages' | 'deliveries'
+const view = ref<CommsView>(queryParam('view') === 'messages' ? 'messages' : 'deliveries')
+
+function setView(next: CommsView): void {
+  view.value = next
+  void router.replace({ query: { ...route.query, view: next } })
+}
+
+watch(
+  () => route.query.view,
+  (next: unknown) => {
+    const value = Array.isArray(next) ? next[0] : next
+    if ((value === 'messages' || value === 'deliveries') && value !== view.value) {
+      view.value = value
+    }
+  },
+)
 
 const channel = ref(queryParam('channel') ?? 'all')
 const status = ref(queryParam('status') ?? 'all')
@@ -152,8 +172,8 @@ const statusOptions = [
 <template>
   <div>
     <PageHeader
-      title="Communication history"
-      description="Every send with date, recipient, platform, delivery and open status."
+      title="Communications"
+      description="Messages with per-status counts, and every send with date, recipient, platform, delivery and open status."
     >
       <template #actions>
         <UButton
@@ -168,7 +188,30 @@ const statusOptions = [
     </PageHeader>
     <SectionHubTabs group="communications" active="/communications/history" />
 
-    <PermissionGate :collection="COLLECTIONS.communications" action="read">
+    <div
+      class="mb-4 flex gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+    >
+      <UButton
+        size="sm"
+        :variant="view === 'messages' ? 'soft' : 'ghost'"
+        :color="view === 'messages' ? 'primary' : 'neutral'"
+        label="Messages"
+        :aria-pressed="view === 'messages' ? 'true' : 'false'"
+        @click="setView('messages')"
+      />
+      <UButton
+        size="sm"
+        :variant="view === 'deliveries' ? 'soft' : 'ghost'"
+        :color="view === 'deliveries' ? 'primary' : 'neutral'"
+        label="Deliveries"
+        :aria-pressed="view === 'deliveries' ? 'true' : 'false'"
+        @click="setView('deliveries')"
+      />
+    </div>
+
+    <DeliveryLogPanel v-if="view === 'messages'" />
+
+    <PermissionGate v-else :collection="COLLECTIONS.communications" action="read">
       <div class="mb-4 grid max-w-4xl gap-3 sm:grid-cols-5">
         <UFormField label="Platform">
           <USelect

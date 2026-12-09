@@ -28,5 +28,17 @@ export default defineEventHandler(async (event) => {
       sort: paging.sort,
     },
   )
-  return { data, meta }
+  // Probe rows never count: fixture titles/bodies (TEST/PROBE/seed markers)
+  // are stripped from the portal list while staying in the register.
+  const probe = /(^|\b)(test|probe|seed|sample|demo)(\b|[_-])/i
+  const clean = (data ?? []).filter(
+    (row) => !probe.test(String(row.title ?? '')) && !probe.test(String(row.body ?? '')),
+  )
+  return {
+    data: clean,
+    meta: {
+      ...meta,
+      total: (meta?.total ?? clean.length) - (data.length - clean.length),
+    },
+  }
 })

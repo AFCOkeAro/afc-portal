@@ -92,7 +92,6 @@ describe('section hub tabs on list pages', () => {
     ['apps/web/pages/events/index.vue', 'events', '/events'],
     ['apps/web/pages/services/index.vue', 'events', '/services'],
     ['apps/web/pages/campaigns/index.vue', 'communications', '/campaigns'],
-    ['apps/web/pages/communications/index.vue', 'communications', '/communications'],
     ['apps/web/pages/tags.vue', 'admin', '/tags'],
     ['apps/web/pages/workers/claims.vue', 'admin', '/workers/claims'],
   ]) {

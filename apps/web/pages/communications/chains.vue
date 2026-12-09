@@ -74,13 +74,67 @@ function applyFilters(): void {
     query: { ...route.query, key: chainKey.value, anchor: anchorDay.value },
   })
 }
+
+const permissions = usePermissions()
+const canEditChain = computed(() => permissions.can(COLLECTIONS.communications, 'create'))
+const editingStep = ref<Record<string, unknown> | null>(null)
+const stepForm = ref({ name: '', wait: '', channelOn: true, active: true })
+const stepSaving = ref(false)
+const stepError = ref('')
+const stepDone = ref('')
+
+function openStepEdit(node: Record<string, unknown>): void {
+  const wait = (node as { wait_days?: number | null }).wait_days
+  editingStep.value = node
+  stepForm.value = {
+    name: String((node as { name?: unknown }).name ?? ''),
+    wait: wait === null || wait === undefined ? '' : String(wait),
+    channelOn: true,
+    active: true,
+  }
+  stepError.value = ''
+  stepDone.value = ''
+}
+
+async function saveStep(): Promise<void> {
+  if (!editingStep.value) return
+  stepSaving.value = true
+  stepError.value = ''
+  stepDone.value = ''
+  try {
+    const id = String(
+      (editingStep.value as { step_id?: unknown; sequence?: unknown }).step_id ??
+        (editingStep.value as { sequence?: unknown }).sequence ??
+        '',
+    )
+    if (!id) {
+      stepError.value = 'This step has no id to save to.'
+      return
+    }
+    const wait = stepForm.value.wait.trim()
+    await api.patch(`/api/workflows/trigger-chain/steps/${id}`, {
+      name: stepForm.value.name.trim() || undefined,
+      ...(wait === '' ? {} : { delay_value: wait }),
+      channel_enabled: stepForm.value.channelOn,
+      active: stepForm.value.active,
+    })
+    stepDone.value = 'Step saved. Preview refreshes from the same registry.'
+    editingStep.value = null
+    await refresh()
+  } catch (cause) {
+    stepError.value =
+      (cause as { message?: string }).message ?? 'Could not save the step.'
+  } finally {
+    stepSaving.value = false
+  }
+}
 </script>
 
 <template>
   <div>
     <PageHeader
       title="Workflow trigger chain"
-      description="Read-only preview of the wait-then-send spine for one campaign. Builder editing stays in AFC-586 scope — no step editing here."
+      description="Wait-then-send spine for one campaign. Steps edit in place — name, wait, channel and gate — on the same registry the tick worker reads."
     >
       <template #actions>
         <UButton
@@ -136,10 +190,82 @@ function applyFilters(): void {
         </template>
         <p class="mb-4 text-xs text-gray-500 dark:text-gray-400">
           Preview from {{ anchorDay }} — weekday pills shift with the anchor and the Lagos
-          quiet-hours rule. Not a scheduled run.
+          quiet-hours rule. Not a scheduled run. Steps edit in place below.
         </p>
         <WorkflowTriggerChain :chain="chain" />
+        <div
+          v-if="canEditChain"
+          class="mt-4 border-t border-gray-100 pt-4 dark:border-gray-800"
+        >
+          <h3 class="text-sm font-semibold">Edit steps</h3>
+          <ul class="mt-2 space-y-2">
+            <li
+              v-for="node in chain.nodes"
+              :key="node.sequence"
+              class="flex items-center justify-between gap-2 rounded-lg border border-gray-100 px-3 py-2 text-sm dark:border-gray-800"
+            >
+              <span class="min-w-0 truncate">
+                <span class="font-mono text-xs text-gray-500">{{ node.sequence }}.</span>
+                {{ node.name }}
+                <span class="text-xs text-gray-500">· {{ node.wait_label }}</span>
+              </span>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-pencil"
+                :aria-label="`Edit step ${node.sequence}`"
+                @click="openStepEdit(node as unknown as Record<string, unknown>)"
+              />
+            </li>
+          </ul>
+          <p v-if="stepDone" class="mt-2 text-sm text-green-700">{{ stepDone }}</p>
+        </div>
       </UCard>
+
+      <UModal v-model:open="editingStep" title="Edit chain step">
+        <template #body>
+          <div class="space-y-4">
+            <UAlert
+              v-if="stepError"
+              color="error"
+              variant="subtle"
+              :description="stepError"
+            />
+            <UFormField label="Name" required>
+              <UInput v-model="stepForm.name" class="w-full" />
+            </UFormField>
+            <UFormField label="Wait (days)" hint="Blank keeps the current wait">
+              <UInput v-model="stepForm.wait" inputmode="numeric" class="w-full" />
+            </UFormField>
+            <UFormField label="Channel">
+              <UCheckbox
+                v-model="stepForm.channelOn"
+                label="Channel enabled"
+                name="step-channel"
+              />
+            </UFormField>
+            <UFormField label="Active">
+              <UCheckbox
+                v-model="stepForm.active"
+                label="Step active"
+                name="step-active"
+              />
+            </UFormField>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="editingStep = null"
+            />
+            <UButton label="Save step" :loading="stepSaving" @click="saveStep" />
+          </div>
+        </template>
+      </UModal>
     </PermissionGate>
   </div>
 </template>

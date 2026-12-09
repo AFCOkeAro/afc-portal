@@ -82,16 +82,72 @@ const stripItems = computed(() => {
 
 const permissions = usePermissions()
 const canCreateGroup = computed(() => permissions.can(COLLECTIONS.departments, 'create'))
+const createKind = ref<'ministry' | 'group'>('group')
+const createTitle = computed(() =>
+  createKind.value === 'ministry' ? 'New ministry unit' : 'New group',
+)
+const ministryBlurb =
+  'Ministry units (Teacher, Usher, AVS, Minister, Chorister and the §2.2 set) are branch-set or area-wide. Area staff seed them once; leaders edit them after.'
+const groupBlurb =
+  'Groups 1-4 are area-level member subsets with a leader, assistant, treasurer and secretary.'
+function openCreate(kind: 'ministry' | 'group'): void {
+  createKind.value = kind
+  groupMessage.value = ''
+  showCreate.value = true
+}
+const isAreaTeam = computed(() => {
+  const role = (useAuth().user.value as { staffRole?: string } | null)?.staffRole
+  return role === 'area_admin' || role === 'super_admin'
+})
+const seedSaving = ref(false)
+async function seedMinistries(): Promise<void> {
+  seedSaving.value = true
+  groupMessage.value = ''
+  try {
+    const areaId =
+      groupArea.value !== ''
+        ? groupArea.value
+        : ((areaOptions.value[0]?.value as string | undefined) ?? '')
+    const res = await api.post<{
+      data: Array<{ unit: string; linked: number; skipped: number }>
+    }>('/api/departments/seed-ministries', {}, { query: areaId ? { area: areaId } : {} })
+    const parts = (res.data ?? []).map(
+      (r: { unit: string; linked: number }) => `${r.unit}: ${r.linked} linked`,
+    )
+    groupIsError.value = false
+    groupMessage.value = `Seeded ministry units — ${parts.join(', ')}.`
+    await refreshDepartments()
+  } catch (cause) {
+    groupIsError.value = true
+    groupMessage.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not seed ministry units.'
+  } finally {
+    seedSaving.value = false
+  }
+}
 const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 const showCreate = ref(false)
 const groupName = ref('')
 const groupCode = ref('')
 const groupDescription = ref('')
+const groupBranch = ref('')
 const groupArea = ref('')
+const groupType = ref('worship')
 const groupLeader = ref('')
 const groupSaving = ref(false)
 const groupMessage = ref('')
 const groupIsError = ref(false)
+const ministryTypeOptions = [
+  { label: 'Worship', value: 'worship' },
+  { label: 'Welfare', value: 'welfare' },
+  { label: 'Outreach', value: 'outreach' },
+  { label: 'Children', value: 'children' },
+  { label: 'Media', value: 'media' },
+  { label: 'Ushering', value: 'ushering' },
+  { label: 'Admin', value: 'admin' },
+  { label: 'Teens', value: 'teens' },
+  { label: 'Youth', value: 'youth' },
+]
 const { data: areaRows } = await useAsyncData('departments-areas', () =>
   api.get<Array<{ id: string; name: string }>>('/api/areas'),
 )
@@ -100,13 +156,17 @@ const areaOptions = computed(() =>
 )
 async function submitGroup(): Promise<void> {
   groupMessage.value = ''
+  const kind = createKind.value
   if (
     groupName.value.trim() === '' ||
     groupCode.value.trim() === '' ||
-    groupArea.value === ''
+    (kind === 'group' && groupArea.value === '')
   ) {
     groupIsError.value = true
-    groupMessage.value = 'Name, code and area are required.'
+    groupMessage.value =
+      kind === 'group'
+        ? 'Name, code and area are required.'
+        : 'Name and code are required.'
     return
   }
   groupSaving.value = true
@@ -114,17 +174,23 @@ async function submitGroup(): Promise<void> {
     await api.post('/api/departments', {
       name: groupName.value.trim(),
       code: groupCode.value.trim().toUpperCase(),
-      department_type: 'group',
-      area: groupArea.value,
+      department_type: kind === 'group' ? 'group' : groupType.value,
+      ...(kind === 'group'
+        ? { area: groupArea.value }
+        : {
+            ...(groupBranch.value !== '' ? { branch: groupBranch.value } : {}),
+            ...(groupArea.value !== '' ? { area: groupArea.value } : {}),
+          }),
       description:
         groupDescription.value.trim() === '' ? null : groupDescription.value.trim(),
       leader_person: groupLeader.value === '' ? null : groupLeader.value,
     })
     groupIsError.value = false
-    groupMessage.value = 'Group created.'
+    groupMessage.value = `${kind === 'group' ? 'Group' : 'Ministry'} created.`
     groupName.value = ''
     groupCode.value = ''
     groupDescription.value = ''
+    groupBranch.value = ''
     groupArea.value = ''
     groupLeader.value = ''
     showCreate.value = false
@@ -134,9 +200,9 @@ async function submitGroup(): Promise<void> {
     groupMessage.value =
       cause instanceof ApiRequestError
         ? cause.status === 409
-          ? 'That group code is already in use.'
+          ? 'That code is already in use.'
           : cause.message
-        : 'Could not create the group.'
+        : `Could not create the ${kind}.`
   } finally {
     groupSaving.value = false
   }
@@ -146,13 +212,17 @@ const branchOptions = computed(() => [
   { label: 'All branches', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
+const createBranchOptions = computed(() => [
+  { label: 'Area-wide (no branch)', value: '' },
+  ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
 </script>
 
 <template>
   <div>
     <PageHeader
       title="Departments"
-      description="Ministry departments and their members, within the branches this account can see. Area-wide departments carry no branch."
+      description="Ministry units, area Groups and Sunday School classes — with their members, within the branches this account can see."
     />
     <SectionHubTabs group="office" active="/departments" />
 
@@ -174,14 +244,33 @@ const branchOptions = computed(() => [
         />
       </div>
 
-      <div v-if="canCreateGroup" class="mt-3 flex justify-end">
-        <UButton label="New group" icon="i-lucide-plus" @click="showCreate = true" />
+      <div v-if="canCreateGroup" class="mt-3 flex flex-wrap justify-end gap-2">
+        <UButton
+          v-if="isAreaTeam"
+          label="Seed ministry units"
+          icon="i-lucide-sprout"
+          color="neutral"
+          variant="outline"
+          :loading="seedSaving"
+          @click="seedMinistries"
+        />
+        <UButton
+          label="New ministry"
+          icon="i-lucide-plus"
+          @click="openCreate('ministry')"
+        />
+        <UButton
+          label="New group"
+          icon="i-lucide-users"
+          color="neutral"
+          variant="outline"
+          @click="openCreate('group')"
+        />
       </div>
 
-      <UModal :dismissible="false" v-model:open="showCreate" title="New group">
+      <UModal :dismissible="false" v-model:open="showCreate" :title="createTitle">
         <p class="text-sm text-gray-500">
-          Groups are area-level member subsets (only Area HQ uses them). Departments
-          themselves stay board-managed.
+          {{ createKind === 'ministry' ? ministryBlurb : groupBlurb }}
         </p>
         <div class="mt-4 grid gap-3">
           <UFormField label="Name" required>
@@ -190,7 +279,26 @@ const branchOptions = computed(() => [
           <UFormField label="Code" required hint="Capitals, digits, dashes">
             <UInput v-model="groupCode" class="w-full" placeholder="USHERS" />
           </UFormField>
-          <UFormField label="Area" required>
+          <UFormField v-if="createKind === 'ministry'" label="Ministry type" required>
+            <USelect v-model="groupType" :items="ministryTypeOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Branch" :required="false" hint="Blank = area-wide">
+            <EntitySelect
+              v-model="groupBranch"
+              :items="createBranchOptions"
+              placeholder="Area-wide (no branch)"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField v-if="createKind === 'group'" label="Area" required>
+            <EntitySelect
+              v-model="groupArea"
+              :items="areaOptions"
+              placeholder="Select area…"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField v-else label="Area" hint="Optional when a branch is set">
             <EntitySelect
               v-model="groupArea"
               :items="areaOptions"
@@ -202,7 +310,7 @@ const branchOptions = computed(() => [
             <UTextarea v-model="groupDescription" class="w-full" />
           </UFormField>
           <UFormField
-            label="Group leader"
+            :label="createKind === 'ministry' ? 'Ministry leader' : 'Group leader'"
             hint="Optional — member of the church database"
           >
             <EntitySelect

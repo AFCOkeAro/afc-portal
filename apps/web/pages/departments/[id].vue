@@ -59,6 +59,70 @@ const guideTabs = [
 const myPersonId = computed(() => auth.user.value?.personId ?? null)
 
 const canEdit = computed(() => permissions.can(COLLECTIONS.peopleDepartments, 'create'))
+const canManageDept = computed(() => permissions.can(COLLECTIONS.departments, 'update'))
+
+const showEditDept = ref(false)
+function openEditDept(): void {
+  editDeptForm.value = {
+    name: department.value?.name ?? '',
+    description: (department.value?.description as string | null) ?? '',
+    status: department.value?.status ?? 'active',
+  }
+  editDeptError.value = ''
+  showEditDept.value = true
+}
+
+const showArchiveDept = ref(false)
+const editDeptForm = ref({ name: '', description: '', status: 'active' as string })
+const editDeptError = ref('')
+const editDeptSaving = ref(false)
+const archiveReason = ref('')
+const archiveError = ref('')
+const archiveSaving = ref(false)
+
+async function saveEditDept(): Promise<void> {
+  editDeptError.value = ''
+  if (editDeptForm.value.name.trim() === '') {
+    editDeptError.value = 'Name the department.'
+    return
+  }
+  editDeptSaving.value = true
+  try {
+    await api.patch(`/api/departments/${departmentId}`, {
+      name: editDeptForm.value.name.trim(),
+      description:
+        editDeptForm.value.description.trim() === ''
+          ? null
+          : editDeptForm.value.description.trim(),
+      status: editDeptForm.value.status,
+    })
+    showEditDept.value = false
+    await refresh()
+  } catch (cause) {
+    editDeptError.value =
+      (cause as { message?: string }).message ?? 'Could not save the department.'
+  } finally {
+    editDeptSaving.value = false
+  }
+}
+
+async function confirmArchiveDept(): Promise<void> {
+  archiveError.value = ''
+  archiveSaving.value = true
+  try {
+    await api.post(`/api/departments/${departmentId}/archive`, {
+      ...(archiveReason.value.trim() ? { reason: archiveReason.value.trim() } : {}),
+    })
+    showArchiveDept.value = false
+    archiveReason.value = ''
+    await refresh()
+  } catch (cause) {
+    archiveError.value =
+      (cause as { message?: string }).message ?? 'Could not archive the department.'
+  } finally {
+    archiveSaving.value = false
+  }
+}
 const canUnlink = computed(() => permissions.can(COLLECTIONS.peopleDepartments, 'update'))
 const canWriteGuides = computed(
   () =>
@@ -133,6 +197,8 @@ const roleOptions = [
   { label: 'Member', value: 'member' },
   { label: 'Leader', value: 'leader' },
   { label: 'Assistant', value: 'assistant' },
+  { label: 'Treasurer', value: 'treasurer' },
+  { label: 'Secretary', value: 'secretary' },
 ]
 let linkTimer: ReturnType<typeof setTimeout> | undefined
 watch(linkSearch, (value: string) => {
@@ -241,7 +307,28 @@ function formatDate(value: string | null | undefined): string {
       <div class="grid gap-6 xl:grid-cols-3">
         <UCard>
           <template #header>
-            <h2 class="text-base font-semibold" tabindex="-1">Details</h2>
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-semibold" tabindex="-1">Details</h2>
+              <div v-if="canManageDept" class="flex gap-1">
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-pencil"
+                  label="Edit"
+                  @click="openEditDept"
+                />
+                <UButton
+                  v-if="department.status === 'active'"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-archive"
+                  label="Archive"
+                  @click="showArchiveDept = true"
+                />
+              </div>
+            </div>
           </template>
           <dl class="space-y-3 text-sm">
             <div class="flex justify-between gap-4">
@@ -507,6 +594,86 @@ function formatDate(value: string | null | undefined): string {
               @click="showGuideForm = false"
             />
             <UButton label="Save guide" :loading="guideSaving" @click="saveGuide" />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="showEditDept"
+        title="Edit department"
+        description="Name, description and status. Branch, area and type never move."
+      >
+        <template #body>
+          <div class="space-y-4">
+            <UAlert
+              v-if="editDeptError"
+              color="error"
+              variant="subtle"
+              :description="editDeptError"
+            />
+            <UFormField label="Name" required>
+              <UInput v-model="editDeptForm.name" class="w-full" />
+            </UFormField>
+            <UFormField label="Description">
+              <UTextarea v-model="editDeptForm.description" class="w-full" :rows="3" />
+            </UFormField>
+            <UFormField label="Status">
+              <USelect
+                v-model="editDeptForm.status"
+                :items="[
+                  { label: 'Active', value: 'active' },
+                  { label: 'Inactive', value: 'inactive' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showEditDept = false"
+            />
+            <UButton label="Save" :loading="editDeptSaving" @click="saveEditDept" />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="showArchiveDept"
+        title="Archive department"
+        description="Archiving flips the status to inactive. The row and its member history stay — nothing is deleted."
+      >
+        <template #body>
+          <div class="space-y-4">
+            <UAlert
+              v-if="archiveError"
+              color="error"
+              variant="subtle"
+              :description="archiveError"
+            />
+            <UFormField label="Reason (optional)">
+              <UInput v-model="archiveReason" class="w-full" />
+            </UFormField>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showArchiveDept = false"
+            />
+            <UButton
+              color="error"
+              label="Archive"
+              :loading="archiveSaving"
+              @click="confirmArchiveDept"
+            />
           </div>
         </template>
       </UModal>

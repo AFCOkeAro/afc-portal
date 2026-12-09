@@ -19,6 +19,12 @@ const {
   ),
 )
 
+const isAdmin = computed(() => {
+  const role = (useAuth().user.value as { staffRole?: string } | null)?.staffRole
+  return role === 'super_admin' || role === 'area_admin'
+})
+const removing = ref(false)
+
 async function setStatus(status: string) {
   error.value = ''
   try {
@@ -26,6 +32,19 @@ async function setStatus(status: string) {
     await refresh()
   } catch (cause) {
     error.value = (cause as { message?: string }).message ?? 'Could not update the task'
+  }
+}
+
+async function removeTask(): Promise<void> {
+  error.value = ''
+  removing.value = true
+  try {
+    await api.remove(`/api/tasks/${id}`)
+    await navigateTo('/tasks')
+  } catch (cause) {
+    error.value = (cause as { message?: string }).message ?? 'Could not remove the task'
+  } finally {
+    removing.value = false
   }
 }
 
@@ -335,6 +354,27 @@ async function resolveReview(decision: 'approve' | 'decline') {
               @click="setStatus('blocked')"
             />
             <UButton label="Done" icon="i-lucide-check" @click="setStatus('done')" />
+            <UButton
+              label="Approve"
+              color="success"
+              variant="soft"
+              icon="i-lucide-badge-check"
+              @click="setStatus('done')"
+            />
+          </div>
+        </PermissionGate>
+        <PermissionGate :collection="COLLECTIONS.tasks" action="update">
+          <div class="mt-3 flex flex-wrap gap-2">
+            <UButton
+              v-if="isAdmin"
+              label="Remove (admin)"
+              color="error"
+              variant="ghost"
+              size="xs"
+              icon="i-lucide-trash-2"
+              :loading="removing"
+              @click="removeTask()"
+            />
           </div>
         </PermissionGate>
       </UCard>

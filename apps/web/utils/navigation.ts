@@ -488,17 +488,13 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    label: 'Delivery log',
-    to: '/communications',
-    icon: 'i-lucide-scroll-text',
-    requires: ['communications', 'read'],
-    group: 'communications',
-    inSidebar: true,
-  },
-  {
-    label: 'History',
+    // Delivery log + History merged (UX round 4): one Communications hub
+    // entry; Messages and Deliveries are tabs on the page itself. The old
+    // /communications route redirects to the Messages tab so bookmarks keep
+    // working.
+    label: 'Communications',
     to: '/communications/history',
-    icon: 'i-lucide-history',
+    icon: 'i-lucide-send',
     requires: ['communications', 'read'],
     group: 'communications',
     inSidebar: true,

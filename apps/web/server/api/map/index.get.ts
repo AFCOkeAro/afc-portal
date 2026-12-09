@@ -113,7 +113,9 @@ export default defineEventHandler(async (event) => {
     nodes.push({
       id: String(zone.id),
       kind: 'zone',
-      name: String(zone.name ?? 'Zone'),
+      name: String(zone.name ?? 'Zone').endsWith(' Zone')
+        ? String(zone.name ?? 'Zone')
+        : `${String(zone.name ?? 'Zone')} Zone`,
       code: zone.code ? String(zone.code) : null,
       lat: coord(zone.geo_lat),
       lng: coord(zone.geo_lng),
@@ -166,7 +168,9 @@ export default defineEventHandler(async (event) => {
     nodes.push({
       id: String(area.id),
       kind: 'area',
-      name: String(area.name ?? 'Area'),
+      name: String(area.name ?? 'Area').endsWith(' Area')
+        ? String(area.name ?? 'Area')
+        : `${String(area.name ?? 'Area')} Area`,
       code: null,
       lat: coord(hq.geo_lat),
       lng: coord(hq.geo_lng),
