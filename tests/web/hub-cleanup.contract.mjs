@@ -39,11 +39,8 @@ describe('hub cleanup: single menu, in-tab workflows, one dashboard', () => {
     )
   })
 
-  it('the workflow tasks tab reads the same church-office tasks', () => {
-    assert.match(
-      codeOf('apps/web/pages/workflows.vue'),
-      /api\.get<[\s\S]*?>\('\/api\/tasks'\)/,
-    )
+  it('workflows is templates-only; tasks live on the tasks page', () => {
+    assert.doesNotMatch(codeOf('apps/web/pages/workflows.vue'), /api\.get/)
     assert.match(
       codeOf('apps/web/pages/tasks/index.vue'),
       /api\.get<[\s\S]*?>\('\/api\/tasks'/,

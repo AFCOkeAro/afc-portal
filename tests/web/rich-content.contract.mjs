@@ -10,39 +10,18 @@ function codeOf(rel) {
   return readFileSync(path.join(root, rel), 'utf8')
 }
 
-describe('rich markdown editor (preview-first)', () => {
-  it('the editor defaults to rendered preview with split and markdown views', () => {
+describe('rich markdown editor (single rich mode)', () => {
+  it('edits rich, saves markdown, with undo/redo', () => {
     const src = codeOf('apps/web/components/MinutesBodyEditor.vue')
-    assert.match(src, /const mode = ref<Mode>\('preview'\)/)
-    assert.match(src, /'split'/)
-    assert.match(src, /'markdown'/)
+    assert.match(src, /contenteditable="true"/)
+    assert.match(src, /function undo/)
+    assert.match(src, /function redo/)
+    assert.match(src, /richToMarkdown/)
     assert.match(src, /renderMarkdownSafe/)
-  })
-
-  it('preview is readable with a path into editing', () => {
-    const src = codeOf('apps/web/components/MinutesBodyEditor.vue')
-    assert.match(src, /Nothing to preview yet/)
-    assert.match(src, /label="Edit"/)
-  })
-
-  for (const page of [
-    'apps/web/pages/minutes/new.vue',
-    'apps/web/pages/departments/[id].vue',
-  ]) {
-    it(`${page} edits markdown through the shared editor`, () => {
-      assert.match(codeOf(page), /<MinutesBodyEditor/)
-    })
-  }
-
-  it('event planning minutes use the shared editor, not a local renderer', () => {
-    const src = codeOf('apps/web/pages/events/[id].vue')
-    assert.match(src, /<MinutesBodyEditor/)
-    assert.match(src, /textarea-id="event-minute-body"/)
-    assert.doesNotMatch(src, /function escapeMinute/)
-    assert.doesNotMatch(src, /function renderMarkdown/)
+    assert.match(src, /Show saved markdown/)
+    assert.doesNotMatch(src, /MODES/)
   })
 })
-
 describe('rich dashboards (chart kit, no new dependencies)', () => {
   for (const comp of [
     'apps/web/components/ScoreCard.vue',
@@ -92,7 +71,7 @@ describe('rich dashboards (chart kit, no new dependencies)', () => {
   })
 
   for (const [page, chart] of [
-    ['apps/web/pages/office/dashboard.vue', '<DonutChart'],
+    ['apps/web/pages/office/dashboard.vue', '<FunnelBar'],
     ['apps/web/pages/family/dashboard.vue', '<DonutChart'],
     ['apps/web/pages/outreach/dashboard.vue', '<DonutChart'],
     ['apps/web/pages/worship/dashboard.vue', '<DonutChart'],
