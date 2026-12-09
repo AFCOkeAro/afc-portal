@@ -143,6 +143,30 @@ const visibleNodes = computed(() =>
   }),
 )
 
+const zoneNameById = computed(
+  () => new Map(nodes.value.filter((n) => n.kind === 'zone').map((n) => [n.id, n.name] as const)),
+)
+const areaNameById = computed(
+  () => new Map(nodes.value.filter((n) => n.kind === 'area').map((n) => [n.id, n.name] as const)),
+)
+
+function zoneAreaOf(row: MapNode): { zone: string | null; area: string | null } {
+  const chain = [row, ...ancestors(row)]
+  const zone = chain.find((item) => item.kind === 'zone')
+  const area = chain.find((item) => item.kind === 'area')
+  return {
+    zone: zone ? (zoneNameById.value.get(zone.id) ?? zone.name) : null,
+    area: area ? (areaNameById.value.get(area.id) ?? area.name) : null,
+  }
+}
+
+/** Pin name with hierarchy: branches read "Branch · Zone · Area". */
+function pinName(row: MapNode): string {
+  if (row.kind !== 'branch') return row.name
+  const { zone, area } = zoneAreaOf(row)
+  return [row.name, zone, area].filter(Boolean).join(' · ')
+}
+
 const pins = computed<MapPin[]>(() =>
   visibleNodes.value
     .filter((row: MapNode) => hasCoords(row))
@@ -150,9 +174,9 @@ const pins = computed<MapPin[]>(() =>
       id: row.id,
       kind: KIND_META[row.kind].pin,
       kindLabel: KIND_META[row.kind].label,
-      name: row.name,
+      name: pinName(row),
       code: row.code ?? '',
-      address: null,
+      address: row.kind === 'branch' ? zoneAreaAddress(row) : null,
       contact: null,
       leader: null,
       lat: Number(row.lat),
@@ -162,6 +186,13 @@ const pins = computed<MapPin[]>(() =>
       isZonalHq: row.kind === 'zone',
     })),
 )
+
+/** Popup second line for branches: Zone · Area. */
+function zoneAreaAddress(row: MapNode): string | null {
+  const { zone, area } = zoneAreaOf(row)
+  const line = [zone, area].filter(Boolean).join(' · ')
+  return line === '' ? null : line
+}
 
 const SPINE_KINDS: ReadonlySet<MapNode['kind']> = new Set([
   'area',

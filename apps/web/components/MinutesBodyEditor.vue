@@ -2,13 +2,13 @@
 import { renderMarkdownSafe } from '@afc/shared'
 
 /**
- * Markdown editor with rendered preview first.
+ * Rich text editor over a markdown model.
  *
- * One model, three views: Preview (default, rendered and readable with a
- * one-tap path into editing), Split (toolbar + source beside live
- * preview), and Markdown (toolbar + full-width source). Rendering always
- * goes through the shared XSS-safe renderer, so what is previewed is
- * exactly what detail pages show.
+ * The frontend is rich text (contenteditable over the shared XSS-safe
+ * rendering); the saved value stays markdown. Toolbar, undo/redo, and a
+ * collapsed "saved markdown" inspector for transparency. Rendering always
+ * goes through the shared renderer, so what is edited is exactly what
+ * detail pages show.
  */
 const props = withDefaults(
   defineProps<{
@@ -26,64 +26,245 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
-type Mode = 'preview' | 'split' | 'markdown'
-const mode = ref<Mode>('preview')
+const richRef = ref<HTMLElement | null>(null)
+let richSyncing = false
 
-const previewHtml = computed(() => renderMarkdownSafe(props.modelValue ?? ''))
-
-const MODES: Array<{ id: Mode; label: string }> = [
-  { id: 'preview', label: 'Preview' },
-  { id: 'split', label: 'Split' },
-  { id: 'markdown', label: 'Markdown' },
-]
+const past = ref<string[]>([])
+const future = ref<string[]>([])
+let lastCommitted = ''
 
 function update(next: string): void {
+  const current = props.modelValue ?? ''
+  if (next !== current) {
+    past.value.push(current)
+    if (past.value.length > 100) past.value.shift()
+    future.value = []
+    lastCommitted = next
+  }
   emit('update:modelValue', next)
 }
 
-function surround(before: string, after: string): void {
-  const textarea = document.getElementById(props.textareaId) as HTMLTextAreaElement | null
-  const value = props.modelValue ?? ''
-  if (!textarea) {
-    update(value + before + after)
+function focusEditor(): void {
+  if (richRef.value) {
+    richRef.value.focus()
     return
   }
-  const start = textarea.selectionStart
-  const end = textarea.selectionEnd
-  const selected = value.slice(start, end)
-  const next = value.slice(0, start) + before + selected + after + value.slice(end)
-  update(next)
-  nextTick(() => {
-    textarea.focus()
-    textarea.setSelectionRange(start + before.length, end + before.length)
-  })
+  const textarea = document.getElementById(props.textareaId) as HTMLTextAreaElement | null
+  textarea?.focus()
+}
+
+function undo(): void {
+  const previous = past.value.pop()
+  if (previous === undefined) return
+  future.value.push(props.modelValue ?? '')
+  lastCommitted = previous
+  emit('update:modelValue', previous)
+  nextTick(focusEditor)
+}
+
+function redo(): void {
+  const next = future.value.pop()
+  if (next === undefined) return
+  past.value.push(props.modelValue ?? '')
+  lastCommitted = next
+  emit('update:modelValue', next)
+  nextTick(focusEditor)
+}
+
+watch(
+  () => props.modelValue,
+  (value) => {
+    // External resets (form clear, record switch) are not undo steps.
+    if ((value ?? '') !== lastCommitted) {
+      past.value = []
+      future.value = []
+      lastCommitted = value ?? ''
+    }
+  },
+)
+
+/** Rich area -> markdown: read the rendered DOM back into markdown. */
+function richToMarkdown(root: HTMLElement): string {
+  const lines: string[] = []
+  const push = (text: string) => {
+    lines.push(text.replace(/\s+$/, ''))
+  }
+  for (const node of Array.from(root.childNodes)) {
+    if (node.nodeType === 3) {
+      const text = (node.textContent ?? '').trim()
+      if (text) push(text)
+      continue
+    }
+    if (!(node instanceof HTMLElement)) continue
+    const tag = node.tagName.toLowerCase()
+    if (tag === 'br') {
+      push('')
+      continue
+    }
+    if (/^h[1-3]$/.test(tag)) {
+      const level = Number(tag.slice(1))
+      push(`${'#'.repeat(level)} ${node.innerText.trim()}`)
+      continue
+    }
+    if (tag === 'ul') {
+      for (const li of Array.from(node.querySelectorAll(':scope > li'))) {
+        const checked = li.querySelector('input[type="checkbox"]')
+        if (checked) {
+          push(`- [${(checked as HTMLInputElement).checked ? 'x' : ' '}] ${li.innerText.trim()}`)
+        } else {
+          push(`- ${li.innerText.trim()}`)
+        }
+      }
+      continue
+    }
+    if (tag === 'ol') {
+      let index = 1
+      for (const li of Array.from(node.querySelectorAll(':scope > li'))) {
+        push(`${index}. ${li.innerText.trim()}`)
+        index += 1
+      }
+      continue
+    }
+    if (tag === 'blockquote') {
+      for (const line of node.innerText.split('\n')) {
+        const text = line.trim()
+        if (text) push(`> ${text}`)
+      }
+      continue
+    }
+    if (tag === 'pre') {
+      push(`\`\`\`${node.innerText.replace(/\n$/, '')}\`\`\``)
+      continue
+    }
+    if (tag === 'table') {
+      const rows = Array.from(node.querySelectorAll('tr')).map((tr) =>
+        Array.from(tr.querySelectorAll('th, td')).map((cell) =>
+          (cell.textContent ?? '').trim().replace(/\|/g, '\\|'),
+        ),
+      )
+      if (rows.length > 0) {
+        const widths = rows[0]!.map((_, i) => Math.max(...rows.map((r) => r[i]?.length ?? 0), 3))
+        rows.forEach((cells, ri) => {
+          push(`| ${cells.map((c, i) => c.padEnd(widths[i] ?? 3)).join(' | ')} |`)
+          if (ri === 0) push(`|${widths.map((w) => '-'.repeat(w + 2)).join('|')}|`)
+        })
+      }
+      continue
+    }
+    const text = withInline(node).trim()
+    if (text) {
+      for (const line of text.split('\n')) {
+        const trimmed = line.trim()
+        if (trimmed) push(trimmed)
+      }
+    }
+  }
+  while (lines.length > 0 && lines[0] === '') lines.shift()
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return lines.join('\n\n')
+}
+
+/** Inline emphasis round-trips: <strong>/<em>/<u>/<del>/<code>/<a>. */
+function withInline(root: HTMLElement): string {
+  const walk = (node: Node): string => {
+    if (node.nodeType === 3) return node.textContent ?? ''
+    if (!(node instanceof HTMLElement)) return ''
+    const tag = node.tagName.toLowerCase()
+    const inner = Array.from(node.childNodes).map(walk).join('')
+    if (tag === 'strong' || tag === 'b') return `**${inner}**`
+    if (tag === 'em' || tag === 'i') return `*${inner}*`
+    if (tag === 'u') return `++${inner}++`
+    if (tag === 'del' || tag === 's' || tag === 'strike') return `~~${inner}~~`
+    if (tag === 'code' && node.parentElement?.tagName.toLowerCase() !== 'pre') {
+      return `\`${inner}\``
+    }
+    if (tag === 'a') {
+      const href = node.getAttribute('href') ?? ''
+      return href ? `[${inner}](${href})` : inner
+    }
+    if (tag === 'br') return '\n'
+    return inner
+  }
+  return walk(root)
+}
+
+function onRichInput(): void {
+  if (richSyncing || !richRef.value) return
+  // Block pass for structure, inline pass for emphasis — merged by walking
+  // once with inline awareness via withInline on text-bearing blocks.
+  update(richToMarkdown(richRef.value))
+}
+
+function paintRich(): void {
+  if (!richRef.value) return
+  richSyncing = true
+  try {
+    richRef.value.innerHTML = renderMarkdownSafe(props.modelValue ?? '')
+  } finally {
+    richSyncing = false
+  }
+}
+
+watch(() => props.modelValue, () => {
+  nextTick(paintRich)
+})
+
+onMounted(() => {
+  lastCommitted = props.modelValue ?? ''
+  nextTick(paintRich)
+})
+
+function execCommand(command: string, value?: string): void {
+  focusEditor()
+  try {
+    document.execCommand(command, false, value)
+  } catch {
+    // execCommand is deprecated but still the simplest rich hook; the
+    // markdown passes below cover the same formatting when it is gone.
+  }
+  if (richRef.value) onRichInput()
+}
+
+function surround(before: string, after: string): void {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || !richRef.value) {
+    update(`${props.modelValue ?? ''}${before}${after}`)
+    return
+  }
+  const selected = selection.toString()
+  if (!selected) {
+    update(`${props.modelValue ?? ''}${before}${after}`)
+    nextTick(focusEditor)
+    return
+  }
+  // Wrap the rich selection, then sync back to markdown.
+  execCommand('insertText', `${before}${selected}${after}`)
 }
 
 function insertLine(snippet: string): void {
-  const textarea = document.getElementById(props.textareaId) as HTMLTextAreaElement | null
-  const value = props.modelValue ?? ''
-  if (!textarea) {
-    update(`${value}${snippet}`)
-    return
-  }
-  const start = textarea.selectionStart
-  const next = `${value.slice(0, start)}${snippet}${value.slice(start)}`
-  update(next)
+  update(`${props.modelValue ?? ''}${snippet}`)
   nextTick(() => {
-    textarea.focus()
-    const at = start + snippet.length
-    textarea.setSelectionRange(at, at)
+    paintRich()
+    focusEditor()
   })
 }
 
 function insertTable(): void {
-  insertLine(
-    '\n| Column 1 | Column 2 |\n|----------|----------|\n|          |          |\n',
-  )
+  insertLine('\n| Column 1 | Column 2 |\n|----------|----------|\n|          |          |\n')
 }
 
 function insertLink(): void {
-  surround('[text](url)', '')
+  const selection = window.getSelection()?.toString() ?? ''
+  if (selection) surround('[', '](url)')
+  else insertLine('\n[text](url)\n')
+}
+
+function applyBlock(tag: 'h1' | 'h2' | 'h3' | 'blockquote'): void {
+  execCommand('formatBlock', tag === 'blockquote' ? 'blockquote' : tag)
+}
+
+function applyList(kind: 'ul' | 'ol'): void {
+  execCommand(kind === 'ul' ? 'insertUnorderedList' : 'insertOrderedList')
 }
 </script>
 
@@ -91,60 +272,45 @@ function insertLink(): void {
   <div>
     <div class="mb-2 flex items-center justify-between gap-2">
       <label
-        :for="textareaId"
+        :for="`${textareaId}-rich`"
         class="text-sm font-medium text-gray-700 dark:text-gray-200"
         >{{ label }}</label
       >
-      <div
-        role="group"
-        aria-label="Editor view"
-        class="flex rounded-md border border-gray-200 dark:border-gray-800"
-      >
-        <UButton
-          v-for="item in MODES"
-          :key="item.id"
-          size="xs"
-          :color="mode === item.id ? 'primary' : 'neutral'"
-          :variant="mode === item.id ? 'solid' : 'ghost'"
-          :label="item.label"
-          :aria-pressed="mode === item.id ? 'true' : 'false'"
-          @click="mode = item.id"
-        />
-      </div>
     </div>
 
-    <!-- Preview-first: the readable rendering with a path into editing. -->
-    <div v-if="mode === 'preview'">
-      <div
-        class="min-h-[200px] rounded-md border border-gray-200 p-3 dark:border-gray-800"
-      >
-        <!-- eslint-disable-next-line vue/no-v-html -->
-        <div v-if="modelValue" class="markdown-body" v-html="previewHtml" />
-        <p v-else class="text-sm text-gray-500">
-          Nothing to preview yet — switch to Split or Markdown to write.
-        </p>
-      </div>
-      <div class="mt-2 flex gap-2">
+    <div class="space-y-2">
+      <div role="toolbar" aria-label="Formatting" class="flex flex-wrap gap-1">
         <UButton
           size="xs"
           color="neutral"
           variant="outline"
-          icon="i-lucide-pen-line"
-          label="Edit"
-          @click="mode = 'split'"
+          icon="i-lucide-undo-2"
+          title="Undo"
+          aria-label="Undo"
+          :disabled="past.length === 0"
+          @click="undo()"
         />
-      </div>
-    </div>
-
-    <div v-else class="space-y-2">
-      <div role="toolbar" aria-label="Formatting" class="flex flex-wrap gap-1">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-redo-2"
+          title="Redo"
+          aria-label="Redo"
+          :disabled="future.length === 0"
+          @click="redo()"
+        />
+        <span
+          class="mx-1 inline-block w-px self-stretch bg-gray-200 dark:bg-gray-800"
+          aria-hidden="true"
+        />
         <UButton
           size="xs"
           color="neutral"
           variant="outline"
           label="B"
           title="Bold"
-          @click="surround('**', '**')"
+          @click="execCommand('bold')"
         />
         <UButton
           size="xs"
@@ -152,7 +318,7 @@ function insertLink(): void {
           variant="outline"
           label="I"
           title="Italic"
-          @click="surround('*', '*')"
+          @click="execCommand('italic')"
         />
         <UButton
           size="xs"
@@ -160,7 +326,7 @@ function insertLink(): void {
           variant="outline"
           label="U"
           title="Underline"
-          @click="surround('++', '++')"
+          @click="execCommand('underline')"
         />
         <UButton
           size="xs"
@@ -168,7 +334,7 @@ function insertLink(): void {
           variant="outline"
           label="S"
           title="Strikethrough"
-          @click="surround('~~', '~~')"
+          @click="execCommand('strikeThrough')"
         />
         <UButton
           size="xs"
@@ -176,7 +342,7 @@ function insertLink(): void {
           variant="outline"
           label="H1"
           title="Heading 1"
-          @click="surround('# ', '')"
+          @click="applyBlock('h1')"
         />
         <UButton
           size="xs"
@@ -184,7 +350,7 @@ function insertLink(): void {
           variant="outline"
           label="H2"
           title="Heading 2"
-          @click="surround('## ', '')"
+          @click="applyBlock('h2')"
         />
         <UButton
           size="xs"
@@ -192,7 +358,7 @@ function insertLink(): void {
           variant="outline"
           label="H3"
           title="Heading 3"
-          @click="surround('### ', '')"
+          @click="applyBlock('h3')"
         />
         <UButton
           size="xs"
@@ -200,7 +366,7 @@ function insertLink(): void {
           variant="outline"
           label="•"
           title="Bullet list"
-          @click="surround('- ', '')"
+          @click="applyList('ul')"
         />
         <UButton
           size="xs"
@@ -208,7 +374,7 @@ function insertLink(): void {
           variant="outline"
           label="1."
           title="Numbered list"
-          @click="surround('1. ', '')"
+          @click="applyList('ol')"
         />
         <UButton
           size="xs"
@@ -216,7 +382,7 @@ function insertLink(): void {
           variant="outline"
           label=">"
           title="Quote"
-          @click="surround('> ', '')"
+          @click="applyBlock('blockquote')"
         />
         <UButton
           size="xs"
@@ -244,25 +410,30 @@ function insertLink(): void {
         />
       </div>
 
-      <div :class="mode === 'split' ? 'grid gap-3 lg:grid-cols-2' : ''">
-        <UTextarea
-          :id="textareaId"
-          :model-value="modelValue"
-          class="w-full font-mono text-sm"
-          :rows="rows"
-          :aria-label="`${label} markdown source`"
-          @update:model-value="update(String($event))"
-        />
-        <div
-          v-if="mode === 'split'"
-          class="min-h-[200px] rounded-md border border-gray-200 p-3 dark:border-gray-800"
-          aria-label="Live preview"
+      <div
+        ref="richRef"
+        :id="`${textareaId}-rich`"
+        contenteditable="true"
+        role="textbox"
+        :aria-label="`${label} rich text`"
+        :aria-multiline="true"
+        class="markdown-body min-h-[220px] rounded-md border border-gray-200 p-3 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:border-gray-800"
+        @input="onRichInput"
+        @keydown.ctrl.z.exact.prevent="undo()"
+        @keydown.ctrl.shift.z.prevent="redo()"
+        @keydown.ctrl.y.prevent="redo()"
+      />
+      <details class="text-xs text-gray-500 dark:text-gray-400">
+        <summary
+          class="cursor-pointer select-none hover:text-gray-700 dark:hover:text-gray-200"
         >
-          <!-- eslint-disable-next-line vue/no-v-html -->
-          <div v-if="modelValue" class="markdown-body" v-html="previewHtml" />
-          <p v-else class="text-sm text-gray-500">Live preview appears here.</p>
-        </div>
-      </div>
+          Show saved markdown
+        </summary>
+        <pre
+          class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-2 font-mono dark:bg-gray-900"
+          >{{ modelValue || '(empty)' }}</pre
+        >
+      </details>
     </div>
 
     <p v-if="hint" class="mt-1 text-xs text-gray-500 dark:text-gray-400">

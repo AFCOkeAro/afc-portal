@@ -41,17 +41,6 @@ const { data: counts } = await useAsyncData('office-dashboard-counts', async () 
   departments: await countOf('/api/departments'),
 }))
 
-const composition = computed(() => [
-  { label: 'Minutes', value: counts.value?.minutes ?? 0, accent: 'blue' as const },
-  { label: 'Open tasks', value: counts.value?.openTasks ?? 0, accent: 'amber' as const },
-  { label: 'Transfers', value: counts.value?.transfers ?? 0, accent: 'violet' as const },
-  {
-    label: 'Departments',
-    value: counts.value?.departments ?? 0,
-    accent: 'green' as const,
-  },
-])
-
 const { data: recentTasksData } = await useAsyncData(
   'office-dashboard-tasks',
   async () => {
@@ -97,7 +86,7 @@ function minutesTitle(row: Record<string, unknown>): string {
     />
     <SectionHubTabs group="office" active="dashboard" />
 
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <ScoreCard
         label="Meeting minutes"
         :value="counts?.minutes ?? '—'"
@@ -125,12 +114,68 @@ function minutesTitle(row: Record<string, unknown>): string {
       />
     </div>
 
-    <UCard class="mt-4">
-      <template #header>
-        <h2 class="text-sm font-semibold">Workload composition</h2>
-      </template>
-      <DonutChart :segments="composition" />
-    </UCard>
+    <div class="mt-4 grid gap-4 xl:grid-cols-2">
+      <UCard>
+        <template #header>
+          <div class="flex items-baseline justify-between gap-2">
+            <h2 class="text-sm font-semibold">Minutes pipeline</h2>
+            <UButton to="/minutes" size="xs" variant="ghost" label="Open minutes" />
+          </div>
+        </template>
+        <FunnelBar
+          :steps="[
+            { label: 'Recorded', value: counts?.minutes ?? 0, accent: 'blue' },
+            {
+              label: 'This month',
+              value: recentMinutes.length,
+              hint: 'Latest five on record',
+              accent: 'green',
+            },
+          ]"
+        />
+        <UButton
+          to="/minutes/new"
+          size="xs"
+          variant="soft"
+          label="Record minutes"
+          icon="i-lucide-plus"
+          class="mt-3"
+        />
+      </UCard>
+      <UCard>
+        <template #header>
+          <div class="flex items-baseline justify-between gap-2">
+            <h2 class="text-sm font-semibold">Tasks pipeline</h2>
+            <UButton
+              to="/tasks"
+              size="xs"
+              variant="ghost"
+              label="Open tasks"
+            />
+          </div>
+        </template>
+        <FunnelBar
+          :steps="[
+            { label: 'All tasks', value: counts?.tasks ?? 0, accent: 'amber' },
+            { label: 'Open now', value: counts?.openTasks ?? 0, accent: 'rose' },
+            {
+              label: 'Due next',
+              value: recentTasks.length,
+              hint: 'Earliest due dates',
+              accent: 'blue',
+            },
+          ]"
+        />
+        <UButton
+          to="/tasks"
+          size="xs"
+          variant="soft"
+          label="Work the queue"
+          icon="i-lucide-list-checks"
+          class="mt-3"
+        />
+      </UCard>
+    </div>
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
       <UCard>
