@@ -102,10 +102,13 @@ export default defineEventHandler(async (event) => {
       branch,
       zone: null,
       area: isMinistry
-        ? (branch ? null : ((form as { area?: string }).area ?? null))
+        ? branch
+          ? null
+          : ((form as { area?: string }).area ?? null)
         : ((form as { area: string }).area ?? null),
       leader_person: (form as { leader_person?: string | null }).leader_person ?? null,
-      description: ((form as { description?: string | null }).description ?? null) as string | null,
+      description: ((form as { description?: string | null }).description ?? null) as
+        string | null,
       status: 'active',
     })
   } catch (cause) {

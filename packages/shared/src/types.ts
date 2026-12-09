@@ -122,11 +122,7 @@ export interface ConferenceCentre {
  * fall back to name matching, so old rows keep working.
  */
 export type SundaySchoolLevel =
-  | 'elementary'
-  | 'intermediate'
-  | 'adult'
-  | 'sign_language'
-  | 'nursing_parent';
+  'elementary' | 'intermediate' | 'adult' | 'sign_language' | 'nursing_parent'
 
 export interface SundaySchoolClass {
   id: string
@@ -138,9 +134,9 @@ export interface SundaySchoolClass {
   students_count: number | null
   status: 'active' | 'inactive'
   /** Round-4 level + sub-class linkage (absent on pre-round-4 rows). */
-  level?: SundaySchoolLevel | null;
-  parent_class?: string | null;
-  language?: string | null;
+  level?: SundaySchoolLevel | null
+  parent_class?: string | null
+  language?: string | null
 }
 
 /** AVS centre — a weekday/school-based outreach centre (§2.7). */

@@ -222,14 +222,18 @@ const filteredRequests = computed(() => {
   const term = requestSearch.value.trim().toLowerCase()
   if (!term) return requests.value
   return requests.value.filter((row: LeaveRow) =>
-    String(row.requester_name ?? '').toLowerCase().includes(term),
+    String(row.requester_name ?? '')
+      .toLowerCase()
+      .includes(term),
   )
 })
 const filteredApprovals = computed(() => {
   const term = requestSearch.value.trim().toLowerCase()
   if (!term) return approvals.value
   return approvals.value.filter((row: LeaveRow) =>
-    String(row.requester_name ?? '').toLowerCase().includes(term),
+    String(row.requester_name ?? '')
+      .toLowerCase()
+      .includes(term),
   )
 })
 

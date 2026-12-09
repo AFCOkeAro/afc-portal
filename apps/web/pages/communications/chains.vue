@@ -193,7 +193,10 @@ async function saveStep(): Promise<void> {
           quiet-hours rule. Not a scheduled run. Steps edit in place below.
         </p>
         <WorkflowTriggerChain :chain="chain" />
-        <div v-if="canEditChain" class="mt-4 border-t border-gray-100 pt-4 dark:border-gray-800">
+        <div
+          v-if="canEditChain"
+          class="mt-4 border-t border-gray-100 pt-4 dark:border-gray-800"
+        >
           <h3 class="text-sm font-semibold">Edit steps</h3>
           <ul class="mt-2 space-y-2">
             <li
@@ -236,10 +239,18 @@ async function saveStep(): Promise<void> {
               <UInput v-model="stepForm.wait" inputmode="numeric" class="w-full" />
             </UFormField>
             <UFormField label="Channel">
-              <UCheckbox v-model="stepForm.channelOn" label="Channel enabled" name="step-channel" />
+              <UCheckbox
+                v-model="stepForm.channelOn"
+                label="Channel enabled"
+                name="step-channel"
+              />
             </UFormField>
             <UFormField label="Active">
-              <UCheckbox v-model="stepForm.active" label="Step active" name="step-active" />
+              <UCheckbox
+                v-model="stepForm.active"
+                label="Step active"
+                name="step-active"
+              />
             </UFormField>
           </div>
         </template>

@@ -4386,12 +4386,14 @@ watch(
                       {{ formatDay(registration.created_at) }}
                     </td>
                     <td class="hidden px-3 py-3 xl:table-cell">
-                      <div class="flex flex-wrap gap-1" aria-label="Confirmation receipts">
+                      <div
+                        class="flex flex-wrap gap-1"
+                        aria-label="Confirmation receipts"
+                      >
                         <UBadge
                           v-if="
-                            (
-                              registration as unknown as Record<string, unknown>
-                            ).ticket_email_sent_at
+                            (registration as unknown as Record<string, unknown>)
+                              .ticket_email_sent_at
                           "
                           color="success"
                           variant="subtle"
@@ -4401,9 +4403,8 @@ watch(
                         </UBadge>
                         <UBadge
                           v-if="
-                            (
-                              registration as unknown as Record<string, unknown>
-                            ).ticket_whatsapp_sent_at
+                            (registration as unknown as Record<string, unknown>)
+                              .ticket_whatsapp_sent_at
                           "
                           color="success"
                           variant="subtle"
@@ -4413,12 +4414,10 @@ watch(
                         </UBadge>
                         <span
                           v-if="
-                            !(
-                              registration as unknown as Record<string, unknown>
-                            ).ticket_email_sent_at &&
-                            !(
-                              registration as unknown as Record<string, unknown>
-                            ).ticket_whatsapp_sent_at
+                            !(registration as unknown as Record<string, unknown>)
+                              .ticket_email_sent_at &&
+                            !(registration as unknown as Record<string, unknown>)
+                              .ticket_whatsapp_sent_at
                           "
                           class="text-xs text-gray-400"
                           >&mdash;</span

@@ -108,11 +108,9 @@ async function seedMinistries(): Promise<void> {
       groupArea.value !== ''
         ? groupArea.value
         : ((areaOptions.value[0]?.value as string | undefined) ?? '')
-    const res = await api.post<{ data: Array<{ unit: string; linked: number; skipped: number }> }>(
-      '/api/departments/seed-ministries',
-      {},
-      { query: areaId ? { area: areaId } : {} },
-    )
+    const res = await api.post<{
+      data: Array<{ unit: string; linked: number; skipped: number }>
+    }>('/api/departments/seed-ministries', {}, { query: areaId ? { area: areaId } : {} })
     const parts = (res.data ?? []).map(
       (r: { unit: string; linked: number }) => `${r.unit}: ${r.linked} linked`,
     )
@@ -166,7 +164,9 @@ async function submitGroup(): Promise<void> {
   ) {
     groupIsError.value = true
     groupMessage.value =
-      kind === 'group' ? 'Name, code and area are required.' : 'Name and code are required.'
+      kind === 'group'
+        ? 'Name, code and area are required.'
+        : 'Name and code are required.'
     return
   }
   groupSaving.value = true
@@ -290,11 +290,7 @@ const createBranchOptions = computed(() => [
               class="w-full"
             />
           </UFormField>
-          <UFormField
-            v-if="createKind === 'group'"
-            label="Area"
-            required
-          >
+          <UFormField v-if="createKind === 'group'" label="Area" required>
             <EntitySelect
               v-model="groupArea"
               :items="areaOptions"

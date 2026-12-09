@@ -146,12 +146,7 @@ function minutesTitle(row: Record<string, unknown>): string {
         <template #header>
           <div class="flex items-baseline justify-between gap-2">
             <h2 class="text-sm font-semibold">Tasks pipeline</h2>
-            <UButton
-              to="/tasks"
-              size="xs"
-              variant="ghost"
-              label="Open tasks"
-            />
+            <UButton to="/tasks" size="xs" variant="ghost" label="Open tasks" />
           </div>
         </template>
         <FunnelBar
@@ -187,8 +182,16 @@ function minutesTitle(row: Record<string, unknown>): string {
         </template>
         <ProgressMeter
           :segments="[
-            { label: 'Transfers on record', value: counts?.transfers ?? 0, accent: 'amber' },
-            { label: 'Departments holding them', value: counts?.departments ?? 0, accent: 'rose' },
+            {
+              label: 'Transfers on record',
+              value: counts?.transfers ?? 0,
+              accent: 'amber',
+            },
+            {
+              label: 'Departments holding them',
+              value: counts?.departments ?? 0,
+              accent: 'rose',
+            },
           ]"
           :headline="String(counts?.transfers ?? '—')"
           hint="monetary moves this scope"
@@ -217,7 +220,11 @@ function minutesTitle(row: Record<string, unknown>): string {
         <ProgressMeter
           :segments="[
             { label: 'Departments', value: counts?.departments ?? 0, accent: 'rose' },
-            { label: 'Open tasks to staff', value: counts?.openTasks ?? 0, accent: 'green' },
+            {
+              label: 'Open tasks to staff',
+              value: counts?.openTasks ?? 0,
+              accent: 'green',
+            },
           ]"
           :headline="String(counts?.departments ?? '—')"
           hint="ministries, groups and classes"

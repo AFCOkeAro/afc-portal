@@ -13,7 +13,9 @@ const api = useApi()
 const permissions = usePermissions()
 const { branchOptions } = useBranchOptions()
 const canCreate = computed(() => permissions.can(COLLECTIONS.tasks, 'create'))
-const canEditChains = computed(() => permissions.can(COLLECTIONS.communications, 'create'))
+const canEditChains = computed(() =>
+  permissions.can(COLLECTIONS.communications, 'create'),
+)
 const openTemplate = ref<string | null>(null)
 const applyForm = ref<Record<string, { branch: string; baseDate: string }>>({})
 const applying = ref(false)
@@ -60,7 +62,6 @@ async function applyTemplate(id: string): Promise<void> {
     applying.value = false
   }
 }
-
 </script>
 
 <template>
@@ -139,6 +140,5 @@ async function applyTemplate(id: string): Promise<void> {
       <p v-if="applyDone !== ''" class="mt-3 text-sm text-green-700">{{ applyDone }}</p>
       <p v-if="applyError !== ''" class="mt-3 text-sm text-red-600">{{ applyError }}</p>
     </section>
-
   </div>
 </template>
