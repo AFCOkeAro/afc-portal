@@ -62,6 +62,16 @@ const canEdit = computed(() => permissions.can(COLLECTIONS.peopleDepartments, 'c
 const canManageDept = computed(() => permissions.can(COLLECTIONS.departments, 'update'))
 
 const showEditDept = ref(false)
+function openEditDept(): void {
+  editDeptForm.value = {
+    name: department.value?.name ?? '',
+    description: (department.value?.description as string | null) ?? '',
+    status: department.value?.status ?? 'active',
+  }
+  editDeptError.value = ''
+  showEditDept.value = true
+}
+
 const showArchiveDept = ref(false)
 const editDeptForm = ref({ name: '', description: '', status: 'active' as string })
 const editDeptError = ref('')
@@ -306,16 +316,7 @@ function formatDate(value: string | null | undefined): string {
                   variant="ghost"
                   icon="i-lucide-pencil"
                   label="Edit"
-                  @click="
-                    editDeptForm = {
-                      name: department.name ?? '',
-                      description: (department.description as string | null) ?? '',
-                      status: department.status ?? 'active',
-                    }
-                    editDeptError = ''
-                    showEditDept = true
-                  "
-                />
+                  @click="openEditDept"
                 <UButton
                   v-if="department.status === 'active'"
                   size="xs"

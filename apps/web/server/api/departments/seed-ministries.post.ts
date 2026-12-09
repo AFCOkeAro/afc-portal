@@ -45,7 +45,7 @@ const UNITS = [
     type: 'worship',
     match: /^chorister/i,
   },
-] as const
+] as const satisfies ReadonlyArray<{ key: string; name: string; code: string; type: string; match: RegExp }>
 
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
