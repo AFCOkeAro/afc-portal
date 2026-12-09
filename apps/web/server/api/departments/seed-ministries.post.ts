@@ -97,22 +97,17 @@ export default defineEventHandler(async (event) => {
         ? String(existing.data[0].id)
         : String(
             (
-              await createItem<Record<string, unknown>>(
-                event,
-                scope,
-                'departments',
-                {
-                  name: unit.name,
-                  code: unit.code,
-                  department_type: unit.type,
-                  branch: null,
-                  zone: null,
-                  area,
-                  leader_person: null,
-                  description: `${unit.name} ministry unit (seeded UX round 4).`,
-                  status: 'active',
-                },
-              )
+              await createItem<Record<string, unknown>>(event, scope, 'departments', {
+                name: unit.name,
+                code: unit.code,
+                department_type: unit.type,
+                branch: null,
+                zone: null,
+                area,
+                leader_person: null,
+                description: `${unit.name} ministry unit (seeded UX round 4).`,
+                status: 'active',
+              })
             ).id,
           )
     // Auto-assign: every person whose worker_roles prefix matches.

@@ -309,11 +309,10 @@ function formatDate(value: string | null | undefined): string {
                   @click="
                     editDeptForm = {
                       name: department.name ?? '',
-                      description:
-                        (department.description as string | null) ?? '',
+                      description: (department.description as string | null) ?? '',
                       status: department.status ?? 'active',
-                    };
-                    editDeptError = '';
+                    }
+                    editDeptError = ''
                     showEditDept = true
                   "
                 />
