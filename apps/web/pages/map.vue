@@ -144,7 +144,7 @@ const visibleNodes = computed(() =>
 )
 
 const zoneNameById = computed(
-  () => new Map(nodes.value.filter((n) => n.kind === 'zone').map((n) => [n.id, n.name] as const)),
+  () => new Map(nodes.value.filter((n) => n.kind === 'zone').map((n: MapNode) => [n.id, n.name] as const),
 )
 const areaNameById = computed(
   () => new Map(nodes.value.filter((n) => n.kind === 'area').map((n) => [n.id, n.name] as const)),

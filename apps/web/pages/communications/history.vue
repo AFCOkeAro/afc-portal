@@ -58,7 +58,7 @@ function setView(next: CommsView): void {
 
 watch(
   () => route.query.view,
-  (next) => {
+  (next: unknown) => {
     const value = Array.isArray(next) ? next[0] : next
     if ((value === 'messages' || value === 'deliveries') && value !== view.value) {
       view.value = value

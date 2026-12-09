@@ -73,7 +73,7 @@ function redo(): void {
 
 watch(
   () => props.modelValue,
-  (value) => {
+  (value: string) => {
     // External resets (form clear, record switch) are not undo steps.
     if ((value ?? '') !== lastCommitted) {
       past.value = []
@@ -82,6 +82,12 @@ watch(
     }
   },
 )
+
+/** Element text: innerText when available (rich layout), else textContent. */
+function elText(el: Element): string {
+  const rich = el as HTMLElement
+  return typeof rich.innerText === 'string' ? rich.innerText : (el.textContent ?? '')
+}
 
 /** Rich area -> markdown: read the rendered DOM back into markdown. */
 function richToMarkdown(root: HTMLElement): string {
@@ -103,16 +109,16 @@ function richToMarkdown(root: HTMLElement): string {
     }
     if (/^h[1-3]$/.test(tag)) {
       const level = Number(tag.slice(1))
-      push(`${'#'.repeat(level)} ${node.innerText.trim()}`)
+      push(`${'#'.repeat(level)} ${elText(node).trim()}`)
       continue
     }
     if (tag === 'ul') {
       for (const li of Array.from(node.querySelectorAll(':scope > li'))) {
         const checked = li.querySelector('input[type="checkbox"]')
         if (checked) {
-          push(`- [${(checked as HTMLInputElement).checked ? 'x' : ' '}] ${li.innerText.trim()}`)
+          push(`- [${(checked as HTMLInputElement).checked ? 'x' : ' '}] ${elText(li).trim()}`)
         } else {
-          push(`- ${li.innerText.trim()}`)
+          push(`- ${elText(li).trim()}`)
         }
       }
       continue
@@ -120,20 +126,20 @@ function richToMarkdown(root: HTMLElement): string {
     if (tag === 'ol') {
       let index = 1
       for (const li of Array.from(node.querySelectorAll(':scope > li'))) {
-        push(`${index}. ${li.innerText.trim()}`)
+        push(`${index}. ${elText(li).trim()}`)
         index += 1
       }
       continue
     }
     if (tag === 'blockquote') {
-      for (const line of node.innerText.split('\n')) {
+      for (const line of elText(node).split('\n')) {
         const text = line.trim()
         if (text) push(`> ${text}`)
       }
       continue
     }
     if (tag === 'pre') {
-      push(`\`\`\`${node.innerText.replace(/\n$/, '')}\`\`\``)
+      push(`\`\`\`${elText(node).replace(/\n$/, '')}\`\`\``)
       continue
     }
     if (tag === 'table') {
