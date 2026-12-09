@@ -358,6 +358,14 @@ const statusOptions = [
                           {{ row.provider_message_id || '—' }}
                         </dd>
                       </div>
+                      <div>
+                        <dt class="font-medium text-gray-500 dark:text-gray-400">
+                          Event
+                        </dt>
+                        <dd class="mt-0.5 text-gray-700 dark:text-gray-300">
+                          {{ row.event_title ?? row.communication_source ?? '—' }}
+                        </dd>
+                      </div>
                       <div class="sm:col-span-2">
                         <dt class="font-medium text-gray-500 dark:text-gray-400">
                           Failure detail

@@ -137,7 +137,13 @@ async function load(): Promise<void> {
             },
           })
           .then((res) => {
-            celebrations.value = (res.data ?? []).slice(0, 5)
+            const rows = (res.data ?? []).filter(
+              (item: CalendarItem) => item.date >= todayKey(),
+            )
+            rows.sort((a: CalendarItem, b: CalendarItem) =>
+              a.date < b.date ? -1 : a.date > b.date ? 1 : 0,
+            )
+            celebrations.value = rows.slice(0, 15)
           })
           .catch(() => {
             celebrations.value = []

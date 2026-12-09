@@ -229,6 +229,11 @@ function formatTime(startsAt: string | null | undefined): string | null {
   return startsAt.slice(11, 16)
 }
 
+/** A day past the first of a multi-day span: title renders once. */
+function isContinuation(item: CalendarViewItem): boolean {
+  return (item.day_index ?? 1) > 1
+}
+
 function rangeLabel(item: CalendarViewItem): string | null {
   return item.total_days && item.day_index
     ? `Day ${item.day_index}/${item.total_days}`
@@ -447,33 +452,43 @@ function isToday(iso: string): boolean {
                   v-for="item in itemsOn(iso).slice(0, 3)"
                   :key="`${item.item_type}-${item.id}`"
                   class="truncate rounded border-l-2 px-1 text-xs"
-                  :class="typeMeta(item.item_type).bar"
+                  :class="[
+                    typeMeta(item.item_type).bar,
+                    isContinuation(item) ? 'rounded-t-none border-t-0' : '',
+                  ]"
                 >
-                  <slot name="row" :item="item">
-                    <span
-                      :class="[
-                        'flex items-center gap-1 truncate rounded px-1.5 py-0.5 font-medium',
-                        calendarPillClass(item.item_type),
-                      ]"
-                    >
-                      <UIcon
-                        :name="typeMeta(item.item_type).icon"
-                        class="size-3 shrink-0"
-                      />
-                      <NuxtLink
-                        v-if="item.href"
-                        :to="item.href"
-                        class="min-w-0 truncate hover:underline"
-                        >{{ item.title }}</NuxtLink
-                      >
-                      <span v-else class="min-w-0 truncate">{{ item.title }}</span>
+                  <span
+                    v-if="isContinuation(item)"
+                    class="flex items-center gap-1 truncate rounded px-1.5 py-0.5 text-[10px] opacity-75"
+                    >↳ continued · Day {{ item.day_index }}/{{ item.total_days }}</span
+                  >
+                  <template v-else>
+                    <slot name="row" :item="item">
                       <span
-                        v-if="rangeLabel(item)"
-                        class="ml-auto shrink-0 text-[10px] opacity-75"
-                        >{{ item.day_index }}/{{ item.total_days }}</span
+                        :class="[
+                          'flex items-center gap-1 truncate rounded px-1.5 py-0.5 font-medium',
+                          calendarPillClass(item.item_type),
+                        ]"
                       >
-                    </span>
-                  </slot>
+                        <UIcon
+                          :name="typeMeta(item.item_type).icon"
+                          class="size-3 shrink-0"
+                        />
+                        <NuxtLink
+                          v-if="item.href"
+                          :to="item.href"
+                          class="min-w-0 truncate hover:underline"
+                          >{{ item.title }}</NuxtLink
+                        >
+                        <span v-else class="min-w-0 truncate">{{ item.title }}</span>
+                        <span
+                          v-if="rangeLabel(item)"
+                          class="ml-auto shrink-0 text-[10px] opacity-75"
+                          >{{ item.day_index }}/{{ item.total_days }}</span
+                        >
+                      </span>
+                    </slot>
+                  </template>
                 </li>
               </ul>
               <button
@@ -516,38 +531,54 @@ function isToday(iso: string): boolean {
                 v-for="item in itemsOn(iso)"
                 :key="`${item.item_type}-${item.id}`"
                 class="rounded-md px-1.5 py-1 text-xs"
-                :class="typeMeta(item.item_type).pill"
+                :class="[
+                  typeMeta(item.item_type).pill,
+                  isContinuation(item) ? '-mt-1 rounded-t-none border-t-0 pt-0.5' : '',
+                  item.day_index && item.total_days && item.day_index < item.total_days
+                    ? '-mb-1 rounded-b-none pb-0.5'
+                    : '',
+                ]"
               >
-                <span class="mb-0.5 flex items-center gap-1">
-                  <UIcon :name="typeMeta(item.item_type).icon" class="size-3 shrink-0" />
-                  <span
-                    v-if="formatTime(item.starts_at)"
-                    class="font-mono text-gray-500 dark:text-gray-400"
-                  >
-                    {{ formatTime(item.starts_at) }}
-                  </span>
-                </span>
-                <slot name="row" :item="item">
-                  <span
-                    :class="[
-                      'block truncate rounded px-1.5 py-0.5 font-medium',
-                      calendarPillClass(item.item_type),
-                    ]"
-                  >
-                    <NuxtLink
-                      v-if="item.href"
-                      :to="item.href"
-                      class="block truncate hover:underline"
-                      >{{ item.title }}</NuxtLink
-                    >
-                    <span v-else class="block truncate">{{ item.title }}</span>
-                  </span>
-                </slot>
                 <span
-                  v-if="rangeLabel(item)"
-                  class="ml-1 text-[10px] font-medium opacity-75"
-                  >{{ rangeLabel(item) }}</span
+                  v-if="isContinuation(item)"
+                  class="block truncate text-[10px] opacity-75"
+                  >↳ continued · Day {{ item.day_index }}/{{ item.total_days }}</span
                 >
+                <template v-else>
+                  <span class="mb-0.5 flex items-center gap-1">
+                    <UIcon
+                      :name="typeMeta(item.item_type).icon"
+                      class="size-3 shrink-0"
+                    />
+                    <span
+                      v-if="formatTime(item.starts_at)"
+                      class="font-mono text-gray-500 dark:text-gray-400"
+                    >
+                      {{ formatTime(item.starts_at) }}
+                    </span>
+                  </span>
+                  <slot name="row" :item="item">
+                    <span
+                      :class="[
+                        'block truncate rounded px-1.5 py-0.5 font-medium',
+                        calendarPillClass(item.item_type),
+                      ]"
+                    >
+                      <NuxtLink
+                        v-if="item.href"
+                        :to="item.href"
+                        class="block truncate hover:underline"
+                        >{{ item.title }}</NuxtLink
+                      >
+                      <span v-else class="block truncate">{{ item.title }}</span>
+                    </span>
+                  </slot>
+                  <span
+                    v-if="rangeLabel(item)"
+                    class="ml-1 text-[10px] font-medium opacity-75"
+                    >{{ rangeLabel(item) }}</span
+                  >
+                </template>
               </li>
             </ul>
             <p v-if="itemsOn(iso).length === 0" class="mt-2 text-[11px] text-gray-400">

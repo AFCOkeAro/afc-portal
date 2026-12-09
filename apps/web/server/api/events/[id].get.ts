@@ -85,6 +85,8 @@ const REGISTRATION_FIELDS = [
   'payment_reference',
   'ticket_code',
   'registration_status',
+  'ticket_email_sent_at',
+  'ticket_whatsapp_sent_at',
   'participant_category',
   'extra_categories',
   'source',

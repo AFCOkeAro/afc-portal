@@ -4325,6 +4325,11 @@ watch(
                       header-class="hidden lg:table-cell"
                       @sort="toggleRegSort"
                     />
+                    <th
+                      class="hidden px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-gray-500 xl:table-cell dark:text-gray-400"
+                    >
+                      Confirmed
+                    </th>
                     <SortableTh
                       label="Type"
                       sort-key="participant_category"
@@ -4374,6 +4379,45 @@ watch(
                       class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 lg:table-cell"
                     >
                       {{ formatDay(registration.created_at) }}
+                    </td>
+                    <td class="hidden px-3 py-3 xl:table-cell">
+                      <div
+                        class="flex flex-wrap gap-1"
+                        aria-label="Confirmation receipts"
+                      >
+                        <UBadge
+                          v-if="
+                            (registration as unknown as Record<string, unknown>)
+                              .ticket_email_sent_at
+                          "
+                          color="success"
+                          variant="subtle"
+                          title="Registration email received"
+                        >
+                          ✉ Email
+                        </UBadge>
+                        <UBadge
+                          v-if="
+                            (registration as unknown as Record<string, unknown>)
+                              .ticket_whatsapp_sent_at
+                          "
+                          color="success"
+                          variant="subtle"
+                          title="WhatsApp ticket received"
+                        >
+                          ✆ WhatsApp
+                        </UBadge>
+                        <span
+                          v-if="
+                            !(registration as unknown as Record<string, unknown>)
+                              .ticket_email_sent_at &&
+                            !(registration as unknown as Record<string, unknown>)
+                              .ticket_whatsapp_sent_at
+                          "
+                          class="text-xs text-gray-400"
+                          >—</span
+                        >
+                      </div>
                     </td>
                     <td class="px-3 py-3">
                       <div class="flex flex-wrap gap-1">
