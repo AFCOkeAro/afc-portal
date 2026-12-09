@@ -5,7 +5,7 @@ import {
   requireCan,
   throwValidation,
   updateItem,
-} from '../../utils/portal'
+} from '../../../utils/portal'
 
 /**
  * POST /api/departments/:id/archive — archive a department (UX round 4).

@@ -17,7 +17,7 @@ import { writeOfficeAudit } from '../../utils/office'
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'tasks', 'update')
-  const role = scope.session.staffRole
+  const role = scope.session.user.staffRole
   if (role !== 'super_admin' && role !== 'area_admin') {
     throw createError({
       statusCode: 403,

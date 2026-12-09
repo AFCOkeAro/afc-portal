@@ -29,9 +29,16 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
-  await findScopedItem<Record<string, unknown>>(event, scope, 'departments', id, {
-    fields: ['id'],
-  })
+  const row = await findScopedItem<Record<string, unknown>>(
+    event,
+    scope,
+    'departments',
+    id,
+    {
+      fields: ['id'],
+    },
+  )
+  void row
 
   const patch: Record<string, unknown> = {}
   if (form.name !== undefined) patch.name = form.name
