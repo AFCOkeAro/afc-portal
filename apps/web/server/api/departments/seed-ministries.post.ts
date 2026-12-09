@@ -1,7 +1,4 @@
-import {
-  departmentMinistryCreateSchema,
-  normalizePersonTags,
-} from '@afc/shared'
+import { departmentMinistryCreateSchema, normalizePersonTags } from '@afc/shared'
 
 // Unit shape mirrors departmentMinistryCreateSchema (minus area): the
 // registry type guards the seed payload if a unit ever fans out
@@ -53,7 +50,13 @@ const UNITS = [
     type: 'worship',
     match: /^chorister/i,
   },
-] as const satisfies ReadonlyArray<{ key: string; name: string; code: string; type: string; match: RegExp }>
+] as const satisfies ReadonlyArray<{
+  key: string
+  name: string
+  code: string
+  type: string
+  match: RegExp
+}>
 
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
