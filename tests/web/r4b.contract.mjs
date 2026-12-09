@@ -129,12 +129,12 @@ describe('workflows are templates; chains edit steps', () => {
       existsSync(
         path.join(
           root,
-          'apps/web/server/api/workflows/trigger-chain/steps/[id].patch.ts',
+          'apps/web/server/api/workflows/trigger-chain-steps.patch.ts',
         ),
       ),
     )
     assert.match(
-      codeOf('apps/web/server/api/workflows/trigger-chain/steps/[id].patch.ts'),
+      codeOf('apps/web/server/api/workflows/trigger-chain-steps.patch.ts'),
       /campaign_steps/,
     )
   })
