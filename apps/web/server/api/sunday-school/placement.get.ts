@@ -41,8 +41,7 @@ export default defineEventHandler(async (event) => {
   requireCan(scope, 'sunday_school_classes', 'read')
 
   const query = getQuery(event)
-  const branch =
-    typeof query.branch === 'string' && query.branch.length > 0 ? query.branch : undefined
+  const branch = typeof query.branch === 'string' && query.branch.length > 0 ? query.branch : undefined
 
   const classes = await listItems<Record<string, unknown>>(
     event,
@@ -55,29 +54,16 @@ export default defineEventHandler(async (event) => {
       limit: -1,
     },
   )
-  const classesForBranch = (classes.data ?? []).filter(
-    (c) => String(c.status ?? 'active') === 'active',
-  )
+  const classesForBranch = (classes.data ?? []).filter((c) => String(c.status ?? 'active') === 'active')
 
   const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
     filter: branch ? { branch: { _eq: branch } } : scopeFilter(scope),
-    fields: [
-      'id',
-      'first_name',
-      'last_name',
-      'preferred_name',
-      'date_of_birth',
-      'branch',
-      'tags',
-    ],
+    fields: ['id', 'first_name', 'last_name', 'preferred_name', 'date_of_birth', 'branch', 'tags'],
     sort: 'last_name,first_name',
     limit: -1,
   }).catch(() => ({ data: [] as Record<string, unknown>[] }))
 
-  const buckets: Record<
-    string,
-    Array<{ id: string; name: string; age: number | null }>
-  > = {
+  const buckets: Record<string, Array<{ id: string; name: string; age: number | null }>> = {
     elementary: [],
     intermediate: [],
     adult: [],
@@ -91,13 +77,10 @@ export default defineEventHandler(async (event) => {
     const last = String((person as Record<string, unknown>).last_name ?? '')
     const preferred = String((person as Record<string, unknown>).preferred_name ?? '')
     const name = preferred || [first, last].filter(Boolean).join(' ') || 'Unnamed'
-    const age = ageYears(
-      (person as Record<string, unknown>).date_of_birth as string | null,
-    )
+    const age = ageYears((person as Record<string, unknown>).date_of_birth as string | null)
     const tags = Array.isArray((person as Record<string, unknown>).tags)
-      ? ((person as Record<string, unknown>).tags as unknown[]).map((t) =>
-          String(t).toLowerCase(),
-        )
+      ? ((person as Record<string, unknown>).tags as unknown[])
+          .map((t) => String(t).toLowerCase())
       : []
     let level = levelForAge(age)
     if (canSeeTags) {

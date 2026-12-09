@@ -28,7 +28,9 @@ export const DEPARTMENT_MEMBER_ROLES = [
 ] as const
 
 /** Board-managed ministry types from data-model §2.2. Ministries are created
- *  once by the area team and edited freely after. */
+ *  once by the area team and then edited freely in the app (name,
+ *  description, status, leader) — placement (branch/zone/area) and type
+ *  never move through the app. */
 export const DEPARTMENT_MINISTRY_TYPES = [
   'worship',
   'welfare',
@@ -78,7 +80,7 @@ export const departmentGroupCreateSchema = z.object({
 })
 export type DepartmentGroupCreate = z.infer<typeof departmentGroupCreateSchema>
 
-/** Create a ministry unit (board-shaped §2.2 types, app-editable after).
+/** Create a ministry unit (board-shaped types, app-editable after).
  *  Branch-set or area-wide (branch null); the area team seeds the five
  *  ministry units (Teacher, Usher, AVS, Minister, Chorister) once. */
 export const departmentMinistryCreateSchema = z.object({
@@ -114,7 +116,6 @@ export const departmentGroupPatchSchema = z.object({
   status: z.enum(['active', 'inactive']).optional(),
   leader_person: uuidSchema.nullable().optional(),
 })
-
 export type DepartmentGroupPatch = z.infer<typeof departmentGroupPatchSchema>
 
 /** Archive (soft-delete) a department: status flip only. Rows never delete. */

@@ -10,13 +10,12 @@ import {
 } from '../../utils/portal'
 
 /**
- * PATCH /api/departments/:id — edit a group (AFC-758). Groups only: any
- * other department_type is refused with a named code (board-managed types
- * never move through the app). Editable: name, description, status, and
- * leader. A leader change demotes the previous active leaders to member
- * and links the new leader (reactivating their row when one exists).
- * Scope placement and type never move here. Failures carry { code, fields },
- * never a bare 500.
+ * PATCH /api/departments/:id — edit a group or ministry (UX round 4).
+ * Editable: name, code, description, status, and leader. A leader change
+ * demotes the previous active leaders to member and links the new leader
+ * (reactivating their row when one exists). Scope placement (branch /
+ * zone / area) and department_type never move here. Failures carry
+ * { code, fields }, never a bare 500.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -30,25 +29,13 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
-  const row = await findScopedItem<Record<string, unknown>>(
-    event,
-    scope,
-    'departments',
-    id,
-    {
-      fields: ['id', 'department_type'],
-    },
-  )
-  if (row.department_type !== 'group') {
-    throw createError({
-      statusCode: 403,
-      statusMessage: 'Only groups can be edited here — departments are board-managed',
-      data: { code: 'not_a_group', fields: {} },
-    })
-  }
+  await findScopedItem<Record<string, unknown>>(event, scope, 'departments', id, {
+    fields: ['id'],
+  })
 
   const patch: Record<string, unknown> = {}
   if (form.name !== undefined) patch.name = form.name
+  if (form.code !== undefined) patch.code = form.code
   if (form.description !== undefined) patch.description = form.description
   if (form.status !== undefined) patch.status = form.status
   if (form.leader_person !== undefined) patch.leader_person = form.leader_person

@@ -5,7 +5,7 @@ import {
   requireCan,
   throwValidation,
   updateItem,
-} from '../../../utils/portal'
+} from '../../utils/portal'
 
 /**
  * POST /api/departments/:id/archive — archive a department (UX round 4).
@@ -21,9 +21,7 @@ export default defineEventHandler(async (event) => {
   if (!id) {
     throw createError({ statusCode: 400, statusMessage: 'A department id is required' })
   }
-  const parsed = departmentArchiveSchema.safeParse(
-    (await readBody(event).catch(() => ({}))) ?? {},
-  )
+  const parsed = departmentArchiveSchema.safeParse((await readBody(event).catch(() => ({}))) ?? {})
   if (!parsed.success) throwValidation(parsed.error)
 
   await findScopedItem<Record<string, unknown>>(event, scope, 'departments', id, {
