@@ -435,7 +435,7 @@
     setPublicFlyerLink(data.event && data.event.slug)
     applyFlyerTemplate(data.flyer)
     prefillFlyer()
-    if (!flyerOnly) addInviteRow()
+    if (!flyerOnly) ensureInviteRow()
   }
 
   function setPublicFlyerLink(slug) {
@@ -480,19 +480,19 @@
           showTicketNotFound()
           return
         }
-        // A network/upstream failure is not proof that the ticket is valid, so
-        // do not draw another event's static flyer. Keep the card hidden and
-        // ask the user to retry.
-        hideTicketSections()
-        if (ticketCard) ticketCard.hidden = true
-        if (inviteCard) inviteCard.hidden = true
-        if (flyerCard) flyerCard.hidden = true
-        if (eventTitleEl) eventTitleEl.textContent = ''
-        if (eventDateEl) eventDateEl.textContent = ''
-        if (eventLocationEl) eventLocationEl.textContent = ''
+        // One retry: a challenge or blip often clears on the second attempt.
+        // After that keep everything visible: the server-rendered code and QR,
+        // the default invite row and the default flyer all work without the
+        // context payload. Hiding the ticket strip here is what produced the
+        // "blank" confirmation page.
+        if (!loadContext.retried) {
+          loadContext.retried = true
+          setTimeout(loadContext, 8000)
+          return
+        }
         if (fallbackEl) {
           fallbackEl.textContent =
-            'We could not load your ticket details. Refresh the page or use the link in your confirmation email.'
+            'Live event details could not load. Your ticket code above is still valid: refresh the page or use the link in your confirmation email.'
           fallbackEl.hidden = false
         }
       })
@@ -673,6 +673,15 @@
       .finally(function () {
         if (button) button.disabled = false
       })
+  }
+
+  // One starter row even before the context payload arrives: inviting a
+  // friend needs no server data (the invite text already falls back to the
+  // static event copy). Guarded so the context arrival never doubles it.
+  function ensureInviteRow() {
+    if (!inviteTemplate || !inviteRows) return
+    if (inviteRows.children.length > 0) return
+    addInviteRow()
   }
 
   function addInviteRow() {
@@ -1566,6 +1575,10 @@
     }
     updateCalendar()
     showTicketSections()
+    if (inviteCard) inviteCard.hidden = false
+    if (flyerCard) flyerCard.hidden = false
+    prefillFlyer()
+    ensureInviteRow()
     loadContext()
   } else if (flyerOnly) {
     // Public flyer page linked to the event: no ticket code needed, stays
