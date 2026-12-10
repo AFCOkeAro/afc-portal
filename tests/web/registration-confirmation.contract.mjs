@@ -142,12 +142,12 @@ describe('receipt content: ticket, event, status, guardian copy', () => {
     assert.ok(sms.length <= 480, `sms fits one message part (${sms.length})`)
   })
 
-  it('isMinorConfirmation treats unknown as minor (safe default)', () => {
+  it('isMinorConfirmation treats unknown and youth as minor (safe default)', () => {
     assert.equal(isMinorConfirmation('child'), true)
     assert.equal(isMinorConfirmation('teen'), true)
+    assert.equal(isMinorConfirmation('youth'), true)
     assert.equal(isMinorConfirmation('unknown'), true)
     assert.equal(isMinorConfirmation('adult'), false)
-    assert.equal(isMinorConfirmation('youth'), false)
   })
 })
 

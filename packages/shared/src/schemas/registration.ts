@@ -28,8 +28,11 @@ import { dateSchema, emailSchema, optionalNote, phoneSchema } from './common'
 
 const AGE_GROUPS = ['adult', 'youth', 'teen', 'child', 'unknown'] as const
 
-/** Age groups that cannot register without a guardian (data-model §3.2). */
-export const MINOR_AGE_GROUPS = ['child', 'teen'] as const
+/** Age groups that cannot register without a guardian (data-model §3.2).
+ * Youth counts: a "youth" band plus a DOB under 18 is still a minor for
+ * consent — without this, a Youth Summit teen fails the minor-group checks
+ * while simultaneously tripping the child-group-vs-adult-DOB contradiction. */
+export const MINOR_AGE_GROUPS = ['child', 'teen', 'youth'] as const
 
 export const registrationFormSchema = z
   .object({
@@ -94,8 +97,15 @@ export const registrationFormSchema = z
 
     // A declared child age group plus an adult DOB is a contradiction, and a
     // contradiction here decides whether consent was collected. Refuse it
-    // rather than guess which of the two the registrant meant.
-    if (isMinorByGroup && form.date_of_birth && !isMinorByDate) {
+    // rather than guess which of the two the registrant meant. Youth is
+    // exempt: its band spans the 18th birthday, so a youth-band + under-18
+    // DOB is consistent (both say minor) and must travel the guardian path
+    // instead of failing here.
+    if (
+      form.age_group === 'child' &&
+      form.date_of_birth &&
+      !isMinorByDate
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['age_group'],

@@ -130,7 +130,15 @@ export interface ConfirmationLogFields {
  * when age is unstated is to assume a guardian is in the loop.
  */
 export function isMinorConfirmation(ageGroup: unknown): boolean {
-  return ageGroup === 'child' || ageGroup === 'teen' || ageGroup === 'unknown'
+  // Matches the registration schema's minor bands (child/teen/youth +
+  // unknown-without-proof): a youth-band registrant's ticket goes to the
+  // guardian phone, same as any other minor.
+  return (
+    ageGroup === 'child' ||
+    ageGroup === 'teen' ||
+    ageGroup === 'youth' ||
+    ageGroup === 'unknown'
+  )
 }
 
 function firstNameOf(name: unknown): string {

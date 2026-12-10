@@ -90,6 +90,21 @@ const eventOptions = computed(() => [
   ),
 ])
 
+interface ReviewIssue {
+  field: string
+  message: string
+}
+
+const reviewIssues = computed<ReviewIssue[]>(() => {
+  if (step.value !== 7) return []
+  const parsed = registrationFormSchema.safeParse(form)
+  if (parsed.success) return []
+  return Object.entries(collectFieldErrors(parsed.error)).map(([field, message]) => ({
+    field,
+    message: String(message),
+  }))
+})
+
 const submitting = ref(false)
 const submitted = ref<{
   ticket_code: string | null
@@ -265,6 +280,10 @@ watch(step, (value: number) => {
   if (value === 7) {
     turnstileToken.value = ''
     nextTick(() => ensureTurnstileScript())
+  } else {
+    // Leaving review discards the one-time token: a token minted for a
+    // previous visit must never silently ride a later submit.
+    turnstileToken.value = ''
   }
 })
 
@@ -329,6 +348,30 @@ function goStep(next: number): void {
   step.value = clamped
 }
 
+/** Step that owns a field: mirrors the section each input renders in. */
+function stepOfField(field: string): number {
+  if (field === 'event') return 1
+  if (field === 'registrant_first_name' || field === 'registrant_last_name') return 2
+  if (field === 'email' || field === 'phone' || field === 'consent_whatsapp') return 3
+  if (field === 'age_group' || field === 'date_of_birth') return 4
+  if (field.startsWith('guardian_')) return 5
+  if (
+    field === 'medical_notes' ||
+    field === 'allergies' ||
+    field === 'emergency_contact_name' ||
+    field === 'emergency_contact_phone'
+  )
+    return 6
+  return 7
+}
+
+/** Move to the step holding the first errored field. */
+function jumpToFirstError(fields: Record<string, string>): void {
+  let target = 7
+  for (const key of Object.keys(fields)) target = Math.min(target, stepOfField(key))
+  step.value = target
+}
+
 async function submit() {
   submitting.value = true
   errorMessage.value = null
@@ -337,7 +380,9 @@ async function submit() {
   const parsed = registrationFormSchema.safeParse(form)
   if (!parsed.success) {
     fieldErrors.value = collectFieldErrors(parsed.error)
-    errorMessage.value = 'Check the highlighted fields and submit again.'
+    jumpToFirstError(fieldErrors.value)
+    const names = Object.keys(fieldErrors.value).join(', ')
+    errorMessage.value = `Check the highlighted fields and submit again: ${names}.`
     submitting.value = false
     return
   }
@@ -363,9 +408,16 @@ async function submit() {
     }
     const body = await postRegistration(payload)
     if (!body.ok) {
-      errorMessage.value =
-        body.statusMessage || body.message || 'The registration could not be submitted.'
       fieldErrors.value = body.data?.fields ?? {}
+      const lead =
+        body.statusMessage || body.message || 'The registration could not be submitted.'
+      const names = Object.keys(fieldErrors.value).join(', ')
+      if (Object.keys(fieldErrors.value).length > 0) {
+        jumpToFirstError(fieldErrors.value)
+        errorMessage.value = `${lead} Check: ${names}.`
+      } else {
+        errorMessage.value = lead
+      }
       return
     }
     submitted.value = {
@@ -723,6 +775,27 @@ async function postRegistration(
         <!-- Step 7: review -->
         <div v-if="step === 7">
           <USeparator label="Review" />
+          <UAlert
+            v-if="reviewIssues.length > 0"
+            class="mb-3"
+            color="warning"
+            variant="subtle"
+            title="Almost there — these still need attention"
+          >
+            <template #description>
+              <ul class="list-disc pl-5">
+                <li v-for="issue in reviewIssues" :key="issue.field">
+                  <button
+                    type="button"
+                    class="underline hover:text-primary-600"
+                    @click="jumpToFirstError({ [issue.field]: issue.message })"
+                  >
+                    {{ issue.message }}
+                  </button>
+                </li>
+              </ul>
+            </template>
+          </UAlert>
           <dl class="grid grid-cols-2 gap-3 text-sm">
             <div>
               <dt class="text-gray-500">Event</dt>
@@ -771,7 +844,14 @@ async function postRegistration(
           role="alert"
         />
         <div v-if="turnstileSiteKey" class="mt-3">
-          <div ref="turnstileEl" />
+          <p class="text-sm font-medium text-gray-700 dark:text-gray-200">
+            Human verification
+          </p>
+          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+            One quick check that you are human, solved here on this final step —
+            nothing to do on steps 1–6.
+          </p>
+          <div ref="turnstileEl" class="mt-2" />
           <p v-if="turnstileFailed" class="mt-1 text-xs text-gray-500">
             Verification could not load. Check your connection, then submit — you can
             retry once automatically.
