@@ -39,6 +39,7 @@ $afc_qr_src = $afc_has_code
         <span class="afc-badge afc-badge--info" id="afc-ticket-status">Confirmed</span>
       </div>
       <p class="afc-meta" id="afc-confirm-fallback">If your code does not appear, open the link in your confirmation email.</p>
+      <p class="afc-meta" id="afc-confirm-script-notice" hidden>Interactive parts (invite-a-friend, flyer and calendar links) did not load. Refresh the page once — if they still do not appear, open this page in Chrome or Safari. Your ticket code above stays valid.</p>
       <p id="afc-membership-continue" hidden style="margin-top:var(--afc-space-3)">
         <a class="afc-btn afc-btn--primary" href="https://office.afcokearo.org/member/login">Sign in to finish event registration</a>
       </p>
