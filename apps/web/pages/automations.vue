@@ -38,9 +38,7 @@ const route = useRoute()
 const router = useRouter()
 const { branchOptions } = useBranchOptions()
 
-const canEditSteps = computed(() =>
-  permissions.can(COLLECTIONS.communications, 'create'),
-)
+const canEditSteps = computed(() => permissions.can(COLLECTIONS.communications, 'create'))
 const canApplyTasks = computed(() => permissions.can(COLLECTIONS.tasks, 'create'))
 
 type StudioTab = 'journeys' | 'builder' | 'preview' | 'runs' | 'checklists'
@@ -54,10 +52,11 @@ function queryTab(): StudioTab {
 }
 const activeTab = ref<StudioTab>(queryTab())
 watch(
-  () => route.query.tab,
-  (next) => {
-    if (typeof next === 'string' && (TAB_IDS as string[]).includes(next)) {
-      activeTab.value = next as StudioTab
+  () => route.query,
+  (next: typeof route.query) => {
+    const tab = next.tab
+    if (typeof tab === 'string' && (TAB_IDS as string[]).includes(tab)) {
+      activeTab.value = tab as StudioTab
     }
   },
 )
@@ -66,11 +65,36 @@ function selectTab(tab: StudioTab): void {
   router.push({ query: { ...route.query, tab } })
 }
 const studioTabs = [
-  { label: 'Journeys', icon: 'i-lucide-workflow', slot: 'journeys' as const, value: 'journeys' },
-  { label: 'Builder', icon: 'i-lucide-list-tree', slot: 'builder' as const, value: 'builder' },
-  { label: 'Preview', icon: 'i-lucide-git-branch', slot: 'preview' as const, value: 'preview' },
-  { label: 'Runs & guardrails', icon: 'i-lucide-shield-check', slot: 'runs' as const, value: 'runs' },
-  { label: 'Checklists', icon: 'i-lucide-list-checks', slot: 'checklists' as const, value: 'checklists' },
+  {
+    label: 'Journeys',
+    icon: 'i-lucide-workflow',
+    slot: 'journeys' as const,
+    value: 'journeys',
+  },
+  {
+    label: 'Builder',
+    icon: 'i-lucide-list-tree',
+    slot: 'builder' as const,
+    value: 'builder',
+  },
+  {
+    label: 'Preview',
+    icon: 'i-lucide-git-branch',
+    slot: 'preview' as const,
+    value: 'preview',
+  },
+  {
+    label: 'Runs & guardrails',
+    icon: 'i-lucide-shield-check',
+    slot: 'runs' as const,
+    value: 'runs',
+  },
+  {
+    label: 'Checklists',
+    icon: 'i-lucide-list-checks',
+    slot: 'checklists' as const,
+    value: 'checklists',
+  },
 ]
 
 /* ---- Journeys (campaign catalogue reads) ---- */
@@ -110,7 +134,7 @@ const {
     }),
   { watch: [statusFilter] },
 )
-const journeys = computed(() => journeysData.value?.data ?? [])
+const journeys = computed<JourneyRow[]>(() => journeysData.value?.data ?? [])
 const journeyItems = computed(() =>
   journeys.value.map((j) => ({ label: `${j.name} (${j.key})`, value: j.id })),
 )
@@ -174,7 +198,7 @@ interface JourneyDetail {
 }
 
 const selectedJourneyId = ref<string>('')
-watch(journeys, (rows) => {
+watch(journeys, (rows: JourneyRow[]) => {
   if (!selectedJourneyId.value && rows.length > 0) {
     selectedJourneyId.value = rows[0]?.id ?? ''
   }
@@ -192,7 +216,7 @@ const {
       : Promise.resolve({ data: null as JourneyDetail | null }),
   { watch: [selectedJourneyId] },
 )
-const detail = computed(() => detailData.value?.data ?? null)
+const detail = computed<JourneyDetail | null>(() => detailData.value?.data ?? null)
 const detailPreview = computed(
   () => detail.value?.consent_gate_preview ?? { has_run: false as const },
 )
@@ -231,7 +255,8 @@ async function saveStep(): Promise<void> {
     editingStepId.value = null
     await refreshDetail()
   } catch (cause) {
-    stepError.value = (cause as { message?: string }).message ?? 'Could not save the step.'
+    stepError.value =
+      (cause as { message?: string }).message ?? 'Could not save the step.'
   } finally {
     stepSaving.value = false
   }
@@ -315,14 +340,18 @@ async function applyTemplate(id: string): Promise<void> {
   applyError.value = ''
   applyDone.value = ''
   try {
-    const res = await api.post<{ data: { created: number } }>('/api/tasks/from-template', {
-      template: id,
-      branch: draft.branch,
-      base_date: draft.baseDate === '' ? null : draft.baseDate,
-    })
+    const res = await api.post<{ data: { created: number } }>(
+      '/api/tasks/from-template',
+      {
+        template: id,
+        branch: draft.branch,
+        base_date: draft.baseDate === '' ? null : draft.baseDate,
+      },
+    )
     applyDone.value = `Created ${res.data.created} tasks.`
   } catch (cause) {
-    applyError.value = (cause as { message?: string }).message ?? 'Could not apply the template'
+    applyError.value =
+      (cause as { message?: string }).message ?? 'Could not apply the template'
   } finally {
     applying.value = false
   }
@@ -379,9 +408,9 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
             </div>
           </template>
           <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">
-            Each journey is a trigger (the campaign key — joining a group, a weekly
-            cron, an event window) plus its steps plus the send action. New journeys
-            are board config shipped by migration, like the catalogue — ask in the
+            Each journey is a trigger (the campaign key — joining a group, a weekly cron,
+            an event window) plus its steps plus the send action. New journeys are board
+            config shipped by migration, like the catalogue — ask in the
             <NuxtLink to="/campaigns" class="underline">campaign catalogue</NuxtLink>
             review; this studio builds and runs what exists.
           </p>
@@ -393,15 +422,22 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
             :description="journeysError.message"
           />
           <div v-else-if="journeysPending" class="flex justify-center py-10">
-            <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-gray-400"
+            />
           </div>
           <p v-else-if="journeys.length === 0" class="text-sm text-gray-500">
             No journeys are seeded here yet.
           </p>
           <div v-else class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
               <thead>
-                <tr class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <tr
+                  class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                >
                   <th class="px-3 py-2 font-medium">Journey</th>
                   <th class="px-3 py-2 font-medium">Trigger key</th>
                   <th class="px-3 py-2 font-medium">Status</th>
@@ -415,7 +451,9 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
                   <td class="px-3 py-2 font-medium">{{ j.name }}</td>
                   <td class="px-3 py-2 font-mono text-xs text-gray-500">{{ j.key }}</td>
                   <td class="px-3 py-2">
-                    <UBadge :color="statusColor(j.status)" variant="subtle">{{ j.status }}</UBadge>
+                    <UBadge :color="statusColor(j.status)" variant="subtle">{{
+                      j.status
+                    }}</UBadge>
                   </td>
                   <td class="px-3 py-2 tabular-nums">{{ j.step_count }}</td>
                   <td class="px-3 py-2 text-gray-500">
@@ -457,8 +495,8 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
             </div>
           </template>
           <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">
-            Wait → channel → gate per step, on the same rows the tick worker reads.
-            Saving here moves the catalogue, the preview and the next run together.
+            Wait → channel → gate per step, on the same rows the tick worker reads. Saving
+            here moves the catalogue, the preview and the next run together.
           </p>
           <UAlert
             v-if="detailError"
@@ -468,7 +506,10 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
             :description="detailError.message"
           />
           <div v-else-if="detailPending" class="flex justify-center py-10">
-            <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-gray-400"
+            />
           </div>
           <p v-else-if="!detail" class="text-sm text-gray-500">
             Choose a journey to edit its steps.
@@ -482,14 +523,26 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
               <div class="flex items-center gap-2">
                 <span class="font-mono text-xs text-gray-500">{{ step.sequence }}</span>
                 <span class="min-w-0 flex-1 truncate font-medium">{{ step.name }}</span>
-                <UBadge v-if="step.is_entry_step" color="primary" variant="subtle" size="xs">
+                <UBadge
+                  v-if="step.is_entry_step"
+                  color="primary"
+                  variant="subtle"
+                  size="xs"
+                >
                   entry · trigger fires here
                 </UBadge>
                 <UBadge color="neutral" variant="subtle" size="xs">
-                  {{ step.delay_type }}{{ step.delay_value ? ` ${step.delay_value}` : '' }}
+                  {{ step.delay_type
+                  }}{{ step.delay_value ? ` ${step.delay_value}` : '' }}
                 </UBadge>
-                <UBadge color="neutral" variant="subtle" size="xs">{{ step.channel_key }}</UBadge>
-                <UBadge :color="step.active ? 'success' : 'neutral'" variant="subtle" size="xs">
+                <UBadge color="neutral" variant="subtle" size="xs">{{
+                  step.channel_key
+                }}</UBadge>
+                <UBadge
+                  :color="step.active ? 'success' : 'neutral'"
+                  variant="subtle"
+                  size="xs"
+                >
                   {{ step.active ? 'on' : 'off' }}
                 </UBadge>
                 <UButton
@@ -498,7 +551,11 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
                   variant="ghost"
                   size="xs"
                   :label="editingStepId === step.id ? 'Close' : 'Edit'"
-                  @click="editingStepId === step.id ? (editingStepId = null) : openStepEdit(step)"
+                  @click="
+                    editingStepId === step.id
+                      ? (editingStepId = null)
+                      : openStepEdit(step)
+                  "
                 />
               </div>
               <p class="mt-1 text-xs text-gray-500">
@@ -507,7 +564,10 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
                   · template {{ step.template_approval_status }}
                 </span>
               </p>
-              <div v-if="editingStepId === step.id" class="mt-2 grid gap-2 sm:grid-cols-2">
+              <div
+                v-if="editingStepId === step.id"
+                class="mt-2 grid gap-2 sm:grid-cols-2"
+              >
                 <UFormField label="Step name">
                   <UInput v-model="stepForm.name" class="w-full" />
                 </UFormField>
@@ -525,16 +585,20 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
                     :loading="stepSaving"
                     @click="saveStep()"
                   />
-                  <span v-if="stepError" class="text-xs text-red-600">{{ stepError }}</span>
-                  <span v-if="stepDone" class="text-xs text-green-700">{{ stepDone }}</span>
+                  <span v-if="stepError" class="text-xs text-red-600">{{
+                    stepError
+                  }}</span>
+                  <span v-if="stepDone" class="text-xs text-green-700">{{
+                    stepDone
+                  }}</span>
                 </div>
               </div>
             </li>
           </ol>
           <p v-if="detail" class="mt-3 text-xs text-gray-500">
-            Gates are worker-evaluated conditions (JSON on the row). Entry marks where
-            the trigger fires; fallback runs when the channel is unavailable; terminal
-            ends the journey. Template linkage never moves here.
+            Gates are worker-evaluated conditions (JSON on the row). Entry marks where the
+            trigger fires; fallback runs when the channel is unavailable; terminal ends
+            the journey. Template linkage never moves here.
           </p>
         </UCard>
       </template>
@@ -563,8 +627,8 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
           </template>
           <p class="mb-4 text-xs text-gray-500 dark:text-gray-400">
             Preview from {{ anchorDay }} — weekday pills shift with the anchor and the
-            Lagos quiet-hours rule. Not a scheduled run. Weekday pills and sendable /
-            held / blocked dots reuse the tick worker's consent and quiet-hours gates.
+            Lagos quiet-hours rule. Not a scheduled run. Weekday pills and sendable / held
+            / blocked dots reuse the tick worker's consent and quiet-hours gates.
           </p>
           <UAlert
             v-if="chainError"
@@ -574,13 +638,18 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
             :description="chainError.message"
           />
           <div v-else-if="chainPending" class="flex justify-center py-10">
-            <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-gray-400"
+            />
           </div>
           <WorkflowTriggerChain v-else-if="chain" :chain="chain" />
           <p v-else class="text-sm text-gray-500">No preview for this trigger yet.</p>
           <p class="mt-3 text-xs text-gray-500">
             Full step editing lives in the Builder tab; the read-only spine is on the
-            <NuxtLink to="/communications/chains" class="underline">workflow chain page</NuxtLink>.
+            <NuxtLink to="/communications/chains" class="underline"
+              >workflow chain page</NuxtLink
+            >.
           </p>
         </UCard>
       </template>
@@ -611,29 +680,44 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
           <div v-if="detail" class="mb-4 grid gap-3 text-sm sm:grid-cols-3">
             <div class="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-900">
               <p class="text-xs text-gray-500">Weekly cap per person</p>
-              <p class="font-semibold tabular-nums">{{ detail.max_sends_per_person_per_week }}</p>
+              <p class="font-semibold tabular-nums">
+                {{ detail.max_sends_per_person_per_week }}
+              </p>
             </div>
             <div class="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-900">
               <p class="text-xs text-gray-500">SMS fallback after</p>
-              <p class="font-semibold tabular-nums">{{ detail.fallback_sms_after_hours }}h</p>
+              <p class="font-semibold tabular-nums">
+                {{ detail.fallback_sms_after_hours }}h
+              </p>
             </div>
             <div class="rounded-lg bg-gray-50 px-3 py-2 dark:bg-gray-900">
               <p class="text-xs text-gray-500">Quiet hours</p>
               <p class="font-semibold">
-                {{ detail.quiet_hours_override ? 'Operational-essential override' : 'Held to 08:00' }}
+                {{
+                  detail.quiet_hours_override
+                    ? 'Operational-essential override'
+                    : 'Held to 08:00'
+                }}
               </p>
             </div>
           </div>
           <div v-if="detail && detailPreview.has_run" class="mb-4 text-sm">
             <p class="text-gray-600 dark:text-gray-300">
               Last consent gate: {{ detailPreview.eligible_count }} eligible of
-              {{ detailPreview.audience_size }} ({{ detailPreview.excluded_count }} excluded).
+              {{ detailPreview.audience_size }} ({{
+                detailPreview.excluded_count
+              }}
+              excluded).
             </p>
           </div>
           <div v-if="detail" class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
               <thead>
-                <tr class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <tr
+                  class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                >
                   <th class="px-3 py-2 font-medium">Window</th>
                   <th class="px-3 py-2 font-medium">Status</th>
                   <th class="px-3 py-2 font-medium">Sent</th>
@@ -643,9 +727,13 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                 <tr v-for="run in detail.runs" :key="run.id">
-                  <td class="px-3 py-2 font-mono text-xs">{{ run.window_start ?? '—' }}</td>
+                  <td class="px-3 py-2 font-mono text-xs">
+                    {{ run.window_start ?? '—' }}
+                  </td>
                   <td class="px-3 py-2">
-                    <UBadge :color="statusColor(run.status)" variant="subtle">{{ run.status }}</UBadge>
+                    <UBadge :color="statusColor(run.status)" variant="subtle">{{
+                      run.status
+                    }}</UBadge>
                   </td>
                   <td class="px-3 py-2 tabular-nums">{{ run.sent_count }}</td>
                   <td class="px-3 py-2 tabular-nums">{{ run.delivered_count }}</td>
@@ -663,7 +751,8 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
             <NuxtLink
               :to="detail ? `/campaigns/${detail.id}` : '/campaigns'"
               class="underline"
-            >campaign detail page</NuxtLink>
+              >campaign detail page</NuxtLink
+            >
             (area admin only) — pausing holds queued rows without deleting them.
           </p>
         </UCard>
@@ -684,7 +773,11 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
                   {{ template.steps.length }} steps
                 </UBadge>
                 <UIcon
-                  :name="openTemplate === template.id ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+                  :name="
+                    openTemplate === template.id
+                      ? 'i-lucide-chevron-up'
+                      : 'i-lucide-chevron-down'
+                  "
                   class="size-4 text-gray-400"
                 />
               </button>
@@ -698,7 +791,9 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
               >
                 <span class="font-mono text-xs text-gray-500">{{ index + 1 }}</span>
                 <span class="min-w-0 flex-1 truncate">{{ step.title }}</span>
-                <UBadge color="neutral" variant="subtle" size="xs">{{ step.priority }}</UBadge>
+                <UBadge color="neutral" variant="subtle" size="xs">{{
+                  step.priority
+                }}</UBadge>
               </li>
             </ol>
             <div v-if="canApplyTasks" class="mt-3 flex flex-wrap items-end gap-2">
@@ -726,8 +821,8 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
         </div>
         <p class="mt-3 text-xs text-gray-500">
           Checklists are the staff half of automation: the same fan-out as the
-          <NuxtLink to="/workflows" class="underline">workflows page</NuxtLink>,
-          worked as tasks on the Tasks page.
+          <NuxtLink to="/workflows" class="underline">workflows page</NuxtLink>, worked as
+          tasks on the Tasks page.
         </p>
       </template>
     </UTabs>

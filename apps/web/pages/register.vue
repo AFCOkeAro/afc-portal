@@ -848,8 +848,8 @@ async function postRegistration(
             Human verification
           </p>
           <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            One quick check that you are human, solved here on this final step —
-            nothing to do on steps 1–6.
+            One quick check that you are human, solved here on this final step — nothing
+            to do on steps 1–6.
           </p>
           <div ref="turnstileEl" class="mt-2" />
           <p v-if="turnstileFailed" class="mt-1 text-xs text-gray-500">
