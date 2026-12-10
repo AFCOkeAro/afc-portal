@@ -141,11 +141,7 @@ function readStatus(cause: unknown): number {
   return (cause as { response?: { status?: number } })?.response?.status ?? 0
 }
 
-export function toApiRequestError(
-  cause: unknown,
-  _method: string,
-  _path: string,
-): Error {
+export function toApiRequestError(cause: unknown, _method: string, _path: string): Error {
   if (cause instanceof ApiRequestError) return cause
 
   const response = (cause as { response?: { status?: number; _data?: unknown } })
