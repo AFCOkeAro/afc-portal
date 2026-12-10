@@ -502,3 +502,9 @@ details.wp-block-details > .wp-block-list li { line-height: 1.5; }
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Registration: server-named invalid fields (aria-invalid set in JS). */
+.afc-field--error {
+  border-color: var(--afc-danger-600, #b91c1c) !important;
+  box-shadow: 0 0 0 1px var(--afc-danger-600, #b91c1c);
+}

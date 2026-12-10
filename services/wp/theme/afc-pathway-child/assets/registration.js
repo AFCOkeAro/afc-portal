@@ -267,6 +267,7 @@
     back.addEventListener('click', function () {
       step2.hidden = true
       step1.hidden = false
+      resetTurnstile()
       if (progressBar) progressBar.style.width = '60%'
       if (progressLabel) progressLabel.textContent = 'Step 2 of 3 — membership'
       if (progressPct) progressPct.textContent = 'Step 2 of 3'
@@ -310,7 +311,20 @@
     consent_data: 'consent',
     guardian_name: 'guardian name',
     guardian_phone: 'guardian phone',
+    guardian_email: 'guardian email address',
     guardian_consent: 'guardian consent',
+    registrant_first_name: 'your name',
+    registrant_last_name: 'your name',
+    age_group: 'age group',
+    event: 'event',
+    branch: 'branch',
+    consent_whatsapp: 'WhatsApp consent',
+    medical_notes: 'medical notes',
+    allergies: 'allergies',
+    emergency_contact_name: 'emergency contact name',
+    emergency_contact_phone: 'emergency contact phone',
+    alternate_phone: 'alternate phone',
+    password_confirm: 'password confirmation',
     address_house_number: 'house number',
     address_street: 'street',
     address_lga: 'LGA',
@@ -334,9 +348,57 @@
     return labels
   }
 
+  // Portal field names that arrive under a different input name.
+  var PORTAL_FIELD_INPUTS = {
+    registrant_first_name: 'first_name',
+    registrant_last_name: 'last_name',
+    branch: 'branch_code',
+    // age_group is derived from the date of birth server-side: point at it.
+    age_group: 'date_of_birth',
+  }
+
+  function clearInvalidMarks() {
+    form.querySelectorAll('.afc-field--error').forEach(function (field) {
+      field.classList.remove('afc-field--error')
+      field.removeAttribute('aria-invalid')
+    })
+  }
+
+  function highlightInvalidFields(ref) {
+    clearInvalidMarks()
+    var first = null
+    String(ref || '')
+      .split(',')
+      .map(function (field) {
+        return field.trim()
+      })
+      .filter(function (field) {
+        return /^[a-z_]+$/.test(field)
+      })
+      .forEach(function (field) {
+        var name = PORTAL_FIELD_INPUTS[field] || field
+        // The event is locked on this form: name it, never highlight it.
+        if (name === 'event') return
+        var input = form.querySelector('[name="' + name + '"]')
+        if (!input || input.disabled) return
+        input.setAttribute('aria-invalid', 'true')
+        input.classList.add('afc-field--error')
+        if (!first) first = input
+      })
+    if (first) {
+      first.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      try {
+        first.focus({ preventScroll: true })
+      } catch (_focusError) {
+        // Older webviews ignore the options argument; the scroll above lands.
+      }
+    }
+  }
+
   function showSubmissionFailure(status, ref) {
     var message = ''
     if (status === 'invalid') {
+      highlightInvalidFields(ref)
       var labels = invalidFieldLabels(ref)
       message = labels.length
         ? 'Please check: ' + labels.join(', ') + '.'
@@ -436,6 +498,7 @@
       return
     }
     submitting = true
+    clearInvalidMarks()
     var submitButton = form.querySelector('[type="submit"]')
     if (submitButton) submitButton.disabled = true
     showStatus('Checking the verification…', 'info')

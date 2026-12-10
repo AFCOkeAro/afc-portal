@@ -820,23 +820,29 @@ function afc_handle_ystc_register() {
 	}
 
 	if ( '' !== $alternate_phone && ! afc_phone_is_valid( $alternate_phone ) ) {
-		afc_registration_redirect( 'invalid' );
+		afc_registration_redirect( 'invalid', 'alternate_phone' );
 	}
 
 	if ( '' !== $guardian_phone && ! afc_phone_is_valid( $guardian_phone ) ) {
-		afc_registration_redirect( 'invalid' );
+		afc_registration_redirect( 'invalid', 'guardian_phone' );
 	}
 	if ( '' !== $emergency_phone && ! afc_phone_is_valid( $emergency_phone ) ) {
-		afc_registration_redirect( 'invalid' );
+		afc_registration_redirect( 'invalid', 'emergency_contact_phone' );
 	}
 
 	if ( $is_minor ) {
-		if (
-			strlen( $guardian_name ) < 2 ||
-			! afc_phone_is_valid( $guardian_phone ) ||
-			! $guardian_consent
-		) {
-			afc_registration_redirect( 'invalid' );
+		$guardian_invalid = array();
+		if ( strlen( $guardian_name ) < 2 ) {
+			$guardian_invalid[] = 'guardian_name';
+		}
+		if ( ! afc_phone_is_valid( $guardian_phone ) ) {
+			$guardian_invalid[] = 'guardian_phone';
+		}
+		if ( ! $guardian_consent ) {
+			$guardian_invalid[] = 'guardian_consent';
+		}
+		if ( ! empty( $guardian_invalid ) ) {
+			afc_registration_redirect( 'invalid', implode( ',', $guardian_invalid ) );
 		}
 	}
 
@@ -844,7 +850,7 @@ function afc_handle_ystc_register() {
 		afc_registration_redirect( 'verification-failed' );
 	}
 	if ( strlen( $password ) < 8 || $password !== $password_confirm ) {
-		afc_registration_redirect( 'invalid' );
+		afc_registration_redirect( 'invalid', 'password,password_confirm' );
 	}
 
 	$event_id      = afc_registration_event_id();
@@ -990,7 +996,20 @@ function afc_handle_ystc_register() {
 		afc_registration_redirect( 'waitlisted' );
 	}
 	if ( 400 === $event_code ) {
-		afc_registration_redirect( 'invalid' );
+		$event_body = json_decode( wp_remote_retrieve_body( $event_response ), true );
+		$event_code_name = ( is_array( $event_body ) && isset( $event_body['data']['code'] ) ) ? (string) $event_body['data']['code'] : '';
+		$event_fields = array();
+		if ( is_array( $event_body ) && isset( $event_body['data']['fields'] ) && is_array( $event_body['data']['fields'] ) ) {
+			$event_fields = array_keys( $event_body['data']['fields'] );
+		}
+		// Field names only; no values and no personal data.
+		error_log( 'afc_registration_event_invalid code=' . sanitize_key( $event_code_name ) . ' fields=' . implode( ',', array_map( 'sanitize_key', $event_fields ) ) );
+		if ( 'membership_mismatch' === $event_code_name ) {
+			// The membership claim contact must match the event contact: the
+			// visitor has to reconcile email/phone, so name them.
+			afc_registration_redirect( 'invalid', 'email,phone' );
+		}
+		afc_registration_redirect( 'invalid', implode( ',', array_map( 'sanitize_key', $event_fields ) ) );
 	}
 	if ( 403 === $event_code ) {
 		afc_registration_redirect( 'verification-failed' );
