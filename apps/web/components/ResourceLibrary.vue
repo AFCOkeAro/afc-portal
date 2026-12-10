@@ -115,7 +115,7 @@ function toggleRole(role: string, checked: boolean): void {
 
 /** Only http(s) links render as links. Anything else (including a
  *  stored `javascript:` URL from before validation) renders as text. */
-export function isWebLink(value: unknown): boolean {
+function isWebLink(value: unknown): boolean {
   return typeof value === 'string' && /^(https?:\/\/[^\s]+)$/i.test(value.trim())
 }
 
