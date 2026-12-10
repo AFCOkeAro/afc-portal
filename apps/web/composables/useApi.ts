@@ -141,19 +141,11 @@ function readStatus(cause: unknown): number {
   return (cause as { response?: { status?: number } })?.response?.status ?? 0
 }
 
-function errorCodeOf(body: unknown): string | undefined {
-  const data =
-    body && typeof body === 'object' && !Array.isArray(body)
-      ? (body as Record<string, unknown>).data
-      : undefined
-  const code =
-    data && typeof data === 'object' && !Array.isArray(data)
-      ? (data as Record<string, unknown>).code
-      : undefined
-  return typeof code === 'string' ? code : undefined
-}
-
-export function toApiRequestError(cause: unknown, method: string, path: string): Error {
+export function toApiRequestError(
+  cause: unknown,
+  _method: string,
+  _path: string,
+): Error {
   if (cause instanceof ApiRequestError) return cause
 
   const response = (cause as { response?: { status?: number; _data?: unknown } })
