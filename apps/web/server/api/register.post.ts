@@ -31,12 +31,14 @@ import {
 import {
   buildConfirmationEmail,
   buildConfirmationSms,
+  formatConfirmationLog,
   resolveConfirmationRecipients,
   resolveTicketWhatsappRecipient,
   sendRegistrationConfirmation,
   sendTicketWhatsappHook,
   type TicketWhatsappSendSeam,
 } from '../utils/registration-confirmation'
+import { smtpConfirmationTransport } from '../utils/ticket-send'
 import { renderEmailTemplate } from '../utils/email-template'
 import { assignImmediateTeam } from '../utils/immediate-team'
 import {
@@ -625,13 +627,30 @@ export default defineEventHandler(async (event) => {
     },
     baseEmail,
   )
-  const { confirmation } = await sendRegistrationConfirmation({
-    recipients,
-    email: confirmationEmail,
-    smsText: buildConfirmationSms(confirmationInput),
-    registrationId: created.id,
-    log: (line) => console.info(line),
-  })
+  let confirmation: 'sent' | 'failed' | 'skipped'
+  if (!recipients.emailTo) {
+    // No email address and no real SMS transport (Termii pending): report
+    // the honest skip instead of recording a stub "sent".
+    confirmation = 'skipped'
+    console.info(
+      formatConfirmationLog({
+        registrationId: created.id,
+        channel: 'sms',
+        outcome: 'skipped',
+        reason: 'no_recipient',
+      }),
+    )
+  } else {
+    const receipt = await sendRegistrationConfirmation({
+      recipients,
+      email: confirmationEmail,
+      smsText: buildConfirmationSms(confirmationInput),
+      registrationId: created.id,
+      log: (line: string) => console.info(line),
+      transports: { email: smtpConfirmationTransport() },
+    })
+    confirmation = receipt.confirmation
+  }
 
   // AFC-1307a WhatsApp leg: same hook, same best-effort contract. The
   // channel decision is `resolveTicketChannel` (ticket-delivery.ts) — every

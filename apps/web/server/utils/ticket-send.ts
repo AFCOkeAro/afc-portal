@@ -8,6 +8,11 @@ import {
   ticketQrPng,
 } from './ticket-delivery'
 import { logCommsSend, type CommsLogConsentBasis } from './communication-log'
+import type {
+  ConfirmationSendRequest,
+  ConfirmationSendResult,
+  ConfirmationTransport,
+} from './registration-confirmation'
 import {
   buildTicketWhatsappComponents,
   formatWhatsappEventDate,
@@ -294,6 +299,58 @@ export async function sendTicketEmailDelivery(
       statusMessage: 'Ticket email sent but the send marker could not be stored',
       data: { code: 'ticket_email_mark_failed' },
     })
+  }
+}
+
+/**
+ * Live SMTP transport for the public registration receipt (single challenge
+ * follow-up: the public route used the in-memory stub, so receipts were
+ * recorded but never delivered). Same host/credential/from handling as the
+ * ticket mailer above. Throws the same named 503 when unconfigured — the
+ * route turns that into a failed confirmation, never a failed registration.
+ * No SMS equivalent exists yet (Termii transport pending): callers with no
+ * email address must report a skipped receipt instead of sending a stub.
+ */
+export function smtpConfirmationTransport(): ConfirmationTransport {
+  const sent: ConfirmationSendResult[] = []
+  return {
+    channel: 'email',
+    sent,
+    async send(request: ConfirmationSendRequest): Promise<ConfirmationSendResult> {
+      const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
+      const smtpUser = String(process.env.NUXT_SMTP_USER ?? '')
+      const smtpPassword = String(process.env.NUXT_SMTP_PASSWORD ?? '')
+      if (!smtpHost || !smtpUser || !smtpPassword) {
+        throw createError({
+          statusCode: 503,
+          statusMessage: 'Ticket mail transport is not configured',
+          data: { code: 'ticket_mail_unavailable' },
+        })
+      }
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: Number(process.env.NUXT_SMTP_PORT ?? 587),
+        secure: String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() === 'true',
+        auth: { user: smtpUser, pass: smtpPassword },
+      })
+      const from = String(
+        process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
+      )
+      const info = await transporter.sendMail({
+        from,
+        to: request.to,
+        subject: request.subject,
+        text: request.text,
+        html: request.html,
+      })
+      const result: ConfirmationSendResult = {
+        to: request.to,
+        accepted: true,
+        providerReference: String(info.messageId ?? ''),
+      }
+      sent.push(result)
+      return result
+    },
   }
 }
 

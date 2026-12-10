@@ -1003,6 +1003,7 @@ function afc_handle_ystc_register() {
 		'guardian_name'            => $is_minor ? $guardian_name : '',
 		'guardian_phone'           => $is_minor ? $guardian_phone : '',
 		'guardian_email'           => $is_minor ? $guardian_email : '',
+		'consent_whatsapp'         => $consent_whatsapp,
 		'medical_notes'            => $medical_notes,
 		'allergies'                => $allergies,
 		'emergency_contact_name'   => $emergency_name,
