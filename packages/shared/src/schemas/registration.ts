@@ -102,11 +102,7 @@ export const registrationFormSchema = z
     // exempt: its band spans the 18th birthday, so a youth-band + under-18
     // DOB is consistent (both say minor) and must travel the guardian path
     // instead of failing here.
-    if (
-      form.age_group === 'child' &&
-      form.date_of_birth &&
-      !isMinorByDate
-    ) {
+    if (form.age_group === 'child' && form.date_of_birth && !isMinorByDate) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['age_group'],

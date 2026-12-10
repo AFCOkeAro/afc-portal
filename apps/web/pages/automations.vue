@@ -295,7 +295,7 @@ const previewItems = computed(() => {
     { label: 'New-convert drip', value: 'new_convert_drip' },
     { label: 'Newcomer weekly check-in', value: 'newcomer_weekly_checkin' },
   ]
-  const seen = new Set(fromJourneys.map((i) => i.value))
+  const seen = new Set(fromJourneys.map((i: { label: string; value: string }) => i.value))
   return [...fromJourneys, ...seeds.filter((s) => !seen.has(s.value))]
 })
 const {
