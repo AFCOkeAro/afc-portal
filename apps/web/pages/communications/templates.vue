@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { COLLECTIONS } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 /**
  * Message template management (AFC-1327).
@@ -10,6 +11,10 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
  * provider template id.
  */
 const api = useApi()
+const permissions = usePermissions()
+const canManageTemplates = computed(() =>
+  permissions.can(COLLECTIONS.communications, 'create'),
+)
 
 const DEFAULT_MJML = `<mjml>
   <mj-head><mj-title>Apostolic Faith Church email</mj-title></mj-head>
@@ -256,7 +261,18 @@ async function save(): Promise<void> {
       </div>
       <div class="flex items-center gap-2">
         <USelect v-model="channelFilter" :items="channels" class="w-44" />
-        <UButton label="New template" icon="i-lucide-plus" @click="openNew()" />
+        <UButton
+          v-if="canManageTemplates"
+          label="New template"
+          icon="i-lucide-plus"
+          @click="openNew()"
+        />
+        <UAlert
+          v-else
+          color="neutral"
+          variant="subtle"
+          description="Template editing is limited to the area team."
+        />
       </div>
     </div>
 
@@ -305,6 +321,7 @@ async function save(): Promise<void> {
               </p>
             </div>
             <UButton
+              v-if="canManageTemplates"
               label="Edit"
               size="xs"
               color="neutral"

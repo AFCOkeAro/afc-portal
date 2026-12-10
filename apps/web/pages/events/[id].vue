@@ -4842,6 +4842,7 @@ watch(
                 label="Print badge"
                 :to="checkinBadgeUrl"
                 target="_blank"
+                rel="noopener"
               />
             </UCard>
             <UAlert
@@ -5006,6 +5007,7 @@ watch(
                   label="Open"
                   :to="handoutHref(item)"
                   target="_blank"
+                  rel="noopener"
                 />
               </li>
             </ul>
@@ -5040,6 +5042,7 @@ watch(
                     v-if="canDevices"
                     :to="`/events/${id}/kiosk`"
                     target="_blank"
+                    rel="noopener"
                     icon="i-lucide-tablet-smartphone"
                     label="Open kiosk"
                     color="neutral"
@@ -6842,6 +6845,7 @@ watch(
                         label="View"
                         :to="`/api/events/${id}/expenses/receipt?file=${row.receipt}`"
                         target="_blank"
+                        rel="noopener"
                       />
                       <label
                         v-if="canRecordExpenses"

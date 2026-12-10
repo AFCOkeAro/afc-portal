@@ -284,6 +284,7 @@ const laterError = computed(() => {
                   label="View List"
                   to="/people"
                   target="_blank"
+                  rel="noopener"
                 />
               </div>
             </div>
