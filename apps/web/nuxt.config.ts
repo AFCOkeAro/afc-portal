@@ -171,6 +171,15 @@ export default defineNuxtConfig({
      */
     turnstileSecretKey: '',
     /**
+     * Shared secret with the church website server (AFC_WP_INTERNAL_KEY).
+     * Server-side only, never sent to the browser. When set, the WP server
+     * may present it as `x-afc-wp-key` on the lookup + member-profile
+     * pre-checks instead of a user-solved Turnstile token — one human check
+     * stays at submit. Absent (or a wrong key) means those routes keep
+     * requiring the user token; an empty presented key never matches.
+     */
+    wpInternalKey: '',
+    /**
      * Signs the short-lived membership claim that bridges step 1 (create the
      * people row) and step 2 (register that person for the event). Server-side
      * only. Absent means the public membership step is closed.

@@ -2,6 +2,7 @@ import type { H3Event } from 'h3'
 import { z } from 'zod'
 import { matchIdentityPerson, type IdentityCandidate } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
+import { hasValidWpServerKey } from '../../utils/wp-server-key'
 import { findLogin } from '../../utils/registration-identity'
 import { MEMBER_NO_ACCESS_ROLE } from '../../utils/member-password-reset'
 import { signMembershipToken } from '../../utils/membership-token'
@@ -45,6 +46,11 @@ const schema = z.object({
 let requestsSinceEviction = 0
 
 async function verifyTurnstile(event: H3Event, token: string): Promise<void> {
+  // Server-to-server trust (single-Turnstile WP form): the church website
+  // holds the internal key and presents it on these pre-check calls, so a
+  // human solves exactly one challenge at submit. Direct browser calls still
+  // need a user token — the key is never exposed to the browser.
+  if (hasValidWpServerKey(event)) return
   const config = useRuntimeConfig(event)
   const secret = String(config.turnstileSecretKey ?? '')
   if (!secret) {

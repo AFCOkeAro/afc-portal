@@ -41,13 +41,10 @@
   var progressBar = document.getElementById('afc-progress-bar')
   var progressLabel = document.getElementById('afc-progress-label')
   var progressPct = document.getElementById('afc-progress-pct')
-  var turnstileHost = document.getElementById('afc-lookup-turnstile')
-  var sitekey = turnstileHost ? turnstileHost.getAttribute('data-sitekey') : ''
-  if (!sitekey && turnstileHost) {
-    var mainSitekey = document.getElementById('afc-turnstile')
-    sitekey = mainSitekey ? mainSitekey.getAttribute('data-sitekey') : ''
-    if (sitekey) turnstileHost.setAttribute('data-sitekey', sitekey)
-  }
+  // Single-Turnstile form: the only human challenge is the submit widget.
+  // The lookup rides server-to-server trust (X-AFC-WP-Key), so no sitekey
+  // is read here and turnstileToken() below resolves empty.
+  var sitekey = ''
   var lookupToken = ''
   var lookupWidget = null
 
@@ -79,37 +76,6 @@
     if (progressBar) progressBar.style.width = width
     if (progressLabel) progressLabel.textContent = label
     if (progressPct) progressPct.textContent = pct
-  }
-
-  function ensureLookupWidget() {
-    if (lookupWidget !== null || !turnstileHost || !sitekey) return
-    if (!window.turnstile || !window.turnstile.render) {
-      setTimeout(ensureLookupWidget, 250)
-      return
-    }
-    try {
-      lookupWidget = window.turnstile.render(turnstileHost, {
-        sitekey: sitekey,
-        theme: 'light',
-        size: 'flexible',
-        execution: 'execute',
-        appearance: 'interaction-only',
-        retry: 'auto',
-        'refresh-expired': 'auto',
-        'refresh-timeout': 'auto',
-        callback: function (token) {
-          lookupToken = token || ''
-        },
-        'error-callback': function () {
-          lookupToken = ''
-        },
-        'expired-callback': function () {
-          lookupToken = ''
-        },
-      })
-    } catch (e) {
-      lookupWidget = null
-    }
   }
 
   function turnstileToken() {
@@ -321,5 +287,4 @@
     })
   }
 
-  ensureLookupWidget()
 })()

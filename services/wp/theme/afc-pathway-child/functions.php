@@ -23,6 +23,9 @@
  *   AFC_YSTC_REGISTRATION_OPEN  open|closed
  *   AFC_YSTC_EVENT_ID        portal event UUID for this form
  *   AFC_TURNSTILE_SITE_KEY   public Cloudflare Turnstile site key
+ *   AFC_WP_INTERNAL_KEY    server-to-server key for the lookup + member-
+ *                          profile pre-checks (single submit challenge).
+ *                          Never exposed to the browser.
  */
 
 require_once get_stylesheet_directory() . '/inc/modern-chrome.php';
@@ -185,6 +188,17 @@ function afc_turnstile_site_key() {
 	return is_string( $key ) ? trim( $key ) : '';
 }
 
+function afc_wp_internal_key() {
+	$key = getenv( 'AFC_WP_INTERNAL_KEY' );
+	if ( is_string( $key ) && '' !== trim( $key ) ) {
+		return trim( $key );
+	}
+	if ( isset( $_SERVER['AFC_WP_INTERNAL_KEY'] ) && is_string( $_SERVER['AFC_WP_INTERNAL_KEY'] ) ) {
+		return trim( (string) $_SERVER['AFC_WP_INTERNAL_KEY'] );
+	}
+	return '';
+}
+
 function afc_registration_redirect( $status, $ref = '' ) {
 	$args = array( 'status' => $status );
 	if ( '' !== $ref ) {
@@ -295,7 +309,8 @@ function afc_handle_ystc_lookup() {
 			'phone'           => $phone,
 			'turnstile_token' => $token,
 		),
-		wp_generate_uuid4()
+		wp_generate_uuid4(),
+		afc_wp_internal_key()
 	);
 	if ( is_wp_error( $response ) ) {
 		error_log( 'afc_diag lookup portal unreachable' );
@@ -358,7 +373,8 @@ function afc_handle_ystc_profile() {
 			'intent'          => $intent,
 			'turnstile_token' => $token,
 		),
-		wp_generate_uuid4()
+		wp_generate_uuid4(),
+		afc_wp_internal_key()
 	);
 	if ( is_wp_error( $response ) ) {
 		error_log( 'afc_diag profile portal unreachable intent=' . $intent );
@@ -502,15 +518,24 @@ function afc_age_group( $age ) {
 	return 'youth';
 }
 
-function afc_post_json( $url, $payload, $key ) {
+function afc_post_json( $url, $payload, $key, $server_key = '' ) {
+	$headers = array(
+		'Content-Type'    => 'application/json',
+		'Idempotency-Key' => $key,
+	);
+	if ( is_string( $server_key ) && '' !== $server_key ) {
+		// Server-to-server trust for the pre-check calls (lookup + member
+		// profile): lets those two run without a user-solved challenge so
+		// the single visible Turnstile stays at submit. Never sent from the
+		// browser; the membership + event writes always carry the human
+		// token instead.
+		$headers['X-AFC-WP-Key'] = $server_key;
+	}
 	return wp_remote_post(
 		$url,
 		array(
 			'timeout' => 25,
-			'headers' => array(
-				'Content-Type'    => 'application/json',
-				'Idempotency-Key' => $key,
-			),
+			'headers' => $headers,
 			'body'    => wp_json_encode( $payload ),
 		)
 	);
