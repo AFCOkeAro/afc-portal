@@ -25,7 +25,11 @@
   // portal emailed a set-password link instead of applying the form password,
   // so the copy says exactly that.
   var accountOutcome = params.get('account') || ''
-  if (status === 'success' && accountOutcome === 'exists' && states['success-existing']) {
+  // NOTE: `states` is declared below; reading it here would throw on the
+  // hoisted-but-unassigned binding for returning members (account=exists)
+  // and kill the whole page script. The key always exists, so map first and
+  // let the wire-up below render it.
+  if (status === 'success' && accountOutcome === 'exists') {
     status = 'success-existing'
   }
   // On a validation failure the same `ref` query carries the field list, not a
