@@ -99,11 +99,17 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // dashboard rather than to `redirect` avoids a loop when `redirect` is
     // itself a login URL.
     if (to.path === '/login') {
-      const target = isMember
-        ? '/member'
-        : typeof to.query.redirect === 'string'
-          ? to.query.redirect
+      const requested = to.query.redirect
+      // Same-origin only: a crafted absolute URL in ?redirect must never
+      // carry a freshly signed-in session off-site (open redirect).
+      const safeRedirect =
+        typeof requested === 'string' &&
+        requested.startsWith('/') &&
+        !requested.startsWith('//') &&
+        !requested.includes('\\')
+          ? requested
           : '/dashboard'
+      const target = isMember ? '/member' : safeRedirect
       return navigateTo(target, { replace: true })
     }
 

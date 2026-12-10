@@ -187,6 +187,7 @@ onMounted(async () => {
           label="Print version"
           :to="`/marriage-cases/${id}?print=1`"
           target="_blank"
+          rel="noopener"
         />
         <UButton
           color="neutral"

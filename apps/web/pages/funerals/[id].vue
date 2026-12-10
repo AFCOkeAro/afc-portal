@@ -426,6 +426,7 @@ onMounted(() => {
                 label="Open"
                 :to="docHref(slot.key)"
                 target="_blank"
+                rel="noopener"
               />
               <PermissionGate :collection="COLLECTIONS.funeralCases" action="update">
                 <label

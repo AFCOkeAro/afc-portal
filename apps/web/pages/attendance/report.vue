@@ -141,6 +141,7 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
         <UButton
           :to="csvUrl"
           target="_blank"
+          rel="noopener"
           color="neutral"
           variant="outline"
           icon="i-lucide-download"

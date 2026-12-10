@@ -113,8 +113,15 @@ function toggleRole(role: string, checked: boolean): void {
   newItem.value.allowed_roles = [...next]
 }
 
+/** Only http(s) links render as links. Anything else (including a
+ *  stored `javascript:` URL from before validation) renders as text. */
+export function isWebLink(value: unknown): boolean {
+  return typeof value === 'string' && /^(https?:\/\/[^\s]+)$/i.test(value.trim())
+}
+
 function itemHref(item: LibraryItem): string {
-  if (item.source_type === 'link' && item.url) return item.url
+  if (item.source_type === 'link' && item.url && isWebLink(item.url))
+    return item.url.trim()
   if (item.source_type === 'upload' && item.file_id)
     return `/api/events/${props.eventId}/resources/file?file=${item.file_id}`
   return '#'
@@ -326,6 +333,7 @@ onMounted(() => {
             {{ item.speaker_name }}
           </span>
           <UButton
+            v-if="isWebLink(item.url) || item.source_type === 'upload'"
             size="xs"
             color="neutral"
             variant="outline"
@@ -333,7 +341,11 @@ onMounted(() => {
             label="Open"
             :to="itemHref(item)"
             target="_blank"
+            rel="noopener"
           />
+          <UBadge v-else color="neutral" variant="subtle" title="Link withheld: not a web URL"
+            >No link</UBadge
+          >
           <UButton
             v-if="props.canManage"
             size="xs"

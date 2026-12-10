@@ -363,6 +363,17 @@ export const RESOURCE_ROLES = [
   'none',
 ] as const
 
+/** Stored resource links are http(s) only: a `javascript:` or `data:`
+ *  URL stored here would execute for every reader that opens it. */
+export const httpUrlSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine(
+    (value) => value === '' || /^(https?:\/\/[^\s]+)$/i.test(value),
+    'Use a full http(s) link starting with http:// or https://',
+  )
+
 export const resourceFormSchema = z
   .object({
     speaker: z.string().trim().max(36).optional(),
@@ -370,7 +381,7 @@ export const resourceFormSchema = z
     title: z.string().trim().min(1, 'Name the resource').max(200),
     source_type: z.enum(RESOURCE_SOURCE_TYPES),
     kind: z.enum(RESOURCE_KINDS),
-    url: z.string().trim().max(2000).optional(),
+    url: httpUrlSchema.optional(),
     file_id: z.string().trim().max(36).optional(),
     visibility: z.enum(RESOURCE_VISIBILITIES).default('public'),
     allowed_roles: z.array(z.enum(RESOURCE_ROLES)).max(9).default([]),
@@ -401,7 +412,7 @@ export const resourcePatchSchema = z.object({
   session: z.string().uuid('Choose a session').nullable().optional(),
   title: z.string().trim().min(1).max(200).optional(),
   kind: z.enum(RESOURCE_KINDS).optional(),
-  url: optionalText(2000),
+  url: httpUrlSchema.nullable().optional(),
   file_id: optionalText(36),
   visibility: z.enum(RESOURCE_VISIBILITIES).optional(),
   allowed_roles: z.array(z.enum(RESOURCE_ROLES)).max(9).optional(),
