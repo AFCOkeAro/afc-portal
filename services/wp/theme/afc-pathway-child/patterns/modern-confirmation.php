@@ -7,6 +7,16 @@
  */
 $afc_api  = function_exists( 'afc_portal_base_url' ) ? afc_portal_base_url() : 'https://office.afcokearo.org';
 $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
+$afc_status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : 'success';
+$afc_ref    = isset( $_GET['ref'] ) ? (string) wp_unslash( $_GET['ref'] ) : '';
+// Server-render the ticket facts so the code (and QR) survive a blocked
+// confirmation script: same shape the JS sets on load, escaped the same way.
+$afc_has_code = in_array( $afc_status, array( 'success', 'waitlisted' ), true )
+	&& 1 === preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $afc_ref );
+$afc_ticket_code = $afc_has_code ? $afc_ref : '';
+$afc_qr_src = $afc_has_code
+	? $afc_api . '/api/tickets/qr/' . rawurlencode( $afc_ticket_code )
+	: '';
 ?>
 <!-- wp:html -->
 <?php echo afc_modern_header( '/', '/ystc26/#register' ); ?>
@@ -24,7 +34,7 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
       <p class="page-head__lead" id="afc-confirm-copy">Your place at the Youth Summit + Teen Camp 2026 is reserved. Keep your ticket code for check-in.</p>
       <div class="confirm-ticket-strip">
         <span class="afc-label afc-label--muted">Ticket code</span>
-        <strong id="afc-ticket-ref">—</strong>
+        <strong id="afc-ticket-ref"><?php echo $afc_has_code ? esc_html( $afc_ticket_code ) : '—'; ?></strong>
         <button type="button" class="afc-btn afc-btn--secondary afc-btn--sm" id="afc-copy-code">Copy code</button>
         <span class="afc-badge afc-badge--info" id="afc-ticket-status">Confirmed</span>
       </div>
@@ -49,12 +59,12 @@ $afc_seal = get_stylesheet_directory_uri() . '/assets/img/afc-seal-jtlw.png';
           </div>
           <div class="confirm-ticket-grid">
             <div class="confirm-qr">
-              <img id="afc-confirm-qr" alt="Your PATHWAY ticket QR code" width="220" height="220" hidden>
-              <div class="confirm-qr__placeholder" id="afc-qr-placeholder">QR loads with your code</div>
+              <img id="afc-confirm-qr" alt="Your PATHWAY ticket QR code" width="220" height="220"<?php echo $afc_has_code ? ' src="' . esc_url( $afc_qr_src ) . '"' : ' hidden'; ?>>
+              <div class="confirm-qr__placeholder" id="afc-qr-placeholder"<?php echo $afc_has_code ? " hidden" : ""; ?>>QR loads with your code</div>
             </div>
             <div class="confirm-ticket-copy">
               <p class="afc-label afc-label--muted">Ticket code</p>
-              <p class="confirm-code" id="afc-ticket-code">—</p>
+              <p class="confirm-code" id="afc-ticket-code"><?php echo $afc_has_code ? esc_html( $afc_ticket_code ) : "—"; ?></p>
               <p class="afc-body">Keep this code. It is also in your confirmation email, and it is the only thing you need at check-in if the camera cannot read the QR.</p>
               <div class="confirm-actions confirm-actions--calendar">
                 <div class="calendar-menu">

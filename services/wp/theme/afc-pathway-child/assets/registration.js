@@ -45,6 +45,7 @@
   var turnstileEl = document.getElementById('afc-turnstile')
   var sitekey = turnstileEl ? turnstileEl.getAttribute('data-sitekey') : ''
   var turnstileToken = ''
+  var turnstileMintedAt = 0
   var turnstileWidget = null
   var turnstileHelp = document.getElementById('afc-turnstile-help')
   var turnstileRetry = document.getElementById('afc-turnstile-retry')
@@ -258,6 +259,7 @@
       if (progressLabel) progressLabel.textContent = 'Step 3 of 3 — confirm & register'
       if (progressPct) progressPct.textContent = 'Step 3 of 3'
       renderTurnstile()
+      presolveTurnstile()
       step2.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
   }
@@ -427,6 +429,7 @@
 
   function resetTurnstile() {
     turnstileToken = ''
+    turnstileMintedAt = 0
     var field = form.querySelector('input[name="cf-turnstile-response"]')
     if (field) field.value = ''
     if (turnstileWidget !== null && window.turnstile && window.turnstile.reset) {
@@ -444,16 +447,43 @@
     renderTurnstile()
   }
 
+  // Tokens are short-lived: a token minted while the visitor reviews the
+  // summary is usually still fresh at submit, so this resolves instantly.
+  // Older than two minutes, and we solve again instead of gambling a stale
+  // token on the one submit attempt.
+  var TURNSTILE_FRESH_MS = 120000
+
+  function turnstileIsFresh() {
+    return !!turnstileToken && Date.now() - turnstileMintedAt < TURNSTILE_FRESH_MS
+  }
+
+  // Solve the challenge while the visitor reviews the summary, not at the
+  // submit press: a failure surfaces here — with the retry control — instead
+  // of as a submit error after the wait. Bounded polling: if the Cloudflare
+  // script never loads, submit tries again on its own.
+  function presolveTurnstile(attempts) {
+    if (turnstileToken || !turnstileEl || !sitekey) return
+    if (!turnstileWidget) {
+      if ((attempts || 0) >= 20) return
+      setTimeout(function () {
+        presolveTurnstile((attempts || 0) + 1)
+      }, 500)
+      return
+    }
+    void ensureTurnstileToken()
+  }
+
   function ensureTurnstileToken() {
-    var field = form.querySelector('input[name="cf-turnstile-response"]')
-    var value = turnstileToken || (field && field.value) || ''
-    if (!sitekey || value) return Promise.resolve(value)
+    if (!sitekey) return Promise.resolve('')
+    if (turnstileIsFresh()) return Promise.resolve(turnstileToken)
+    turnstileToken = ''
+    turnstileMintedAt = 0
     if (!turnstileWidget || !window.turnstile || !window.turnstile.execute) {
       return Promise.resolve('')
     }
-    // Execute now, not at page load: the form is long and a Turnstile token is
-    // short-lived, so a challenge solved while step 1 was being filled often
-    // expires before submit.
+    // The token should already exist (pre-solved when the confirm step
+    // opened); reaching execute here means it went stale or never minted,
+    // so solve now and let submit wait for the callback (30s cap).
     return new Promise(function (resolve) {
       var settled = false
       var timer = setTimeout(function () {
@@ -549,6 +579,7 @@
 
   window.afcTurnstileCallback = function (value) {
     turnstileToken = value
+    turnstileMintedAt = value ? Date.now() : 0
     showTurnstileHelp(false)
     showStatus('', '')
     if (pendingTurnstileResolve) {
@@ -559,6 +590,7 @@
   }
   window.afcTurnstileError = function () {
     turnstileToken = ''
+    turnstileMintedAt = 0
     showTurnstileHelp(true)
     if (pendingTurnstileResolve) {
       var resolve = pendingTurnstileResolve
@@ -969,10 +1001,12 @@
       'error-callback': window.afcTurnstileError,
       'expired-callback': function () {
         turnstileToken = ''
+        turnstileMintedAt = 0
         showTurnstileHelp(true)
       },
       'timeout-callback': function () {
         turnstileToken = ''
+        turnstileMintedAt = 0
         showTurnstileHelp(true)
       },
     })
