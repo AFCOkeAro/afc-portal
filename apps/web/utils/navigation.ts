@@ -448,6 +448,17 @@ export const NAVIGATION: readonly NavigationItem[] = [
 
   // Communications
   {
+    // Automations studio: one page over campaigns (journeys) +
+    // trigger-chain timelines + task checklists. Existing catalogue,
+    // chain-preview and checklist routes stay as deep links.
+    label: 'Automations',
+    to: '/automations',
+    icon: 'i-lucide-zap',
+    requires: ['communications', 'read'],
+    group: 'communications',
+    inSidebar: true,
+  },
+  {
     label: 'New communication',
     to: '/communications/new',
     icon: 'i-lucide-square-pen',
