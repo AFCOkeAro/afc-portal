@@ -52,6 +52,9 @@ services:
       # AFC-1256: Turnstile secret. Without it NODE_ENV=production fails
       # closed with 503 bot_verification_unavailable before any seat work.
       NUXT_TURNSTILE_SECRET_KEY: ${NUXT_TURNSTILE_SECRET_KEY:-}
+      # Single-Turnstile WP form: the church server presents this key on the
+      # lookup + profile pre-checks instead of a user token. Server-side only.
+      NUXT_WP_INTERNAL_KEY: ${NUXT_WP_INTERNAL_KEY:-}
       # AFC-1250: Flow-triggered ticket email transport. The SMTP values are
       # the same mailbox Directus uses; the flow secret is server-only.
       NUXT_SMTP_HOST: ${EMAIL_SMTP_HOST:-}
