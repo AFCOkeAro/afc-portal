@@ -29,10 +29,11 @@ import { dateSchema, emailSchema, optionalNote, phoneSchema } from './common'
 const AGE_GROUPS = ['adult', 'youth', 'teen', 'child', 'unknown'] as const
 
 /** Age groups that cannot register without a guardian (data-model §3.2).
- * Youth counts: a "youth" band plus a DOB under 18 is still a minor for
- * consent — without this, a Youth Summit teen fails the minor-group checks
- * while simultaneously tripping the child-group-vs-adult-DOB contradiction. */
-export const MINOR_AGE_GROUPS = ['child', 'teen', 'youth'] as const
+ * Youth is NOT listed: a youth band plus a DOB under 18 still travels the
+ * guardian path via isMinorByDate (DOB is ground truth), while a youth band
+ * with an adult DOB registers as an adult — forcing guardian for every
+ * youth would block adult young-adult registrations. */
+export const MINOR_AGE_GROUPS = ['child', 'teen'] as const
 
 export const registrationFormSchema = z
   .object({
