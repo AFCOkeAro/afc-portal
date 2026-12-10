@@ -30,13 +30,10 @@
   var passwordEl = document.getElementById('afc-profile-password')
   var newEl = document.getElementById('afc-profile-new')
   var newConfirmEl = document.getElementById('afc-profile-new-confirm')
-  var turnstileHost = document.getElementById('afc-profile-turnstile')
-  var sitekey = turnstileHost ? turnstileHost.getAttribute('data-sitekey') : ''
-  if (!sitekey) {
-    var mainSitekey = document.getElementById('afc-turnstile')
-    sitekey = mainSitekey ? mainSitekey.getAttribute('data-sitekey') : ''
-    if (sitekey && turnstileHost) turnstileHost.setAttribute('data-sitekey', sitekey)
-  }
+  // Single-Turnstile form: the only human challenge is the submit widget.
+  // The profile check rides server-to-server trust (X-AFC-WP-Key), so no
+  // sitekey is read here and turnstileToken() below resolves empty.
+  var sitekey = ''
   var profileToken = ''
   var profileWidget = null
 
@@ -92,37 +89,6 @@
     modeRadios[i].addEventListener('change', syncMode)
   }
   syncMode()
-
-  function ensureWidget() {
-    if (profileWidget !== null || !turnstileHost || !sitekey) return
-    if (!window.turnstile || !window.turnstile.render) {
-      setTimeout(ensureWidget, 250)
-      return
-    }
-    try {
-      profileWidget = window.turnstile.render(turnstileHost, {
-        sitekey: sitekey,
-        theme: 'light',
-        size: 'flexible',
-        execution: 'execute',
-        appearance: 'interaction-only',
-        retry: 'auto',
-        'refresh-expired': 'auto',
-        'refresh-timeout': 'auto',
-        callback: function (token) {
-          profileToken = token || ''
-        },
-        'error-callback': function () {
-          profileToken = ''
-        },
-        'expired-callback': function () {
-          profileToken = ''
-        },
-      })
-    } catch (e) {
-      profileWidget = null
-    }
-  }
 
   function turnstileToken() {
     if (!sitekey) return Promise.resolve('')
@@ -354,7 +320,6 @@
     setStep0Visible(false)
     showAlert('')
     showStatus('')
-    ensureWidget()
   }
 
   window.afcLookupNoRecord = function () {
@@ -489,5 +454,4 @@
     })
   }
 
-  ensureWidget()
 })()

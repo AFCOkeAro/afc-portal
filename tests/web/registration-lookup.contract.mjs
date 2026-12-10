@@ -41,4 +41,32 @@ describe('registration identity check (step 0 of the public form)', () => {
     assert.doesNotMatch(src, /getPortalScope/)
     assert.doesNotMatch(src, /requireSession/)
   })
+
+  it('accepts the WP server key instead of a user token (single submit challenge)', () => {
+    const at = src.indexOf('hasValidWpServerKey(event)')
+    assert.ok(at !== -1, 'consults the server key')
+    assert.ok(
+      at < src.indexOf('bot_verification_required'),
+      'key short-circuits before token enforcement'
+    )
+  })
+})
+
+describe('wp server key (pre-check trust for the single-challenge form)', () => {
+  const src = codeOf('apps/web/server/utils/wp-server-key.ts')
+
+  it('reads a dedicated header, never the body', () => {
+    assert.match(src, /x-afc-wp-key/)
+    assert.doesNotMatch(src, /turnstile_token/)
+  })
+
+  it('compares in constant time and never matches an empty key', () => {
+    assert.match(src, /timingSafeEqual/)
+    assert.match(src, /expected === '' \|\| presented === ''/)
+  })
+
+  it('reads the key from server-only runtime config', () => {
+    assert.match(src, /wpInternalKey/)
+    assert.doesNotMatch(src, /NUXT_PUBLIC_/)
+  })
 })

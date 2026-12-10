@@ -7,6 +7,7 @@ import {
   type IdentityCandidate,
 } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
+import { hasValidWpServerKey } from '../../utils/wp-server-key'
 import {
   checkPublicRateLimit,
   evictExpiredPublicRateLimitBuckets,
@@ -23,7 +24,8 @@ import {
  * and newcomers to the full membership form.
  *
  * Anti-enumeration posture mirrors the membership route: the lookup runs
- * only after human verification, it is rate-limited per caller, a surname
+ * only after human verification (or the WP server key, which substitutes
+ * for the user token on this pre-check only), it is rate-limited per caller, a surname
  * plus at least one contact channel is required (a partial probe matches
  * nothing by construction), and the response never carries names, contact
  * values, or ids.
@@ -40,6 +42,11 @@ const schema = z.object({
 let requestsSinceEviction = 0
 
 async function verifyTurnstile(event: H3Event, token: string): Promise<void> {
+  // Server-to-server trust (single-Turnstile WP form): the church website
+  // holds the internal key and presents it on these pre-check calls, so a
+  // human solves exactly one challenge at submit. Direct browser calls still
+  // need a user token — the key is never exposed to the browser.
+  if (hasValidWpServerKey(event)) return
   const config = useRuntimeConfig(event)
   const secret = String(config.turnstileSecretKey ?? '')
   if (!secret) {

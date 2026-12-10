@@ -138,7 +138,6 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             </div>
           </div>
           <?php if ( '' !== $afc_site_key ) : ?>
-            <div id="afc-lookup-turnstile" data-sitekey="<?php echo esc_attr( $afc_site_key ); ?>" style="margin-top:var(--afc-space-4)"></div>
             <p class="afc-field__help" id="afc-lookup-check-help">Complete the human check, then continue.</p>
           <?php endif; ?>
           <p id="afc-lookup-status" class="afc-alert afc-alert--warn" role="status" hidden style="margin-top:var(--afc-space-4)"></p>
@@ -182,7 +181,6 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
                   </div>
                 </div>
               </div>
-              <div id="afc-profile-turnstile" style="margin-top:var(--afc-space-4)"></div>
               <p id="afc-profile-status" class="afc-alert afc-alert--warn" role="status" hidden style="margin-top:var(--afc-space-4)"></p>
               <div class="submit-row" style="margin-top:var(--afc-space-4)">
                 <button type="button" class="afc-btn afc-btn--primary afc-btn--lg afc-btn--block" id="afc-profile-next">Confirm &amp; load my details</button>

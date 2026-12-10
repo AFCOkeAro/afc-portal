@@ -58,4 +58,13 @@ describe('member profile fetch (verified prefill for step 1b)', () => {
     assert.doesNotMatch(src, /getPortalScope/)
     assert.doesNotMatch(src, /requireSession/)
   })
+
+  it('accepts the WP server key instead of a user token (single submit challenge)', () => {
+    const at = src.indexOf('hasValidWpServerKey(event)')
+    assert.ok(at !== -1, 'consults the server key')
+    assert.ok(
+      at < src.indexOf('bot_verification_required'),
+      'key short-circuits before token enforcement'
+    )
+  })
 })
