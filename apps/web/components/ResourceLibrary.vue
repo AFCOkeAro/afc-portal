@@ -343,7 +343,11 @@ onMounted(() => {
             target="_blank"
             rel="noopener"
           />
-          <UBadge v-else color="neutral" variant="subtle" title="Link withheld: not a web URL"
+          <UBadge
+            v-else
+            color="neutral"
+            variant="subtle"
+            title="Link withheld: not a web URL"
             >No link</UBadge
           >
           <UButton
