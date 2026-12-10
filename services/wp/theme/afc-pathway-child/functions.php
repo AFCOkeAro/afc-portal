@@ -849,7 +849,13 @@ function afc_handle_ystc_register() {
 	if ( '' === $turnstile ) {
 		afc_registration_redirect( 'verification-failed' );
 	}
-	if ( strlen( $password ) < 8 || $password !== $password_confirm ) {
+	// Step 1b hides + disables the main-form password once ownership is
+	// proven (verify) or the login is minted (create): the signed membership
+	// claim it posts is the stronger proof and the portal re-verifies it.
+	// Requiring a password here fails every returning member, whose disabled
+	// fields are (correctly) omitted from the submit.
+	$membership_token_present = '' !== $membership_token;
+	if ( ! $membership_token_present && ( strlen( $password ) < 8 || $password !== $password_confirm ) ) {
 		afc_registration_redirect( 'invalid', 'password,password_confirm' );
 	}
 
