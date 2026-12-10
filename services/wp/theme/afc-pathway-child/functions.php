@@ -136,6 +136,11 @@ add_action( 'wp_enqueue_scripts', function () {
 			$afc_ver( '/assets/confirmation.js' ),
 			true
 		);
+		wp_add_inline_script(
+			'afc-confirmation',
+			'setTimeout(function(){if(window.afcConfirmationReady)return;var el=document.getElementById(\'afc-confirm-script-notice\');if(el)el.hidden=false;},8000);',
+			'after'
+		);
 	}
 } );
 

@@ -1606,6 +1606,10 @@
     hideTicketSections()
   }
 
+  // Boot flag for the inline watchdog above: reaching here means the script
+  // executed through the wire-up (context itself still loads async).
+  window.afcConfirmationReady = true
+
   var copyCode = document.getElementById('afc-copy-code')
   if (copyCode) {
     copyCode.addEventListener('click', function () {
