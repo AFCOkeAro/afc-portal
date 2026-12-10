@@ -126,7 +126,7 @@ const {
   pending: journeysPending,
   error: journeysError,
   refresh: refreshJourneys,
-} = await useAsyncData(
+} = await useAsyncData<{ data: JourneyRow[] }>(
   'automations-journeys',
   () =>
     api.get<{ data: JourneyRow[] }>('/api/campaigns', {
@@ -136,7 +136,7 @@ const {
 )
 const journeys = computed<JourneyRow[]>(() => journeysData.value?.data ?? [])
 const journeyItems = computed(() =>
-  journeys.value.map((j) => ({ label: `${j.name} (${j.key})`, value: j.id })),
+  journeys.value.map((j: JourneyRow) => ({ label: `${j.name} (${j.key})`, value: j.id })),
 )
 
 /* ---- Builder + Runs (campaign detail reads, step edits) ---- */
@@ -208,7 +208,7 @@ const {
   pending: detailPending,
   error: detailError,
   refresh: refreshDetail,
-} = await useAsyncData(
+} = await useAsyncData<{ data: JourneyDetail | null }>(
   'automations-journey-detail',
   () =>
     selectedJourneyId.value
@@ -286,7 +286,10 @@ const previewQuery = computed(() => ({
   anchor: new Date(`${anchorDay.value}T09:00:00Z`).toISOString(),
 }))
 const previewItems = computed(() => {
-  const fromJourneys = journeys.value.map((j) => ({ label: j.name, value: j.key }))
+  const fromJourneys = journeys.value.map((j: JourneyRow) => ({
+    label: j.name,
+    value: j.key,
+  }))
   const seeds = [
     { label: 'New-visitor welcome drip', value: 'new_visitor_welcome_drip' },
     { label: 'New-convert drip', value: 'new_convert_drip' },
@@ -704,9 +707,7 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
           <div v-if="detail && detailPreview.has_run" class="mb-4 text-sm">
             <p class="text-gray-600 dark:text-gray-300">
               Last consent gate: {{ detailPreview.eligible_count }} eligible of
-              {{ detailPreview.audience_size }} ({{
-                detailPreview.excluded_count
-              }}
+              {{ detailPreview.audience_size }} ({{ detailPreview.excluded_count }}
               excluded).
             </p>
           </div>
