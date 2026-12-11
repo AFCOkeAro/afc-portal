@@ -1,4 +1,5 @@
 import {
+  branchNames,
   getPortalScope,
   listItems,
   mergeFilters,
@@ -68,6 +69,9 @@ export default defineEventHandler(async (event) => {
       ),
     ]
     let names = new Map<string, string>()
+    const branchNameMap = await branchNames(event, scope).catch(
+      () => new Map<string, string>(),
+    )
     if (personIds.length > 0) {
       const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
         filter: { id: { _in: personIds } },
@@ -88,7 +92,11 @@ export default defineEventHandler(async (event) => {
     return {
       data: result.data.map((row) => ({
         ...row,
-        deceased_display:
+        branch_name:
+        typeof row.branch === 'string' && row.branch !== ''
+          ? (branchNameMap.get(row.branch) ?? null)
+          : null,
+      deceased_display:
           typeof row.deceased_person === 'string' && row.deceased_person !== ''
             ? (names.get(row.deceased_person) ?? 'Linked person')
             : typeof row.deceased_name === 'string' && row.deceased_name !== ''

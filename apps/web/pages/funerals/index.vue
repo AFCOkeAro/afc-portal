@@ -44,6 +44,7 @@ function goTab(next: IndexTabId): void {
 interface FuneralRow {
   id: string
   deceased_display: string
+  branch_name: string | null
   stage: string
   funeral_date: string | null
   service_of_songs_date: string | null
@@ -308,6 +309,9 @@ onMounted(() => {
           <UBadge color="neutral" variant="subtle" class="capitalize">{{
             stageLabel(row.stage)
           }}</UBadge>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ row.branch_name || 'Area-wide' }}
+          </span>
           <span v-if="row.funeral_date" class="text-xs text-gray-500 dark:text-gray-400">
             {{ row.funeral_date }}
           </span>
@@ -344,6 +348,9 @@ onMounted(() => {
           <UBadge color="neutral" variant="subtle" class="capitalize">{{
             stageLabel(row.stage)
           }}</UBadge>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ row.branch_name || 'Area-wide' }}
+          </span>
         </li>
       </ul>
     </section>
@@ -377,6 +384,9 @@ onMounted(() => {
           <UBadge color="neutral" variant="subtle" class="capitalize">{{
             stageLabel(row.stage)
           }}</UBadge>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ row.branch_name || 'Area-wide' }}
+          </span>
         </li>
       </ul>
     </section>

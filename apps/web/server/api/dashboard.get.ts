@@ -639,8 +639,53 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   // month/day matches on people.date_of_birth. The DOB half runs only when
   // the caller's role may read the DOB field at all; neither half puts a
   // full date of birth, birth year, or age in the payload.
-  const windowFrom = dateDaysAgo(0)
-  const windowTo = dateDaysAhead(30)
+  // Page-level filters (dashboard PageFilterBar): explicit branch / zone /
+  // area narrow inside the caller's scope (never outside it — the scope
+  // predicate below still applies), and date_from/date_to slide the
+  // celebration window. Sanitised: ISO dates or ignored, branch/zone/area
+  // are plain ids.
+  const rawQuery = getQuery(event)
+  const isoDate = (value: unknown): string | null =>
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+  const windowFrom = isoDate(rawQuery.date_from) ?? dateDaysAgo(0)
+  const windowTo = isoDate(rawQuery.date_to) ?? dateDaysAhead(30)
+  const filterBranch =
+    typeof rawQuery.branch === 'string' && rawQuery.branch !== '' ? rawQuery.branch : null
+  const filterZone =
+    typeof rawQuery.zone === 'string' && rawQuery.zone !== '' ? rawQuery.zone : null
+  const filterArea =
+    typeof rawQuery.area === 'string' && rawQuery.area !== '' ? rawQuery.area : null
+  if (filterBranch && !scope.isArea && !scope.branchIds.includes(filterBranch)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That branch is outside your scope',
+      data: { code: 'branch_out_of_scope' },
+    })
+  }
+  if (filterZone && !scope.isArea && !scope.zoneIds.includes(filterZone)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That zone is outside your scope',
+      data: { code: 'zone_out_of_scope' },
+    })
+  }
+  if (filterArea && !scope.isArea && scope.areaId !== filterArea) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
+  const celebrationScopePred = mergeFilters(
+    scope.isArea
+      ? undefined
+      : scope.zoneIds.length > 0
+        ? { zone: { _in: scope.zoneIds } }
+        : { branch: { _in: scope.branchIds } },
+    filterBranch ? { branch: { _eq: filterBranch } } : undefined,
+    filterZone ? { zone: { _eq: filterZone } } : undefined,
+    filterArea ? { area: { _eq: filterArea } } : undefined,
+  )
   // AFC-639a: celebrations (celebrations + people-DOB reads) degrade as one
   // section. A denied celebrations/people read yields [] with a named
   // warning; sibling sections stay intact.
@@ -653,11 +698,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       // see their zones; branch staff see their branches). Recurring rows are
       // read whole and projected in code because Directus cannot express
       // EXTRACT(month/day) -- the same approach as collectCelebrations.
-      const scopePred = scope.isArea
-        ? undefined
-        : scope.zoneIds.length > 0
-          ? { zone: { _in: scope.zoneIds } }
-          : { branch: { _in: scope.branchIds } }
+      const scopePred = celebrationScopePred
       const celebrationRows: Array<Record<string, unknown>> = []
       let celebrationPage = 1
       for (;;) {
@@ -760,6 +801,9 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
                 branchFilter,
                 { status: { _eq: 'active' } },
                 { date_of_birth: { _nnull: true } },
+                filterBranch ? { branch: { _eq: filterBranch } } : undefined,
+                filterZone ? { zone: { _eq: filterZone } } : undefined,
+                filterArea ? { area: { _eq: filterArea } } : undefined,
               ),
               fields: BIRTHDAY_PERSON_FIELDS,
               limit: 200,
