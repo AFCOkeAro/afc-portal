@@ -18,7 +18,9 @@ VALUES
   ('office_minutes', 'notebook-pen',
    'Meeting minutes with Markdown body, attendees and audit trail.', false, false, 'all'),
   ('minutes_attendees', 'users',
-   'People linked to a minute as attendees.', false, false, 'all')
+   'People linked to a minute as attendees.', false, false, 'all'),
+  ('office_minute_events', 'history',
+   'Audit trail for office minutes (created / updated / status changes).', false, false, 'all')
 ON CONFLICT (collection) DO NOTHING;
 END $$;
 
@@ -54,6 +56,23 @@ VALUES
   ('minutes_attendees', 'branch'),
   ('minutes_attendees', 'zone'),
   ('minutes_attendees', 'minute_status'),
-  ('minutes_attendees', 'minute_created_by')
+  ('minutes_attendees', 'minute_created_by'),
+  ('office_minute_events', 'id'),
+  ('office_minute_events', 'minute'),
+  ('office_minute_events', 'event_type'),
+  ('office_minute_events', 'detail'),
+  ('office_minute_events', 'actor_user'),
+  ('office_min_events', 'created_at')
 ON CONFLICT DO NOTHING;
 END $$;
+
+-- Table-level SELECT so scoped reads work; writes stay column-scoped
+-- (0013 already grants the exact write columns; a table-level INSERT or
+-- UPDATE here would widen minute_status / minute_created_by and break the
+-- 0033 spoof-proofing the policy-mirror suite pins).
+GRANT SELECT ON office_minutes TO directus_app;
+GRANT SELECT ON minutes_attendees TO directus_app;
+GRANT SELECT ON office_minute_events TO directus_app;
+GRANT DELETE ON minutes_attendees TO directus_app;
+GRANT INSERT ON office_minute_events TO directus_app;
+
