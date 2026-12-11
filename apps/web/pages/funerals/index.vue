@@ -242,7 +242,7 @@ onMounted(() => {
           v-model="listBranch"
           :items="[
             { label: 'All branches', value: '' },
-            ...branches.value.map((row: { name: string; id: string }) => ({ label: row.name, value: row.id })),
+            ...branches.value.map((row) => ({ label: row.name, value: row.id })),
           ]"
           placeholder="All branches…"
           class="w-full"
