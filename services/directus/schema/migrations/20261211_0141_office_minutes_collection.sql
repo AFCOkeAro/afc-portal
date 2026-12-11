@@ -74,3 +74,9 @@ GRANT SELECT, INSERT ON office_minute_events TO directus_app;
 -- Column-level writes the attendee/creation paths need (mirrors 0033).
 GRANT INSERT (id, title, meeting_date, body, file, status, branch, zone, created_by, created_at, updated_at, start_time, end_time, location) ON office_minutes TO directus_app;
 GRANT UPDATE (title, meeting_date, body, status, branch, zone, start_time, end_time, location, updated_at) ON office_minutes TO directus_app;
+
+-- 0033 posture: the trigger owns minute_status / minute_created_by, so no
+-- client may write them explicitly. Revoke (idempotent) in case any broad
+-- grant above included them.
+REVOKE INSERT (minute_status, minute_created_by) ON minutes_attendees FROM directus_app;
+REVOKE UPDATE (minute_status, minute_created_by) ON minutes_attendees FROM directus_app;
