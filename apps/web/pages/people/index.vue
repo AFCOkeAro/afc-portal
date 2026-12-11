@@ -145,9 +145,15 @@ const groupBy = ref<'branch' | 'zone'>(
 )
 const dataYear = ref(queryParam('data_year') ?? String(new Date().getFullYear() - 1))
 const page = ref(1)
-const PAGE_SIZES = [10, 20, 25, 50, 100]
-const limit = ref(Number(queryParam('limit')) || 25)
-if (!PAGE_SIZES.includes(limit.value)) limit.value = 25
+const PAGE_SIZES = [10, 20, 25, 50, 100] as const
+type PageSize = (typeof PAGE_SIZES)[number]
+function initialPageSize(): PageSize {
+  const wanted = Number(queryParam('limit'))
+  return (PAGE_SIZES as readonly number[]).includes(wanted)
+    ? (wanted as PageSize)
+    : 25
+}
+const limit = ref<PageSize>(initialPageSize())
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(searchInput, (value: string) => {
@@ -303,7 +309,7 @@ const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit.value)))
 
-watch(limit, (size: number) => {
+watch(limit, (size: PageSize) => {
   const next = { ...route.query, limit: String(size) }
   router.replace({ query: next })
 })
@@ -326,6 +332,9 @@ const departmentOptions = computed(() => [
 const branchOptions = computed(() => [
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
+const pageSizeOptions = computed(() =>
+  PAGE_SIZES.map((size) => ({ label: String(size), value: size })),
+)
 
 const membershipOptions = [
   { label: 'Member', value: 'member' },
@@ -966,7 +975,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
           <span class="text-gray-500 dark:text-gray-400">Show</span>
           <USelect
             v-model="limit"
-            :items="PAGE_SIZES.map((size) => ({ label: String(size), value: size }))"
+                      :items="pageSizeOptions"
             size="xs"
             class="w-20"
             aria-label="Rows per page"

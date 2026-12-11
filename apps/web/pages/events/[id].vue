@@ -1074,7 +1074,7 @@ async function onPairingSheet(open: boolean): Promise<void> {
   }
 }
 
-function showPairingFor(row: EventDeviceRow): Promise<void> {
+async function showPairingFor(row: EventDeviceRow): Promise<void> {
   devicePairingFor.value = row.id
   deviceError.value = ''
   deviceNotice.value = ''

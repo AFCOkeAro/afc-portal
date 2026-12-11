@@ -138,6 +138,20 @@ const branchOptions = computed(() => [
   })),
 ])
 
+interface BranchOption {
+  label: string
+  value: string
+}
+const listBranchOptions = computed<BranchOption[]>(() => [
+  { label: 'All branches', value: '' },
+  ...branches.value.map(
+    (row: { id: string; name: string }): BranchOption => ({
+      label: row.name,
+      value: row.id,
+    }),
+  ),
+])
+
 async function searchPeople(term: string): Promise<void> {
   personResults.value = []
   if (term.length < 2) return
@@ -240,10 +254,7 @@ onMounted(() => {
       <div class="mb-3 grid gap-2 sm:grid-cols-3">
         <EntitySelect
           v-model="listBranch"
-          :items="[
-            { label: 'All branches', value: '' },
-            ...branches.value.map((row) => ({ label: row.name, value: row.id })),
-          ]"
+          :items="listBranchOptions"
           placeholder="All branches…"
           class="w-full"
           aria-label="Filter by branch"
