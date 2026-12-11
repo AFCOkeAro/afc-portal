@@ -11,6 +11,7 @@ const CANDIDATE_FIELDS = [
   'email',
   'phone',
   'registration_status',
+  'branch',
 ] as const
 
 const MAX_CANDIDATES = 5
@@ -38,6 +39,50 @@ function maskPhone(value: unknown): string | null {
  * credential or the staff registration-update grant is required; the
  * check-in itself still goes through the check-in route (by registration id).
  */
+function hits_branch_ids(rows: Record<string, unknown>[]): string[] {
+  const ids: string[] = []
+  for (const row of rows) {
+    const value = row.branch
+    if (typeof value === 'string' && value !== '' && !ids.includes(value)) {
+      ids.push(value)
+    }
+  }
+  return ids
+}
+
+async function resolveCandidateBranches(
+  event: Parameters<typeof directusFetch>[0],
+  branchIds: string[],
+): Promise<Record<string, string>> {
+  if (branchIds.length === 0) return {}
+  try {
+    const response = await directusFetch<{ data: Array<{ id: string; name: string }> }>(
+      event,
+      '/items/branches',
+      {
+        accessToken: await directusAdminToken(event),
+        query: {
+          filter: { id: { _in: branchIds } },
+          fields: 'id,name',
+          limit: 200,
+        },
+      },
+    )
+    const names: Record<string, string> = {}
+    for (const row of response.data ?? []) {
+      names[String(row.id)] = row.name
+    }
+    return names
+  } catch {
+    return {}
+  }
+}
+
+function branchNameOf(names: Record<string, string>, value: unknown): string | null {
+  if (typeof value !== 'string' || value === '') return null
+  return names[value] ?? null
+}
+
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
   if (!id)
@@ -98,6 +143,11 @@ export default defineEventHandler(async (event) => {
             },
           )
         ).data ?? [])
+    // Branch names resolve server-side: the kiosk shows at most five
+    // already-matched rows, so a branch label disambiguates without leaking
+    // a roster.
+    const branchIds = [...new Set(hits_branch_ids(rows))]
+    const branchNames = await resolveCandidateBranches(event, branchIds)
     const hits = rows
       .filter((row) => row.registration_status !== 'cancelled')
       .filter((row) =>
@@ -112,6 +162,7 @@ export default defineEventHandler(async (event) => {
         total: hits.length,
         candidates: hits.map((row) => ({
           id: String(row.id),
+          branch_name: branchNameOf(branchNames, row.branch),
           name:
             `${String(row.registrant_first_name ?? '')} ${String(row.registrant_last_name ?? '')}`.trim() ||
             'Guest',

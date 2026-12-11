@@ -1066,7 +1066,14 @@ async function saveRename(row: EventDeviceRow): Promise<void> {
   }
 }
 
-async function showPairingFor(row: EventDeviceRow): Promise<void> {
+async function onPairingSheet(open: boolean): void {
+  showDevicePairing.value = open
+  if (!open) {
+    void loadDevices().then(() => maybeStartDevicePolling())
+  }
+}
+
+function showPairingFor(row: EventDeviceRow): Promise<void> {
   devicePairingFor.value = row.id
   deviceError.value = ''
   deviceNotice.value = ''
@@ -5356,9 +5363,10 @@ watch(
           </UModal>
 
           <UModal
-            v-model:open="showDevicePairing"
+            :open="showDevicePairing"
             :dismissible="false"
             title="Pair this device"
+            @update:open="onPairingSheet($event)"
           >
             <template #body>
               <div class="space-y-3">

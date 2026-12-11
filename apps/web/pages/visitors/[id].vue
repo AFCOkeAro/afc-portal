@@ -217,7 +217,10 @@ const officerInput = ref('')
 const assigning = ref(false)
 const assignError = ref('')
 
-async function assignOfficer(officer: string | null): Promise<void> {
+// Retry once on the 503 officer-registry path: the registry read (not the
+// assignment) is usually what failed, and the verification result changes
+// nothing about the visitor row, so a retry is side-effect free.
+async function assignOfficer(officer: string | null, retry = true): Promise<void> {
   assigning.value = true
   assignError.value = ''
   try {
@@ -225,8 +228,20 @@ async function assignOfficer(officer: string | null): Promise<void> {
     officerInput.value = ''
     await refresh()
   } catch (cause) {
-    assignError.value =
+    const message =
       (cause as { message?: string }).message ?? 'Could not assign the officer'
+    if (retry && /unavailable/i.test(message)) {
+      assigning.value = false
+      assignError.value = ''
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await assignOfficer(officer, false)
+      return
+    }
+    assignError.value =
+      message +
+      (/unavailable/i.test(message)
+        ? ' Wait a moment, then press Assign again.'
+        : '')
   } finally {
     assigning.value = false
   }
@@ -646,7 +661,17 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
               color="error"
               variant="subtle"
               :description="assignError"
-            />
+            >
+              <template #actions>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  label="Retry"
+                  @click="assignOfficer(visitor.follow_up_owner ? null : officerInput || null)"
+                />
+              </template>
+            </UAlert>
             <div class="mt-3 flex flex-wrap gap-2">
               <UButton
                 size="sm"

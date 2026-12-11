@@ -7,6 +7,7 @@ definePageMeta({ middleware: 'staff' })
 const api = useApi()
 const permissions = usePermissions()
 const route = useRoute()
+const router = useRouter()
 const showForm = ref(false)
 /** AFC-897: the Forms hub links here with ?new=1 to open the create form directly. */
 onMounted(() => {
@@ -144,7 +145,9 @@ const groupBy = ref<'branch' | 'zone'>(
 )
 const dataYear = ref(queryParam('data_year') ?? String(new Date().getFullYear() - 1))
 const page = ref(1)
-const limit = 25
+const PAGE_SIZES = [10, 20, 25, 50, 100]
+const limit = ref(Number(queryParam('limit')) || 25)
+if (!PAGE_SIZES.includes(limit.value)) limit.value = 25
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(searchInput, (value: string) => {
@@ -178,6 +181,7 @@ watch(
     sortKey,
     sortDir,
     search,
+    limit,
   ],
   () => {
     page.value = 1
@@ -266,7 +270,7 @@ function joinLabel(person: PersonRow): string {
 
 const query = computed(() => ({
   page: page.value,
-  limit,
+  limit: limit.value,
   ...(search.value ? { search: search.value } : {}),
   ...(branchIds.value.length > 0 ? { branch: branchIds.value.join(',') } : {}),
   ...(memberships.value.length > 0
@@ -297,7 +301,14 @@ const { data, pending, error, refresh } = await useAsyncData(
 
 const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
-const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
+const pageCount = computed(() =>
+  Math.max(1, Math.ceil(total.value / limit.value)),
+)
+
+watch(limit, (size: number) => {
+  const next = { ...route.query, limit: String(size) }
+  router.replace({ query: next })
+})
 
 const branches = await useAsyncData('people-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
@@ -949,7 +960,20 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
         </table>
       </div>
 
-      <div v-if="total > limit" class="mt-4 flex items-center justify-between text-sm">
+      <div
+        v-if="total > limit"
+        class="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm"
+      >
+        <div class="flex items-center gap-2">
+          <span class="text-gray-500 dark:text-gray-400">Show</span>
+          <USelect
+            v-model="limit"
+            :items="PAGE_SIZES.map((size) => ({ label: String(size), value: size }))"
+            size="xs"
+            class="w-20"
+            aria-label="Rows per page"
+          />
+        </div>
         <p class="text-gray-500 dark:text-gray-400">
           {{ total }} people · page {{ page }} of {{ pageCount }}
         </p>

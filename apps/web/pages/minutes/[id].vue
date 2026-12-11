@@ -6,6 +6,8 @@ definePageMeta({ middleware: 'staff' })
 
 const route = useRoute()
 const api = useApi()
+const auth = useAuth()
+const permissions = usePermissions()
 const id = String(route.params.id)
 
 const { personOptions, personPending, onPersonSearch } = usePersonSearch()
@@ -55,6 +57,21 @@ function timeRange(row: Record<string, unknown>): string {
   if (start && end) return `${start}–${end}`
   return start || end || '—'
 }
+
+// The main edit affordances stay area-only through PermissionGate, but the
+// empty state ALSO offers the creator their draft (the server allows
+// owner-draft edits). A wrong guess here only shows a button: the server
+// still 403s non-owners, and the error surfaces in the edit form.
+const isMine = computed(() => {
+  const row = (data.value?.data ?? {}) as Record<string, unknown>
+  const creator = String(row.created_by ?? '')
+  const me = String(auth.user.value?.id ?? '')
+  return creator !== '' && me !== '' && creator === me
+})
+const canUpdate = computed(
+  () =>
+    permissions.can(COLLECTIONS.officeMinutes, 'update') || isMine.value,
+)
 
 const hasBody = computed(
   () =>
@@ -458,7 +475,17 @@ async function saveOfficers() {
             <dt class="text-gray-500">Body</dt>
             <!-- eslint-disable-next-line vue/no-v-html -->
             <dd v-if="hasBody" class="markdown-body mt-1" v-html="bodyHtml" />
-            <dd v-else class="mt-1">—</dd>
+            <dd v-else class="mt-1 text-gray-500">
+              No minutes written yet.
+              <button
+                v-if="canUpdate"
+                type="button"
+                class="underline"
+                @click="startEdit"
+              >
+                Write them now
+              </button>
+            </dd>
           </div>
           <div v-if="data.data.file" class="col-span-2">
             <dt class="text-gray-500">File</dt>

@@ -484,6 +484,7 @@ interface GapCandidate {
   name: string
   email_masked: string | null
   phone_masked: string | null
+  branch_name: string | null
 }
 
 const candidates = ref<GapCandidate[]>([])
@@ -525,7 +526,9 @@ async function loadCandidates(name: string): Promise<void> {
 }
 
 function candidateContact(candidate: GapCandidate): string {
-  return [candidate.email_masked, candidate.phone_masked].filter(Boolean).join(' · ')
+  return [candidate.email_masked, candidate.phone_masked, candidate.branch_name]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 async function pickCandidate(candidate: GapCandidate): Promise<void> {
