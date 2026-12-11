@@ -46,23 +46,27 @@ interface NamedRow {
   area?: unknown
 }
 
-async function loadList<T>(path: string): Promise<T[]> {
+async function loadList(path: string): Promise<NamedRow[]> {
   try {
-    const rows = await api.get<T[] | { data: T[] }>(path)
-    return Array.isArray(rows) ? rows : (rows?.data ?? [])
+    const rows = await api.get<NamedRow[] | { data: NamedRow[] }>(path)
+    const list = Array.isArray(rows) ? rows : (rows?.data ?? [])
+    return list.filter(
+      (row): row is NamedRow =>
+        !!row && typeof row === 'object' && 'id' in row && 'name' in row,
+    )
   } catch {
     return []
   }
 }
 
 const { data: areasData } = await useAsyncData('pagefilter-areas', () =>
-  loadList<NamedRow>('/api/areas'),
+  loadList('/api/areas'),
 )
 const { data: zonesData } = await useAsyncData('pagefilter-zones', () =>
-  loadList<NamedRow>('/api/zones'),
+  loadList('/api/zones'),
 )
 const { data: branchesData } = await useAsyncData('pagefilter-branches', () =>
-  loadList<NamedRow>('/api/branches'),
+  loadList('/api/branches'),
 )
 
 const areas = computed(() => areasData.value ?? [])
