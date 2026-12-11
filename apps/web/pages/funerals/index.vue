@@ -76,6 +76,15 @@ watch([listBranch, listStage, listSort], () => void loadFunerals())
 const saving = ref(false)
 const formError = ref('')
 
+const auth = useAuth()
+const myBranchId = computed(() => {
+  const user = auth.user.value as { branchId?: string; branchIds?: string[] } | null
+  if (!user) return ''
+  if (typeof user.branchId === 'string' && user.branchId !== '') return user.branchId
+  const ids = Array.isArray(user.branchIds) ? user.branchIds : []
+  return typeof ids[0] === 'string' ? ids[0] : ''
+})
+
 const form = ref({
   deceased_name: '',
   person: '',
@@ -138,13 +147,18 @@ watch(personSearch, (value: string) => {
   searchTimer = setTimeout(() => void searchPeople(value.trim()), 300)
 })
 
-const branchOptions = computed(() => [
-  { label: 'My branch', value: '' },
-  ...branches.value.map((row: { id: string; name: string }) => ({
-    label: row.name,
-    value: row.id,
-  })),
-])
+const branchOptions = computed(() => {
+  const mine = myBranchId.value
+  return [
+    ...(mine
+      ? [{ label: 'My branch', value: mine }]
+      : [{ label: 'Select a branch…', value: '' }]),
+    ...branches.value.map((row: { id: string; name: string }) => ({
+      label: row.name,
+      value: row.id,
+    })),
+  ]
+})
 
 interface BranchOption {
   label: string
@@ -222,9 +236,10 @@ async function createFuneral(): Promise<void> {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  await loadBranches()
+  if (myBranchId.value !== '') form.value.branch = myBranchId.value
   void loadFunerals()
-  void loadBranches()
 })
 </script>
 

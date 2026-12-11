@@ -83,7 +83,10 @@ export default defineEventHandler(async (event) => {
   // errors) pass through untouched; only an unreadable store is renamed.
   // The people/branch enrichment after this block stays outside the try so a
   // snapshot-table failure never masquerades as pending 0020.
-  let result: { data: Record<string, unknown>[]; meta: { total: number } }
+  let result: {
+    data: Record<string, unknown>[]
+    meta: { total: number; page: number; limit: number }
+  }
   const counts = new Map<string, number>()
   try {
     result = await listItems<Record<string, unknown>>(event, scope, 'departments', {

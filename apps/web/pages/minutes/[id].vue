@@ -210,7 +210,7 @@ async function saveOfficers() {
   <div>
     <PageHeader
       title="Minutes detail"
-      description="Read-only view; attendees managed below."
+      description="Meeting record with edit, attendees and audit trail."
     >
       <template #actions>
         <UButton
@@ -552,8 +552,15 @@ async function saveOfficers() {
       </UCard>
     </div>
 
+    <UAlert
+      v-else-if="loadError"
+      color="error"
+      variant="subtle"
+      title="Could not load these minutes"
+      :description="loadError.message"
+    />
     <EmptyState
-      v-else-if="!loadError"
+      v-else
       title="Minutes not found"
       description="They do not exist or are outside your scope."
     />
