@@ -2,7 +2,7 @@ import {
   collectBirthdayItems,
   collectWeddingAnniversaryItems,
 } from '../../utils/people-celebrations'
-import { getPortalScope, listItems } from '../../utils/portal'
+import { getPortalScope, listItems, requireCan } from '../../utils/portal'
 
 /**
  * GET /api/celebrations/auto?kind=birthday|anniversary
@@ -20,6 +20,7 @@ import { getPortalScope, listItems } from '../../utils/portal'
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
+  requireCan(scope, 'celebrations', 'read')
   const query = getQuery(event)
   const kind = String(query.kind ?? 'birthday')
   if (kind !== 'birthday' && kind !== 'anniversary') {
