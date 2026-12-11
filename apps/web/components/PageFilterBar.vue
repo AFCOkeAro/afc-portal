@@ -80,9 +80,7 @@ const zoneOptions = computed(() => {
   const list: NamedRow[] =
     props.scope.area === ''
       ? zones.value
-      : zones.value.filter(
-          (row: NamedRow) => String(row.area ?? '') === props.scope.area,
-        )
+      : zones.value.filter((row: NamedRow) => String(row.area ?? '') === props.scope.area)
   return [{ label: 'All zones', value: '' }, ...toOptions(list)]
 })
 
