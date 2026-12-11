@@ -49,6 +49,14 @@ describe('minutes edit — PATCH route (AFC-912)', () => {
     assert.match(codeOf(PATCH), /invalid_minutes_id/, 'named invalid-id code')
   })
 
+  it('lets the creator edit their own draft, 403 otherwise', () => {
+    const src = codeOf(PATCH)
+    assert.match(src, /created_by/, 'creator check present')
+    assert.match(src, /ownerDraft/, 'owner-draft path present')
+    assert.match(src, /status.*draft|draft.*status/, 'draft-only owner edits')
+    assert.match(src, /statusCode:\s*403/, 'non-owners fail closed')
+  })
+
   it('loads the row branch-scoped, so a cross-scope id is a 404', () => {
     const src = codeOf(PATCH)
     assert.match(

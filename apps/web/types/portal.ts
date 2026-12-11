@@ -448,9 +448,9 @@ export interface DashboardSundaySession {
 /**
  * One upcoming greeting (AFC-577). Birthday rows come from month/day matches
  * on people.date_of_birth; celebration rows from the celebrations feed. The
- * payload carries the occurrence date (YYYY-MM-DD) and a display name only --
- * never a full date of birth, birth year, or age (people DOB is a §10.1
- * restricted read).
+ * payload carries the occurrence date (YYYY-MM-DD), a display name, and the
+ * age being turned (integer only — no DOB or birth year ever leaves the
+ * server; people DOB stays a §10.1 restricted read).
  */
 export interface DashboardCelebrationItem {
   kind: 'celebration' | 'birthday'
@@ -460,6 +460,8 @@ export interface DashboardCelebrationItem {
   /** Occurrence inside the next-30-day window (YYYY-MM-DD). */
   date: string
   branch_name: string | null
+  /** Age being turned at this occurrence; null when unknowable. */
+  turning_age: number | null
   person_is_minor: boolean | null
   href: string
 }

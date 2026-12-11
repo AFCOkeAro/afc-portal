@@ -53,6 +53,25 @@ const rows = ref<FuneralRow[]>([])
 const pending = ref(false)
 const error = ref('')
 const showNew = ref(false)
+const listBranch = ref('')
+const listStage = ref('')
+const listSort = ref('-created_at')
+const listSortOptions = [
+  { label: 'Newest first', value: '-created_at' },
+  { label: 'Oldest first', value: 'created_at' },
+  { label: 'Funeral date ↑', value: 'funeral_date' },
+  { label: 'Funeral date ↓', value: '-funeral_date' },
+  { label: 'By stage', value: 'stage' },
+]
+const listStageOptions = [
+  { label: 'All stages', value: '' },
+  { label: 'Reported', value: 'reported' },
+  { label: 'Scheduled', value: 'scheduled' },
+  { label: 'Approved', value: 'approved' },
+  { label: 'Held', value: 'held' },
+  { label: 'Cancelled', value: 'cancelled' },
+]
+watch([listBranch, listStage, listSort], () => void loadFunerals())
 const saving = ref(false)
 const formError = ref('')
 
@@ -77,7 +96,13 @@ async function loadFunerals(): Promise<void> {
   pending.value = true
   error.value = ''
   try {
-    const res = await api.get<{ data: FuneralRow[] }>('/api/funerals')
+    const res = await api.get<{ data: FuneralRow[] }>('/api/funerals', {
+      query: {
+        ...(listBranch.value ? { branch: listBranch.value } : {}),
+        ...(listStage.value ? { stage: listStage.value } : {}),
+        sort: listSort.value,
+      },
+    })
     rows.value = res.data ?? []
   } catch (cause) {
     error.value = (cause as { message?: string }).message ?? 'Could not load funerals'
@@ -108,6 +133,18 @@ watch(personSearch, (value: string) => {
 const branchOptions = computed(() => [
   { label: 'My branch', value: '' },
   ...branches.value.map((row: { id: string; name: string }) => ({
+    label: row.name,
+    value: row.id,
+  })),
+])
+
+interface BranchOption {
+  label: string
+  value: string
+}
+const listBranchOptions = computed<BranchOption[]>(() => [
+  { label: 'All branches', value: '' },
+  ...branches.value.map((row: { id: string; name: string }): BranchOption => ({
     label: row.name,
     value: row.id,
   })),
@@ -212,6 +249,27 @@ onMounted(() => {
     </div>
 
     <section v-if="tab === 'cases'" aria-label="Cases">
+      <div class="mb-3 grid gap-2 sm:grid-cols-3">
+        <EntitySelect
+          v-model="listBranch"
+          :items="listBranchOptions"
+          placeholder="All branches…"
+          class="w-full"
+          aria-label="Filter by branch"
+        />
+        <USelect
+          v-model="listStage"
+          :items="listStageOptions"
+          class="w-full"
+          aria-label="Filter by stage"
+        />
+        <USelect
+          v-model="listSort"
+          :items="listSortOptions"
+          class="w-full"
+          aria-label="Sort funerals"
+        />
+      </div>
       <p v-if="pending" class="py-8 text-center text-sm text-gray-500">
         Loading funerals…
       </p>

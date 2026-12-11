@@ -34,6 +34,14 @@ export function recurringDates(
   return out
 }
 
+/** Full years elapsed at an occurrence (age / years married). */
+export function turningAge(originYear: number, occurrenceIso: string): number | null {
+  const atYear = Number(occurrenceIso.slice(0, 4))
+  if (!Number.isFinite(originYear) || !Number.isFinite(atYear)) return null
+  const age = atYear - originYear
+  return age >= 0 && age <= 130 ? age : null
+}
+
 function nameOf(row: Record<string, unknown>): string {
   const preferred = String(row.preferred_name ?? '').trim()
   const full =
@@ -74,6 +82,7 @@ export async function collectBirthdayItems(
     const month = Number(raw.slice(5, 7))
     const day = Number(raw.slice(8, 10))
     if (!Number.isFinite(month) || !Number.isFinite(day)) continue
+    const birthYear = Number(String(row.date_of_birth ?? '').slice(0, 4))
     for (const iso of recurringDates(month, day, from, to)) {
       items.push({
         id: `people-birthday:${String(row.id)}@${iso}`,
@@ -84,6 +93,7 @@ export async function collectBirthdayItems(
         branch: row.branch ? String(row.branch) : null,
         zone: null,
         href: `/people/${String(row.id)}`,
+        turning_age: turningAge(birthYear, iso),
       })
     }
   }
@@ -148,6 +158,7 @@ export async function collectWeddingAnniversaryItems(
         ? (names.get(row.sister_person) ?? null)
         : null
     const title = a && b ? `${a} & ${b} anniversary` : 'Wedding anniversary'
+    const weddingYear = Number(String(row.wedding_date ?? '').slice(0, 4))
     for (const iso of recurringDates(month, day, from, to)) {
       items.push({
         id: `marriage-anniversary:${String(row.id)}@${iso}`,
@@ -158,6 +169,7 @@ export async function collectWeddingAnniversaryItems(
         branch: row.branch ? String(row.branch) : null,
         zone: null,
         href: `/marriage-cases/${String(row.id)}`,
+        turning_age: turningAge(weddingYear, iso),
       })
     }
   }
@@ -167,6 +179,7 @@ export async function collectWeddingAnniversaryItems(
     const day = Number(raw.slice(8, 10))
     if (!Number.isFinite(month) || !Number.isFinite(day)) continue
     const householdName = String(row.name ?? '').trim() || 'Household'
+    const householdWeddingYear = Number(String(row.wedding_date ?? '').slice(0, 4))
     for (const iso of recurringDates(month, day, from, to)) {
       items.push({
         id: `household-anniversary:${String(row.id)}@${iso}`,
@@ -177,6 +190,7 @@ export async function collectWeddingAnniversaryItems(
         branch: row.branch ? String(row.branch) : null,
         zone: null,
         href: `/households/${String(row.id)}`,
+        turning_age: turningAge(householdWeddingYear, iso),
       })
     }
   }

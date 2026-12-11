@@ -152,6 +152,18 @@ function occurrenceInWindow(
   return null
 }
 
+function turningAgeAt(birthIso: string, occurrenceIso: string): number | null {
+  const birth = new Date(`${birthIso}T00:00:00Z`)
+  const at = new Date(`${occurrenceIso}T00:00:00Z`)
+  if (Number.isNaN(birth.getTime()) || Number.isNaN(at.getTime())) return null
+  let age = at.getUTCFullYear() - birth.getUTCFullYear()
+  const beforeBirthday =
+    at.getUTCMonth() < birth.getUTCMonth() ||
+    (at.getUTCMonth() === birth.getUTCMonth() && at.getUTCDate() < birth.getUTCDate())
+  if (beforeBirthday) age -= 1
+  return age >= 0 && age <= 130 ? age : null
+}
+
 function monthDayOf(date: string): { month: number; day: number } | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
   if (!match) return null
@@ -693,9 +705,31 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         })
         for (const row of result.data) celebrationPeople.set(String(row.id), row)
       }
+      // DOBs for the linked people (age only travels as an integer).
+      const celebrationDobIds = [
+        ...new Set(
+          occurrences
+            .map((item) => String(byId.get(item.id)?.person ?? ''))
+            .filter(Boolean),
+        ),
+      ]
+      for (let i = 0; i < celebrationDobIds.length; i += 100) {
+        const chunk = celebrationDobIds.slice(i, i + 100)
+        const result = await listItems<Record<string, unknown>>(event, scope, 'people', {
+          filter: { id: { _in: chunk } },
+          fields: ['id', 'date_of_birth'],
+          limit: 100,
+        })
+        for (const row of result.data) {
+          celebrationPeople.set(`dob:${String(row.id)}`, row as Record<string, unknown>)
+        }
+      }
       celebrationItems = occurrences.map((item) => {
         const row = byId.get(item.id)
         const person = celebrationPeople.get(String(row?.person ?? ''))
+        const dobRow = celebrationPeople.get(`dob:${String(row?.person ?? '')}`)
+        const dob =
+          typeof dobRow?.date_of_birth === 'string' ? dobRow.date_of_birth : null
         return {
           kind: 'celebration' as const,
           id: item.id,
@@ -703,6 +737,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           label: String(row?.type ?? 'celebration').replace(/_/g, ' '),
           date: item.date,
           branch_name: row?.branch ? (names.get(String(row.branch)) ?? null) : null,
+          turning_age: dob ? turningAgeAt(dob, item.date) : null,
           person_is_minor:
             typeof person?.is_minor === 'boolean' ? (person.is_minor as boolean) : null,
           href: `/celebrations/${item.id}`,
@@ -743,6 +778,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
               label: 'birthday',
               date: occurrence,
               branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
+              turning_age: turningAgeAt(String(row.date_of_birth ?? ''), occurrence),
               person_is_minor:
                 typeof row.is_minor === 'boolean' ? (row.is_minor as boolean) : null,
               href: `/people/${String(row.id)}`,

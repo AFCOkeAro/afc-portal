@@ -163,6 +163,24 @@ function toggleSort(key: string): void {
   }
 }
 
+const sortOptions = [
+  { label: 'Visit date (newest)', value: 'visit_date:desc' },
+  { label: 'Visit date (oldest)', value: 'visit_date:asc' },
+  { label: 'Name A–Z', value: 'name:asc' },
+  { label: 'Name Z–A', value: 'name:desc' },
+  { label: 'Branch A–Z', value: 'branch:asc' },
+  { label: 'Follow-up due first', value: 'follow_up:asc' },
+  { label: 'Status', value: 'status:asc' },
+]
+const sortSelect = computed({
+  get: () => `${sortKey.value}:${sortDir.value}`,
+  set: (value: string) => {
+    const [key, dir] = value.split(':')
+    sortKey.value = key
+    sortDir.value = dir === 'desc' ? 'desc' : 'asc'
+  },
+})
+
 const sortedRows = computed(() => {
   const dir = sortDir.value === 'asc' ? 1 : -1
   const value = (row: VisitorRow): string => {
@@ -262,7 +280,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
       <DashboardStrip :items="stripItems" />
 
       <UCard>
-        <div class="grid gap-3 sm:grid-cols-3">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <SearchInput
             v-model="searchInput"
             placeholder="Search visitors"
@@ -283,6 +301,12 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
             multiple
             placeholder="All branches"
             class="w-full"
+          />
+          <USelect
+            v-model="sortSelect"
+            :items="sortOptions"
+            class="w-full"
+            aria-label="Sort visitors"
           />
         </div>
         <div v-if="eventFilter" class="mt-3">

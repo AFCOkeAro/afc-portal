@@ -17,12 +17,90 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const route = useRoute()
+const router = useRouter()
 const showForm = ref(false)
 
 function queryParam(name: string): string | null {
   const value = route.query[name]
   return typeof value === 'string' && value.length > 0 ? value : null
 }
+
+type CelebrationTab = 'feed' | 'birthdays' | 'anniversaries'
+const TAB_IDS: CelebrationTab[] = ['feed', 'birthdays', 'anniversaries']
+function queryTab(): CelebrationTab {
+  const value = route.query.tab
+  return typeof value === 'string' && (TAB_IDS as string[]).includes(value)
+    ? (value as CelebrationTab)
+    : 'feed'
+}
+const activeTab = ref<CelebrationTab>(queryTab())
+watch(
+  () => route.query,
+  (next: typeof route.query) => {
+    const tab = next.tab
+    if (typeof tab === 'string' && (TAB_IDS as string[]).includes(tab)) {
+      activeTab.value = tab as CelebrationTab
+    }
+  },
+)
+function selectTab(tab: CelebrationTab): void {
+  activeTab.value = tab
+  router.push({ query: { ...route.query, tab } })
+}
+const celebrationTabs = [
+  { label: 'Feed', icon: 'i-lucide-party-popper', slot: 'feed' as const, value: 'feed' },
+  {
+    label: 'Birthdays',
+    icon: 'i-lucide-cake',
+    slot: 'birthdays' as const,
+    value: 'birthdays',
+  },
+  {
+    label: 'Anniversaries',
+    icon: 'i-lucide-heart-handshake',
+    slot: 'anniversaries' as const,
+    value: 'anniversaries',
+  },
+]
+
+interface AutoCelebrationItem {
+  id: string
+  item_type: string
+  title: string
+  date: string
+  branch: string | null
+  branch_name: string | null
+  turning_age: number | null
+  href: string | null
+}
+interface AutoCelebrationResponse {
+  data: AutoCelebrationItem[]
+  meta: { total: number; page: number; limit: number; pageCount: number }
+}
+
+const autoQuery = computed(() => ({
+  kind: activeTab.value === 'anniversaries' ? 'anniversary' : 'birthday',
+  ...(branch.value !== 'all' ? { branch: branch.value } : {}),
+  ...(zone.value !== 'all' ? { zone: zone.value } : {}),
+  page: page.value,
+  limit,
+}))
+
+const {
+  data: autoData,
+  pending: autoPending,
+  error: autoError,
+} = await useAsyncData(
+  'celebrations-auto',
+  () =>
+    api.get<AutoCelebrationResponse>('/api/celebrations/auto', {
+      query: autoQuery.value,
+    }),
+  { watch: [autoQuery, activeTab] },
+)
+const autoRows = computed(() => autoData.value?.data ?? [])
+const autoTotal = computed(() => autoData.value?.meta.total ?? 0)
+const autoPageCount = computed(() => autoData.value?.meta.pageCount ?? 1)
 
 const branch = ref(queryParam('branch') ?? 'all')
 const zone = ref(queryParam('zone') ?? 'all')
@@ -234,166 +312,309 @@ function formatDate(value: string, recurring: boolean): string {
     </PageHeader>
     <SectionHubTabs group="welfare" active="/celebrations" />
 
-    <DashboardStrip :items="stripItems" />
-
-    <UCard>
-      <div class="grid grid-cols-4 gap-2 sm:gap-3">
-        <EntitySelect
-          v-model="branch"
-          :items="branchOptions"
-          placeholder="Select branch…"
-          class="w-full"
-          aria-label="Filter by branch"
-        />
-        <EntitySelect
-          v-model="zone"
-          :items="zoneOptions"
-          placeholder="Select zone…"
-          class="w-full"
-          aria-label="Filter by zone"
-        />
-        <USelect
-          v-model="type"
-          :items="typeOptions"
-          class="w-full"
-          aria-label="Filter by celebration type"
-        />
-        <USelect
-          v-model="visibility"
-          :items="visibilityOptions"
-          class="w-full"
-          aria-label="Filter by visibility"
-        />
-        <USelect
-          v-model="status"
-          :items="statusOptions"
-          class="w-full"
-          aria-label="Filter by status"
-        />
-        <USelect
-          v-model="month"
-          :items="monthOptions"
-          class="w-full"
-          aria-label="Filter recurring greetings by month"
-        />
-        <USelect
-          v-model="sort"
-          :items="sortOptions"
-          class="w-full"
-          aria-label="Sort celebrations"
-        />
-      </div>
-
-      <UAlert
-        v-if="error"
-        class="mt-4"
-        color="error"
-        variant="subtle"
-        title="Could not load celebrations"
-        :description="error.message"
-      />
-
-      <div v-if="pending" class="mt-8 flex justify-center py-10">
-        <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
-      </div>
-
-      <EmptyState
-        v-else-if="rows.length === 0"
-        title="No celebrations match these filters"
-        description="Record the first greeting or shout-out."
-      >
-        <PermissionGate :collection="COLLECTIONS.celebrations" action="create">
-          <UButton class="mt-4" label="Record celebration" @click="showForm = true" />
-        </PermissionGate>
-      </EmptyState>
-
-      <div v-else class="mt-4 overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
-          <thead>
-            <tr
-              class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
-            >
-              <th class="px-3 py-2 font-medium">Celebration</th>
-              <th class="px-3 py-2 font-medium">Person</th>
-              <th class="px-3 py-2 font-medium">Date</th>
-              <th class="px-3 py-2 font-medium">Branch</th>
-              <th class="px-3 py-2 font-medium">Visibility</th>
-              <th class="px-3 py-2 font-medium">Status</th>
-              <th class="px-3 py-2"><span class="sr-only">Open</span></th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-            <tr
-              v-for="row in rows"
-              :key="row.id"
-              class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
-            >
-              <td class="px-3 py-3">
-                <NuxtLink
-                  :to="`/celebrations/${row.id}`"
-                  class="font-medium capitalize text-gray-900 hover:text-primary-600 dark:text-white"
-                >
-                  {{ typeLabel(row) }}
-                </NuxtLink>
-                <p class="text-xs capitalize text-gray-500 dark:text-gray-400">
-                  {{ row.type.replace(/_/g, ' ')
-                  }}{{ row.is_recurring ? ' · yearly' : '' }}
-                </p>
-              </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                {{ row.person_name || '—' }}
-              </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                {{ formatDate(row.event_date, row.is_recurring) }}
-              </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                {{ row.branch_name || '—' }}
-              </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                {{ row.visibility }}
-              </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                {{ row.status }}
-              </td>
-              <td class="px-3 py-3 text-right">
-                <UButton
-                  :to="`/celebrations/${row.id}`"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-arrow-right"
-                  aria-label="Open celebration"
-                />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div v-if="total > limit" class="mt-4 flex items-center justify-between text-sm">
-        <p class="text-gray-500 dark:text-gray-400">
-          {{ total }} celebrations · page {{ page }} of {{ pageCount }}
+    <UTabs
+      :items="celebrationTabs"
+      v-model="activeTab"
+      @update:model-value="selectTab($event as CelebrationTab)"
+      class="mt-4"
+    >
+      <template #feed>
+        <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">
+          Manually recorded greetings and shout-outs with their approval lifecycle.
         </p>
-        <div class="flex gap-2">
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="sm"
-            label="Previous"
-            :disabled="page <= 1"
-            @click="page -= 1"
+      </template>
+      <template #birthdays>
+        <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">
+          Auto-pulled from the people register — every active member with a date of birth
+          in scope. Ages shown are the age being turned.
+        </p>
+      </template>
+      <template #anniversaries>
+        <p class="mb-3 text-sm text-gray-600 dark:text-gray-300">
+          Auto-pulled from marriage cases and household wedding dates. Years shown are
+          years married at the occurrence.
+        </p>
+      </template>
+    </UTabs>
+
+    <template v-if="activeTab !== 'feed'">
+      <UCard class="mt-4">
+        <div class="grid grid-cols-2 gap-2 sm:gap-3">
+          <EntitySelect
+            v-model="branch"
+            :items="branchOptions"
+            placeholder="Select branch…"
+            class="w-full"
+            aria-label="Filter by branch"
           />
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="sm"
-            label="Next"
-            :disabled="page >= pageCount"
-            @click="page += 1"
+          <EntitySelect
+            v-model="zone"
+            :items="zoneOptions"
+            placeholder="Select zone…"
+            class="w-full"
+            aria-label="Filter by zone"
           />
         </div>
-      </div>
-    </UCard>
+        <UAlert
+          v-if="autoError"
+          class="mt-4"
+          color="error"
+          variant="subtle"
+          title="Could not load celebrations"
+          :description="autoError.message"
+        />
+        <div v-else-if="autoPending" class="mt-8 flex justify-center py-10">
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-6 animate-spin text-gray-400"
+          />
+        </div>
+        <EmptyState
+          v-else-if="autoRows.length === 0"
+          title="No celebrations in this window"
+          description="Birthdays and anniversaries appear here as their dates approach."
+        />
+        <div v-else class="mt-4 overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+            <thead>
+              <tr
+                class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+              >
+                <th class="px-3 py-2 font-medium">Celebration</th>
+                <th class="px-3 py-2 font-medium">Date</th>
+                <th class="px-3 py-2 font-medium">Turning</th>
+                <th class="px-3 py-2 font-medium">Branch</th>
+                <th class="px-3 py-2"><span class="sr-only">Open</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="item in autoRows" :key="item.id">
+                <td class="px-3 py-3 font-medium">{{ item.title }}</td>
+                <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                  {{ formatDate(item.date, true) }}
+                </td>
+                <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                  {{
+                    item.turning_age === null || item.turning_age === undefined
+                      ? '—'
+                      : activeTab === 'anniversaries'
+                        ? `${item.turning_age} yr${item.turning_age === 1 ? '' : 's'} married`
+                        : `turns ${item.turning_age}`
+                  }}
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ item.branch_name || '—' }}
+                </td>
+                <td class="px-3 py-3 text-right">
+                  <UButton
+                    v-if="item.href"
+                    :to="item.href"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-arrow-right"
+                    aria-label="Open record"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div
+          v-if="autoTotal > limit"
+          class="mt-4 flex items-center justify-between text-sm"
+        >
+          <p class="text-gray-500 dark:text-gray-400">
+            {{ autoTotal }} celebrations · page {{ page }} of {{ autoPageCount }}
+          </p>
+          <div class="flex gap-2">
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              label="Previous"
+              :disabled="page <= 1"
+              @click="page -= 1"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              label="Next"
+              :disabled="page >= autoPageCount"
+              @click="page += 1"
+            />
+          </div>
+        </div>
+      </UCard>
+    </template>
+    <template v-if="activeTab === 'feed'">
+      <DashboardStrip :items="stripItems" />
+    </template>
+
+    <template v-if="activeTab === 'feed'">
+      <UCard class="mt-4">
+        <div class="grid grid-cols-4 gap-2 sm:gap-3">
+          <EntitySelect
+            v-model="branch"
+            :items="branchOptions"
+            placeholder="Select branch…"
+            class="w-full"
+            aria-label="Filter by branch"
+          />
+          <EntitySelect
+            v-model="zone"
+            :items="zoneOptions"
+            placeholder="Select zone…"
+            class="w-full"
+            aria-label="Filter by zone"
+          />
+          <USelect
+            v-model="type"
+            :items="typeOptions"
+            class="w-full"
+            aria-label="Filter by celebration type"
+          />
+          <USelect
+            v-model="visibility"
+            :items="visibilityOptions"
+            class="w-full"
+            aria-label="Filter by visibility"
+          />
+          <USelect
+            v-model="status"
+            :items="statusOptions"
+            class="w-full"
+            aria-label="Filter by status"
+          />
+          <USelect
+            v-model="month"
+            :items="monthOptions"
+            class="w-full"
+            aria-label="Filter recurring greetings by month"
+          />
+          <USelect
+            v-model="sort"
+            :items="sortOptions"
+            class="w-full"
+            aria-label="Sort celebrations"
+          />
+        </div>
+
+        <UAlert
+          v-if="error"
+          class="mt-4"
+          color="error"
+          variant="subtle"
+          title="Could not load celebrations"
+          :description="error.message"
+        />
+
+        <div v-if="pending" class="mt-8 flex justify-center py-10">
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-6 animate-spin text-gray-400"
+          />
+        </div>
+
+        <EmptyState
+          v-else-if="rows.length === 0"
+          title="No celebrations match these filters"
+          description="Record the first greeting or shout-out."
+        >
+          <PermissionGate :collection="COLLECTIONS.celebrations" action="create">
+            <UButton class="mt-4" label="Record celebration" @click="showForm = true" />
+          </PermissionGate>
+        </EmptyState>
+
+        <div v-else class="mt-4 overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+            <thead>
+              <tr
+                class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+              >
+                <th class="px-3 py-2 font-medium">Celebration</th>
+                <th class="px-3 py-2 font-medium">Person</th>
+                <th class="px-3 py-2 font-medium">Date</th>
+                <th class="px-3 py-2 font-medium">Branch</th>
+                <th class="px-3 py-2 font-medium">Visibility</th>
+                <th class="px-3 py-2 font-medium">Status</th>
+                <th class="px-3 py-2"><span class="sr-only">Open</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr
+                v-for="row in rows"
+                :key="row.id"
+                class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
+              >
+                <td class="px-3 py-3">
+                  <NuxtLink
+                    :to="`/celebrations/${row.id}`"
+                    class="font-medium capitalize text-gray-900 hover:text-primary-600 dark:text-white"
+                  >
+                    {{ typeLabel(row) }}
+                  </NuxtLink>
+                  <p class="text-xs capitalize text-gray-500 dark:text-gray-400">
+                    {{ row.type.replace(/_/g, ' ')
+                    }}{{ row.is_recurring ? ' · yearly' : '' }}
+                  </p>
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ row.person_name || '—' }}
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ formatDate(row.event_date, row.is_recurring) }}
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ row.branch_name || '—' }}
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ row.visibility }}
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ row.status }}
+                </td>
+                <td class="px-3 py-3 text-right">
+                  <UButton
+                    :to="`/celebrations/${row.id}`"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-arrow-right"
+                    aria-label="Open celebration"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-if="total > limit" class="mt-4 flex items-center justify-between text-sm">
+          <p class="text-gray-500 dark:text-gray-400">
+            {{ total }} celebrations · page {{ page }} of {{ pageCount }}
+          </p>
+          <div class="flex gap-2">
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              label="Previous"
+              :disabled="page <= 1"
+              @click="page -= 1"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              label="Next"
+              :disabled="page >= pageCount"
+              @click="page += 1"
+            />
+          </div>
+        </div>
+      </UCard>
+    </template>
 
     <CelebrationFormModal
       v-model:open="showForm"
