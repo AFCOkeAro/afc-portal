@@ -216,7 +216,12 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     new Map<string, string>(),
   )
   const names = namesResult.value
-  const branchFilter = scopeFilter(scope)
+  const branchFilter = mergeFilters(
+    scopeFilter(scope),
+    filterBranch ? { branch: { _eq: filterBranch } } : undefined,
+    filterZone ? { zone: { _eq: filterZone } } : undefined,
+    filterArea ? { area: { _eq: filterArea } } : undefined,
+  )
   // `branches` has no `branch` field (its rows *are* the branches), so it uses
   // the collection-specific predicate: area = all, zone grant = the zone's
   // rows, branch grant = the branch's own row. Using `scopeFilter` here sent a
@@ -272,7 +277,13 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     settleSection(
       'branches',
       listItems<Record<string, unknown>>(event, scope, 'branches', {
-        filter: mergeFilters({ status: { _eq: 'active' } }, branchesFilter),
+        filter: mergeFilters(
+          { status: { _eq: 'active' } },
+          branchesFilter,
+          filterBranch ? { id: { _eq: filterBranch } } : undefined,
+          filterZone ? { zone: { _eq: filterZone } } : undefined,
+          // area has no column on branches; scope already bounds it.
+        ),
         fields: ['id', 'name', 'code', 'branch_type', 'status'],
         sort: 'sort,name',
         limit: -1,
