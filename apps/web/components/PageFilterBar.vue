@@ -130,6 +130,13 @@ const PRESETS = [
   { label: 'Custom', value: 'custom' },
 ] as const
 
+const presetOptions = computed(() =>
+  PRESETS.map((preset: { label: string; value: string }) => ({
+    label: preset.label,
+    value: preset.value,
+  })),
+)
+
 function setTime(patch: Partial<PageTimeSelection>): void {
   emit('update:time', {
     preset: props.time?.preset ?? 'month',
@@ -175,12 +182,7 @@ function setTime(patch: Partial<PageTimeSelection>): void {
       <UFormField v-if="showTime" label="Period">
         <USelect
           :model-value="time?.preset ?? 'month'"
-          :items="
-            PRESETS.map((preset: { label: string; value: string }) => ({
-              label: preset.label,
-              value: preset.value,
-            }))
-          "
+          :items="presetOptions"
           class="w-full"
           aria-label="Time period"
           @update:model-value="setTime({ preset: $event as PageTimeSelection['preset'] })"
