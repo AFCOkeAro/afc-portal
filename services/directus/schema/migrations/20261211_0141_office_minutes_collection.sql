@@ -18,7 +18,9 @@ VALUES
   ('office_minutes', 'notebook-pen',
    'Meeting minutes with Markdown body, attendees and audit trail.', false, false, 'all'),
   ('minutes_attendees', 'users',
-   'People linked to a minute as attendees.', false, false, 'all')
+   'People linked to a minute as attendees.', false, false, 'all'),
+  ('office_minute_events', 'history',
+   'Audit trail for office minutes (created / updated / status changes).', false, false, 'all')
 ON CONFLICT (collection) DO NOTHING;
 END $$;
 
@@ -54,6 +56,21 @@ VALUES
   ('minutes_attendees', 'branch'),
   ('minutes_attendees', 'zone'),
   ('minutes_attendees', 'minute_status'),
-  ('minutes_attendees', 'minute_created_by')
+  ('minutes_attendees', 'minute_created_by'),
+  ('office_minute_events', 'id'),
+  ('office_minute_events', 'minute'),
+  ('office_minute_events', 'event_type'),
+  ('office_minute_events', 'detail'),
+  ('office_minute_events', 'actor_user'),
+  ('office_min_events', 'created_at')
 ON CONFLICT DO NOTHING;
 END $$;
+
+-- Table-level grants the portal's server token needs.
+GRANT SELECT, INSERT, UPDATE ON office_minutes TO directus_app;
+GRANT SELECT, INSERT, DELETE ON minutes_attendees TO directus_app;
+GRANT SELECT, INSERT ON office_minute_events TO directus_app;
+
+-- Column-level writes the attendee/creation paths need (mirrors 0033).
+GRANT INSERT (id, title, meeting_date, body, file, status, branch, zone, created_by, created_at, updated_at, start_time, end_time, location) ON office_minutes TO directus_app;
+GRANT UPDATE (title, meeting_date, body, status, branch, zone, start_time, end_time, location, updated_at) ON office_minutes TO directus_app;
