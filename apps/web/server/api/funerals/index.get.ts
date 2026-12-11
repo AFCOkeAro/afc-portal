@@ -1,6 +1,7 @@
 import {
   getPortalScope,
   listItems,
+  mergeFilters,
   requireCan,
   scopeFilter,
   throwStoreUnavailable,
@@ -25,17 +26,36 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'funeral_cases', 'read')
 
+  const query = getQuery(event)
+  const branch =
+    typeof query.branch === 'string' && query.branch !== '' ? query.branch : null
+  const stage =
+    typeof query.stage === 'string' && query.stage !== '' ? query.stage : null
+  const sortParam = typeof query.sort === 'string' ? query.sort : '-created_at'
+  const SORTS: Record<string, 'funeral_date' | '-funeral_date' | 'created_at' | '-created_at' | 'stage'> = {
+    funeral_date: 'funeral_date',
+    '-funeral_date': '-funeral_date',
+    created_at: 'created_at',
+    '-created_at': '-created_at',
+    stage: 'stage',
+  }
+  const sort = SORTS[sortParam] ?? '-created_at'
+
   try {
     const result = await listItems<Record<string, unknown>>(
       event,
       scope,
       'funeral_cases',
       {
-        filter: scopeFilter(scope),
+        filter: mergeFilters(
+          scopeFilter(scope),
+          branch ? { branch: { _eq: branch } } : undefined,
+          stage ? { stage: { _eq: stage } } : undefined,
+        ),
         fields: FIELDS,
-        sort: '-created_at',
+        sort,
         page: 1,
-        limit: 100,
+        limit: 200,
       },
     )
     const personIds = [
