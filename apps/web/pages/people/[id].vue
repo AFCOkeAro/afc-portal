@@ -653,6 +653,35 @@ const canRegistrations = computed(() => permissions.can(COLLECTIONS.events, 'rea
 const canFollowUps = computed(() => permissions.can(COLLECTIONS.visitors, 'read'))
 const canWelfare = computed(() => permissions.can(COLLECTIONS.welfareCases, 'read'))
 const canLeadership = computed(() => permissions.can(COLLECTIONS.departments, 'read'))
+const canComms = computed(() =>
+  permissions.can(COLLECTIONS.communications, 'read'),
+)
+
+interface PersonCommRow {
+  id: string
+  channel: string
+  status: string
+  sent_at: string | null
+  source_kind: string
+  created_at: string | null
+}
+
+const { data: commsData } = await useAsyncData(
+  () => `person-${person.value?.id ?? id}-comms`,
+  () =>
+    canComms.value && person.value
+      ? api.get<{ data: PersonCommRow[] }>(
+          `/api/people/${person.value.id}/communications`,
+        )
+      : Promise.resolve({ data: [] as PersonCommRow[] }),
+  { watch: [canComms] },
+)
+const personComms = computed(() => commsData.value?.data ?? [])
+
+function formatCommsDate(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
+}
 
 async function toggleStatus(): Promise<void> {
   if (!person.value) return
@@ -1402,6 +1431,49 @@ async function toggleStatus(): Promise<void> {
                     <span class="text-xs capitalize text-gray-500 dark:text-gray-400">
                       {{ membership.role }}
                     </span>
+                  </li>
+                </ul>
+              </CollapsibleCard>
+            </section>
+
+            <section v-if="canComms" id="communications" class="scroll-mt-28">
+              <CollapsibleCard :empty="personComms.length === 0">
+                <template #header>
+                  <div class="flex items-center justify-between">
+                    <h2 class="text-base font-semibold" tabindex="-1">Communications</h2>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ personComms.length }} message{{
+                        personComms.length === 1 ? '' : 's'
+                      }}
+                    </span>
+                  </div>
+                </template>
+                <EmptyState
+                  v-if="personComms.length === 0"
+                  title="No messages recorded"
+                  description="Emails, SMS and WhatsApp sent to this person will appear here."
+                />
+                <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <li
+                    v-for="row in personComms"
+                    :key="row.id"
+                    class="flex items-center justify-between gap-3 py-2"
+                  >
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-medium capitalize">
+                        {{ row.channel }} · {{ row.source_kind.replace(/_/g, ' ') }}
+                      </p>
+                      <p class="text-xs text-gray-500 dark:text-gray-400">
+                        {{ row.status }}{{ row.sent_at ? ` · ${formatCommsDate(row.sent_at)}` : '' }}
+                      </p>
+                    </div>
+                    <NuxtLink
+                      v-if="row.id"
+                      :to="`/communications/history?search=${encodeURIComponent(row.id.slice(0, 8))}`"
+                      class="text-xs text-primary-600 hover:underline"
+                    >
+                      View
+                    </NuxtLink>
                   </li>
                 </ul>
               </CollapsibleCard>

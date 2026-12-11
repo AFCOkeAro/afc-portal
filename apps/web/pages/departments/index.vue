@@ -16,6 +16,8 @@ function queryParam(name: string): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 const branch = ref(queryParam('branch') ?? 'all')
+const zone = ref(queryParam('zone') ?? 'all')
+const area = ref(queryParam('area') ?? 'all')
 
 /** Same-page strip navigation (AFC-588): query-only link, sync the filter. */
 watch(
@@ -23,6 +25,10 @@ watch(
   (next: typeof route.query) => {
     const branchNext = typeof next.branch === 'string' ? next.branch : null
     branch.value = branchNext ?? 'all'
+    const zoneNext = typeof next.zone === 'string' ? next.zone : null
+    zone.value = zoneNext ?? 'all'
+    const areaNext = typeof next.area === 'string' ? next.area : null
+    area.value = areaNext ?? 'all'
   },
 )
 
@@ -37,6 +43,8 @@ watch(searchInput, (value: string) => {
 const query = computed(() => ({
   ...(search.value ? { search: search.value } : {}),
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
+  ...(zone.value !== 'all' ? { zone: zone.value } : {}),
+  ...(area.value !== 'all' ? { area: area.value } : {}),
 }))
 
 const {
@@ -55,6 +63,17 @@ const rows = computed(() => data.value?.data ?? [])
 const branches = await useAsyncData('departments-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
+const zones = await useAsyncData('departments-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+)
+const zoneOptions = computed(() => [
+  { label: 'All zones', value: 'all' },
+  ...((zones.data.value ?? []).map((row) => ({ label: row.name, value: String(row.id) }))),
+])
+const areaFilterOptions = computed(() => [
+  { label: 'All areas', value: 'all' },
+  ...areaOptions.value,
+])
 
 /** Dashboard strip (AFC-588): figures from one unfiltered fetch, no new backend. */
 const { data: stripAll } = await useAsyncData('departments-strip', () =>
@@ -229,7 +248,7 @@ const createBranchOptions = computed(() => [
     <DashboardStrip :items="stripItems" />
 
     <UCard>
-      <div class="grid gap-3 sm:grid-cols-2">
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <UInput
           v-model="searchInput"
           icon="i-lucide-search"
@@ -237,10 +256,25 @@ const createBranchOptions = computed(() => [
           aria-label="Search departments"
         />
         <EntitySelect
+          v-model="area"
+          :items="areaFilterOptions"
+          placeholder="All areas…"
+          class="w-full"
+          aria-label="Filter by area"
+        />
+        <EntitySelect
+          v-model="zone"
+          :items="zoneOptions"
+          placeholder="All zones…"
+          class="w-full"
+          aria-label="Filter by zone"
+        />
+        <EntitySelect
           v-model="branch"
           :items="branchOptions"
           placeholder="Select branch…"
           class="w-full"
+          aria-label="Filter by branch"
         />
       </div>
 

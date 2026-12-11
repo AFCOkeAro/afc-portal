@@ -217,6 +217,44 @@ const officerInput = ref('')
 const assigning = ref(false)
 const assignError = ref('')
 
+/* ---- One-off message to this visitor (email today; WA when templated) ---- */
+const messageChannel = ref<'email' | 'whatsapp'>('email')
+const messageSubject = ref('')
+const messageBody = ref('')
+const messageSending = ref(false)
+const messageError = ref('')
+const messageDone = ref('')
+
+async function sendVisitorMessage(): Promise<void> {
+  messageError.value = ''
+  messageDone.value = ''
+  if (!messageBody.value.trim()) {
+    messageError.value = 'Write the message first.'
+    return
+  }
+  messageSending.value = true
+  try {
+    const result = await api.post<{ data: { sent: boolean; channel: string } }>(
+      `/api/visitors/${id}/message`,
+      {
+        channel: messageChannel.value,
+        subject: messageSubject.value,
+        message: messageBody.value,
+      },
+    )
+    if (result.data.sent) {
+      messageDone.value = `Sent via ${result.data.channel}. Logged in the communications history.`
+      messageBody.value = ''
+      messageSubject.value = ''
+    }
+  } catch (cause) {
+    messageError.value =
+      (cause as { message?: string }).message ?? 'Could not send the message'
+  } finally {
+    messageSending.value = false
+  }
+}
+
 // Retry once on the 503 officer-registry path: the registry read (not the
 // assignment) is usually what failed, and the verification result changes
 // nothing about the visitor row, so a retry is side-effect free.
@@ -540,6 +578,50 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
           <p v-else class="text-sm text-gray-500 dark:text-gray-400">
             No notes recorded.
           </p>
+        </UCard>
+
+        <UCard>
+          <template #header><h2 class="text-base font-semibold">Message visitor</h2></template>
+          <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
+            One-off follow-up to this visitor only — email sends today, WhatsApp
+            unlocks with an approved template. Every send is logged in the
+            communications history.
+          </p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <UFormField label="Channel">
+              <USelect
+                v-model="messageChannel"
+                :items="[
+                  { label: 'Email', value: 'email' },
+                  { label: 'WhatsApp (template pending)', value: 'whatsapp' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Subject (email only)">
+              <UInput v-model="messageSubject" class="w-full" />
+            </UFormField>
+          </div>
+          <UFormField label="Message" class="mt-2" required>
+            <UTextarea v-model="messageBody" :rows="3" class="w-full" />
+          </UFormField>
+          <UAlert
+            v-if="messageError"
+            class="mt-2"
+            color="error"
+            variant="subtle"
+            :description="messageError"
+          />
+          <p v-if="messageDone" class="mt-2 text-xs text-green-700 dark:text-green-400">
+            {{ messageDone }}
+          </p>
+          <UButton
+            class="mt-2"
+            size="sm"
+            label="Send message"
+            :loading="messageSending"
+            @click="sendVisitorMessage"
+          />
         </UCard>
       </div>
 

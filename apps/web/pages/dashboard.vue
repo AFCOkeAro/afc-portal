@@ -233,6 +233,7 @@ function formatDate(value: string | null | undefined): string {
           carries one, else the day it was created).
         </p>
         <div class="mt-3 grid gap-6 lg:grid-cols-2">
+          <div class="space-y-6">
           <CollapsibleCard v-if="canPeople" :empty="data.recentJoins.people.length === 0">
             <template #header>
               <div class="flex items-center justify-between">
@@ -317,6 +318,62 @@ function formatDate(value: string | null | undefined): string {
               </li>
             </ul>
           </CollapsibleCard>
+          </div>
+          <div v-if="canCelebrations">
+            <CollapsibleCard
+              id="celebrations"
+              class="scroll-mt-28 h-full"
+              :empty="data.upcomingCelebrations.length === 0"
+            >
+              <template #header>
+                <div class="flex items-center justify-between">
+                  <h2 class="text-base font-semibold" tabindex="-1">
+                    Upcoming birthdays &amp; anniversaries
+                  </h2>
+                  <UButton
+                    to="/celebrations"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    label="All"
+                  />
+                </div>
+              </template>
+              <EmptyState
+                v-if="data.upcomingCelebrations.length === 0"
+                title="Nothing in the next 30 days"
+                description="No birthdays or anniversaries fall inside the window."
+              />
+              <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                <li
+                  v-for="item in data.upcomingCelebrations"
+                  :key="`${item.kind}-${item.id}-${item.date}`"
+                  class="py-3 first:pt-0 last:pb-0"
+                >
+                  <NuxtLink :to="item.href" class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="text-sm font-medium">{{ item.name }}</p>
+                      <p class="text-xs text-gray-500 dark:text-gray-400">
+                        {{ item.label
+                        }}{{
+                          item.turning_age !== null && item.turning_age !== undefined
+                            ? item.kind === 'birthday'
+                              ? ` · turns ${item.turning_age}`
+                              : ` · ${item.turning_age} yr${item.turning_age === 1 ? '' : 's'} married`
+                            : ''
+                        }} · {{ item.branch_name || 'No branch' }}
+                      </p>
+                    </div>
+                    <span
+                      class="whitespace-nowrap text-xs tabular-nums text-gray-500 dark:text-gray-400"
+                    >
+                      {{ formatDate(item.date) }}
+                    </span>
+                  </NuxtLink>
+                </li>
+              </ul>
+            </CollapsibleCard>
+          </div>
         </div>
       </section>
 
@@ -642,55 +699,6 @@ function formatDate(value: string | null | undefined): string {
         </CollapsibleCard>
       </div>
 
-      <div v-if="canCelebrations" class="mt-6">
-        <CollapsibleCard
-          id="celebrations"
-          class="scroll-mt-28"
-          :empty="data.upcomingCelebrations.length === 0"
-        >
-          <template #header>
-            <div class="flex items-center justify-between">
-              <h2 class="text-base font-semibold" tabindex="-1">
-                Upcoming birthdays &amp; anniversaries
-              </h2>
-              <UButton
-                to="/celebrations"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                label="All"
-              />
-            </div>
-          </template>
-          <EmptyState
-            v-if="data.upcomingCelebrations.length === 0"
-            title="Nothing in the next 30 days"
-            description="No birthdays or anniversaries fall inside the window."
-          />
-          <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
-            <li
-              v-for="item in data.upcomingCelebrations"
-              :key="`${item.kind}-${item.id}-${item.date}`"
-              class="py-3 first:pt-0 last:pb-0"
-            >
-              <NuxtLink :to="item.href" class="flex items-start justify-between gap-3">
-                <div>
-                  <p class="text-sm font-medium">{{ item.name }}</p>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ item.label
-                    }}{{ item.turning_age !== null && item.turning_age !== undefined ? ` · turns ${item.turning_age}` : '' }} · {{ item.branch_name || 'No branch' }}
-                  </p>
-                </div>
-                <span
-                  class="whitespace-nowrap text-xs tabular-nums text-gray-500 dark:text-gray-400"
-                >
-                  {{ formatDate(item.date) }}
-                </span>
-              </NuxtLink>
-            </li>
-          </ul>
-        </CollapsibleCard>
-      </div>
     </template>
   </div>
 </template>

@@ -424,7 +424,16 @@ onUnmounted(() => {
                     {{ item.title }}
                   </p>
                   <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ formatDay(item.date) }}
+                    {{ formatDay(item.date)
+                    }}{{
+                      item.turning_age !== null && item.turning_age !== undefined
+                        ? item.item_type === 'anniversary'
+                          ? ` · ${item.turning_age} yr${item.turning_age === 1 ? '' : 's'} married`
+                          : ` · turns ${item.turning_age}`
+                        : ''
+                    }}{{
+                      item.branch_name ? ` · ${item.branch_name}` : ''
+                    }}
                   </p>
                 </NuxtLink>
               </li>
