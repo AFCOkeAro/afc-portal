@@ -144,12 +144,10 @@ interface BranchOption {
 }
 const listBranchOptions = computed<BranchOption[]>(() => [
   { label: 'All branches', value: '' },
-  ...branches.value.map(
-    (row: { id: string; name: string }): BranchOption => ({
-      label: row.name,
-      value: row.id,
-    }),
-  ),
+  ...branches.value.map((row: { id: string; name: string }): BranchOption => ({
+    label: row.name,
+    value: row.id,
+  })),
 ])
 
 async function searchPeople(term: string): Promise<void> {

@@ -149,9 +149,7 @@ const PAGE_SIZES = [10, 20, 25, 50, 100] as const
 type PageSize = (typeof PAGE_SIZES)[number]
 function initialPageSize(): PageSize {
   const wanted = Number(queryParam('limit'))
-  return (PAGE_SIZES as readonly number[]).includes(wanted)
-    ? (wanted as PageSize)
-    : 25
+  return (PAGE_SIZES as readonly number[]).includes(wanted) ? (wanted as PageSize) : 25
 }
 const limit = ref<PageSize>(initialPageSize())
 
@@ -975,7 +973,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
           <span class="text-gray-500 dark:text-gray-400">Show</span>
           <USelect
             v-model="limit"
-                      :items="pageSizeOptions"
+            :items="pageSizeOptions"
             size="xs"
             class="w-20"
             aria-label="Rows per page"
