@@ -65,9 +65,9 @@ const { data: branchesData } = await useAsyncData('pagefilter-branches', () =>
   loadList<NamedRow>('/api/branches'),
 )
 
-const areas = computed<NamedRow[]>(() => areasData.value ?? [])
-const zones = computed<NamedRow[]>(() => zonesData.value ?? [])
-const branches = computed<NamedRow[]>(() => branchesData.value ?? [])
+const areas = computed(() => areasData.value ?? [])
+const zones = computed(() => zonesData.value ?? [])
+const branches = computed(() => branchesData.value ?? [])
 
 function toOptions(rows: NamedRow[]): Array<{ label: string; value: string }> {
   return rows.map((row) => ({
@@ -77,16 +77,18 @@ function toOptions(rows: NamedRow[]): Array<{ label: string; value: string }> {
 }
 
 const zoneOptions = computed(() => {
-  const list =
+  const list: NamedRow[] =
     props.scope.area === ''
       ? zones.value
-      : zones.value.filter((row) => String(row.area ?? '') === props.scope.area)
+      : zones.value.filter(
+          (row: NamedRow) => String(row.area ?? '') === props.scope.area,
+        )
   return [{ label: 'All zones', value: '' }, ...toOptions(list)]
 })
 
 const branchOptions = computed(() => {
-  const list = branches.value.filter(
-    (row) =>
+  const list: NamedRow[] = branches.value.filter(
+    (row: NamedRow) =>
       (props.scope.area === '' || String(row.area ?? '') === props.scope.area) &&
       (props.scope.zone === '' || String(row.zone ?? '') === props.scope.zone),
   )
