@@ -677,7 +677,8 @@ function formatDate(value: string | null | undefined): string {
                 <div>
                   <p class="text-sm font-medium">{{ item.name }}</p>
                   <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ item.label }} · {{ item.branch_name || 'No branch' }}
+                    {{ item.label
+                    }}{{ item.turning_age !== null && item.turning_age !== undefined ? ` · turns ${item.turning_age}` : '' }} · {{ item.branch_name || 'No branch' }}
                   </p>
                 </div>
                 <span
