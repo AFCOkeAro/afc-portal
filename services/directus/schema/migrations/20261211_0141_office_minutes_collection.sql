@@ -66,17 +66,13 @@ VALUES
 ON CONFLICT DO NOTHING;
 END $$;
 
--- Table-level grants the portal's server token needs.
-GRANT SELECT, INSERT, UPDATE ON office_minutes TO directus_app;
-GRANT SELECT, INSERT, DELETE ON minutes_attendees TO directus_app;
-GRANT SELECT, INSERT ON office_minute_events TO directus_app;
+-- Table-level SELECT so scoped reads work; writes stay column-scoped
+-- (0013 already grants the exact write columns; a table-level INSERT or
+-- UPDATE here would widen minute_status / minute_created_by and break the
+-- 0033 spoof-proofing the policy-mirror suite pins).
+GRANT SELECT ON office_minutes TO directus_app;
+GRANT SELECT ON minutes_attendees TO directus_app;
+GRANT SELECT ON office_minute_events TO directus_app;
+GRANT DELETE ON minutes_attendees TO directus_app;
+GRANT INSERT ON office_minute_events TO directus_app;
 
--- Column-level writes the attendee/creation paths need (mirrors 0033).
-GRANT INSERT (id, title, meeting_date, body, file, status, branch, zone, created_by, created_at, updated_at, start_time, end_time, location) ON office_minutes TO directus_app;
-GRANT UPDATE (title, meeting_date, body, status, branch, zone, start_time, end_time, location, updated_at) ON office_minutes TO directus_app;
-
--- 0033 posture: the trigger owns minute_status / minute_created_by, so no
--- client may write them explicitly. Revoke (idempotent) in case any broad
--- grant above included them.
-REVOKE INSERT (minute_status, minute_created_by) ON minutes_attendees FROM directus_app;
-REVOKE UPDATE (minute_status, minute_created_by) ON minutes_attendees FROM directus_app;
