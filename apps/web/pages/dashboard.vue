@@ -8,8 +8,39 @@ definePageMeta({ middleware: 'staff' })
 const api = useApi()
 const permissions = usePermissions()
 
-const { data, pending, error, refresh } = await useAsyncData('dashboard', () =>
-  api.get<DashboardData>('/api/dashboard'),
+const pageScope = ref({ area: '', zone: '', branch: '' })
+const pageTime = ref({ preset: 'month' as const, from: '', to: '' })
+
+function presetWindow(preset: string): { from: string; to: string } {
+  const today = new Date()
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  const start = new Date(today)
+  if (preset === 'week') start.setDate(start.getDate() - start.getDay())
+  else if (preset === 'month') start.setDate(1)
+  else if (preset === 'quarter')
+    start.setMonth(start.getMonth() - (start.getMonth() % 3), 1)
+  else start.setMonth(0, 1)
+  return { from: iso(start), to: iso(today) }
+}
+
+const dashboardQuery = computed(() => {
+  const window =
+    pageTime.value.preset === 'custom'
+      ? { from: pageTime.value.from, to: pageTime.value.to }
+      : presetWindow(pageTime.value.preset)
+  return {
+    ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
+    ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
+    ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
+    ...(window.from ? { date_from: window.from } : {}),
+    ...(window.to ? { date_to: window.to } : {}),
+  }
+})
+
+const { data, pending, error, refresh } = await useAsyncData(
+  'dashboard',
+  () => api.get<DashboardData>('/api/dashboard', { query: dashboardQuery.value }),
+  { watch: [dashboardQuery] },
 )
 
 /**
@@ -135,6 +166,8 @@ function formatDate(value: string | null | undefined): string {
       </template>
     </PageHeader>
     <SectionHubTabs group="dashboard" active="/dashboard" />
+
+    <PageFilterBar v-model:scope="pageScope" v-model:time="pageTime" show-time />
 
     <SectionNav v-if="data && !error" :sections="sections" />
 

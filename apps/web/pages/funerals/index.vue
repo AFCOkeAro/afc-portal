@@ -44,6 +44,7 @@ function goTab(next: IndexTabId): void {
 interface FuneralRow {
   id: string
   deceased_display: string
+  branch_name: string | null
   stage: string
   funeral_date: string | null
   service_of_songs_date: string | null
@@ -111,7 +112,9 @@ async function loadFunerals(): Promise<void> {
   }
 }
 
+const branchError = ref('')
 async function loadBranches(): Promise<void> {
+  branchError.value = ''
   try {
     const res = await api.get<{ data: Array<{ id: string; name: string }> }>(
       '/api/branches',
@@ -120,8 +123,13 @@ async function loadBranches(): Promise<void> {
       id: String(row.id),
       name: String(row.name),
     }))
-  } catch {
+    if (branches.value.length === 0) {
+      branchError.value = 'No branches available to filter by.'
+    }
+  } catch (cause) {
     branches.value = []
+    branchError.value =
+      (cause as { message?: string }).message ?? 'Could not load branches'
   }
 }
 
@@ -249,6 +257,13 @@ onMounted(() => {
     </div>
 
     <section v-if="tab === 'cases'" aria-label="Cases">
+      <UAlert
+        v-if="branchError"
+        color="warning"
+        variant="subtle"
+        :description="branchError"
+        class="mb-3"
+      />
       <div class="mb-3 grid gap-2 sm:grid-cols-3">
         <EntitySelect
           v-model="listBranch"
@@ -294,6 +309,9 @@ onMounted(() => {
           <UBadge color="neutral" variant="subtle" class="capitalize">{{
             stageLabel(row.stage)
           }}</UBadge>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ row.branch_name || 'Area-wide' }}
+          </span>
           <span v-if="row.funeral_date" class="text-xs text-gray-500 dark:text-gray-400">
             {{ row.funeral_date }}
           </span>
@@ -330,6 +348,9 @@ onMounted(() => {
           <UBadge color="neutral" variant="subtle" class="capitalize">{{
             stageLabel(row.stage)
           }}</UBadge>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ row.branch_name || 'Area-wide' }}
+          </span>
         </li>
       </ul>
     </section>
@@ -363,6 +384,9 @@ onMounted(() => {
           <UBadge color="neutral" variant="subtle" class="capitalize">{{
             stageLabel(row.stage)
           }}</UBadge>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ row.branch_name || 'Area-wide' }}
+          </span>
         </li>
       </ul>
     </section>
