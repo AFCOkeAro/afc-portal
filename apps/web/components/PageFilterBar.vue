@@ -70,7 +70,7 @@ const zones = computed(() => zonesData.value ?? [])
 const branches = computed(() => branchesData.value ?? [])
 
 function toOptions(rows: NamedRow[]): Array<{ label: string; value: string }> {
-  return rows.map((row) => ({
+  return rows.map((row: NamedRow) => ({
     label: String(row.name ?? 'Unnamed'),
     value: String(row.id),
   }))
@@ -107,13 +107,13 @@ watch([() => props.scope.area, () => props.scope.zone], () => {
   const next = { ...props.scope }
   if (
     next.zone !== '' &&
-    !zoneOptions.value.some((option) => option.value === next.zone)
+    !zoneOptions.value.some((option: { value: string }) => option.value === next.zone)
   ) {
     next.zone = ''
   }
   if (
     next.branch !== '' &&
-    !branchOptions.value.some((option) => option.value === next.branch)
+    !branchOptions.value.some((option: { value: string }) => option.value === next.branch)
   ) {
     next.branch = ''
   }
@@ -149,7 +149,9 @@ function setTime(patch: Partial<PageTimeSelection>): void {
           :items="areaOptions"
           class="w-full"
           aria-label="Filter by area"
-          @update:model-value="setScope({ area: String($event ?? ''), zone: '', branch: '' })"
+          @update:model-value="
+            setScope({ area: String($event ?? ''), zone: '', branch: '' })
+          "
         />
       </UFormField>
       <UFormField label="Zone">
@@ -173,14 +175,22 @@ function setTime(patch: Partial<PageTimeSelection>): void {
       <UFormField v-if="showTime" label="Period">
         <USelect
           :model-value="time?.preset ?? 'month'"
-          :items="PRESETS.map((preset) => ({ label: preset.label, value: preset.value }))"
+          :items="
+            PRESETS.map((preset: { label: string; value: string }) => ({
+              label: preset.label,
+              value: preset.value,
+            }))
+          "
           class="w-full"
           aria-label="Time period"
           @update:model-value="setTime({ preset: $event as PageTimeSelection['preset'] })"
         />
       </UFormField>
     </div>
-    <div v-if="showTime && time?.preset === 'custom'" class="mt-3 grid gap-3 sm:grid-cols-2">
+    <div
+      v-if="showTime && time?.preset === 'custom'"
+      class="mt-3 grid gap-3 sm:grid-cols-2"
+    >
       <UFormField label="From">
         <UInput
           :model-value="time?.from ?? ''"

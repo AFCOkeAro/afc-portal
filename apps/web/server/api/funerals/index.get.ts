@@ -93,10 +93,10 @@ export default defineEventHandler(async (event) => {
       data: result.data.map((row) => ({
         ...row,
         branch_name:
-        typeof row.branch === 'string' && row.branch !== ''
-          ? (branchNameMap.get(row.branch) ?? null)
-          : null,
-      deceased_display:
+          typeof row.branch === 'string' && row.branch !== ''
+            ? (branchNameMap.get(row.branch) ?? null)
+            : null,
+        deceased_display:
           typeof row.deceased_person === 'string' && row.deceased_person !== ''
             ? (names.get(row.deceased_person) ?? 'Linked person')
             : typeof row.deceased_name === 'string' && row.deceased_name !== ''
