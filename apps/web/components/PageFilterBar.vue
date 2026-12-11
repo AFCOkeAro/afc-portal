@@ -65,9 +65,9 @@ const { data: branchesData } = await useAsyncData('pagefilter-branches', () =>
   loadList<NamedRow>('/api/branches'),
 )
 
-const areas = computed(() => areasData.value ?? [])
-const zones = computed(() => zonesData.value ?? [])
-const branches = computed(() => branchesData.value ?? [])
+const areas = computed<NamedRow[]>(() => areasData.value ?? [])
+const zones = computed<NamedRow[]>(() => zonesData.value ?? [])
+const branches = computed<NamedRow[]>(() => branchesData.value ?? [])
 
 function toOptions(rows: NamedRow[]): Array<{ label: string; value: string }> {
   return rows.map((row) => ({
