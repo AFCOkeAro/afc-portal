@@ -18,6 +18,16 @@ function queryParam(name: string): string | null {
 const branch = ref(queryParam('branch') ?? 'all')
 const zone = ref(queryParam('zone') ?? 'all')
 const area = ref(queryParam('area') ?? 'all')
+const page = ref(Number(queryParam('page')) || 1)
+const PAGE_SIZES = [10, 25, 50, 100] as const
+type PageSize = (typeof PAGE_SIZES)[number]
+function initialPageSize(): PageSize {
+  const wanted = Number(queryParam('limit'))
+  return (PAGE_SIZES as readonly number[]).includes(wanted)
+    ? (wanted as PageSize)
+    : 25
+}
+const limit = ref<PageSize>(initialPageSize())
 
 /** Same-page strip navigation (AFC-588): query-only link, sync the filter. */
 watch(
@@ -32,6 +42,10 @@ watch(
   },
 )
 
+watch([search, branch, zone, area, limit], () => {
+  page.value = 1
+})
+
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(searchInput, (value: string) => {
   clearTimeout(searchTimer)
@@ -41,6 +55,8 @@ watch(searchInput, (value: string) => {
 })
 
 const query = computed(() => ({
+  page: page.value,
+  limit: limit.value,
   ...(search.value ? { search: search.value } : {}),
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
   ...(zone.value !== 'all' ? { zone: zone.value } : {}),
@@ -54,11 +70,20 @@ const {
   refresh: refreshDepartments,
 } = await useAsyncData(
   'departments-list',
-  () => api.get<{ data: DepartmentRow[] }>('/api/departments', { query: query.value }),
+  () =>
+    api.get<{ data: DepartmentRow[]; meta: { total: number; page: number; limit: number } }>(
+      '/api/departments',
+      { query: query.value },
+    ),
   { watch: [query] },
 )
 
 const rows = computed(() => data.value?.data ?? [])
+const total = computed(() => data.value?.meta.total ?? 0)
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit.value)))
+const pageSizeOptions = computed(() =>
+  PAGE_SIZES.map((size) => ({ label: String(size), value: size })),
+)
 
 const branches = await useAsyncData('departments-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
@@ -255,6 +280,20 @@ const createBranchOptions = computed(() => [
           placeholder="Search department name"
           aria-label="Search departments"
         />
+        <USelect
+          v-model="statusFilter"
+          :items="statusOptions"
+          class="w-full"
+          aria-label="Filter by status"
+        />
+        <USelect
+          v-model="limit"
+          :items="pageSizeOptions"
+          class="w-full"
+          aria-label="Rows per page"
+        />
+      </div>
+      <div class="mt-3 grid gap-3 sm:grid-cols-3">
         <EntitySelect
           v-model="area"
           :items="areaFilterOptions"
@@ -276,7 +315,7 @@ const createBranchOptions = computed(() => [
           class="w-full"
           aria-label="Filter by branch"
         />
-      </div>
+      </div>      </div>
 
       <div v-if="canCreateGroup" class="mt-3 flex flex-wrap justify-end gap-2">
         <UButton
@@ -454,6 +493,32 @@ const createBranchOptions = computed(() => [
             </tr>
           </tbody>
         </table>
+      </div>
+      <div
+        v-if="total > limit"
+        class="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm"
+      >
+        <p class="text-gray-500 dark:text-gray-400">
+          {{ total }} departments · page {{ page }} of {{ pageCount }}
+        </p>
+        <div class="flex gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            label="Previous"
+            :disabled="page <= 1"
+            @click="page -= 1"
+          />
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            label="Next"
+            :disabled="page >= pageCount"
+            @click="page += 1"
+          />
+        </div>
       </div>
     </UCard>
   </div>

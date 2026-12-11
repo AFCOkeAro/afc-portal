@@ -111,7 +111,9 @@ async function loadFunerals(): Promise<void> {
   }
 }
 
+const branchError = ref('')
 async function loadBranches(): Promise<void> {
+  branchError.value = ''
   try {
     const res = await api.get<{ data: Array<{ id: string; name: string }> }>(
       '/api/branches',
@@ -120,8 +122,13 @@ async function loadBranches(): Promise<void> {
       id: String(row.id),
       name: String(row.name),
     }))
-  } catch {
+    if (branches.value.length === 0) {
+      branchError.value = 'No branches available to filter by.'
+    }
+  } catch (cause) {
     branches.value = []
+    branchError.value =
+      (cause as { message?: string }).message ?? 'Could not load branches'
   }
 }
 
@@ -249,6 +256,13 @@ onMounted(() => {
     </div>
 
     <section v-if="tab === 'cases'" aria-label="Cases">
+      <UAlert
+        v-if="branchError"
+        color="warning"
+        variant="subtle"
+        :description="branchError"
+        class="mb-3"
+      />
       <div class="mb-3 grid gap-2 sm:grid-cols-3">
         <EntitySelect
           v-model="listBranch"

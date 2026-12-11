@@ -42,6 +42,8 @@ export default defineEventHandler(async (event) => {
   const area = typeof query.area === 'string' ? query.area : undefined
   const departmentType =
     typeof query.department_type === 'string' ? query.department_type : undefined
+  const page = Math.max(1, Number(query.page) || 1)
+  const limit = Math.min(200, Math.max(1, Number(query.limit) || 25))
   const status =
     query.status === 'all'
       ? undefined
@@ -81,7 +83,7 @@ export default defineEventHandler(async (event) => {
   // errors) pass through untouched; only an unreadable store is renamed.
   // The people/branch enrichment after this block stays outside the try so a
   // snapshot-table failure never masquerades as pending 0020.
-  let result: { data: Record<string, unknown>[] }
+  let result: { data: Record<string, unknown>[]; meta?: { filter_count?: number } }
   const counts = new Map<string, number>()
   try {
     result = await listItems<Record<string, unknown>>(event, scope, 'departments', {
@@ -101,7 +103,8 @@ export default defineEventHandler(async (event) => {
       ),
       fields: DEPARTMENT_FIELDS,
       sort: 'name',
-      limit: -1,
+      limit,
+      page,
       search: search || undefined,
     })
 
@@ -167,5 +170,12 @@ export default defineEventHandler(async (event) => {
     member_count: counts.get(String(row.id)) ?? 0,
   }))
 
-  return { data: rows }
+  return {
+    data: rows,
+    meta: {
+      total: result.meta?.filter_count ?? rows.length,
+      page,
+      limit,
+    },
+  }
 })
