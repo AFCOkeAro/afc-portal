@@ -7,7 +7,12 @@
 -- on the policy rows' unique shape. Grants mirror the 0013/0033 intent
 -- (directus_app scoped read + column writes; admin full via Directus
 -- default role policies which are managed in-app, not here).
-INSERT INTO directus_collections
+DO $$
+BEGIN
+  IF to_regclass('public.directus_collections') IS NULL THEN
+    RETURN;
+  END IF;
+  INSERT INTO directus_collections
   (collection, icon, note, hidden, singleton, accountability)
 VALUES
   ('office_minutes', 'notebook-pen',
@@ -15,11 +20,17 @@ VALUES
   ('minutes_attendees', 'users',
    'People linked to a minute as attendees.', false, false, 'all')
 ON CONFLICT (collection) DO NOTHING;
+END $$;
 
 -- Fields: minimal registrations (interface/special resolve from the
 -- table types on Directus boot; explicit types are unnecessary and the
 -- `type` column does not exist on this Directus version).
-INSERT INTO directus_fields (collection, field)
+DO $$
+BEGIN
+  IF to_regclass('public.directus_fields') IS NULL THEN
+    RETURN;
+  END IF;
+  INSERT INTO directus_fields (collection, field)
 VALUES
   ('office_minutes', 'id'),
   ('office_minutes', 'title'),
@@ -45,3 +56,4 @@ VALUES
   ('minutes_attendees', 'minute_status'),
   ('minutes_attendees', 'minute_created_by')
 ON CONFLICT DO NOTHING;
+END $$;
