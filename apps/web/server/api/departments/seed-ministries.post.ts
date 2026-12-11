@@ -12,15 +12,20 @@ import {
 } from '../../utils/portal'
 
 /**
- * POST /api/departments/seed-ministries — create the five ministry units
- * and auto-assign current holders (UX round 4).
+ * POST /api/departments/seed-ministries — create the ministry units
+ * and auto-assign current holders (UX round 4, extended Dec-11).
  *
- * Units: Teacher, Usher, AVS, Minister, Chorister — all area-wide.
- * Matching reads people.worker_roles prefixes (Teacher (2023), Minister
- * (2025), Usher (2021), AVS …, Chorister …) and links every holder into
- * their unit as a member (reactivates stale rows, never duplicates).
+ * Units: Teacher, Usher, AVS, Minister, Chorister, Pastor, Altar Worker —
+ * all area-wide. Matching reads people.worker_roles prefixes
+ * (Teacher (2023), Minister (2025), Usher (2021), AVS …, Chorister …,
+ * Pastor (2018), Altar Worker (2008)) and links every holder into their
+ * unit as a member (reactivates stale rows, never duplicates).
  * Area admins only. Existing units are reused, never duplicated.
  * Returns per-unit created/exists counts plus linked/skipped counts.
+ *
+ * Writes are 429-tolerant (Directus token-bucket): a 429 backs off per the
+ * Retry-After header and retries the same write up to 5 times, so a large
+ * holder list cannot abort the seed halfway through.
  */
 const UNITS = [
   {
@@ -45,6 +50,20 @@ const UNITS = [
     code: 'CHORISTERS',
     type: 'worship',
     match: /^chorister/i,
+  },
+  {
+    key: 'pastor',
+    name: 'Pastor',
+    code: 'PASTORS',
+    type: 'welfare',
+    match: /^pastor(\s|$|\()/i,
+  },
+  {
+    key: 'altar_worker',
+    name: 'Altar Worker',
+    code: 'ALTAR_WORKERS',
+    type: 'ushering',
+    match: /^altar\s+worker/i,
   },
 ] as const satisfies ReadonlyArray<{
   key: string
@@ -91,6 +110,37 @@ export default defineEventHandler(async (event) => {
   const now = new Date().toISOString().slice(0, 10)
   const results: Array<Record<string, unknown>> = []
 
+  // Directus answers 429 with Retry-After when the token bucket empties.
+  // Sleep that long (default 1s, capped at 10s) and retry the same call.
+  async function withRetry<T>(label: string, attempt: () => Promise<T>): Promise<T> {
+    for (let trial = 0; ; trial += 1) {
+      try {
+        return await attempt()
+      } catch (cause) {
+        const status =
+          (cause as { statusCode?: number; status?: number })?.statusCode ??
+          (cause as { statusCode?: number; status?: number })?.status
+        if (status !== 429 || trial >= 5) throw cause
+        const retryAfter = Number(
+          (cause as { data?: { retryAfterMs?: unknown } })?.data?.retryAfterMs,
+        )
+        const waitMs = Math.min(
+          10000,
+          Math.max(1000, Number.isFinite(retryAfter) ? (retryAfter as number) : 1000),
+        )
+        console.info(
+          JSON.stringify({
+            event: 'ministry_seed_throttled',
+            label,
+            trial: trial + 1,
+            waitMs,
+          }),
+        )
+        await new Promise((resolve) => setTimeout(resolve, waitMs))
+      }
+    }
+  }
+
   for (const unit of UNITS) {
     // Reuse the existing unit when the code already exists.
     const existing = await listItems<Record<string, unknown>>(
@@ -131,33 +181,34 @@ export default defineEventHandler(async (event) => {
     let skipped = 0
     for (const holder of holders) {
       const personId = String(holder.id)
-      const link = await listItems<Record<string, unknown>>(
-        event,
-        scope,
-        'people_departments',
-        {
+      const link = await withRetry(`link-check:${unit.key}`, () =>
+        listItems<Record<string, unknown>>(event, scope, 'people_departments', {
           filter: {
             _and: [{ departments: { _eq: departmentId } }, { people: { _eq: personId } }],
           },
           fields: ['id', 'status'],
           limit: 1,
-        },
-      ).catch(() => null)
+        }).catch(() => null),
+      )
       const row = link?.data?.[0]
       if (row && row.status !== 'active') {
-        await updateItem(event, scope, 'people_departments', String(row.id), {
-          status: 'active',
-          role: 'member',
-        })
+        await withRetry(`link-reactivate:${unit.key}`, () =>
+          updateItem(event, scope, 'people_departments', String(row.id), {
+            status: 'active',
+            role: 'member',
+          }),
+        )
         linked += 1
       } else if (!row) {
-        await createItem(event, scope, 'people_departments', {
-          departments: departmentId,
-          people: personId,
-          role: 'member',
-          joined_at: now,
-          status: 'active',
-        })
+        await withRetry(`link-create:${unit.key}`, () =>
+          createItem(event, scope, 'people_departments', {
+            departments: departmentId,
+            people: personId,
+            role: 'member',
+            joined_at: now,
+            status: 'active',
+          }),
+        )
         linked += 1
       } else {
         skipped += 1
@@ -166,7 +217,7 @@ export default defineEventHandler(async (event) => {
     results.push({ unit: unit.name, code: unit.code, departmentId, linked, skipped })
   }
 
-  // Tag vocabulary: register the five unit names as governed tags.
+  // Tag vocabulary: register the unit names as governed tags.
   try {
     const adminToken = await directusAdminToken(event)
     for (const unit of UNITS) {
