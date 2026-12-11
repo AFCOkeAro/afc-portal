@@ -46,27 +46,23 @@ interface NamedRow {
   area?: unknown
 }
 
-async function loadList(path: string): Promise<NamedRow[]> {
+async function loadList<T>(path: string): Promise<T[]> {
   try {
-    const rows = await api.get<NamedRow[] | { data: NamedRow[] }>(path)
-    const list = Array.isArray(rows) ? rows : (rows?.data ?? [])
-    return list.filter(
-      (row): row is NamedRow =>
-        !!row && typeof row === 'object' && 'id' in row && 'name' in row,
-    )
+    const rows = await api.get<T[] | { data: T[] }>(path)
+    return Array.isArray(rows) ? rows : (rows?.data ?? [])
   } catch {
     return []
   }
 }
 
 const { data: areasData } = await useAsyncData('pagefilter-areas', () =>
-  loadList('/api/areas'),
+  loadList<NamedRow>('/api/areas'),
 )
 const { data: zonesData } = await useAsyncData('pagefilter-zones', () =>
-  loadList('/api/zones'),
+  loadList<NamedRow>('/api/zones'),
 )
 const { data: branchesData } = await useAsyncData('pagefilter-branches', () =>
-  loadList('/api/branches'),
+  loadList<NamedRow>('/api/branches'),
 )
 
 const areas = computed(() => areasData.value ?? [])
@@ -74,7 +70,7 @@ const zones = computed(() => zonesData.value ?? [])
 const branches = computed(() => branchesData.value ?? [])
 
 function toOptions(rows: NamedRow[]): Array<{ label: string; value: string }> {
-  return rows.map((row: NamedRow) => ({
+  return rows.map((row) => ({
     label: String(row.name ?? 'Unnamed'),
     value: String(row.id),
   }))

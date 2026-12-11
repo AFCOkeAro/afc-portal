@@ -8,8 +8,6 @@ definePageMeta({ middleware: 'staff' })
 const api = useApi()
 const permissions = usePermissions()
 
-const route = useRoute()
-
 const pageScope = ref({ area: '', zone: '', branch: '' })
 const pageTime = ref({ preset: 'month' as const, from: '', to: '' })
 
