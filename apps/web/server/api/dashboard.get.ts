@@ -216,6 +216,18 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     new Map<string, string>(),
   )
   const names = namesResult.value
+  const rawQuery = getQuery(event)
+  const isoDate = (value: unknown): string | null =>
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+  const windowFrom = isoDate(rawQuery.date_from) ?? dateDaysAgo(0)
+  const windowTo = isoDate(rawQuery.date_to) ?? dateDaysAhead(30)
+  const filterBranch =
+    typeof rawQuery.branch === 'string' && rawQuery.branch !== '' ? rawQuery.branch : null
+  const filterZone =
+    typeof rawQuery.zone === 'string' && rawQuery.zone !== '' ? rawQuery.zone : null
+  const filterArea =
+    typeof rawQuery.area === 'string' && rawQuery.area !== '' ? rawQuery.area : null
+
   const branchFilter = mergeFilters(
     scopeFilter(scope),
     filterBranch ? { branch: { _eq: filterBranch } } : undefined,
@@ -655,17 +667,6 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   // predicate below still applies), and date_from/date_to slide the
   // celebration window. Sanitised: ISO dates or ignored, branch/zone/area
   // are plain ids.
-  const rawQuery = getQuery(event)
-  const isoDate = (value: unknown): string | null =>
-    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
-  const windowFrom = isoDate(rawQuery.date_from) ?? dateDaysAgo(0)
-  const windowTo = isoDate(rawQuery.date_to) ?? dateDaysAhead(30)
-  const filterBranch =
-    typeof rawQuery.branch === 'string' && rawQuery.branch !== '' ? rawQuery.branch : null
-  const filterZone =
-    typeof rawQuery.zone === 'string' && rawQuery.zone !== '' ? rawQuery.zone : null
-  const filterArea =
-    typeof rawQuery.area === 'string' && rawQuery.area !== '' ? rawQuery.area : null
   if (filterBranch && !scope.isArea && !scope.branchIds.includes(filterBranch)) {
     throw createError({
       statusCode: 403,
