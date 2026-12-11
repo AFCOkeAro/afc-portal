@@ -653,9 +653,7 @@ const canRegistrations = computed(() => permissions.can(COLLECTIONS.events, 'rea
 const canFollowUps = computed(() => permissions.can(COLLECTIONS.visitors, 'read'))
 const canWelfare = computed(() => permissions.can(COLLECTIONS.welfareCases, 'read'))
 const canLeadership = computed(() => permissions.can(COLLECTIONS.departments, 'read'))
-const canComms = computed(() =>
-  permissions.can(COLLECTIONS.communications, 'read'),
-)
+const canComms = computed(() => permissions.can(COLLECTIONS.communications, 'read'))
 
 interface PersonCommRow {
   id: string
@@ -1464,7 +1462,8 @@ async function toggleStatus(): Promise<void> {
                         {{ row.channel }} · {{ row.source_kind.replace(/_/g, ' ') }}
                       </p>
                       <p class="text-xs text-gray-500 dark:text-gray-400">
-                        {{ row.status }}{{ row.sent_at ? ` · ${formatCommsDate(row.sent_at)}` : '' }}
+                        {{ row.status
+                        }}{{ row.sent_at ? ` · ${formatCommsDate(row.sent_at)}` : '' }}
                       </p>
                     </div>
                     <NuxtLink

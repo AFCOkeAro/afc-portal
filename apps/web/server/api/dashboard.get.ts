@@ -708,7 +708,9 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       // DOBs for the linked people (age only travels as an integer).
       const celebrationDobIds = [
         ...new Set(
-          occurrences.map((item) => String(byId.get(item.id)?.person ?? '')).filter(Boolean),
+          occurrences
+            .map((item) => String(byId.get(item.id)?.person ?? ''))
+            .filter(Boolean),
         ),
       ]
       for (let i = 0; i < celebrationDobIds.length; i += 100) {
@@ -719,17 +721,15 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           limit: 100,
         })
         for (const row of result.data) {
-          celebrationPeople.set(
-            `dob:${String(row.id)}`,
-            row as Record<string, unknown>,
-          )
+          celebrationPeople.set(`dob:${String(row.id)}`, row as Record<string, unknown>)
         }
       }
       celebrationItems = occurrences.map((item) => {
         const row = byId.get(item.id)
         const person = celebrationPeople.get(String(row?.person ?? ''))
         const dobRow = celebrationPeople.get(`dob:${String(row?.person ?? '')}`)
-        const dob = typeof dobRow?.date_of_birth === 'string' ? dobRow.date_of_birth : null
+        const dob =
+          typeof dobRow?.date_of_birth === 'string' ? dobRow.date_of_birth : null
         return {
           kind: 'celebration' as const,
           id: item.id,

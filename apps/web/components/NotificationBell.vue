@@ -431,9 +431,7 @@ onUnmounted(() => {
                           ? ` · ${item.turning_age} yr${item.turning_age === 1 ? '' : 's'} married`
                           : ` · turns ${item.turning_age}`
                         : ''
-                    }}{{
-                      item.branch_name ? ` · ${item.branch_name}` : ''
-                    }}
+                    }}{{ item.branch_name ? ` · ${item.branch_name}` : '' }}
                   </p>
                 </NuxtLink>
               </li>

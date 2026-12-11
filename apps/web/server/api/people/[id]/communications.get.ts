@@ -21,10 +21,16 @@ export default defineEventHandler(async (event) => {
   requireCan(scope, 'communications', 'read')
   const id = assertUuidParam(getRouterParam(event, 'id'), 'person', 'invalid_person_id')
 
-  const person = await findScopedItem<Record<string, unknown>>(event, scope, 'people', id, {
-    fields: ['id', 'email', 'phone'],
-    scope: scopeFilter(scope),
-  })
+  const person = await findScopedItem<Record<string, unknown>>(
+    event,
+    scope,
+    'people',
+    id,
+    {
+      fields: ['id', 'email', 'phone'],
+      scope: scopeFilter(scope),
+    },
+  )
   if (!person) {
     throw createError({
       statusCode: 404,
@@ -34,7 +40,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const contacts = [
-    String(person.email ?? '').trim().toLowerCase(),
+    String(person.email ?? '')
+      .trim()
+      .toLowerCase(),
     String(person.phone ?? '').trim(),
   ].filter(Boolean)
   if (contacts.length === 0) return { data: [] }
@@ -61,7 +69,9 @@ export default defineEventHandler(async (event) => {
   const rows = recipients?.data ?? []
   if (rows.length === 0) return { data: [] }
 
-  const commIds = [...new Set(rows.map((row) => String(row.communication)).filter(Boolean))]
+  const commIds = [
+    ...new Set(rows.map((row) => String(row.communication)).filter(Boolean)),
+  ]
   const comms = await directusFetch<{ data: Array<Record<string, unknown>> }>(
     event,
     '/items/communications',

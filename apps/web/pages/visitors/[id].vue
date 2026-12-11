@@ -277,9 +277,7 @@ async function assignOfficer(officer: string | null, retry = true): Promise<void
     }
     assignError.value =
       message +
-      (/unavailable/i.test(message)
-        ? ' Wait a moment, then press Assign again.'
-        : '')
+      (/unavailable/i.test(message) ? ' Wait a moment, then press Assign again.' : '')
   } finally {
     assigning.value = false
   }
@@ -581,11 +579,12 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
         </UCard>
 
         <UCard>
-          <template #header><h2 class="text-base font-semibold">Message visitor</h2></template>
+          <template #header
+            ><h2 class="text-base font-semibold">Message visitor</h2></template
+          >
           <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
-            One-off follow-up to this visitor only — email sends today, WhatsApp
-            unlocks with an approved template. Every send is logged in the
-            communications history.
+            One-off follow-up to this visitor only — email sends today, WhatsApp unlocks
+            with an approved template. Every send is logged in the communications history.
           </p>
           <div class="grid gap-2 sm:grid-cols-2">
             <UFormField label="Channel">
@@ -750,7 +749,9 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
                   color="neutral"
                   variant="outline"
                   label="Retry"
-                  @click="assignOfficer(visitor.follow_up_owner ? null : officerInput || null)"
+                  @click="
+                    assignOfficer(visitor.follow_up_owner ? null : officerInput || null)
+                  "
                 />
               </template>
             </UAlert>

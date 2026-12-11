@@ -240,7 +240,10 @@ onMounted(() => {
       <div class="mb-3 grid gap-2 sm:grid-cols-3">
         <EntitySelect
           v-model="listBranch"
-          :items="[{ label: 'All branches', value: '' }, ...branches.map((row) => ({ label: row.name, value: row.id }))]"
+          :items="[
+            { label: 'All branches', value: '' },
+            ...branches.value.map((row: { name: string; id: string }) => ({ label: row.name, value: row.id })),
+          ]"
           placeholder="All branches…"
           class="w-full"
           aria-label="Filter by branch"

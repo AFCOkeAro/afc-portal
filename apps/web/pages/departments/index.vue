@@ -68,7 +68,7 @@ const zones = await useAsyncData('departments-zones', () =>
 )
 const zoneOptions = computed(() => [
   { label: 'All zones', value: 'all' },
-  ...((zones.data.value ?? []).map((row) => ({ label: row.name, value: String(row.id) }))),
+  ...(zones.data.value ?? []).map((row) => ({ label: row.name, value: String(row.id) })),
 ])
 const areaFilterOptions = computed(() => [
   { label: 'All areas', value: 'all' },

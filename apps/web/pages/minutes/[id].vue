@@ -69,8 +69,7 @@ const isMine = computed(() => {
   return creator !== '' && me !== '' && creator === me
 })
 const canUpdate = computed(
-  () =>
-    permissions.can(COLLECTIONS.officeMinutes, 'update') || isMine.value,
+  () => permissions.can(COLLECTIONS.officeMinutes, 'update') || isMine.value,
 )
 
 const hasBody = computed(
@@ -477,12 +476,7 @@ async function saveOfficers() {
             <dd v-if="hasBody" class="markdown-body mt-1" v-html="bodyHtml" />
             <dd v-else class="mt-1 text-gray-500">
               No minutes written yet.
-              <button
-                v-if="canUpdate"
-                type="button"
-                class="underline"
-                @click="startEdit"
-              >
+              <button v-if="canUpdate" type="button" class="underline" @click="startEdit">
                 Write them now
               </button>
             </dd>

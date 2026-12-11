@@ -301,9 +301,7 @@ const { data, pending, error, refresh } = await useAsyncData(
 
 const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
-const pageCount = computed(() =>
-  Math.max(1, Math.ceil(total.value / limit.value)),
-)
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit.value)))
 
 watch(limit, (size: number) => {
   const next = { ...route.query, limit: String(size) }

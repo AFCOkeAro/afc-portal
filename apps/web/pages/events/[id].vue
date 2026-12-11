@@ -1066,10 +1066,11 @@ async function saveRename(row: EventDeviceRow): Promise<void> {
   }
 }
 
-async function onPairingSheet(open: boolean): void {
+async function onPairingSheet(open: boolean): Promise<void> {
   showDevicePairing.value = open
   if (!open) {
-    void loadDevices().then(() => maybeStartDevicePolling())
+    await loadDevices()
+    maybeStartDevicePolling()
   }
 }
 

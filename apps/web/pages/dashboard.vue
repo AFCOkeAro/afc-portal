@@ -234,90 +234,100 @@ function formatDate(value: string | null | undefined): string {
         </p>
         <div class="mt-3 grid gap-6 lg:grid-cols-2">
           <div class="space-y-6">
-          <CollapsibleCard v-if="canPeople" :empty="data.recentJoins.people.length === 0">
-            <template #header>
-              <div class="flex items-center justify-between">
-                <h3 class="text-sm font-semibold">People</h3>
-                <UButton
-                  to="/people?sort=recent"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  label="View all"
-                />
-              </div>
-            </template>
-            <p v-if="data.recentJoins.people.length === 0" class="text-sm text-gray-500">
-              No recent joins.
-            </p>
-            <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
-              <li v-for="person in data.recentJoins.people" :key="person.id">
-                <NuxtLink
-                  :to="`/people/${person.id}`"
-                  class="flex items-center justify-between gap-4 py-2 hover:text-primary-600"
-                >
-                  <span class="min-w-0">
-                    <span class="block truncate text-sm font-medium">{{
-                      person.name
-                    }}</span>
-                    <span class="block truncate text-xs text-gray-500 dark:text-gray-400">
-                      {{ person.branch_name ?? 'No branch' }}
-                    </span>
-                  </span>
-                  <span
-                    class="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400"
-                  >
-                    {{ formatDate(person.date) }}
-                  </span>
-                </NuxtLink>
-              </li>
-            </ul>
-          </CollapsibleCard>
-          <CollapsibleCard
-            v-if="data.recentJoins.households_visible"
-            :empty="data.recentJoins.households.length === 0"
-          >
-            <template #header>
-              <div class="flex items-center justify-between">
-                <h3 class="text-sm font-semibold">Families</h3>
-                <UButton
-                  to="/households"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  label="View all"
-                />
-              </div>
-            </template>
-            <p
-              v-if="data.recentJoins.households.length === 0"
-              class="text-sm text-gray-500"
+            <CollapsibleCard
+              v-if="canPeople"
+              :empty="data.recentJoins.people.length === 0"
             >
-              No recent households.
-            </p>
-            <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
-              <li v-for="family in data.recentJoins.households" :key="family.id">
-                <NuxtLink
-                  :to="`/households/${family.id}`"
-                  class="flex items-center justify-between gap-4 py-2 hover:text-primary-600"
-                >
-                  <span class="min-w-0">
-                    <span class="block truncate text-sm font-medium">{{
-                      family.name
-                    }}</span>
-                    <span class="block truncate text-xs text-gray-500 dark:text-gray-400">
-                      {{ family.branch_name ?? 'No branch' }}
-                    </span>
-                  </span>
-                  <span
-                    class="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400"
+              <template #header>
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-semibold">People</h3>
+                  <UButton
+                    to="/people?sort=recent"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    label="View all"
+                  />
+                </div>
+              </template>
+              <p
+                v-if="data.recentJoins.people.length === 0"
+                class="text-sm text-gray-500"
+              >
+                No recent joins.
+              </p>
+              <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                <li v-for="person in data.recentJoins.people" :key="person.id">
+                  <NuxtLink
+                    :to="`/people/${person.id}`"
+                    class="flex items-center justify-between gap-4 py-2 hover:text-primary-600"
                   >
-                    {{ formatDate(family.date) }}
-                  </span>
-                </NuxtLink>
-              </li>
-            </ul>
-          </CollapsibleCard>
+                    <span class="min-w-0">
+                      <span class="block truncate text-sm font-medium">{{
+                        person.name
+                      }}</span>
+                      <span
+                        class="block truncate text-xs text-gray-500 dark:text-gray-400"
+                      >
+                        {{ person.branch_name ?? 'No branch' }}
+                      </span>
+                    </span>
+                    <span
+                      class="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400"
+                    >
+                      {{ formatDate(person.date) }}
+                    </span>
+                  </NuxtLink>
+                </li>
+              </ul>
+            </CollapsibleCard>
+            <CollapsibleCard
+              v-if="data.recentJoins.households_visible"
+              :empty="data.recentJoins.households.length === 0"
+            >
+              <template #header>
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-semibold">Families</h3>
+                  <UButton
+                    to="/households"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    label="View all"
+                  />
+                </div>
+              </template>
+              <p
+                v-if="data.recentJoins.households.length === 0"
+                class="text-sm text-gray-500"
+              >
+                No recent households.
+              </p>
+              <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                <li v-for="family in data.recentJoins.households" :key="family.id">
+                  <NuxtLink
+                    :to="`/households/${family.id}`"
+                    class="flex items-center justify-between gap-4 py-2 hover:text-primary-600"
+                  >
+                    <span class="min-w-0">
+                      <span class="block truncate text-sm font-medium">{{
+                        family.name
+                      }}</span>
+                      <span
+                        class="block truncate text-xs text-gray-500 dark:text-gray-400"
+                      >
+                        {{ family.branch_name ?? 'No branch' }}
+                      </span>
+                    </span>
+                    <span
+                      class="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400"
+                    >
+                      {{ formatDate(family.date) }}
+                    </span>
+                  </NuxtLink>
+                </li>
+              </ul>
+            </CollapsibleCard>
           </div>
           <div v-if="canCelebrations">
             <CollapsibleCard
@@ -350,7 +360,10 @@ function formatDate(value: string | null | undefined): string {
                   :key="`${item.kind}-${item.id}-${item.date}`"
                   class="py-3 first:pt-0 last:pb-0"
                 >
-                  <NuxtLink :to="item.href" class="flex items-start justify-between gap-3">
+                  <NuxtLink
+                    :to="item.href"
+                    class="flex items-start justify-between gap-3"
+                  >
                     <div>
                       <p class="text-sm font-medium">{{ item.name }}</p>
                       <p class="text-xs text-gray-500 dark:text-gray-400">
@@ -361,7 +374,8 @@ function formatDate(value: string | null | undefined): string {
                               ? ` · turns ${item.turning_age}`
                               : ` · ${item.turning_age} yr${item.turning_age === 1 ? '' : 's'} married`
                             : ''
-                        }} · {{ item.branch_name || 'No branch' }}
+                        }}
+                        · {{ item.branch_name || 'No branch' }}
                       </p>
                     </div>
                     <span
@@ -698,7 +712,6 @@ function formatDate(value: string | null | undefined): string {
           </ul>
         </CollapsibleCard>
       </div>
-
     </template>
   </div>
 </template>

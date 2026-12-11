@@ -46,9 +46,7 @@ export default defineEventHandler(async (event) => {
   const limit = Math.min(200, Math.max(1, Number(query.limit) || 25))
 
   const birthItems =
-    kind === 'birthday'
-      ? await collectBirthdayItems(event, scope, dateFrom, dateTo)
-      : []
+    kind === 'birthday' ? await collectBirthdayItems(event, scope, dateFrom, dateTo) : []
   const annItems =
     kind === 'anniversary'
       ? await collectWeddingAnniversaryItems(event, scope, dateFrom, dateTo)
@@ -102,7 +100,8 @@ export default defineEventHandler(async (event) => {
   const shaped = [...birthItems, ...annItems]
     .filter((item) => !branchFilter || item.branch === branchFilter)
     .filter(
-      (item) => !zoneBranchIds || (item.branch !== null && zoneBranchIds.has(item.branch)),
+      (item) =>
+        !zoneBranchIds || (item.branch !== null && zoneBranchIds.has(item.branch)),
     )
     .map((item) => ({
       ...item,
@@ -122,4 +121,3 @@ export default defineEventHandler(async (event) => {
     },
   }
 })
-

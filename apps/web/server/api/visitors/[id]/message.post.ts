@@ -8,10 +8,7 @@ import {
   scopeFilter,
   throwValidation,
 } from '../../../utils/portal'
-import {
-  logCommsSend,
-  type CommsLogConsentBasis,
-} from '../../../utils/communication-log'
+import { logCommsSend, type CommsLogConsentBasis } from '../../../utils/communication-log'
 
 /**
  * POST /api/visitors/:id/message — one-off message to a single visitor.
@@ -43,10 +40,16 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
-  const visitor = await findScopedItem<Record<string, unknown>>(event, scope, 'visitors', id, {
-    fields: ['id', 'first_name', 'last_name', 'email', 'phone'],
-    scope: scopeFilter(scope),
-  })
+  const visitor = await findScopedItem<Record<string, unknown>>(
+    event,
+    scope,
+    'visitors',
+    id,
+    {
+      fields: ['id', 'first_name', 'last_name', 'email', 'phone'],
+      scope: scopeFilter(scope),
+    },
+  )
   if (!visitor) {
     throw createError({
       statusCode: 404,
