@@ -23,9 +23,7 @@ const PAGE_SIZES = [10, 25, 50, 100] as const
 type PageSize = (typeof PAGE_SIZES)[number]
 function initialPageSize(): PageSize {
   const wanted = Number(queryParam('limit'))
-  return (PAGE_SIZES as readonly number[]).includes(wanted)
-    ? (wanted as PageSize)
-    : 25
+  return (PAGE_SIZES as readonly number[]).includes(wanted) ? (wanted as PageSize) : 25
 }
 const limit = ref<PageSize>(initialPageSize())
 
@@ -71,10 +69,10 @@ const {
 } = await useAsyncData(
   'departments-list',
   () =>
-    api.get<{ data: DepartmentRow[]; meta: { total: number; page: number; limit: number } }>(
-      '/api/departments',
-      { query: query.value },
-    ),
+    api.get<{
+      data: DepartmentRow[]
+      meta: { total: number; page: number; limit: number }
+    }>('/api/departments', { query: query.value }),
   { watch: [query] },
 )
 
@@ -315,7 +313,7 @@ const createBranchOptions = computed(() => [
           class="w-full"
           aria-label="Filter by branch"
         />
-      </div>      </div>
+      </div>
 
       <div v-if="canCreateGroup" class="mt-3 flex flex-wrap justify-end gap-2">
         <UButton
