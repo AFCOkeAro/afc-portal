@@ -1,0 +1,788 @@
+<script setup lang="ts">
+import type { HierarchyProfile } from '~/server/utils/hierarchy-profile'
+import { formatInt, formatMoney } from '~/utils/format'
+
+/**
+ * Hierarchy profile (board request Dec 2026): the progress report for a
+ * branch / zone / area on one page — overview, attendance with growth,
+ * blessings, workers, departmental heads (with an add button when absent),
+ * conference centres (zone/area), outreach, finance (role-gated), events +
+ * expenses (role-gated), frontage, brief history and a timeline.
+ *
+ * Data: GET /api/profiles/:kind/:id — fail-closed scope; year defaults to
+ * the latest data-bearing window on the server.
+ */
+definePageMeta({ middleware: 'staff' })
+
+const route = useRoute()
+const api = useApi()
+const permissions = usePermissions()
+
+const kind = computed(() => {
+  const path = route.path
+  if (path.startsWith('/areas')) return 'area'
+  if (path.startsWith('/zones')) return 'zone'
+  return 'branch'
+})
+const id = computed(() => String(route.params.id))
+
+const year = ref<number | undefined>(
+  typeof route.query.year === 'string' && /^\d{4}$/.test(route.query.year)
+    ? Number(route.query.year)
+    : undefined,
+)
+
+const {
+  data: profile,
+  pending,
+  error: loadError,
+} = await useAsyncData(
+  `profile-${kind.value}-${id.value}-${year.value ?? 'auto'}`,
+  () =>
+    api.get<HierarchyProfile>(`/api/profiles/${kind.value}/${id.value}`, {
+      query: year.value ? { year: year.value } : {},
+    }),
+  { watch: [id, year] },
+)
+
+const canFinance = computed(() => permissions.can('branch_financial_records', 'read'))
+const canEvents = computed(() => permissions.can('events', 'read'))
+const canExpenses = computed(() => permissions.can('event_expenses', 'read'))
+
+const yearOptions = computed(() => {
+  const current = new Date().getUTCFullYear()
+  return [current, current - 1, current - 2, current - 3].map((y) => ({
+    label: String(y),
+    value: String(y),
+  }))
+})
+
+function pickYear(value: string): void {
+  year.value = Number(value)
+}
+
+const blessingsRows = computed(() => {
+  const p = profile.value
+  if (!p) return []
+  return [
+    { label: 'Salvation', value: p.blessings.salvation, key: 'Sal.' },
+    { label: 'Sanctification', value: p.blessings.sanctification, key: 'Sanc.' },
+    {
+      label: 'Baptism of the Holy Ghost',
+      value: p.blessings.baptismHolyGhost,
+      key: 'Bap.',
+    },
+    { label: 'Re-anointing', value: p.blessings.reanointing, key: 'Rean.' },
+    { label: 'Healing', value: p.blessings.healing, key: 'Heal.' },
+    { label: 'Other blessings', value: p.blessings.other, key: 'Oth.' },
+  ]
+})
+
+/** Quarters formatted once (template map callbacks cannot be typed). */
+const quarterSummary = computed(() =>
+  (profile.value?.attendance.quarters ?? []).map((q: number) => formatInt(q)).join(' · '),
+)
+
+const growthLabel = computed(() => {
+  const g = profile.value?.attendance.growthPct
+  if (g === null || g === undefined) return null
+  return g >= 0 ? `+${g}%` : `${g}%`
+})
+
+const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
+</script>
+
+<template>
+  <div>
+    <PageHeader
+      :title="
+        profile?.name ??
+        (kind === 'area'
+          ? 'Area profile'
+          : kind === 'zone'
+            ? 'Zone profile'
+            : 'Branch profile')
+      "
+      :description="profile?.subtitle ?? 'Progress report'"
+    >
+      <template #actions>
+        <UFormField label="Year" class="w-32">
+          <USelect
+            :items="yearOptions"
+            value-key="value"
+            label-key="label"
+            :model-value="String(year ?? profile?.year ?? '')"
+            class="w-full"
+            aria-label="Report year"
+            @update:model-value="pickYear"
+          />
+        </UFormField>
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-printer"
+          label="Print"
+          @click="() => window.print()"
+        />
+      </template>
+    </PageHeader>
+
+    <UAlert
+      v-if="loadError"
+      class="mt-3"
+      color="error"
+      variant="subtle"
+      title="Could not load the profile"
+      :description="loadError.message"
+    />
+
+    <div v-if="pending" class="mt-8 flex justify-center py-10">
+      <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+    </div>
+
+    <template v-else-if="profile">
+      <!-- Frontage + identity -->
+      <div class="mt-2 flex flex-col items-center text-center">
+        <img
+          v-if="profile.frontagePhoto"
+          :src="`/api/files/${profile.frontagePhoto}`"
+          :alt="`${profile.name} frontage`"
+          class="h-40 w-auto rounded-lg object-cover"
+        />
+        <h2 class="mt-2 text-2xl font-bold tracking-wide text-afc-900 dark:text-afc-100">
+          {{ profile.year }} PROGRESS REPORT
+        </h2>
+        <p class="text-lg font-semibold">{{ profile.name }}</p>
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          {{ profile.subtitle ?? '' }}
+        </p>
+      </div>
+
+      <!-- Overview + attendance + blessings + workers -->
+      <div class="mt-6 grid gap-6 lg:grid-cols-3">
+        <section class="rounded-lg border p-4">
+          <h3
+            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            Overview
+          </h3>
+          <dl class="space-y-1 text-sm">
+            <div v-if="profile.kind !== 'branch'" class="flex justify-between gap-2">
+              <dt class="text-gray-500">Branches</dt>
+              <dd class="font-semibold">{{ formatInt(profile.overview.branches) }}</dd>
+            </div>
+            <div v-if="profile.kind !== 'branch'" class="flex justify-between gap-2">
+              <dt class="text-gray-500">Worship centres</dt>
+              <dd class="font-semibold">
+                {{ formatInt(profile.overview.worshipCentres) }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Bible Study Centres</dt>
+              <dd class="font-semibold">{{ formatInt(profile.overview.bscs) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Conference centres</dt>
+              <dd class="font-semibold">
+                {{ formatInt(profile.overview.conferenceCentres) }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">People (active)</dt>
+              <dd class="font-semibold">{{ formatInt(profile.overview.people) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Youth</dt>
+              <dd class="font-semibold">{{ formatInt(profile.overview.youth) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Newcomers {{ profile.year }}</dt>
+              <dd class="font-semibold">{{ formatInt(profile.overview.newcomers) }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="rounded-lg border p-4">
+          <h3
+            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            {{
+              profile.kind === 'zone'
+                ? 'Zonal'
+                : profile.kind === 'area'
+                  ? 'Area'
+                  : 'Branch'
+            }}
+            attendance
+          </h3>
+          <dl class="space-y-1 text-sm">
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">{{ profile.year }} average attendance</dt>
+              <dd class="font-semibold">
+                {{
+                  profile.attendance.avg === null
+                    ? '—'
+                    : formatInt(profile.attendance.avg)
+                }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">{{ profile.priorYear }} average attendance</dt>
+              <dd class="font-semibold">
+                {{
+                  profile.attendance.priorAvg === null
+                    ? '—'
+                    : formatInt(profile.attendance.priorAvg)
+                }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Growth / decline</dt>
+              <dd
+                class="font-semibold"
+                :class="
+                  (profile.attendance.growthPct ?? 0) >= 0
+                    ? 'text-green-700'
+                    : 'text-red-600'
+                "
+              >
+                {{ growthLabel ?? '—' }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Frequency count</dt>
+              <dd class="font-semibold">{{ formatInt(profile.attendance.frequency) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Quarters</dt>
+              <dd class="tabular-nums">{{ quarterSummary }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="rounded-lg border p-4">
+          <h3
+            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            Blessings
+          </h3>
+          <dl class="space-y-1 text-sm">
+            <div
+              v-for="row in blessingsRows"
+              :key="row.key"
+              class="flex justify-between gap-2"
+            >
+              <dt class="text-gray-500">{{ row.label }}</dt>
+              <dd class="font-semibold">{{ formatInt(row.value) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2 border-t pt-1 font-semibold">
+              <dt>Total blessings recorded</dt>
+              <dd>{{ formatInt(profile.blessings.total) }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="rounded-lg border p-4">
+          <h3
+            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            Workers
+          </h3>
+          <dl class="space-y-1 text-sm">
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Ministers</dt>
+              <dd class="font-semibold">{{ formatInt(profile.workers.ministers) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Teachers</dt>
+              <dd class="font-semibold">{{ formatInt(profile.workers.teachers) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Choristers</dt>
+              <dd class="font-semibold">{{ formatInt(profile.workers.choristers) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Ushers</dt>
+              <dd class="font-semibold">{{ formatInt(profile.workers.ushers) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Altar Workers</dt>
+              <dd class="font-semibold">{{ formatInt(profile.workers.altarWorkers) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Pastors</dt>
+              <dd class="font-semibold">{{ formatInt(profile.workers.pastors) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2 font-semibold">
+              <dt>Total</dt>
+              <dd>{{ formatInt(profile.workers.total) }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="rounded-lg border p-4">
+          <h3
+            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            Outreach
+          </h3>
+          <dl class="space-y-1 text-sm">
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Primary School</dt>
+              <dd class="font-semibold">{{ formatInt(profile.outreach.primary) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Secondary School</dt>
+              <dd class="font-semibold">{{ formatInt(profile.outreach.secondary) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Other centres</dt>
+              <dd class="font-semibold">{{ formatInt(profile.outreach.other) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2 font-semibold">
+              <dt>Total centres</dt>
+              <dd>
+                {{
+                  formatInt(
+                    profile.outreach.primary +
+                      profile.outreach.secondary +
+                      profile.outreach.other,
+                  )
+                }}
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section
+          v-if="canFinance && profile.finance.visible"
+          class="rounded-lg border p-4"
+        >
+          <h3
+            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            Tithe &amp; offering {{ profile.year }}
+          </h3>
+          <dl class="space-y-1 text-sm">
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Total</dt>
+              <dd class="font-semibold">
+                {{
+                  profile.finance.incomeTotal === null
+                    ? '—'
+                    : formatMoney(profile.finance.incomeTotal)
+                }}
+              </dd>
+            </div>
+            <div
+              v-for="m in profile.finance.monthly"
+              :key="m.month"
+              class="flex justify-between gap-2"
+            >
+              <dt class="text-gray-500">{{ m.month }}</dt>
+              <dd class="tabular-nums">{{ formatMoney(m.income) }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section v-if="canEvents && profile.events.visible" class="rounded-lg border p-4">
+          <h3
+            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            Events
+          </h3>
+          <dl class="space-y-1 text-sm">
+            <div
+              v-if="canExpenses && profile.events.expensesTotal !== null"
+              class="flex justify-between gap-2"
+            >
+              <dt class="text-gray-500">Expenses {{ profile.year }}</dt>
+              <dd class="font-semibold">
+                {{ formatMoney(profile.events.expensesTotal) }}
+              </dd>
+            </div>
+          </dl>
+          <p class="mt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Upcoming
+          </p>
+          <ul class="mt-1 space-y-1 text-sm">
+            <li v-for="e in profile.events.upcoming" :key="e.id">
+              <NuxtLink
+                :to="`/events/${e.id}`"
+                class="text-primary-700 underline dark:text-afc-300"
+              >
+                {{ e.title }}
+              </NuxtLink>
+              <span class="text-xs text-gray-500"> · {{ e.startAt.slice(0, 10) }}</span>
+            </li>
+            <li v-if="profile.events.upcoming.length === 0" class="text-gray-500">
+              None.
+            </li>
+          </ul>
+          <p class="mt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Recent
+          </p>
+          <ul class="mt-1 space-y-1 text-sm">
+            <li v-for="e in profile.events.recent" :key="e.id">
+              <NuxtLink
+                :to="`/events/${e.id}`"
+                class="text-primary-700 underline dark:text-afc-300"
+              >
+                {{ e.title }}
+              </NuxtLink>
+              <span class="text-xs text-gray-500"> · {{ e.startAt.slice(0, 10) }}</span>
+            </li>
+            <li v-if="profile.events.recent.length === 0" class="text-gray-500">None.</li>
+          </ul>
+        </section>
+      </div>
+
+      <!-- Branches details (zone/area) -->
+      <section
+        v-if="profile.kind !== 'branch' && profile.branchesDetails.length > 0"
+        class="mt-8"
+      >
+        <h3
+          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+        >
+          Branches details
+        </h3>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-50 dark:bg-afc-900/40">
+              <tr
+                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
+              >
+                <th class="px-3 py-2 font-semibold">Branch</th>
+                <th class="px-3 py-2 font-semibold">Pastor</th>
+                <th class="px-3 py-2 font-semibold">Type</th>
+                <th
+                  v-for="q in quarterLabels"
+                  :key="q"
+                  class="px-2 py-2 text-center font-semibold"
+                >
+                  {{ q }}
+                </th>
+                <th class="px-2 py-2 text-center font-semibold">Growth</th>
+                <th class="px-3 py-2 text-center font-semibold">Newcomers</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in profile.branchesDetails" :key="row.id">
+                <td class="px-3 py-2 font-medium">
+                  <NuxtLink
+                    :to="`/branches/${row.id}`"
+                    class="text-primary-700 underline dark:text-afc-300"
+                  >
+                    {{ row.name }}
+                  </NuxtLink>
+                </td>
+                <td class="px-3 py-2">{{ row.pastorName ?? '—' }}</td>
+                <td class="px-3 py-2">{{ row.typeLabel }}</td>
+                <td
+                  v-for="(q, i) in row.quarters"
+                  :key="i"
+                  class="px-2 py-2 text-center tabular-nums"
+                >
+                  {{ formatInt(q) }}
+                </td>
+                <td
+                  class="px-2 py-2 text-center font-semibold"
+                  :class="(row.growthPct ?? 0) >= 0 ? 'text-green-700' : 'text-red-600'"
+                >
+                  {{
+                    row.growthPct === null
+                      ? '—'
+                      : row.growthPct >= 0
+                        ? `+${row.growthPct}%`
+                        : `${row.growthPct}%`
+                  }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ formatInt(row.newcomers) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Conference centres (zone/area) -->
+      <section v-if="profile.conferenceCentres.length > 0" class="mt-8">
+        <h3
+          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+        >
+          Conference centres
+        </h3>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-50 dark:bg-afc-900/40">
+              <tr
+                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
+              >
+                <th class="px-3 py-2 font-semibold">Centre</th>
+                <th class="px-3 py-2 font-semibold">Branches</th>
+                <th class="px-3 py-2 font-semibold">Leader</th>
+                <th class="px-3 py-2 font-semibold">AVS Coordinator</th>
+                <th class="px-3 py-2 font-semibold">Elementary Supt.</th>
+                <th class="px-3 py-2 font-semibold">Started</th>
+                <th class="px-3 py-2 font-semibold">Location</th>
+                <th class="px-3 py-2 font-semibold">Avg attendance</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="c in profile.conferenceCentres" :key="c.id">
+                <td class="px-3 py-2 font-medium">
+                  <NuxtLink
+                    :to="`/conference-centres/${c.id}`"
+                    class="text-primary-700 underline dark:text-afc-300"
+                  >
+                    {{ c.centre }}
+                  </NuxtLink>
+                </td>
+                <td class="px-3 py-2">{{ c.branches.join(', ') || '—' }}</td>
+                <td class="px-3 py-2">{{ c.leaderName ?? '—' }}</td>
+                <td class="px-3 py-2">{{ c.avsCoordinatorName ?? '—' }}</td>
+                <td class="px-3 py-2">{{ c.elementarySuptName ?? '—' }}</td>
+                <td class="px-3 py-2 tabular-nums">{{ c.yearStarted ?? '—' }}</td>
+                <td class="px-3 py-2">{{ c.location ?? '—' }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ c.avgAttendance === null ? '—' : formatInt(c.avgAttendance) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- AVS details -->
+      <section v-if="profile.avs.perBranch.length > 0" class="mt-8">
+        <h3
+          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+        >
+          AVS details
+        </h3>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-50 dark:bg-afc-900/40">
+              <tr
+                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
+              >
+                <th class="px-3 py-2 font-semibold">Branch</th>
+                <th class="px-3 py-2 font-semibold">AVS Leader</th>
+                <th class="px-3 py-2 text-center font-semibold">Pry</th>
+                <th class="px-3 py-2 text-center font-semibold">Sec</th>
+                <th class="px-3 py-2 text-center font-semibold">Other</th>
+                <th class="px-3 py-2 text-center font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in profile.avs.perBranch" :key="row.branch">
+                <td class="px-3 py-2 font-medium">{{ row.branch }}</td>
+                <td class="px-3 py-2">{{ row.avsLeader ?? '—' }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.primary }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.secondary }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.other }}</td>
+                <td class="px-3 py-2 text-center font-semibold tabular-nums">
+                  {{ row.total }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Workers per branch -->
+      <section
+        v-if="profile.kind !== 'branch' && profile.workers.perBranch.length > 0"
+        class="mt-8"
+      >
+        <h3
+          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+        >
+          Workers by branch
+        </h3>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-50 dark:bg-afc-900/40">
+              <tr
+                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
+              >
+                <th class="px-3 py-2 font-semibold">Branch</th>
+                <th class="px-3 py-2 text-center font-semibold">Min</th>
+                <th class="px-3 py-2 text-center font-semibold">Tea</th>
+                <th class="px-3 py-2 text-center font-semibold">Ush</th>
+                <th class="px-3 py-2 text-center font-semibold">Schr</th>
+                <th class="px-3 py-2 text-center font-semibold">Alt</th>
+                <th class="px-3 py-2 text-center font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in profile.workers.perBranch" :key="row.branch">
+                <td class="px-3 py-2 font-medium">{{ row.branch }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.ministers }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.teachers }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.ushers }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.choristers }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.altarWorkers }}</td>
+                <td class="px-3 py-2 text-center font-semibold tabular-nums">
+                  {{ row.total }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Blessings per branch -->
+      <section
+        v-if="profile.kind !== 'branch' && profile.blessings.perBranch.length > 0"
+        class="mt-8"
+      >
+        <h3
+          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+        >
+          Blessings breakdown
+        </h3>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-50 dark:bg-afc-900/40">
+              <tr
+                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
+              >
+                <th class="px-3 py-2 font-semibold">Branch</th>
+                <th class="px-3 py-2 text-center font-semibold">Sal.</th>
+                <th class="px-3 py-2 text-center font-semibold">Sanc.</th>
+                <th class="px-3 py-2 text-center font-semibold">Bap.</th>
+                <th class="px-3 py-2 text-center font-semibold">Rean.</th>
+                <th class="px-3 py-2 text-center font-semibold">Heal.</th>
+                <th class="px-3 py-2 text-center font-semibold">Oth.</th>
+                <th class="px-3 py-2 text-center font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in profile.blessings.perBranch" :key="row.branch">
+                <td class="px-3 py-2 font-medium">{{ row.branch }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.salvation }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ row.sanctification }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ row.baptismHolyGhost }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.reanointing }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.healing }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.other }}</td>
+                <td class="px-3 py-2 text-center font-semibold tabular-nums">
+                  {{ formatInt(row.total) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Management team / departmental heads -->
+      <section class="mt-8">
+        <div class="mb-2 flex items-center justify-between">
+          <h3
+            class="text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            Departmental heads
+          </h3>
+          <UButton
+            size="xs"
+            variant="soft"
+            icon="i-lucide-user-plus"
+            label="Assign a head"
+            to="/departments"
+          />
+        </div>
+        <div
+          v-if="profile.managementTeam.length > 0"
+          class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          <NuxtLink
+            v-for="head in profile.managementTeam"
+            :key="head.departmentId"
+            :to="`/departments/${head.departmentId}`"
+            class="flex items-center justify-between rounded-lg border p-3 text-sm transition hover:border-primary-300"
+          >
+            <span class="font-medium">{{ head.department }}</span>
+            <span class="text-gray-600 dark:text-gray-300">{{
+              head.leaderName ?? '—'
+            }}</span>
+          </NuxtLink>
+        </div>
+        <EmptyState
+          v-else
+          title="No departmental heads recorded"
+          description="Add department leaders on the departments page, then they appear here."
+        >
+          <template #actions>
+            <UButton label="Open departments" to="/departments" />
+          </template>
+        </EmptyState>
+      </section>
+
+      <!-- History + timeline -->
+      <div class="mt-8 grid gap-6 lg:grid-cols-2">
+        <section class="rounded-lg border p-4">
+          <h3
+            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            History
+          </h3>
+          <p class="whitespace-pre-line text-sm text-gray-700 dark:text-gray-200">
+            {{
+              profile.history ? profile.history.slice(0, 600) : 'No history recorded yet.'
+            }}
+          </p>
+          <NuxtLink
+            :to="`/${profile.kind === 'branch' ? 'branches' : profile.kind === 'zone' ? 'zones' : 'areas'}/${profile.id}`"
+            class="mt-2 inline-block text-sm text-primary-700 underline dark:text-afc-300"
+          >
+            Full history
+          </NuxtLink>
+        </section>
+
+        <section class="rounded-lg border p-4">
+          <h3
+            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          >
+            Timeline
+          </h3>
+          <ol class="space-y-2 text-sm">
+            <li v-for="(item, i) in profile.timeline" :key="i" class="flex gap-3">
+              <span class="font-mono text-xs text-gray-500">{{ item.date }}</span>
+              <span>
+                <span class="font-medium">{{ item.title }}</span>
+                <span v-if="item.detail" class="text-gray-500"> · {{ item.detail }}</span>
+              </span>
+            </li>
+            <li v-if="profile.timeline.length === 0" class="text-gray-500">
+              No dated milestones yet.
+            </li>
+          </ol>
+        </section>
+      </div>
+
+      <!-- warnings -->
+      <UAlert
+        v-for="w in profile.warnings"
+        :key="w.code"
+        class="mt-3"
+        color="warning"
+        variant="subtle"
+        :title="`${w.section} unavailable`"
+        :description="'Part of this profile could not be read; the rest is complete.'"
+      />
+    </template>
+
+    <EmptyState
+      v-else-if="!loadError"
+      title="Profile not found"
+      description="It does not exist or is outside your scope."
+    />
+  </div>
+</template>
