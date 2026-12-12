@@ -169,6 +169,9 @@ export async function collectSplitAggregate(
 
   const grouped = new Map<string, AttendanceSplitRow>()
   const seenSessions = new Set<string>()
+  // Frequency counts unique Sundays, not branch rows (board Dec 2026): one
+  // Sunday has ~30 branch rows; counting rows reads as ~147 for 5 Sundays.
+  const seenDates = new Set<string>()
   let page = 1
 
   for (;;) {
@@ -209,6 +212,7 @@ export async function collectSplitAggregate(
     }
     if (sessions.data.length === 0) break
 
+    for (const row of sessions.data) seenDates.add(String(row.session_date))
     const ids = sessions.data.map((row) => String(row.id))
     const byId = new Map(sessions.data.map((row) => [String(row.id), row]))
     for (const id of ids) seenSessions.add(id)
@@ -309,7 +313,7 @@ export async function collectSplitAggregate(
   const rows = [...grouped.values()].sort((left, right) =>
     rowKey(left).localeCompare(rowKey(right)),
   )
-  return { rows, sessions: seenSessions.size }
+  return { rows, sessions: seenDates.size }
 }
 
 export async function buildAttendanceReport(
