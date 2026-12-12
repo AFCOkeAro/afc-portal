@@ -161,7 +161,7 @@ const serviceAverages = computed(() =>
         row.avg !== null && row.priorAvg !== null && row.priorAvg !== 0
           ? row.avg - row.priorAvg
           : null,
-    })),
+    }),
   ),
 )
 
