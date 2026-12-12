@@ -462,11 +462,18 @@ export async function buildHierarchyProfile(
   // ---- year window: latest with data wins (board convention) ----
   let year = requestedYear ?? new Date().getUTCFullYear()
   try {
+    // Data-bearing = a headcount was actually recorded: December sessions
+    // with zero/null headcounts must not pin the report year.
     const latest = await listItems<{ session_date: string }>(
       event,
       scope,
       'attendance_sessions',
-      { fields: ['session_date'], sort: '-session_date', limit: 1 },
+      {
+        filter: { headcount_total: { _gt: 0 } },
+        fields: ['session_date'],
+        sort: '-session_date',
+        limit: 1,
+      },
     )
     const latestDate = latest.data[0]?.session_date
     const latestYear = latestDate ? Number(latestDate.slice(0, 4)) : NaN
