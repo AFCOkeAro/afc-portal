@@ -566,38 +566,40 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         }> = []
         for (const type of types) {
           const readWindow = async (from: string, to: string) => {
+            // Frequency = unique Sundays (dates), not branch rows: one
+            // Sunday has ~30 branch rows, so counting rows inflates it
+            // (147 vs the 5 Sundays actually held). Average = the zone's
+            // total attendance on a typical Sunday.
             let total = 0
-            let frequency = 0
+            const dates = new Set<string>()
             let page = 1
             for (;;) {
-              const result = await listItems<{ headcount_total: number | null }>(
-                event,
-                scope,
-                'attendance_sessions',
-                {
-                  filter: mergeFilters(
-                    {
-                      session_type: { _eq: type },
-                      session_date: { _gte: from, _lte: to },
-                    },
-                    branchFilter,
-                  ),
-                  fields: ['headcount_total'],
-                  page,
-                  limit: 1000,
-                },
-              )
+              const result = await listItems<{
+                headcount_total: number | null
+                session_date: string
+              }>(event, scope, 'attendance_sessions', {
+                filter: mergeFilters(
+                  {
+                    session_type: { _eq: type },
+                    session_date: { _gte: from, _lte: to },
+                  },
+                  branchFilter,
+                ),
+                fields: ['headcount_total', 'session_date'],
+                page,
+                limit: 1000,
+              })
               for (const row of result.data) {
                 const value = Number(row.headcount_total ?? 0)
                 if (value > 0) {
                   total += value
-                  frequency += 1
+                  dates.add(String(row.session_date))
                 }
               }
               if (result.data.length < 1000) break
               page += 1
             }
-            return { total, frequency }
+            return { total, frequency: dates.size }
           }
           const currentWindow = await readWindow(span(anchor), anchor)
           const priorAnchor = new Date(new Date(anchor).getTime() - 30 * 86_400_000)
