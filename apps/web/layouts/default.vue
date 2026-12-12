@@ -15,6 +15,32 @@ const { user, logout } = useAuth()
  * staging serves a newer build than this page was bundled from.
  */
 const updateAvailable = useState<boolean>('afc:update-available', () => false)
+/**
+ * Board request Dec 2026: the manual banner was ignored, so staff kept
+ * working on a stale bundle and hit errors that "needed a hard refresh".
+ * A 60s countdown now reloads automatically; Stay cancels it for this page.
+ */
+let countdownTimer: ReturnType<typeof setInterval> | null = null
+const countdown = ref<number | null>(null)
+function startCountdown(): void {
+  if (countdown.value !== null) return
+  countdown.value = 60
+  countdownTimer = setInterval(() => {
+    if (countdown.value === null) return
+    countdown.value -= 1
+    if (countdown.value <= 0) {
+      if (countdownTimer) clearInterval(countdownTimer)
+      window.location.reload()
+    }
+  }, 1000)
+}
+function stayOnPage(): void {
+  if (countdownTimer) clearInterval(countdownTimer)
+  countdown.value = null
+}
+watch(updateAvailable, (available) => {
+  if (available) startCountdown()
+})
 
 function refreshPage(): void {
   window.location.reload()
@@ -434,16 +460,28 @@ const menuItems = computed(() => [
       >
         <p class="text-sm font-semibold">A new version is available</p>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          Staging was updated since this page loaded. Refresh to load it — no sign-out
-          needed for the new screens.
+          The portal was updated since this page loaded
+          <template v-if="countdown !== null">
+            — reloading in {{ countdown }}s. Finish and save any edits, or stay here.
+          </template>
+          <template v-else>— refresh to load it. No sign-out needed.</template>
         </p>
-        <UButton
-          class="mt-3"
-          size="sm"
-          label="Refresh now"
-          icon="i-lucide-refresh-cw"
-          @click="refreshPage"
-        />
+        <div class="mt-3 flex items-center gap-2">
+          <UButton
+            size="sm"
+            label="Refresh now"
+            icon="i-lucide-refresh-cw"
+            @click="refreshPage"
+          />
+          <UButton
+            v-if="countdown !== null"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            label="Stay on this page"
+            @click="stayOnPage"
+          />
+        </div>
       </div>
     </div>
   </div>
