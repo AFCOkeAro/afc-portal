@@ -106,10 +106,6 @@ function setScope(patch: Partial<PageScopeSelection>): void {
   emit('update:scope', { ...props.scope, ...patch })
 }
 
-function scopeField(field: 'area' | 'zone' | 'branch'): string {
-  const value = props.scope[field]
-  return value === '' ? ALL : value
-}
 function setScopeField(field: 'area' | 'zone' | 'branch', value: unknown): void {
   setScope({
     [field]: value === ALL ? '' : String(value ?? ''),
