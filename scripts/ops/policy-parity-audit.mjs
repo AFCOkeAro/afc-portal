@@ -122,7 +122,7 @@ const ENVIRONMENTS = {
 // socket (containerized run). Neither means no audit.
 let hasDocker = false
 try {
-  execFileSync('docker', ['info'], { encoding: 'utf8', timeout: 30_000, stdio: 'ignore' })
+  execFileSync('docker', ['version'], { encoding: 'utf8', timeout: 30_000, stdio: 'ignore' })
   hasDocker = true
 } catch {
   try {

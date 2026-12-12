@@ -38,6 +38,26 @@ function load(): LayoutState {
 export function useDashboardLayout(keys: string[]) {
   const state = ref<LayoutState>(load())
 
+  // Cross-device sync (0147): the server document wins when the local copy
+  // is the default; afterwards every write goes to both (localStorage for
+  // instant boot, the API for other devices).
+  if (!import.meta.server) {
+    void (async () => {
+      try {
+        const api = useApi()
+        const res = await api.get<{ data: LayoutState | null }>(
+          '/api/me/dashboard-layout',
+        )
+        const server = res.data
+        if (server && (server.order || server.hidden || server.customs)) {
+          state.value = server
+        }
+      } catch {
+        /* offline: localStorage remains the source */
+      }
+    })()
+  }
+
   watch(
     state,
     (value: LayoutState) => {
@@ -47,6 +67,14 @@ export function useDashboardLayout(keys: string[]) {
       } catch {
         /* private mode: customization stays session-only */
       }
+      void (async () => {
+        try {
+          const api = useApi()
+          await api.put('/api/me/dashboard-layout', { layout: value })
+        } catch {
+          /* offline: the next change retries */
+        }
+      })()
     },
     { deep: true },
   )
