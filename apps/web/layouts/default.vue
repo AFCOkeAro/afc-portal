@@ -38,7 +38,7 @@ function stayOnPage(): void {
   if (countdownTimer) clearInterval(countdownTimer)
   countdown.value = null
 }
-watch(updateAvailable, (available) => {
+watch(updateAvailable, (available: boolean) => {
   if (available) startCountdown()
 })
 
