@@ -322,6 +322,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     peopleSummaryResult,
     sundayClassesResult,
     sundaySessionsResult,
+    attendanceByTypeResult,
   ] = await Promise.all([
     settleSection(
       'people',
@@ -519,6 +520,88 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 5 } }),
       { data: [], meta: { total: 0, page: 1, limit: 5 } },
     ),
+    settleSection(
+      'attendanceByType',
+      // Per-service averages (board convention Dec 2026): each service type
+      // averaged on its own — Devotional is the headline Sunday service,
+      // Elementary / Sunday School / Evening (Revival) / Youth are sub-cards.
+      // One read per type, chunked at 1000/page with the 429-tolerant helper.
+      (async () => {
+        const types = [
+          'devotional',
+          'revival_service',
+          'sunday_school',
+          'elementary',
+          'youth_service',
+        ] as const
+        const results: Array<{
+          type: string
+          label: string
+          frequency: number
+          avg: number | null
+          priorAvg: number | null
+        }> = []
+        for (const type of types) {
+          const readWindow = async (from: string, to: string) => {
+            let total = 0
+            let frequency = 0
+            let page = 1
+            for (;;) {
+              const result = await listItems<{ headcount_total: number | null }>(
+                event,
+                scope,
+                'attendance_sessions',
+                {
+                  filter: mergeFilters(
+                    {
+                      session_type: { _eq: type },
+                      session_date: { _gte: from, _lte: to },
+                    },
+                    branchFilter,
+                  ),
+                  fields: ['headcount_total'],
+                  page,
+                  limit: 1000,
+                },
+              )
+              for (const row of result.data) {
+                const value = Number(row.headcount_total ?? 0)
+                if (value > 0) {
+                  total += value
+                  frequency += 1
+                }
+              }
+              if (result.data.length < 1000) break
+              page += 1
+            }
+            return { total, frequency }
+          }
+          const currentWindow = await readWindow(dateDaysAgo(30), dateDaysAgo(0))
+          const priorWindow = await readWindow(dateDaysAgo(60), dateDaysAgo(31))
+          results.push({
+            type,
+            label: type,
+            frequency: currentWindow.frequency,
+            avg:
+              currentWindow.frequency > 0
+                ? Math.round(currentWindow.total / currentWindow.frequency)
+                : null,
+            priorAvg:
+              priorWindow.frequency > 0
+                ? Math.round(priorWindow.total / priorWindow.frequency)
+                : null,
+          })
+        }
+        return results
+      })(),
+      [] as Array<{
+        type: string
+        label: string
+        frequency: number
+        avg: number | null
+        priorAvg: number | null
+      }>,
+    ),
   ])
   const people = peopleResult.value
   const branches = branchesResult.value
@@ -531,6 +614,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   const peopleSummary = peopleSummaryResult.value
   const sundayClasses = sundayClassesResult.value
   const sundaySessions = sundaySessionsResult.value
+  const attendanceByType = attendanceByTypeResult.value
 
   const upcomingIds = upcomingEvents.data.map((row) => String(row.id))
   const upcomingRegistrationsResult = await settleSection(
@@ -977,6 +1061,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     peopleSummaryResult,
     sundayClassesResult,
     sundaySessionsResult,
+    attendanceByTypeResult,
     recentJoinsResult,
     upcomingRegistrationsResult,
     openFollowUpsResult,
@@ -999,6 +1084,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       upcomingRegistrations,
       attendanceCurrent: currentAttendance,
       attendancePrior: priorAttendance,
+      attendanceByType,
       openFollowUps,
       openWelfare,
       households: family.households,

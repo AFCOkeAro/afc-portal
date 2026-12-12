@@ -424,6 +424,14 @@ export interface DashboardRecentJoin {
   branch_name: string | null
 }
 
+export interface DashboardAttendanceByType {
+  type: string
+  label: string
+  frequency: number
+  avg: number | null
+  priorAvg: number | null
+}
+
 export interface DashboardAttendancePoint {
   date: string
   total: number
@@ -478,6 +486,7 @@ export interface DashboardData {
     upcomingRegistrations: number
     attendanceCurrent: number
     attendancePrior: number
+    attendanceByType: DashboardAttendanceByType[]
     openFollowUps: number
     openWelfare: number
     households: number
