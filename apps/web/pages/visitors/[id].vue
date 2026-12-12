@@ -255,6 +255,68 @@ async function sendVisitorMessage(): Promise<void> {
   }
 }
 
+/* ---- Welfare leadership registry (0146): appointments per branch. The
+ * visitor assignment validates against these; the card manages them inline
+ * so the chicken-and-egg (no officer yet, cannot assign) is resolved where
+ * the work happens. ---- */
+const welfareAppointments =
+  ref<Array<{ id: string; person: string; person_name: string | null; status: string }>>()
+const appointmentOfficerId = ref('')
+const appointing = ref(false)
+const appointmentError = ref('')
+
+const { data: appointmentsData, refresh: refreshAppointments } = await useAsyncData(
+  `visitor-${id}-welfare-appointments`,
+  () =>
+    visitor.value?.branch
+      ? api.get<{
+          data: Array<{
+            id: string
+            person: string
+            person_name: string | null
+            status: string
+          }>
+        }>('/api/leadership/appointments', {
+          query: { branch: visitor.value.branch, position: 'welfare' },
+        })
+      : Promise.resolve({ data: [] }),
+  { watch: [() => visitor.value?.branch] },
+)
+welfareAppointments.value = appointmentsData.value?.data ?? []
+
+async function createAppointment(): Promise<void> {
+  if (!appointmentOfficerId.value || !visitor.value?.branch) return
+  appointing.value = true
+  appointmentError.value = ''
+  try {
+    await api.post('/api/leadership/appointments', {
+      user: appointmentOfficerId.value,
+      branch: visitor.value.branch,
+      position: 'welfare',
+    })
+    appointmentOfficerId.value = ''
+    await refreshAppointments()
+  } catch (cause) {
+    appointmentError.value =
+      (cause as { message?: string }).message ?? 'Could not appoint the officer'
+  } finally {
+    appointing.value = false
+  }
+}
+
+async function endAppointment(appointmentId: string): Promise<void> {
+  appointmentError.value = ''
+  try {
+    await api.patch(`/api/leadership/appointments/${appointmentId}`, {
+      status: 'ended',
+    })
+    await refreshAppointments()
+  } catch (cause) {
+    appointmentError.value =
+      (cause as { message?: string }).message ?? 'Could not end the appointment'
+  }
+}
+
 // Retry once on the 503 officer-registry path: the registry read (not the
 // assignment) is usually what failed, and the verification result changes
 // nothing about the visitor row, so a retry is side-effect free.
@@ -726,16 +788,75 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
             v-if="canUpdate"
             class="mt-4 border-t border-gray-100 pt-4 dark:border-gray-800"
           >
-            <UFormField label="Welfare officer (Directus user id)">
-              <UInput
+            <UFormField label="Welfare officer">
+              <UserPicker
                 v-model="officerInput"
-                placeholder="User id holding the Welfare position"
-                class="w-full"
+                aria-label="Welfare officer"
+                :branch="visitor.branch ?? undefined"
               />
             </UFormField>
             <p class="mt-1 text-xs text-gray-500">
               Assignment is restricted to Welfare position holders in this branch.
             </p>
+            <div class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
+              <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Welfare leadership — this branch
+              </p>
+              <ul
+                v-if="(welfareAppointments ?? []).length > 0"
+                class="mt-1 space-y-1 text-sm"
+              >
+                <li
+                  v-for="appointment in welfareAppointments"
+                  :key="appointment.id"
+                  class="flex items-center justify-between gap-2"
+                >
+                  <span>{{ appointment.person_name ?? appointment.person }}</span>
+                  <span class="flex items-center gap-1">
+                    <UBadge
+                      size="sm"
+                      :color="appointment.status === 'current' ? 'success' : 'neutral'"
+                      variant="subtle"
+                    >
+                      {{ appointment.status }}
+                    </UBadge>
+                    <UButton
+                      v-if="canUpdate && appointment.status === 'current'"
+                      size="xs"
+                      variant="ghost"
+                      label="End"
+                      @click="endAppointment(appointment.id)"
+                    />
+                  </span>
+                </li>
+              </ul>
+              <p v-else class="mt-1 text-xs text-gray-500">
+                No welfare officers recorded for this branch yet.
+              </p>
+              <div v-if="canUpdate" class="mt-2 flex items-end gap-2">
+                <UFormField label="Appoint officer" class="flex-1">
+                  <UserPicker
+                    v-model="appointmentOfficerId"
+                    aria-label="Appoint welfare officer"
+                    :branch="visitor.branch ?? undefined"
+                  />
+                </UFormField>
+                <UButton
+                  size="sm"
+                  label="Appoint"
+                  :loading="appointing"
+                  :disabled="!appointmentOfficerId"
+                  @click="createAppointment()"
+                />
+              </div>
+              <UAlert
+                v-if="appointmentError"
+                class="mt-2"
+                color="error"
+                variant="subtle"
+                :description="appointmentError"
+              />
+            </div>
             <UAlert
               v-if="assignError"
               class="mt-3"

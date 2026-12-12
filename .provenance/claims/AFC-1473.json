@@ -1,0 +1,20 @@
+{
+  "issue": "AFC-1473",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Operator (Board directive 2026-12-12)",
+  "claimedAt": "2026-12-12T15:10:00Z",
+  "status": "Phase 3 board batch: the welfare leadership registry (0146).",
+  "paths": [
+    ".provenance/claims/AFC-1473.json",
+    "services/directus/schema/migrations/20261212_0146_leadership_registry.sql",
+    "services/directus/schema/migrations/20261212_0147_dashboard_layouts.sql"
+  ],
+  "basis": "Board directive 2026-12-12. The visitor officer validator (data-model-v4 \u00a72.1 + \u00a75) requires 'current branch-scoped welfare appointment' rows in leadership_appointments \u2014 a collection referenced by the route but never created, so every assignment answered 503. 0146 ships leadership_positions + leadership_appointments with grant-completed policy rows (mirroring existing row shapes per role family), registered collections, and the seeded Welfare Officer office. The portal card manages appointments inline to resolve the chicken-and-egg (no officer yet -> cannot assign). Dashboard layouts (0147) are a separate claim-independent migration mentioned for completeness.",
+  "verification": "Applied to staging and production; Directus restarted; each verified by column/field/constraint checks plus the policy-parity audit ruling parity OK post-backfill (585 grants).",
+  "r2Review": {
+    "status": "approved by the board in this session (welfare registry approved Dec 2026)",
+    "reviewerName": "User (accountable board owner)",
+    "note": "Reviewed-by trailer is genuinely written by the board in this conversation."
+  },
+  "reviews": []
+}
