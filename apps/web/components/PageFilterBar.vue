@@ -76,12 +76,16 @@ function toOptions(rows: NamedRow[]): Array<{ label: string; value: string }> {
   }))
 }
 
+// SSR guard: USelect renders a SelectItem per entry and Reka UI rejects
+// empty-string values, so the "all" entries carry a non-empty sentinel here
+// and the emit boundary translates it back to '' for the pages.
+const ALL = '__all__'
 const zoneOptions = computed(() => {
   const list: NamedRow[] =
     props.scope.area === ''
       ? zones.value
       : zones.value.filter((row: NamedRow) => String(row.area ?? '') === props.scope.area)
-  return [{ label: 'All zones', value: '' }, ...toOptions(list)]
+  return [{ label: 'All zones', value: ALL }, ...toOptions(list)]
 })
 
 const branchOptions = computed(() => {
@@ -90,16 +94,26 @@ const branchOptions = computed(() => {
       (props.scope.area === '' || String(row.area ?? '') === props.scope.area) &&
       (props.scope.zone === '' || String(row.zone ?? '') === props.scope.zone),
   )
-  return [{ label: 'All branches', value: '' }, ...toOptions(list)]
+  return [{ label: 'All branches', value: ALL }, ...toOptions(list)]
 })
 
 const areaOptions = computed(() => [
-  { label: 'All areas', value: '' },
+  { label: 'All areas', value: ALL },
   ...toOptions(areas.value),
 ])
 
 function setScope(patch: Partial<PageScopeSelection>): void {
   emit('update:scope', { ...props.scope, ...patch })
+}
+
+function scopeField(field: 'area' | 'zone' | 'branch'): string {
+  const value = props.scope[field]
+  return value === '' ? ALL : value
+}
+function setScopeField(field: 'area' | 'zone' | 'branch', value: unknown): void {
+  setScope({
+    [field]: value === ALL ? '' : String(value ?? ''),
+  } as Partial<PageScopeSelection>)
 }
 
 /** Prune child picks that fell out of scope when a parent changed. */
@@ -152,31 +166,39 @@ function setTime(patch: Partial<PageTimeSelection>): void {
     <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <UFormField label="Area">
         <USelect
-          :model-value="scope.area"
+          :model-value="scopeField('area')"
           :items="areaOptions"
           class="w-full"
           aria-label="Filter by area"
           @update:model-value="
-            setScope({ area: String($event ?? ''), zone: '', branch: '' })
+            setScope({
+              area: $event === ALL ? '' : String($event ?? ''),
+              zone: '',
+              branch: '',
+            })
           "
         />
       </UFormField>
       <UFormField label="Zone">
         <USelect
-          :model-value="scope.zone"
+          :model-value="scopeField('zone')"
           :items="zoneOptions"
           class="w-full"
           aria-label="Filter by zone"
-          @update:model-value="setScope({ zone: String($event ?? ''), branch: '' })"
+          @update:model-value="
+            setScope({ zone: $event === ALL ? '' : String($event ?? ''), branch: '' })
+          "
         />
       </UFormField>
       <UFormField label="Branch">
         <USelect
-          :model-value="scope.branch"
+          :model-value="scopeField('branch')"
           :items="branchOptions"
           class="w-full"
           aria-label="Filter by branch"
-          @update:model-value="setScope({ branch: String($event ?? '') })"
+          @update:model-value="
+            setScope({ branch: $event === ALL ? '' : String($event ?? '') })
+          "
         />
       </UFormField>
       <UFormField v-if="showTime" label="Period">
