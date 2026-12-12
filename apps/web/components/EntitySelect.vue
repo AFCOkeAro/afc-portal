@@ -70,9 +70,33 @@ const emit = defineEmits<{
   'update:searchTerm': [term: string]
 }>()
 
+/**
+ * Reka UI rejects a SelectItem whose value is '' (the empty string is the
+ * "clear selection" value), so "All …" entries carrying '' are rewritten to
+ * a non-empty sentinel for rendering and translated back at the model
+ * boundary — callers keep their '' semantics untouched.
+ */
+const ALL = '__all__'
+const safeItems = computed(() =>
+  props.items.map((item) => (item.value === '' ? { ...item, value: ALL } : item)),
+)
 const selected = computed({
-  get: () => props.modelValue,
-  set: (value: string | string[] | undefined) => emit('update:modelValue', value),
+  get: () => {
+    if (Array.isArray(props.modelValue)) {
+      return props.modelValue.map((value) => (value === '' ? ALL : value))
+    }
+    return props.modelValue === '' ? ALL : props.modelValue
+  },
+  set: (value: string | string[] | undefined) => {
+    if (Array.isArray(value)) {
+      emit(
+        'update:modelValue',
+        value.filter((entry) => entry !== ALL),
+      )
+      return
+    }
+    emit('update:modelValue', value === ALL ? '' : value)
+  },
 })
 </script>
 
@@ -80,7 +104,7 @@ const selected = computed({
   <div class="w-full">
     <USelectMenu
       v-model="selected"
-      :items="items"
+      :items="safeItems"
       value-key="value"
       label-key="label"
       :multiple="multiple"
