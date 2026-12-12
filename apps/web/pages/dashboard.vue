@@ -129,6 +129,42 @@ const attendanceDelta = computed(() => {
   return current - prior
 })
 
+/** Per-service averages (board convention Dec 2026): each service type on
+ * its own. Devotional is the headline; the rest render as sub-cards below. */
+const devotionalAvg = computed(() => {
+  const row = (data.value?.metrics.attendanceByType ?? []).find(
+    (t: { type: string }) => t.type === 'devotional',
+  )
+  return row?.avg ?? null
+})
+const SERVICE_LABELS: Record<string, string> = {
+  devotional: 'Devotional',
+  revival_service: 'Evening (Revival)',
+  sunday_school: 'Sunday School',
+  elementary: 'Elementary',
+  youth_service: 'Youth',
+}
+const serviceAverages = computed(() =>
+  (data.value?.metrics.attendanceByType ?? []).map(
+    (row: {
+      type: string
+      frequency: number
+      avg: number | null
+      priorAvg: number | null
+    }) => ({
+      type: row.type,
+      label: SERVICE_LABELS[row.type] ?? row.type.replace(/_/g, ' '),
+      frequency: row.frequency,
+      avg: row.avg,
+      priorAvg: row.priorAvg,
+      delta:
+        row.avg !== null && row.priorAvg !== null && row.priorAvg !== 0
+          ? row.avg - row.priorAvg
+          : null,
+    }),
+  ),
+)
+
 /** Trend points arrive per branch per date; the chart plots the daily totals. */
 const trendByDate = computed((): Array<{ date: string; total: number }> => {
   const totals = new Map<string, number>()
@@ -345,8 +381,8 @@ function formatDate(value: string | null | undefined): string {
             to="/events"
           />
           <ScoreCard
-            label="Attendance · 30 days"
-            :value="data.metrics.attendanceCurrent"
+            label="Devotional attendance · avg (30d)"
+            :value="devotionalAvg ?? '—'"
             :hint="attendanceChange"
             :delta="attendanceDelta"
             accent="green"
@@ -401,6 +437,23 @@ function formatDate(value: string | null | undefined): string {
           />
         </div>
       </section>
+      <!-- Per-service averages (board convention Dec 2026): the headline is
+           the Devotional average; each other service has its own sub-card. -->
+      <div
+        v-if="serviceAverages.length > 0 && !layout.isHidden('overview')"
+        class="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-5"
+      >
+        <ScoreCard
+          v-for="service in serviceAverages"
+          :key="service.type"
+          :label="`${service.label} avg · 30d`"
+          :value="service.avg ?? '—'"
+          :hint="`×${service.frequency} sessions`"
+          :delta="service.delta"
+          accent="green"
+          to="/attendance"
+        />
+      </div>
 
       <section
         v-if="canPeople || canHouseholds"
