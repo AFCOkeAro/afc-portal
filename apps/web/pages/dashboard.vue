@@ -124,45 +124,46 @@ const attendanceChange = computed(() => {
 })
 
 const attendanceDelta = computed(() => {
-  /** Per-service averages (board convention Dec 2026): each service type on
-   * its own. Devotional is the headline; the rest render as sub-cards below. */
-  const devotionalAvg = computed(() => {
-    const row = (data.value?.metrics.attendanceByType ?? []).find(
-      (t: { type: string }) => t.type === 'devotional',
-    )
-    return row?.avg ?? null
-  })
-  const SERVICE_LABELS: Record<string, string> = {
-    devotional: 'Devotional',
-    revival_service: 'Evening (Revival)',
-    sunday_school: 'Sunday School',
-    elementary: 'Elementary',
-    youth_service: 'Youth',
-  }
-  const serviceAverages = computed(() =>
-    (data.value?.metrics.attendanceByType ?? []).map(
-      (row: {
-        type: string
-        frequency: number
-        avg: number | null
-        priorAvg: number | null
-      }) => ({
-        type: row.type,
-        label: SERVICE_LABELS[row.type] ?? row.type.replace(/_/g, ' '),
-        frequency: row.frequency,
-        avg: row.avg,
-        priorAvg: row.priorAvg,
-        delta:
-          row.avg !== null && row.priorAvg !== null && row.priorAvg !== 0
-            ? row.avg - row.priorAvg
-            : null,
-      }),
-    ),
-  )
   const current = data.value?.metrics.attendanceCurrent ?? 0
   const prior = data.value?.metrics.attendancePrior ?? 0
   return current - prior
 })
+
+/** Per-service averages (board convention Dec 2026): each service type on
+ * its own. Devotional is the headline; the rest render as sub-cards below. */
+const devotionalAvg = computed(() => {
+  const row = (data.value?.metrics.attendanceByType ?? []).find(
+    (t: { type: string }) => t.type === 'devotional',
+  )
+  return row?.avg ?? null
+})
+const SERVICE_LABELS: Record<string, string> = {
+  devotional: 'Devotional',
+  revival_service: 'Evening (Revival)',
+  sunday_school: 'Sunday School',
+  elementary: 'Elementary',
+  youth_service: 'Youth',
+}
+const serviceAverages = computed(() =>
+  (data.value?.metrics.attendanceByType ?? []).map(
+    (row: {
+      type: string
+      frequency: number
+      avg: number | null
+      priorAvg: number | null
+    }) => ({
+      type: row.type,
+      label: SERVICE_LABELS[row.type] ?? row.type.replace(/_/g, ' '),
+      frequency: row.frequency,
+      avg: row.avg,
+      priorAvg: row.priorAvg,
+      delta:
+        row.avg !== null && row.priorAvg !== null && row.priorAvg !== 0
+          ? row.avg - row.priorAvg
+          : null,
+    })),
+  ),
+)
 
 /** Trend points arrive per branch per date; the chart plots the daily totals. */
 const trendByDate = computed((): Array<{ date: string; total: number }> => {
