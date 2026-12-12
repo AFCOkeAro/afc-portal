@@ -23,8 +23,12 @@
 @import '@nuxt/ui';
 
 /* Apostolic Faith brand system (board request Dec 2026): navy primary,
- * gold accent. Selected as `primary` in app.config.ts. */
-@theme {
+ * gold accent. Selected as `primary` in app.config.ts. `static` forces the
+ * tokens into the compiled CSS — the app consumes them through the Nuxt UI
+ * `primary` alias, and Tailwind's default tree-shaking would otherwise
+ * prune tokens no raw `afc-*` utility class uses (that bug left buttons
+ * transparent: --ui-color-primary-500 resolved to var(--color-afc-500, )). */
+@theme static {
   --color-afc-50: #eef3fa;
   --color-afc-100: #d8e3f3;
   --color-afc-200: #b3c8e5;

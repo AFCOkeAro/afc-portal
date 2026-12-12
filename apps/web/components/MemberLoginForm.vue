@@ -45,6 +45,13 @@ async function submit() {
 
 <template>
   <UCard>
+    <div class="mb-4 flex flex-col items-center text-center">
+      <img
+        src="/afc-logo.png"
+        alt="Apostolic Faith Church — Jesus, the light of the world"
+        class="h-28 w-auto"
+      />
+    </div>
     <h2 class="text-base font-semibold">Member sign in</h2>
     <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
       Use the email and password you chose when you registered.
