@@ -180,8 +180,10 @@ export interface HierarchyProfile {
   warnings: Array<{ section: string; code: string }>
 }
 
+type WorkerUnitKey = 'ministers' | 'teachers' | 'ushers' | 'choristers' | 'altarWorkers'
+
 const UNITS: Array<{
-  key: keyof HierarchyProfile['workers']
+  key: WorkerUnitKey
   code: string
   match: RegExp
 }> = [
@@ -222,6 +224,32 @@ function quarterOf(date: string): number {
 function growthPct(current: number | null, prior: number | null): number | null {
   if (current === null || prior === null || prior === 0) return null
   return Math.round(((current - prior) / prior) * 100)
+}
+
+/** Person display name by uuid (best-effort, null on unreadable register). */
+async function resolvePersonName(
+  event: H3Event,
+  scope: PortalScope,
+  personId: unknown,
+): Promise<string | null> {
+  if (!personId) return null
+  try {
+    const person = await listItems<{ first_name: string; last_name: string }>(
+      event,
+      scope,
+      'people',
+      {
+        filter: { id: { _eq: String(personId) } },
+        fields: ['first_name', 'last_name'],
+        limit: 1,
+      },
+    )
+    const first = person.data[0]
+    if (!first) return null
+    return `${first.first_name ?? ''} ${first.last_name ?? ''}`.trim() || null
+  } catch {
+    return null
+  }
 }
 
 /** Chunked read helper (1000/page) over a base filter. */
@@ -480,12 +508,13 @@ export async function buildHierarchyProfile(
     return { total, frequency }
   }
   const quartersOf = (rows: SessionRow[], y: number): number[] => {
-    const q = [0, 0, 0, 0]
+    const counters = { 1: 0, 2: 0, 3: 0, 4: 0 }
     for (const s of rows) {
       if (!inYear(s.session_date, y)) continue
-      q[quarterOf(s.session_date) - 1] += Number(s.headcount_total ?? 0)
+      const quarter = quarterOf(s.session_date) as 1 | 2 | 3 | 4
+      counters[quarter] += Number(s.headcount_total ?? 0)
     }
-    return q
+    return [counters[1], counters[2], counters[3], counters[4]]
   }
 
   const scopeSessions = sessions.filter(
@@ -563,7 +592,7 @@ export async function buildHierarchyProfile(
   const scopePeople = people.filter((p) => !p.branch || branchSet.has(String(p.branch)))
 
   const workerBranches = new Map<string, ProfileWorkerBranch>()
-  const workerTotals: Record<string, number> = {
+  const workerTotals = {
     ministers: 0,
     teachers: 0,
     ushers: 0,
@@ -593,7 +622,7 @@ export async function buildHierarchyProfile(
       for (const unit of UNITS) {
         if (unit.match.test(trimmed)) {
           entry[unit.key] += 1
-          workerTotals[unit.key as string] += 1
+          workerTotals[unit.key] += 1
           counted = true
         }
       }
@@ -724,25 +753,6 @@ export async function buildHierarchyProfile(
         sort: 'name',
       },
     )
-    const resolveName = async (personId: unknown): Promise<string | null> => {
-      if (!personId) return null
-      try {
-        const person = await listItems<{ first_name: string; last_name: string }>(
-          event,
-          scope,
-          'people',
-          {
-            filter: { id: { _eq: String(personId) } },
-            fields: ['first_name', 'last_name'],
-            limit: 1,
-          },
-        )
-        const p = person.data[0]
-        return p ? `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || null : null
-      } catch {
-        return null
-      }
-    }
     for (const centre of centres) {
       const centreBranchId = centre.branch ? String(centre.branch) : null
       let centreBranchName: string | null = null
@@ -755,9 +765,13 @@ export async function buildHierarchyProfile(
         const c = sumYear(centreSessions, year)
         avg = c.frequency > 0 ? Math.round(c.total / c.frequency) : null
       }
-      const leaderName = await resolveName(centre.leader)
-      const avsName = await resolveName(centre.avs_coordinator)
-      const elemName = await resolveName(centre.elementary_superintendent)
+      const leaderName = await resolvePersonName(event, scope, centre.leader)
+      const avsName = await resolvePersonName(event, scope, centre.avs_coordinator)
+      const elemName = await resolvePersonName(
+        event,
+        scope,
+        centre.elementary_superintendent,
+      )
       conferenceCentres.push({
         id: String(centre.id),
         centre: String(centre.name),
@@ -835,7 +849,8 @@ export async function buildHierarchyProfile(
         other: 0,
         total: 0,
       }
-      if (dept.leader_person) entry.avsLeader = await resolveName(dept.leader_person)
+      if (dept.leader_person)
+        entry.avsLeader = await resolvePersonName(event, scope, dept.leader_person)
       avsMap.set(key, entry)
     }
     for (const [, entry] of avsMap) perBranchAvs.push(entry)
@@ -857,7 +872,7 @@ export async function buildHierarchyProfile(
     })
     for (const dept of depts) {
       if (!dept.leader_person) continue
-      const leaderName = await resolveName(dept.leader_person)
+      const leaderName = await resolvePersonName(event, scope, dept.leader_person)
       managementTeam.push({
         departmentId: String(dept.id),
         department: String(dept.name),
@@ -1125,11 +1140,11 @@ export async function buildHierarchyProfile(
       pastors: workerTotals.pastors,
       avs: workerTotals.avs,
       total:
-        workerTotals.ministers +
-        workerTotals.teachers +
-        workerTotals.ushers +
-        workerTotals.choristers +
-        workerTotals.altarWorkers,
+        (workerTotals.ministers ?? 0) +
+        (workerTotals.teachers ?? 0) +
+        (workerTotals.ushers ?? 0) +
+        (workerTotals.choristers ?? 0) +
+        (workerTotals.altarWorkers ?? 0),
       perBranch: [...workerBranches.values()].sort((a, b) =>
         a.branch.localeCompare(b.branch),
       ),

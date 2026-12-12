@@ -79,6 +79,11 @@ const blessingsRows = computed(() => {
   ]
 })
 
+/** Quarters formatted once (template map callbacks cannot be typed). */
+const quarterSummary = computed(() =>
+  (profile.value?.attendance.quarters ?? []).map((q: number) => formatInt(q)).join(' · '),
+)
+
 const growthLabel = computed(() => {
   const g = profile.value?.attendance.growthPct
   if (g === null || g === undefined) return null
@@ -264,9 +269,7 @@ const priorQuarterLabels = computed(() => {
             </div>
             <div class="flex justify-between gap-2">
               <dt class="text-gray-500">Quarters</dt>
-              <dd class="tabular-nums">
-                {{ profile.attendance.quarters.map((q) => formatInt(q)).join(' · ') }}
-              </dd>
+              <dd class="tabular-nums">{{ quarterSummary }}</dd>
             </div>
           </dl>
         </section>
