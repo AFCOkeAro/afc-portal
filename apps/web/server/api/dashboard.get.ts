@@ -527,6 +527,29 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       // Elementary / Sunday School / Evening (Revival) / Youth are sub-cards.
       // One read per type, chunked at 1000/page with the 429-tolerant helper.
       (async () => {
+        // Windows anchor on the latest recorded headcount, not today —
+        // imported history (2024-2025) sits outside a naive last-30-days
+        // window and would read as zero (board convention).
+        let anchor = dateDaysAgo(0)
+        try {
+          const probe = await listItems<{ session_date: string }>(
+            event,
+            scope,
+            'attendance_sessions',
+            {
+              filter: mergeFilters({ headcount_total: { _gt: 0 } }, branchFilter),
+              fields: ['session_date'],
+              sort: '-session_date',
+              limit: 1,
+            },
+          )
+          const latestDate = probe.data[0]?.session_date
+          if (latestDate) anchor = latestDate
+        } catch {
+          // keep the today anchor
+        }
+        const span = (from: string) =>
+          new Date(new Date(from).getTime() - 29 * 86_400_000).toISOString().slice(0, 10)
         const types = [
           'devotional',
           'revival_service',
@@ -576,8 +599,11 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
             }
             return { total, frequency }
           }
-          const currentWindow = await readWindow(dateDaysAgo(30), dateDaysAgo(0))
-          const priorWindow = await readWindow(dateDaysAgo(60), dateDaysAgo(31))
+          const currentWindow = await readWindow(span(anchor), anchor)
+          const priorAnchor = new Date(new Date(anchor).getTime() - 30 * 86_400_000)
+            .toISOString()
+            .slice(0, 10)
+          const priorWindow = await readWindow(span(priorAnchor), priorAnchor)
           results.push({
             type,
             label: type,
