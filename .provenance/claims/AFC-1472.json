@@ -1,0 +1,13 @@
+{
+  "issue": "AFC-1472",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Operator (Board directive 2026-12-12)",
+  "claimedAt": "2026-12-12T14:05:00Z",
+  "status": "Phase 2 board batch: the policy-parity audit machine check.",
+  "paths": [
+    "scripts/ops/policy-parity-audit.mjs",
+    ".provenance/claims/AFC-1472.json"
+  ],
+  "basis": "Board directive 2026-12-12 (approved the hardening plan): the audit compares the role matrix \u2014 the documented source of truth in packages/shared/src/role-matrix.ts, imported via jiti \u2014 against the live Directus policy rows, and reports every (collection, action, role) grant a route's requireCan() demands that no policy row implements. Scope: only route-gated pairs count, so aspirational matrix rows do not drown the report. Reads the live DB through docker exec psql; docker socket HTTP exec is the containerized fallback.",
+  "verification": "Run against staging and production. On staging it found 122 missing rows + an entirely absent Registration Assistant policy (both environments) \u2014 all fixed live and verified by re-run reaching parity OK (577 grants checked, 0 missing). On production it found 124 missing rows \u2014 fixed live and verified parity OK. The weekly systemd timers (afc-policy-audit.timer, Monday 06:00 prod / 06:30 staging) keep the check running."
+}
