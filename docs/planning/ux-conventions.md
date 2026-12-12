@@ -51,3 +51,17 @@ MUST follow them. They apply to all dashboards, list pages and reports.
 - Dashboard customization (reorder/hide/new cards) is the agreed next build:
   per-user layout persistence + a card catalog; follow the ScoreCard `to`
   convention for anything added.
+
+## Profiles (Dec 12, 2026)
+- Branch/Zone/Area pages are **progress-report profiles** (`HierarchyProfileView`
+  + `GET /api/profiles/:kind/:id`): overview counts, year-over-year attendance
+  with growth %, blessings by type, workers by ministry, departmental heads
+  (assign button), branches details table, conference centres, AVS/outreach,
+  finance (role-gated), events + expenses (role-gated), frontage, history,
+  timeline.
+- The report **year defaults to the latest year with a recorded headcount**
+  (never the current year when history is imported). `?year=` overrides.
+- Role gates: finance needs `branch_financial_records` read; expenses need
+  `event_expenses` read.
+- Brand: **AFC navy** is `primary` (afc token ramp in main.css @theme,
+  selected in app.config.ts); gold (`afc-gold`) is the accent. Green is gone.
