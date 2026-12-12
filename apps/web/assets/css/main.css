@@ -44,7 +44,6 @@
   --color-afc-gold-950: #33220e;
 }
 
-
 /* Nuxt UI's theme variables and keyframes. The keyframes are not optional:
  * Reka UI's presence watcher waits for `animationend` on `scale-out`; without
  * them a closed dropdown or modal stays mounted and keeps the body locked. */
