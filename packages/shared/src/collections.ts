@@ -175,6 +175,8 @@ export const COLLECTIONS = {
   officeMinutes: 'office_minutes',
   minutesAttendees: 'minutes_attendees',
   officeMinuteEvents: 'office_minute_events',
+  leadershipPositions: 'leadership_positions',
+  leadershipAppointments: 'leadership_appointments',
   tasks: 'tasks',
   taskEvents: 'task_events',
   announcements: 'announcements',

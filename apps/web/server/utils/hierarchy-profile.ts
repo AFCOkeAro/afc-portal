@@ -777,15 +777,36 @@ export async function buildHierarchyProfile(
         sort: 'name',
       },
     )
+    // Import shape: one row per (centre, branch) pair. The centre's average
+    // attendance spans all its branch rows, not just the anchor.
+    const branchesByCentre = new Map<string, string[]>()
     for (const centre of centres) {
+      const centreName = String(centre.name)
+      const branchId = centre.branch ? String(centre.branch) : null
+      if (branchId && branchSet.has(branchId)) {
+        const list = branchesByCentre.get(centreName) ?? []
+        if (!list.includes(branchId)) list.push(branchId)
+        branchesByCentre.set(centreName, list)
+      }
+    }
+    const sessionsByCentre = new Map<string, SessionRow[]>()
+    for (const [centreName, branchList] of branchesByCentre) {
+      const merged: SessionRow[] = []
+      for (const branchId of branchList) {
+        merged.push(...(byBranchSessions.get(branchId) ?? []))
+      }
+      sessionsByCentre.set(centreName, merged)
+    }
+    for (const centre of centres) {
+      const centreName = String(centre.name)
       const centreBranchId = centre.branch ? String(centre.branch) : null
       let centreBranchName: string | null = null
       if (centreBranchId && names.has(centreBranchId))
         centreBranchName = names.get(centreBranchId) ?? null
-      // avg attendance for the centre = its anchor branch's year average
+      // avg attendance for the centre = across all its branch rows
       let avg: number | null = null
-      if (centreBranchId && byBranchSessions.has(centreBranchId)) {
-        const centreSessions = byBranchSessions.get(centreBranchId) ?? []
+      const centreSessions = sessionsByCentre.get(centreName)
+      if (centreSessions) {
         const c = sumYear(centreSessions, year)
         avg = c.frequency > 0 ? Math.round(c.total / c.frequency) : null
       }
