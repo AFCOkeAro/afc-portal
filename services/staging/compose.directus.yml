@@ -71,6 +71,11 @@ services:
       STORAGE_S3_REGION: ${STORAGE_S3_REGION:-}
       STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
       STORAGE_S3_FORCE_PATH_STYLE: ${STORAGE_S3_FORCE_PATH_STYLE:-false}
+      # Token lifetime (board request Dec 2026): 60m access tokens instead of
+      # the 15m default, 30d refresh — with the portal's sliding 7-day session
+      # cookie, staff stop being signed out mid-work.
+      ACCESS_TOKEN_TTL: "60m"
+      REFRESH_TOKEN_TTL: "30d"
       RATE_LIMITER_ENABLED: "true"
       TELEMETRY: "false"
       EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-smtp}

@@ -258,6 +258,12 @@ export default defineNuxtConfig({
     memberOtpEnabled: false,
     public: {
       appName: 'Apostolic Faith Church Portal',
+      /**
+       * The deployed build SHA (NUXT_PUBLIC_BUILD_SHA). The deploy-drift
+       * guard compares it against /api/health so an old tab behind a fresh
+       * deploy reloads itself instead of erroring against a new API.
+       */
+      buildSha: '',
       /** Browser-visible Directus URL, for file links and the public form. */
       directusUrl: 'http://localhost:8055',
       /**

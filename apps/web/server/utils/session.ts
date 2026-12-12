@@ -49,7 +49,10 @@ function portalSession(event: H3Event) {
     password: sessionPassword(event),
     // Sealed cookies cannot be read by the client, so the lifetime is enforced
     // here and by `authSessionSchema` on the way out, not by the browser.
-    maxAge: 60 * 60 * 24,
+    // 7 days, sliding: every token refresh reseals the cookie, so an active
+    // user is not signed out weekly (board request Dec 2026 — the daily
+    // hard expiry was the "logged out all the time" complaint).
+    maxAge: 60 * 60 * 24 * 7,
     cookie: {
       httpOnly: true,
       sameSite: 'lax',
