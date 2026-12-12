@@ -459,8 +459,30 @@ export async function buildHierarchyProfile(
     }
   }
 
-  // ---- year window: latest with data wins ----
-  const year = requestedYear ?? new Date().getUTCFullYear()
+  // ---- year window: latest with data wins (board convention) ----
+  let year = requestedYear ?? new Date().getUTCFullYear()
+  try {
+    const latest = await listItems<{ session_date: string }>(
+      event,
+      scope,
+      'attendance_sessions',
+      { fields: ['session_date'], sort: '-session_date', limit: 1 },
+    )
+    const latestDate = latest.data[0]?.session_date
+    const latestYear = latestDate ? Number(latestDate.slice(0, 4)) : NaN
+    // Imported history (2024-2025) lives outside the current year: without
+    // this snap the profile opens onto a zero year and reads as empty.
+    if (
+      requestedYear === undefined &&
+      Number.isFinite(latestYear) &&
+      latestYear < year &&
+      latestYear >= 2024
+    ) {
+      year = latestYear
+    }
+  } catch {
+    warnings.push({ section: 'year', code: 'year_probe_unavailable' })
+  }
   const priorYear = year - 1
   const inYear = (date: string, y: number): boolean => date.slice(0, 4) === String(y)
 
