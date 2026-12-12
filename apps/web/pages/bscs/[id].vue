@@ -1,139 +1,133 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
-import type { BranchSummary } from '~/types/portal'
+import type { BscDetail } from '~/server/api/bscs/[id].get'
 
 /**
- * BSC (Bible Study Centre) profile stub (AFC-461b). Renders from
- * `/api/branches` when the id matches a branch, otherwise as a named stub.
+ * Bible Study Centre profile: real data from /api/bscs/:id (replaces the
+ * AFC-461b stub that resolved BSC ids against /api/branches and always
+ * missed). Fail-closed 404 for missing/out-of-scope; fetch errors render,
+ * never blank.
  */
 definePageMeta({ middleware: 'staff' })
 
 const route = useRoute()
 const api = useApi()
-const permissions = usePermissions()
-const bscId = String(route.params.id)
+const id = String(route.params.id)
 
-const { data: branches } = await useAsyncData('bsc-branches', () =>
-  api.get<BranchSummary[]>('/api/branches'),
-)
-
-const match = computed(() => (branches.value ?? []).find((row) => row.id === bscId))
-
-const canAttendance = computed(() =>
-  permissions.can(COLLECTIONS.attendanceSessions, 'read'),
-)
-const canEvents = computed(() => permissions.can(COLLECTIONS.events, 'read'))
-const canVisitors = computed(() => permissions.can(COLLECTIONS.visitors, 'read'))
-const canBlessings = computed(() => permissions.can(COLLECTIONS.blessings, 'read'))
-
-const sections = computed(() => [
-  { id: 'overview', label: 'Overview' },
-  ...(canAttendance.value ? [{ id: 'attendance', label: 'Attendance' }] : []),
-  ...(canEvents.value ? [{ id: 'registrations', label: 'Registrations' }] : []),
-  ...(canVisitors.value ? [{ id: 'follow-ups', label: 'Follow-ups' }] : []),
-  ...(canBlessings.value ? [{ id: 'blessings', label: 'Blessings' }] : []),
-])
+const {
+  data,
+  pending,
+  error: loadError,
+  refresh,
+} = await useAsyncData(`bsc-${id}`, () => api.get<BscDetail>(`/api/bscs/${id}`))
 </script>
 
 <template>
   <div>
     <div class="mb-4">
       <UButton
-        to="/dashboard#branches"
+        to="/churches"
         color="neutral"
         variant="ghost"
         size="sm"
         icon="i-lucide-arrow-left"
-        label="Back to dashboard"
+        label="Churches"
       />
     </div>
 
-    <PageHeader
-      :title="match ? match.name : `BSC ${bscId}`"
-      :description="
-        match
-          ? `${match.code} · Bible Study Centre`
-          : 'BSC profile (stub): no dedicated BSC endpoint yet; this page resolves against /api/branches.'
-      "
-    />
+    <div v-if="pending" class="mt-8 flex justify-center py-10">
+      <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+    </div>
 
-    <SectionNav :sections="sections" />
+    <UAlert
+      v-else-if="loadError"
+      color="error"
+      variant="subtle"
+      title="Could not load this centre"
+      :description="loadError.message"
+    >
+      <template #actions>
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          label="Retry"
+          @click="refresh()"
+        />
+      </template>
+    </UAlert>
 
-    <section id="overview" class="scroll-mt-28">
-      <h2 class="sr-only" tabindex="-1">Overview</h2>
-      <UCard>
-        <p v-if="match" class="text-sm text-gray-600 dark:text-gray-300">
-          {{ match.name }} ({{ match.code }}) ·
-          <NuxtLink
-            :to="`/branches/${match.id}#overview`"
-            class="text-primary-600 underline hover:text-primary-700"
+    <template v-else-if="data">
+      <PageHeader :title="data.name" :description="`${data.code} · Bible Study Centre`">
+        <template #actions>
+          <UBadge
+            :color="data.status === 'active' ? 'success' : 'neutral'"
+            variant="subtle"
           >
-            open full branch profile
-          </NuxtLink>
-        </p>
-        <EmptyState
-          v-else
-          title="No branch matches this BSC id"
-          description="The BSC collection has no endpoint yet. This stub stays reachable so deep links do not break; it gains real data with the hierarchy endpoints."
-        />
-      </UCard>
-    </section>
-
-    <section v-if="canAttendance" id="attendance" class="mt-8 scroll-mt-28">
-      <UCard>
-        <template #header>
-          <h2 class="text-base font-semibold" tabindex="-1">Attendance</h2>
+            {{ data.status }}
+          </UBadge>
         </template>
-        <EmptyState
-          title="BSC attendance appears here"
-          description="Attendance sessions for this centre render here once the hierarchy endpoints land."
-        />
-      </UCard>
-    </section>
+      </PageHeader>
 
-    <section v-if="canEvents" id="registrations" class="mt-8 scroll-mt-28">
-      <UCard>
-        <template #header>
-          <h2 class="text-base font-semibold" tabindex="-1">Registrations</h2>
-        </template>
-        <EmptyState
-          title="BSC registrations appear here"
-          description="Event registrations for this centre render here once the hierarchy endpoints land."
-        />
-      </UCard>
-    </section>
+      <div class="mt-4 grid gap-4 lg:grid-cols-2">
+        <UCard>
+          <template #header><h2 class="font-semibold">Overview</h2></template>
+          <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+            <div>
+              <dt class="text-gray-500">Branch</dt>
+              <dd>
+                <NuxtLink
+                  :to="`/branches/${data.parent_branch}`"
+                  class="text-primary-600 underline hover:text-primary-700"
+                >
+                  {{ data.parent_branch_name ?? data.parent_branch }}
+                </NuxtLink>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Zone</dt>
+              <dd>{{ data.zone_name ?? '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Leader</dt>
+              <dd>
+                <NuxtLink
+                  v-if="data.leader"
+                  :to="`/people/${data.leader}`"
+                  class="text-primary-600 underline hover:text-primary-700"
+                >
+                  {{ data.leader_name ?? 'Open profile' }}
+                </NuxtLink>
+                <span v-else class="text-gray-500">Not linked yet</span>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Year founded</dt>
+              <dd>{{ data.year_founded ?? '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Property type</dt>
+              <dd class="capitalize">{{ data.property_type ?? '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Address</dt>
+              <dd>{{ data.address ?? data.location ?? 'No address on file' }}</dd>
+            </div>
+          </dl>
+        </UCard>
 
-    <section v-if="canVisitors" id="follow-ups" class="mt-8 scroll-mt-28">
-      <UCard>
-        <template #header>
-          <h2 class="text-base font-semibold" tabindex="-1">Follow-ups</h2>
-        </template>
-        <EmptyState
-          title="BSC follow-ups appear here"
-          description="Visitor follow-ups for this centre render here once the hierarchy endpoints land."
-        />
-      </UCard>
-    </section>
+        <UCard>
+          <template #header><h2 class="font-semibold">Register notes</h2></template>
+          <p class="whitespace-pre-line text-sm text-gray-600 dark:text-gray-300">
+            {{ data.history ?? 'No notes.' }}
+          </p>
+        </UCard>
+      </div>
+    </template>
 
-    <section v-if="canBlessings" id="blessings" class="mt-8 scroll-mt-28">
-      <UCard>
-        <template #header>
-          <div class="flex items-center justify-between">
-            <h2 class="text-base font-semibold" tabindex="-1">Blessings</h2>
-            <UButton
-              :to="`/blessings?bsc=${bscId}`"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              label="Open blessings"
-            />
-          </div>
-        </template>
-        <EmptyState
-          title="BSC blessings appear here"
-          description="Blessing totals for this centre render here once the hierarchy endpoints land. Drill-down: the button opens the blessings list filtered to this centre."
-        />
-      </UCard>
-    </section>
+    <EmptyState
+      v-else
+      title="Centre not found"
+      description="It does not exist or is outside your scope."
+    />
   </div>
 </template>

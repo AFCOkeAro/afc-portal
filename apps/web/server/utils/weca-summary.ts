@@ -40,7 +40,11 @@ function toDecimal(value: unknown): number | null {
 }
 
 function toMoney(value: number): string {
-  return value.toFixed(2)
+  // Thousands separators per the board convention (Dec 2026).
+  return value.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
 }
 
 /**
@@ -64,17 +68,60 @@ function toMoney(value: number): string {
  * with the same period and the same scope, so the export cannot drift from
  * the page (welfare-report.ts precedent).
  */
+/** `YYYY-MM`, or an inclusive `{ from, to }` month range (quarter/year/custom). */
+export type SummaryPeriod = string | { from: string; to: string }
+
+function periodFilter(period: SummaryPeriod): Record<string, unknown> {
+  if (typeof period === 'string') return { period: { _eq: period } }
+  // `period` is a text column: Directus rejects _gte/_lte on text, so an
+  // inclusive month range is sent as an explicit list (bounded, max 24).
+  const months: string[] = []
+  const parse = (value: string): [number, number] => {
+    const year = Number(value.slice(0, 4))
+    const month = Number(value.slice(5, 7))
+    return [Number.isFinite(year) ? year : 0, Number.isFinite(month) ? month : 1]
+  }
+  let [y, m] = parse(period.from)
+  const [endY, endM] = parse(period.to)
+  while (y < endY || (y === endY && m <= endM)) {
+    if (months.length > 24) break
+    months.push(`${y}-${String(m).padStart(2, '0')}`)
+    m += 1
+    if (m > 12) {
+      m = 1
+      y += 1
+    }
+  }
+  return { period: { _in: months } }
+}
+
+function shiftPeriodYear(period: SummaryPeriod, delta: number): SummaryPeriod {
+  if (typeof period === 'string') return shiftPeriodYearStr(period, delta)
+  const shift = (m: string): string => shiftPeriodYearStr(m, delta)
+  return { from: shift(period.from), to: shift(period.to) }
+}
+
+function shiftPeriodYearStr(period: string, delta: number): string {
+  const year = Number(period.slice(0, 4))
+  return `${year + delta}${period.slice(4)}`
+}
+
 export async function collectFinanceSummary(
   event: H3Event,
   scope: PortalScope,
-  period: string,
+  period: SummaryPeriod,
+  branchId: string | null = null,
 ): Promise<FinanceSummary> {
   const amountsVisible = visibleFields(scope, 'weca_returns', ['total_due']).includes(
     'total_due',
   )
 
   const result = await listItems<Record<string, unknown>>(event, scope, 'weca_returns', {
-    filter: mergeFilters({ period: { _eq: period } }, scopeFilter(scope)),
+    filter: mergeFilters(
+      periodFilter(period),
+      branchId ? { branch: { _eq: branchId } } : undefined,
+      scopeFilter(scope),
+    ),
     fields: visibleFields(scope, 'weca_returns', RETURN_FIELDS),
     sort: 'branch',
     limit: MAX_SUMMARY_ROWS,
@@ -144,8 +191,9 @@ export async function collectFinanceSummary(
 
   const branchCount = new Set(lines.map((line) => line.branch)).size
 
+  const periodLabel = typeof period === 'string' ? period : period.from + '..' + period.to
   return {
-    period,
+    period: periodLabel,
     amounts_visible: amountsVisible,
     branches: branchCount,
     pending,
@@ -160,17 +208,13 @@ export async function collectFinanceSummary(
   }
 }
 
-function shiftPeriodYear(period: string, delta: number): string {
-  const year = Number(period.slice(0, 4)) + delta
-  return `${String(year).padStart(4, '0')}${period.slice(4)}`
-}
-
 export interface FinanceCompare {
   period: string
   remittance_total: string | null
   pending: number
   branches: number
   delta_remittance: string | null
+  delta_pct: string | null
   has_data: boolean
 }
 
@@ -185,7 +229,7 @@ export interface FinanceCompare {
 export async function collectFinanceCompare(
   event: H3Event,
   scope: PortalScope,
-  period: string,
+  period: SummaryPeriod,
   current: FinanceSummary,
 ): Promise<FinanceCompare | null> {
   const query = getQuery(event)
@@ -198,15 +242,27 @@ export async function collectFinanceCompare(
     value === null ? null : Number(value)
   const currentTotal = toNumber(current.remittance_total)
   const priorTotal = toNumber(prior.remittance_total)
+  const priorPeriodLabel =
+    typeof priorPeriod === 'string'
+      ? priorPeriod
+      : priorPeriod.from + '..' + priorPeriod.to
   return {
-    period: priorPeriod,
+    period: priorPeriodLabel,
     remittance_total: prior.remittance_total,
     pending: prior.pending,
     branches: prior.branches,
     delta_remittance:
       currentTotal !== null && priorTotal !== null
-        ? (currentTotal - priorTotal).toFixed(2)
+        ? formatDeltaAmount(currentTotal - priorTotal)
+        : null,
+    delta_pct:
+      currentTotal !== null && priorTotal !== null && priorTotal !== 0
+        ? `${(((currentTotal - priorTotal) / priorTotal) * 100).toFixed(1)}%`
         : null,
     has_data: prior.lines.length > 0,
   }
+}
+
+function formatDeltaAmount(diff: number): string {
+  return (diff >= 0 ? '+' : '−') + toMoney(Math.abs(diff))
 }

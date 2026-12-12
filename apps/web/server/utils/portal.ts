@@ -485,13 +485,36 @@ export async function listItems<T>(
     query.filter = options.filter
   }
 
-  const response = await directusFetch<{
-    data: T[]
-    meta?: { filter_count?: number; total_count?: number }
-  }>(event, `/items/${collection}`, {
-    accessToken: storeTokenFor(event, scope, collection),
-    query,
-  })
+  // Directus answers 429 with Retry-After when the token bucket empties;
+  // chunked collectors (attendance report, CSV export) can trip it on bursty
+  // multi-page reads. Reads are idempotent, so back off and retry the same
+  // request (4 attempts) instead of surfacing "Too many requests" to staff.
+  let response: { data: T[]; meta?: { filter_count?: number; total_count?: number } }
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      response = await directusFetch<{
+        data: T[]
+        meta?: { filter_count?: number; total_count?: number }
+      }>(event, `/items/${collection}`, {
+        accessToken: storeTokenFor(event, scope, collection),
+        query,
+      })
+      break
+    } catch (cause) {
+      const status =
+        (cause as { statusCode?: number; status?: number })?.statusCode ??
+        (cause as { status?: number })?.status
+      if (status !== 429 || attempt >= 4) throw cause
+      const retryAfterMs = Number(
+        (cause as { data?: { retryAfterMs?: unknown } })?.data?.retryAfterMs,
+      )
+      const waitMs = Math.min(
+        10_000,
+        Math.max(1_000, Number.isFinite(retryAfterMs) ? retryAfterMs : 1_000),
+      )
+      await new Promise((resolve) => setTimeout(resolve, waitMs))
+    }
+  }
 
   const total =
     response.meta?.filter_count ?? response.meta?.total_count ?? response.data.length

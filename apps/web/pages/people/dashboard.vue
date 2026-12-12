@@ -70,14 +70,6 @@ interface MapPin {
   isZonalHq: boolean
 }
 
-const {
-  data: summaryData,
-  pending: summaryPending,
-  error: summaryError,
-} = await useAsyncData('people-summary', () =>
-  api.get<{ data: PeopleSummary }>('/api/people/summary'),
-)
-
 const summary = computed(() => summaryData.value?.data ?? null)
 const ageBucketOrder = ['0-12', '13-17', '18-25', '26-40', '41-60', '60+', 'unknown']
 const ageRows = computed(() => {
@@ -306,6 +298,21 @@ const allowedBranchIds = computed((): Set<string> | null => {
   }
   return ids
 })
+
+const {
+  data: summaryData,
+  pending: summaryPending,
+  error: summaryError,
+} = await useAsyncData(
+  'people-summary',
+  () =>
+    api.get<{ data: PeopleSummary }>('/api/people/summary', {
+      query: allowedBranchIds.value
+        ? { branches: [...allowedBranchIds.value].join(',') }
+        : {},
+    }),
+  { watch: [allowedBranchIds] },
+)
 
 const nodeById = computed(
   () =>

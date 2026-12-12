@@ -223,12 +223,27 @@ export const transferFormSchema = z
   .object({
     person: z.string().uuid('Choose the person transferring'),
     from_branch: z.string().uuid(),
-    to_branch: z.string().uuid(),
+    // Outside-area destination (0143): to_branch null + typed other_branch.
+    to_branch: z.string().uuid().nullable().optional(),
+    other_branch: optionalText(120),
     transfer_type: z.enum(['domestic', 'international']).default('domestic'),
     destination_country: optionalText(100),
     reason: optionalNote(),
     effective_date: dateSchema.optional(),
     notes: optionalNote(),
+  })
+  .refine(
+    (v) =>
+      (v.to_branch ? v.to_branch.length > 0 : false) ||
+      (v.other_branch ?? '').trim() !== '',
+    {
+      message: 'A destination is required',
+      path: ['to_branch'],
+    },
+  )
+  .refine((v) => !(v.to_branch && (v.other_branch ?? '').trim() !== ''), {
+    message: 'Choose either a branch or an outside-area name, not both',
+    path: ['other_branch'],
   })
   .refine((v) => v.from_branch !== v.to_branch, {
     message: 'The destination branch must differ from the origin branch',

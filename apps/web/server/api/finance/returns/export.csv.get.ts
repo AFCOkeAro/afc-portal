@@ -22,15 +22,25 @@ export default defineEventHandler(async (event): Promise<string> => {
 
   const query = getQuery(event)
   const period = typeof query.period === 'string' ? query.period : ''
-  if (!periodSchema.safeParse(period).success) {
+  const from = typeof query.from === 'string' ? query.from : ''
+  const to = typeof query.to === 'string' ? query.to : ''
+  const hasRange =
+    periodSchema.safeParse(from).success &&
+    periodSchema.safeParse(to).success &&
+    from <= to
+  if (!hasRange && !periodSchema.safeParse(period).success) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'A YYYY-MM period is required',
+      statusMessage: 'A YYYY-MM period, or a from/to YYYY-MM range, is required',
       data: { code: 'period_required' },
     })
   }
 
-  const summary = await collectFinanceSummary(event, scope, period)
+  const summary = await collectFinanceSummary(
+    event,
+    scope,
+    hasRange ? { from, to } : period,
+  )
   if (summary.lines.length > MAX_EXPORT_ROWS) {
     throw createError({
       statusCode: 400,

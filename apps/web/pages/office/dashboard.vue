@@ -33,25 +33,38 @@ async function countOf(
   }
 }
 
-const { data: counts } = await useAsyncData('office-dashboard-counts', async () => ({
-  minutes: await countOf('/api/minutes'),
-  tasks: await countOf('/api/tasks'),
-  openTasks: await countOf('/api/tasks', { status: 'todo' }),
-  transfers: await countOf('/api/transfers'),
-  departments: await countOf('/api/departments'),
+/** Shared page scope (area > zone > branch); the reads narrow server-side. */
+const pageScope = ref({ area: '', zone: '', branch: '' })
+const scopeQuery = computed(() => ({
+  ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
+  ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
+  ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
 }))
+
+const { data: counts } = await useAsyncData(
+  'office-dashboard-counts',
+  async () => ({
+    minutes: await countOf('/api/minutes', scopeQuery.value),
+    tasks: await countOf('/api/tasks', scopeQuery.value),
+    openTasks: await countOf('/api/tasks', { ...scopeQuery.value, status: 'todo' }),
+    transfers: await countOf('/api/transfers', scopeQuery.value),
+    departments: await countOf('/api/departments', scopeQuery.value),
+  }),
+  { watch: [scopeQuery] },
+)
 
 const { data: recentTasksData } = await useAsyncData(
   'office-dashboard-tasks',
   async () => {
     try {
       return await api.get<PaginatedResponse>('/api/tasks', {
-        query: { page: 1, limit: 5, sort: 'due_date' },
+        query: { page: 1, limit: 5, sort: 'due_date', ...scopeQuery.value },
       })
     } catch {
       return { data: [] as Record<string, unknown>[] }
     }
   },
+  { watch: [scopeQuery] },
 )
 
 const { data: recentMinutesData } = await useAsyncData(
@@ -59,12 +72,13 @@ const { data: recentMinutesData } = await useAsyncData(
   async () => {
     try {
       return await api.get<PaginatedResponse>('/api/minutes', {
-        query: { page: 1, limit: 5, sort: '-meeting_date' },
+        query: { page: 1, limit: 5, sort: '-meeting_date', ...scopeQuery.value },
       })
     } catch {
       return { data: [] as Record<string, unknown>[] }
     }
   },
+  { watch: [scopeQuery] },
 )
 
 const recentTasks = computed(() => recentTasksData.value?.data ?? [])
@@ -80,6 +94,7 @@ function minutesTitle(row: Record<string, unknown>): string {
 
 <template>
   <div>
+    <PageFilterBar v-model:scope="pageScope" class="mb-3" />
     <PageHeader
       title="Church Office dashboard"
       description="Minutes, tasks, transfers and departments — the lists stay one tab away."
@@ -194,13 +209,13 @@ function minutesTitle(row: Record<string, unknown>): string {
             },
           ]"
           :headline="String(counts?.transfers ?? '—')"
-          hint="monetary moves this scope"
+          hint="people moves in this scope"
         />
         <UButton
           to="/transfers"
           size="xs"
           variant="soft"
-          label="Move money"
+          label="Transfer person"
           icon="i-lucide-arrow-right-left"
           class="mt-3"
         />

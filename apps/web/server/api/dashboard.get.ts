@@ -19,7 +19,10 @@ import {
   isHidden,
   listItems,
   mergeFilters,
+  requireZoneInScope,
+  resolveBranch,
   scopeFilter,
+  scopeZoneIds,
 } from '../utils/portal'
 import {
   celebrationsToCalendarItems,
@@ -228,18 +231,61 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   const filterArea =
     typeof rawQuery.area === 'string' && rawQuery.area !== '' ? rawQuery.area : null
 
-  const branchFilter = mergeFilters(
-    scopeFilter(scope),
-    filterBranch ? { branch: { _eq: filterBranch } } : undefined,
-    filterZone ? { zone: { _eq: filterZone } } : undefined,
-    filterArea ? { area: { _eq: filterArea } } : undefined,
-  )
+  // Explicit picks are validated fail-closed: the picker only offers in-scope
+  // values, so a foreign id is tampering, not navigation (403, never empty).
+  const resolvedBranch = filterBranch ? resolveBranch(scope, filterBranch) : null
+  requireZoneInScope(scope, filterZone, await scopeZoneIds(event, scope))
+  if (filterArea && !scope.isArea && filterArea !== scope.areaId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
+  // people / visitors / welfare carry only a `branch` FK (no zone/area
+  // columns), so a zone/area pick must resolve to branch ids first: merging
+  // `{ zone: ... }` onto those collections makes Directus reject the query
+  // and zeroes the section, which is exactly the reported bug.
+  let filterBranchIds: string[] | null = resolvedBranch ? [resolvedBranch] : null
+  if (!filterBranchIds && (filterZone || filterArea)) {
+    try {
+      const scoped = await listItems<{ id: string | number }>(event, scope, 'branches', {
+        filter: mergeFilters(
+          filterZone ? { zone: { _eq: filterZone } } : undefined,
+          filterArea ? { area: { _eq: filterArea } } : undefined,
+        ),
+        fields: ['id'],
+        limit: -1,
+      })
+      filterBranchIds = scoped.data
+        .map((row) => String(row.id))
+        .filter((id) => scope.isArea || scope.branchIds.includes(id))
+    } catch {
+      // Unreadable register: fail-closed empty, never foreign rows.
+      filterBranchIds = []
+    }
+  }
+  const effectiveBranchIds =
+    filterBranchIds ?? (scope.isArea ? null : [...scope.branchIds])
+  const branchFilter = effectiveBranchIds
+    ? { branch: { _in: effectiveBranchIds } }
+    : scopeFilter(scope)
   // `branches` has no `branch` field (its rows *are* the branches), so it uses
   // the collection-specific predicate: area = all, zone grant = the zone's
   // rows, branch grant = the branch's own row. Using `scopeFilter` here sent a
   // `branch` predicate Directus rejects with 403 for non-area sessions.
-  const branchesFilter = branchCollectionScope(scope)
-  const eventFilter = eventScopeFilter(scope)
+  // The request filter narrows it the same way (branches carry zone + area).
+  const branchesFilter = mergeFilters(
+    branchCollectionScope(scope),
+    resolvedBranch ? { id: { _eq: resolvedBranch } } : undefined,
+    filterZone ? { zone: { _eq: filterZone } } : undefined,
+    filterArea ? { area: { _eq: filterArea } } : undefined,
+  )
+  // Events may be area-wide (branch null), so the branch pick keeps those
+  // visible instead of dropping them; zone/area picks already resolved above.
+  const eventFilter = effectiveBranchIds
+    ? { _or: [{ branch: { _in: effectiveBranchIds } }, { branch: { _null: true } }] }
+    : eventScopeFilter(scope)
 
   // AFC-577 capability gates. The family side reuses the AFC-576 collector
   // (no duplicated aggregation); the birthday side is staff-only with the
@@ -254,14 +300,15 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   // branch caller sees their own branches' classes plus the null-branch
   // ones -- the same shape as the event/department scope predicates. The
   // Directus policy stays authoritative; this only scopes the query.
-  const sundayClassFilter = scope.isArea
-    ? { status: { _eq: 'active' } }
-    : mergeFilters(
+  const classBranchIds = effectiveBranchIds ?? (scope.isArea ? null : scope.branchIds)
+  const sundayClassFilter = classBranchIds
+    ? mergeFilters(
         { status: { _eq: 'active' } },
         {
-          _or: [{ branch: { _in: scope.branchIds } }, { branch: { _null: true } }],
+          _or: [{ branch: { _in: classBranchIds } }, { branch: { _null: true } }],
         },
       )
+    : { status: { _eq: 'active' } }
 
   const [
     peopleResult,
@@ -289,13 +336,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     settleSection(
       'branches',
       listItems<Record<string, unknown>>(event, scope, 'branches', {
-        filter: mergeFilters(
-          { status: { _eq: 'active' } },
-          branchesFilter,
-          filterBranch ? { id: { _eq: filterBranch } } : undefined,
-          filterZone ? { zone: { _eq: filterZone } } : undefined,
-          // area has no column on branches; scope already bounds it.
-        ),
+        filter: mergeFilters({ status: { _eq: 'active' } }, branchesFilter),
         fields: ['id', 'name', 'code', 'branch_type', 'status'],
         sort: 'sort,name',
         limit: -1,
@@ -361,18 +402,61 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     ),
     settleSection(
       'attendanceTrend',
-      listItems<{
-        id: string | number
-        session_date: string
-        headcount_total: number | null
-        branch: string | null
-      }>(event, scope, 'attendance_sessions', {
-        filter: mergeFilters({ session_date: { _gte: dateDaysAgo(84) } }, branchFilter),
-        fields: ['id', 'session_date', 'headcount_total', 'branch'],
-        sort: '-session_date',
-        limit: 16,
-      }),
-      { data: [], meta: { total: 0, page: 1, limit: 16 } },
+      // Weekly buckets over the last two years: the imported Sunday history
+      // (2024-2025) lives far outside the old 84-day/16-session window, which
+      // drew an empty trend. One unbounded read of 3 narrow fields; bucketed
+      // in code so the chart stays readable.
+      (async () => {
+        const rows: Array<{
+          session_date: string
+          headcount_total: number | null
+          branch: string | null
+        }> = []
+        let page = 1
+        for (;;) {
+          const result = await listItems<{
+            session_date: string
+            headcount_total: number | null
+            branch: string | null
+          }>(event, scope, 'attendance_sessions', {
+            filter: mergeFilters(
+              { session_date: { _gte: dateDaysAgo(730) } },
+              branchFilter,
+            ),
+            fields: ['session_date', 'headcount_total', 'branch'],
+            sort: '-session_date,id',
+            page,
+            limit: 1000,
+          })
+          rows.push(...result.data)
+          if (result.data.length < 1000) break
+          page += 1
+        }
+        const weekly = new Map<string, { total: number; branch: string | null }>()
+        for (const row of rows) {
+          const day = new Date(`${String(row.session_date)}T00:00:00Z`)
+          if (Number.isNaN(day.getTime())) continue
+          const offset = (day.getUTCDay() + 6) % 7
+          const weekStart = new Date(day.getTime() - offset * 86_400_000)
+            .toISOString()
+            .slice(0, 10)
+          const bucket = weekly.get(weekStart) ?? { total: 0, branch: null }
+          bucket.total += Number(row.headcount_total ?? 0)
+          bucket.branch = row.branch ? String(row.branch) : bucket.branch
+          weekly.set(weekStart, bucket)
+        }
+        return {
+          data: [...weekly.entries()]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([week, bucket]) => ({
+              date: week,
+              total: bucket.total,
+              branch_name: names.get(bucket.branch ?? '') ?? null,
+            })),
+          meta: { total: weekly.size, page: 1, limit: -1 },
+        }
+      })(),
+      { data: [], meta: { total: 0, page: 1, limit: -1 } },
     ),
     settleSection(
       'welfareCases',
@@ -392,7 +476,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     settleSection(
       'peopleSummary',
       can(scope, 'people', 'read')
-        ? collectPeopleSummary(event, scope)
+        ? collectPeopleSummary(event, scope, effectiveBranchIds)
         : Promise.resolve(null),
       null,
     ),
@@ -560,13 +644,12 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     0,
   )
 
-  const attendanceTrend: DashboardAttendancePoint[] = [...trendSessions.data]
-    .reverse()
-    .map((session) => ({
-      date: session.session_date,
-      total: Number(session.headcount_total ?? 0),
-      branch_name: session.branch ? (names.get(String(session.branch)) ?? null) : null,
-    }))
+  // The trend section is already weekly-bucketed points (see attendanceTrend
+  // settleSection above); the old per-session remap produced undefined dates
+  // and zeroed the chart.
+  const attendanceTrend: DashboardAttendancePoint[] = [
+    ...(trendSessions.data as unknown as DashboardAttendancePoint[]),
+  ]
 
   const upcomingRegistrationCounts = new Map<string, number>()
   const registrationsBreakdownResult = await settleSection(
@@ -812,10 +895,9 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
               filter: mergeFilters(
                 branchFilter,
                 { status: { _eq: 'active' } },
-                { date_of_birth: { _nnull: true } },
-                filterBranch ? { branch: { _eq: filterBranch } } : undefined,
-                filterZone ? { zone: { _eq: filterZone } } : undefined,
-                filterArea ? { area: { _eq: filterArea } } : undefined,
+                {
+                  date_of_birth: { _nnull: true },
+                },
               ),
               fields: BIRTHDAY_PERSON_FIELDS,
               limit: 200,
@@ -872,12 +954,14 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   }
   const householdsVisible = canHouseholds && (peopleSummary?.households_visible ?? false)
 
-  const label = scope.isArea
+  const hasRequestFilter = Boolean(filterBranch || filterZone || filterArea)
+  const baseLabel = scope.isArea
     ? 'All branches'
     : scope.branchIds
         .map((id) => names.get(id) ?? id)
         .filter(Boolean)
         .join(', ') || 'No branch'
+  const label = hasRequestFilter ? `${baseLabel} (filtered)` : baseLabel
 
   const warnings: BranchSectionWarning[] = []
   for (const section of [

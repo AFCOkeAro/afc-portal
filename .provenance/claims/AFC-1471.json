@@ -1,0 +1,16 @@
+{
+  "issue": "AFC-1471",
+  "authorAgentId": "7b4aae3b-0da5-4de2-a1d8-4737943ef561",
+  "authorName": "Operator (Board directive 2026-12-12)",
+  "claimedAt": "2026-12-12T07:30:00Z",
+  "status": "Phase 1 board batch Dec 12: conference coordinators columns, outside-area transfers, transfers INSERT grant completion.",
+  "paths": [
+    "services/directus/schema/migrations/20261212_0142_conference_coordinators.sql",
+    "services/directus/schema/migrations/rollback/20261212_0142_conference_coordinators.down.sql",
+    "services/directus/schema/migrations/20261212_0143_transfers_outside.sql",
+    "services/directus/schema/migrations/20261212_0144_transfers_grants.sql",
+    ".provenance/claims/AFC-1471.json"
+  ],
+  "basis": "Board directive 2026-12-12. 0142 adds nullable avs_coordinator / elementary_superintendent person FKs on conference_centres (SET NULL, grants mirror the leader column's 0013 posture; Directus fields registered; applied with Directus restarted on staging and production, data verified). 0143 makes transfers.to_branch nullable with a typed other_branch reference plus a destination-required check (the office confirmed transfers move people; outside-area destinations have no portal branch row, so approval intentionally does not move the person home branch). 0144 completes the transfers INSERT column grants to match what the create route has always written (transfer_type / destination_country / created_at / updated_at) \u2014 every transfer create was failing at the store without it, verified by a live create returning 200 after the grant.",
+  "verification": "Applied to staging and production with ON_ERROR_STOP, both Directus instances restarted, and each verified by column/field/constraint checks plus live behavioural tests: conference centre coordinator updates (10 rows), an outside-area transfer create through the portal API (200), and a branch-to-branch create (the grant gap). No engine or auth surface touched; no policy rows; no rollback-control changes beyond the 0142 down file."
+}

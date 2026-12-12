@@ -263,6 +263,54 @@ function formatDate(value: string | null | undefined): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
 }
+
+/* ---- Leader assignment (board request Dec 2026): search people, PATCH
+ * leader_person (the patch route validates scope and stamps the audit). ---- */
+const canUpdate = computed(() => permissions.can(COLLECTIONS.departments, 'update'))
+const leaderDraft = ref<string | null>(department.value?.leader_person ?? null)
+const leaderError = ref('')
+const leaderSaved = ref('')
+const leaderPending = ref(false)
+const leaderOptions = ref<Array<{ label: string; value: string }>>([])
+let leaderTimer: ReturnType<typeof setTimeout> | undefined
+
+const leaderLabel = (p: PersonRow): string =>
+  `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || 'Unnamed'
+
+async function searchLeader(term: string): Promise<void> {
+  clearTimeout(leaderTimer)
+  leaderTimer = setTimeout(async () => {
+    if (term.length < 2) return
+    leaderPending.value = true
+    try {
+      const response = await api.get<Paginated<PersonRow>>('/api/people', {
+        query: { search: term, limit: 8, status: 'active' },
+      })
+      leaderOptions.value = response.data.map((person) => ({
+        label: leaderLabel(person),
+        value: person.id,
+      }))
+    } catch {
+      leaderOptions.value = []
+    } finally {
+      leaderPending.value = false
+    }
+  }, 300)
+}
+
+async function saveLeader(personId: string | null): Promise<void> {
+  leaderError.value = ''
+  leaderSaved.value = ''
+  if (!personId || personId === (department.value?.leader_person ?? null)) return
+  try {
+    await api.patch(`/api/departments/${departmentId}`, { leader_person: personId })
+    leaderSaved.value = 'Leader updated.'
+    await refresh()
+  } catch (cause) {
+    leaderError.value =
+      (cause as { message?: string }).message ?? 'Could not update the leader'
+  }
+}
 </script>
 
 <template>
@@ -333,7 +381,31 @@ function formatDate(value: string | null | undefined): string {
           <dl class="space-y-3 text-sm">
             <div class="flex justify-between gap-4">
               <dt class="text-gray-500 dark:text-gray-400">Leader</dt>
-              <dd class="text-right">{{ department.leader_name || '—' }}</dd>
+              <dd class="text-right">
+                <template v-if="canUpdate">
+                  <div class="inline-flex flex-col items-end gap-1">
+                    <USelectMenu
+                      v-model="leaderDraft"
+                      :items="leaderOptions"
+                      :loading="leaderPending"
+                      searchable
+                      value-key="value"
+                      label-key="label"
+                      placeholder="Search people…"
+                      class="w-64"
+                      @update:search-term="searchLeader"
+                      @update:model-value="saveLeader"
+                    />
+                    <span v-if="leaderError" class="text-xs text-red-600">{{
+                      leaderError
+                    }}</span>
+                    <span v-if="leaderSaved" class="text-xs text-green-700">{{
+                      leaderSaved
+                    }}</span>
+                  </div>
+                </template>
+                <template v-else>{{ department.leader_name || '—' }}</template>
+              </dd>
             </div>
             <div class="flex justify-between gap-4">
               <dt class="text-gray-500 dark:text-gray-400">Branch</dt>

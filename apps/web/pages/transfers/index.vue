@@ -29,11 +29,18 @@ const form = ref({
   person: '',
   from_branch: '',
   to_branch: '',
+  other_branch: '',
   transfer_type: 'domestic',
   destination_country: '',
   reason: '',
   effective_date: '',
 })
+/**
+ * Outside-area destination (board request Dec 2026): "Other" clears the
+ * branch picker and takes a typed name for reference — no portal branch row
+ * exists beyond the area, so the transfer records the name instead.
+ */
+const isOther = ref(false)
 const error = ref('')
 
 watch(
@@ -75,7 +82,8 @@ async function create() {
     await api.post('/api/transfers', {
       person: form.value.person,
       from_branch: form.value.from_branch,
-      to_branch: form.value.to_branch,
+      to_branch: isOther.value ? null : form.value.to_branch,
+      other_branch: isOther.value ? form.value.other_branch.trim() : null,
       transfer_type: form.value.transfer_type,
       ...(form.value.destination_country
         ? { destination_country: form.value.destination_country }
@@ -88,6 +96,7 @@ async function create() {
       person: '',
       from_branch: '',
       to_branch: '',
+      other_branch: '',
       transfer_type: 'domestic',
       destination_country: '',
       reason: '',
@@ -216,7 +225,27 @@ const stripItems = computed(() => [
             class="w-full"
           />
         </UFormField>
-        <UFormField label="To branch">
+        <UFormField label="Destination">
+          <USelect
+            v-model="isOther"
+            :items="[
+              { label: 'A branch in this area', value: false },
+              { label: 'Other (outside area) — type the name', value: true },
+            ]"
+            value-key="value"
+            class="w-full"
+            aria-label="Destination kind"
+          />
+        </UFormField>
+        <UFormField v-if="isOther" label="Outside branch name (reference)">
+          <UInput
+            v-model="form.other_branch"
+            placeholder="e.g. Ibadan Central"
+            class="w-full"
+            aria-label="Outside branch name"
+          />
+        </UFormField>
+        <UFormField v-if="!isOther" label="To branch">
           <EntitySelect
             v-model="form.to_branch"
             :items="branchOptions"

@@ -18,6 +18,30 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'people', 'read')
 
-  const summary = await collectPeopleSummary(event, scope)
+  // Optional scope filter (people dashboard ScopeFilter, board request Dec
+  // 2026): comma-separated branch ids. Fail-closed like the list route —
+  // any id outside the caller's branches is a 403; area staff may pass any.
+  const raw = getQuery(event)
+  const requested = typeof raw.branches === 'string' ? raw.branches : ''
+  let branchIds: string[] | undefined
+  if (requested.trim() !== '') {
+    const ids = requested
+      .split(',')
+      .map((id) => id.trim())
+      .filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+    if (!scope.isArea) {
+      const allowed = new Set(scope.branchIds)
+      if (ids.some((id) => !allowed.has(id))) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That branch is outside your scope',
+          data: { code: 'branch_out_of_scope' },
+        })
+      }
+    }
+    branchIds = ids
+  }
+
+  const summary = await collectPeopleSummary(event, scope, branchIds)
   return { data: summary }
 })

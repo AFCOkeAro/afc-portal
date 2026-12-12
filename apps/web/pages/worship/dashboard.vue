@@ -12,21 +12,43 @@ interface PaginatedResponse {
   data: Record<string, unknown>[]
   meta?: { total?: number }
 }
-async function countOf(url: string): Promise<number | null> {
+/** Shared page scope (area > zone > branch); the reads narrow server-side. */
+const pageScope = ref({ area: '', zone: '', branch: '' })
+const scopeQuery = computed(() => ({
+  ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
+  ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
+  ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
+}))
+
+async function countOf(
+  url: string,
+  extra: Record<string, unknown> = {},
+): Promise<number | null> {
   try {
-    const res = await api.get<PaginatedResponse>(url, { query: { page: 1, limit: 1 } })
+    const res = await api.get<PaginatedResponse>(url, {
+      query: { page: 1, limit: 1, ...extra, ...scopeQuery.value },
+    })
     return typeof res.meta?.total === 'number' ? res.meta.total : null
   } catch {
     return null
   }
 }
 
-const { data: counts } = await useAsyncData('worship-dashboard-counts', async () => ({
-  classes: await countOf('/api/sunday-school'),
-  churches: await countOf('/api/branches'),
-  sessions: await countOf('/api/attendance'),
-  blessings: await countOf('/api/blessings'),
-}))
+// Windows land on data (board convention): the imported worship history
+// starts 2024-01-01, so default/current-month counts read as zero.
+const HISTORY = { date_from: '2024-01-01' }
+const BLESSING_HISTORY = { period: 'custom', date_from: '2024-01-01' }
+
+const { data: counts } = await useAsyncData(
+  'worship-dashboard-counts',
+  async () => ({
+    classes: await countOf('/api/sunday-school'),
+    churches: await countOf('/api/branches'),
+    sessions: await countOf('/api/attendance', HISTORY),
+    blessings: await countOf('/api/blessings', BLESSING_HISTORY),
+  }),
+  { watch: [scopeQuery] },
+)
 
 const composition = computed(() => [
   { label: 'Classes', value: counts.value?.classes ?? 0, accent: 'indigo' as const },
@@ -35,20 +57,24 @@ const composition = computed(() => [
   { label: 'Churches', value: counts.value?.churches ?? 0, accent: 'teal' as const },
 ])
 
-async function recent(url: string) {
+async function recent(url: string, extra: Record<string, unknown> = {}) {
   try {
     return await api.get<PaginatedResponse>(url, {
-      query: { page: 1, limit: 5, sort: '-created_at' },
+      query: { page: 1, limit: 5, sort: '-created_at', ...extra, ...scopeQuery.value },
     })
   } catch {
     return { data: [] as Record<string, unknown>[] }
   }
 }
-const { data: recentSessions } = await useAsyncData('worship-dashboard-sessions', () =>
-  recent('/api/attendance'),
+const { data: recentSessions } = await useAsyncData(
+  'worship-dashboard-sessions',
+  () => recent('/api/attendance', HISTORY),
+  { watch: [scopeQuery] },
 )
-const { data: recentBlessings } = await useAsyncData('worship-dashboard-blessings', () =>
-  recent('/api/blessings'),
+const { data: recentBlessings } = await useAsyncData(
+  'worship-dashboard-blessings',
+  () => recent('/api/blessings', BLESSING_HISTORY),
+  { watch: [scopeQuery] },
 )
 </script>
 
@@ -59,6 +85,7 @@ const { data: recentBlessings } = await useAsyncData('worship-dashboard-blessing
       description="Classes, churches, attendance and blessings — the lists stay one tab away."
     />
     <SectionHubTabs group="worship" active="dashboard" />
+    <PageFilterBar v-model:scope="pageScope" class="mb-3" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <ScoreCard

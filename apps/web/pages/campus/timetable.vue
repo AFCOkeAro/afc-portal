@@ -159,7 +159,7 @@ async function saveSlot() {
           <UInput v-model="form.end_time" placeholder="12:00" class="w-full" />
         </UFormField>
         <UFormField label="Location" class="sm:col-span-2">
-          <UInput v-model="form.location" placeholder="Oke-Aro hall" class="w-full" />
+          <UInput v-model="form.location" placeholder="Oke Aro hall" class="w-full" />
         </UFormField>
         <div class="flex gap-2 sm:col-span-2">
           <UButton type="submit" label="Save slot" :loading="saving" />

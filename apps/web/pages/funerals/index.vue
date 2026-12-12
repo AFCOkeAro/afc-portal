@@ -125,10 +125,13 @@ const branchError = ref('')
 async function loadBranches(): Promise<void> {
   branchError.value = ''
   try {
-    const res = await api.get<{ data: Array<{ id: string; name: string }> }>(
-      '/api/branches',
-    )
-    branches.value = (res.data ?? []).map((row) => ({
+    // GET /api/branches returns a raw array, not a { data } envelope.
+    // Accept both so a shape drift cannot silently empty the dropdown.
+    const res = await api.get<
+      Array<{ id: string; name: string }> | { data: Array<{ id: string; name: string }> }
+    >('/api/branches')
+    const rows = Array.isArray(res) ? res : (res.data ?? [])
+    branches.value = rows.map((row) => ({
       id: String(row.id),
       name: String(row.name),
     }))
