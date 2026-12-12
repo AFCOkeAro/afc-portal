@@ -36,7 +36,6 @@ const {
   data: profile,
   pending,
   error: loadError,
-  refresh,
 } = await useAsyncData(
   `profile-${kind.value}-${id.value}-${year.value ?? 'auto'}`,
   () =>
@@ -90,20 +89,7 @@ const growthLabel = computed(() => {
   return g >= 0 ? `+${g}%` : `${g}%`
 })
 
-const headlessDepartments = computed(() => {
-  // departments of this unit without a leader — the "add head" targets
-  const withHeads = new Set(
-    (profile.value?.managementTeam ?? []).map((m) => m.department),
-  )
-  return (profile.value?.managementTeam ?? []).length === 0 ? [] : []
-})
-
 const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
-const priorQuarterLabels = computed(() => {
-  const y = profile.value?.priorYear ?? new Date().getUTCFullYear() - 1
-  const yy = String(y).slice(2)
-  return [`Q1 '${yy}`, `Q2 '${yy}`, `Q3 '${yy}`, `Q4 '${yy}`]
-})
 </script>
 
 <template>

@@ -2,7 +2,6 @@ import type { H3Event } from 'h3'
 import {
   branchNames,
   can,
-  getPortalScope,
   listItems,
   mergeFilters,
   scopeFilter,
@@ -287,12 +286,12 @@ export async function buildHierarchyProfile(
   const names = await branchNames(event, scope).catch(() => new Map<string, string>())
 
   // ---- resolve the root + branch set (fail-closed) ----
-  let rootName = ''
-  let rootCode: string | null = null
-  let rootSubtitle: string | null = null
-  let history: string | null = null
-  let frontagePhoto: string | null = null
-  let branchIds: string[] = []
+  let rootName: string
+  let rootCode: string | null
+  let rootSubtitle: string | null
+  let history: string | null
+  let frontagePhoto: string | null
+  let branchIds: string[]
 
   if (kind === 'branch') {
     const rows = await readAll<Record<string, unknown>>(event, scope, 'branches', {
@@ -350,12 +349,6 @@ export async function buildHierarchyProfile(
       }
     }
   } else if (kind === 'zone') {
-    const visibleZones = scope.isArea
-      ? []
-      : await (async () => {
-          // zone callers must hold the zone grant
-          return scope.zoneIds
-        })()
     const rows = await readAll<Record<string, unknown>>(event, scope, 'zones', {
       filter: { id: { _eq: id } },
       fields: [
