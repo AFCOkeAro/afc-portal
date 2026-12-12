@@ -106,10 +106,9 @@ function setScope(patch: Partial<PageScopeSelection>): void {
   emit('update:scope', { ...props.scope, ...patch })
 }
 
-function setScopeField(field: 'area' | 'zone' | 'branch', value: unknown): void {
-  setScope({
-    [field]: value === ALL ? '' : String(value ?? ''),
-  } as Partial<PageScopeSelection>)
+function scopeField(field: 'area' | 'zone' | 'branch'): string {
+  const value = props.scope[field]
+  return value === '' ? ALL : value
 }
 
 /** Prune child picks that fell out of scope when a parent changed. */
