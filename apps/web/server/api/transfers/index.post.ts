@@ -25,9 +25,18 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
+  // Outside-area destination (0143): other_branch text with to_branch null.
+  // The shared schema still types to_branch as a uuid — accept both shapes
+  // and normalise before the scope checks and the write.
+  // The schema now carries other_branch (0143); normalise to to_branch=null
+  // whenever an outside-area name is present.
+  const outsideName = (form.other_branch ?? '').trim()
+  if (outsideName !== '') {
+    form.to_branch = null
+  }
   if (!scope.isArea) {
     for (const branch of [form.from_branch, form.to_branch]) {
-      if (!scope.branchIds.includes(branch)) {
+      if (branch && !scope.branchIds.includes(branch)) {
         throw createError({
           statusCode: 403,
           statusMessage: 'That branch is outside your scope',
@@ -42,7 +51,8 @@ export default defineEventHandler(async (event) => {
   const created = await createItem<Record<string, unknown>>(event, scope, 'transfers', {
     person: form.person,
     from_branch: form.from_branch,
-    to_branch: form.to_branch,
+    to_branch: (form.to_branch ?? null) as string | null,
+    other_branch: outsideName !== '' ? outsideName : null,
     zone: zones[0] ?? null,
     transfer_type: form.transfer_type ?? 'domestic',
     destination_country: form.destination_country ?? null,

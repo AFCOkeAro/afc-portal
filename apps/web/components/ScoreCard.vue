@@ -43,6 +43,16 @@ const sparkPath = computed(() => {
 })
 
 const deltaUp = computed(() => (props.delta ?? 0) >= 0)
+
+/** Board convention (Dec 2026): thousands carry comma separators. Numbers
+ * are formatted here; string values (money strings from the server) already
+ * carry their own formatting and pass through untouched. */
+const displayValue = computed((): string => {
+  if (typeof props.value === 'number' && Number.isFinite(props.value)) {
+    return props.value.toLocaleString('en-US')
+  }
+  return props.value == null ? '—' : String(props.value)
+})
 </script>
 
 <template>
@@ -66,7 +76,7 @@ const deltaUp = computed(() => (props.delta ?? 0) >= 0)
         {{ label }}
       </p>
       <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-white">
-        {{ value }}
+        {{ displayValue }}
       </p>
       <div class="mt-2 flex items-center justify-between gap-2">
         <p v-if="hint" class="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400">

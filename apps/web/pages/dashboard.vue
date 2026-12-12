@@ -69,6 +69,40 @@ const canSundaySchool = computed(() =>
  */
 const canCelebrations = computed(() => canVisitors.value)
 
+/* ---- Dashboard customization (board request Dec 2026): reorder, hide,
+ * personal link cards. Persisted per browser via useDashboardLayout. ---- */
+const BLOCK_KEYS = [
+  'overview',
+  'attendance-events',
+  'followups-welfare',
+  'recent',
+  'families',
+  'sunday-school',
+]
+const BLOCK_LABELS: Record<string, string> = {
+  overview: 'Overview cards',
+  'attendance-events': 'Attendance & events',
+  'followups-welfare': 'Follow-ups & welfare',
+  recent: 'New joiners',
+  families: 'Families',
+  'sunday-school': 'Sunday school',
+}
+const layout = useDashboardLayout(BLOCK_KEYS)
+const customizing = ref(false)
+const blockStyle = (key: string, fallback: number) => ({
+  order: layout.rankOf(key, fallback),
+})
+const newCard = ref({ label: '', to: '', accent: 'blue' as const })
+function addCustomCard(): void {
+  if (!newCard.value.label.trim() || !newCard.value.to.trim()) return
+  layout.addCustom({
+    label: newCard.value.label.trim(),
+    to: newCard.value.to.trim(),
+    accent: newCard.value.accent,
+  })
+  newCard.value = { label: '', to: '', accent: 'blue' as const }
+}
+
 const sections = computed(() => [
   { id: 'overview', label: 'Overview' },
   ...(canAttendance.value ? [{ id: 'attendance', label: 'Attendance' }] : []),
@@ -163,6 +197,14 @@ function formatDate(value: string | null | undefined): string {
           :loading="pending"
           @click="refresh()"
         />
+        <UButton
+          size="sm"
+          :color="customizing ? 'primary' : 'neutral'"
+          variant="soft"
+          icon="i-lucide-layout-dashboard"
+          :label="customizing ? 'Done' : 'Customize'"
+          @click="customizing = !customizing"
+        />
       </template>
     </PageHeader>
     <SectionHubTabs group="dashboard" active="/dashboard" />
@@ -179,13 +221,114 @@ function formatDate(value: string | null | undefined): string {
       :description="error.message"
     />
 
+    <div
+      v-if="customizing && data"
+      class="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm dark:border-gray-800 dark:bg-gray-900/60"
+    >
+      <div class="mb-2 flex items-center justify-between">
+        <h2 class="font-semibold">Customize dashboard</h2>
+        <UButton size="xs" variant="ghost" label="Reset layout" @click="layout.reset()" />
+      </div>
+      <p class="mb-3 text-xs text-gray-500">
+        Reorder, hide and show sections. Saved on this device.
+      </p>
+      <ul class="grid gap-2 sm:grid-cols-2">
+        <li
+          v-for="key in BLOCK_KEYS"
+          :key="key"
+          class="flex items-center justify-between gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <span :class="layout.isHidden(key) ? 'text-gray-400 line-through' : ''">
+            {{ BLOCK_LABELS[key] ?? key }}
+          </span>
+          <span class="flex items-center gap-1">
+            <UButton
+              size="xs"
+              variant="ghost"
+              icon="i-lucide-arrow-up"
+              aria-label="Move up"
+              @click="layout.move(key, -1)"
+            />
+            <UButton
+              size="xs"
+              variant="ghost"
+              icon="i-lucide-arrow-down"
+              aria-label="Move down"
+              @click="layout.move(key, 1)"
+            />
+            <UButton
+              size="xs"
+              variant="ghost"
+              :label="layout.isHidden(key) ? 'Show' : 'Hide'"
+              @click="layout.setHidden(key, !layout.isHidden(key))"
+            />
+          </span>
+        </li>
+      </ul>
+      <div class="mt-4 border-t border-gray-200 pt-3 dark:border-gray-800">
+        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+          My link cards
+        </h3>
+        <ul class="mb-2 flex flex-wrap gap-2">
+          <li
+            v-for="card in layout.state.value.customs"
+            :key="card.id"
+            class="flex items-center gap-2 rounded border border-gray-200 bg-white px-2 py-1 dark:border-gray-800 dark:bg-gray-900"
+          >
+            {{ card.label }}
+            <button
+              type="button"
+              class="text-xs text-red-600"
+              :aria-label="`Remove ${card.label}`"
+              @click="layout.removeCustom(card.id)"
+            >
+              remove
+            </button>
+          </li>
+          <li
+            v-if="layout.state.value.customs.length === 0"
+            class="text-xs text-gray-500"
+          >
+            No personal cards yet.
+          </li>
+        </ul>
+        <div class="flex flex-wrap items-end gap-2">
+          <UFormField label="Label" class="w-48">
+            <UInput v-model="newCard.label" placeholder="Give page" />
+          </UFormField>
+          <UFormField label="Path" class="w-56">
+            <UInput v-model="newCard.to" placeholder="/giving" />
+          </UFormField>
+          <UButton size="sm" label="Add card" @click="addCustomCard" />
+        </div>
+      </div>
+    </div>
+
     <div v-else-if="pending" class="flex justify-center py-16">
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
 
     <template v-else-if="data">
-      <section id="overview" class="scroll-mt-28">
+      <section
+        id="overview"
+        class="scroll-mt-28"
+        v-show="!layout.isHidden('overview')"
+        :style="blockStyle('overview', 0)"
+      >
         <h2 class="sr-only" tabindex="-1">Overview</h2>
+        <div
+          v-if="layout.state.value.customs.length > 0"
+          class="grid grid-cols-2 gap-3 xl:grid-cols-4"
+        >
+          <ScoreCard
+            v-for="card in layout.state.value.customs"
+            :key="card.id"
+            :label="card.label"
+            :value="'Link'"
+            :accent="card.accent"
+            :to="card.to"
+          />
+        </div>
         <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <ScoreCard
             label="People"
@@ -259,7 +402,13 @@ function formatDate(value: string | null | undefined): string {
         </div>
       </section>
 
-      <section v-if="canPeople || canHouseholds" id="recent" class="mt-6 scroll-mt-28">
+      <section
+        v-if="canPeople || canHouseholds"
+        id="recent"
+        class="mt-6 scroll-mt-28"
+        v-show="!layout.isHidden('recent')"
+        :style="blockStyle('recent', 3)"
+      >
         <h2 class="text-base font-semibold">New registrations</h2>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
           Newest active records in scope, by join date (membership date where the record
@@ -424,7 +573,12 @@ function formatDate(value: string | null | undefined): string {
         </div>
       </section>
 
-      <div v-if="canAttendance || canEvents" class="mt-6 grid gap-6 xl:grid-cols-3">
+      <div
+        v-if="canAttendance || canEvents"
+        class="mt-6 grid gap-6 xl:grid-cols-3"
+        v-show="!layout.isHidden('attendance-events')"
+        :style="blockStyle('attendance-events', 1)"
+      >
         <CollapsibleCard
           v-if="canAttendance"
           id="attendance"
@@ -493,7 +647,12 @@ function formatDate(value: string | null | undefined): string {
         </CollapsibleCard>
       </div>
 
-      <div v-if="canVisitors || canWelfare" class="mt-6 grid gap-6 xl:grid-cols-2">
+      <div
+        v-if="canVisitors || canWelfare"
+        class="mt-6 grid gap-6 xl:grid-cols-2"
+        v-show="!layout.isHidden('followups-welfare')"
+        :style="blockStyle('followups-welfare', 2)"
+      >
         <CollapsibleCard
           v-if="canVisitors"
           id="follow-ups"
@@ -593,7 +752,12 @@ function formatDate(value: string | null | undefined): string {
         </CollapsibleCard>
       </div>
 
-      <div v-if="canHouseholds || canSundaySchool" class="mt-6 grid gap-6 xl:grid-cols-2">
+      <div
+        v-if="canHouseholds || canSundaySchool"
+        class="mt-6 grid gap-6 xl:grid-cols-2"
+        v-show="!layout.isHidden('families')"
+        :style="blockStyle('families', 4)"
+      >
         <CollapsibleCard v-if="canHouseholds" id="families" class="scroll-mt-28">
           <template #header>
             <div class="flex items-center justify-between">

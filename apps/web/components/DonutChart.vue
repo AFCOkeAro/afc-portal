@@ -38,6 +38,7 @@ const rings = computed(() => {
       color: chartColor(index, segment.accent),
       dasharray: `${(fraction * circumference).toFixed(2)} ${circumference.toFixed(2)}`,
       offset: (-offset * circumference) / 100,
+      fraction: Math.round(fraction * 1000) / 10,
     }
     offset += fraction * 100
     return ring
@@ -75,7 +76,9 @@ const rings = computed(() => {
         :stroke-dasharray="ring.dasharray"
         :stroke-dashoffset="ring.offset"
         stroke-linecap="butt"
-      />
+      >
+        <title>{{ ring.label }}: {{ ring.value }} ({{ ring.fraction }}%)</title>
+      </circle>
       <text
         v-if="centerLabel"
         x="60"

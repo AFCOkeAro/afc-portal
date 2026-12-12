@@ -7,6 +7,17 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const route = useRoute()
+/**
+ * Combined attendance register (AFC-831 + Dec 2026): the split-contract
+ * report and the session list on one page; /attendance/report redirects in.
+ */
+const view = ref<'report' | 'sessions' | 'newcomers'>(
+  route.query.view === 'report'
+    ? 'report'
+    : route.query.view === 'newcomers'
+      ? 'newcomers'
+      : 'sessions',
+)
 const showForm = ref(false)
 const searchInput = ref('')
 const search = ref('')
@@ -218,12 +229,48 @@ function typeLabel(value: string): string {
         </PermissionGate>
       </template>
     </PageHeader>
-    <SectionHubTabs group="worship" active="/attendance/report" />
+    <SectionHubTabs group="worship" active="/attendance" />
 
-    <DashboardStrip :items="stripItems" />
+    <DashboardStrip v-if="view === 'sessions'" :items="stripItems" />
+
+    <div class="mb-3 flex gap-1" role="tablist" aria-label="Report or session list">
+      <UButton
+        size="sm"
+        :color="view === 'report' ? 'primary' : 'neutral'"
+        :variant="view === 'report' ? 'solid' : 'ghost'"
+        icon="i-lucide-chart-column"
+        label="Report"
+        role="tab"
+        :aria-selected="view === 'report'"
+        @click="view = 'report'"
+      />
+      <UButton
+        size="sm"
+        :color="view === 'sessions' ? 'primary' : 'neutral'"
+        :variant="view === 'sessions' ? 'solid' : 'ghost'"
+        icon="i-lucide-list"
+        label="Session register"
+        role="tab"
+        :aria-selected="view === 'sessions'"
+        @click="view = 'sessions'"
+      />
+      <UButton
+        size="sm"
+        :color="view === 'newcomers' ? 'primary' : 'neutral'"
+        :variant="view === 'newcomers' ? 'solid' : 'ghost'"
+        icon="i-lucide-user-plus"
+        label="Newcomers"
+        role="tab"
+        :aria-selected="view === 'newcomers'"
+        @click="view = 'newcomers'"
+      />
+    </div>
+
+    <AttendanceReportView v-if="view === 'report'" />
+    <VisitorsListView v-else-if="view === 'newcomers'" />
 
     <PermissionGate :collection="COLLECTIONS.sundayServices" action="create">
-      <UCard class="mb-4">
+      <UCard v-if="view === 'sessions'" class="mb-4">
         <template #header>
           <div>
             <h2 class="text-base font-semibold">Branch attendance kiosk</h2>
@@ -314,7 +361,7 @@ function typeLabel(value: string): string {
       </UCard>
     </PermissionGate>
 
-    <UCard>
+    <UCard v-if="view === 'sessions'">
       <div class="grid gap-3 sm:grid-cols-3">
         <UInput
           v-model="searchInput"

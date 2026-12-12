@@ -36,11 +36,13 @@ interface SessionRow {
   zone: string | null
   session_date: string
   session_type: string
+  headcount_total: number | null
 }
 
 interface CountRow {
   session: string | number
   category: string
+  category_other_label: string | null
   sex: string
   count: number | null
 }
@@ -140,6 +142,7 @@ export interface SplitAggregateOptions {
   sessionType?: string
   branch?: string | null
   zone?: string | null
+  zoneIds?: string[] | null
   from: string
   to: string
   period: string
@@ -184,10 +187,18 @@ export async function collectSplitAggregate(
             : undefined,
           options.branch ? { branch: { _eq: options.branch } } : undefined,
           options.zone ? { zone: { _eq: options.zone } } : undefined,
+          options.zoneIds ? { zone: { _in: options.zoneIds } } : undefined,
           scopeFilter(scope),
           zoneScopeFilter(scope),
         ),
-        fields: ['id', 'branch', 'zone', 'session_date', 'session_type'],
+        fields: [
+          'id',
+          'branch',
+          'zone',
+          'session_date',
+          'session_type',
+          'headcount_total',
+        ],
         sort: 'session_date,id',
         page,
         limit: SESSION_CHUNK,
@@ -205,25 +216,35 @@ export async function collectSplitAggregate(
     try {
       counts = await listItems<CountRow>(event, scope, 'attendance_counts', {
         filter: { session: { _in: ids } },
-        fields: ['session', 'category', 'sex', 'count'],
+        fields: ['session', 'category', 'category_other_label', 'sex', 'count'],
         limit: -1,
       })
     } catch (error) {
       if ((error as { statusCode?: number })?.statusCode) throw error
       throwStoreUnavailable(error, 'attendance_store', '0023')
     }
+    const labelOf = (count: CountRow): string | null => {
+      const label = (count.category_other_label ?? '').trim()
+      return label === '' ? null : label
+    }
+    const displayCategory = (category: string, label: string | null): string =>
+      label ? `${category} (${label})` : category
+    const countedSessions = new Set<string>()
     for (const count of counts.data) {
       const session = byId.get(String(count.session))
       if (!session) continue
+      countedSessions.add(String(session.id))
       const groupId =
         options.groupBy === 'zone'
           ? (session.zone ?? 'unassigned')
           : (session.branch ?? 'unassigned')
+      const label = labelOf(count)
       const key = [
         groupId,
         session.session_type,
         bucketFor(session.session_date, options.period),
         count.category,
+        label ?? '',
       ].join('|')
       const row = grouped.get(key) ?? {
         branch: session.branch,
@@ -232,7 +253,7 @@ export async function collectSplitAggregate(
         zone_name: session.zone ? (zones.get(String(session.zone)) ?? null) : null,
         service: session.session_type,
         date: bucketFor(session.session_date, options.period),
-        category: count.category,
+        category: displayCategory(count.category, label),
         male: 0,
         female: 0,
         total: 0,
@@ -243,6 +264,39 @@ export async function collectSplitAggregate(
       if (count.sex === 'male') row.male += value
       else if (count.sex === 'female') row.female += value
       row.total += value
+      grouped.set(key, row)
+    }
+    // Headcount-only sessions (imports, kiosk totals) have no count rows:
+    // without this they aggregate to zero and the report shows nothing.
+    // Synthesised as a labelled `other` row so altar-response rows (their
+    // own label) never merge into the same bucket.
+    for (const session of sessions.data) {
+      const headcount = Number(session.headcount_total ?? 0)
+      if (headcount <= 0 || countedSessions.has(String(session.id))) continue
+      const groupId =
+        options.groupBy === 'zone'
+          ? (session.zone ?? 'unassigned')
+          : (session.branch ?? 'unassigned')
+      const key = [
+        groupId,
+        session.session_type,
+        bucketFor(session.session_date, options.period),
+        'other',
+        'Unsplit headcount',
+      ].join('|')
+      const row = grouped.get(key) ?? {
+        branch: session.branch,
+        branch_name: session.branch ? (names.get(String(session.branch)) ?? null) : null,
+        zone: session.zone,
+        zone_name: session.zone ? (zones.get(String(session.zone)) ?? null) : null,
+        service: session.session_type,
+        date: bucketFor(session.session_date, options.period),
+        category: 'other (Unsplit headcount)',
+        male: 0,
+        female: 0,
+        total: 0,
+      }
+      row.total += headcount
       grouped.set(key, row)
     }
 
@@ -269,7 +323,7 @@ export async function buildAttendanceReport(
   const raw = getQuery(event)
   const compareRaw = raw.compare_prior_year
   const parsed = attendanceReportQuerySchema
-    .extend({ branch: optionalText(36), zone: optionalText(36) })
+    .extend({ branch: optionalText(36), zone: optionalText(36), area: optionalText(36) })
     .safeParse({
       ...raw,
       branch: raw.branch === 'all' ? undefined : raw.branch,
@@ -286,6 +340,15 @@ export async function buildAttendanceReport(
     typeof query.branch === 'string' && query.branch.length > 0 ? query.branch : null
   const requestedZone =
     typeof query.zone === 'string' && query.zone.length > 0 ? query.zone : null
+  const requestedArea =
+    typeof query.area === 'string' && query.area.length > 0 ? query.area : null
+  if (requestedArea && !activeScope.isArea && requestedArea !== activeScope.areaId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
 
   if (
     requestedBranch &&
@@ -300,16 +363,43 @@ export async function buildAttendanceReport(
   }
   const visibleZones = await scopeZoneIds(event, activeScope)
   requireZoneInScope(activeScope, requestedZone, visibleZones)
+  let areaZoneIds: string[] | null = null
+  if (requestedArea) {
+    try {
+      const zoneRows = await listItems<{ id: string | number }>(
+        event,
+        activeScope,
+        'zones',
+        { filter: { area: { _eq: requestedArea } }, fields: ['id'], limit: -1 },
+      )
+      areaZoneIds = zoneRows.data
+        .map((row) => String(row.id))
+        .filter((id) => activeScope.isArea || visibleZones.includes(id))
+    } catch {
+      // Unreadable register: fail-closed empty, never foreign rows.
+      areaZoneIds = []
+    }
+  }
 
   const today = isoDay(new Date())
   const to = query.date_to ?? today
   const { from } = periodRange(query.period, query.date_from, to)
 
+  const zoneContradictsArea =
+    requestedZone !== null && areaZoneIds !== null && !areaZoneIds.includes(requestedZone)
+  const effectiveZone = zoneContradictsArea ? null : requestedZone
+  const effectiveZoneIds = zoneContradictsArea
+    ? []
+    : requestedZone !== null
+      ? null
+      : areaZoneIds
+
   const aggregate = await collectSplitAggregate(event, activeScope, {
     groupBy: query.group_by,
     sessionType: query.session_type,
     branch: requestedBranch,
-    zone: requestedZone,
+    zone: effectiveZone,
+    zoneIds: effectiveZoneIds,
     from,
     to,
     period: query.period,
@@ -321,7 +411,8 @@ export async function buildAttendanceReport(
       groupBy: query.group_by,
       sessionType: query.session_type,
       branch: requestedBranch,
-      zone: requestedZone,
+      zone: effectiveZone,
+      zoneIds: effectiveZoneIds,
       from: shiftYear(from, -1),
       to: shiftYear(to, -1),
       period: query.period,
@@ -356,7 +447,9 @@ export async function buildAttendanceReport(
       from,
       to,
       branch: requestedBranch,
-      zone: requestedZone,
+      zone: effectiveZone,
+      zoneIds: effectiveZoneIds,
+      area: requestedArea,
       session_type: query.session_type ?? null,
       group_by: query.group_by,
       period: query.period,

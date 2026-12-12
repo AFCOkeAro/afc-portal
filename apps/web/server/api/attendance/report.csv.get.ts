@@ -32,6 +32,7 @@ export default defineEventHandler(async (event): Promise<string> => {
     sessionType: report.filters.session_type ?? undefined,
     branch: report.filters.branch,
     zone: report.filters.zone,
+    zoneIds: report.filters.zoneIds ?? undefined,
     from: report.filters.from,
     to: report.filters.to,
     period: report.filters.period,

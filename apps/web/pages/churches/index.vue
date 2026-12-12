@@ -6,16 +6,17 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 /**
  * Merged Churches surface (AFC-672).
  *
- * One menu for zones + branches + Bible Study Centres with a kind filter
- * (All/Zones/Branches/BSC), text search, a list/map toggle, and per-pin
- * tooltips with contact details.
+ * One menu for zones + branches + Bible Study Centres + Conference Centres
+ * with a kind filter (All/Zones/Branches/BSC/Conference), the shared
+ * PageFilterBar (area > zone > branch cascade), text search, a list/map
+ * toggle, and per-pin tooltips with contact details.
  *
  * Scope: each kind fetches its own list endpoint under its own read grant
  * (branches/zones/bible_study_centres + scopeFilter, fail-closed). A 403 on
  * one kind degrades that kind with a named warning; sibling kinds still
  * render (dashboard AFC-564 precedent). No new collections.
  *
- * HQ rule (user-confirmed): Area HQ = the Oke-Aro branch (code OKE-ARO).
+ * HQ rule (user-confirmed): Area HQ = the Oke Aro branch (code OKE-ARO).
  * Zonal HQ has no designated-flag column in the schema, so zones plot at
  * their own geo when present and otherwise sit in the data-quality strip
  * with "No HQ designated" — coordinates are never invented, and rows
@@ -34,32 +35,49 @@ const permissions = usePermissions()
 const route = useRoute()
 const router = useRouter()
 
-type Kind = 'all' | 'zones' | 'branches' | 'bscs'
+type Kind = 'all' | 'zones' | 'branches' | 'bscs' | 'conference'
 const KIND_OPTIONS = [
   { label: 'All', value: 'all' },
   { label: 'Zones', value: 'zones' },
   { label: 'Branches', value: 'branches' },
   { label: 'BSC', value: 'bscs' },
+  { label: 'Conference', value: 'conference' },
 ] as const
+
+/** Minimal Conference Centre row (mirrors ConferenceCentreSummary). */
+interface ConfSummary {
+  id: string
+  name: string
+  code: string
+  zone: string | null
+  branch: string | null
+  status: string
+  geo_lat?: number | null
+  geo_lng?: number | null
+  address?: string | null
+  location?: string | null
+  leader?: string | null
+}
 
 const kind = ref<Kind>(
   route.query.kind === 'zones' ||
     route.query.kind === 'branches' ||
-    route.query.kind === 'bscs'
+    route.query.kind === 'bscs' ||
+    route.query.kind === 'conference'
     ? (route.query.kind as Kind)
     : 'all',
 )
 const search = ref(typeof route.query.search === 'string' ? route.query.search : '')
-const zoneFilter = ref(typeof route.query.zone === 'string' ? route.query.zone : '')
+/** Shared page scope (area > zone > branch); the server narrows each list. */
+const pageScope = ref({ area: '', zone: '', branch: '' })
 const view = ref<'list' | 'map'>(route.query.view === 'map' ? 'map' : 'list')
 const selectedId = ref<string | null>(null)
 
-watch([kind, search, zoneFilter, view], () => {
+watch([kind, search, view], () => {
   router.replace({
     query: {
       ...(kind.value !== 'all' ? { kind: kind.value } : {}),
       ...(search.value ? { search: search.value } : {}),
-      ...(zoneFilter.value ? { zone: zoneFilter.value } : {}),
       ...(view.value === 'map' ? { view: 'map' } : {}),
     },
   })
@@ -68,37 +86,70 @@ watch([kind, search, zoneFilter, view], () => {
 const canBranches = computed(() => permissions.can(COLLECTIONS.branches, 'read'))
 const canZones = computed(() => permissions.can(COLLECTIONS.zones, 'read'))
 const canBscs = computed(() => permissions.can(COLLECTIONS.bibleStudyCentres, 'read'))
+const canConf = computed(() => permissions.can(COLLECTIONS.conferenceCentres, 'read'))
 
+const scopeQuery = computed(() => ({
+  ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
+  ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
+  ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
+}))
 const {
   data: branchRows,
   error: branchError,
   pending: branchPending,
-} = await useAsyncData('churches-branches', () =>
-  canBranches.value
-    ? api.get<BranchSummary[]>('/api/branches')
-    : Promise.resolve([] as BranchSummary[]),
+} = await useAsyncData(
+  'churches-branches',
+  () =>
+    canBranches.value
+      ? api.get<BranchSummary[]>('/api/branches', {
+          query: { area: scopeQuery.value.area, zone: scopeQuery.value.zone },
+        })
+      : Promise.resolve([] as BranchSummary[]),
+  { watch: [scopeQuery] },
 )
 const {
   data: zoneRows,
   error: zoneError,
   pending: zonePending,
-} = await useAsyncData('churches-zones', () =>
-  canZones.value
-    ? api.get<ZoneSummary[]>('/api/zones')
-    : Promise.resolve([] as ZoneSummary[]),
+} = await useAsyncData(
+  'churches-zones',
+  () =>
+    canZones.value
+      ? api.get<ZoneSummary[]>('/api/zones', { query: { area: scopeQuery.value.area } })
+      : Promise.resolve([] as ZoneSummary[]),
+  { watch: [scopeQuery] },
 )
 const {
   data: bscRows,
   error: bscError,
   pending: bscPending,
-} = await useAsyncData('churches-bscs', () =>
-  canBscs.value
-    ? api.get<BscSummary[]>('/api/bscs')
-    : Promise.resolve([] as BscSummary[]),
+} = await useAsyncData(
+  'churches-bscs',
+  () =>
+    canBscs.value
+      ? api.get<BscSummary[]>('/api/bscs', {
+          query: { zone: scopeQuery.value.zone, branch: scopeQuery.value.branch },
+        })
+      : Promise.resolve([] as BscSummary[]),
+  { watch: [scopeQuery] },
+)
+const {
+  data: confRows,
+  error: confError,
+  pending: confPending,
+} = await useAsyncData(
+  'churches-conference',
+  () =>
+    canConf.value
+      ? api.get<ConfSummary[]>('/api/conference-centres', {
+          query: { zone: scopeQuery.value.zone, branch: scopeQuery.value.branch },
+        })
+      : Promise.resolve([] as ConfSummary[]),
+  { watch: [scopeQuery] },
 )
 
 const pending = computed(
-  () => branchPending.value || zonePending.value || bscPending.value,
+  () => branchPending.value || zonePending.value || bscPending.value || confPending.value,
 )
 
 interface ChurchPin {
@@ -115,6 +166,9 @@ interface ChurchPin {
   href: string
   isAreaHq: boolean
   isZonalHq: boolean
+  scopeBranch: string | null
+  scopeZone: string | null
+  scopeArea: string | null
 }
 
 function toNum(value: unknown): number | null {
@@ -147,6 +201,9 @@ const pins = computed<ChurchPin[]>(() => {
       href: `/branches/${b.id}`,
       isAreaHq,
       isZonalHq,
+      scopeBranch: b.id,
+      scopeZone: b.zone ?? null,
+      scopeArea: b.area ?? null,
     })
   }
   for (const z of zoneRows.value ?? []) {
@@ -166,6 +223,9 @@ const pins = computed<ChurchPin[]>(() => {
       href: `/zones/${z.id}`,
       isAreaHq: false,
       isZonalHq: false,
+      scopeBranch: null,
+      scopeZone: z.id,
+      scopeArea: z.area ?? null,
     })
   }
   for (const c of bscRows.value ?? []) {
@@ -183,35 +243,58 @@ const pins = computed<ChurchPin[]>(() => {
       href: `/bscs/${c.id}`,
       isAreaHq: false,
       isZonalHq: false,
+      scopeBranch: c.parent_branch,
+      scopeZone: c.zone,
+      scopeArea: zoneAreaById.value.get(c.zone ?? '') ?? null,
+    })
+  }
+  for (const c of confRows.value ?? []) {
+    list.push({
+      id: `conference:${c.id}`,
+      kind: 'conference',
+      kindLabel: 'Conference',
+      name: c.name,
+      code: c.code,
+      address: c.address ?? c.location ?? null,
+      contact: null,
+      leader: c.leader ?? null,
+      lat: toNum(c.geo_lat),
+      lng: toNum(c.geo_lng),
+      href: `/conference-centres/${c.id}`,
+      isAreaHq: false,
+      isZonalHq: false,
+      scopeBranch: c.branch,
+      scopeZone: c.zone,
+      scopeArea: zoneAreaById.value.get(c.zone ?? '') ?? null,
     })
   }
   return list
 })
 
-const zoneOptions = computed(() =>
-  (zoneRows.value ?? []).map((z) => ({ label: `${z.name} (${z.code})`, value: z.id })),
+/** Zone -> area map so BSC/conference pins follow an area pick client-side. */
+const zoneAreaById = computed(
+  () => new Map((zoneRows.value ?? []).map((z) => [z.id, z.area])),
 )
-const zoneNameById = computed(
-  () => new Map((zoneRows.value ?? []).map((z) => [z.id, z.name])),
+/** Picked branch's zone, so a branch pick keeps its parent zone pin. */
+const pickedBranchZone = computed(
+  () =>
+    (branchRows.value ?? []).find((b) => b.id === pageScope.value.branch)?.zone ?? null,
 )
 
 const filtered = computed(() => {
   const term = search.value.trim().toLowerCase()
+  const { area, zone, branch } = pageScope.value
   return pins.value.filter((pin: ChurchPin) => {
     if (kind.value !== 'all' && pin.kind !== kind.value) return false
-    if (zoneFilter.value) {
-      const zoneName = zoneNameById.value.get(zoneFilter.value)
-      const inZone =
-        (pin.kind === 'branches' &&
-          (branchRows.value ?? []).find((b: BranchSummary) => `branch:${b.id}` === pin.id)
-            ?.zone === zoneFilter.value) ||
-        (pin.kind === 'bscs' &&
-          (bscRows.value ?? []).find((c: BscSummary) => `bsc:${c.id}` === pin.id)
-            ?.zone === zoneFilter.value) ||
-        (pin.kind === 'zones' && pin.id === `zone:${zoneFilter.value}`)
-      if (!inZone && !(pin.kind === 'zones' && zoneName && pin.name === zoneName))
+    // The lists arrive server-narrowed; these client predicates cover the
+    // joins the tables cannot express (BSC/conference have no area column,
+    // zones have no branch column) so every kind follows every pick.
+    if (branch && pin.scopeBranch !== branch) {
+      if (!(pin.kind === 'zones' && pin.scopeZone === pickedBranchZone.value))
         return false
     }
+    if (zone && pin.scopeZone !== zone) return false
+    if (area && pin.scopeArea !== area) return false
     if (!term) return true
     return [pin.name, pin.code, pin.address, pin.kindLabel]
       .filter(Boolean)
@@ -246,6 +329,13 @@ const kindWarnings = computed(() => {
   if (!canBscs.value)
     warnings.push({ kind: 'BSC', message: 'No BSC read grant for this account.' })
   else if (bscError.value) warnings.push({ kind: 'BSC', message: bscError.value.message })
+  if (!canConf.value)
+    warnings.push({
+      kind: 'Conference',
+      message: 'No conference centre read grant for this account.',
+    })
+  else if (confError.value)
+    warnings.push({ kind: 'Conference', message: confError.value.message })
   return warnings
 })
 
@@ -274,13 +364,14 @@ function pinColor(pin: ChurchPin): string {
   if (pin.isAreaHq) return '#b45309'
   if (pin.isZonalHq || pin.kind === 'zones') return '#1d4ed8'
   if (pin.kind === 'branches') return '#15803d'
+  if (pin.kind === 'conference') return '#0d9488'
   return '#7e22ce'
 }
 
 function clearFilters(): void {
   kind.value = 'all'
   search.value = ''
-  zoneFilter.value = ''
+  pageScope.value = { area: '', zone: '', branch: '' }
   selectedId.value = null
 }
 </script>
@@ -289,7 +380,7 @@ function clearFilters(): void {
   <div>
     <PageHeader
       title="Churches"
-      description="Zones, branches and Bible Study Centres in one place. Oke-Aro is the Area and Oke Aro zonal headquarters; zonal HQ branches are marked on the map. Rows without coordinates are listed below — never plotted at 0,0."
+      description="Zones, branches, Bible Study Centres and Conference Centres in one place. Oke Aro is the Area and zonal headquarters; zonal HQ branches are marked on the map. Rows without coordinates are listed below — never plotted at 0,0."
     />
     <SectionHubTabs group="worship" active="/churches" />
 
@@ -306,6 +397,7 @@ function clearFilters(): void {
     />
 
     <UCard class="mt-4">
+      <PageFilterBar v-model:scope="pageScope" class="mb-1" />
       <div class="flex flex-col gap-3 md:flex-row md:items-end">
         <div class="w-full md:w-56">
           <label for="churches-kind" class="mb-1 block text-sm font-medium">Kind</label>
@@ -319,15 +411,6 @@ function clearFilters(): void {
             class="w-full"
           />
         </div>
-        <div class="w-full md:w-72">
-          <label for="churches-zone" class="mb-1 block text-sm font-medium">Zone</label>
-          <EntitySelect
-            v-model="zoneFilter"
-            :items="[{ label: 'All zones', value: '' }, ...zoneOptions]"
-            placeholder="All zones"
-            aria-label="Filter by zone"
-          />
-        </div>
         <div class="w-full md:flex-1">
           <label for="churches-search" class="mb-1 block text-sm font-medium"
             >Search</label
@@ -338,6 +421,17 @@ function clearFilters(): void {
             icon="i-lucide-search"
             placeholder="Search name, code or address"
             aria-label="Search churches"
+          />
+        </div>
+        <div>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            icon="i-lucide-x"
+            label="Clear"
+            aria-label="Clear all filters"
+            @click="clearFilters"
           />
         </div>
         <div>
@@ -430,7 +524,7 @@ function clearFilters(): void {
                 class="inline-block size-3 rounded-full"
                 style="background-color: #b45309"
               />
-              Area HQ (Oke-Aro)</span
+              Area HQ (Oke Aro)</span
             >
             <span class="inline-flex items-center gap-1"
               ><span
@@ -452,6 +546,13 @@ function clearFilters(): void {
                 style="background-color: #7e22ce"
               />
               BSC</span
+            >
+            <span class="inline-flex items-center gap-1"
+              ><span
+                class="inline-block size-3 rounded-full"
+                style="background-color: #0d9488"
+              />
+              Conference</span
             >
           </div>
           <ChurchMap

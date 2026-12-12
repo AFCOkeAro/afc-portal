@@ -147,7 +147,60 @@ const stripItems = computed(() => [
   },
 ])
 
-const rows = computed(() => data.value?.data ?? [])
+const permissions = usePermissions()
+const rows = computed<VisitorRow[]>(
+  () => (data.value?.data as VisitorRow[] | undefined) ?? [],
+)
+
+/* ---- Bulk selection + status moves (board request Dec 2026): one PATCH
+ * per row through the audited status fast path; ineligible rows report. ---- */
+const selected = ref<Set<string>>(new Set())
+const bulkBusy = ref(false)
+const bulkError = ref('')
+const bulkDone = ref('')
+const canUpdateVisitors = computed(() => permissions.can('visitors', 'update'))
+const selectableRows = computed<VisitorRow[]>(() =>
+  canUpdateVisitors.value ? rows.value : [],
+)
+const allSelected = computed(
+  () =>
+    selectableRows.value.length > 0 &&
+    selectableRows.value.every((row: VisitorRow) => selected.value.has(row.id)),
+)
+function toggleVisitor(id: string): void {
+  const next = new Set(selected.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selected.value = next
+}
+function toggleAllVisitors(): void {
+  if (allSelected.value) selected.value = new Set()
+  else selected.value = new Set(selectableRows.value.map((row: VisitorRow) => row.id))
+}
+async function bulkStatus(status: string): Promise<void> {
+  const ids = [...selected.value]
+  if (ids.length === 0 || bulkBusy.value) return
+  bulkBusy.value = true
+  bulkError.value = ''
+  bulkDone.value = ''
+  let ok = 0
+  const failed: string[] = []
+  for (const id of ids) {
+    try {
+      await api.patch(`/api/visitors/${id}`, { status })
+      ok += 1
+    } catch {
+      failed.push(id)
+    }
+  }
+  selected.value = new Set(failed)
+  bulkDone.value = `${ok} visitor${ok === 1 ? '' : 's'} moved to ${status.replace(/_/g, ' ')}.`
+  if (failed.length > 0) {
+    bulkError.value = `${failed.length} could not be updated — open them to check.`
+  }
+  await refresh()
+  bulkBusy.value = false
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
@@ -349,119 +402,186 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
           </PermissionGate>
         </EmptyState>
 
-        <div v-else class="mt-4 overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
-            <thead>
-              <tr
-                class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
-              >
-                <SortableTh
-                  label="Visitor"
-                  sort-key="name"
-                  :active-key="sortKey"
-                  :direction="sortDir"
-                  @sort="toggleSort"
-                />
-                <SortableTh
-                  label="Visit"
-                  sort-key="visit_date"
-                  :active-key="sortKey"
-                  :direction="sortDir"
-                  @sort="toggleSort"
-                />
-                <SortableTh
-                  label="Branch"
-                  sort-key="branch"
-                  :active-key="sortKey"
-                  :direction="sortDir"
-                  @sort="toggleSort"
-                />
-                <SortableTh
-                  label="Age group"
-                  sort-key="age_group"
-                  :active-key="sortKey"
-                  :direction="sortDir"
-                  @sort="toggleSort"
-                />
-                <SortableTh
-                  label="Follow-up"
-                  sort-key="follow_up"
-                  :active-key="sortKey"
-                  :direction="sortDir"
-                  @sort="toggleSort"
-                />
-                <SortableTh
-                  label="Status"
-                  sort-key="status"
-                  :active-key="sortKey"
-                  :direction="sortDir"
-                  @sort="toggleSort"
-                />
-                <th class="px-3 py-2"><span class="sr-only">Open</span></th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-              <tr
-                v-for="visitor in sortedRows"
-                :key="visitor.id"
-                class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
-              >
-                <td class="px-3 py-3">
-                  <NuxtLink
-                    :to="`/visitors/${visitor.id}`"
-                    class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
-                  >
-                    {{ name(visitor) }}
-                  </NuxtLink>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ visitor.phone || visitor.email || 'No contact' }}
-                  </p>
-                </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                  {{ formatDate(visitor.visit_date) }}
-                </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                  {{ visitor.branch_name || '—' }}
-                </td>
-                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
-                  {{ visitor.age_group }}
-                </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                  <p>{{ formatDate(visitor.next_follow_up_date) }}</p>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ visitor.follow_up_owner || 'Unassigned' }}
-                  </p>
-                  <UBadge
-                    v-if="visitor.is_cross_branch_visit"
-                    color="warning"
-                    variant="subtle"
-                    title="Member of another branch visiting for the first time"
-                    class="mt-1"
-                  >
-                    Cross-branch visit
-                  </UBadge>
-                </td>
-                <td class="px-3 py-3">
-                  <UBadge
-                    :color="statusColor[visitor.status] ?? 'neutral'"
-                    variant="subtle"
-                  >
-                    {{ visitor.status.replace(/_/g, ' ') }}
-                  </UBadge>
-                </td>
-                <td class="px-3 py-3 text-right">
-                  <UButton
-                    :to="`/visitors/${visitor.id}`"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-arrow-right"
-                    aria-label="Open visitor"
+        <div v-else>
+          <div
+            v-if="canUpdateVisitors && selected.size > 0"
+            class="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm dark:border-gray-800 dark:bg-gray-900/60"
+          >
+            <span class="font-medium">{{ selected.size }} selected</span>
+            <UButton
+              size="sm"
+              color="success"
+              variant="outline"
+              label="Mark followed up"
+              :loading="bulkBusy"
+              @click="bulkStatus('follow_up')"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              label="Mark converted"
+              :loading="bulkBusy"
+              @click="bulkStatus('converted')"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              label="Close selected"
+              :loading="bulkBusy"
+              @click="bulkStatus('closed')"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              label="Clear selection"
+              @click="selected = new Set()"
+            />
+          </div>
+          <UAlert
+            v-if="bulkError"
+            class="mb-3"
+            color="warning"
+            variant="subtle"
+            :description="bulkError"
+          />
+          <p v-if="bulkDone" class="mb-3 text-xs text-green-700 dark:text-green-400">
+            {{ bulkDone }}
+          </p>
+          <div class="overflow-x-auto">
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
+              <thead>
+                <tr
+                  class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                >
+                  <th v-if="canUpdateVisitors" class="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visitors on this page"
+                      :checked="allSelected"
+                      @change="toggleAllVisitors"
+                    />
+                  </th>
+                  <SortableTh
+                    label="Visitor"
+                    sort-key="name"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
                   />
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                  <SortableTh
+                    label="Visit"
+                    sort-key="visit_date"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <SortableTh
+                    label="Branch"
+                    sort-key="branch"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <SortableTh
+                    label="Age group"
+                    sort-key="age_group"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <SortableTh
+                    label="Follow-up"
+                    sort-key="follow_up"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <SortableTh
+                    label="Status"
+                    sort-key="status"
+                    :active-key="sortKey"
+                    :direction="sortDir"
+                    @sort="toggleSort"
+                  />
+                  <th class="px-3 py-2"><span class="sr-only">Open</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr
+                  v-for="visitor in sortedRows"
+                  :key="visitor.id"
+                  class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
+                >
+                  <td v-if="canUpdateVisitors" class="px-3 py-3">
+                    <input
+                      type="checkbox"
+                      :aria-label="`Select ${name(visitor)}`"
+                      :checked="selected.has(visitor.id)"
+                      @change="toggleVisitor(visitor.id)"
+                    />
+                  </td>
+                  <td class="px-3 py-3">
+                    <NuxtLink
+                      :to="`/visitors/${visitor.id}`"
+                      class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                    >
+                      {{ name(visitor) }}
+                    </NuxtLink>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ visitor.phone || visitor.email || 'No contact' }}
+                    </p>
+                  </td>
+                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                    {{ formatDate(visitor.visit_date) }}
+                  </td>
+                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                    {{ visitor.branch_name || '—' }}
+                  </td>
+                  <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                    {{ visitor.age_group }}
+                  </td>
+                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                    <p>{{ formatDate(visitor.next_follow_up_date) }}</p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ visitor.follow_up_owner || 'Unassigned' }}
+                    </p>
+                    <UBadge
+                      v-if="visitor.is_cross_branch_visit"
+                      color="warning"
+                      variant="subtle"
+                      title="Member of another branch visiting for the first time"
+                      class="mt-1"
+                    >
+                      Cross-branch visit
+                    </UBadge>
+                  </td>
+                  <td class="px-3 py-3">
+                    <UBadge
+                      :color="statusColor[visitor.status] ?? 'neutral'"
+                      variant="subtle"
+                    >
+                      {{ visitor.status.replace(/_/g, ' ') }}
+                    </UBadge>
+                  </td>
+                  <td class="px-3 py-3 text-right">
+                    <UButton
+                      :to="`/visitors/${visitor.id}`"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-arrow-right"
+                      aria-label="Open visitor"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div v-if="total > limit" class="mt-4 flex items-center justify-between text-sm">

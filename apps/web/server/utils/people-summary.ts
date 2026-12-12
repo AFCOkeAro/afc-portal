@@ -217,8 +217,16 @@ interface HouseholdRow {
 export async function collectPeopleSummary(
   event: H3Event,
   scope: PortalScope,
+  branchIds?: string[] | null,
 ): Promise<PeopleSummary> {
-  const filter = scopeFilter(scope)
+  // Optional resolved branch set (dashboard zone/area picks): people carry
+  // only `branch`, so callers resolve zone/area to ids before calling.
+  // An explicitly empty array is a fail-closed filter (match nothing),
+  // not 'no filter': only null/undefined falls back to the session scope.
+  const filter =
+    branchIds !== undefined && branchIds !== null
+      ? { branch: { _in: branchIds } }
+      : scopeFilter(scope)
   const people: PeopleSummaryPerson[] = []
   let page = 1
   for (;;) {

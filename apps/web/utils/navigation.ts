@@ -360,10 +360,10 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    // Overview, attendance and blessings reporting. Attendance renders
-    // nested under it (AFC-831) instead of as a second top-level entry.
-    label: 'Reporting',
-    to: '/attendance/report',
+    // The combined attendance register (AFC-831 + Dec 2026): report and
+    // session list on one page. Blessings reporting stays its own entry.
+    label: 'Attendance',
+    to: '/attendance',
     icon: 'i-lucide-chart-column',
     requires: ['attendance_sessions', 'read'],
     group: 'worship',

@@ -585,6 +585,8 @@ export interface AttendanceReport {
     to: string
     branch: string | null
     zone: string | null
+    zoneIds: string[] | null
+    area: string | null
     session_type: string | null
     group_by: AttendanceReportGroup
     period: AttendanceReportPeriod
