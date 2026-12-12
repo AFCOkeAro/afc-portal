@@ -288,8 +288,10 @@ export async function buildHierarchyProfile(
   // ---- resolve the root + branch set (fail-closed) ----
   let rootName: string
   let rootCode: string | null
-  let rootSubtitle: string | null
-  let history: string | null
+  // rootSubtitle / history keep null initializers: not every kind assigns
+  // them (a zone has no notable_history field), so the value IS read.
+  let rootSubtitle: string | null = null
+  let history: string | null = null
   let frontagePhoto: string | null
   let branchIds: string[]
 
