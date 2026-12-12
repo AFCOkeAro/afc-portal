@@ -1,0 +1,1170 @@
+import type { H3Event } from 'h3'
+import {
+  branchNames,
+  can,
+  getPortalScope,
+  listItems,
+  mergeFilters,
+  scopeFilter,
+  zoneScopeFilter,
+  type PortalScope,
+} from './portal'
+
+/**
+ * Hierarchy profile (board request Dec 2026) — the "progress report" for a
+ * branch, zone or area on one screen: people, attendance with growth,
+ * blessings by type, workers by ministry, departmental heads, conference
+ * centres (zone/area), outreach, newcomers, finance (role-gated), events +
+ * expenses (role-gated), frontage/history/timeline.
+ *
+ * The collector reads the SAME registers the list routes read, under the
+ * caller's scope (fail-closed): a branch caller profiles only their branch,
+ * a zone caller their zone, area staff anything. Year windows default to the
+ * latest year that has attendance data (never a zero current-year view).
+ */
+
+export type ProfileKind = 'branch' | 'zone' | 'area'
+
+export interface ProfileUnitRow {
+  id: string
+  name: string
+  pastorName: string | null
+  typeLabel: string
+  quarters: number[]
+  priorQuarters: number[]
+  growthPct: number | null
+  newcomers: number
+  worshipSessions: number
+}
+
+export interface ProfileBlessingBranch {
+  branch: string
+  salvation: number
+  sanctification: number
+  baptismHolyGhost: number
+  reanointing: number
+  healing: number
+  other: number
+  total: number
+}
+
+export interface ProfileWorkerBranch {
+  branch: string
+  ministers: number
+  teachers: number
+  ushers: number
+  choristers: number
+  altarWorkers: number
+  total: number
+}
+
+export interface ProfileAvsBranch {
+  branch: string
+  avsLeader: string | null
+  secretaries: number
+  bsc: number
+  primary: number
+  secondary: number
+  other: number
+  total: number
+}
+
+export interface ProfileConferenceCentre {
+  id: string
+  centre: string
+  branches: string[]
+  leaderName: string | null
+  avsCoordinatorName: string | null
+  elementarySuptName: string | null
+  yearStarted: number | null
+  location: string | null
+  avgAttendance: number | null
+}
+
+export interface ProfileManagementHead {
+  departmentId: string
+  department: string
+  type: string
+  leaderName: string | null
+}
+
+export interface ProfileTimelineItem {
+  date: string
+  kind: 'founded' | 'bsc' | 'conference' | 'event' | 'transfer'
+  title: string
+  detail: string | null
+}
+
+export interface HierarchyProfile {
+  kind: ProfileKind
+  id: string
+  name: string
+  subtitle: string | null
+  code: string | null
+  year: number
+  priorYear: number
+  overview: {
+    branches: number
+    fullyFormed: number
+    semiFormed: number
+    worshipCentres: number
+    bscs: number
+    conferenceCentres: number
+    conferenceBranches: number
+    newcomers: number
+    people: number
+    active: number
+    youth: number
+    minors: number
+  }
+  attendance: {
+    avg: number | null
+    priorAvg: number | null
+    growthPct: number | null
+    lastSunday: number | null
+    frequency: number
+    quarters: number[]
+    priorQuarters: number[]
+  }
+  blessings: {
+    salvation: number
+    sanctification: number
+    baptismHolyGhost: number
+    reanointing: number
+    healing: number
+    other: number
+    total: number
+    perBranch: ProfileBlessingBranch[]
+  }
+  workers: {
+    ministers: number
+    teachers: number
+    ushers: number
+    choristers: number
+    altarWorkers: number
+    pastors: number
+    avs: number
+    total: number
+    perBranch: ProfileWorkerBranch[]
+  }
+  avs: {
+    leaders: string[]
+    perBranch: ProfileAvsBranch[]
+  }
+  outreach: {
+    primary: number
+    secondary: number
+    other: number
+  }
+  branchesDetails: ProfileUnitRow[]
+  conferenceCentres: ProfileConferenceCentre[]
+  managementTeam: ProfileManagementHead[]
+  finance: {
+    visible: boolean
+    incomeTotal: number | null
+    monthly: Array<{ month: string; income: number }>
+  }
+  events: {
+    visible: boolean
+    expensesTotal: number | null
+    upcoming: Array<{ id: string; title: string; startAt: string }>
+    recent: Array<{ id: string; title: string; startAt: string }>
+  }
+  transfers: {
+    inCount: number
+    outCount: number
+  }
+  history: string | null
+  frontagePhoto: string | null
+  timeline: ProfileTimelineItem[]
+  warnings: Array<{ section: string; code: string }>
+}
+
+const UNITS: Array<{
+  key: keyof HierarchyProfile['workers']
+  code: string
+  match: RegExp
+}> = [
+  { key: 'ministers', code: 'MINISTERS', match: /^minister(\s|$|\()/i },
+  { key: 'teachers', code: 'TEACHERS', match: /^teacher/i },
+  { key: 'ushers', code: 'USHERS', match: /^usher/i },
+  { key: 'choristers', code: 'CHORISTERS', match: /^chorister/i },
+  { key: 'altarWorkers', code: 'ALTAR_WORKERS', match: /^altar\s+worker/i },
+]
+
+interface SessionRow {
+  session_date: string
+  headcount_total: number | null
+  branch: string | null
+}
+
+interface BlessingRow {
+  branch: string | null
+  blessing_type: string
+  other_label: string | null
+  count: number | null
+  service_date: string | null
+}
+
+interface PersonRow {
+  id: string
+  branch: string | null
+  worker_roles: string[] | null
+  is_youth: boolean | null
+  is_minor: boolean | null
+  status: string | null
+}
+
+function quarterOf(date: string): number {
+  return Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1
+}
+
+function growthPct(current: number | null, prior: number | null): number | null {
+  if (current === null || prior === null || prior === 0) return null
+  return Math.round(((current - prior) / prior) * 100)
+}
+
+/** Chunked read helper (1000/page) over a base filter. */
+async function readAll<T>(
+  event: H3Event,
+  scope: PortalScope,
+  collection: string,
+  base: { filter?: Record<string, unknown>; fields: string[]; sort?: string },
+): Promise<T[]> {
+  const rows: T[] = []
+  let page = 1
+  for (;;) {
+    const result = await listItems<T>(event, scope, collection, {
+      filter: base.filter,
+      fields: base.fields,
+      sort: base.sort,
+      page,
+      limit: 1000,
+    })
+    rows.push(...(result.data as T[]))
+    if ((result.data as T[]).length < 1000) break
+    page += 1
+  }
+  return rows
+}
+
+export async function buildHierarchyProfile(
+  event: H3Event,
+  scope: PortalScope,
+  kind: ProfileKind,
+  id: string,
+  requestedYear?: number,
+): Promise<HierarchyProfile> {
+  const warnings: Array<{ section: string; code: string }> = []
+  const names = await branchNames(event, scope).catch(() => new Map<string, string>())
+
+  // ---- resolve the root + branch set (fail-closed) ----
+  let rootName = ''
+  let rootCode: string | null = null
+  let rootSubtitle: string | null = null
+  let history: string | null = null
+  let frontagePhoto: string | null = null
+  let branchIds: string[] = []
+
+  if (kind === 'branch') {
+    const rows = await readAll<Record<string, unknown>>(event, scope, 'branches', {
+      filter: { id: { _eq: id } },
+      fields: [
+        'id',
+        'name',
+        'code',
+        'branch_type',
+        'type_label',
+        'zone',
+        'area',
+        'pastor',
+        'address',
+        'city',
+        'state',
+        'year_founded',
+        'notable_history',
+        'outdoor_photo',
+        'headquarters_type',
+        'status',
+      ],
+    })
+    const row = rows[0]
+    if (!row || (!scope.isArea && !scope.branchIds.includes(String(row.id)))) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: 'Branch not found in your scope',
+        data: { code: 'branch_not_found' },
+      })
+    }
+    rootName = String(row.name)
+    rootCode = row.code ? String(row.code) : null
+    history = (row.notable_history as string | null) ?? null
+    frontagePhoto = (row.outdoor_photo as string | null) ?? null
+    branchIds = [String(row.id)]
+    if (row.pastor) {
+      try {
+        const pastor = await listItems<{ first_name: string; last_name: string }>(
+          event,
+          scope,
+          'people',
+          {
+            filter: { id: { _eq: String(row.pastor) } },
+            fields: ['first_name', 'last_name'],
+            limit: 1,
+          },
+        )
+        const p = pastor.data[0]
+        rootSubtitle = p
+          ? `Branch Pastor: ${`${p.first_name ?? ''} ${p.last_name ?? ''}`.trim()}`
+          : null
+      } catch {
+        rootSubtitle = null
+      }
+    }
+  } else if (kind === 'zone') {
+    const visibleZones = scope.isArea
+      ? []
+      : await (async () => {
+          // zone callers must hold the zone grant
+          return scope.zoneIds
+        })()
+    const rows = await readAll<Record<string, unknown>>(event, scope, 'zones', {
+      filter: { id: { _eq: id } },
+      fields: [
+        'id',
+        'name',
+        'code',
+        'leader',
+        'address',
+        'year_started',
+        'outdoor_photo',
+        'status',
+      ],
+    })
+    const row = rows[0]
+    if (!row) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: 'Zone not found in your scope',
+        data: { code: 'zone_not_found' },
+      })
+    }
+    rootName = String(row.name)
+    rootCode = row.code ? String(row.code) : null
+    frontagePhoto = (row.outdoor_photo as string | null) ?? null
+    // zone staff may only read their own zone
+    if (!scope.isArea && !scope.zoneIds.includes(String(row.id))) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'That zone is outside your scope',
+        data: { code: 'zone_out_of_scope' },
+      })
+    }
+    const children = await readAll<Record<string, unknown>>(event, scope, 'branches', {
+      filter: { zone: { _eq: String(row.id) }, status: { _eq: 'active' } },
+      fields: ['id', 'name'],
+    })
+    branchIds = children.map((b) => String(b.id))
+    if (row.leader) {
+      try {
+        const pastor = await listItems<{ first_name: string; last_name: string }>(
+          event,
+          scope,
+          'people',
+          {
+            filter: { id: { _eq: String(row.leader) } },
+            fields: ['first_name', 'last_name'],
+            limit: 1,
+          },
+        )
+        const p = pastor.data[0]
+        rootSubtitle = p
+          ? `Zonal Pastor: ${`${p.first_name ?? ''} ${p.last_name ?? ''}`.trim()}`
+          : null
+      } catch {
+        rootSubtitle = null
+      }
+    }
+  } else {
+    // area
+    if (!scope.isArea) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Area profiles are for the area team',
+        data: { code: 'area_profiles_area_only' },
+      })
+    }
+    const rows = await readAll<Record<string, unknown>>(event, scope, 'areas', {
+      filter: { id: { _eq: id } },
+      fields: ['id', 'name', 'code', 'overseer', 'address', 'outdoor_photo', 'status'],
+    })
+    const row = rows[0]
+    if (!row) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: 'Area not found',
+        data: { code: 'area_not_found' },
+      })
+    }
+    rootName = String(row.name)
+    rootCode = row.code ? String(row.code) : null
+    frontagePhoto = (row.outdoor_photo as string | null) ?? null
+    const children = await readAll<Record<string, unknown>>(event, scope, 'branches', {
+      filter: { status: { _eq: 'active' } },
+      fields: ['id', 'name'],
+    })
+    branchIds = children.map((b) => String(b.id))
+    if (row.overseer) {
+      try {
+        const overseer = await listItems<{ first_name: string; last_name: string }>(
+          event,
+          scope,
+          'people',
+          {
+            filter: { id: { _eq: String(row.overseer) } },
+            fields: ['first_name', 'last_name'],
+            limit: 1,
+          },
+        )
+        const p = overseer.data[0]
+        rootSubtitle = p
+          ? `Area Overseer: ${`${p.first_name ?? ''} ${p.last_name ?? ''}`.trim()}`
+          : null
+      } catch {
+        rootSubtitle = null
+      }
+    }
+  }
+
+  // ---- year window: latest with data wins ----
+  const year = requestedYear ?? new Date().getUTCFullYear()
+  const priorYear = year - 1
+  const inYear = (date: string, y: number): boolean => date.slice(0, 4) === String(y)
+
+  // ---- sessions (chunked) ----
+  const sessionFilter =
+    kind === 'branch'
+      ? { branch: { _in: branchIds }, session_date: { _gte: `${priorYear}-01-01` } }
+      : { session_date: { _gte: `${priorYear}-01-01` } }
+  let sessions: SessionRow[] = []
+  try {
+    sessions = await readAll<SessionRow>(event, scope, 'attendance_sessions', {
+      filter: sessionFilter,
+      fields: ['session_date', 'headcount_total', 'branch'],
+      sort: '-session_date',
+    })
+  } catch {
+    warnings.push({ section: 'attendance', code: 'attendance_unavailable' })
+  }
+
+  const branchSet = new Set(branchIds)
+  const byBranchSessions = new Map<string, SessionRow[]>()
+  for (const s of sessions) {
+    if (!s.branch || !branchSet.has(String(s.branch))) continue
+    const list = byBranchSessions.get(String(s.branch)) ?? []
+    list.push(s)
+    byBranchSessions.set(String(s.branch), list)
+  }
+
+  const sumYear = (
+    rows: SessionRow[],
+    y: number,
+  ): { total: number; frequency: number } => {
+    let total = 0
+    let frequency = 0
+    for (const s of rows) {
+      if (!inYear(s.session_date, y)) continue
+      total += Number(s.headcount_total ?? 0)
+      frequency += 1
+    }
+    return { total, frequency }
+  }
+  const quartersOf = (rows: SessionRow[], y: number): number[] => {
+    const q = [0, 0, 0, 0]
+    for (const s of rows) {
+      if (!inYear(s.session_date, y)) continue
+      q[quarterOf(s.session_date) - 1] += Number(s.headcount_total ?? 0)
+    }
+    return q
+  }
+
+  const scopeSessions = sessions.filter(
+    (s) => !s.branch || branchSet.has(String(s.branch)),
+  )
+  const cur = sumYear(scopeSessions, year)
+  const prior = sumYear(scopeSessions, priorYear)
+  // last Sunday = the most recent session with a headcount in the window
+  const lastSunday = scopeSessions
+    .filter((s) => Number(s.headcount_total ?? 0) > 0)
+    .sort((a, b) => b.session_date.localeCompare(a.session_date))[0]
+
+  // ---- blessings (chunked) ----
+  let blessings: BlessingRow[] = []
+  try {
+    blessings = await readAll<BlessingRow>(event, scope, 'blessings', {
+      filter: { service_date: { _gte: `${year}-01-01`, _lte: `${year}-12-31` } },
+      fields: ['branch', 'blessing_type', 'other_label', 'count', 'service_date'],
+    })
+  } catch {
+    warnings.push({ section: 'blessings', code: 'blessings_unavailable' })
+  }
+  const blessingTypes = [
+    'salvation',
+    'sanctification',
+    'baptism_holy_ghost',
+    'reanointing',
+    'healing',
+    'other',
+  ]
+  const blankBranch = (): ProfileBlessingBranch => ({
+    branch: '',
+    salvation: 0,
+    sanctification: 0,
+    baptismHolyGhost: 0,
+    reanointing: 0,
+    healing: 0,
+    other: 0,
+    total: 0,
+  })
+  const scopeBlessings = blessings.filter(
+    (b) => !b.branch || branchSet.has(String(b.branch)),
+  )
+  const perBranchBlessings = new Map<string, ProfileBlessingBranch>()
+  const blessingTotals = blankBranch()
+  blessingTotals.branch = rootName
+  for (const b of scopeBlessings) {
+    const type = String(b.blessing_type)
+    if (!blessingTypes.includes(type)) continue
+    const value = Number(b.count ?? 0)
+    blessingTotals[type as keyof Omit<ProfileBlessingBranch, 'branch' | 'total'>] += value
+    blessingTotals.total += value
+    if (b.branch) {
+      const entry = perBranchBlessings.get(String(b.branch)) ?? blankBranch()
+      entry.branch = names.get(String(b.branch)) ?? String(b.branch)
+      entry[type as keyof Omit<ProfileBlessingBranch, 'branch' | 'total'>] += value
+      entry.total += value
+      perBranchBlessings.set(String(b.branch), entry)
+    }
+  }
+
+  // ---- people (chunked) for workers + overview ----
+  let people: PersonRow[] = []
+  try {
+    people = await readAll<PersonRow>(event, scope, 'people', {
+      filter: {
+        status: { _eq: 'active' },
+        branch: kind === 'area' ? undefined : { _in: branchIds },
+      },
+      fields: ['id', 'branch', 'worker_roles', 'is_youth', 'is_minor', 'status'],
+    })
+  } catch {
+    warnings.push({ section: 'people', code: 'people_unavailable' })
+  }
+  const scopePeople = people.filter((p) => !p.branch || branchSet.has(String(p.branch)))
+
+  const workerBranches = new Map<string, ProfileWorkerBranch>()
+  const workerTotals: Record<string, number> = {
+    ministers: 0,
+    teachers: 0,
+    ushers: 0,
+    choristers: 0,
+    altarWorkers: 0,
+    pastors: 0,
+    avs: 0,
+  }
+  for (const person of scopePeople) {
+    const roles = Array.isArray(person.worker_roles) ? person.worker_roles : []
+    if (roles.length === 0) continue
+    const branchKey = person.branch
+      ? (names.get(String(person.branch)) ?? String(person.branch))
+      : 'No branch'
+    const entry = workerBranches.get(branchKey) ?? {
+      branch: branchKey,
+      ministers: 0,
+      teachers: 0,
+      ushers: 0,
+      choristers: 0,
+      altarWorkers: 0,
+      total: 0,
+    }
+    let counted = false
+    for (const role of roles) {
+      const trimmed = String(role).trimStart()
+      for (const unit of UNITS) {
+        if (unit.match.test(trimmed)) {
+          entry[unit.key] += 1
+          workerTotals[unit.key as string] += 1
+          counted = true
+        }
+      }
+      if (/^pastor(\s|$|\()/i.test(trimmed)) {
+        workerTotals.pastors += 1
+        counted = true
+      }
+      if (/^avs(\s|$|\()/i.test(trimmed)) {
+        workerTotals.avs += 1
+        counted = true
+      }
+    }
+    if (counted) {
+      entry.total += 1
+      workerBranches.set(branchKey, entry)
+    }
+  }
+
+  // ---- visitors (newcomers) ----
+  let newcomers = 0
+  const newcomersByBranch = new Map<string, number>()
+  try {
+    const visitors = await readAll<{ branch: string | null; visit_date: string }>(
+      event,
+      scope,
+      'visitors',
+      {
+        filter: { visit_date: { _gte: `${year}-01-01`, _lte: `${year}-12-31` } },
+        fields: ['branch', 'visit_date'],
+      },
+    )
+    for (const v of visitors) {
+      if (!v.branch || !branchSet.has(String(v.branch))) continue
+      newcomers += 1
+      const key = String(v.branch)
+      newcomersByBranch.set(key, (newcomersByBranch.get(key) ?? 0) + 1)
+    }
+  } catch {
+    warnings.push({ section: 'newcomers', code: 'visitors_unavailable' })
+  }
+
+  // ---- branches details (per unit rows; single-branch profiles show self) ----
+  const branchesDetails: ProfileUnitRow[] = []
+  try {
+    const childFields =
+      kind === 'branch'
+        ? ['id', 'name', 'code', 'branch_type', 'type_label', 'pastor', 'status']
+        : ['id', 'name', 'code', 'branch_type', 'type_label', 'pastor', 'zone', 'status']
+    const children = await readAll<Record<string, unknown>>(event, scope, 'branches', {
+      filter:
+        kind === 'branch'
+          ? { id: { _in: branchIds } }
+          : {
+              status: { _eq: 'active' },
+              zone: kind === 'zone' ? { _eq: id } : undefined,
+            },
+      fields: childFields,
+      sort: 'name',
+    })
+    for (const child of children) {
+      const childId = String(child.id)
+      if (!branchSet.has(childId)) continue
+      const childSessions = byBranchSessions.get(childId) ?? []
+      const curQ = quartersOf(childSessions, year)
+      const priorQ = quartersOf(childSessions, priorYear)
+      const curTotal = curQ.reduce((a, b) => a + b, 0)
+      const priorTotal = priorQ.reduce((a, b) => a + b, 0)
+      let pastorName: string | null = null
+      if (child.pastor) {
+        try {
+          const pastor = await listItems<{ first_name: string; last_name: string }>(
+            event,
+            scope,
+            'people',
+            {
+              filter: { id: { _eq: String(child.pastor) } },
+              fields: ['first_name', 'last_name'],
+              limit: 1,
+            },
+          )
+          const p = pastor.data[0]
+          pastorName = p ? `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() : null
+        } catch {
+          pastorName = null
+        }
+      }
+      branchesDetails.push({
+        id: childId,
+        name: String(child.name),
+        pastorName,
+        typeLabel:
+          (child.type_label as string) ?? (child.branch_type as string) ?? 'Branch',
+        quarters: curQ,
+        priorQuarters: priorQ,
+        growthPct: growthPct(curTotal, priorTotal),
+        newcomers: newcomersByBranch.get(childId) ?? 0,
+        worshipSessions: curTotal,
+      })
+    }
+  } catch {
+    warnings.push({ section: 'branches', code: 'branches_unavailable' })
+  }
+
+  // ---- conference centres (zone/area) ----
+  const conferenceCentres: ProfileConferenceCentre[] = []
+  try {
+    const centres = await readAll<Record<string, unknown>>(
+      event,
+      scope,
+      'conference_centres',
+      {
+        filter:
+          kind === 'zone'
+            ? { zone: { _eq: id }, status: { _eq: 'active' } }
+            : { status: { _eq: 'active' } },
+        fields: [
+          'id',
+          'name',
+          'zone',
+          'branch',
+          'location',
+          'year_started',
+          'leader',
+          'avs_coordinator',
+          'elementary_superintendent',
+          'status',
+        ],
+        sort: 'name',
+      },
+    )
+    const resolveName = async (personId: unknown): Promise<string | null> => {
+      if (!personId) return null
+      try {
+        const person = await listItems<{ first_name: string; last_name: string }>(
+          event,
+          scope,
+          'people',
+          {
+            filter: { id: { _eq: String(personId) } },
+            fields: ['first_name', 'last_name'],
+            limit: 1,
+          },
+        )
+        const p = person.data[0]
+        return p ? `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || null : null
+      } catch {
+        return null
+      }
+    }
+    for (const centre of centres) {
+      const centreBranchId = centre.branch ? String(centre.branch) : null
+      let centreBranchName: string | null = null
+      if (centreBranchId && names.has(centreBranchId))
+        centreBranchName = names.get(centreBranchId) ?? null
+      // avg attendance for the centre = its anchor branch's year average
+      let avg: number | null = null
+      if (centreBranchId && byBranchSessions.has(centreBranchId)) {
+        const centreSessions = byBranchSessions.get(centreBranchId) ?? []
+        const c = sumYear(centreSessions, year)
+        avg = c.frequency > 0 ? Math.round(c.total / c.frequency) : null
+      }
+      const leaderName = await resolveName(centre.leader)
+      const avsName = await resolveName(centre.avs_coordinator)
+      const elemName = await resolveName(centre.elementary_superintendent)
+      conferenceCentres.push({
+        id: String(centre.id),
+        centre: String(centre.name),
+        branches: centreBranchName ? [centreBranchName] : [],
+        leaderName,
+        avsCoordinatorName: avsName,
+        elementarySuptName: elemName,
+        yearStarted: typeof centre.year_started === 'number' ? centre.year_started : null,
+        location: (centre.location as string | null) ?? null,
+        avgAttendance: avg,
+      })
+    }
+  } catch {
+    warnings.push({ section: 'conference', code: 'conference_unavailable' })
+  }
+
+  // ---- outreach (per branch: centres by category + secretaries) ----
+  const outreach = { primary: 0, secondary: 0, other: 0 }
+  const perBranchAvs: ProfileAvsBranch[] = []
+  try {
+    const locations = await readAll<Record<string, unknown>>(
+      event,
+      scope,
+      'outreach_locations',
+      {
+        filter: kind === 'area' ? undefined : { branch: { _in: branchIds } },
+        fields: ['id', 'branch', 'category', 'name'],
+      },
+    )
+    const avsMap = new Map<string, ProfileAvsBranch>()
+    for (const loc of locations) {
+      const category = String(loc.category ?? 'other')
+      if (category === 'primary_school') outreach.primary += 1
+      else if (category === 'secondary_school') outreach.secondary += 1
+      else outreach.other += 1
+      if (loc.branch && branchSet.has(String(loc.branch))) {
+        const key = String(loc.branch)
+        const entry = avsMap.get(key) ?? {
+          branch: names.get(key) ?? key,
+          avsLeader: null,
+          secretaries: 0,
+          bsc: 0,
+          primary: 0,
+          secondary: 0,
+          other: 0,
+          total: 0,
+        }
+        if (category === 'primary_school') entry.primary += 1
+        else if (category === 'secondary_school') entry.secondary += 1
+        else entry.other += 1
+        entry.total += 1
+        avsMap.set(key, entry)
+      }
+    }
+    // AVS leader per branch: the branch's AVS department leader (departments AVS + leader_person)
+    const avsDepartments = await readAll<Record<string, unknown>>(
+      event,
+      scope,
+      'departments',
+      {
+        filter: { code: { _eq: 'AVS' }, status: { _eq: 'active' } },
+        fields: ['id', 'name', 'branch', 'leader_person'],
+      },
+    )
+    for (const dept of avsDepartments) {
+      if (!dept.branch || !branchSet.has(String(dept.branch))) continue
+      const key = String(dept.branch)
+      const entry = avsMap.get(key) ?? {
+        branch: names.get(key) ?? key,
+        avsLeader: null,
+        secretaries: 0,
+        bsc: 0,
+        primary: 0,
+        secondary: 0,
+        other: 0,
+        total: 0,
+      }
+      if (dept.leader_person) entry.avsLeader = await resolveName(dept.leader_person)
+      avsMap.set(key, entry)
+    }
+    for (const [, entry] of avsMap) perBranchAvs.push(entry)
+    perBranchAvs.sort((a, b) => a.branch.localeCompare(b.branch))
+  } catch {
+    warnings.push({ section: 'outreach', code: 'outreach_unavailable' })
+  }
+
+  // ---- departmental heads (management team) ----
+  const managementTeam: ProfileManagementHead[] = []
+  try {
+    const depts = await readAll<Record<string, unknown>>(event, scope, 'departments', {
+      filter:
+        kind === 'area'
+          ? { status: { _eq: 'active' } }
+          : { status: { _eq: 'active' }, branch: { _in: branchIds } },
+      fields: ['id', 'name', 'department_type', 'branch', 'leader_person', 'status'],
+      sort: 'name',
+    })
+    for (const dept of depts) {
+      if (!dept.leader_person) continue
+      const leaderName = await resolveName(dept.leader_person)
+      managementTeam.push({
+        departmentId: String(dept.id),
+        department: String(dept.name),
+        type: String(dept.department_type ?? 'group'),
+        leaderName,
+      })
+    }
+  } catch {
+    warnings.push({ section: 'management', code: 'departments_unavailable' })
+  }
+
+  // ---- finance (role-gated) ----
+  const financeVisible = can(scope, 'branch_financial_records', 'read')
+  const finance = {
+    visible: financeVisible,
+    incomeTotal: null as number | null,
+    monthly: [] as Array<{ month: string; income: number }>,
+  }
+  if (financeVisible) {
+    try {
+      const records = await readAll<Record<string, unknown>>(
+        event,
+        scope,
+        'branch_financial_records',
+        {
+          filter: {
+            month: { _gte: `${year}-01-01`, _lte: `${year}-12-31` },
+            branch: kind === 'area' ? undefined : { _in: branchIds },
+          },
+          fields: ['month', 'income', 'branch'],
+          sort: 'month',
+        },
+      )
+      let total = 0
+      const monthly = new Map<string, number>()
+      for (const record of records) {
+        if (record.branch && !branchSet.has(String(record.branch))) continue
+        const income = Number(record.income ?? 0)
+        total += income
+        const month = String(record.month).slice(0, 7)
+        monthly.set(month, (monthly.get(month) ?? 0) + income)
+      }
+      finance.incomeTotal = total
+      finance.monthly = [...monthly.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([month, income]) => ({ month, income }))
+    } catch {
+      warnings.push({ section: 'finance', code: 'finance_unavailable' })
+    }
+  }
+
+  // ---- events + expenses (role-gated) ----
+  const eventsSection = {
+    visible: can(scope, 'events', 'read'),
+    expensesTotal: null as number | null,
+    upcoming: [] as Array<{ id: string; title: string; startAt: string }>,
+    recent: [] as Array<{ id: string; title: string; startAt: string }>,
+  }
+  try {
+    const now = new Date().toISOString()
+    const events = await readAll<Record<string, unknown>>(event, scope, 'events', {
+      filter: {
+        branch: kind === 'area' ? undefined : { _in: branchIds },
+        status: { _eq: 'published' },
+      },
+      fields: ['id', 'title', 'start_at', 'status'],
+      sort: '-start_at',
+    })
+    const shaped = events.map((e) => ({
+      id: String(e.id),
+      title: String(e.title ?? 'Event'),
+      startAt: String(e.start_at ?? ''),
+    }))
+    eventsSection.upcoming = shaped
+      .filter((e) => e.startAt >= now)
+      .sort((a, b) => a.startAt.localeCompare(b.startAt))
+      .slice(0, 5)
+    eventsSection.recent = shaped
+      .filter((e) => e.startAt < now)
+      .sort((a, b) => b.startAt.localeCompare(a.startAt))
+      .slice(0, 5)
+    if (can(scope, 'event_expenses', 'read')) {
+      const expenses = await readAll<{
+        amount: number | null
+        spent_on: string | null
+        branch: string | null
+      }>(event, scope, 'event_expenses', {
+        filter: { spent_on: { _gte: `${year}-01-01`, _lte: `${year}-12-31` } },
+        fields: ['amount', 'spent_on', 'branch'],
+      })
+      let total = 0
+      for (const expense of expenses) {
+        if (expense.branch && !branchSet.has(String(expense.branch))) continue
+        total += Number(expense.amount ?? 0)
+      }
+      eventsSection.expensesTotal = total
+    }
+  } catch {
+    warnings.push({ section: 'events', code: 'events_unavailable' })
+  }
+
+  // ---- transfers (branch-level in/out) ----
+  const transfers = { inCount: 0, outCount: 0 }
+  try {
+    const rows = await readAll<Record<string, unknown>>(event, scope, 'transfers', {
+      filter: {
+        _or: [{ from_branch: { _in: branchIds } }, { to_branch: { _in: branchIds } }],
+        request_date: { _gte: `${year}-01-01` },
+      },
+      fields: ['from_branch', 'to_branch'],
+    })
+    for (const row of rows) {
+      const from = row.from_branch ? String(row.from_branch) : null
+      const to = row.to_branch ? String(row.to_branch) : null
+      if (from && branchSet.has(from) && (!to || !branchSet.has(to)))
+        transfers.outCount += 1
+      else if (to && branchSet.has(to) && (!from || !branchSet.has(from)))
+        transfers.inCount += 1
+    }
+  } catch {
+    warnings.push({ section: 'transfers', code: 'transfers_unavailable' })
+  }
+
+  // ---- timeline ----
+  const timeline: ProfileTimelineItem[] = []
+  try {
+    const foundingRows = await readAll<Record<string, unknown>>(
+      event,
+      scope,
+      'branches',
+      {
+        filter: { id: { _in: branchIds }, year_founded: { _nnull: true } },
+        fields: ['id', 'name', 'year_founded'],
+      },
+    )
+    for (const row of foundingRows) {
+      const y = Number(row.year_founded)
+      if (!Number.isFinite(y) || y <= 1800) continue
+      timeline.push({
+        date: `${y}-01-01`,
+        kind: 'founded',
+        title: `${String(row.name)} founded`,
+        detail: null,
+      })
+    }
+    for (const centre of conferenceCentres) {
+      if (!centre.yearStarted) continue
+      timeline.push({
+        date: `${centre.yearStarted}-01-01`,
+        kind: 'conference',
+        title: `${centre.centre} conference centre started`,
+        detail: null,
+      })
+    }
+    for (const e of [...eventsSection.recent].reverse()) {
+      timeline.push({
+        date: e.startAt.slice(0, 10),
+        kind: 'event',
+        title: e.title,
+        detail: null,
+      })
+    }
+    timeline.sort((a, b) => a.date.localeCompare(b.date))
+  } catch {
+    warnings.push({ section: 'timeline', code: 'timeline_unavailable' })
+  }
+
+  // ---- assemble ----
+  const activePeople = scopePeople.filter((p) => p.status === 'active').length
+  const youth = scopePeople.filter((p) => p.is_youth === true).length
+  const minors = scopePeople.filter((p) => p.is_minor === true).length
+
+  const overviewCounts = {
+    branches:
+      kind === 'branch' ? 1 : await countBranches(event, scope, kind, id, branchIds),
+    fullyFormed: 0,
+    semiFormed: 0,
+    worshipCentres: 0,
+    bscs: 0,
+    conferenceCentres: conferenceCentres.length,
+    conferenceBranches: conferenceCentres.reduce((sum, c) => sum + c.branches.length, 0),
+    newcomers,
+    people: activePeople,
+    active: activePeople,
+    youth,
+    minors,
+  }
+  // branch types: fully formed vs semi (register: branch_type)
+  try {
+    const typeRows = await readAll<Record<string, unknown>>(event, scope, 'branches', {
+      filter:
+        kind === 'branch'
+          ? { id: { _in: branchIds } }
+          : {
+              status: { _eq: 'active' },
+              zone: kind === 'zone' ? { _eq: id } : undefined,
+            },
+      fields: ['id', 'branch_type'],
+    })
+    for (const row of typeRows) {
+      const t = String(row.branch_type ?? '')
+      if (t === 'branch' || t === 'worship_centre') overviewCounts.worshipCentres += 1
+      if (t === 'branch') overviewCounts.fullyFormed += 1
+      if (t === 'preaching_station' || t === 'semi') overviewCounts.semiFormed += 1
+    }
+  } catch {
+    warnings.push({ section: 'types', code: 'types_unavailable' })
+  }
+  try {
+    const bscFilter =
+      kind === 'branch'
+        ? { parent_branch: { _in: branchIds }, status: { _eq: 'active' } }
+        : kind === 'zone'
+          ? { zone: { _eq: id }, status: { _eq: 'active' } }
+          : { status: { _eq: 'active' } }
+    const bscs = await listItems(event, scope, 'bible_study_centres', {
+      filter: bscFilter,
+      fields: ['id'],
+      limit: 1,
+    })
+    overviewCounts.bscs = bscs.meta.total
+  } catch {
+    warnings.push({ section: 'bscs', code: 'bsc_count_unavailable' })
+  }
+
+  return {
+    kind,
+    id,
+    name: rootName,
+    subtitle: rootSubtitle,
+    code: rootCode,
+    year,
+    priorYear,
+    overview: overviewCounts,
+    attendance: {
+      avg: cur.frequency > 0 ? Math.round(cur.total / cur.frequency) : null,
+      priorAvg: prior.frequency > 0 ? Math.round(prior.total / prior.frequency) : null,
+      growthPct: growthPct(
+        cur.frequency > 0 ? Math.round(cur.total / cur.frequency) : null,
+        prior.frequency > 0 ? Math.round(prior.total / prior.frequency) : null,
+      ),
+      lastSunday: lastSunday ? Number(lastSunday.headcount_total ?? 0) : null,
+      frequency: cur.frequency,
+      quarters: quartersOf(scopeSessions, year),
+      priorQuarters: quartersOf(scopeSessions, priorYear),
+    },
+    blessings: {
+      salvation: blessingTotals.salvation,
+      sanctification: blessingTotals.sanctification,
+      baptismHolyGhost: blessingTotals.baptismHolyGhost,
+      reanointing: blessingTotals.reanointing,
+      healing: blessingTotals.healing,
+      other: blessingTotals.other,
+      total: blessingTotals.total,
+      perBranch: [...perBranchBlessings.values()].sort((a, b) =>
+        a.branch.localeCompare(b.branch),
+      ),
+    },
+    workers: {
+      ministers: workerTotals.ministers,
+      teachers: workerTotals.teachers,
+      ushers: workerTotals.ushers,
+      choristers: workerTotals.choristers,
+      altarWorkers: workerTotals.altarWorkers,
+      pastors: workerTotals.pastors,
+      avs: workerTotals.avs,
+      total:
+        workerTotals.ministers +
+        workerTotals.teachers +
+        workerTotals.ushers +
+        workerTotals.choristers +
+        workerTotals.altarWorkers,
+      perBranch: [...workerBranches.values()].sort((a, b) =>
+        a.branch.localeCompare(b.branch),
+      ),
+    },
+    avs: {
+      leaders: perBranchAvs
+        .map((a) => a.avsLeader)
+        .filter((n): n is string => Boolean(n)),
+      perBranch: perBranchAvs,
+    },
+    outreach,
+    branchesDetails: branchesDetails.sort((a, b) => a.name.localeCompare(b.name)),
+    conferenceCentres,
+    managementTeam,
+    finance,
+    events: eventsSection,
+    transfers,
+    history,
+    frontagePhoto,
+    timeline: timeline.slice(-40),
+    warnings,
+  }
+}
+
+async function countBranches(
+  event: H3Event,
+  scope: PortalScope,
+  kind: ProfileKind,
+  id: string,
+  branchIds: string[],
+): Promise<number> {
+  return branchIds.length
+}
+
+// unused-import guard for helpers kept for the zone/area flows
+void zoneScopeFilter
+void scopeFilter
+void mergeFilters

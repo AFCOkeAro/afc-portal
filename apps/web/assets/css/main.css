@@ -17,6 +17,34 @@
 
 @import 'tailwindcss';
 
+/* Apostolic Faith brand system (board request Dec 2026): navy primary,
+ * gold accent. Selected as `primary` in app.config.ts. */
+@theme {
+  --color-afc-50: #eef3fa;
+  --color-afc-100: #d8e3f3;
+  --color-afc-200: #b3c8e5;
+  --color-afc-300: #84a5d3;
+  --color-afc-400: #5282bf;
+  --color-afc-500: #2f64a6;
+  --color-afc-600: #24508a;
+  --color-afc-700: #1e4171;
+  --color-afc-800: #1b3760;
+  --color-afc-900: #182f50;
+  --color-afc-950: #0f1e35;
+  --color-afc-gold-50: #fbf7ec;
+  --color-afc-gold-100: #f5ecd2;
+  --color-afc-gold-200: #ead6a2;
+  --color-afc-gold-300: #ddbb6c;
+  --color-afc-gold-400: #d1a444;
+  --color-afc-gold-500: #c8a24b;
+  --color-afc-gold-600: #a8812f;
+  --color-afc-gold-700: #856323;
+  --color-afc-gold-800: #6b4d20;
+  --color-afc-gold-900: #593f1e;
+  --color-afc-gold-950: #33220e;
+}
+
+
 /* Nuxt UI's theme variables and keyframes. The keyframes are not optional:
  * Reka UI's presence watcher waits for `animationend` on `scale-out`; without
  * them a closed dropdown or modal stays mounted and keeps the body locked. */
