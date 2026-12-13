@@ -103,6 +103,62 @@ const { data, pending, error, refresh } = await useAsyncData(
   { watch: [query] },
 )
 
+const showFilters = ref(
+  statuses.value.length > 0 &&
+    !(statuses.value.length === 1 && statuses.value[0] === 'open'),
+)
+const activeFilterCount = computed(
+  () =>
+    (statuses.value.length > 0 &&
+    !(statuses.value.length === 1 && statuses.value[0] === 'open')
+      ? 1
+      : 0) +
+    (branchIds.value.length > 0 ? 1 : 0) +
+    (zoneId.value ? 1 : 0) +
+    (areaId.value ? 1 : 0) +
+    (search.value ? 1 : 0),
+)
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const visitorColumns: TableColumnDef<VisitorRow>[] = [
+  { key: 'visitor', label: 'Visitor', value: (r) => name(r) },
+  { key: 'visit', label: 'Visit date', value: (r) => r.visit_date ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'age_group', label: 'Age group', value: (r) => r.age_group ?? '' },
+  {
+    key: 'follow_up',
+    label: 'Next follow-up',
+    value: (r) => [r.next_follow_up_date, r.follow_up_owner].filter(Boolean).join(' · '),
+  },
+  { key: 'status', label: 'Status', value: (r) => r.status },
+]
+const {
+  visibleKeys: visitorVisibleKeys,
+  orderedVisibleColumns: visitorVisibleColumns,
+  isVisible: visitorColumnVisible,
+} = useColumnVisibility('visitors', visitorColumns)
+
+const exportingVisitors = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportVisitorsCsv(): Promise<void> {
+  exportingVisitors.value = true
+  try {
+    const all = await fetchAllPages<VisitorRow>((page) =>
+      api.get<Paginated<VisitorRow>>('/api/visitors', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<VisitorRow>[] = visitorVisibleColumns.value
+    downloadCsv(
+      `visitors-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingVisitors.value = false
+  }
+}
+
 const branches = await useAsyncData('visitors-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
@@ -352,12 +408,34 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
       <DashboardStrip :items="stripItems" />
 
       <UCard>
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="flex flex-wrap items-center gap-2">
           <SearchInput
             v-model="searchInput"
             placeholder="Search visitors"
             aria-label="Search visitors"
+            class="min-w-56 flex-1"
           />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-sliders-horizontal"
+            :label="activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'"
+            :aria-expanded="showFilters"
+            aria-label="Toggle filters"
+            @click="showFilters = !showFilters"
+          />
+          <ColumnVisibilityMenu v-model="visitorVisibleKeys" :columns="visitorColumns" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            :loading="exportingVisitors"
+            aria-label="Export filtered visitors as CSV"
+            @click="exportVisitorsCsv"
+          />
+        </div>
+        <div v-if="showFilters" class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <USelectMenu
             v-model="statuses"
             :items="statusOptions"
@@ -500,6 +578,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     />
                   </th>
                   <SortableTh
+                    v-if="visitorColumnVisible('visitor')"
                     label="Visitor"
                     sort-key="name"
                     :active-key="sortKey"
@@ -507,6 +586,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     @sort="toggleSort"
                   />
                   <SortableTh
+                    v-if="visitorColumnVisible('visit')"
                     label="Visit"
                     sort-key="visit_date"
                     :active-key="sortKey"
@@ -514,6 +594,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     @sort="toggleSort"
                   />
                   <SortableTh
+                    v-if="visitorColumnVisible('branch')"
                     label="Branch"
                     sort-key="branch"
                     :active-key="sortKey"
@@ -521,6 +602,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     @sort="toggleSort"
                   />
                   <SortableTh
+                    v-if="visitorColumnVisible('age_group')"
                     label="Age group"
                     sort-key="age_group"
                     :active-key="sortKey"
@@ -528,6 +610,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     @sort="toggleSort"
                   />
                   <SortableTh
+                    v-if="visitorColumnVisible('follow_up')"
                     label="Follow-up"
                     sort-key="follow_up"
                     :active-key="sortKey"
@@ -535,6 +618,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     @sort="toggleSort"
                   />
                   <SortableTh
+                    v-if="visitorColumnVisible('status')"
                     label="Status"
                     sort-key="status"
                     :active-key="sortKey"
@@ -558,7 +642,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                       @change="toggleVisitor(visitor.id)"
                     />
                   </td>
-                  <td class="px-3 py-3">
+                  <td v-if="visitorColumnVisible('visitor')" class="px-3 py-3">
                     <NuxtLink
                       :to="`/visitors/${visitor.id}`"
                       class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
@@ -569,16 +653,28 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                       {{ visitor.phone || visitor.email || 'No contact' }}
                     </p>
                   </td>
-                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  <td
+                    v-if="visitorColumnVisible('visit')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
                     {{ formatDate(visitor.visit_date) }}
                   </td>
-                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  <td
+                    v-if="visitorColumnVisible('branch')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
                     {{ visitor.branch_name || '—' }}
                   </td>
-                  <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                  <td
+                    v-if="visitorColumnVisible('age_group')"
+                    class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                  >
                     {{ visitor.age_group }}
                   </td>
-                  <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  <td
+                    v-if="visitorColumnVisible('follow_up')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
                     <p>{{ formatDate(visitor.next_follow_up_date) }}</p>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
                       {{ visitor.follow_up_owner || 'Unassigned' }}
@@ -593,7 +689,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                       Cross-branch visit
                     </UBadge>
                   </td>
-                  <td class="px-3 py-3">
+                  <td v-if="visitorColumnVisible('status')" class="px-3 py-3">
                     <UBadge
                       :color="statusColor[visitor.status] ?? 'neutral'"
                       variant="subtle"

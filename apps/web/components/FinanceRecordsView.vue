@@ -72,6 +72,32 @@ const areaOptions = computed(() => [
   ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
 
+const showFilters = ref(
+  status.value !== 'all' ||
+    branch.value !== 'all' ||
+    Boolean(zoneId.value || areaId.value || month.value),
+)
+const activeFilterCount = computed(
+  () =>
+    (status.value !== 'all' ? 1 : 0) +
+    (branch.value !== 'all' ? 1 : 0) +
+    (zoneId.value ? 1 : 0) +
+    (areaId.value ? 1 : 0) +
+    (month.value ? 1 : 0),
+)
+
+/** Table columns (board Dec 2026): toggleable; CSV export is server-side. */
+const recordColumns: TableColumnDef<FinancialRecordRow>[] = [
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'month', label: 'Month', value: (r) => r.month ?? '' },
+  { key: 'income', label: 'Income', value: (r) => r.income ?? '' },
+  { key: 'intervention', label: 'Intervention', value: (r) => r.intervention ?? '' },
+  { key: 'faith_city', label: 'Faith City', value: (r) => r.faith_city ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status },
+]
+const { visibleKeys: recordVisibleKeys, isVisible: recordColumnVisible } =
+  useColumnVisibility('finance-records', recordColumns)
+
 const rows = computed<FinancialRecordRow[]>(
   () => (data.value?.data as FinancialRecordRow[] | undefined) ?? [],
 )
@@ -231,7 +257,26 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
     <DashboardStrip :items="stripItems" />
 
     <UCard>
-      <div class="grid grid-cols-4 gap-2 sm:gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-sliders-horizontal"
+          :label="activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'"
+          :aria-expanded="showFilters"
+          aria-label="Toggle filters"
+          @click="showFilters = !showFilters"
+        />
+        <ColumnVisibilityMenu v-model="recordVisibleKeys" :columns="recordColumns" />
+        <UButton
+          label="Export CSV"
+          icon="i-lucide-download"
+          color="neutral"
+          variant="outline"
+          :to="{ path: '/api/finance/records/export.csv', query: query }"
+        />
+      </div>
+      <div v-if="showFilters" class="mt-3 grid grid-cols-4 gap-2 sm:gap-3">
         <USelect
           v-model="status"
           :items="statusOptions"
@@ -260,13 +305,6 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
           aria-label="Filter by area"
         />
         <UInput v-model="month" type="month" aria-label="Filter by month" />
-        <UButton
-          label="Export CSV"
-          icon="i-lucide-download"
-          color="neutral"
-          variant="outline"
-          :to="{ path: '/api/finance/records/export.csv', query: query }"
-        />
       </div>
 
       <UAlert
@@ -348,12 +386,33 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
                     @change="toggleAll"
                   />
                 </th>
-                <th class="px-3 py-2 font-medium">Branch</th>
-                <th class="px-3 py-2 font-medium">Month</th>
-                <th v-if="amountsVisible" class="px-3 py-2 font-medium">Income</th>
-                <th v-if="amountsVisible" class="px-3 py-2 font-medium">Intervention</th>
-                <th v-if="amountsVisible" class="px-3 py-2 font-medium">Faith City</th>
-                <th class="px-3 py-2 font-medium">Status</th>
+                <th v-if="recordColumnVisible('branch')" class="px-3 py-2 font-medium">
+                  Branch
+                </th>
+                <th v-if="recordColumnVisible('month')" class="px-3 py-2 font-medium">
+                  Month
+                </th>
+                <th
+                  v-if="amountsVisible && recordColumnVisible('income')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Income
+                </th>
+                <th
+                  v-if="amountsVisible && recordColumnVisible('intervention')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Intervention
+                </th>
+                <th
+                  v-if="amountsVisible && recordColumnVisible('faith_city')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Faith City
+                </th>
+                <th v-if="recordColumnVisible('status')" class="px-3 py-2 font-medium">
+                  Status
+                </th>
                 <th class="px-3 py-2"><span class="sr-only">Open</span></th>
               </tr>
             </thead>
@@ -372,31 +431,37 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
                     @change="toggleRow(record.id)"
                   />
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="recordColumnVisible('branch')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ record.branch_name || 'No branch' }}
                 </td>
-                <td class="px-3 py-3 font-mono text-xs text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="recordColumnVisible('month')"
+                  class="px-3 py-3 font-mono text-xs text-gray-600 dark:text-gray-300"
+                >
                   {{ formatMonth(record.month) }}
                 </td>
                 <td
-                  v-if="amountsVisible"
+                  v-if="amountsVisible && recordColumnVisible('income')"
                   class="px-3 py-3 text-gray-600 dark:text-gray-300"
                 >
                   {{ formatMoney(record.income) }}
                 </td>
                 <td
-                  v-if="amountsVisible"
+                  v-if="amountsVisible && recordColumnVisible('intervention')"
                   class="px-3 py-3 text-gray-600 dark:text-gray-300"
                 >
                   {{ formatMoney(record.intervention) }}
                 </td>
                 <td
-                  v-if="amountsVisible"
+                  v-if="amountsVisible && recordColumnVisible('faith_city')"
                   class="px-3 py-3 text-gray-600 dark:text-gray-300"
                 >
                   {{ formatMoney(record.faith_city) }}
                 </td>
-                <td class="px-3 py-3">
+                <td v-if="recordColumnVisible('status')" class="px-3 py-3">
                   <UBadge
                     :color="statusColor[record.status] ?? 'neutral'"
                     variant="subtle"

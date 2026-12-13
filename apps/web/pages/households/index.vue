@@ -101,6 +101,46 @@ const branches = await useAsyncData('households-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
 
+const showFilters = ref(branch.value !== 'all')
+const activeFilterCount = computed(
+  () => (branch.value !== 'all' ? 1 : 0) + (search.value ? 1 : 0),
+)
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const householdColumns: TableColumnDef<HouseholdRow>[] = [
+  { key: 'household', label: 'Household', value: (r) => r.name ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'members', label: 'Members', value: (r) => r.member_count },
+  { key: 'wedding_date', label: 'Wedding date', value: (r) => r.wedding_date ?? '' },
+  { key: 'created', label: 'Created', value: (r) => r.created_at ?? '' },
+]
+const {
+  visibleKeys: householdVisibleKeys,
+  orderedVisibleColumns: householdVisibleColumns,
+  isVisible: householdColumnVisible,
+} = useColumnVisibility('households', householdColumns)
+
+const exportingHouseholds = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportHouseholdsCsv(): Promise<void> {
+  exportingHouseholds.value = true
+  try {
+    const all = await fetchAllPages<HouseholdRow>((page) =>
+      api.get<Paginated<HouseholdRow>>('/api/households', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<HouseholdRow>[] = householdVisibleColumns.value
+    downloadCsv(
+      `households-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingHouseholds.value = false
+  }
+}
+
 const branchOptions = computed(() => [
   { label: 'All branches', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
@@ -136,18 +176,46 @@ function formatDate(value: string | null | undefined): string {
     <CustomFormRenderer module="households" class="mt-4" />
 
     <UCard>
-      <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div class="flex flex-wrap items-center gap-2">
         <SearchInput
           v-model="searchInput"
           placeholder="Search household name"
           aria-label="Search households"
+          class="min-w-56 flex-1"
         />
-        <EntitySelect
-          v-model="branch"
-          :items="branchOptions"
-          placeholder="Select branch…"
-          class="w-full"
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-sliders-horizontal"
+          :label="activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'"
+          :aria-expanded="showFilters"
+          aria-label="Toggle filters"
+          @click="showFilters = !showFilters"
         />
+        <ColumnVisibilityMenu
+          v-model="householdVisibleKeys"
+          :columns="householdColumns"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingHouseholds"
+          aria-label="Export filtered households as CSV"
+          @click="exportHouseholdsCsv"
+        />
+      </div>
+      <div v-if="showFilters" class="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <UFormField label="Branch">
+          <EntitySelect
+            v-model="branch"
+            :items="branchOptions"
+            placeholder="Select branch…"
+            class="w-full"
+            aria-label="Filter by branch"
+          />
+        </UFormField>
       </div>
 
       <UAlert
@@ -180,6 +248,7 @@ function formatDate(value: string | null | undefined): string {
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
               <SortableTh
+                v-if="householdColumnVisible('household')"
                 label="Household"
                 sort-key="name"
                 :active-key="sortKey"
@@ -187,6 +256,7 @@ function formatDate(value: string | null | undefined): string {
                 @sort="toggleSort"
               />
               <SortableTh
+                v-if="householdColumnVisible('branch')"
                 label="Branch"
                 sort-key="branch"
                 :active-key="sortKey"
@@ -194,6 +264,7 @@ function formatDate(value: string | null | undefined): string {
                 @sort="toggleSort"
               />
               <SortableTh
+                v-if="householdColumnVisible('members')"
                 label="Members"
                 sort-key="members"
                 :active-key="sortKey"
@@ -201,6 +272,7 @@ function formatDate(value: string | null | undefined): string {
                 @sort="toggleSort"
               />
               <SortableTh
+                v-if="householdColumnVisible('wedding_date')"
                 label="Wedding date"
                 sort-key="wedding_date"
                 :active-key="sortKey"
@@ -208,6 +280,7 @@ function formatDate(value: string | null | undefined): string {
                 @sort="toggleSort"
               />
               <SortableTh
+                v-if="householdColumnVisible('created')"
                 label="Created"
                 sort-key="created"
                 :active-key="sortKey"
@@ -223,7 +296,7 @@ function formatDate(value: string | null | undefined): string {
               :key="household.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">
+              <td v-if="householdColumnVisible('household')" class="px-3 py-3">
                 <div class="flex items-center gap-2">
                   <ProfileAvatar
                     :name="household.name || 'Unnamed household'"
@@ -254,16 +327,28 @@ function formatDate(value: string | null | undefined): string {
                   </div>
                 </div>
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="householdColumnVisible('branch')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ household.branch_name || '—' }}
               </td>
-              <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+              <td
+                v-if="householdColumnVisible('members')"
+                class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+              >
                 {{ household.member_count }}
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="householdColumnVisible('wedding_date')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ formatDate(household.wedding_date) }}
               </td>
-              <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+              <td
+                v-if="householdColumnVisible('created')"
+                class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+              >
                 {{ formatDate(household.created_at) }}
               </td>
               <td class="px-3 py-3 text-right">
