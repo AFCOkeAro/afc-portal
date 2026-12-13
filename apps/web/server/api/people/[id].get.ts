@@ -225,6 +225,134 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
       // Labels only.
     }
   }
+  // Sunday School attendance over time (board Dec 2026): present marks
+  // across weekly registers, newest first — gated on the attendance read.
+  let sundaySchoolAttendance: {
+    presentCount: number
+    markedCount: number
+    recent: Array<{ date: string; className: string | null; teacherName: string | null }>
+  } | null = null
+  if (
+    can(scope, 'sunday_school_attendance', 'read') &&
+    can(scope, 'sunday_school_registers', 'read')
+  ) {
+    try {
+      const marks = await listItems<{ register: string | null; present: boolean | null }>(
+        event,
+        scope,
+        'sunday_school_attendance',
+        {
+          filter: mergeFilters({ person: { _eq: id } }, scopeFilter(scope)),
+          fields: ['register', 'present'],
+          limit: -1,
+        },
+      )
+      const registerIds = [
+        ...new Set(
+          marks.data
+            .map((m) => m.register)
+            .filter((v): v is string => typeof v === 'string' && v.length > 0),
+        ),
+      ]
+      const registers = new Map<
+        string,
+        { service_date: string; class: string | null; teacher_person: string | null }
+      >()
+      if (registerIds.length > 0) {
+        const rows = await listItems<{
+          id: string | number
+          service_date: string
+          class: string | null
+          teacher_person: string | null
+        }>(event, scope, 'sunday_school_registers', {
+          filter: mergeFilters({ id: { _in: registerIds } }, scopeFilter(scope)),
+          fields: ['id', 'service_date', 'class', 'teacher_person'],
+          limit: registerIds.length,
+        })
+        for (const row of rows.data) {
+          registers.set(String(row.id), {
+            service_date: row.service_date,
+            class: row.class ? String(row.class) : null,
+            teacher_person: row.teacher_person ? String(row.teacher_person) : null,
+          })
+        }
+      }
+      const classIds = [
+        ...new Set(
+          [...registers.values()]
+            .map((r) => r.class)
+            .filter((v): v is string => typeof v === 'string' && v.length > 0),
+        ),
+      ]
+      const classNames = new Map<string, string>()
+      if (classIds.length > 0) {
+        const classes = await listItems<{ id: string | number; class_name: string }>(
+          event,
+          scope,
+          'sunday_school_classes',
+          {
+            filter: mergeFilters({ id: { _in: classIds } }, scopeFilter(scope)),
+            fields: ['id', 'class_name'],
+            limit: classIds.length,
+          },
+        ).catch(() => ({
+          data: [] as Array<{ id: string | number; class_name: string }>,
+        }))
+        for (const c of classes.data) classNames.set(String(c.id), c.class_name)
+      }
+      const teacherIds = [
+        ...new Set(
+          [...registers.values()]
+            .map((r) => r.teacher_person)
+            .filter((v): v is string => typeof v === 'string' && v.length > 0),
+        ),
+      ]
+      const teacherNames = new Map<string, string>()
+      if (teacherIds.length > 0 && can(scope, 'people', 'read')) {
+        const teachers = await listItems<{
+          id: string | number
+          first_name: string
+          last_name: string
+          preferred_name: string | null
+        }>(event, scope, 'people', {
+          filter: mergeFilters({ id: { _in: teacherIds } }, scopeFilter(scope)),
+          fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+          limit: teacherIds.length,
+        }).catch(() => ({ data: [] as never[] }))
+        for (const t of teachers.data as Array<Record<string, unknown>>) {
+          teacherNames.set(
+            String(t.id),
+            String(t.preferred_name ?? '') ||
+              [t.first_name, t.last_name].filter(Boolean).join(' ') ||
+              String(t.id),
+          )
+        }
+      }
+      const recent = marks.data
+        .filter(
+          (m) => m.present !== false && m.register && registers.has(String(m.register)),
+        )
+        .map((m) => {
+          const reg = registers.get(String(m.register))!
+          return {
+            date: reg.service_date,
+            className: reg.class ? (classNames.get(reg.class) ?? null) : null,
+            teacherName: reg.teacher_person
+              ? (teacherNames.get(reg.teacher_person) ?? null)
+              : null,
+          }
+        })
+        .sort((a, b) => b.date.localeCompare(a.date))
+      sundaySchoolAttendance = {
+        presentCount: recent.length,
+        markedCount: marks.data.length,
+        recent: recent.slice(0, 10),
+      }
+    } catch {
+      sundaySchoolAttendance = null
+    }
+  }
+
   const timeline: PersonTimelineItem[] = []
 
   const [attendance, registrations, visitorRows, welfareRows] = await Promise.all([
@@ -367,6 +495,7 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
     timeline,
     household: householdId,
     household_name: householdRows.data[0]?.name ?? null,
+    sundaySchoolAttendance,
     departments: memberships.data.flatMap((link) => {
       if (!link.departments) return []
       const department = membershipDepartments.get(String(link.departments))

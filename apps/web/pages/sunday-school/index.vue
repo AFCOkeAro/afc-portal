@@ -75,14 +75,253 @@ const statusOptions = [
   { label: 'Inactive', value: 'inactive' },
   { label: 'Any status', value: 'all' },
 ]
+
+const levelOptions = [
+  { label: 'Elementary (2–12)', value: 'elementary' },
+  { label: 'Junior (13–17)', value: 'junior' },
+  { label: 'Senior (18+)', value: 'senior' },
+]
+const languageOptions = [
+  { label: 'English', value: 'english' },
+  { label: 'Yoruba', value: 'yoruba' },
+  { label: 'Igbo', value: 'igbo' },
+  { label: 'Sign Language', value: 'sign_language' },
+  { label: 'Other', value: 'other' },
+]
+const genderOptions = [
+  { label: 'All', value: 'all' },
+  { label: 'Male only', value: 'male' },
+  { label: 'Female only', value: 'female' },
+]
+
+function ageBandLabel(row: SundaySchoolClassRow): string {
+  if (row.age_min != null && row.age_max != null) return `${row.age_min}–${row.age_max}`
+  if (row.age_min != null) return `${row.age_min}+`
+  if (row.age_max != null) return `Up to ${row.age_max}`
+  return 'All ages'
+}
+
+function languageLabel(value: string | null | undefined): string {
+  return languageOptions.find((o) => o.value === value)?.label ?? value ?? '—'
+}
+
+/** Create-class form (branches create their own classes, Dec 2026). */
+const showClassForm = ref(false)
+const creatingClass = ref(false)
+const createClassError = ref('')
+const classForm = ref({
+  class_name: '',
+  branch: '',
+  level: 'elementary',
+  age_min: '',
+  age_max: '',
+  language: 'english',
+  gender: 'all',
+})
+const createBranchOptions = computed(() => [
+  { label: 'Area-wide (no branch)', value: '' },
+  ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+
+function ageInputToNumber(value: string): number | null {
+  const trimmed = value.trim()
+  if (trimmed === '') return null
+  const num = Number(trimmed)
+  return Number.isFinite(num) ? Math.round(num) : null
+}
+
+async function createClass(): Promise<void> {
+  creatingClass.value = true
+  createClassError.value = ''
+  try {
+    await api.post('/api/sunday-school', {
+      class_name: classForm.value.class_name.trim(),
+      branch: classForm.value.branch || null,
+      level: classForm.value.level || null,
+      age_min: ageInputToNumber(classForm.value.age_min),
+      age_max: ageInputToNumber(classForm.value.age_max),
+      language: classForm.value.language || null,
+      gender: classForm.value.gender,
+    })
+    showClassForm.value = false
+    classForm.value.class_name = ''
+    await refresh()
+  } catch (error) {
+    createClassError.value = (error as Error).message
+  } finally {
+    creatingClass.value = false
+  }
+}
+
+/** Sunday registers: pick a Sunday, map a teacher, open the register. */
+function lastSundayIso(): string {
+  const today = new Date()
+  today.setDate(today.getDate() - today.getDay())
+  return today.toISOString().slice(0, 10)
+}
+const registerDate = ref(lastSundayIso())
+const {
+  personOptions: teacherOptions,
+  personPending: teacherPending,
+  onPersonSearch,
+} = usePersonSearch()
+const teacherByClass = ref<Record<string, string>>({})
+const openingRegister = ref('')
+const registerError = ref('')
+
+const { data: registerClassesData } = await useAsyncData(
+  'sunday-school-register-classes',
+  () =>
+    api.get<Paginated<SundaySchoolClassRow>>('/api/sunday-school', {
+      query: { limit: 100, status: 'active' },
+    }),
+)
+const registerClasses = computed(() => registerClassesData.value?.data ?? [])
+
+const { data: recentRegistersData } = await useAsyncData(
+  'sunday-school-recent-registers',
+  () =>
+    api.get<{
+      data: Array<{
+        id: string
+        class_name: string | null
+        service_date: string
+        teacher_name: string | null
+        present_count: number
+      }>
+      meta: { total: number }
+    }>('/api/sunday-school/registers', { query: { limit: 10 } }),
+)
+const recentRegisters = computed(() => recentRegistersData.value?.data ?? [])
+
+async function openRegister(classId: string): Promise<void> {
+  openingRegister.value = classId
+  registerError.value = ''
+  try {
+    const res = await api.post<{ data: { id: string } }>('/api/sunday-school/registers', {
+      class: classId,
+      service_date: registerDate.value,
+      teacher_person: teacherByClass.value[classId] || null,
+    })
+    await navigateTo(`/sunday-school/registers/${res.data.id}`)
+  } catch (error) {
+    registerError.value = (error as Error).message
+  } finally {
+    openingRegister.value = ''
+  }
+}
 </script>
 
 <template>
   <div>
     <PageHeader
       title="Sunday School"
-      description="Scoped classes. Enrolment is the class students count; students are found through the scoped people pool on each class page."
-    />
+      description="Branch classes by section, age, language and audience. Enrolment is strictly by age; teachers are mapped per Sunday on the register."
+    >
+      <template #actions>
+        <PermissionGate :collection="COLLECTIONS.sundaySchoolClasses" action="create">
+          <UButton
+            label="New class"
+            icon="i-lucide-plus"
+            @click="showClassForm = !showClassForm"
+          />
+        </PermissionGate>
+      </template>
+    </PageHeader>
+
+    <UCard v-if="showClassForm" class="mb-4">
+      <template #header>
+        <h2 class="font-semibold">Create a class</h2>
+      </template>
+      <div class="grid gap-3 sm:grid-cols-3">
+        <UFormField label="Class name">
+          <UInput
+            v-model="classForm.class_name"
+            placeholder="e.g. Junior English Male"
+            class="w-full"
+            aria-label="Class name"
+          />
+        </UFormField>
+        <UFormField label="Branch">
+          <EntitySelect
+            v-model="classForm.branch"
+            :items="createBranchOptions"
+            placeholder="Select branch…"
+            class="w-full"
+            aria-label="Class branch"
+          />
+        </UFormField>
+        <UFormField label="Section">
+          <USelect
+            v-model="classForm.level"
+            :items="levelOptions"
+            class="w-full"
+            aria-label="Class section"
+          />
+        </UFormField>
+        <UFormField label="Age from">
+          <UInput
+            v-model="classForm.age_min"
+            type="number"
+            min="0"
+            max="120"
+            placeholder="e.g. 13"
+            class="w-full"
+            aria-label="Minimum age"
+          />
+        </UFormField>
+        <UFormField label="Age to">
+          <UInput
+            v-model="classForm.age_max"
+            type="number"
+            min="0"
+            max="120"
+            placeholder="e.g. 17"
+            class="w-full"
+            aria-label="Maximum age"
+          />
+        </UFormField>
+        <UFormField label="Language">
+          <USelect
+            v-model="classForm.language"
+            :items="languageOptions"
+            class="w-full"
+            aria-label="Teaching language"
+          />
+        </UFormField>
+        <UFormField label="Audience">
+          <USelect
+            v-model="classForm.gender"
+            :items="genderOptions"
+            class="w-full"
+            aria-label="Class audience"
+          />
+        </UFormField>
+      </div>
+      <UAlert
+        v-if="createClassError"
+        class="mt-3"
+        color="error"
+        variant="subtle"
+        title="Could not create the class"
+        :description="createClassError"
+      />
+      <div class="mt-3 flex gap-2">
+        <UButton
+          label="Create class"
+          icon="i-lucide-plus"
+          :loading="creatingClass"
+          :disabled="!classForm.class_name.trim()"
+          @click="createClass"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          label="Cancel"
+          @click="showClassForm = false"
+        />
+      </div>
+    </UCard>
     <SectionHubTabs group="worship" active="/sunday-school" />
 
     <PermissionGate :collection="COLLECTIONS.sundaySchoolClasses" action="read">
@@ -134,6 +373,10 @@ const statusOptions = [
               >
                 <th class="px-3 py-2 font-medium">Class</th>
                 <th class="px-3 py-2 font-medium">Branch</th>
+                <th class="px-3 py-2 font-medium">Section</th>
+                <th class="px-3 py-2 font-medium">Ages</th>
+                <th class="px-3 py-2 font-medium">Language</th>
+                <th class="px-3 py-2 font-medium">Audience</th>
                 <th class="px-3 py-2 font-medium">Enrolled</th>
                 <th class="px-3 py-2 font-medium">Status</th>
                 <th class="px-3 py-2"><span class="sr-only">Open</span></th>
@@ -155,6 +398,24 @@ const statusOptions = [
                 </td>
                 <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
                   {{ row.branch_name || 'Area class' }}
+                </td>
+                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                  {{ row.level || '—' }}
+                </td>
+                <td class="px-3 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300">
+                  {{ ageBandLabel(row) }}
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ languageLabel(row.language) }}
+                </td>
+                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                  {{
+                    row.gender === 'male'
+                      ? 'Male'
+                      : row.gender === 'female'
+                        ? 'Female'
+                        : 'All'
+                  }}
                 </td>
                 <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
                   {{ row.students_count ?? '—' }}
@@ -199,6 +460,94 @@ const statusOptions = [
               @click="page += 1"
             />
           </div>
+        </div>
+      </UCard>
+
+      <UCard class="mt-4">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-semibold">Sunday registers</h2>
+            <UFormField label="Sunday">
+              <UInput
+                v-model="registerDate"
+                type="date"
+                aria-label="Register Sunday date"
+              />
+            </UFormField>
+          </div>
+        </template>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          Map a teacher to each class for this Sunday (no permanent class teachers), then
+          open the register to mark attendance.
+        </p>
+        <UAlert
+          v-if="registerError"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          title="Could not open the register"
+          :description="registerError"
+        />
+        <ul
+          v-if="registerClasses.length > 0"
+          class="mt-3 divide-y divide-gray-100 text-sm dark:divide-gray-800"
+        >
+          <li
+            v-for="cls in registerClasses"
+            :key="cls.id"
+            class="flex flex-wrap items-center gap-2 py-2"
+          >
+            <NuxtLink
+              :to="`/sunday-school/${cls.id}`"
+              class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+            >
+              {{ cls.class_name }}
+            </NuxtLink>
+            <span class="text-xs text-gray-500 dark:text-gray-400">
+              {{ cls.branch_name || 'Area class' }} · {{ ageBandLabel(cls) }}
+            </span>
+            <span class="ms-auto flex items-center gap-2">
+              <EntitySelect
+                :model-value="teacherByClass[cls.id] ?? ''"
+                :items="teacherOptions"
+                server-search
+                placeholder="Teacher of the day…"
+                :loading="teacherPending"
+                class="w-56"
+                :aria-label="`Teacher for ${cls.class_name}`"
+                @update:model-value="(v: string) => (teacherByClass[cls.id] = v)"
+                @update:search-term="onPersonSearch"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-clipboard-list"
+                label="Open register"
+                :loading="openingRegister === cls.id"
+                @click="openRegister(cls.id)"
+              />
+            </span>
+          </li>
+        </ul>
+        <div v-if="recentRegisters.length > 0" class="mt-4">
+          <h3 class="text-xs font-bold uppercase tracking-wide text-gray-500">
+            Recent registers
+          </h3>
+          <ul class="mt-2 space-y-1 text-sm">
+            <li v-for="reg in recentRegisters" :key="reg.id">
+              <NuxtLink
+                :to="`/sunday-school/registers/${reg.id}`"
+                class="text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+              >
+                {{ reg.service_date }} — {{ reg.class_name || 'Class' }}
+              </NuxtLink>
+              <span class="text-gray-500 dark:text-gray-400">
+                · {{ reg.teacher_name || 'No teacher mapped' }} ·
+                {{ reg.present_count }} present
+              </span>
+            </li>
+          </ul>
         </div>
       </UCard>
 

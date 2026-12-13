@@ -115,6 +115,15 @@ export interface PersonTimelineItem {
 }
 
 export interface PersonDetail extends PersonRow {
+  sundaySchoolAttendance?: {
+    presentCount: number
+    markedCount: number
+    recent: Array<{
+      date: string
+      className: string | null
+      teacherName: string | null
+    }>
+  } | null
   timeline: PersonTimelineItem[]
   household_name: string | null
   departments: PersonDepartmentMembership[]

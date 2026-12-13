@@ -1,0 +1,268 @@
+<script setup lang="ts">
+import { COLLECTIONS } from '@afc/shared'
+
+definePageMeta({ middleware: 'staff' })
+
+const api = useApi()
+const route = useRoute()
+const id = String(route.params.id)
+
+interface RegisterStudent {
+  id: string
+  display_name: string
+  age: number | null
+  gender: string | null
+  branch_name: string | null
+  present: boolean
+}
+interface RegisterDetail {
+  id: string
+  class: string
+  class_name: string | null
+  class_level: string | null
+  service_date: string
+  teacher_person: string | null
+  teacher_name: string | null
+  notes: string | null
+  students: RegisterStudent[]
+  present_count: number
+  enrolled_count: number
+}
+
+const {
+  data: register,
+  pending,
+  error,
+  refresh,
+} = await useAsyncData(`sunday-school-register-${id}`, () =>
+  api.get<{ data: RegisterDetail }>(`/api/sunday-school/registers/${id}`),
+)
+
+const detail = computed(() => register.value?.data ?? null)
+
+const presentMap = ref<Record<string, boolean>>({})
+let presentSeeded = false
+watch(detail, (value: RegisterDetail | null) => {
+  if (value && !presentSeeded) {
+    presentSeeded = true
+    const map: Record<string, boolean> = {}
+    for (const student of value.students) map[student.id] = student.present
+    presentMap.value = map
+  }
+})
+
+const checkedCount = computed(
+  () => Object.values(presentMap.value).filter(Boolean).length,
+)
+
+const { personOptions, personPending, onPersonSearch } = usePersonSearch()
+const teacherValue = ref<string>('')
+let teacherSeeded = false
+watch(detail, (value: RegisterDetail | null) => {
+  if (value && !teacherSeeded) {
+    teacherSeeded = true
+    teacherValue.value = value.teacher_person ?? ''
+  }
+})
+const teacherSelectItems = computed(() => {
+  const base = personOptions.value
+  if (detail.value?.teacher_person && detail.value.teacher_name) {
+    const exists = base.some(
+      (o: { value: string }) => o.value === detail.value?.teacher_person,
+    )
+    if (!exists) {
+      return [
+        { label: detail.value.teacher_name, value: detail.value.teacher_person },
+        ...base,
+      ]
+    }
+  }
+  return base
+})
+
+const savingTeacher = ref(false)
+const savingAttendance = ref(false)
+const saveError = ref('')
+const saveMessage = ref('')
+
+async function saveTeacher(): Promise<void> {
+  savingTeacher.value = true
+  saveError.value = ''
+  saveMessage.value = ''
+  try {
+    await api.patch(`/api/sunday-school/registers/${id}`, {
+      teacher_person: teacherValue.value || null,
+    })
+    saveMessage.value = 'Teacher of the day saved.'
+    await refresh()
+  } catch (error) {
+    saveError.value = (error as Error).message
+  } finally {
+    savingTeacher.value = false
+  }
+}
+
+async function saveAttendance(): Promise<void> {
+  savingAttendance.value = true
+  saveError.value = ''
+  saveMessage.value = ''
+  try {
+    const present = Object.entries(presentMap.value)
+      .filter(([, checked]) => checked)
+      .map(([personId]) => personId)
+    await api.post(`/api/sunday-school/registers/${id}/attendance`, { present })
+    saveMessage.value = `Attendance saved — ${present.length} present.`
+    await refresh()
+  } catch (error) {
+    saveError.value = (error as Error).message
+  } finally {
+    savingAttendance.value = false
+  }
+}
+
+function formatDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(`${value}T00:00:00`)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
+}
+</script>
+
+<template>
+  <div>
+    <PageHeader
+      :title="
+        detail ? `${detail.class_name ?? 'Class'} — Sunday register` : 'Sunday register'
+      "
+      :description="
+        detail
+          ? `${formatDate(detail.service_date)} · ${detail.enrolled_count} enrolled · teacher of the day is mapped per Sunday`
+          : 'Weekly class attendance register'
+      "
+    >
+      <template #actions>
+        <UButton
+          v-if="detail"
+          :to="`/sunday-school/${detail.class}`"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          label="Back to class"
+        />
+      </template>
+    </PageHeader>
+
+    <UAlert
+      v-if="error"
+      class="mb-4"
+      color="error"
+      variant="subtle"
+      title="Could not load the register"
+      :description="error.message"
+    />
+
+    <div v-if="pending" class="flex justify-center py-10">
+      <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+    </div>
+
+    <template v-else-if="detail">
+      <UAlert
+        v-if="saveError"
+        class="mb-4"
+        color="error"
+        variant="subtle"
+        title="Could not save"
+        :description="saveError"
+      />
+      <UAlert
+        v-if="saveMessage"
+        class="mb-4"
+        color="success"
+        variant="subtle"
+        :title="saveMessage"
+      />
+
+      <UCard class="mb-4">
+        <div class="flex flex-wrap items-end gap-3">
+          <UFormField label="Teacher of the day" class="min-w-64 flex-1">
+            <EntitySelect
+              v-model="teacherValue"
+              :items="teacherSelectItems"
+              server-search
+              placeholder="Search a teacher…"
+              :loading="personPending"
+              class="w-full"
+              aria-label="Teacher of the day"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <PermissionGate :collection="COLLECTIONS.sundaySchoolRegisters" action="update">
+            <UButton
+              icon="i-lucide-check"
+              label="Save teacher"
+              :loading="savingTeacher"
+              @click="saveTeacher"
+            />
+          </PermissionGate>
+        </div>
+      </UCard>
+
+      <UCard>
+        <template #header>
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold">Mark attendance</h2>
+            <span class="text-sm tabular-nums text-gray-500 dark:text-gray-400">
+              {{ checkedCount }} of {{ detail.enrolled_count }} present
+            </span>
+          </div>
+        </template>
+        <p v-if="detail.enrolled_count === 0" class="text-sm text-gray-500">
+          No students are enrolled in this class yet. Enrol members from the
+          <NuxtLink
+            :to="`/sunday-school/${detail.class}`"
+            class="text-primary-700 underline dark:text-afc-300"
+          >
+            class page
+          </NuxtLink>
+          first — enrolment is strictly by age.
+        </p>
+        <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+          <li
+            v-for="student in detail.students"
+            :key="student.id"
+            class="flex items-center gap-3 py-2"
+          >
+            <UCheckbox
+              v-model="presentMap[student.id]"
+              :aria-label="`Mark ${student.display_name} present`"
+            />
+            <NuxtLink
+              :to="`/people/${student.id}`"
+              class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+            >
+              {{ student.display_name }}
+            </NuxtLink>
+            <span class="text-xs text-gray-500 dark:text-gray-400">
+              {{ student.age != null ? `Age ${student.age}` : 'Age unknown' }}
+              <span v-if="student.gender"> · {{ student.gender }}</span>
+              <span v-if="student.branch_name"> · {{ student.branch_name }}</span>
+            </span>
+          </li>
+        </ul>
+        <div class="mt-4 flex justify-end">
+          <PermissionGate
+            :collection="COLLECTIONS.sundaySchoolAttendance"
+            action="create"
+          >
+            <UButton
+              icon="i-lucide-save"
+              label="Save attendance"
+              :loading="savingAttendance"
+              :disabled="detail.enrolled_count === 0"
+              @click="saveAttendance"
+            />
+          </PermissionGate>
+        </div>
+      </UCard>
+    </template>
+  </div>
+</template>
