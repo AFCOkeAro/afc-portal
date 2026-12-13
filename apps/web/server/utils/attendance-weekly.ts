@@ -1,0 +1,284 @@
+/**
+ * Weekly attendance sheets (board Dec 2026): one sheet per branch Sunday
+ * carrying every service's counts on the existing attendance_sessions +
+ * attendance_counts grain, plus Wednesday Bible Study and special-program
+ * sheets. Access is either a staff session (attendance create grant) or
+ * a standing branch PIN cookie — ushers never mint a weekly code again.
+ */
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from 'node:crypto'
+import type { H3Event } from 'h3'
+import { deleteCookie, getCookie, setCookie } from 'h3'
+import { directusFetch } from './directus'
+import { can, getPortalScope, type PortalScope } from './portal'
+
+export const ATTENDANCE_PIN_COOKIE = 'afc_branch_attendance'
+
+export interface WeeklyServiceDef {
+  key: string
+  label: string
+  sessionType: string
+  sessionName: string
+}
+
+export const WEEKLY_SERVICES: WeeklyServiceDef[] = [
+  {
+    key: 'sunday_school',
+    label: 'Sunday School Service',
+    sessionType: 'sunday_school',
+    sessionName: 'Sunday School Service',
+  },
+  {
+    key: 'elementary',
+    label: 'Elementary Service',
+    sessionType: 'elementary',
+    sessionName: 'Elementary Service',
+  },
+  {
+    key: 'devotional_children',
+    label: 'Children Devotional Service',
+    sessionType: 'devotional',
+    sessionName: 'Children Devotional Service',
+  },
+  {
+    key: 'devotional_adults',
+    label: 'Adults Devotional Service',
+    sessionType: 'devotional',
+    sessionName: 'Adults Devotional Service',
+  },
+  {
+    key: 'youth',
+    label: 'Young People Service',
+    sessionType: 'youth_service',
+    sessionName: 'Young People Service',
+  },
+  {
+    key: 'revival',
+    label: 'Evening Revival and Evangelistic Service',
+    sessionType: 'revival_service',
+    sessionName: 'Evening Revival and Evangelistic Service',
+  },
+]
+
+export type WeeklyAccess =
+  | { via: 'staff'; scope: PortalScope; token: string; userId: string | null }
+  | { via: 'pin'; branchId: string; token: string }
+
+function serverToken(event: H3Event): string {
+  return String(useRuntimeConfig(event).directusServerToken ?? '')
+}
+
+function pinSecret(event: H3Event): string {
+  return String(useRuntimeConfig(event).sessionSecret ?? '')
+}
+
+export function hashAttendancePin(pin: string): string {
+  const salt = randomBytes(16)
+  const hash = scryptSync(pin, salt, 64)
+  return `scrypt:${salt.toString('hex')}:${hash.toString('hex')}`
+}
+
+export function verifyAttendancePin(
+  pin: string,
+  stored: string | null | undefined,
+): boolean {
+  if (!stored) return false
+  const [scheme, saltHex, hashHex] = stored.split(':')
+  if (scheme !== 'scrypt' || !saltHex || !hashHex) return false
+  const expected = Buffer.from(hashHex, 'hex')
+  const actual = scryptSync(pin, Buffer.from(saltHex, 'hex'), expected.length)
+  return actual.length === expected.length && timingSafeEqual(actual, expected)
+}
+
+export function signBranchCookie(event: H3Event, branchId: string): string {
+  const exp = Date.now() + 30 * 24 * 3600_000
+  const payload = `${branchId}.${exp}`
+  const signature = createHmac('sha256', pinSecret(event)).update(payload).digest('hex')
+  return `${payload}.${signature}`
+}
+
+export function verifyBranchCookie(
+  event: H3Event,
+  value: string | undefined,
+): string | null {
+  if (!value) return null
+  const [branchId, expText, signature] = value.split('.')
+  if (!branchId || !expText || !signature) return null
+  const exp = Number(expText)
+  if (!Number.isFinite(exp) || exp < Date.now()) return null
+  const expected = createHmac('sha256', pinSecret(event))
+    .update(`${branchId}.${expText}`)
+    .digest('hex')
+  const a = Buffer.from(signature)
+  const b = Buffer.from(expected)
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null
+  return branchId
+}
+
+export function setBranchCookie(event: H3Event, branchId: string): void {
+  setCookie(event, ATTENDANCE_PIN_COOKIE, signBranchCookie(event, branchId), {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 30 * 24 * 3600,
+    secure: process.env.NODE_ENV === 'production',
+  })
+}
+
+export function clearBranchCookie(event: H3Event): void {
+  deleteCookie(event, ATTENDANCE_PIN_COOKIE, { path: '/' })
+}
+
+/**
+ * Resolve weekly-sheet access: signed-in staff with an attendance-create
+ * grant first, then a branch PIN cookie. Null = neither (the page shows
+ * the PIN gate).
+ */
+export async function resolveWeeklyAccess(event: H3Event): Promise<WeeklyAccess | null> {
+  try {
+    const scope = await getPortalScope(event)
+    if (can(scope, 'attendance_sessions', 'create')) {
+      return {
+        via: 'staff',
+        scope,
+        token: scope.token,
+        userId: scope.session.user.id,
+      }
+    }
+  } catch {
+    // No staff session (or unscoped): fall through to the PIN cookie.
+  }
+  const branchId = verifyBranchCookie(event, getCookie(event, ATTENDANCE_PIN_COOKIE))
+  if (branchId) {
+    return { via: 'pin', branchId, token: serverToken(event) }
+  }
+  return null
+}
+
+export function assertWeeklyBranchAccess(access: WeeklyAccess, branchId: string): void {
+  if (access.via === 'pin') {
+    if (access.branchId !== branchId) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'This PIN is for a different branch',
+        data: { code: 'branch_mismatch' },
+      })
+    }
+    return
+  }
+  if (!access.scope.isArea && !access.scope.branchIds.includes(branchId)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That branch is outside your scope',
+      data: { code: 'branch_out_of_scope' },
+    })
+  }
+}
+
+export async function weeklyFetch<T>(
+  event: H3Event,
+  token: string,
+  path: string,
+  options: { method?: string; query?: Record<string, unknown>; body?: unknown } = {},
+): Promise<T> {
+  return directusFetch<T>(event, path, {
+    method: (options.method ?? 'GET') as 'GET',
+    accessToken: token,
+    query: options.query,
+    body: options.body,
+  })
+}
+
+export interface WeeklyCountRow {
+  category: string
+  label: string | null
+  male: number | null
+  female: number | null
+  total: number | null
+}
+
+/** Row total: sex split wins; a hand-entered total stands only alone. */
+export function weeklyRowTotal(row: {
+  male: number | null
+  female: number | null
+  total: number | null
+}): number | null {
+  if (row.male != null || row.female != null) {
+    return (row.male ?? 0) + (row.female ?? 0)
+  }
+  return row.total ?? null
+}
+
+/**
+ * Legacy headcount sync for a session from its sheet rows:
+ * men/women = Adults split, children = Children row total (or its split
+ * sum), total = everything. Sunday School rows are classes — men/women
+ * are column sums when every row has a split, else null (total stands).
+ */
+export function legacyHeadcounts(
+  serviceKey: string,
+  rows: WeeklyCountRow[],
+): {
+  headcount_total: number
+  headcount_men: number | null
+  headcount_women: number | null
+  headcount_children: number | null
+} {
+  const byCategory = (prefix: string) =>
+    rows.filter(
+      (r) =>
+        r.category === prefix ||
+        r.category.startsWith(`${prefix}|`) ||
+        r.category.startsWith(`${prefix}:`),
+    )
+  const sumField = (list: WeeklyCountRow[], field: 'male' | 'female' | 'total') =>
+    list.reduce((sum, r) => sum + (r[field] ?? 0), 0)
+  const total = rows.reduce((sum, r) => sum + (weeklyRowTotal(r) ?? 0), 0)
+
+  if (serviceKey === 'sunday_school') {
+    const classRows = rows.filter((r) => r.category.startsWith('class:'))
+    const allSplit = rows.every((r) => r.male != null && r.female != null)
+    return {
+      headcount_total: total,
+      headcount_men: allSplit ? sumField(rows, 'male') : null,
+      headcount_women: allSplit ? sumField(rows, 'female') : null,
+      headcount_children:
+        sumField(classRows, 'total') > 0 ? sumField(classRows, 'total') : null,
+    }
+  }
+  if (serviceKey === 'bible_study' || serviceKey === 'special') {
+    const adults = byCategory('adults')
+    const children = byCategory('children')
+    return {
+      headcount_total: total,
+      headcount_men: adults.some((r) => r.male != null) ? sumField(adults, 'male') : null,
+      headcount_women: adults.some((r) => r.female != null)
+        ? sumField(adults, 'female')
+        : null,
+      headcount_children: children.length ? sumField(children, 'total') : null,
+    }
+  }
+  const adults = byCategory('adults')
+  const children = byCategory('children')
+  const teachers = byCategory('teachers')
+  void teachers
+  return {
+    headcount_total: total,
+    headcount_men: adults.some((r) => r.male != null) ? sumField(adults, 'male') : null,
+    headcount_women: adults.some((r) => r.female != null)
+      ? sumField(adults, 'female')
+      : null,
+    headcount_children: children.length
+      ? children.reduce((sum, r) => sum + (weeklyRowTotal(r) ?? 0), 0)
+      : null,
+  }
+}
+
+export function hashPinForLog(pin: string): string {
+  return createHash('sha256').update(pin).digest('hex').slice(0, 8)
+}

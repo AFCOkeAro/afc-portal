@@ -823,6 +823,15 @@ const MATRIX: Readonly<
   // Attendance split (AFC-468, data-model-expansion §11):
   // attendance_counts CRUD / CRUD / CRUD (zone) / CRUD (own) / CRU (dept) /
   // C/U (assigned). Zone admin: CRUD (zone) per §11.
+  [COLLECTIONS.attendanceSheets]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch'],
+    department_leader: [CRU, 'own_department'],
+    volunteer: [CRU, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
   [COLLECTIONS.attendanceCounts]: {
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],

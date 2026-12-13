@@ -1,0 +1,72 @@
+import { z } from 'zod'
+import { uuidSchema } from './common'
+
+export const ATTENDANCE_SHEET_KINDS = ['sunday', 'bible_study', 'special'] as const
+
+export const ATTENDANCE_SPECIAL_PROGRAMS = [
+  'wedding',
+  'funeral',
+  'concert',
+  'other',
+] as const
+
+/** Service rows on a weekly sheet (board Dec 2026). Prayer Room counts
+ *  ride on the Sunday School session as prayer_0730/prayer_0830 rows. */
+export const ATTENDANCE_SERVICE_KEYS = [
+  'sunday_school',
+  'elementary',
+  'devotional_children',
+  'devotional_adults',
+  'youth',
+  'revival',
+  'bible_study',
+  'special',
+] as const
+
+const countValue = z.number().int().min(0).max(100_000).nullable().optional()
+
+export const attendanceSheetRowSchema = z.object({
+  category: z.string().trim().min(1).max(80),
+  label: z.string().trim().max(160).optional(),
+  male: countValue,
+  female: countValue,
+  total: countValue,
+})
+
+export const attendanceSheetServiceSchema = z.object({
+  service_key: z.enum(ATTENDANCE_SERVICE_KEYS),
+  held: z.boolean().default(true),
+  is_special: z.boolean().default(false),
+  special_note: z.string().trim().max(500).nullable().optional(),
+  rows: z.array(attendanceSheetRowSchema).max(200).default([]),
+})
+
+const blessingCount = z.number().int().min(0).max(100_000).nullable().optional()
+
+export const attendanceSheetPutSchema = z.object({
+  id: uuidSchema.optional(),
+  branch: uuidSchema,
+  service_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'service_date must be YYYY-MM-DD'),
+  kind: z.enum(ATTENDANCE_SHEET_KINDS),
+  special_program: z.enum(ATTENDANCE_SPECIAL_PROGRAMS).nullable().optional(),
+  special_note: z.string().trim().max(500).nullable().optional(),
+  bible_study_submitted: z.boolean().optional(),
+  teachers_conference_submitted: z.boolean().optional(),
+  blessings: z
+    .object({
+      salvation: blessingCount,
+      sanctification: blessingCount,
+      baptism_holy_ghost: blessingCount,
+      healing: blessingCount,
+      reanointing: blessingCount,
+      other_count: blessingCount,
+    })
+    .optional(),
+  services: z.array(attendanceSheetServiceSchema).max(20).default([]),
+})
+
+export type AttendanceSheetPut = z.infer<typeof attendanceSheetPutSchema>
+export type AttendanceSheetService = z.infer<typeof attendanceSheetServiceSchema>
+export type AttendanceSheetRowInput = z.infer<typeof attendanceSheetRowSchema>
