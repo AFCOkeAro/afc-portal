@@ -28,6 +28,8 @@ function queryParam(name: string): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 const branch = ref(queryParam('branch') ?? 'all')
+const zoneId = ref('')
+const areaId = ref('')
 const page = ref(1)
 const limit = 25
 
@@ -58,6 +60,8 @@ const query = computed(() => ({
   ...(search.value ? { search: search.value } : {}),
   ...(type.value !== 'all' ? { session_type: type.value } : {}),
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
+  ...(zoneId.value ? { zone: zoneId.value } : {}),
+  ...(areaId.value ? { area: areaId.value } : {}),
 }))
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -70,6 +74,20 @@ const { data, pending, error, refresh } = await useAsyncData(
 const branches = await useAsyncData('attendance-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
+const zones = await useAsyncData('attendance-sessions-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+)
+const areas = await useAsyncData('attendance-sessions-areas', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/areas'),
+)
+const zoneOptions = computed(() => [
+  { label: 'All zones', value: '' },
+  ...(zones.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+const areaOptions = computed(() => [
+  { label: 'All areas', value: '' },
+  ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
 
 /** Dashboard strip (AFC-588): figures from list-meta counts, no new backend. */
 async function countSessions(params: Record<string, string>): Promise<number> {
@@ -375,6 +393,20 @@ function typeLabel(value: string): string {
           :items="branchOptions"
           placeholder="Select branch…"
           class="w-full"
+        />
+        <EntitySelect
+          v-model="zoneId"
+          :items="zoneOptions"
+          placeholder="All zones"
+          class="w-full"
+          aria-label="Filter by zone"
+        />
+        <EntitySelect
+          v-model="areaId"
+          :items="areaOptions"
+          placeholder="All areas"
+          class="w-full"
+          aria-label="Filter by area"
         />
       </div>
 

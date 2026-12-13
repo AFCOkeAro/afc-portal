@@ -31,14 +31,44 @@ const year = ref<number | undefined>(
     ? Number(route.query.year)
     : undefined,
 )
-/** Branch subset filter (zone/area profiles): empty = all branches. */
-const selectedBranches = ref<string[]>([])
-const branchSubsetOptions = computed(() =>
-  (profile.value?.branchesDetails ?? []).map((row) => ({
-    label: row.name,
-    value: row.id,
-  })),
-)
+/**
+ * Shared filter bar (board Dec 2026): location (area/zone/branch) + period
+ * (week/month/quarter/year/custom), preset to this unit once the profile
+ * loads. The server intersects every pick with the unit's own branches.
+ */
+const pageScope = ref({ area: '', zone: '', branch: '' })
+const pageTime = ref({ preset: 'year' as const, from: '', to: '' })
+const timeTouched = ref(false)
+let scopePreset = false
+
+function presetWindow(preset: string): { from: string; to: string } {
+  const today = new Date()
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  const start = new Date(today)
+  if (preset === 'week') start.setDate(start.getDate() - start.getDay())
+  else if (preset === 'month') start.setDate(1)
+  else if (preset === 'quarter')
+    start.setMonth(start.getMonth() - (start.getMonth() % 3), 1)
+  else start.setFullYear(start.getFullYear(), 0, 1)
+  return { from: iso(start), to: iso(today) }
+}
+
+const profileQuery = computed(() => {
+  const query: Record<string, string> = {}
+  if (year.value) query.year = String(year.value)
+  if (timeTouched.value) {
+    const window =
+      pageTime.value.preset === 'custom'
+        ? { from: pageTime.value.from, to: pageTime.value.to }
+        : presetWindow(pageTime.value.preset)
+    if (window.from) query.from = window.from
+    if (window.to) query.to = window.to
+  }
+  if (pageScope.value.area) query.area = pageScope.value.area
+  if (pageScope.value.zone) query.zone = pageScope.value.zone
+  if (pageScope.value.branch) query.branch = pageScope.value.branch
+  return query
+})
 
 const {
   data: profile,
@@ -48,31 +78,25 @@ const {
   `profile-${kind.value}-${id.value}-${year.value ?? 'auto'}`,
   () =>
     api.get<HierarchyProfile>(`/api/profiles/${kind.value}/${id.value}`, {
-      query: {
-        ...(year.value ? { year: year.value } : {}),
-        ...(selectedBranches.value.length > 0
-          ? { branches: selectedBranches.value.join(',') }
-          : {}),
-      },
+      query: profileQuery.value,
     }),
-  { watch: [id, year, selectedBranches] },
+  { watch: [id, profileQuery] },
 )
+
+/** Preset the filter scope to this unit once (first profile load only). */
+watch(profile, (p: HierarchyProfile | null) => {
+  if (!p || scopePreset) return
+  scopePreset = true
+  pageScope.value = {
+    area: p.unitAreaId ?? '',
+    zone: p.unitZoneId ?? '',
+    branch: p.unitBranchId ?? '',
+  }
+})
 
 const canFinance = computed(() => permissions.can('branch_financial_records', 'read'))
 const canEvents = computed(() => permissions.can('events', 'read'))
 const canExpenses = computed(() => permissions.can('event_expenses', 'read'))
-
-const yearOptions = computed(() => {
-  const current = new Date().getUTCFullYear()
-  return [current, current - 1, current - 2, current - 3].map((y) => ({
-    label: String(y),
-    value: String(y),
-  }))
-})
-
-function pickYear(value: string): void {
-  year.value = Number(value)
-}
 
 const blessingsRows = computed(() => {
   const p = profile.value
@@ -192,42 +216,15 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         </div>
       </div>
 
-      <!-- Filter bar: year + branch subset (zone/area profiles). -->
-      <UCard class="mt-4">
-        <div class="flex flex-wrap items-end gap-3">
-          <UFormField label="Report year" class="w-36">
-            <USelect
-              :items="yearOptions"
-              value-key="value"
-              label-key="label"
-              :model-value="String(year ?? profile.year)"
-              class="w-full"
-              aria-label="Report year"
-              @update:model-value="pickYear"
-            />
-          </UFormField>
-          <UFormField
-            v-if="kind !== 'branch'"
-            label="Branches (empty = all)"
-            class="min-w-64 flex-1"
-          >
-            <EntitySelect
-              v-model="selectedBranches"
-              multiple
-              :items="branchSubsetOptions"
-              placeholder="All branches…"
-              aria-label="Filter by branches"
-            />
-          </UFormField>
-          <UButton
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-printer"
-            label="Print report"
-            @click="() => window.print()"
-          />
-        </div>
-      </UCard>
+      <!-- Filter bar (board Dec 2026): the shared location + period filters,
+           preset to this unit; the server intersects every pick. -->
+      <PageFilterBar
+        v-model:scope="pageScope"
+        v-model:time="pageTime"
+        show-time
+        class="mt-4"
+        @update:time="timeTouched = true"
+      />
 
       <!-- Overview + attendance + blessings + workers -->
       <div class="mt-6 grid gap-6 lg:grid-cols-3">

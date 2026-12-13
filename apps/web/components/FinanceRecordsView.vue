@@ -16,11 +16,13 @@ function queryParam(name: string): string | null {
 
 const status = ref(queryParam('status') ?? 'all')
 const branch = ref(queryParam('branch') ?? 'all')
+const zoneId = ref(queryParam('zone') ?? '')
+const areaId = ref(queryParam('area') ?? '')
 const month = ref(queryParam('month') ?? '')
 const page = ref(1)
 const limit = 25
 
-watch([status, branch, month], () => {
+watch([status, branch, month, zoneId, areaId], () => {
   page.value = 1
 })
 
@@ -38,6 +40,8 @@ const query = computed(() => ({
   limit,
   ...(status.value !== 'all' ? { status: status.value } : {}),
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
+  ...(zoneId.value ? { zone: zoneId.value } : {}),
+  ...(areaId.value ? { area: areaId.value } : {}),
   ...(month.value ? { month: month.value } : {}),
 }))
 
@@ -53,6 +57,20 @@ const { data, pending, error, refresh } = await useAsyncData(
 const branches = await useAsyncData('finance-records-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
+const zones = await useAsyncData('finance-records-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+)
+const areas = await useAsyncData('finance-records-areas', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/areas'),
+)
+const zoneOptions = computed(() => [
+  { label: 'All zones', value: '' },
+  ...(zones.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+const areaOptions = computed(() => [
+  { label: 'All areas', value: '' },
+  ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
 
 const rows = computed<FinancialRecordRow[]>(
   () => (data.value?.data as FinancialRecordRow[] | undefined) ?? [],
@@ -226,6 +244,20 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
           placeholder="Select branch…"
           class="w-full"
           aria-label="Filter by branch"
+        />
+        <EntitySelect
+          v-model="zoneId"
+          :items="zoneOptions"
+          placeholder="All zones"
+          class="w-full"
+          aria-label="Filter by zone"
+        />
+        <EntitySelect
+          v-model="areaId"
+          :items="areaOptions"
+          placeholder="All areas"
+          class="w-full"
+          aria-label="Filter by area"
         />
         <UInput v-model="month" type="month" aria-label="Filter by month" />
         <UButton

@@ -37,6 +37,8 @@ const departmentIds = ref<string[]>(queryParamArray('department'))
 const statuses = ref<string[]>(queryParamArray('status', ['active']))
 /** Dashboard deep-link filters (AFC-576): honoured by the list route. */
 const genders = ref<string[]>(queryParamArray('gender'))
+const zoneId = ref(queryParam('zone') ?? '')
+const areaId = ref(queryParam('area') ?? '')
 const ageBuckets = ref<string[]>(queryParamArray('age_bucket'))
 /** Family link filter: unlinked shows people with no household, linked
  * shows only people already in a family. */
@@ -172,6 +174,8 @@ watch(tagInput, (value: string) => {
 watch(
   [
     branchIds,
+    zoneId,
+    areaId,
     memberships,
     departmentIds,
     statuses,
@@ -277,6 +281,8 @@ const query = computed(() => ({
   limit: limit.value,
   ...(search.value ? { search: search.value } : {}),
   ...(branchIds.value.length > 0 ? { branch: branchIds.value.join(',') } : {}),
+  ...(zoneId.value ? { zone: zoneId.value } : {}),
+  ...(areaId.value ? { area: areaId.value } : {}),
   ...(memberships.value.length > 0
     ? { membership_status: memberships.value.join(',') }
     : {}),
@@ -315,6 +321,20 @@ watch(limit, (size: PageSize) => {
 const branches = await useAsyncData('people-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
+const zones = await useAsyncData('people-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+)
+const areas = await useAsyncData('people-areas', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/areas'),
+)
+const zoneOptions = computed(() => [
+  { label: 'All zones', value: '' },
+  ...(zones.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+const areaOptions = computed(() => [
+  { label: 'All areas', value: '' },
+  ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
 
 const departments = await useAsyncData('people-departments', () =>
   api.get<{ data: DepartmentRow[] }>('/api/departments'),
@@ -561,6 +581,20 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
           placeholder="All branches"
           class="w-full"
           aria-label="Filter by branch"
+        />
+        <EntitySelect
+          v-model="zoneId"
+          :items="zoneOptions"
+          placeholder="All zones"
+          class="w-full"
+          aria-label="Filter by zone"
+        />
+        <EntitySelect
+          v-model="areaId"
+          :items="areaOptions"
+          placeholder="All areas"
+          class="w-full"
+          aria-label="Filter by area"
         />
         <USelectMenu
           v-model="memberships"
