@@ -68,6 +68,18 @@ const {
 
 const studentRows = computed(() => students.value?.data ?? [])
 
+/** Pool shows only students whose age matches this class's band. */
+const poolRows = computed(() =>
+  studentRows.value.filter((person: PersonRow) => {
+    const cls = classRow.value
+    if (!cls || (cls.age_min == null && cls.age_max == null)) return true
+    if (person.age == null) return false
+    if (cls.age_min != null && person.age < cls.age_min) return false
+    if (cls.age_max != null && person.age > cls.age_max) return false
+    return true
+  }),
+)
+
 /** Enrolled students come from the class detail (join table, 0151). */
 const enrolledRows = computed(() => classRow.value?.enrolled ?? [])
 
@@ -364,7 +376,7 @@ function formatDate(value: string | null | undefined): string {
               class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
             >
               <li
-                v-for="student in studentRows"
+                v-for="student in poolRows"
                 :key="student.id"
                 class="flex items-center justify-between gap-3 py-2"
               >
@@ -394,7 +406,9 @@ function formatDate(value: string | null | undefined): string {
                 </span>
               </li>
             </ul>
-            <p v-else class="text-sm text-gray-500">No matching people in this branch.</p>
+            <p v-else class="text-sm text-gray-500">
+              No age-matching people in this branch for this class band.
+            </p>
             <div
               v-if="studentTotal > studentLimit"
               class="mt-3 flex items-center justify-between text-sm"
