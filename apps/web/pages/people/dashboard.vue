@@ -163,11 +163,16 @@ const {
   'people-summary',
   () =>
     api.get<{ data: PeopleSummary }>('/api/people/summary', {
-      query: allowedBranchIds.value
-        ? { branches: [...allowedBranchIds.value].join(',') }
-        : {},
+      query: {
+        ...(allowedBranchIds.value
+          ? { branches: [...allowedBranchIds.value].join(',') }
+          : {}),
+        ...(dashboardScope.value.bscs.length > 0
+          ? { bscs: dashboardScope.value.bscs.join(',') }
+          : {}),
+      },
     }),
-  { watch: [allowedBranchIds] },
+  { watch: [allowedBranchIds, () => dashboardScope.value.bscs] },
 )
 
 const summary = computed(() => summaryData.value?.data ?? null)

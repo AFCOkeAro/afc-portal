@@ -15,6 +15,9 @@ export interface PageScopeSelection {
   area: string
   zone: string
   branch: string
+  /** Optional dimensions (showCentres): '' = all. */
+  bsc?: string
+  centre?: string
 }
 
 export interface PageTimeSelection {
@@ -28,8 +31,10 @@ const props = withDefaults(
     scope: PageScopeSelection
     time?: PageTimeSelection | null
     showTime?: boolean
+    /** Show Bible Study Centre + Conference Centre selects (board Dec 2026). */
+    showCentres?: boolean
   }>(),
-  { time: null, showTime: false },
+  { time: null, showTime: false, showCentres: false },
 )
 
 const emit = defineEmits<{
@@ -64,10 +69,31 @@ const { data: zonesData } = await useAsyncData('pagefilter-zones', () =>
 const { data: branchesData } = await useAsyncData('pagefilter-branches', () =>
   loadList<NamedRow>('/api/branches'),
 )
+const { data: bscsData } = await useAsyncData(
+  'pagefilter-bscs',
+  (): Promise<NamedRow[]> =>
+    props.showCentres ? loadList<NamedRow>('/api/bscs') : Promise.resolve([]),
+)
+const { data: centresData } = await useAsyncData(
+  'pagefilter-centres',
+  (): Promise<NamedRow[]> =>
+    props.showCentres
+      ? loadList<NamedRow>('/api/conference-centres')
+      : Promise.resolve([]),
+)
 
 const areas = computed(() => areasData.value ?? [])
 const zones = computed(() => zonesData.value ?? [])
 const branches = computed(() => branchesData.value ?? [])
+
+const bscOptions = computed(() => [
+  { label: 'All Bible Study Centres', value: ALL },
+  ...toOptions(bscsData.value ?? []),
+])
+const centreOptions = computed(() => [
+  { label: 'All Conference Centres', value: ALL },
+  ...toOptions(centresData.value ?? []),
+])
 
 function toOptions(rows: NamedRow[]): Array<{ label: string; value: string }> {
   return rows.map((row) => ({
@@ -106,8 +132,8 @@ function setScope(patch: Partial<PageScopeSelection>): void {
   emit('update:scope', { ...props.scope, ...patch })
 }
 
-function scopeField(field: 'area' | 'zone' | 'branch'): string {
-  const value = props.scope[field]
+function scopeField(field: 'area' | 'zone' | 'branch' | 'bsc' | 'centre'): string {
+  const value = props.scope[field] ?? ''
   return value === '' ? ALL : value
 }
 
@@ -193,6 +219,28 @@ function setTime(patch: Partial<PageTimeSelection>): void {
           aria-label="Filter by branch"
           @update:model-value="
             setScope({ branch: $event === ALL ? '' : String($event ?? '') })
+          "
+        />
+      </UFormField>
+      <UFormField v-if="showCentres" label="Bible Study Centre">
+        <USelect
+          :model-value="scopeField('bsc')"
+          :items="bscOptions"
+          class="w-full"
+          aria-label="Filter by Bible Study Centre"
+          @update:model-value="
+            setScope({ bsc: $event === ALL ? '' : String($event ?? '') })
+          "
+        />
+      </UFormField>
+      <UFormField v-if="showCentres" label="Conference Centre">
+        <USelect
+          :model-value="scopeField('centre')"
+          :items="centreOptions"
+          class="w-full"
+          aria-label="Filter by Conference Centre"
+          @update:model-value="
+            setScope({ centre: $event === ALL ? '' : String($event ?? '') })
           "
         />
       </UFormField>

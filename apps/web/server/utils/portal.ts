@@ -276,6 +276,52 @@ export async function scopeZoneIds(
  * callers additionally intersect the requested value with the scope predicate,
  * so a scope that cannot be enumerated still returns empty, never foreign rows.
  */
+/**
+ * Resolve a zone/area pick to branch ids for collections that carry only a
+ * `branch` FK (board Dec 2026 audit). Fail-closed throughout: foreign zone /
+ * area ids are 403 via the same gates the dashboard uses; an unreadable
+ * register resolves to [] (matches nothing) rather than everything.
+ * Returns undefined when neither pick is present.
+ */
+export async function resolveZoneAreaBranchIds(
+  event: H3Event,
+  scope: PortalScope,
+  zone: string | undefined,
+  area: string | undefined,
+): Promise<string[] | undefined> {
+  if (!zone && !area) return undefined
+  requireZoneInScope(scope, zone, await scopeZoneIds(event, scope))
+  if (area && !scope.isArea && area !== scope.areaId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
+  try {
+    const rows = await directusFetch<{ data: Array<{ id: string | number }> }>(
+      event,
+      '/items/branches',
+      {
+        accessToken: scope.token,
+        query: {
+          fields: 'id',
+          limit: -1,
+          filter: mergeFilters(
+            zone ? { zone: { _eq: zone } } : undefined,
+            area ? { area: { _eq: area } } : undefined,
+          ),
+        },
+      },
+    )
+    return rows.data
+      .map((row) => String(row.id))
+      .filter((id) => scope.isArea || scope.branchIds.includes(id))
+  } catch {
+    return []
+  }
+}
+
 export function requireZoneInScope(
   scope: PortalScope,
   requested: string | null | undefined,
