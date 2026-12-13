@@ -43,6 +43,9 @@ export interface DepartmentMemberRow {
   role: string
   phone: string | null
   branch_name: string | null
+  /** The member's placement in this department (junction branch/zone). */
+  scope_branch_name: string | null
+  scope_zone_name: string | null
   membership_status: string
   status: string
   joined_at: string | null
@@ -50,6 +53,8 @@ export interface DepartmentMemberRow {
 
 export interface DepartmentDetail extends Department {
   branch_name: string | null
+  zone_name: string | null
+  area_name: string | null
   leader_name: string | null
   member_count: number
   members: DepartmentMemberRow[]
@@ -78,6 +83,8 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
       role: string | null
       joined_at: string | null
       status: string | null
+      branch: string | null
+      zone: string | null
     }[]
   }
   try {
@@ -95,11 +102,13 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
       role: string | null
       joined_at: string | null
       status: string | null
+      branch: string | null
+      zone: string | null
     }>(event, scope, 'people_departments', {
       filter: {
         _and: [{ departments: { _eq: id } }, { status: { _eq: 'active' } }],
       },
-      fields: ['id', 'people', 'role', 'joined_at', 'status'],
+      fields: ['id', 'people', 'role', 'joined_at', 'status', 'branch', 'zone'],
       limit: -1,
     })
   } catch (error) {
@@ -131,6 +140,24 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
   }
 
   const names = await branchNames(event, scope)
+  const zoneNames = new Map<string, string>()
+  const areaNames = new Map<string, string>()
+  try {
+    const [zoneRows, areaRows] = await Promise.all([
+      listItems<{ id: string | number; name: string }>(event, scope, 'zones', {
+        fields: ['id', 'name'],
+        limit: -1,
+      }),
+      listItems<{ id: string | number; name: string }>(event, scope, 'areas', {
+        fields: ['id', 'name'],
+        limit: -1,
+      }),
+    ])
+    for (const zone of zoneRows.data) zoneNames.set(String(zone.id), zone.name)
+    for (const area of areaRows.data) areaNames.set(String(area.id), area.name)
+  } catch {
+    // Labels only.
+  }
   const members: DepartmentMemberRow[] = []
   for (const [personId, person] of peopleById) {
     const link = linkByPerson.get(personId)
@@ -148,6 +175,8 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
       membership_status: String(person.membership_status ?? ''),
       status: String(person.status ?? ''),
       joined_at: link.joined_at,
+      scope_branch_name: link.branch ? (names.get(String(link.branch)) ?? null) : null,
+      scope_zone_name: link.zone ? (zoneNames.get(String(link.zone)) ?? null) : null,
     })
   }
   members.sort((a, b) => a.display_name.localeCompare(b.display_name))
@@ -192,6 +221,8 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
     branch_name: department.branch
       ? (names.get(String(department.branch)) ?? null)
       : null,
+    zone_name: department.zone ? (zoneNames.get(String(department.zone)) ?? null) : null,
+    area_name: department.area ? (areaNames.get(String(department.area)) ?? null) : null,
     leader_name: leaderName,
     member_count: members.length,
     members,

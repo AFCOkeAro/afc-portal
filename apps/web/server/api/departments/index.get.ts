@@ -163,10 +163,30 @@ export default defineEventHandler(async (event) => {
   }
 
   const names = await branchNames(event, scope)
+  const zoneNames = new Map<string, string>()
+  const areaNames = new Map<string, string>()
+  try {
+    const [zoneRows, areaRows] = await Promise.all([
+      listItems<{ id: string | number; name: string }>(event, scope, 'zones', {
+        fields: ['id', 'name'],
+        limit: -1,
+      }),
+      listItems<{ id: string | number; name: string }>(event, scope, 'areas', {
+        fields: ['id', 'name'],
+        limit: -1,
+      }),
+    ])
+    for (const zone of zoneRows.data) zoneNames.set(String(zone.id), zone.name)
+    for (const area of areaRows.data) areaNames.set(String(area.id), area.name)
+  } catch {
+    // Names are labels only; ids still differentiate the level.
+  }
   const rows: DepartmentRow[] = result.data.map((row) => ({
     ...(row as unknown as Department),
     id: String(row.id),
     branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
+    zone_name: row.zone ? (zoneNames.get(String(row.zone)) ?? null) : null,
+    area_name: row.area ? (areaNames.get(String(row.area)) ?? null) : null,
     leader_name: row.leader_person
       ? (leaderNames.get(String(row.leader_person)) ?? null)
       : null,

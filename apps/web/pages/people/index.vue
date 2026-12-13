@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS, isProfileVerificationDue, joinDateOf } from '@afc/shared'
+import { downloadXlsx, type XlsxSheetInput } from '~/utils/xlsx-writer'
 import type {
   BranchSummary,
   BscSummary,
@@ -133,6 +134,7 @@ const bulkHeadOptions = computed(() =>
 const PEOPLE_SORT_KEYS = [
   'person',
   'contact',
+  'email',
   'branch',
   'membership',
   'profile',
@@ -257,6 +259,7 @@ const compareCsvHref = computed(() => {
 const PEOPLE_SORT_FIELDS: Record<string, string[]> = {
   person: ['last_name', 'first_name'],
   contact: ['phone'],
+  email: ['email'],
   branch: ['branch'],
   membership: ['membership_status'],
   profile: ['profile_verified_at'],
@@ -624,19 +627,70 @@ watch(bscIds, (vals: string[]) => {
 const restricted = computed(() => permissions.hiddenFields(COLLECTIONS.people))
 
 /** Table columns (board Dec 2026): toggleable + exported with the filters. */
+function zoneNameForPerson(person: PersonRow): string {
+  if (!person.branch) return ''
+  const branch = branches.data.value?.find((b) => b.id === person.branch)
+  if (!branch?.zone) return ''
+  return zones.data.value?.find((z) => z.id === branch.zone)?.name ?? ''
+}
+
+/**
+ * Column catalogue (board Dec 2026): defaults show on screen; the rest are
+ * addable from the Columns menu and included in downloads when shown.
+ * Phone and Email are separate columns (table + export).
+ */
 const peopleColumns: TableColumnDef<PersonRow>[] = [
   { key: 'person', label: 'Person', value: (r) => fullName(r) },
-  {
-    key: 'contact',
-    label: 'Contact',
-    value: (r) => [r.phone, r.email].filter(Boolean).join(' · '),
-  },
+  { key: 'phone', label: 'Phone', value: (r) => r.phone ?? '' },
+  { key: 'email', label: 'Email', value: (r) => r.email ?? '' },
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
   { key: 'membership', label: 'Membership', value: (r) => r.membership_status },
   { key: 'joined', label: 'Joined', value: (r) => joinDateOf(r) ?? '' },
   { key: 'profileCheck', label: 'Profile check', value: (r) => profileCheckLabel(r) },
   { key: 'age', label: 'Age', value: (r) => r.age ?? '' },
   { key: 'status', label: 'Status', value: (r) => r.status },
+  {
+    key: 'zone',
+    label: 'Zone',
+    defaultVisible: false,
+    value: (r) => zoneNameForPerson(r),
+  },
+  {
+    key: 'departments',
+    label: 'Department',
+    defaultVisible: false,
+    value: (r) => (r.department_names ?? []).join(', '),
+  },
+  {
+    key: 'workerId',
+    label: 'Worker ID',
+    defaultVisible: false,
+    value: (r) => r.hq_worker_id ?? '',
+  },
+  {
+    key: 'recordId',
+    label: 'Record ID',
+    defaultVisible: false,
+    value: (r) => r.id,
+  },
+  {
+    key: 'gender',
+    label: 'Gender',
+    defaultVisible: false,
+    value: (r) => r.gender ?? '',
+  },
+  {
+    key: 'tags',
+    label: 'Tags',
+    defaultVisible: false,
+    value: (r) => personTags(r).join(', '),
+  },
+  {
+    key: 'dob',
+    label: 'Date of birth',
+    defaultVisible: false,
+    value: (r) => r.date_of_birth ?? '',
+  },
 ]
 const {
   visibleKeys: peopleVisibleKeys,
@@ -645,20 +699,173 @@ const {
 } = useColumnVisibility('people', peopleColumns)
 
 const exportingPeople = ref(false)
-/** Export exactly the filtered set (all pages) with the visible columns. */
+
+/** Fetch exactly the filtered set (all pages) through the scoped API. */
+async function fetchFilteredPeopleRows(): Promise<PersonRow[]> {
+  return fetchAllPages<PersonRow>((page) =>
+    api.get<Paginated<PersonRow>>('/api/people', {
+      query: { ...query.value, page, limit: 200 },
+    }),
+  )
+}
+
+interface CalcEntry {
+  name: string
+  count: number
+}
+interface CalcGroup {
+  title: string
+  entries: CalcEntry[]
+}
+
+const WORKER_RULES: Array<{ label: string; match: RegExp }> = [
+  { label: 'Ministers', match: /^minister(\s|$|\()/i },
+  { label: 'Teachers', match: /^teacher/i },
+  { label: 'Ushers', match: /^usher/i },
+  { label: 'Choristers', match: /^chorister/i },
+  { label: 'Altar Workers', match: /^altar\s+worker/i },
+  { label: 'Pastors', match: /^pastor/i },
+  { label: 'AVS workers', match: /^avs(\s|$|\()/i },
+]
+
+function countPeopleBy(rows: PersonRow[], key: (r: PersonRow) => string): CalcEntry[] {
+  const counts = new Map<string, number>()
+  for (const row of rows) {
+    const name = key(row) || '—'
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+}
+
+/**
+ * Calculations over a people set (board Dec 2026): headcounts by
+ * membership/gender/status/branch/zone and worker units (Ministers etc.,
+ * matched on the free-text worker_roles the same way profile totals do).
+ */
+function buildCalculations(rows: PersonRow[]): CalcGroup[] {
+  const workers = WORKER_RULES.map((rule) => ({
+    name: rule.label,
+    count: rows.filter((r) =>
+      (r.worker_roles ?? []).some((role) => rule.match.test(String(role).trimStart())),
+    ).length,
+  })).filter((entry) => entry.count > 0)
+  return [
+    {
+      title: 'Membership',
+      entries: countPeopleBy(rows, (r) =>
+        String(r.membership_status ?? '').replace(/_/g, ' '),
+      ),
+    },
+    { title: 'Gender', entries: countPeopleBy(rows, (r) => String(r.gender ?? '')) },
+    { title: 'Status', entries: countPeopleBy(rows, (r) => String(r.status ?? '')) },
+    ...(workers.length > 0 ? [{ title: 'Workers', entries: workers }] : []),
+    {
+      title: 'Branch',
+      entries: countPeopleBy(rows, (r) => r.branch_name ?? 'No branch'),
+    },
+    {
+      title: 'Zone',
+      entries: countPeopleBy(rows, (r) => zoneNameForPerson(r) || 'No zone'),
+    },
+  ]
+}
+
+const showCalculations = ref(false)
+const calcRows = ref<PersonRow[] | null>(null)
+const calcLoading = ref(false)
+const calcGroups = computed<CalcGroup[]>(() => buildCalculations(calcRows.value ?? []))
+
+watch(query, () => {
+  calcRows.value = null
+})
+
+async function loadCalculations(force = false): Promise<void> {
+  if (calcLoading.value) return
+  if (calcRows.value && !force) return
+  calcLoading.value = true
+  try {
+    calcRows.value = await fetchFilteredPeopleRows()
+  } finally {
+    calcLoading.value = false
+  }
+}
+
+function toggleCalculations(): void {
+  showCalculations.value = !showCalculations.value
+  if (showCalculations.value) void loadCalculations()
+}
+
+/** Flat CSV of the filtered set (visible columns) + calculation footer. */
 async function exportPeopleCsv(): Promise<void> {
   exportingPeople.value = true
+  exportOpen.value = false
   try {
-    const all = await fetchAllPages<PersonRow>((page) =>
-      api.get<Paginated<PersonRow>>('/api/people', {
-        query: { ...query.value, page, limit: 200 },
-      }),
-    )
+    const all = await fetchFilteredPeopleRows()
     const cols: TableColumnDef<PersonRow>[] = peopleVisibleColumns.value
+    const footer: Array<Array<string | number>> = [
+      [],
+      ['CALCULATIONS (filtered set)'],
+      ['Total people', all.length],
+    ]
+    for (const group of buildCalculations(all)) {
+      for (const entry of group.entries) {
+        footer.push([`${group.title} — ${entry.name}`, entry.count])
+      }
+    }
     downloadCsv(
       `people-${new Date().toISOString().slice(0, 10)}.csv`,
       cols.map((c) => c.label),
-      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+      [...all.map((r) => cols.map((c) => c.value?.(r) ?? '')), ...footer],
+    )
+  } finally {
+    exportingPeople.value = false
+  }
+}
+
+const exportOpen = ref(false)
+
+/** Grouped workbook: one sheet per branch/zone (or a single All sheet),
+ *  plus a Calculations sheet. Sheet names are sanitised in the writer. */
+async function exportPeopleXlsx(groupBy: 'all' | 'branch' | 'zone'): Promise<void> {
+  exportingPeople.value = true
+  exportOpen.value = false
+  try {
+    const all = await fetchFilteredPeopleRows()
+    const cols: TableColumnDef<PersonRow>[] = peopleVisibleColumns.value
+    const headers = cols.map((c) => c.label)
+    const toSheetRows = (rows: PersonRow[]) =>
+      rows.map((r) => cols.map((c) => String(c.value?.(r) ?? '')))
+    let sheets: XlsxSheetInput[]
+    if (groupBy === 'all') {
+      sheets = [{ name: 'All', header: headers, rows: toSheetRows(all) }]
+    } else {
+      const keyOf = (r: PersonRow) =>
+        groupBy === 'branch'
+          ? r.branch_name || 'No branch'
+          : zoneNameForPerson(r) || 'No zone'
+      const groups = new Map<string, PersonRow[]>()
+      for (const row of all) {
+        const key = keyOf(row)
+        const list = groups.get(key) ?? []
+        list.push(row)
+        groups.set(key, list)
+      }
+      sheets = [...groups.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([name, rows]) => ({ name, header: headers, rows: toSheetRows(rows) }))
+    }
+    sheets.unshift({
+      name: 'Calculations',
+      header: ['Group', 'Item', 'Count'],
+      rows: buildCalculations(all).flatMap((group) =>
+        group.entries.map((entry) => [group.title, entry.name, String(entry.count)]),
+      ),
+    })
+    downloadXlsx(
+      `people-${groupBy}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheets,
     )
   } finally {
     exportingPeople.value = false
@@ -869,12 +1076,63 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
         <UButton
           color="neutral"
           variant="outline"
-          icon="i-lucide-download"
-          label="Export CSV"
-          :loading="exportingPeople"
-          aria-label="Export filtered people as CSV"
-          @click="exportPeopleCsv"
+          icon="i-lucide-calculator"
+          label="Calculate"
+          :aria-expanded="showCalculations"
+          aria-label="Toggle calculations for the filtered set"
+          @click="toggleCalculations"
         />
+        <UPopover v-model:open="exportOpen">
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export"
+            :loading="exportingPeople"
+            aria-label="Export filtered people"
+          />
+          <template #content>
+            <div class="w-72 p-2">
+              <p
+                class="px-2 pb-1 text-xs font-bold uppercase tracking-wide text-gray-500"
+              >
+                Download filtered people
+              </p>
+              <UButton
+                block
+                variant="ghost"
+                class="justify-start"
+                icon="i-lucide-file-spreadsheet"
+                label="CSV (flat, shown columns + totals)"
+                @click="exportPeopleCsv"
+              />
+              <UButton
+                block
+                variant="ghost"
+                class="justify-start"
+                icon="i-lucide-table-properties"
+                label="Excel — one sheet (All)"
+                @click="exportPeopleXlsx('all')"
+              />
+              <UButton
+                block
+                variant="ghost"
+                class="justify-start"
+                icon="i-lucide-table-properties"
+                label="Excel — sheets by Branch"
+                @click="exportPeopleXlsx('branch')"
+              />
+              <UButton
+                block
+                variant="ghost"
+                class="justify-start"
+                icon="i-lucide-table-properties"
+                label="Excel — sheets by Zone"
+                @click="exportPeopleXlsx('zone')"
+              />
+            </div>
+          </template>
+        </UPopover>
       </div>
 
       <div
@@ -1118,6 +1376,65 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
         </section>
       </div>
 
+      <div
+        v-if="showCalculations"
+        class="mt-4 rounded-lg border border-gray-200 p-4 dark:border-gray-800"
+        aria-label="Calculations for the filtered people set"
+      >
+        <div class="flex items-center justify-between">
+          <h3
+            class="text-sm font-bold uppercase tracking-wide text-gray-700 dark:text-gray-200"
+          >
+            Calculations — filtered set
+            <span v-if="calcRows" class="font-medium text-gray-500">
+              ({{ calcRows.length }} people)
+            </span>
+          </h3>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            icon="i-lucide-refresh-cw"
+            label="Recount"
+            :loading="calcLoading"
+            aria-label="Recount calculations"
+            @click="loadCalculations(true)"
+          />
+        </div>
+        <p v-if="calcLoading" class="mt-3 flex items-center gap-2 text-sm text-gray-500">
+          <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
+          Counting the filtered set…
+        </p>
+        <div v-else-if="calcRows" class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <section v-for="group in calcGroups" :key="group.title">
+            <h4
+              class="mb-1 text-xs font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+            >
+              {{ group.title }}
+            </h4>
+            <ul class="space-y-0.5 text-sm">
+              <li
+                v-for="entry in group.entries"
+                :key="entry.name"
+                class="flex items-center justify-between gap-3"
+              >
+                <span class="truncate">{{ entry.name }}</span>
+                <span class="tabular-nums text-gray-600 dark:text-gray-300">
+                  {{ formatInt(entry.count) }}
+                  <span class="text-xs text-gray-400">
+                    ({{
+                      calcRows.length > 0
+                        ? Math.round((entry.count / calcRows.length) * 100)
+                        : 0
+                    }}%)
+                  </span>
+                </span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </div>
+
       <div v-if="compare" class="mt-4">
         <div class="flex items-center justify-between">
           <h2 class="text-base font-semibold">
@@ -1265,9 +1582,17 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 @sort="togglePeopleSort"
               />
               <SortableTh
-                v-if="personColumnVisible('contact')"
-                label="Contact"
+                v-if="personColumnVisible('phone')"
+                label="Phone"
                 sort-key="contact"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="togglePeopleSort"
+              />
+              <SortableTh
+                v-if="personColumnVisible('email')"
+                label="Email"
+                sort-key="email"
                 :active-key="sortKey"
                 :direction="sortDir"
                 @sort="togglePeopleSort"
@@ -1320,6 +1645,30 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 :direction="sortDir"
                 @sort="togglePeopleSort"
               />
+              <th v-if="personColumnVisible('zone')" class="px-3 py-2 font-medium">
+                Zone
+              </th>
+              <th v-if="personColumnVisible('departments')" class="px-3 py-2 font-medium">
+                Department
+              </th>
+              <th v-if="personColumnVisible('workerId')" class="px-3 py-2 font-medium">
+                Worker ID
+              </th>
+              <th v-if="personColumnVisible('recordId')" class="px-3 py-2 font-medium">
+                Record ID
+              </th>
+              <th v-if="personColumnVisible('gender')" class="px-3 py-2 font-medium">
+                Gender
+              </th>
+              <th v-if="personColumnVisible('tags')" class="px-3 py-2 font-medium">
+                Tags
+              </th>
+              <th
+                v-if="showDob && personColumnVisible('dob')"
+                class="px-3 py-2 font-medium"
+              >
+                Date of birth
+              </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -1379,13 +1728,23 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 </div>
               </td>
               <td
-                v-if="personColumnVisible('contact')"
+                v-if="personColumnVisible('phone')"
+                class="px-3 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300"
+              >
+                <ContactLinks :phone="person.phone" />
+              </td>
+              <td
+                v-if="personColumnVisible('email')"
                 class="px-3 py-3 text-gray-600 dark:text-gray-300"
               >
-                <p><ContactLinks :phone="person.phone" /></p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
-                  {{ person.email || '' }}
-                </p>
+                <a
+                  v-if="person.email"
+                  :href="`mailto:${person.email}`"
+                  class="underline-offset-2 hover:underline"
+                >
+                  {{ person.email }}
+                </a>
+                <span v-else>—</span>
               </td>
               <td
                 v-if="personColumnVisible('branch')"
@@ -1422,6 +1781,48 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 >
                   {{ person.status }}
                 </UBadge>
+              </td>
+              <td
+                v-if="personColumnVisible('zone')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ zoneNameForPerson(person) || '—' }}
+              </td>
+              <td
+                v-if="personColumnVisible('departments')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ (person.department_names ?? []).join(', ') || '—' }}
+              </td>
+              <td
+                v-if="personColumnVisible('workerId')"
+                class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+              >
+                {{ person.hq_worker_id ?? '—' }}
+              </td>
+              <td
+                v-if="personColumnVisible('recordId')"
+                class="px-3 py-3 font-mono text-xs break-all text-gray-500 dark:text-gray-400"
+              >
+                {{ person.id }}
+              </td>
+              <td
+                v-if="personColumnVisible('gender')"
+                class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+              >
+                {{ person.gender || '—' }}
+              </td>
+              <td
+                v-if="personColumnVisible('tags')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ personTags(person).join(', ') || '—' }}
+              </td>
+              <td
+                v-if="showDob && personColumnVisible('dob')"
+                class="px-3 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300"
+              >
+                {{ person.date_of_birth?.slice(0, 10) || '—' }}
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton

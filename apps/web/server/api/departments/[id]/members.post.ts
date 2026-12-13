@@ -33,18 +33,35 @@ export default defineEventHandler(async (event) => {
   let existing: { data: Record<string, unknown>[] }
   let personId: string
   let role: string
+  let linkBranch: string | null = null
+  let linkZone: string | null = null
   try {
-    await findScopedItem(event, scope, 'departments', id, {
-      fields: ['id'],
-      scope: departmentScopeFilter(scope),
-    })
+    const department = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'departments',
+      id,
+      {
+        fields: ['id', 'branch', 'zone'],
+        scope: departmentScopeFilter(scope),
+      },
+    )
+    linkBranch = department.branch ? String(department.branch) : null
+    linkZone = department.zone ? String(department.zone) : null
 
     const parsed = departmentMemberLinkSchema.safeParse(await readBody(event))
     if (!parsed.success) throwValidation(parsed.error)
     personId = parsed.data.person
     role = parsed.data.role
 
-    await findScopedItem(event, scope, 'people', personId, { fields: ['id'] })
+    const personRow = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'people',
+      personId,
+      { fields: ['id', 'branch'] },
+    )
+    if (!linkBranch && personRow.branch) linkBranch = String(personRow.branch)
 
     existing = await listItems<Record<string, unknown>>(
       event,
@@ -107,6 +124,10 @@ export default defineEventHandler(async (event) => {
         role,
         joined_at: new Date().toISOString().slice(0, 10),
         status: 'active',
+        // Denormalised placement: differentiates branch/zone leaders on
+        // the same department row (board Dec 2026).
+        branch: linkBranch,
+        zone: linkZone,
       },
     )
     return {

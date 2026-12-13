@@ -9,6 +9,7 @@ import {
 import {
   ageFromDob,
   branchNames,
+  can,
   getPortalScope,
   isHidden,
   listItems,
@@ -415,6 +416,70 @@ export default defineEventHandler(async (event) => {
         : ageFromDob(record.date_of_birth as string | null | undefined),
     }) as unknown as PersonRow
   })
+
+  // Department enrichment (board Dec 2026): active department names per
+  // person for the list's Department column/export. Best-effort: callers
+  // without both junction grants simply get empty lists, never an error.
+  if (
+    rows.length > 0 &&
+    can(scope, 'people_departments', 'read') &&
+    can(scope, 'departments', 'read')
+  ) {
+    try {
+      const personIds = rows.map((row) => row.id)
+      const links = await listItems<{
+        people: string | null
+        departments: string | null
+      }>(event, scope, 'people_departments', {
+        filter: {
+          _and: [{ people: { _in: personIds } }, { status: { _eq: 'active' } }],
+        },
+        fields: ['people', 'departments'],
+        limit: -1,
+      })
+      const departmentIds = [
+        ...new Set(
+          links.data
+            .map((link) => link.departments)
+            .filter(
+              (value): value is string => typeof value === 'string' && value.length > 0,
+            ),
+        ),
+      ]
+      const departmentNames = new Map<string, string>()
+      if (departmentIds.length > 0) {
+        const departments = await listItems<{ id: string | number; name: string }>(
+          event,
+          scope,
+          'departments',
+          {
+            filter: { id: { _in: departmentIds } },
+            fields: ['id', 'name'],
+            limit: departmentIds.length,
+          },
+        )
+        for (const department of departments.data) {
+          departmentNames.set(String(department.id), department.name)
+        }
+      }
+      const byPerson = new Map<string, string[]>()
+      for (const link of links.data) {
+        if (!link.people || !link.departments) continue
+        const name = departmentNames.get(String(link.departments))
+        if (!name) continue
+        const list = byPerson.get(String(link.people)) ?? []
+        if (!list.includes(name)) list.push(name)
+        byPerson.set(String(link.people), list)
+      }
+      for (const row of rows) {
+        row.department_names = (byPerson.get(row.id) ?? []).sort((a, b) =>
+          a.localeCompare(b),
+        )
+      }
+    } catch {
+      // Enrichment only: the list itself already succeeded.
+    }
+  }
 
   return { data: rows, meta: result.meta }
 })

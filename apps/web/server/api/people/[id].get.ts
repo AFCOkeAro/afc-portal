@@ -175,20 +175,54 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
         ),
     ),
   ]
-  const membershipDepartments = new Map<string, string>()
+  const membershipDepartments = new Map<
+    string,
+    {
+      name: string
+      branch: string | null
+      zone: string | null
+      area: string | null
+    }
+  >()
+  const membershipZoneNames = new Map<string, string>()
+  const membershipAreaNames = new Map<string, string>()
   if (membershipDepartmentIds.length > 0) {
-    const departments = await listItems<{ id: string | number; name: string }>(
-      event,
-      scope,
-      'departments',
-      {
-        filter: { id: { _in: membershipDepartmentIds } },
-        fields: ['id', 'name'],
-        limit: membershipDepartmentIds.length,
-      },
-    )
+    const departments = await listItems<{
+      id: string | number
+      name: string
+      branch: string | null
+      zone: string | null
+      area: string | null
+    }>(event, scope, 'departments', {
+      filter: { id: { _in: membershipDepartmentIds } },
+      fields: ['id', 'name', 'branch', 'zone', 'area'],
+      limit: membershipDepartmentIds.length,
+    })
     for (const department of departments.data) {
-      membershipDepartments.set(String(department.id), department.name)
+      membershipDepartments.set(String(department.id), {
+        name: department.name,
+        branch: department.branch ? String(department.branch) : null,
+        zone: department.zone ? String(department.zone) : null,
+        area: department.area ? String(department.area) : null,
+      })
+    }
+    try {
+      const [zoneRows, areaRows] = await Promise.all([
+        listItems<{ id: string | number; name: string }>(event, scope, 'zones', {
+          fields: ['id', 'name'],
+          limit: -1,
+        }),
+        listItems<{ id: string | number; name: string }>(event, scope, 'areas', {
+          fields: ['id', 'name'],
+          limit: -1,
+        }),
+      ])
+      for (const zone of zoneRows.data)
+        membershipZoneNames.set(String(zone.id), zone.name)
+      for (const area of areaRows.data)
+        membershipAreaNames.set(String(area.id), area.name)
+    } catch {
+      // Labels only.
     }
   }
   const timeline: PersonTimelineItem[] = []
@@ -335,14 +369,24 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
     household_name: householdRows.data[0]?.name ?? null,
     departments: memberships.data.flatMap((link) => {
       if (!link.departments) return []
-      const name = membershipDepartments.get(String(link.departments))
-      if (!name) return []
+      const department = membershipDepartments.get(String(link.departments))
+      if (!department) return []
       return [
         {
           id: String(link.departments),
-          name,
+          name: department.name,
           role: String(link.role ?? 'member'),
           joined_at: link.joined_at,
+          branch: department.branch,
+          zone: department.zone,
+          area: department.area,
+          branch_name: department.branch ? (names.get(department.branch) ?? null) : null,
+          zone_name: department.zone
+            ? (membershipZoneNames.get(department.zone) ?? null)
+            : null,
+          area_name: department.area
+            ? (membershipAreaNames.get(department.area) ?? null)
+            : null,
         },
       ]
     }),

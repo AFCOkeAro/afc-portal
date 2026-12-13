@@ -35,10 +35,11 @@ export default defineEventHandler(async (event) => {
     'departments',
     id,
     {
-      fields: ['id'],
+      fields: ['id', 'branch', 'zone'],
     },
   )
-  void row
+  const deptBranch = row.branch ? String(row.branch) : null
+  const deptZone = row.zone ? String(row.zone) : null
 
   const patch: Record<string, unknown> = {}
   if (form.name !== undefined) patch.name = form.name
@@ -53,7 +54,15 @@ export default defineEventHandler(async (event) => {
       : row
 
   if (form.leader_person !== undefined && form.leader_person !== null) {
-    await findScopedItem(event, scope, 'people', form.leader_person, { fields: ['id'] })
+    const leaderPerson = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'people',
+      form.leader_person,
+      { fields: ['id', 'branch'] },
+    )
+    const leaderBranch =
+      deptBranch ?? (leaderPerson.branch ? String(leaderPerson.branch) : null)
     const leaders = await listItems<Record<string, unknown>>(
       event,
       scope,
@@ -102,6 +111,8 @@ export default defineEventHandler(async (event) => {
         role: 'leader',
         joined_at: new Date().toISOString().slice(0, 10),
         status: 'active',
+        branch: leaderBranch,
+        zone: deptZone,
       })
     }
   }
