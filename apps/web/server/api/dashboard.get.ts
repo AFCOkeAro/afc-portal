@@ -277,20 +277,23 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     typeof rawQuery.bsc === 'string' && rawQuery.bsc !== '' ? rawQuery.bsc : null
   const filterCentre =
     typeof rawQuery.centre === 'string' && rawQuery.centre !== '' ? rawQuery.centre : null
+  let pickedBscName: string | null = null
+  let pickedCentreName: string | null = null
   if (filterBsc || filterCentre) {
     const picked = new Set<string>()
     try {
       if (filterBsc) {
-        const rows = await listItems<{ parent_branch: string | null }>(
+        const rows = await listItems<{ parent_branch: string | null; name: string }>(
           event,
           scope,
           'bible_study_centres',
           {
             filter: { id: { _eq: filterBsc } },
-            fields: ['parent_branch'],
+            fields: ['parent_branch', 'name'],
             limit: 1,
           },
         )
+        pickedBscName = rows.data[0]?.name ?? null
         const branchId = rows.data[0]?.parent_branch
         if (branchId) picked.add(String(branchId))
       }
@@ -308,6 +311,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           },
         )
         const centreName = named.data[0]?.name
+        pickedCentreName = centreName ?? null
         if (centreName) {
           const rows = await listItems<{ branch: string | null }>(
             event,
@@ -1172,7 +1176,17 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         .map((id) => names.get(id) ?? id)
         .filter(Boolean)
         .join(', ') || 'No branch'
-  const label = hasRequestFilter ? `${baseLabel} (filtered)` : baseLabel
+  const centreLabel =
+    filterCentre && pickedCentreName
+      ? `${pickedCentreName} Conference Centre`
+      : filterBsc
+        ? `${pickedBscName ?? 'Bible Study Centre'} Bible Study Centre`
+        : null
+  const label =
+    centreLabel ??
+    (hasRequestFilter || filterBsc || filterCentre
+      ? `${baseLabel} (filtered)`
+      : baseLabel)
 
   const warnings: BranchSectionWarning[] = []
   for (const section of [
