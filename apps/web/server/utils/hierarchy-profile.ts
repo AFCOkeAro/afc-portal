@@ -32,6 +32,8 @@ export interface ProfileUnitRow {
   quarters: number[]
   priorQuarters: number[]
   growthPct: number | null
+  compareQuarters: number[] | null
+  compareGrowthPct: number | null
   newcomers: number
   worshipSessions: number
 }
@@ -104,6 +106,7 @@ export interface HierarchyProfile {
   priorYear: number
   from: string
   to: string
+  compare: { from: string; to: string; year: number } | null
   unitAreaId: string | null
   unitZoneId: string | null
   unitBranchId: string | null
@@ -129,6 +132,9 @@ export interface HierarchyProfile {
     frequency: number
     quarters: number[]
     priorQuarters: number[]
+    compareAvg: number | null
+    compareGrowthPct: number | null
+    compareQuarters: number[] | null
   }
   blessings: {
     salvation: number
@@ -288,6 +294,7 @@ export async function buildHierarchyProfile(
   requestedYear?: number,
   requestedBranches?: string[],
   requestedWindow?: { from: string; to: string },
+  requestedCompareYear?: number,
 ): Promise<HierarchyProfile> {
   const warnings: Array<{ section: string; code: string }> = []
   const names = await branchNames(event, scope).catch(() => new Map<string, string>())
@@ -478,7 +485,8 @@ export async function buildHierarchyProfile(
 
   // Branch subset (profile filter bar): intersect with the unit's own
   // branches — ids outside the unit simply drop out (fail-closed).
-  if (requestedBranches && requestedBranches.length > 0) {
+  const subsetActive = requestedBranches !== undefined
+  if (requestedBranches) {
     const wanted = new Set(requestedBranches)
     branchIds = branchIds.filter((branchId) => wanted.has(branchId))
   }
@@ -528,6 +536,19 @@ export async function buildHierarchyProfile(
   const priorFrom = new Date(new Date(`${priorTo}T00:00:00Z`).getTime() - windowLengthMs)
     .toISOString()
     .slice(0, 10)
+  const compareWindow = requestedCompareYear
+    ? (() => {
+        const shiftYear = (iso: string): string => {
+          const md = iso.slice(5)
+          const y = requestedCompareYear
+          const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)
+          return `${y}-${md === '02-29' && !leap ? '02-28' : md}`
+        }
+        return { from: shiftYear(windowFrom), to: shiftYear(windowTo), year: requestedCompareYear }
+      })()
+    : null
+  const fetchFrom =
+    compareWindow && compareWindow.from < priorFrom ? compareWindow.from : priorFrom
   const effYear = Number(windowTo.slice(0, 4))
   const effPriorYear = Number(priorFrom.slice(0, 4))
   const inWindow = (date: string, from: string, to: string): boolean =>
@@ -536,8 +557,8 @@ export async function buildHierarchyProfile(
   // ---- sessions (chunked) ----
   const sessionFilter =
     kind === 'branch'
-      ? { branch: { _in: branchIds }, session_date: { _gte: priorFrom } }
-      : { session_date: { _gte: priorFrom } }
+      ? { branch: { _in: branchIds }, session_date: { _gte: fetchFrom } }
+      : { session_date: { _gte: fetchFrom } }
   let sessions: SessionRow[] = []
   try {
     sessions = await readAll<SessionRow>(event, scope, 'attendance_sessions', {
@@ -550,6 +571,8 @@ export async function buildHierarchyProfile(
   }
 
   const branchSet = new Set(branchIds)
+  const inScopeBranch = (branch: unknown): boolean =>
+    subsetActive ? branchSet.has(String(branch)) : !branch || branchSet.has(String(branch))
   const byBranchSessions = new Map<string, SessionRow[]>()
   for (const s of sessions) {
     if (!s.branch || !branchSet.has(String(s.branch))) continue
@@ -584,11 +607,14 @@ export async function buildHierarchyProfile(
     return [counters[1], counters[2], counters[3], counters[4]]
   }
 
-  const scopeSessions = sessions.filter(
-    (s) => !s.branch || branchSet.has(String(s.branch)),
-  )
+  const scopeSessions = sessions.filter((s) => inScopeBranch(s.branch))
   const cur = sumWindow(scopeSessions, windowFrom, windowTo)
   const prior = sumWindow(scopeSessions, priorFrom, priorTo)
+  const cmp = compareWindow
+    ? sumWindow(scopeSessions, compareWindow.from, compareWindow.to)
+    : null
+  const cmpAvg = cmp && cmp.frequency > 0 ? Math.round(cmp.total / cmp.frequency) : null
+  const curAvg = cur.frequency > 0 ? Math.round(cur.total / cur.frequency) : null
   // last Sunday = the most recent session with a headcount in the window
   const lastSunday = scopeSessions
     .filter((s) => Number(s.headcount_total ?? 0) > 0)
@@ -622,9 +648,7 @@ export async function buildHierarchyProfile(
     other: 0,
     total: 0,
   })
-  const scopeBlessings = blessings.filter(
-    (b) => !b.branch || branchSet.has(String(b.branch)),
-  )
+  const scopeBlessings = blessings.filter((b) => inScopeBranch(b.branch))
   const perBranchBlessings = new Map<string, ProfileBlessingBranch>()
   const blessingTotals = blankBranch()
   blessingTotals.branch = rootName
@@ -656,7 +680,7 @@ export async function buildHierarchyProfile(
   } catch {
     warnings.push({ section: 'people', code: 'people_unavailable' })
   }
-  const scopePeople = people.filter((p) => !p.branch || branchSet.has(String(p.branch)))
+  const scopePeople = people.filter((p) => inScopeBranch(p.branch))
 
   const workerBranches = new Map<string, ProfileWorkerBranch>()
   const workerTotals = {
@@ -755,8 +779,12 @@ export async function buildHierarchyProfile(
       const childSessions = byBranchSessions.get(childId) ?? []
       const curQ = quartersInWindow(childSessions, windowFrom, windowTo)
       const priorQ = quartersInWindow(childSessions, priorFrom, priorTo)
+      const cmpQ = compareWindow
+        ? quartersInWindow(childSessions, compareWindow.from, compareWindow.to)
+        : null
       const curTotal = curQ.reduce((a, b) => a + b, 0)
       const priorTotal = priorQ.reduce((a, b) => a + b, 0)
+      const cmpTotal = cmpQ ? cmpQ.reduce((a, b) => a + b, 0) : 0
       let pastorName: string | null = null
       if (child.pastor) {
         try {
@@ -785,6 +813,8 @@ export async function buildHierarchyProfile(
         quarters: curQ,
         priorQuarters: priorQ,
         growthPct: growthPct(curTotal, priorTotal),
+        compareQuarters: cmpQ,
+        compareGrowthPct: cmpQ ? growthPct(curTotal, cmpTotal) : null,
         newcomers: newcomersByBranch.get(childId) ?? 0,
         worshipSessions: curTotal,
       })
@@ -793,84 +823,82 @@ export async function buildHierarchyProfile(
     warnings.push({ section: 'branches', code: 'branches_unavailable' })
   }
 
-  // ---- conference centres (zone/area) ----
+  // ---- conference centres (filtered branches only) ----
   const conferenceCentres: ProfileConferenceCentre[] = []
   try {
-    const centres = await readAll<Record<string, unknown>>(
-      event,
-      scope,
-      'conference_centres',
-      {
-        filter:
-          kind === 'zone'
-            ? { zone: { _eq: id }, status: { _eq: 'active' } }
-            : { status: { _eq: 'active' } },
-        fields: [
-          'id',
-          'name',
-          'zone',
-          'branch',
-          'location',
-          'year_started',
-          'leader',
-          'avs_coordinator',
-          'elementary_superintendent',
-          'status',
-        ],
-        sort: 'name',
-      },
-    )
-    // Import shape: one row per (centre, branch) pair. The centre's average
-    // attendance spans all its branch rows, not just the anchor.
-    const branchesByCentre = new Map<string, string[]>()
-    for (const centre of centres) {
-      const centreName = String(centre.name)
-      const branchId = centre.branch ? String(centre.branch) : null
-      if (branchId && branchSet.has(branchId)) {
-        const list = branchesByCentre.get(centreName) ?? []
-        if (!list.includes(branchId)) list.push(branchId)
-        branchesByCentre.set(centreName, list)
-      }
-    }
-    const sessionsByCentre = new Map<string, SessionRow[]>()
-    for (const [centreName, branchList] of branchesByCentre) {
-      const merged: SessionRow[] = []
-      for (const branchId of branchList) {
-        merged.push(...(byBranchSessions.get(branchId) ?? []))
-      }
-      sessionsByCentre.set(centreName, merged)
-    }
-    for (const centre of centres) {
-      const centreName = String(centre.name)
-      const centreBranchId = centre.branch ? String(centre.branch) : null
-      let centreBranchName: string | null = null
-      if (centreBranchId && names.has(centreBranchId))
-        centreBranchName = names.get(centreBranchId) ?? null
-      // avg attendance for the centre = across all its branch rows
-      let avg: number | null = null
-      const centreSessions = sessionsByCentre.get(centreName)
-      if (centreSessions) {
-        const c = sumWindow(centreSessions, windowFrom, windowTo)
-        avg = c.frequency > 0 ? Math.round(c.total / c.frequency) : null
-      }
-      const leaderName = await resolvePersonName(event, scope, centre.leader)
-      const avsName = await resolvePersonName(event, scope, centre.avs_coordinator)
-      const elemName = await resolvePersonName(
+    if (branchIds.length > 0) {
+      const centres = await readAll<Record<string, unknown>>(
         event,
         scope,
-        centre.elementary_superintendent,
+        'conference_centres',
+        {
+          filter: { branch: { _in: branchIds }, status: { _eq: 'active' } },
+          fields: [
+            'id',
+            'name',
+            'zone',
+            'branch',
+            'location',
+            'year_started',
+            'leader',
+            'avs_coordinator',
+            'elementary_superintendent',
+            'status',
+          ],
+          sort: 'name',
+        },
       )
-      conferenceCentres.push({
-        id: String(centre.id),
-        centre: String(centre.name),
-        branches: centreBranchName ? [centreBranchName] : [],
-        leaderName,
-        avsCoordinatorName: avsName,
-        elementarySuptName: elemName,
-        yearStarted: typeof centre.year_started === 'number' ? centre.year_started : null,
-        location: (centre.location as string | null) ?? null,
-        avgAttendance: avg,
-      })
+      // Import shape: one row per (centre, branch) pair. The centre's average
+      // attendance spans all its branch rows inside the filtered set.
+      const branchesByCentre = new Map<string, string[]>()
+      const firstRowByCentre = new Map<string, Record<string, unknown>>()
+      for (const centre of centres) {
+        const centreName = String(centre.name)
+        if (!firstRowByCentre.has(centreName)) firstRowByCentre.set(centreName, centre)
+        const branchId = centre.branch ? String(centre.branch) : null
+        if (branchId && branchSet.has(branchId)) {
+          const list = branchesByCentre.get(centreName) ?? []
+          if (!list.includes(branchId)) list.push(branchId)
+          branchesByCentre.set(centreName, list)
+        }
+      }
+      const sessionsByCentre = new Map<string, SessionRow[]>()
+      for (const [centreName, branchList] of branchesByCentre) {
+        const merged: SessionRow[] = []
+        for (const branchId of branchList) {
+          merged.push(...(byBranchSessions.get(branchId) ?? []))
+        }
+        sessionsByCentre.set(centreName, merged)
+      }
+      for (const [centreName, centre] of firstRowByCentre) {
+        const branchList = branchesByCentre.get(centreName) ?? []
+        if (branchList.length === 0) continue
+        let avg: number | null = null
+        const centreSessions = sessionsByCentre.get(centreName)
+        if (centreSessions) {
+          const c = sumWindow(centreSessions, windowFrom, windowTo)
+          avg = c.frequency > 0 ? Math.round(c.total / c.frequency) : null
+        }
+        const leaderName = await resolvePersonName(event, scope, centre.leader)
+        const avsName = await resolvePersonName(event, scope, centre.avs_coordinator)
+        const elemName = await resolvePersonName(
+          event,
+          scope,
+          centre.elementary_superintendent,
+        )
+        conferenceCentres.push({
+          id: String(centre.id),
+          centre: centreName,
+          branches: branchList.map((branchId) => names.get(branchId) ?? branchId),
+          leaderName,
+          avsCoordinatorName: avsName,
+          elementarySuptName: elemName,
+          yearStarted: typeof centre.year_started === 'number' ? centre.year_started : null,
+          location: (centre.location as string | null) ?? null,
+          avgAttendance: avg,
+        })
+      }
+      conferenceCentres.sort((a, b) => a.centre.localeCompare(b.centre))
     }
   } catch {
     warnings.push({ section: 'conference', code: 'conference_unavailable' })
@@ -885,12 +913,13 @@ export async function buildHierarchyProfile(
       scope,
       'outreach_locations',
       {
-        filter: kind === 'area' ? undefined : { branch: { _in: branchIds } },
+        filter: { branch: { _in: branchIds } },
         fields: ['id', 'branch', 'category', 'name'],
       },
     )
     const avsMap = new Map<string, ProfileAvsBranch>()
     for (const loc of locations) {
+      if (!loc.branch || !branchSet.has(String(loc.branch))) continue
       const category = String(loc.category ?? 'other')
       if (category === 'primary_school') outreach.primary += 1
       else if (category === 'secondary_school') outreach.secondary += 1
@@ -1199,6 +1228,9 @@ export async function buildHierarchyProfile(
     priorYear: effPriorYear,
     from: windowFrom,
     to: windowTo,
+    compare: compareWindow
+      ? { from: compareWindow.from, to: compareWindow.to, year: compareWindow.year }
+      : null,
     unitAreaId,
     unitZoneId,
     unitBranchId,
@@ -1214,6 +1246,11 @@ export async function buildHierarchyProfile(
       frequency: cur.frequency,
       quarters: quartersInWindow(scopeSessions, windowFrom, windowTo),
       priorQuarters: quartersInWindow(scopeSessions, priorFrom, priorTo),
+      compareAvg: cmpAvg,
+      compareGrowthPct: cmp ? growthPct(curAvg, cmpAvg) : null,
+      compareQuarters: compareWindow
+        ? quartersInWindow(scopeSessions, compareWindow.from, compareWindow.to)
+        : null,
     },
     blessings: {
       salvation: blessingTotals.salvation,
