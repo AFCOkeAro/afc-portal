@@ -178,7 +178,7 @@ const { data: registerClassesData } = await useAsyncData(
 )
 const registerClasses = computed(() => registerClassesData.value?.data ?? [])
 
-const { data: recentRegistersData } = await useAsyncData(
+const { data: recentRegistersData, refresh: refreshRegisters } = await useAsyncData(
   'sunday-school-recent-registers',
   () =>
     api.get<{
@@ -193,6 +193,31 @@ const { data: recentRegistersData } = await useAsyncData(
     }>('/api/sunday-school/registers', { query: { limit: 10 } }),
 )
 const recentRegisters = computed(() => recentRegistersData.value?.data ?? [])
+
+const runningGraduations = ref(false)
+const graduationMessage = ref('')
+async function runGraduations(): Promise<void> {
+  runningGraduations.value = true
+  graduationMessage.value = ''
+  try {
+    const res = await api.post<{
+      data: {
+        moved: Array<{ person: string; from: string; to: string; age: number }>
+        stuck: Array<{ person: string; reason: string }>
+      }
+    }>('/api/sunday-school/graduation', {
+      branch: branch.value !== 'all' ? branch.value : undefined,
+    })
+    const moved = res.data.moved.length
+    const stuck = res.data.stuck.length
+    graduationMessage.value = `Graduations checked: ${moved} moved to their next class${stuck > 0 ? `, ${stuck} could not be placed (no matching class or no date of birth)` : ''}.`
+    await Promise.all([refresh(), refreshRegisters()])
+  } catch (error) {
+    graduationMessage.value = (error as Error).message
+  } finally {
+    runningGraduations.value = false
+  }
+}
 
 async function openRegister(classId: string): Promise<void> {
   openingRegister.value = classId
@@ -306,6 +331,10 @@ async function openRegister(classId: string): Promise<void> {
         title="Could not create the class"
         :description="createClassError"
       />
+      <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        Tip: bands are flexible — one combined Junior+Senior class (ages 13+) or a single
+        Elementary class (2–12) works; its teacher is mapped per Sunday on the register.
+      </p>
       <div class="mt-3 flex gap-2">
         <UButton
           label="Create class"
@@ -467,6 +496,16 @@ async function openRegister(classId: string): Promise<void> {
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="font-semibold">Sunday registers</h2>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-graduation-cap"
+              label="Run graduations"
+              :loading="runningGraduations"
+              aria-label="Move students who aged out of their class band"
+              @click="runGraduations"
+            />
             <UFormField label="Sunday">
               <UInput
                 v-model="registerDate"
@@ -480,6 +519,13 @@ async function openRegister(classId: string): Promise<void> {
           Map a teacher to each class for this Sunday (no permanent class teachers), then
           open the register to mark attendance.
         </p>
+        <UAlert
+          v-if="graduationMessage"
+          class="mt-3"
+          color="success"
+          variant="subtle"
+          :title="graduationMessage"
+        />
         <UAlert
           v-if="registerError"
           class="mt-3"
