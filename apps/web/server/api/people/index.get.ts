@@ -163,6 +163,37 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // BSC picks (single-filter panel): people carry a `bsc` column; validate
+  // the ids to centres inside the caller's branches, fail-closed.
+  const bscIds = multiQueryValues(query.bsc)
+  let allowedBscIds: string[] | undefined
+  if (bscIds && bscIds.length > 0) {
+    const allowed = await listItems<{ id: string | number; parent_branch: string }>(
+      event,
+      scope,
+      'bible_study_centres',
+      {
+        filter: { id: { _in: bscIds } },
+        fields: ['id', 'parent_branch'],
+        limit: -1,
+      },
+    )
+    allowedBscIds = bscIds.filter((id) => {
+      const row = allowed.data.find((r) => String(r.id) === id)
+      return (
+        scope.isArea ||
+        (row !== undefined && scope.branchIds.includes(String(row.parent_branch)))
+      )
+    })
+    if (allowedBscIds.length !== bscIds.length) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'That centre is outside your scope',
+        data: { code: 'bsc_out_of_scope' },
+      })
+    }
+  }
+
   // HQ worker-ID lookup (board Dec 2026): staff identify workers by their
   // register number (e.g. "4481"), which text search never matches.
   const hqWorkerId =
@@ -345,6 +376,7 @@ export default defineEventHandler(async (event) => {
       departmentPersonIds ? { id: { _in: departmentPersonIds } } : undefined,
       hqWorkerId !== undefined ? { hq_worker_id: { _eq: hqWorkerId } } : undefined,
       pickBranchIds ? { branch: { _in: pickBranchIds } } : undefined,
+      allowedBscIds ? { bsc: { _in: allowedBscIds } } : undefined,
       tagPersonIds ? { id: { _in: tagPersonIds } } : undefined,
       profileVerifications
         ? { _or: profileVerifications.map(profilePredicate) }

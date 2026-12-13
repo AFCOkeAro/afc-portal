@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { COLLECTIONS, isProfileVerificationDue, joinDateOf } from '@afc/shared'
-import type { BranchSummary, DepartmentRow, Paginated, PersonRow } from '~/types/portal'
+import type {
+  BranchSummary,
+  BscSummary,
+  DepartmentRow,
+  Paginated,
+  PersonRow,
+} from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -52,6 +58,8 @@ const householdFilter = ref(queryParam('household') ?? 'all')
 const profileChecks = ref<string[]>(queryParamArray('profile_verification'))
 /** Member-supplied overwrite review queue (member-claim-review). */
 const reviewStates = ref<string[]>(queryParamArray('review_pending'))
+const bscIds = ref<string[]>(queryParamArray('bsc'))
+const contactChecks = ref<string[]>(queryParamArray('contact_verification'))
 /** Multi-select bulk bar (create household, tag, archive). Selection is
  * page-local: changing filters or page clears it so staff never act on
  * rows they can no longer see. */
@@ -176,6 +184,8 @@ watch(
     branchIds,
     zoneId,
     areaId,
+    bscIds,
+    contactChecks,
     memberships,
     departmentIds,
     statuses,
@@ -283,6 +293,7 @@ const query = computed(() => ({
   ...(branchIds.value.length > 0 ? { branch: branchIds.value.join(',') } : {}),
   ...(zoneId.value ? { zone: zoneId.value } : {}),
   ...(areaId.value ? { area: areaId.value } : {}),
+  ...(bscIds.value.length > 0 ? { bsc: bscIds.value.join(',') } : {}),
   ...(memberships.value.length > 0
     ? { membership_status: memberships.value.join(',') }
     : {}),
@@ -298,6 +309,9 @@ const query = computed(() => ({
     : {}),
   ...(reviewStates.value.length > 0
     ? { review_pending: reviewStates.value.join(',') }
+    : {}),
+  ...(contactChecks.value.length > 0
+    ? { contact_verification: contactChecks.value.join(',') }
     : {}),
   sort: peopleSortParam.value,
   ...(statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}),
@@ -350,6 +364,10 @@ const departmentOptions = computed(() => [
 const branchOptions = computed(() => [
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
+const bscs = await useAsyncData('people-bscs', () => api.get<BscSummary[]>('/api/bscs'))
+const bscOptions = computed(() => [
+  ...(bscs.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
 const pageSizeOptions = computed(() =>
   PAGE_SIZES.map((size) => ({ label: String(size), value: size })),
 )
@@ -380,6 +398,12 @@ const reviewStateOptions = [
   { label: 'Reviewed', value: 'reviewed' },
 ]
 
+const contactCheckOptions = [
+  { label: 'Email on record, unverified', value: 'unverified_email' },
+  { label: 'Phone on record, unverified', value: 'unverified_phone' },
+  { label: 'Verified (email or phone)', value: 'verified' },
+]
+
 const genderOptions = [
   { label: 'Male', value: 'male' },
   { label: 'Female', value: 'female' },
@@ -393,6 +417,162 @@ const ageBucketOptions = [
     value: bucket,
   })),
 ]
+
+const FILTER_QUERY_KEYS = [
+  'branch',
+  'zone',
+  'area',
+  'bsc',
+  'gender',
+  'age_bucket',
+  'membership_status',
+  'department',
+  'household',
+  'tags',
+  'profile_verification',
+  'review_pending',
+  'contact_verification',
+]
+/** Deep links (dashboard cards) open the panel so the applied filters show. */
+const showFilters = ref(
+  FILTER_QUERY_KEYS.some(
+    (key) => route.query[key] !== undefined && route.query[key] !== '',
+  ),
+)
+
+function optionLabels(
+  options: Array<{ label: string; value: string }>,
+  values: string[],
+): string {
+  const labels = options
+    .filter((option) => values.includes(option.value))
+    .map((option) => option.label)
+  if (labels.length === 0) return values.join(', ')
+  return labels.length > 1 ? `${labels[0]} +${labels.length - 1}` : (labels[0] as string)
+}
+
+interface ActiveFilterChip {
+  key: string
+  label: string
+}
+
+const activeFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = []
+  const push = (key: string, label: string) => chips.push({ key, label })
+  if (areaId.value) {
+    const name = areaOptions.value.find(
+      (o: { value: string }) => o.value === areaId.value,
+    )?.label
+    push('area', `Area: ${name ?? 'selected'}`)
+  }
+  if (zoneId.value) {
+    const name = zoneOptions.value.find(
+      (o: { value: string }) => o.value === zoneId.value,
+    )?.label
+    push('zone', `Zone: ${name ?? 'selected'}`)
+  }
+  if (branchIds.value.length > 0)
+    push('branch', `Branch: ${optionLabels(branchOptions.value, branchIds.value)}`)
+  if (bscIds.value.length > 0)
+    push('bsc', `Bible Study Centre: ${optionLabels(bscOptions.value, bscIds.value)}`)
+  if (genders.value.length > 0)
+    push('gender', `Gender: ${optionLabels(genderOptions, genders.value)}`)
+  if (ageBuckets.value.length > 0)
+    push('age', `Age: ${optionLabels(ageBucketOptions, ageBuckets.value)}`)
+  if (
+    statuses.value.length > 0 &&
+    !(statuses.value.length === 1 && statuses.value[0] === 'active')
+  )
+    push('status', `Status: ${optionLabels(statusOptions, statuses.value)}`)
+  if (memberships.value.length > 0)
+    push(
+      'membership',
+      `Membership: ${optionLabels(membershipOptions, memberships.value)}`,
+    )
+  if (departmentIds.value.length > 0)
+    push(
+      'department',
+      `Department: ${optionLabels(departmentOptions.value, departmentIds.value)}`,
+    )
+  if (householdFilter.value !== 'all') {
+    const name = householdFilterOptions.find(
+      (o) => o.value === householdFilter.value,
+    )?.label
+    push('household', `Family: ${name ?? householdFilter.value}`)
+  }
+  if (tagFilter.value) push('tags', `Tag: ${tagFilter.value}`)
+  if (profileChecks.value.length > 0)
+    push(
+      'profileCheck',
+      `Profile check: ${optionLabels(profileCheckOptions, profileChecks.value)}`,
+    )
+  if (reviewStates.value.length > 0)
+    push(
+      'review',
+      `Verification review: ${optionLabels(reviewStateOptions, reviewStates.value)}`,
+    )
+  if (contactChecks.value.length > 0)
+    push(
+      'contact',
+      `Contact verification: ${optionLabels(contactCheckOptions, contactChecks.value)}`,
+    )
+  return chips
+})
+
+const activeFilterCount = computed(() => activeFilterChips.value.length)
+
+function clearOneFilter(key: string): void {
+  switch (key) {
+    case 'area':
+      areaId.value = ''
+      break
+    case 'zone':
+      zoneId.value = ''
+      break
+    case 'branch':
+      branchIds.value = []
+      break
+    case 'bsc':
+      bscIds.value = []
+      break
+    case 'gender':
+      genders.value = []
+      break
+    case 'age':
+      ageBuckets.value = []
+      break
+    case 'status':
+      statuses.value = ['active']
+      break
+    case 'membership':
+      memberships.value = []
+      break
+    case 'department':
+      departmentIds.value = []
+      break
+    case 'household':
+      householdFilter.value = 'all'
+      break
+    case 'tags':
+      tagInput.value = ''
+      tagFilter.value = ''
+      break
+    case 'profileCheck':
+      profileChecks.value = []
+      break
+    case 'review':
+      reviewStates.value = []
+      break
+    case 'contact':
+      contactChecks.value = []
+      break
+  }
+}
+
+/** Reset every filter dimension to the page defaults (status: active only). */
+function clearAllFilters(): void {
+  for (const chip of activeFilterChips.value) clearOneFilter(chip.key)
+}
 
 const restricted = computed(() => permissions.hiddenFields(COLLECTIONS.people))
 const showDob = computed(() =>
@@ -568,131 +748,275 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
     />
 
     <UCard>
-      <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <!-- Single filter: search + one Filters panel grouping every
+           dimension (location, demographics, status, membership, records).
+           Applied dimensions also show as removable chips. -->
+      <div class="flex flex-wrap items-center gap-2">
         <SearchInput
           v-model="searchInput"
           placeholder="Search name, phone or email"
           aria-label="Search people"
+          class="min-w-56 flex-1"
         />
-        <EntitySelect
-          v-model="branchIds"
-          :items="branchOptions"
-          multiple
-          placeholder="All branches"
-          class="w-full"
-          aria-label="Filter by branch"
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-sliders-horizontal"
+          :label="activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'"
+          :aria-expanded="showFilters"
+          aria-label="Toggle filters"
+          @click="showFilters = !showFilters"
         />
-        <EntitySelect
-          v-model="zoneId"
-          :items="zoneOptions"
-          placeholder="All zones"
-          class="w-full"
-          aria-label="Filter by zone"
+        <UButton
+          v-if="activeFilterCount > 0"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-x"
+          label="Clear all"
+          aria-label="Clear all filters"
+          @click="clearAllFilters"
         />
-        <EntitySelect
-          v-model="areaId"
-          :items="areaOptions"
-          placeholder="All areas"
-          class="w-full"
-          aria-label="Filter by area"
-        />
-        <USelectMenu
-          v-model="memberships"
-          :items="membershipOptions"
-          value-key="value"
-          multiple
-          placeholder="Membership"
-          class="w-full"
-          aria-label="Filter by membership"
-        />
-        <EntitySelect
-          v-model="departmentIds"
-          :items="departmentOptions"
-          multiple
-          placeholder="All departments"
-          class="w-full"
-          aria-label="Filter by department"
-        />
-        <USelectMenu
-          v-model="genders"
-          :items="genderOptions"
-          value-key="value"
-          multiple
-          placeholder="Gender"
-          class="w-full"
-          aria-label="Filter by gender"
-        />
-        <USelectMenu
-          v-model="ageBuckets"
-          :items="ageBucketOptions"
-          value-key="value"
-          multiple
-          placeholder="Age"
-          class="w-full"
-          aria-label="Filter by age"
-        />
-        <USelectMenu
-          v-model="profileChecks"
-          :items="profileCheckOptions"
-          value-key="value"
-          multiple
-          placeholder="Profile check"
-          class="w-full"
-          aria-label="Filter by profile check"
-        />
-        <UInput
-          v-model="tagInput"
-          placeholder="Tag…"
-          class="w-full"
-          aria-label="Filter by tag"
-        />
-        <USelectMenu
-          v-model="reviewStates"
-          :items="reviewStateOptions"
-          value-key="value"
-          multiple
-          placeholder="Verification review"
-          class="w-full"
-          aria-label="Filter by verification review"
-        />
-        <USelectMenu
-          v-model="statuses"
-          :items="statusOptions"
-          value-key="value"
-          multiple
-          placeholder="Status"
-          class="w-full"
-          aria-label="Filter by status"
-        />
-        <USelect
-          v-model="householdFilter"
-          :items="householdFilterOptions"
-          value-key="value"
-          placeholder="Family"
-          class="w-full"
-          aria-label="Filter by family link"
-        />
-        <UFormField label="Compare with prior year">
-          <USwitch v-model="compare" />
-        </UFormField>
-        <UFormField v-if="compare" label="Group by">
-          <USelect
-            v-model="groupBy"
-            :items="[
-              { label: 'By branch', value: 'branch' },
-              { label: 'By zone', value: 'zone' },
-            ]"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField v-if="compare" label="Prior-year snapshot (YYYY)">
-          <UInput
-            v-model="dataYear"
-            inputmode="numeric"
-            class="w-full"
-            aria-label="Prior-year snapshot"
-          />
-        </UFormField>
+      </div>
+
+      <div
+        v-if="activeFilterChips.length > 0"
+        class="mt-3 flex flex-wrap gap-1.5"
+        aria-label="Active filters"
+      >
+        <span
+          v-for="chip in activeFilterChips"
+          :key="chip.key"
+          class="inline-flex items-center rounded-full bg-afc-50 px-2.5 py-1 text-xs font-medium text-afc-800 ring-1 ring-afc-200 dark:bg-afc-900 dark:text-afc-200"
+        >
+          <button
+            type="button"
+            class="inline-flex items-center gap-1"
+            :aria-label="`Remove filter ${chip.label}`"
+            @click="clearOneFilter(chip.key)"
+          >
+            {{ chip.label }}
+            <UIcon name="i-lucide-x" class="size-3" />
+          </button>
+        </span>
+      </div>
+
+      <div
+        v-if="showFilters"
+        class="mt-4 space-y-5 rounded-lg border border-gray-200 p-4 dark:border-gray-800"
+      >
+        <section>
+          <h3
+            class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+          >
+            Location
+          </h3>
+          <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <UFormField label="Area">
+              <EntitySelect
+                v-model="areaId"
+                :items="areaOptions"
+                placeholder="All areas"
+                class="w-full"
+                aria-label="Filter by area"
+              />
+            </UFormField>
+            <UFormField label="Zone">
+              <EntitySelect
+                v-model="zoneId"
+                :items="zoneOptions"
+                placeholder="All zones"
+                class="w-full"
+                aria-label="Filter by zone"
+              />
+            </UFormField>
+            <UFormField label="Branch">
+              <EntitySelect
+                v-model="branchIds"
+                :items="branchOptions"
+                multiple
+                placeholder="All branches"
+                class="w-full"
+                aria-label="Filter by branch"
+              />
+            </UFormField>
+            <UFormField label="Bible Study Centre">
+              <EntitySelect
+                v-model="bscIds"
+                :items="bscOptions"
+                multiple
+                placeholder="All centres"
+                class="w-full"
+                aria-label="Filter by Bible Study Centre"
+              />
+            </UFormField>
+          </div>
+        </section>
+
+        <section>
+          <h3
+            class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+          >
+            Demographics
+          </h3>
+          <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <UFormField label="Gender">
+              <USelectMenu
+                v-model="genders"
+                :items="genderOptions"
+                value-key="value"
+                multiple
+                placeholder="Gender"
+                class="w-full"
+                aria-label="Filter by gender"
+              />
+            </UFormField>
+            <UFormField label="Age">
+              <USelectMenu
+                v-model="ageBuckets"
+                :items="ageBucketOptions"
+                value-key="value"
+                multiple
+                placeholder="Age"
+                class="w-full"
+                aria-label="Filter by age"
+              />
+            </UFormField>
+          </div>
+        </section>
+
+        <section>
+          <h3
+            class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+          >
+            Status & membership
+          </h3>
+          <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <UFormField label="Status">
+              <USelectMenu
+                v-model="statuses"
+                :items="statusOptions"
+                value-key="value"
+                multiple
+                placeholder="Status"
+                class="w-full"
+                aria-label="Filter by status"
+              />
+            </UFormField>
+            <UFormField label="Membership">
+              <USelectMenu
+                v-model="memberships"
+                :items="membershipOptions"
+                value-key="value"
+                multiple
+                placeholder="Membership"
+                class="w-full"
+                aria-label="Filter by membership"
+              />
+            </UFormField>
+            <UFormField label="Department">
+              <EntitySelect
+                v-model="departmentIds"
+                :items="departmentOptions"
+                multiple
+                placeholder="All departments"
+                class="w-full"
+                aria-label="Filter by department"
+              />
+            </UFormField>
+            <UFormField label="Family">
+              <USelect
+                v-model="householdFilter"
+                :items="householdFilterOptions"
+                value-key="value"
+                placeholder="Family"
+                class="w-full"
+                aria-label="Filter by family link"
+              />
+            </UFormField>
+          </div>
+        </section>
+
+        <section>
+          <h3
+            class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+          >
+            Records
+          </h3>
+          <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <UFormField label="Tag">
+              <UInput
+                v-model="tagInput"
+                placeholder="Tag…"
+                class="w-full"
+                aria-label="Filter by tag"
+              />
+            </UFormField>
+            <UFormField label="Profile check">
+              <USelectMenu
+                v-model="profileChecks"
+                :items="profileCheckOptions"
+                value-key="value"
+                multiple
+                placeholder="Profile check"
+                class="w-full"
+                aria-label="Filter by profile check"
+              />
+            </UFormField>
+            <UFormField label="Verification review">
+              <USelectMenu
+                v-model="reviewStates"
+                :items="reviewStateOptions"
+                value-key="value"
+                multiple
+                placeholder="Verification review"
+                class="w-full"
+                aria-label="Filter by verification review"
+              />
+            </UFormField>
+            <UFormField label="Contact verification">
+              <USelectMenu
+                v-model="contactChecks"
+                :items="contactCheckOptions"
+                value-key="value"
+                multiple
+                placeholder="Contact verification"
+                class="w-full"
+                aria-label="Filter by contact verification"
+              />
+            </UFormField>
+          </div>
+        </section>
+
+        <section>
+          <h3
+            class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+          >
+            Compare with prior year
+          </h3>
+          <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <UFormField label="Compare">
+              <USwitch v-model="compare" aria-label="Compare with prior year" />
+            </UFormField>
+            <UFormField v-if="compare" label="Group by">
+              <USelect
+                v-model="groupBy"
+                :items="[
+                  { label: 'By branch', value: 'branch' },
+                  { label: 'By zone', value: 'zone' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField v-if="compare" label="Prior-year snapshot (YYYY)">
+              <UInput
+                v-model="dataYear"
+                inputmode="numeric"
+                class="w-full"
+                aria-label="Prior-year snapshot"
+              />
+            </UFormField>
+          </div>
+        </section>
       </div>
 
       <div v-if="compare" class="mt-4">
