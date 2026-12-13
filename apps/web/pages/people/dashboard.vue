@@ -70,6 +70,106 @@ interface MapPin {
   isZonalHq: boolean
 }
 
+/**
+ * Dashboard scope filter: narrows the map and the recent lists to the
+ * selected areas / zones / branches (conference centres imply their
+ * branch; halls follow their branch). Headline figures stay account-scoped.
+ */
+const dashboardScope = ref({
+  areas: [] as string[],
+  zones: [] as string[],
+  branches: [] as string[],
+  bscs: [] as string[],
+  centres: [] as string[],
+})
+
+interface ScopeBranchRow {
+  id: string
+  zone: string | null
+  area: string | null
+}
+interface ScopeCentreRow {
+  id: string
+  branch: string | null
+}
+
+const { data: scopeBranchesData } = await useAsyncData('dashboard-scope-branches', () =>
+  api.get<ScopeBranchRow[]>('/api/branches'),
+)
+const { data: scopeCentresData } = await useAsyncData('dashboard-scope-centres', () =>
+  api.get<ScopeCentreRow[]>('/api/conference-centres'),
+)
+const scopeBranchRows = computed(() => scopeBranchesData.value ?? [])
+const scopeCentreRows = computed(() => scopeCentresData.value ?? [])
+
+const scopeActive = computed(() => {
+  const scope = dashboardScope.value
+  return (
+    scope.areas.length > 0 ||
+    scope.zones.length > 0 ||
+    scope.branches.length > 0 ||
+    scope.bscs.length > 0 ||
+    scope.centres.length > 0
+  )
+})
+
+/** Branch ids that survive the scope, or null when nothing is selected. */
+const allowedBranchIds = computed((): Set<string> | null => {
+  const scope = dashboardScope.value
+  if (!scopeActive.value) return null
+  const byId = new Map<string, ScopeBranchRow>(
+    scopeBranchRows.value.map((row: ScopeBranchRow): [string, ScopeBranchRow] => [
+      String(row.id),
+      row,
+    ]),
+  )
+  const centreBranches = new Set(
+    scopeCentreRows.value
+      .filter(
+        (row: ScopeCentreRow) => scope.centres.includes(String(row.id)) && row.branch,
+      )
+      .map((row: ScopeCentreRow) => String(row.branch)),
+  )
+  let ids = new Set<string>(Array.from(byId.keys()))
+  if (scope.branches.length > 0) {
+    ids = new Set(scope.branches.filter((id: string) => ids.has(id)))
+  } else if (scope.centres.length > 0) {
+    ids = new Set([...ids].filter((id: string) => centreBranches.has(id)))
+  }
+  if (scope.zones.length > 0) {
+    ids = new Set(
+      [...ids].filter((id: string) => {
+        const zone = byId.get(id)?.zone
+        return !zone || scope.zones.includes(String(zone))
+      }),
+    )
+  }
+  if (scope.areas.length > 0) {
+    ids = new Set(
+      [...ids].filter((id: string) => {
+        const area = byId.get(id)?.area
+        return !area || scope.areas.includes(String(area))
+      }),
+    )
+  }
+  return ids
+})
+
+const {
+  data: summaryData,
+  pending: summaryPending,
+  error: summaryError,
+} = await useAsyncData(
+  'people-summary',
+  () =>
+    api.get<{ data: PeopleSummary }>('/api/people/summary', {
+      query: allowedBranchIds.value
+        ? { branches: [...allowedBranchIds.value].join(',') }
+        : {},
+    }),
+  { watch: [allowedBranchIds] },
+)
+
 const summary = computed(() => summaryData.value?.data ?? null)
 const ageBucketOrder = ['0-12', '13-17', '18-25', '26-40', '41-60', '60+', 'unknown']
 const ageRows = computed(() => {
@@ -213,106 +313,6 @@ const byBranchRows = computed(() => {
 watch(byBranchPageCount, (pages: number) => {
   if (byBranchPage.value > pages) byBranchPage.value = pages
 })
-
-/**
- * Dashboard scope filter: narrows the map and the recent lists to the
- * selected areas / zones / branches (conference centres imply their
- * branch; halls follow their branch). Headline figures stay account-scoped.
- */
-const dashboardScope = ref({
-  areas: [] as string[],
-  zones: [] as string[],
-  branches: [] as string[],
-  bscs: [] as string[],
-  centres: [] as string[],
-})
-
-interface ScopeBranchRow {
-  id: string
-  zone: string | null
-  area: string | null
-}
-interface ScopeCentreRow {
-  id: string
-  branch: string | null
-}
-
-const { data: scopeBranchesData } = await useAsyncData('dashboard-scope-branches', () =>
-  api.get<ScopeBranchRow[]>('/api/branches'),
-)
-const { data: scopeCentresData } = await useAsyncData('dashboard-scope-centres', () =>
-  api.get<ScopeCentreRow[]>('/api/conference-centres'),
-)
-const scopeBranchRows = computed(() => scopeBranchesData.value ?? [])
-const scopeCentreRows = computed(() => scopeCentresData.value ?? [])
-
-const scopeActive = computed(() => {
-  const scope = dashboardScope.value
-  return (
-    scope.areas.length > 0 ||
-    scope.zones.length > 0 ||
-    scope.branches.length > 0 ||
-    scope.bscs.length > 0 ||
-    scope.centres.length > 0
-  )
-})
-
-/** Branch ids that survive the scope, or null when nothing is selected. */
-const allowedBranchIds = computed((): Set<string> | null => {
-  const scope = dashboardScope.value
-  if (!scopeActive.value) return null
-  const byId = new Map<string, ScopeBranchRow>(
-    scopeBranchRows.value.map((row: ScopeBranchRow): [string, ScopeBranchRow] => [
-      String(row.id),
-      row,
-    ]),
-  )
-  const centreBranches = new Set(
-    scopeCentreRows.value
-      .filter(
-        (row: ScopeCentreRow) => scope.centres.includes(String(row.id)) && row.branch,
-      )
-      .map((row: ScopeCentreRow) => String(row.branch)),
-  )
-  let ids = new Set<string>(Array.from(byId.keys()))
-  if (scope.branches.length > 0) {
-    ids = new Set(scope.branches.filter((id: string) => ids.has(id)))
-  } else if (scope.centres.length > 0) {
-    ids = new Set([...ids].filter((id: string) => centreBranches.has(id)))
-  }
-  if (scope.zones.length > 0) {
-    ids = new Set(
-      [...ids].filter((id: string) => {
-        const zone = byId.get(id)?.zone
-        return !zone || scope.zones.includes(String(zone))
-      }),
-    )
-  }
-  if (scope.areas.length > 0) {
-    ids = new Set(
-      [...ids].filter((id: string) => {
-        const area = byId.get(id)?.area
-        return !area || scope.areas.includes(String(area))
-      }),
-    )
-  }
-  return ids
-})
-
-const {
-  data: summaryData,
-  pending: summaryPending,
-  error: summaryError,
-} = await useAsyncData(
-  'people-summary',
-  () =>
-    api.get<{ data: PeopleSummary }>('/api/people/summary', {
-      query: allowedBranchIds.value
-        ? { branches: [...allowedBranchIds.value].join(',') }
-        : {},
-    }),
-  { watch: [allowedBranchIds] },
-)
 
 const nodeById = computed(
   () =>
