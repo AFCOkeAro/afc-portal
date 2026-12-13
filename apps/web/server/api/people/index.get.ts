@@ -81,6 +81,7 @@ const PERSON_FIELDS = [
   'post_tertiary_status',
   'tags',
   'worker_roles',
+  'hq_worker_id',
   'email_verified_at',
   'phone_verified_at',
   'member_origin',
@@ -124,6 +125,12 @@ export default defineEventHandler(async (event) => {
   const household =
     typeof query.household === 'string' && query.household.length > 0
       ? query.household
+      : undefined
+  // HQ worker-ID lookup (board Dec 2026): staff identify workers by their
+  // register number (e.g. "4481"), which text search never matches.
+  const hqWorkerId =
+    typeof query.hq_worker_id === 'string' && /^\d+$/.test(query.hq_worker_id.trim())
+      ? Number(query.hq_worker_id.trim())
       : undefined
 
   // Annual profile check (AFC-1367 phase 3): the list is the staff report.
@@ -299,6 +306,7 @@ export default defineEventHandler(async (event) => {
             : { household: { _eq: household } }
         : undefined,
       departmentPersonIds ? { id: { _in: departmentPersonIds } } : undefined,
+      hqWorkerId !== undefined ? { hq_worker_id: { _eq: hqWorkerId } } : undefined,
       tagPersonIds ? { id: { _in: tagPersonIds } } : undefined,
       profileVerifications
         ? { _or: profileVerifications.map(profilePredicate) }

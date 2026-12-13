@@ -274,8 +274,13 @@ const leaderPending = ref(false)
 const leaderOptions = ref<Array<{ label: string; value: string }>>([])
 let leaderTimer: ReturnType<typeof setTimeout> | undefined
 
-const leaderLabel = (p: PersonRow): string =>
-  `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || 'Unnamed'
+const leaderLabel = (p: PersonRow): string => {
+  const name = `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || 'Unnamed'
+  // Staff identify workers by register number — show it when present so
+  // "4481" finds Ayoola Ojo without guessing.
+  const workerId = (p as unknown as { hq_worker_id?: string | null }).hq_worker_id
+  return workerId ? `${name} (#${workerId})` : name
+}
 
 async function searchLeader(term: string): Promise<void> {
   clearTimeout(leaderTimer)
@@ -283,8 +288,11 @@ async function searchLeader(term: string): Promise<void> {
     if (term.length < 2) return
     leaderPending.value = true
     try {
+      const isWorkerId = /^\d+$/.test(term)
       const response = await api.get<Paginated<PersonRow>>('/api/people', {
-        query: { search: term, limit: 8, status: 'active' },
+        query: isWorkerId
+          ? { hq_worker_id: term, limit: 25, status: 'active' }
+          : { search: term, limit: 25, status: 'active' },
       })
       leaderOptions.value = response.data.map((person) => ({
         label: leaderLabel(person),
@@ -389,9 +397,10 @@ async function saveLeader(personId: string | null): Promise<void> {
                       :items="leaderOptions"
                       :loading="leaderPending"
                       searchable
+                      ignore-filter
                       value-key="value"
                       label-key="label"
-                      placeholder="Search people…"
+                      placeholder="Search people or worker ID (e.g. 4481)…"
                       class="w-64"
                       @update:search-term="searchLeader"
                       @update:model-value="saveLeader"
