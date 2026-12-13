@@ -123,6 +123,12 @@ export async function assembleWeeklySheet(
       else row.total = c.count
       rowsMap.set(key, row)
     }
+    // Zeroed rows are removals from a re-save, not entered figures.
+    const visibleRows = [...rowsMap.values()].filter(
+      (r) =>
+        !(r.male === 0 && r.female === 0 && r.total === 0) &&
+        !(r.male == null && r.female == null && r.total === 0),
+    )
     return {
       service_key: session.sheet_service_key,
       session_id: session.id,
@@ -131,7 +137,7 @@ export async function assembleWeeklySheet(
       held: session.held !== false,
       is_special: session.is_special === true,
       special_note: session.special_note,
-      rows: [...rowsMap.values()],
+      rows: visibleRows,
     }
   })
 

@@ -201,24 +201,30 @@ export default defineEventHandler(async (event) => {
         sessionId = created.data.id
       }
 
-      // Counts: replace wholesale for this session.
-      const oldCounts = await weeklyFetch<{ data: Array<{ id: string }> }>(
-        event,
-        token,
-        '/items/attendance_counts',
-        {
-          query: {
-            filter: { session: { _eq: sessionId } },
-            fields: 'id',
-            limit: -1,
-          },
+      // Counts: upsert per (category,label,sex); rows no longer submitted
+      // are zeroed, never deleted (attendance_counts is append-only by
+      // design — the DB control tests assert directus_app has no DELETE).
+      const oldCounts = await weeklyFetch<{
+        data: Array<{
+          id: string
+          category: string
+          category_other_label: string | null
+          sex: string | null
+        }>
+      }>(event, token, '/items/attendance_counts', {
+        query: {
+          filter: { session: { _eq: sessionId } },
+          fields: 'id,category,category_other_label,sex',
+          limit: -1,
         },
+      })
+      const oldByKey = new Map(
+        oldCounts.data.map((c) => [
+          `${c.category}|${c.category_other_label ?? ''}|${c.sex ?? ''}`,
+          String(c.id),
+        ]),
       )
-      for (const old of oldCounts.data) {
-        await weeklyFetch(event, token, `/items/attendance_counts/${old.id}`, {
-          method: 'DELETE',
-        })
-      }
+      const submittedKeys = new Set<string>()
       if (service.held) {
         for (const row of rows) {
           const hasSplit = row.male != null || row.female != null
@@ -230,19 +236,37 @@ export default defineEventHandler(async (event) => {
             entries.push({ sex: 'unspecified', count: row.total })
           }
           for (const entry of entries) {
-            await weeklyFetch(event, token, '/items/attendance_counts', {
-              method: 'POST',
-              body: {
-                session: sessionId,
-                category: row.category,
-                category_other_label: row.label,
-                sex: entry.sex,
-                count: entry.count,
-                branch: form.branch,
-                zone: sheetZone,
-              },
-            })
+            const key = `${row.category}|${row.label ?? ''}|${entry.sex}`
+            submittedKeys.add(key)
+            const existingId = oldByKey.get(key)
+            if (existingId) {
+              await weeklyFetch(event, token, `/items/attendance_counts/${existingId}`, {
+                method: 'PATCH',
+                body: { count: entry.count },
+              })
+            } else {
+              await weeklyFetch(event, token, '/items/attendance_counts', {
+                method: 'POST',
+                body: {
+                  session: sessionId,
+                  category: row.category,
+                  category_other_label: row.label,
+                  sex: entry.sex,
+                  count: entry.count,
+                  branch: form.branch,
+                  zone: sheetZone,
+                },
+              })
+            }
           }
+        }
+      }
+      for (const [key, id] of oldByKey) {
+        if (!submittedKeys.has(key)) {
+          await weeklyFetch(event, token, `/items/attendance_counts/${id}`, {
+            method: 'PATCH',
+            body: { count: 0 },
+          })
         }
       }
     }
