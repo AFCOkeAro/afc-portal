@@ -135,10 +135,61 @@ export async function assembleWeeklySheet(
     }
   })
 
+  // Branch catalogues for the form/print (SS classes, Bible Study
+  // centres) ride along so PIN-only ushers need no extra reads.
+  let ssClasses: Array<{ id: string; class_name: string }> = []
+  let bibleStudyCentres: Array<{ id: string; name: string }> = []
+  try {
+    const branchId = sheet.branch ? String(sheet.branch) : ''
+    if (branchId) {
+      const [cls, bscs] = await Promise.all([
+        weeklyFetch<{ data: Array<{ id: string | number; class_name: string }> }>(
+          event,
+          token,
+          '/items/sunday_school_classes',
+          {
+            query: {
+              filter: {
+                _and: [
+                  { status: { _eq: 'active' } },
+                  { _or: [{ branch: { _eq: branchId } }, { branch: { _null: true } }] },
+                ],
+              },
+              fields: 'id,class_name',
+              sort: 'class_name',
+              limit: -1,
+            },
+          },
+        ).catch(() => ({
+          data: [] as Array<{ id: string | number; class_name: string }>,
+        })),
+        weeklyFetch<{ data: Array<{ id: string | number; name: string }> }>(
+          event,
+          token,
+          '/items/bible_study_centres',
+          {
+            query: {
+              filter: mergeFilters({ parent_branch: { _eq: branchId } }),
+              fields: 'id,name',
+              sort: 'name',
+              limit: -1,
+            },
+          },
+        ).catch(() => ({ data: [] as Array<{ id: string | number; name: string }> })),
+      ])
+      ssClasses = cls.data.map((c) => ({ id: String(c.id), class_name: c.class_name }))
+      bibleStudyCentres = bscs.data.map((b) => ({ id: String(b.id), name: b.name }))
+    }
+  } catch {
+    // Catalogues are form aids; saved counts stay authoritative.
+  }
+
   return {
     ...sheet,
     id: String(sheet.id),
     services,
+    ssClasses,
+    bibleStudyCentres,
   }
 }
 
