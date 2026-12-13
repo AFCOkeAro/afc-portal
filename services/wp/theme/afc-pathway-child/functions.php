@@ -216,11 +216,30 @@ function afc_wp_internal_key() {
 }
 
 function afc_registration_redirect( $status, $ref = '' ) {
+	// Retryable failures keep the typed data (Dec 2026): invalid and
+	// verification-failed return to the form with a draft transient
+	// instead of the confirmation page, so mobile users never retype
+	// the whole form after a validation or verification bounce.
+	if ( 'invalid' === $status || 'verification-failed' === $status ) {
+		afc_redirect_with_draft( $status, $ref );
+	}
 	$args = array( 'status' => $status );
 	if ( '' !== $ref ) {
 		$args['ref'] = $ref;
 	}
 	wp_safe_redirect( add_query_arg( $args, home_url( '/register/confirmation/' ) ) );
+	exit;
+}
+
+function afc_redirect_with_draft( $status, $ref = '' ) {
+	$args = array(
+		'status' => $status,
+		'draft'  => afc_stash_registration_draft(),
+	);
+	if ( '' !== $ref ) {
+		$args['ref'] = $ref;
+	}
+	wp_safe_redirect( add_query_arg( $args, home_url( '/ystc26/' ) ) );
 	exit;
 }
 
@@ -254,17 +273,7 @@ function afc_stash_registration_draft() {
 }
 
 function afc_redirect_verification_failed() {
-	$draft_key = afc_stash_registration_draft();
-	wp_safe_redirect(
-		add_query_arg(
-			array(
-				'status' => 'verification-failed',
-				'draft'  => $draft_key,
-			),
-			home_url( '/ystc26/' )
-		)
-	);
-	exit;
+	afc_redirect_with_draft( 'verification-failed' );
 }
 
 // Server-side two-step handler: create/find the membership record, then

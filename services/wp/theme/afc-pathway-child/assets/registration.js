@@ -492,9 +492,10 @@
     if (!turnstileWidget || !window.turnstile || !window.turnstile.execute) {
       return Promise.resolve('')
     }
-    if (turnstileErrored) {
-      // Last solve ended in the widget error state (screenshot reports):
-      // reset it before executing again or the new challenge never runs.
+    if (turnstileErrored || (turnstileToken && !turnstileIsFresh())) {
+      // Errored widget, or a stale token still sitting in it: reset
+      // before executing, otherwise execute() hands back the same
+      // ageing token and siteverify rejects it as expired.
       turnstileErrored = false
       try {
         window.turnstile.reset(turnstileWidget)
@@ -548,17 +549,22 @@
         el.value = value
       }
     })
-    var draftStatus = new URLSearchParams(window.location.search).get('status')
-    if (draftStatus === 'verification-failed') {
+    var draftParams = new URLSearchParams(window.location.search)
+    var draftStatus = draftParams.get('status')
+    if (draftStatus === 'verification-failed' || draftStatus === 'invalid') {
       buildSummary()
       if (step1) step1.hidden = true
       if (step2) step2.hidden = false
       renderTurnstile()
       presolveTurnstile()
-      showStatus(
-        'Verification did not pass. Please complete the check again — your details are saved below.',
-        'error',
-      )
+      if (draftStatus === 'verification-failed') {
+        showStatus(
+          'Verification did not pass. Please complete the check again — your details are saved below.',
+          'error',
+        )
+      } else {
+        showSubmissionFailure('invalid', draftParams.get('ref') || '')
+      }
     }
   }
 
@@ -631,8 +637,14 @@
   })
 
   window.afcTurnstileCallback = function (value) {
+    // execute() on an already-solved widget re-fires this callback with
+    // the SAME token: only a changed token resets the freshness clock,
+    // or a minutes-old token looks fresh here and dies at siteverify as
+    // timeout-or-duplicate (Dec 13 burst: 7 rejections in 100s).
+    if (value && value !== turnstileToken) {
+      turnstileMintedAt = Date.now()
+    }
     turnstileToken = value
-    turnstileMintedAt = value ? Date.now() : 0
     turnstileErrored = false
     turnstileErrorRetries = 0
     showTurnstileHelp(false)
