@@ -4,6 +4,7 @@ import {
   listItems,
   multiQueryValues,
   requireCan,
+  resolveZoneAreaBranchIds,
   stripHiddenMany,
 } from '../../utils/portal'
 import { logScopedQuery, officeBranchScope, resolveTaskPeople } from '../../utils/office'
@@ -32,6 +33,19 @@ export default defineEventHandler(async (event) => {
   const statuses = multiQueryValues(query.status)
   const mine = query.mine === '1'
   const branches = multiQueryValues(query.branch)
+  // Zone/area picks (office dashboard filter bar): resolve to branch ids
+  // and intersect with any explicit branch pick (board Dec 2026 audit).
+  const pickBranchIds = await resolveZoneAreaBranchIds(
+    event,
+    scope,
+    typeof query.zone === 'string' && query.zone !== '' ? query.zone : undefined,
+    typeof query.area === 'string' && query.area !== '' ? query.area : undefined,
+  )
+  const effectiveBranches = pickBranchIds
+    ? branches
+      ? branches.filter((id: string) => pickBranchIds.includes(id))
+      : pickBranchIds
+    : branches
   logScopedQuery(scope, 'tasks.list', {
     status: statuses ? statuses.join(',') : 'all',
     mine,
@@ -43,7 +57,7 @@ export default defineEventHandler(async (event) => {
       ...officeBranchScope(scope),
       ...(statuses ? { status: { _in: statuses } } : {}),
       ...(mine ? { assignee_user: { _eq: scope.session.user.id } } : {}),
-      ...(branches ? { branch: { _in: branches } } : {}),
+      ...(effectiveBranches ? { branch: { _in: effectiveBranches } } : {}),
     },
     page: paging.page,
     limit: paging.limit,

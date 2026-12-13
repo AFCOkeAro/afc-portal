@@ -1,6 +1,11 @@
 import { periodSchema } from '@afc/shared/weca'
 import { collectFinanceCompare, collectFinanceSummary } from '../../utils/weca-summary'
-import { getPortalScope, requireCan, resolveBranch } from '../../utils/portal'
+import {
+  getPortalScope,
+  requireCan,
+  resolveBranch,
+  resolveZoneAreaBranchIds,
+} from '../../utils/portal'
 
 /**
  * GET /api/finance/summary?period=YYYY-MM[&compare_prior_year=true] — the
@@ -37,12 +42,29 @@ export default defineEventHandler(async (event) => {
     typeof query.branch === 'string' && query.branch !== ''
       ? resolveBranch(scope, query.branch)
       : null
+  // Zone/area picks (finance dashboard filter bar): resolve to branch ids
+  // and intersect with any explicit branch pick (board Dec 2026 audit).
+  const pickBranchIds = await resolveZoneAreaBranchIds(
+    event,
+    scope,
+    typeof query.zone === 'string' && query.zone !== '' ? query.zone : undefined,
+    typeof query.area === 'string' && query.area !== '' ? query.area : undefined,
+  )
+  const effectiveBranchIds: string[] | null = pickBranchIds
+    ? requestedBranch
+      ? pickBranchIds.includes(requestedBranch)
+        ? [requestedBranch]
+        : []
+      : pickBranchIds
+    : requestedBranch
+      ? [requestedBranch]
+      : null
 
   const summary = await collectFinanceSummary(
     event,
     scope,
     range ?? period,
-    requestedBranch,
+    effectiveBranchIds,
   )
   const compare = await collectFinanceCompare(event, scope, range ?? period, summary)
   return { data: { ...summary, compare } }

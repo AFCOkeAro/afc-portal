@@ -8,6 +8,7 @@ import {
   throwStoreUnavailable,
   can,
   type PortalScope,
+  mergeFilters,
 } from './portal'
 
 /**
@@ -218,15 +219,22 @@ export async function collectPeopleSummary(
   event: H3Event,
   scope: PortalScope,
   branchIds?: string[] | null,
+  bscIds?: string[] | null,
 ): Promise<PeopleSummary> {
   // Optional resolved branch set (dashboard zone/area picks): people carry
   // only `branch`, so callers resolve zone/area to ids before calling.
   // An explicitly empty array is a fail-closed filter (match nothing),
   // not 'no filter': only null/undefined falls back to the session scope.
-  const filter =
+  const baseFilter =
     branchIds !== undefined && branchIds !== null
       ? { branch: { _in: branchIds } }
       : scopeFilter(scope)
+  // BSC picks (people dashboard ScopeFilter): people in the selected
+  // centres, intersected with the branch scope above.
+  const filter =
+    bscIds && bscIds.length > 0
+      ? mergeFilters(baseFilter, { bsc: { _in: bscIds } })
+      : baseFilter
   const people: PeopleSummaryPerson[] = []
   let page = 1
   for (;;) {

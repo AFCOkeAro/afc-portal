@@ -1,5 +1,5 @@
 import { collectPeopleSummary } from '../../utils/people-summary'
-import { getPortalScope, requireCan } from '../../utils/portal'
+import { getPortalScope, listItems, requireCan } from '../../utils/portal'
 
 /**
  * People dashboard summary (AFC-576).
@@ -42,6 +42,45 @@ export default defineEventHandler(async (event) => {
     branchIds = ids
   }
 
-  const summary = await collectPeopleSummary(event, scope, branchIds)
+  // BSC picks (people dashboard ScopeFilter): people in the selected
+  // centres, validated to centres inside the caller's branches (fail-closed).
+  const rawBscs = typeof raw.bscs === 'string' ? raw.bscs : ''
+  let bscIds: string[] | undefined
+  if (rawBscs.trim() !== '') {
+    const ids = rawBscs
+      .split(',')
+      .map((id) => id.trim())
+      .filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+    if (ids.length > 0) {
+      const allowed = await listItems<{ id: string | number; parent_branch: string }>(
+        event,
+        scope,
+        'bible_study_centres',
+        {
+          filter: { id: { _in: ids } },
+          fields: ['id', 'parent_branch'],
+          limit: -1,
+        },
+      )
+      bscIds = allowed.data
+        .map((row) => String(row.id))
+        .filter((id) => {
+          const row = allowed.data.find((r) => String(r.id) === id)
+          return (
+            scope.isArea ||
+            (row !== undefined && scope.branchIds.includes(String(row.parent_branch)))
+          )
+        })
+      if (bscIds.length !== ids.length) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That centre is outside your scope',
+          data: { code: 'bsc_out_of_scope' },
+        })
+      }
+    }
+  }
+
+  const summary = await collectPeopleSummary(event, scope, branchIds, bscIds)
   return { data: summary }
 })

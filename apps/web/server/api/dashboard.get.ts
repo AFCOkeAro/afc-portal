@@ -220,6 +220,8 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   )
   const names = namesResult.value
   const rawQuery = getQuery(event)
+  const isoDate = (value: unknown): string | null =>
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
   // Celebrations are by nature upcoming: the page time-window describes
   // activity periods, but a birthday list must start today and look forward
   // 30 days (board Dec 2026 — the old window listed January birthdays
@@ -267,11 +269,97 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       filterBranchIds = []
     }
   }
-  const effectiveBranchIds =
-    filterBranchIds ?? (scope.isArea ? null : [...scope.branchIds])
+  let effectiveBranchIds = filterBranchIds ?? (scope.isArea ? null : [...scope.branchIds])
+  // BSC / conference-centre picks (board Dec 2026): each resolves to its
+  // anchor branch and intersects the effective set. Unresolvable or
+  // out-of-scope ids resolve to nothing (fail-closed empty).
+  const filterBsc =
+    typeof rawQuery.bsc === 'string' && rawQuery.bsc !== '' ? rawQuery.bsc : null
+  const filterCentre =
+    typeof rawQuery.centre === 'string' && rawQuery.centre !== '' ? rawQuery.centre : null
+  if (filterBsc || filterCentre) {
+    const picked = new Set<string>()
+    try {
+      if (filterBsc) {
+        const rows = await listItems<{ parent_branch: string | null }>(
+          event,
+          scope,
+          'bible_study_centres',
+          {
+            filter: { id: { _eq: filterBsc } },
+            fields: ['parent_branch'],
+            limit: 1,
+          },
+        )
+        const branchId = rows.data[0]?.parent_branch
+        if (branchId) picked.add(String(branchId))
+      }
+      if (filterCentre) {
+        const rows = await listItems<{ branch: string | null }>(
+          event,
+          scope,
+          'conference_centres',
+          {
+            filter: { id: { _eq: filterCentre } },
+            fields: ['branch'],
+            limit: 1,
+          },
+        )
+        const branchId = rows.data[0]?.branch
+        if (branchId) picked.add(String(branchId))
+      }
+    } catch {
+      // unreadable register: fail-closed empty
+    }
+    effectiveBranchIds = effectiveBranchIds
+      ? effectiveBranchIds.filter((id: string) => picked.has(id))
+      : [...picked].filter((id: string) => scope.isArea || scope.branchIds.includes(id))
+  }
   const branchFilter = effectiveBranchIds
     ? { branch: { _in: effectiveBranchIds } }
     : scopeFilter(scope)
+  // Period window (board Dec 2026): the page time filter drives attendance.
+  // A window landing entirely after the latest recorded session shifts back
+  // to end at that session, preserving length (land-on-data convention).
+  let windowFrom = isoDate(rawQuery.date_from) ?? dateDaysAgo(29)
+  let windowTo = isoDate(rawQuery.date_to) ?? dateDaysAgo(0)
+  try {
+    const probe = await listItems<{ session_date: string }>(
+      event,
+      scope,
+      'attendance_sessions',
+      {
+        filter: mergeFilters(
+          { headcount_total: { _gt: 0 } },
+          effectiveBranchIds ? { branch: { _in: effectiveBranchIds } } : undefined,
+        ),
+        fields: ['session_date'],
+        sort: '-session_date',
+        limit: 1,
+      },
+    )
+    const latestDate = probe.data[0]?.session_date
+    if (latestDate && latestDate < windowFrom) {
+      const lengthMs =
+        new Date(`${windowTo}T00:00:00Z`).getTime() -
+        new Date(`${windowFrom}T00:00:00Z`).getTime()
+      windowTo = latestDate
+      windowFrom = new Date(new Date(`${latestDate}T00:00:00Z`).getTime() - lengthMs)
+        .toISOString()
+        .slice(0, 10)
+    }
+  } catch {
+    // keep the requested window
+  }
+  const windowLengthMs =
+    new Date(`${windowTo}T00:00:00Z`).getTime() -
+    new Date(`${windowFrom}T00:00:00Z`).getTime()
+  const priorTo = new Date(new Date(`${windowFrom}T00:00:00Z`).getTime() - 86_400_000)
+    .toISOString()
+    .slice(0, 10)
+  const priorFrom = new Date(new Date(`${priorTo}T00:00:00Z`).getTime() - windowLengthMs)
+    .toISOString()
+    .slice(0, 10)
   // `branches` has no `branch` field (its rows *are* the branches), so it uses
   // the collection-specific predicate: area = all, zone grant = the zone's
   // rows, branch grant = the branch's own row. Using `scopeFilter` here sent a
@@ -375,8 +463,8 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         filter: mergeFilters(
           {
             session_date: {
-              _gte: dateDaysAgo(30),
-              _lte: dateDaysAgo(0),
+              _gte: windowFrom,
+              _lte: windowTo,
             },
           },
           branchFilter,
@@ -392,8 +480,8 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         filter: mergeFilters(
           {
             session_date: {
-              _gte: dateDaysAgo(60),
-              _lt: dateDaysAgo(30),
+              _gte: priorFrom,
+              _lte: priorTo,
             },
           },
           branchFilter,
@@ -423,7 +511,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
             branch: string | null
           }>(event, scope, 'attendance_sessions', {
             filter: mergeFilters(
-              { session_date: { _gte: dateDaysAgo(730) } },
+              { session_date: { _gte: windowFrom, _lte: windowTo } },
               branchFilter,
             ),
             fields: ['session_date', 'headcount_total', 'branch'],
@@ -529,29 +617,6 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       // Elementary / Sunday School / Evening (Revival) / Youth are sub-cards.
       // One read per type, chunked at 1000/page with the 429-tolerant helper.
       (async () => {
-        // Windows anchor on the latest recorded headcount, not today —
-        // imported history (2024-2025) sits outside a naive last-30-days
-        // window and would read as zero (board convention).
-        let anchor = dateDaysAgo(0)
-        try {
-          const probe = await listItems<{ session_date: string }>(
-            event,
-            scope,
-            'attendance_sessions',
-            {
-              filter: mergeFilters({ headcount_total: { _gt: 0 } }, branchFilter),
-              fields: ['session_date'],
-              sort: '-session_date',
-              limit: 1,
-            },
-          )
-          const latestDate = probe.data[0]?.session_date
-          if (latestDate) anchor = latestDate
-        } catch {
-          // keep the today anchor
-        }
-        const span = (from: string) =>
-          new Date(new Date(from).getTime() - 29 * 86_400_000).toISOString().slice(0, 10)
         const types = [
           'devotional',
           'revival_service',
@@ -603,11 +668,8 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
             }
             return { total, frequency: dates.size }
           }
-          const currentWindow = await readWindow(span(anchor), anchor)
-          const priorAnchor = new Date(new Date(anchor).getTime() - 30 * 86_400_000)
-            .toISOString()
-            .slice(0, 10)
-          const priorWindow = await readWindow(span(priorAnchor), priorAnchor)
+          const currentWindow = await readWindow(windowFrom, windowTo)
+          const priorWindow = await readWindow(priorFrom, priorTo)
           results.push({
             type,
             label: type,

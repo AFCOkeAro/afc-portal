@@ -7,6 +7,8 @@ import {
   requireCan,
   scopeFilter,
   throwStoreUnavailable,
+  requireZoneInScope,
+  scopeZoneIds,
 } from '../../utils/portal'
 import { directusAdminToken } from '../../utils/directus-admin'
 import { readSessionSpeakers } from '../../utils/session-speakers'
@@ -50,6 +52,34 @@ export default defineEventHandler(async (event) => {
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
   const branch = typeof query.branch === 'string' ? query.branch : undefined
+  // Zone/area picks (worship dashboard filter bar): sessions carry a zone
+  // denorm, so zone filters directly and area resolves to its zones
+  // (fail-closed, board Dec 2026 audit).
+  const zone =
+    typeof query.zone === 'string' && query.zone !== '' ? query.zone : undefined
+  const area =
+    typeof query.area === 'string' && query.area !== '' ? query.area : undefined
+  requireZoneInScope(scope, zone, await scopeZoneIds(event, scope))
+  if (area && !scope.isArea && area !== scope.areaId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
+  let areaZoneIds: string[] | undefined
+  if (area) {
+    try {
+      const zones = await listItems<{ id: string | number }>(event, scope, 'zones', {
+        filter: { area: { _eq: area } },
+        fields: ['id'],
+        limit: -1,
+      })
+      areaZoneIds = zones.data.map((row) => String(row.id))
+    } catch {
+      areaZoneIds = []
+    }
+  }
   const sessionType =
     typeof query.session_type === 'string' ? query.session_type : undefined
   // AFC-826: the Schedule tab lists one event's sessions.
@@ -67,6 +97,8 @@ export default defineEventHandler(async (event) => {
     result = await listItems<AttendanceSessionRow>(event, scope, 'attendance_sessions', {
       filter: mergeFilters(
         branch ? { branch: { _eq: branch } } : undefined,
+        zone ? { zone: { _eq: zone } } : undefined,
+        areaZoneIds ? { zone: { _in: areaZoneIds } } : undefined,
         sessionType ? { session_type: { _eq: sessionType } } : undefined,
         eventId ? { event: { _eq: eventId } } : undefined,
         scopeFilter(scope),

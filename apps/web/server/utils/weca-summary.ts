@@ -110,7 +110,7 @@ export async function collectFinanceSummary(
   event: H3Event,
   scope: PortalScope,
   period: SummaryPeriod,
-  branchId: string | null = null,
+  branchId: string | string[] | null = null,
 ): Promise<FinanceSummary> {
   const amountsVisible = visibleFields(scope, 'weca_returns', ['total_due']).includes(
     'total_due',
@@ -119,7 +119,11 @@ export async function collectFinanceSummary(
   const result = await listItems<Record<string, unknown>>(event, scope, 'weca_returns', {
     filter: mergeFilters(
       periodFilter(period),
-      branchId ? { branch: { _eq: branchId } } : undefined,
+      Array.isArray(branchId)
+        ? { branch: { _in: branchId } }
+        : branchId
+          ? { branch: { _eq: branchId } }
+          : undefined,
       scopeFilter(scope),
     ),
     fields: visibleFields(scope, 'weca_returns', RETURN_FIELDS),

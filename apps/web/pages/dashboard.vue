@@ -32,6 +32,8 @@ const dashboardQuery = computed(() => {
     ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
     ...(pageScope.value.zone ? { zone: pageScope.value.zone } : {}),
     ...(pageScope.value.branch ? { branch: pageScope.value.branch } : {}),
+    ...(pageScope.value.bsc ? { bsc: pageScope.value.bsc } : {}),
+    ...(pageScope.value.centre ? { centre: pageScope.value.centre } : {}),
     ...(window.from ? { date_from: window.from } : {}),
     ...(window.to ? { date_to: window.to } : {}),
   }
@@ -245,7 +247,12 @@ function formatDate(value: string | null | undefined): string {
     </PageHeader>
     <SectionHubTabs group="dashboard" active="/dashboard" />
 
-    <PageFilterBar v-model:scope="pageScope" v-model:time="pageTime" show-time />
+    <PageFilterBar
+      v-model:scope="pageScope"
+      v-model:time="pageTime"
+      show-time
+      show-centres
+    />
 
     <SectionNav v-if="data && !error" :sections="sections" />
 
