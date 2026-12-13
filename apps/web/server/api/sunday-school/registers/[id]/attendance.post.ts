@@ -43,15 +43,24 @@ export default defineEventHandler(async (event) => {
       },
     )
 
-    const enrolled = await listItems<{ id: string | number }>(event, scope, 'people', {
-      filter: mergeFilters(
-        { sunday_school_class: { _eq: String(register.class) } },
-        scopeFilter(scope),
-      ),
-      fields: ['id'],
-      limit: -1,
-    })
-    const enrolledIds = new Set(enrolled.data.map((p) => String(p.id)))
+    const enrolments = await listItems<{ person: string | null }>(
+      event,
+      scope,
+      'sunday_school_enrolments',
+      {
+        filter: mergeFilters(
+          { class: { _eq: String(register.class) } },
+          scopeFilter(scope),
+        ),
+        fields: ['person'],
+        limit: -1,
+      },
+    )
+    const enrolledIds = new Set(
+      enrolments.data
+        .map((r) => r.person)
+        .filter((v): v is string => typeof v === 'string' && v.length > 0),
+    )
     const notEnrolled = presentIds.filter((personId) => !enrolledIds.has(personId))
     if (notEnrolled.length > 0) {
       throw createError({

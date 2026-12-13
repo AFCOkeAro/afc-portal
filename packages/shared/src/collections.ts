@@ -141,6 +141,7 @@ export const COLLECTIONS = {
   sundaySchoolClasses: 'sunday_school_classes',
   sundaySchoolRegisters: 'sunday_school_registers',
   sundaySchoolAttendance: 'sunday_school_attendance',
+  sundaySchoolEnrolments: 'sunday_school_enrolments',
   avsCentres: 'avs_centres',
   campusInstitutions: 'campus_institutions',
   /**

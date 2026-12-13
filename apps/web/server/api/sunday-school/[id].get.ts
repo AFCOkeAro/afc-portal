@@ -1,5 +1,6 @@
 import type { SundaySchoolClass } from '@afc/shared'
 import {
+  ageFromDob,
   branchNames,
   can,
   findScopedItem,
@@ -38,6 +39,13 @@ const SESSION_FIELDS = [
 export interface SundaySchoolClassDetail extends SundaySchoolClass {
   branch_name: string | null
   teacher_name: string | null
+  enrolled: Array<{
+    id: string
+    display_name: string
+    age: number | null
+    gender: string | null
+    branch_name: string | null
+  }>
   /** Five most recent sunday_school sessions for the class branch (events rail). */
   sessions: Array<{
     id: string
@@ -166,10 +174,59 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
     }
   }
 
+  // Enrolled students via the join table (0151), best-effort names/ages.
+  const enrolled: SundaySchoolClassDetail['enrolled'] = []
+  try {
+    const enrolments = await listItems<{ person: string | null }>(
+      event,
+      scope,
+      'sunday_school_enrolments',
+      {
+        filter: mergeFilters({ class: { _eq: id } }, scopeFilter(scope)),
+        fields: ['person'],
+        limit: -1,
+      },
+    )
+    const enrolledIds = enrolments.data
+      .map((r) => r.person)
+      .filter((v): v is string => typeof v === 'string' && v.length > 0)
+    if (enrolledIds.length > 0 && can(scope, 'people', 'read')) {
+      const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
+        filter: mergeFilters({ id: { _in: enrolledIds } }, scopeFilter(scope)),
+        fields: [
+          'id',
+          'first_name',
+          'last_name',
+          'preferred_name',
+          'date_of_birth',
+          'gender',
+          'branch',
+        ],
+        sort: 'last_name,first_name',
+        limit: -1,
+      })
+      for (const person of people.data) {
+        enrolled.push({
+          id: String(person.id),
+          display_name:
+            String(person.preferred_name ?? '') ||
+            [person.first_name, person.last_name].filter(Boolean).join(' ') ||
+            'Unnamed',
+          age: ageFromDob((person.date_of_birth as string | null) ?? null),
+          gender: (person.gender as string | null) ?? null,
+          branch_name: person.branch ? (names.get(String(person.branch)) ?? null) : null,
+        })
+      }
+    }
+  } catch {
+    // Enrichment only.
+  }
+
   return {
     ...(row as unknown as SundaySchoolClass),
     id: String(row.id),
     branch_name: branchName,
+    enrolled,
     teacher_name: teacherName,
     sessions,
     birthdaysByMonth,
