@@ -104,6 +104,10 @@ export default defineEventHandler(async (event) => {
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
   const branch = multiQueryValues(query.branch)
+  const sundaySchoolClass =
+    typeof query.sunday_school_class === 'string' && query.sunday_school_class !== ''
+      ? query.sunday_school_class
+      : undefined
   const membershipStatuses = multiQueryValues(query.membership_status)
   const departments = multiQueryValues(query.department)
   const statuses = multiQueryValues(query.status)
@@ -359,6 +363,7 @@ export default defineEventHandler(async (event) => {
       statusFilter,
       membershipStatuses ? { membership_status: { _in: membershipStatuses } } : undefined,
       branch ? { branch: { _in: branch } } : undefined,
+      sundaySchoolClass ? { sunday_school_class: { _eq: sundaySchoolClass } } : undefined,
       genders ? { gender: { _in: genders } } : undefined,
       ageBuckets
         ? {

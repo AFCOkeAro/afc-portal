@@ -656,6 +656,26 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
   },
+  // Weekly registers (0149): teachers of the day (incl. volunteers) run
+  // their branch's registers; placement columns scope the Directus rows.
+  [COLLECTIONS.sundaySchoolRegisters]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch'],
+    department_leader: [CRU, 'own_department'],
+    volunteer: [CRU, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
+  [COLLECTIONS.sundaySchoolAttendance]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch'],
+    department_leader: [CRU, 'own_department'],
+    volunteer: [CRU, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
   [COLLECTIONS.avsCentres]: {
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],

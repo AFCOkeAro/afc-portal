@@ -139,6 +139,8 @@ export const COLLECTIONS = {
   bibleStudyCentres: 'bible_study_centres',
   conferenceCentres: 'conference_centres',
   sundaySchoolClasses: 'sunday_school_classes',
+  sundaySchoolRegisters: 'sunday_school_registers',
+  sundaySchoolAttendance: 'sunday_school_attendance',
   avsCentres: 'avs_centres',
   campusInstitutions: 'campus_institutions',
   /**

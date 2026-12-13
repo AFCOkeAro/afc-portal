@@ -1,40 +1,65 @@
-import { getPortalScope, listItems, requireCan, scopeFilter } from '../../utils/portal'
-
-/** Age in whole years from a YYYY-MM-DD string, null when unknown. */
-function ageYears(dob: string | null | undefined): number | null {
-  if (!dob) return null
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dob))
-  if (!match) return null
-  const birth = new Date(`${match[1]}-${match[2]}-${match[3]}T00:00:00`)
-  if (Number.isNaN(birth.getTime())) return null
-  const now = new Date()
-  let age = now.getFullYear() - birth.getFullYear()
-  const month = now.getMonth() - birth.getMonth()
-  if (month < 0 || (month === 0 && now.getDate() < birth.getDate())) age -= 1
-  return age
-}
-
-/** Level for an age: Elementary 2-13, Intermediate 13-18, Adult 18+. */
-function levelForAge(age: number | null): string {
-  if (age === null) return 'adult'
-  if (age < 2) return 'elementary'
-  if (age < 13) return 'elementary'
-  if (age < 18) return 'intermediate'
-  return 'adult'
-}
-
-const LEVELS = ['elementary', 'intermediate', 'adult', 'sign_language', 'nursing_parent']
+import {
+  ageFromDob,
+  getPortalScope,
+  listItems,
+  requireCan,
+  scopeFilter,
+} from '../../utils/portal'
 
 /**
- * GET /api/sunday-school/placement?branch= — auto-place every branch member
- * into their level class and flag graduations (UX round 4).
- *
- * Reads branch members (people read grant) with DOB, groups them by age
- * band (+ honouring explicit sign-language / nursing-parent tags when the
- * reader can see tags), and proposes: { level, members, classId|null,
- * graduates }. Graduations surface when a member's age band no longer
- * matches their current class level. Nothing writes — the office moves
- * members through the existing member link routes.
+ * Board age bands (Dec 2026): Elementary 2-12, Junior 13-17, Senior 18+.
+ * Children under 2 and people without a date of birth are reported as
+ * unplaced with a reason — enrolment is strictly by age, so placement
+ * never guesses a band for them.
+ */
+function levelForAge(age: number | null): string | null {
+  if (age === null) return null
+  if (age < 2) return null
+  if (age <= 12) return 'elementary'
+  if (age <= 17) return 'junior'
+  return 'senior'
+}
+
+interface PlacementPerson {
+  id: string
+  name: string
+  age: number | null
+}
+
+interface PlacementClass {
+  id: string
+  class_name: string
+  level: string | null
+  age_min: number | null
+  age_max: number | null
+  language: string | null
+  gender: string | null
+}
+
+/** Legacy name matching for rows without a stored level (pre-0149). */
+function legacyLevelForClass(cls: PlacementClass): string | null {
+  const name = cls.class_name.toLowerCase()
+  if (name.includes('sign')) return 'senior'
+  if (name.includes('elementary')) return 'elementary'
+  if (name.includes('junior') || name.includes('intermediate')) return 'junior'
+  if (name.includes('adult') || name.includes('senior')) return 'senior'
+  return null
+}
+
+function classMatchesAge(cls: PlacementClass, age: number | null): boolean {
+  if (cls.age_min == null && cls.age_max == null) return true
+  if (age === null) return false
+  if (cls.age_min != null && age < cls.age_min) return false
+  if (cls.age_max != null && age > cls.age_max) return false
+  return true
+}
+
+/**
+ * GET /api/sunday-school/placement?branch= — propose class placements for
+ * branch members by strict age band (0149 class fields first, legacy name
+ * matching as fallback), surface the unplaced (no DOB / under 2 / no
+ * class for the band) and graduates (enrolled class's band no longer
+ * contains their age). Nothing writes.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -50,14 +75,33 @@ export default defineEventHandler(async (event) => {
     'sunday_school_classes',
     {
       filter: branch ? { branch: { _eq: branch } } : scopeFilter(scope),
-      fields: ['id', 'class_name', 'branch', 'teacher', 'status'],
+      fields: [
+        'id',
+        'class_name',
+        'branch',
+        'level',
+        'age_min',
+        'age_max',
+        'language',
+        'gender',
+        'status',
+      ],
       sort: 'class_name',
       limit: -1,
     },
   )
-  const classesForBranch = (classes.data ?? []).filter(
-    (c) => String(c.status ?? 'active') === 'active',
-  )
+  const activeClasses: PlacementClass[] = (classes.data ?? [])
+    .filter((c) => String(c.status ?? 'active') === 'active')
+    .map((c) => ({
+      id: String(c.id),
+      class_name: String(c.class_name ?? ''),
+      level: (c.level as string | null) ?? null,
+      age_min: c.age_min == null ? null : Number(c.age_min),
+      age_max: c.age_max == null ? null : Number(c.age_max),
+      language: (c.language as string | null) ?? null,
+      gender: (c.gender as string | null) ?? null,
+    }))
+  const classById = new Map(activeClasses.map((c) => [c.id, c]))
 
   const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
     filter: branch ? { branch: { _eq: branch } } : scopeFilter(scope),
@@ -67,69 +111,92 @@ export default defineEventHandler(async (event) => {
       'last_name',
       'preferred_name',
       'date_of_birth',
+      'gender',
       'branch',
       'tags',
+      'sunday_school_class',
     ],
     sort: 'last_name,first_name',
     limit: -1,
   }).catch(() => ({ data: [] as Record<string, unknown>[] }))
 
-  const buckets: Record<
-    string,
-    Array<{ id: string; name: string; age: number | null }>
-  > = {
+  const buckets: Record<string, PlacementPerson[]> = {
     elementary: [],
-    intermediate: [],
-    adult: [],
-    sign_language: [],
-    nursing_parent: [],
+    junior: [],
+    senior: [],
   }
-  const canSeeTags = true
+  const unplaced: Array<PlacementPerson & { reason: string }> = []
+  const graduates: Array<PlacementPerson & { class_name: string }> = []
+
   for (const person of people.data ?? []) {
-    const id = String((person as Record<string, unknown>).id ?? '')
-    const first = String((person as Record<string, unknown>).first_name ?? '')
-    const last = String((person as Record<string, unknown>).last_name ?? '')
-    const preferred = String((person as Record<string, unknown>).preferred_name ?? '')
+    const row = person as Record<string, unknown>
+    const id = String(row.id ?? '')
+    const first = String(row.first_name ?? '')
+    const last = String(row.last_name ?? '')
+    const preferred = String(row.preferred_name ?? '')
     const name = preferred || [first, last].filter(Boolean).join(' ') || 'Unnamed'
-    const age = ageYears(
-      (person as Record<string, unknown>).date_of_birth as string | null,
-    )
-    const tags = Array.isArray((person as Record<string, unknown>).tags)
-      ? ((person as Record<string, unknown>).tags as unknown[]).map((t) =>
-          String(t).toLowerCase(),
-        )
+    const age = ageFromDob((row.date_of_birth as string | null) ?? null)
+    const tags = Array.isArray(row.tags)
+      ? (row.tags as unknown[]).map((t) => String(t).toLowerCase())
       : []
-    let level = levelForAge(age)
-    if (canSeeTags) {
-      if (tags.some((t) => t.includes('sign'))) level = 'sign_language'
-      else if (tags.some((t) => t.includes('nurs'))) level = 'nursing_parent'
+    const wantsSign = tags.some((t) => t.includes('sign'))
+
+    // Graduation: currently enrolled, but the class band excludes them now.
+    const enrolledClassId = row.sunday_school_class
+      ? String(row.sunday_school_class)
+      : null
+    const enrolledClass = enrolledClassId ? classById.get(enrolledClassId) : undefined
+    if (enrolledClass && age !== null && !classMatchesAge(enrolledClass, age)) {
+      graduates.push({ id, name, age, class_name: enrolledClass.class_name })
+    }
+
+    if (age === null) {
+      unplaced.push({ id, name, age, reason: 'dob_unknown' })
+      continue
+    }
+    if (age < 2) {
+      unplaced.push({ id, name, age, reason: 'under_2' })
+      continue
+    }
+    const level = wantsSign ? 'senior' : levelForAge(age)
+    if (!level) {
+      unplaced.push({ id, name, age, reason: 'under_2' })
+      continue
     }
     buckets[level]!.push({ id, name, age })
   }
 
-  const classByLevel = (level: string) =>
-    classesForBranch.find((c) => {
-      const name = String(c.class_name ?? '').toLowerCase()
-      if (level === 'sign_language') return name.includes('sign')
-      if (level === 'nursing_parent') return name.includes('nurs')
-      if (level === 'elementary') return name.includes('elementary')
-      if (level === 'intermediate') return name.includes('intermediate')
-      void LEVELS
-      return name.includes('adult')
-    }) ?? null
+  const candidatesFor = (level: string, wantsSign: boolean): PlacementClass[] =>
+    activeClasses.filter((cls) => {
+      const clsLevel = cls.level ?? legacyLevelForClass(cls)
+      if (clsLevel !== level) return false
+      if (wantsSign)
+        return (
+          cls.language === 'sign_language' ||
+          cls.class_name.toLowerCase().includes('sign')
+        )
+      return true
+    })
 
   return {
     data: {
       branch: branch ?? null,
-      levels: Object.entries(buckets).map(([level, members]) => ({
-        level,
-        members,
-        count: members.length,
-        class: (() => {
-          const c = classByLevel(level)
-          return c ? { id: String(c.id), class_name: String(c.class_name ?? '') } : null
-        })(),
-      })),
+      levels: (Object.entries(buckets) as Array<[string, PlacementPerson[]]>).map(
+        ([level, members]) => {
+          const candidates = candidatesFor(level, false)
+          return {
+            level,
+            members,
+            count: members.length,
+            class: candidates[0]
+              ? { id: candidates[0].id, class_name: candidates[0].class_name }
+              : null,
+            classes: candidates.map((c) => ({ id: c.id, class_name: c.class_name })),
+          }
+        },
+      ),
+      unplaced,
+      graduates,
     },
     meta: { total: (people.data ?? []).length },
   }

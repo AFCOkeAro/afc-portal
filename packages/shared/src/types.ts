@@ -121,8 +121,10 @@ export interface ConferenceCentre {
  * and parent linkage ride `level` / `parent_class` fields when present and
  * fall back to name matching, so old rows keep working.
  */
-export type SundaySchoolLevel =
-  'elementary' | 'intermediate' | 'adult' | 'sign_language' | 'nursing_parent'
+export type SundaySchoolLevel = 'elementary' | 'junior' | 'senior'
+
+export type SundaySchoolLanguage =
+  'english' | 'yoruba' | 'igbo' | 'sign_language' | 'other'
 
 export interface SundaySchoolClass {
   id: string
@@ -130,13 +132,41 @@ export interface SundaySchoolClass {
   branch: string | null
   /** Denorm (Flow-maintained). */
   zone: string | null
+  /** Legacy standing teacher; weekly registers carry the teacher of the day. */
   teacher: string | null
   students_count: number | null
   status: 'active' | 'inactive'
-  /** Round-4 level + sub-class linkage (absent on pre-round-4 rows). */
+  /** Section (0149): elementary 2-12, junior 13-17, senior 18+. */
   level?: SundaySchoolLevel | null
+  /** Inclusive age band for strict enrolment; null = unbounded on that side. */
+  age_min?: number | null
+  age_max?: number | null
+  language?: SundaySchoolLanguage | string | null
+  /** Who the class is for: all, male or female. */
+  gender?: 'all' | 'male' | 'female' | null
+  /** Area-wide classes carry area + null branch (placement parity). */
+  area?: string | null
   parent_class?: string | null
-  language?: string | null
+}
+
+export interface SundaySchoolRegister {
+  id: string
+  class: string
+  branch: string | null
+  zone: string | null
+  service_date: string
+  teacher_person: string | null
+  notes: string | null
+  created_at?: string | null
+}
+
+export interface SundaySchoolAttendanceRow {
+  id: string
+  register: string
+  person: string
+  branch: string | null
+  zone: string | null
+  present: boolean
 }
 
 /** AVS centre — a weekday/school-based outreach centre (§2.7). */

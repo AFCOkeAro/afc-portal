@@ -53,7 +53,11 @@ const studentQuery = computed(() => ({
   ...(studentSearch.value ? { search: studentSearch.value } : {}),
 }))
 
-const { data: students, pending: studentsPending } = await useAsyncData(
+const {
+  data: students,
+  pending: studentsPending,
+  refresh: refreshStudents,
+} = await useAsyncData(
   `sunday-school-${id}-students`,
   () =>
     classRow.value
@@ -63,6 +67,140 @@ const { data: students, pending: studentsPending } = await useAsyncData(
 )
 
 const studentRows = computed(() => students.value?.data ?? [])
+
+/** Enrolled students (people.sunday_school_class = this class). */
+const { data: enrolledData, refresh: refreshEnrolled } = await useAsyncData(
+  `sunday-school-${id}-enrolled-members`,
+  () =>
+    api.get<Paginated<PersonRow>>('/api/people', {
+      query: { sunday_school_class: id, status: 'active', limit: 100 },
+    }),
+)
+const enrolledRows = computed(() => enrolledData.value?.data ?? [])
+
+const actionBusy = ref('')
+const actionError = ref('')
+
+function enrolBlockReason(person: PersonRow): string | null {
+  const cls = classRow.value
+  if (!cls) return null
+  if (cls.age_min != null || cls.age_max != null) {
+    if (person.age == null) return 'No date of birth — enrolment is strictly by age'
+    if (cls.age_min != null && person.age < cls.age_min)
+      return `Age ${person.age} is below ${cls.age_min}`
+    if (cls.age_max != null && person.age > cls.age_max)
+      return `Age ${person.age} is above ${cls.age_max}`
+  }
+  if (cls.gender && cls.gender !== 'all' && person.gender !== cls.gender) {
+    return `This is a ${cls.gender} class`
+  }
+  return null
+}
+
+async function enrolPerson(personId: string): Promise<void> {
+  actionBusy.value = personId
+  actionError.value = ''
+  try {
+    await api.post(`/api/sunday-school/${id}/enrol`, { person: personId })
+    await Promise.all([refreshEnrolled(), refresh(), refreshStudents()])
+  } catch (error) {
+    actionError.value = (error as Error).message
+  } finally {
+    actionBusy.value = ''
+  }
+}
+
+async function unenrolPerson(personId: string): Promise<void> {
+  actionBusy.value = personId
+  actionError.value = ''
+  try {
+    await api.post(`/api/sunday-school/${id}/unenrol`, { person: personId })
+    await Promise.all([refreshEnrolled(), refresh(), refreshStudents()])
+  } catch (error) {
+    actionError.value = (error as Error).message
+  } finally {
+    actionBusy.value = ''
+  }
+}
+
+/** Past weekly registers for this class. */
+const { data: registersData } = await useAsyncData(`sunday-school-${id}-registers`, () =>
+  api.get<{
+    data: Array<{
+      id: string
+      service_date: string
+      teacher_name: string | null
+      present_count: number
+    }>
+  }>('/api/sunday-school/registers', { query: { class: id, limit: 20 } }),
+)
+const classRegisters = computed(() => registersData.value?.data ?? [])
+
+/** Edit form (placement immutable; band/level/language editable). */
+const editLoaded = ref(false)
+const editForm = ref({
+  class_name: '',
+  level: 'elementary',
+  age_min: '',
+  age_max: '',
+  language: 'english',
+  gender: 'all',
+  status: 'active',
+})
+watch(classRow, (value: SundaySchoolClassDetail | null) => {
+  if (value && !editLoaded.value) {
+    editLoaded.value = true
+    editForm.value = {
+      class_name: value.class_name,
+      level: value.level ?? 'elementary',
+      age_min: value.age_min != null ? String(value.age_min) : '',
+      age_max: value.age_max != null ? String(value.age_max) : '',
+      language: value.language ?? 'english',
+      gender: value.gender ?? 'all',
+      status: value.status ?? 'active',
+    }
+  }
+})
+const levelOptions = [
+  { label: 'Elementary (2–12)', value: 'elementary' },
+  { label: 'Junior (13–17)', value: 'junior' },
+  { label: 'Senior (18+)', value: 'senior' },
+]
+const languageOptions = [
+  { label: 'English', value: 'english' },
+  { label: 'Yoruba', value: 'yoruba' },
+  { label: 'Igbo', value: 'igbo' },
+  { label: 'Sign Language', value: 'sign_language' },
+  { label: 'Other', value: 'other' },
+]
+const genderOptions = [
+  { label: 'All', value: 'all' },
+  { label: 'Male only', value: 'male' },
+  { label: 'Female only', value: 'female' },
+]
+const savingClass = ref(false)
+const editError = ref('')
+async function saveClass(): Promise<void> {
+  savingClass.value = true
+  editError.value = ''
+  try {
+    const num = (v: string) => (v.trim() === '' ? null : Number(v))
+    await api.patch(`/api/sunday-school/${id}`, {
+      class_name: editForm.value.class_name.trim(),
+      level: editForm.value.level || null,
+      age_min: num(editForm.value.age_min),
+      age_max: num(editForm.value.age_max),
+      language: editForm.value.language || null,
+      gender: editForm.value.gender,
+      status: editForm.value.status,
+    })
+    await refresh()
+  } catch (error) {
+    editError.value = (error as Error).message
+  } finally {
+    savingClass.value = false
+  }
+}
 const studentTotal = computed(() => students.value?.meta.total ?? 0)
 
 const MONTHS = [
@@ -165,9 +303,53 @@ function formatDate(value: string | null | undefined): string {
               <h2 class="font-semibold">Students</h2>
             </template>
             <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
-              Branch people pool — the model has no class enrolment join, so this searches
-              the same scoped /api/people rows the people page shows.
-              {{ studentTotal }} matching people{{
+              Enrolled students below; search the branch pool to enrol more. Enrolment is
+              strictly by age{{
+                classRow.age_min != null || classRow.age_max != null
+                  ? ` (${classRow.age_min ?? '0'}–${classRow.age_max ?? '+'})`
+                  : ''
+              }}.
+            </p>
+            <UAlert
+              v-if="actionError"
+              class="mb-3"
+              color="error"
+              variant="subtle"
+              title="Could not update enrolment"
+              :description="actionError"
+            />
+            <ul
+              v-if="enrolledRows.length > 0"
+              class="mb-4 divide-y divide-gray-100 text-sm dark:divide-gray-800"
+            >
+              <li
+                v-for="student in enrolledRows"
+                :key="student.id"
+                class="flex items-center justify-between gap-3 py-2"
+              >
+                <NuxtLink
+                  :to="`/people/${student.id}`"
+                  class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                >
+                  {{ personName(student) }}
+                </NuxtLink>
+                <span
+                  class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"
+                >
+                  {{ student.age != null ? `Age ${student.age}` : '' }}
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    label="Unenrol"
+                    :loading="actionBusy === student.id"
+                    @click="unenrolPerson(student.id)"
+                  />
+                </span>
+              </li>
+            </ul>
+            <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
+              Branch pool — {{ studentTotal }} matching people{{
                 classRow.branch_name ? ` at ${classRow.branch_name}` : ''
               }}.
             </p>
@@ -199,8 +381,23 @@ function formatDate(value: string | null | undefined): string {
                 >
                   {{ personName(student) }}
                 </NuxtLink>
-                <span class="text-xs text-gray-500 dark:text-gray-400">
-                  {{ student.membership_status || student.status || '' }}
+                <span class="flex items-center gap-2">
+                  <span class="text-xs text-gray-500 dark:text-gray-400">
+                    {{ student.membership_status || student.status || '' }}
+                    <span
+                      v-if="enrolBlockReason(student)"
+                      class="block text-red-600 dark:text-red-400"
+                    >
+                      {{ enrolBlockReason(student) }}
+                    </span>
+                  </span>
+                  <UButton
+                    size="xs"
+                    label="Enrol"
+                    :loading="actionBusy === student.id"
+                    :disabled="enrolBlockReason(student) !== null"
+                    @click="enrolPerson(student.id)"
+                  />
                 </span>
               </li>
             </ul>
@@ -299,7 +496,148 @@ function formatDate(value: string | null | undefined): string {
                 <dt class="text-gray-500">Enrolled</dt>
                 <dd class="tabular-nums">{{ classRow.students_count ?? '—' }}</dd>
               </div>
+              <div>
+                <dt class="text-gray-500">Section</dt>
+                <dd class="capitalize">{{ classRow.level || '—' }}</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500">Age band</dt>
+                <dd class="tabular-nums">
+                  {{
+                    classRow.age_min != null || classRow.age_max != null
+                      ? `${classRow.age_min ?? '0'}–${classRow.age_max ?? '+'}`
+                      : 'All ages (no strict band)'
+                  }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-gray-500">Language</dt>
+                <dd class="capitalize">{{ classRow.language || '—' }}</dd>
+              </div>
+              <div>
+                <dt class="text-gray-500">Audience</dt>
+                <dd class="capitalize">{{ classRow.gender || 'all' }}</dd>
+              </div>
             </dl>
+          </UCard>
+
+          <UCard>
+            <template #header>
+              <h2 class="font-semibold">Edit class</h2>
+            </template>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <UFormField label="Class name">
+                <UInput
+                  v-model="editForm.class_name"
+                  class="w-full"
+                  aria-label="Class name"
+                />
+              </UFormField>
+              <UFormField label="Section">
+                <USelect
+                  v-model="editForm.level"
+                  :items="levelOptions"
+                  class="w-full"
+                  aria-label="Class section"
+                />
+              </UFormField>
+              <UFormField label="Age from">
+                <UInput
+                  v-model="editForm.age_min"
+                  type="number"
+                  min="0"
+                  max="120"
+                  class="w-full"
+                  aria-label="Minimum age"
+                />
+              </UFormField>
+              <UFormField label="Age to">
+                <UInput
+                  v-model="editForm.age_max"
+                  type="number"
+                  min="0"
+                  max="120"
+                  class="w-full"
+                  aria-label="Maximum age"
+                />
+              </UFormField>
+              <UFormField label="Language">
+                <USelect
+                  v-model="editForm.language"
+                  :items="languageOptions"
+                  class="w-full"
+                  aria-label="Teaching language"
+                />
+              </UFormField>
+              <UFormField label="Audience">
+                <USelect
+                  v-model="editForm.gender"
+                  :items="genderOptions"
+                  class="w-full"
+                  aria-label="Class audience"
+                />
+              </UFormField>
+              <UFormField label="Status">
+                <USelect
+                  v-model="editForm.status"
+                  :items="[
+                    { label: 'Active', value: 'active' },
+                    { label: 'Inactive', value: 'inactive' },
+                  ]"
+                  class="w-full"
+                  aria-label="Class status"
+                />
+              </UFormField>
+            </div>
+            <UAlert
+              v-if="editError"
+              class="mt-3"
+              color="error"
+              variant="subtle"
+              title="Could not save the class"
+              :description="editError"
+            />
+            <div class="mt-3">
+              <PermissionGate
+                :collection="COLLECTIONS.sundaySchoolClasses"
+                action="update"
+              >
+                <UButton
+                  label="Save class"
+                  icon="i-lucide-save"
+                  :loading="savingClass"
+                  :disabled="!editLoaded"
+                  @click="saveClass"
+                />
+              </PermissionGate>
+            </div>
+          </UCard>
+
+          <UCard>
+            <template #header>
+              <h2 class="font-semibold">Sunday registers</h2>
+            </template>
+            <ul v-if="classRegisters.length > 0" class="space-y-2 text-sm">
+              <li v-for="reg in classRegisters" :key="reg.id">
+                <NuxtLink
+                  :to="`/sunday-school/registers/${reg.id}`"
+                  class="text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                >
+                  {{ formatDate(reg.service_date) }}
+                </NuxtLink>
+                <span class="text-gray-500 dark:text-gray-400">
+                  · {{ reg.teacher_name || 'No teacher mapped' }} ·
+                  {{ reg.present_count }} present
+                </span>
+              </li>
+            </ul>
+            <p v-else class="text-sm text-gray-500">
+              No registers yet — open one from the
+              <NuxtLink to="/sunday-school" class="underline"
+                >Sunday School page</NuxtLink
+              >
+              by picking the Sunday and mapping the teacher.
+            </p>
           </UCard>
 
           <UCard>

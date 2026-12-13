@@ -1437,6 +1437,47 @@ async function toggleStatus(): Promise<void> {
               </CollapsibleCard>
             </section>
 
+            <section
+              v-if="person.sundaySchoolAttendance"
+              id="sunday-school-attendance"
+              class="scroll-mt-28"
+            >
+              <CollapsibleCard :empty="person.sundaySchoolAttendance.recent.length === 0">
+                <template #header>
+                  <div class="flex items-center justify-between">
+                    <h2 class="text-base font-semibold" tabindex="-1">
+                      Sunday School attendance
+                    </h2>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">
+                      {{ person.sundaySchoolAttendance.presentCount }} present ·
+                      {{ person.sundaySchoolAttendance.markedCount }} marked
+                    </span>
+                  </div>
+                </template>
+                <EmptyState
+                  v-if="person.sundaySchoolAttendance.recent.length === 0"
+                  title="No Sunday School attendance yet"
+                  description="Present marks from weekly class registers will appear here."
+                />
+                <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <li
+                    v-for="(item, index) in person.sundaySchoolAttendance.recent"
+                    :key="index"
+                    class="flex items-center justify-between gap-3 py-2 text-sm"
+                  >
+                    <span class="font-medium">
+                      {{ new Date(`${item.date}T00:00:00`).toLocaleDateString() }}
+                    </span>
+                    <span class="text-gray-500 dark:text-gray-400">
+                      {{ item.className || 'Sunday School' }}
+                      <span v-if="item.teacherName"> · {{ item.teacherName }}</span>
+                    </span>
+                    <UBadge color="success" variant="subtle" size="xs">Present</UBadge>
+                  </li>
+                </ul>
+              </CollapsibleCard>
+            </section>
+
             <section v-if="canComms" id="communications" class="scroll-mt-28">
               <CollapsibleCard :empty="personComms.length === 0">
                 <template #header>
