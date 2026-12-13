@@ -18,6 +18,8 @@ import {
   scopeFilter,
   stripHidden,
   visibleFields,
+  requireZoneInScope,
+  scopeZoneIds,
 } from '../../utils/portal'
 
 const PERSON_FIELDS = [
@@ -126,6 +128,41 @@ export default defineEventHandler(async (event) => {
     typeof query.household === 'string' && query.household.length > 0
       ? query.household
       : undefined
+  // Zone/area scope (board Dec 2026): people carry only `branch`, so a
+  // zone/area pick resolves to branch ids before querying (the dashboard
+  // pattern). Foreign picks are 403; unresolvable ones are fail-closed
+  // empty, never foreign rows.
+  const requestedZone =
+    typeof query.zone === 'string' && query.zone !== '' ? query.zone : undefined
+  const requestedArea =
+    typeof query.area === 'string' && query.area !== '' ? query.area : undefined
+  requireZoneInScope(scope, requestedZone, await scopeZoneIds(event, scope))
+  if (requestedArea && !scope.isArea && requestedArea !== scope.areaId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
+  let pickBranchIds: string[] | undefined
+  if (requestedZone || requestedArea) {
+    try {
+      const picked = await listItems<{ id: string | number }>(event, scope, 'branches', {
+        filter: mergeFilters(
+          requestedZone ? { zone: { _eq: requestedZone } } : undefined,
+          requestedArea ? { area: { _eq: requestedArea } } : undefined,
+        ),
+        fields: ['id'],
+        limit: -1,
+      })
+      pickBranchIds = picked.data
+        .map((row) => String(row.id))
+        .filter((id) => scope.isArea || scope.branchIds.includes(id))
+    } catch {
+      pickBranchIds = []
+    }
+  }
+
   // HQ worker-ID lookup (board Dec 2026): staff identify workers by their
   // register number (e.g. "4481"), which text search never matches.
   const hqWorkerId =
@@ -307,6 +344,7 @@ export default defineEventHandler(async (event) => {
         : undefined,
       departmentPersonIds ? { id: { _in: departmentPersonIds } } : undefined,
       hqWorkerId !== undefined ? { hq_worker_id: { _eq: hqWorkerId } } : undefined,
+      pickBranchIds ? { branch: { _in: pickBranchIds } } : undefined,
       tagPersonIds ? { id: { _in: tagPersonIds } } : undefined,
       profileVerifications
         ? { _or: profileVerifications.map(profilePredicate) }

@@ -220,10 +220,12 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   )
   const names = namesResult.value
   const rawQuery = getQuery(event)
-  const isoDate = (value: unknown): string | null =>
-    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
-  const windowFrom = isoDate(rawQuery.date_from) ?? dateDaysAgo(0)
-  const windowTo = isoDate(rawQuery.date_to) ?? dateDaysAhead(30)
+  // Celebrations are by nature upcoming: the page time-window describes
+  // activity periods, but a birthday list must start today and look forward
+  // 30 days (board Dec 2026 — the old window listed January birthdays
+  // whenever the page preset was set to year/month-to-date).
+  const celebrationFrom = dateDaysAgo(0)
+  const celebrationTo = dateDaysAhead(30)
   const filterBranch =
     typeof rawQuery.branch === 'string' && rawQuery.branch !== '' ? rawQuery.branch : null
   const filterZone =
@@ -921,7 +923,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
               {
                 _or: [
                   { is_recurring: { _eq: true } },
-                  { event_date: { _gte: windowFrom, _lte: windowTo } },
+                  { event_date: { _gte: celebrationFrom, _lte: celebrationTo } },
                 ],
               },
             ),
@@ -936,8 +938,8 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       }
       const feedRows = celebrationRows as unknown as FeedCelebrationRow[]
       const occurrences = celebrationsToCalendarItems(feedRows, {
-        from: windowFrom,
-        to: windowTo,
+        from: celebrationFrom,
+        to: celebrationTo,
       })
       const byId = new Map(feedRows.map((row) => [String(row.id), row]))
       const celebrationPersonIds = [
@@ -1019,7 +1021,12 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           for (const row of result.data) {
             const md = monthDayOf(String(row.date_of_birth ?? ''))
             if (!md) continue
-            const occurrence = occurrenceInWindow(md.month, md.day, windowFrom, windowTo)
+            const occurrence = occurrenceInWindow(
+              md.month,
+              md.day,
+              celebrationFrom,
+              celebrationTo,
+            )
             if (!occurrence) continue
             birthdayItems.push({
               kind: 'birthday',

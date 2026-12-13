@@ -52,7 +52,7 @@ const { data: counts } = await useAsyncData(
 
 const composition = computed(() => [
   { label: 'Classes', value: counts.value?.classes ?? 0, accent: 'indigo' as const },
-  { label: 'Sessions', value: counts.value?.sessions ?? 0, accent: 'green' as const },
+  { label: 'Services', value: counts.value?.sessions ?? 0, accent: 'green' as const },
   { label: 'Blessings', value: counts.value?.blessings ?? 0, accent: 'amber' as const },
   { label: 'Churches', value: counts.value?.churches ?? 0, accent: 'teal' as const },
 ])
@@ -95,7 +95,7 @@ const { data: recentBlessings } = await useAsyncData(
         to="/sunday-school"
       />
       <ScoreCard
-        label="Attendance sessions"
+        label="Services"
         :value="counts?.sessions ?? '—'"
         accent="green"
         to="/attendance"

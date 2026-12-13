@@ -1,5 +1,7 @@
 import type { VisitorRow } from '../../../types/portal'
 import {
+  requireZoneInScope,
+  scopeZoneIds,
   branchNames,
   getPortalScope,
   listItems,
@@ -40,6 +42,38 @@ export default defineEventHandler(async (event) => {
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
   const branches = multiQueryValues(query.branch)
+  // Zone/area scope (board Dec 2026): visitors carry only `branch`, so a
+  // zone/area pick resolves to branch ids first (the dashboard pattern).
+  const requestedZone =
+    typeof query.zone === 'string' && query.zone !== '' ? query.zone : undefined
+  const requestedArea =
+    typeof query.area === 'string' && query.area !== '' ? query.area : undefined
+  requireZoneInScope(scope, requestedZone, await scopeZoneIds(event, scope))
+  if (requestedArea && !scope.isArea && requestedArea !== scope.areaId) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That area is outside your scope',
+      data: { code: 'area_out_of_scope' },
+    })
+  }
+  let pickBranchIds: string[] | undefined
+  if (requestedZone || requestedArea) {
+    try {
+      const picked = await listItems<{ id: string | number }>(event, scope, 'branches', {
+        filter: mergeFilters(
+          requestedZone ? { zone: { _eq: requestedZone } } : undefined,
+          requestedArea ? { area: { _eq: requestedArea } } : undefined,
+        ),
+        fields: ['id'],
+        limit: -1,
+      })
+      pickBranchIds = picked.data
+        .map((row) => String(row.id))
+        .filter((id) => scope.isArea || scope.branchIds.includes(id))
+    } catch {
+      pickBranchIds = []
+    }
+  }
   // Multi-pick: `?status=open,new` — `open` still expands to the working
   // set, `all` clears the predicate, concrete values union together.
   const statuses = multiQueryValues(query.status ?? 'open')
@@ -75,6 +109,7 @@ export default defineEventHandler(async (event) => {
       filter: mergeFilters(
         filter,
         branches ? { branch: { _in: branches } } : undefined,
+        pickBranchIds ? { branch: { _in: pickBranchIds } } : undefined,
         eventId ? { event: { _eq: eventId } } : undefined,
         scopeFilter(scope),
       ),
