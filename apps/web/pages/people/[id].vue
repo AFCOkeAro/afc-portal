@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { departmentScopeLabel } from '~/utils/format'
 import {
   COLLECTIONS,
   EDUCATION_LEVEL_LABELS,
@@ -1428,7 +1429,8 @@ async function toggleStatus(): Promise<void> {
                       {{ membership.name }}
                     </NuxtLink>
                     <span class="text-xs capitalize text-gray-500 dark:text-gray-400">
-                      {{ membership.role }}
+                      {{ membership.role }} ·
+                      {{ departmentScopeLabel(membership) }}
                     </span>
                   </li>
                 </ul>

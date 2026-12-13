@@ -142,10 +142,35 @@ const activeFilterCount = computed(
 )
 
 /** Table columns (board Dec 2026): toggleable + exported with the filters. */
+function zoneNameForVisitor(visitor: VisitorRow): string {
+  if (!visitor.branch) return ''
+  const branch = branches.data.value?.find((b) => b.id === visitor.branch)
+  if (!branch?.zone) return ''
+  return zones.data.value?.find((z) => z.id === branch.zone)?.name ?? ''
+}
+
 const visitorColumns: TableColumnDef<VisitorRow>[] = [
   { key: 'visitor', label: 'Visitor', value: (r) => name(r) },
+  {
+    key: 'phone',
+    label: 'Phone',
+    defaultVisible: false,
+    value: (r) => r.phone ?? '',
+  },
+  {
+    key: 'email',
+    label: 'Email',
+    defaultVisible: false,
+    value: (r) => r.email ?? '',
+  },
   { key: 'visit', label: 'Visit date', value: (r) => r.visit_date ?? '' },
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  {
+    key: 'zone',
+    label: 'Zone',
+    defaultVisible: false,
+    value: (r) => zoneNameForVisitor(r),
+  },
   { key: 'age_group', label: 'Age group', value: (r) => r.age_group ?? '' },
   {
     key: 'follow_up',
@@ -607,6 +632,12 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     :direction="sortDir"
                     @sort="toggleSort"
                   />
+                  <th v-if="visitorColumnVisible('phone')" class="px-3 py-2 font-medium">
+                    Phone
+                  </th>
+                  <th v-if="visitorColumnVisible('email')" class="px-3 py-2 font-medium">
+                    Email
+                  </th>
                   <SortableTh
                     v-if="visitorColumnVisible('visit')"
                     label="Visit"
@@ -623,6 +654,9 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     :direction="sortDir"
                     @sort="toggleSort"
                   />
+                  <th v-if="visitorColumnVisible('zone')" class="px-3 py-2 font-medium">
+                    Zone
+                  </th>
                   <SortableTh
                     v-if="visitorColumnVisible('age_group')"
                     label="Age group"
@@ -676,6 +710,25 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     </p>
                   </td>
                   <td
+                    v-if="visitorColumnVisible('phone')"
+                    class="px-3 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300"
+                  >
+                    <ContactLinks :phone="visitor.phone" />
+                  </td>
+                  <td
+                    v-if="visitorColumnVisible('email')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    <a
+                      v-if="visitor.email"
+                      :href="`mailto:${visitor.email}`"
+                      class="underline-offset-2 hover:underline"
+                    >
+                      {{ visitor.email }}
+                    </a>
+                    <span v-else>—</span>
+                  </td>
+                  <td
                     v-if="visitorColumnVisible('visit')"
                     class="px-3 py-3 text-gray-600 dark:text-gray-300"
                   >
@@ -686,6 +739,12 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
                     class="px-3 py-3 text-gray-600 dark:text-gray-300"
                   >
                     {{ visitor.branch_name || '—' }}
+                  </td>
+                  <td
+                    v-if="visitorColumnVisible('zone')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ zoneNameForVisitor(visitor) || '—' }}
                   </td>
                   <td
                     v-if="visitorColumnVisible('age_group')"

@@ -51,3 +51,20 @@ export function whatsappHref(phone: string | null | undefined): string | null {
   const digits = normalizePhoneDigits(phone)
   return digits ? `https://wa.me/${digits}` : null
 }
+
+/**
+ * Level label differentiating a department placement (board Dec 2026):
+ * the same department title at area, zone and branch level reads
+ * differently — e.g. "Branch · Oke Aro", "Zone · Oke Aro Zone", "Area".
+ * A person leading at several levels carries one labelled row per level.
+ */
+export function departmentScopeLabel(row: {
+  branch_name?: string | null
+  zone_name?: string | null
+  area_name?: string | null
+}): string {
+  if (row.branch_name) return `Branch · ${row.branch_name}`
+  if (row.zone_name) return `Zone · ${row.zone_name}`
+  if (row.area_name) return 'Area'
+  return 'Area-wide'
+}

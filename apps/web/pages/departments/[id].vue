@@ -475,7 +475,13 @@ async function saveLeader(personId: string | null): Promise<void> {
                         {{ member.display_name }}
                       </NuxtLink>
                       <p class="text-xs text-gray-500 dark:text-gray-400">
-                        {{ member.role }} · joined {{ formatDate(member.joined_at) }}
+                        {{ member.role
+                        }}<span v-if="member.scope_zone_name"
+                          >· Zone · {{ member.scope_zone_name }}</span
+                        ><span v-else-if="member.scope_branch_name"
+                          >· Branch · {{ member.scope_branch_name }}</span
+                        >
+                        · joined {{ formatDate(member.joined_at) }}
                       </p>
                     </div>
                     <UButton

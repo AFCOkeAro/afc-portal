@@ -100,6 +100,8 @@ export interface BranchDetail extends Branch {
 export interface PersonRow extends Person {
   branch_name: string | null
   age: number | null
+  /** Active department names (list enrichment; empty without the grants). */
+  department_names?: string[]
   notes?: string | null
   safeguarding_flag?: boolean | null
 }
@@ -123,6 +125,13 @@ export interface PersonDepartmentMembership {
   name: string
   role: string
   joined_at: string | null
+  /** Placement of the department row itself (differentiation by level). */
+  branch: string | null
+  zone: string | null
+  area: string | null
+  branch_name: string | null
+  zone_name: string | null
+  area_name: string | null
 }
 
 /** One week of per-person attendance history (AFC-597). */
@@ -188,6 +197,8 @@ export interface HouseholdDetail extends HouseholdRow {
 
 export interface DepartmentRow extends Department {
   branch_name: string | null
+  zone_name: string | null
+  area_name: string | null
   leader_name: string | null
   member_count: number
 }
@@ -198,6 +209,9 @@ export interface DepartmentMemberRow {
   role: string
   phone: string | null
   branch_name: string | null
+  /** The member's placement in this department (junction branch/zone). */
+  scope_branch_name: string | null
+  scope_zone_name: string | null
   membership_status: string
   status: string
   joined_at: string | null

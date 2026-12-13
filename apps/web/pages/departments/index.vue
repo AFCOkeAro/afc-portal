@@ -2,6 +2,7 @@
 import type { BranchSummary, DepartmentRow } from '~/types/portal'
 import { COLLECTIONS } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import { departmentScopeLabel } from '~/utils/format'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -470,10 +471,16 @@ const createBranchOptions = computed(() => [
                 </p>
               </td>
               <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                {{ department.branch_name || 'Area-wide' }}
+                {{ departmentScopeLabel(department) }}
               </td>
               <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                {{ department.leader_name || '—' }}
+                <span>{{ department.leader_name || '—' }}</span>
+                <span
+                  v-if="department.leader_name"
+                  class="block text-xs text-gray-500 dark:text-gray-400"
+                >
+                  {{ departmentScopeLabel(department) }} leader
+                </span>
               </td>
               <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
                 {{ department.member_count }}

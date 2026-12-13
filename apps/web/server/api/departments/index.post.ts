@@ -139,7 +139,15 @@ export default defineEventHandler(async (event) => {
 
   const departmentId = String(created.id)
   if (form.leader_person) {
-    await findScopedItem(event, scope, 'people', form.leader_person, { fields: ['id'] })
+    const leaderPerson = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'people',
+      form.leader_person,
+      { fields: ['id', 'branch'] },
+    )
+    const leaderBranch =
+      branch ?? (leaderPerson.branch ? String(leaderPerson.branch) : null)
     const existing = await listItems<Record<string, unknown>>(
       event,
       scope,
@@ -168,6 +176,8 @@ export default defineEventHandler(async (event) => {
         role: 'leader',
         joined_at: new Date().toISOString().slice(0, 10),
         status: 'active',
+        branch: leaderBranch,
+        zone: null,
       })
     }
   }
