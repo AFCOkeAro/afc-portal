@@ -667,6 +667,15 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
   },
+  [COLLECTIONS.sundaySchoolEnrolments]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch'],
+    department_leader: [CRU, 'own_department'],
+    volunteer: [R, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
   [COLLECTIONS.sundaySchoolAttendance]: {
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],

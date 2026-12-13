@@ -176,6 +176,47 @@ export function assertEnrolmentEligible(
   return age
 }
 
+/** Person ids currently enrolled in a class (join table, 0151). */
+export async function enrolledPersonIds(
+  event: H3Event,
+  scope: PortalScope,
+  classId: string,
+): Promise<string[]> {
+  const rows = await listItems<{ person: string | null }>(
+    event,
+    scope,
+    'sunday_school_enrolments',
+    {
+      filter: { class: { _eq: classId } },
+      fields: ['person'],
+      limit: -1,
+    },
+  )
+  return rows.data
+    .map((r) => r.person)
+    .filter((v): v is string => typeof v === 'string' && v.length > 0)
+}
+
+/** The current enrolment row for one person, if any. */
+export async function findEnrolment(
+  event: H3Event,
+  scope: PortalScope,
+  personId: string,
+): Promise<{ id: string; class: string } | null> {
+  const rows = await listItems<{ id: string | number; class: string | null }>(
+    event,
+    scope,
+    'sunday_school_enrolments',
+    {
+      filter: { person: { _eq: personId } },
+      fields: ['id', 'class'],
+      limit: 1,
+    },
+  )
+  const row = rows.data[0]
+  return row ? { id: String(row.id), class: String(row.class ?? '') } : null
+}
+
 /** Recompute the denormalised enrolled count for one class (best-effort). */
 export async function syncSundayStudentsCount(
   event: H3Event,
@@ -184,13 +225,9 @@ export async function syncSundayStudentsCount(
 ): Promise<void> {
   if (!classId) return
   try {
-    const rows = await listItems<{ id: string | number }>(event, scope, 'people', {
-      filter: { sunday_school_class: { _eq: classId } },
-      fields: ['id'],
-      limit: -1,
-    })
+    const ids = await enrolledPersonIds(event, scope, classId)
     await updateItem(event, scope, 'sunday_school_classes', classId, {
-      students_count: rows.data.length,
+      students_count: ids.length,
     })
   } catch {
     // Denormalisation only; the enrolment write already landed.

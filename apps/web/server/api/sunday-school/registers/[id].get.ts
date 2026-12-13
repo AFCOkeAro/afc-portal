@@ -100,26 +100,40 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    const enrolled = can(scope, 'people', 'read')
-      ? await listItems<Record<string, unknown>>(event, scope, 'people', {
-          filter: mergeFilters(
-            { sunday_school_class: { _eq: String(register.class) } },
-            scopeFilter(scope),
-          ),
-          fields: [
-            'id',
-            'first_name',
-            'last_name',
-            'preferred_name',
-            'date_of_birth',
-            'gender',
-            'branch',
-            'status',
-          ],
-          sort: 'last_name,first_name',
-          limit: -1,
-        }).catch(() => ({ data: [] as Record<string, unknown>[] }))
-      : { data: [] as Record<string, unknown>[] }
+    const enrolmentRows = await listItems<{ person: string | null }>(
+      event,
+      scope,
+      'sunday_school_enrolments',
+      {
+        filter: mergeFilters(
+          { class: { _eq: String(register.class) } },
+          scopeFilter(scope),
+        ),
+        fields: ['person'],
+        limit: -1,
+      },
+    ).catch(() => ({ data: [] as Array<{ person: string | null }> }))
+    const enrolledIds = enrolmentRows.data
+      .map((r) => r.person)
+      .filter((v): v is string => typeof v === 'string' && v.length > 0)
+    const enrolled =
+      can(scope, 'people', 'read') && enrolledIds.length > 0
+        ? await listItems<Record<string, unknown>>(event, scope, 'people', {
+            filter: mergeFilters({ id: { _in: enrolledIds } }, scopeFilter(scope)),
+            fields: [
+              'id',
+              'first_name',
+              'last_name',
+              'preferred_name',
+              'date_of_birth',
+              'gender',
+              'branch',
+              'status',
+            ],
+            sort: 'last_name,first_name',
+            limit: -1,
+          }).catch(() => ({ data: [] as Record<string, unknown>[] }))
+        : { data: [] as Record<string, unknown>[] }
 
     const marks = await listItems<{ person: string | null; present: boolean | null }>(
       event,

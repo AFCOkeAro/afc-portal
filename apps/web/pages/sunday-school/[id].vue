@@ -68,15 +68,8 @@ const {
 
 const studentRows = computed(() => students.value?.data ?? [])
 
-/** Enrolled students (people.sunday_school_class = this class). */
-const { data: enrolledData, refresh: refreshEnrolled } = await useAsyncData(
-  `sunday-school-${id}-enrolled-members`,
-  () =>
-    api.get<Paginated<PersonRow>>('/api/people', {
-      query: { sunday_school_class: id, status: 'active', limit: 100 },
-    }),
-)
-const enrolledRows = computed(() => enrolledData.value?.data ?? [])
+/** Enrolled students come from the class detail (join table, 0151). */
+const enrolledRows = computed(() => classRow.value?.enrolled ?? [])
 
 const actionBusy = ref('')
 const actionError = ref('')
@@ -102,7 +95,7 @@ async function enrolPerson(personId: string): Promise<void> {
   actionError.value = ''
   try {
     await api.post(`/api/sunday-school/${id}/enrol`, { person: personId })
-    await Promise.all([refreshEnrolled(), refresh(), refreshStudents()])
+    await Promise.all([refresh(), refreshStudents()])
   } catch (error) {
     actionError.value = (error as Error).message
   } finally {
@@ -115,7 +108,7 @@ async function unenrolPerson(personId: string): Promise<void> {
   actionError.value = ''
   try {
     await api.post(`/api/sunday-school/${id}/unenrol`, { person: personId })
-    await Promise.all([refreshEnrolled(), refresh(), refreshStudents()])
+    await Promise.all([refresh(), refreshStudents()])
   } catch (error) {
     actionError.value = (error as Error).message
   } finally {

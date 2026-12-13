@@ -1,10 +1,13 @@
 import { sundaySchoolEnrolSchema } from '@afc/shared'
 import {
   assertEnrolmentEligible,
+  branchPlacement,
+  findEnrolment,
   findSundayClass,
   syncSundayStudentsCount,
 } from '../../../utils/sunday-school'
 import {
+  createItem,
   findScopedItem,
   getPortalScope,
   requireCan,
@@ -18,10 +21,10 @@ import {
  *
  * Strictly by age (board Dec 2026): the person's age from date of birth
  * must sit inside the class age band, and gender-split classes match by
- * recorded gender. Branch classes take only members of that branch;
- * branches link their own members, area staff anyone in scope.
- * Enrolment is people.sunday_school_class (one class at a time); the
- * denormalised students_count is resynced for both classes involved.
+ * recorded gender. Branch classes take only members of that branch.
+ * Membership lives in sunday_school_enrolments (0151; one current class
+ * per person — enrolling elsewhere moves the row). people.sunday_school_
+ * class remains the legacy level tag and is not touched.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -42,7 +45,7 @@ export default defineEventHandler(async (event) => {
       scope,
       'people',
       personId,
-      { fields: ['id', 'branch', 'date_of_birth', 'gender', 'sunday_school_class'] },
+      { fields: ['id', 'branch', 'date_of_birth', 'gender'] },
     )
     const personBranch = person.branch ? String(person.branch) : null
     if (classRow.branch) {
@@ -72,16 +75,31 @@ export default defineEventHandler(async (event) => {
       classRow,
     )
 
-    const previousClass = person.sunday_school_class
-      ? String(person.sunday_school_class)
-      : null
-    await updateItem(event, scope, 'people', personId, {
-      sunday_school_class: id,
-    })
-    await syncSundayStudentsCount(event, scope, id)
-    if (previousClass && previousClass !== id) {
-      await syncSundayStudentsCount(event, scope, previousClass)
+    const enrolBranch = classRow.branch ?? personBranch
+    const placed = classRow.zone
+      ? { zone: classRow.zone }
+      : await branchPlacement(event, scope, enrolBranch)
+    const enrolZone = classRow.zone ?? placed.zone
+
+    const existing = await findEnrolment(event, scope, personId)
+    const previousClass = existing && existing.class !== id ? existing.class : null
+    if (existing) {
+      await updateItem(event, scope, 'sunday_school_enrolments', existing.id, {
+        class: id,
+        branch: enrolBranch,
+        zone: enrolZone,
+      })
+    } else {
+      await createItem(event, scope, 'sunday_school_enrolments', {
+        person: personId,
+        class: id,
+        branch: enrolBranch,
+        zone: enrolZone,
+        enrolled_by: scope.session.user.id,
+      })
     }
+    await syncSundayStudentsCount(event, scope, id)
+    if (previousClass) await syncSundayStudentsCount(event, scope, previousClass)
     return { data: { person: personId, class: id, age } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

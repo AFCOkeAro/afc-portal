@@ -1,17 +1,21 @@
 import { sundaySchoolEnrolSchema } from '@afc/shared'
-import { findSundayClass, syncSundayStudentsCount } from '../../../utils/sunday-school'
 import {
+  findEnrolment,
+  findSundayClass,
+  syncSundayStudentsCount,
+} from '../../../utils/sunday-school'
+import {
+  deleteItem,
   findScopedItem,
   getPortalScope,
   requireCan,
   throwStoreUnavailable,
   throwValidation,
-  updateItem,
 } from '../../../utils/portal'
 
 /**
- * POST /api/sunday-school/:id/unenrol — remove a member from the class
- * (clears people.sunday_school_class when it points at this class).
+ * POST /api/sunday-school/:id/unenrol — remove the person's enrolment row
+ * when it points at this class (otherwise a named 422).
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -27,23 +31,16 @@ export default defineEventHandler(async (event) => {
 
   try {
     await findSundayClass(event, scope, id)
-    const person = await findScopedItem<Record<string, unknown>>(
-      event,
-      scope,
-      'people',
-      personId,
-      { fields: ['id', 'sunday_school_class'] },
-    )
-    if (String(person.sunday_school_class ?? '') !== id) {
+    await findScopedItem(event, scope, 'people', personId, { fields: ['id'] })
+    const enrolment = await findEnrolment(event, scope, personId)
+    if (!enrolment || enrolment.class !== id) {
       throw createError({
         statusCode: 422,
         statusMessage: 'That person is not enrolled in this class',
         data: { code: 'not_enrolled' },
       })
     }
-    await updateItem(event, scope, 'people', personId, {
-      sunday_school_class: null,
-    })
+    await deleteItem(event, scope, 'sunday_school_enrolments', enrolment.id)
     await syncSundayStudentsCount(event, scope, id)
     return { data: { person: personId, class: id, enrolled: false } }
   } catch (error) {

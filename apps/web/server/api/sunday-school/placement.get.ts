@@ -120,6 +120,25 @@ export default defineEventHandler(async (event) => {
     limit: -1,
   }).catch(() => ({ data: [] as Record<string, unknown>[] }))
 
+  const enrolmentByPerson = new Map<string, string>()
+  try {
+    const enrolments = await listItems<{ person: string | null; class: string | null }>(
+      event,
+      scope,
+      'sunday_school_enrolments',
+      {
+        filter: branch ? { branch: { _eq: branch } } : scopeFilter(scope),
+        fields: ['person', 'class'],
+        limit: -1,
+      },
+    )
+    for (const e of enrolments.data) {
+      if (e.person && e.class) enrolmentByPerson.set(String(e.person), String(e.class))
+    }
+  } catch {
+    // Graduates are advisory; placement buckets still compute.
+  }
+
   const buckets: Record<string, PlacementPerson[]> = {
     elementary: [],
     junior: [],
@@ -141,10 +160,8 @@ export default defineEventHandler(async (event) => {
       : []
     const wantsSign = tags.some((t) => t.includes('sign'))
 
-    // Graduation: currently enrolled, but the class band excludes them now.
-    const enrolledClassId = row.sunday_school_class
-      ? String(row.sunday_school_class)
-      : null
+    // Graduation: currently enrolled (join table), but the band excludes them now.
+    const enrolledClassId = enrolmentByPerson.get(id) ?? null
     const enrolledClass = enrolledClassId ? classById.get(enrolledClassId) : undefined
     if (enrolledClass && age !== null && !classMatchesAge(enrolledClass, age)) {
       graduates.push({ id, name, age, class_name: enrolledClass.class_name })

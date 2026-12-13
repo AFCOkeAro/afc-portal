@@ -160,6 +160,15 @@ export interface SundaySchoolRegister {
   created_at?: string | null
 }
 
+export interface SundaySchoolEnrolment {
+  id: string
+  person: string
+  class: string
+  branch: string | null
+  zone: string | null
+  enrolled_at?: string | null
+}
+
 export interface SundaySchoolAttendanceRow {
   id: string
   register: string
