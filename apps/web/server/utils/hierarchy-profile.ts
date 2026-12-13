@@ -281,6 +281,7 @@ export async function buildHierarchyProfile(
   kind: ProfileKind,
   id: string,
   requestedYear?: number,
+  requestedBranches?: string[],
 ): Promise<HierarchyProfile> {
   const warnings: Array<{ section: string; code: string }> = []
   const names = await branchNames(event, scope).catch(() => new Map<string, string>())
@@ -457,6 +458,13 @@ export async function buildHierarchyProfile(
         rootSubtitle = null
       }
     }
+  }
+
+  // Branch subset (profile filter bar): intersect with the unit's own
+  // branches — ids outside the unit simply drop out (fail-closed).
+  if (requestedBranches && requestedBranches.length > 0) {
+    const wanted = new Set(requestedBranches)
+    branchIds = branchIds.filter((branchId) => wanted.has(branchId))
   }
 
   // ---- year window: latest with data wins (board convention) ----
