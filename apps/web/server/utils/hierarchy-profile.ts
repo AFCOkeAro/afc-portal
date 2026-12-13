@@ -544,7 +544,11 @@ export async function buildHierarchyProfile(
           const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)
           return `${y}-${md === '02-29' && !leap ? '02-28' : md}`
         }
-        return { from: shiftYear(windowFrom), to: shiftYear(windowTo), year: requestedCompareYear }
+        return {
+          from: shiftYear(windowFrom),
+          to: shiftYear(windowTo),
+          year: requestedCompareYear,
+        }
       })()
     : null
   const fetchFrom =
@@ -572,7 +576,9 @@ export async function buildHierarchyProfile(
 
   const branchSet = new Set(branchIds)
   const inScopeBranch = (branch: unknown): boolean =>
-    subsetActive ? branchSet.has(String(branch)) : !branch || branchSet.has(String(branch))
+    subsetActive
+      ? branchSet.has(String(branch))
+      : !branch || branchSet.has(String(branch))
   const byBranchSessions = new Map<string, SessionRow[]>()
   for (const s of sessions) {
     if (!s.branch || !branchSet.has(String(s.branch))) continue
@@ -893,7 +899,8 @@ export async function buildHierarchyProfile(
           leaderName,
           avsCoordinatorName: avsName,
           elementarySuptName: elemName,
-          yearStarted: typeof centre.year_started === 'number' ? centre.year_started : null,
+          yearStarted:
+            typeof centre.year_started === 'number' ? centre.year_started : null,
           location: (centre.location as string | null) ?? null,
           avgAttendance: avg,
         })
