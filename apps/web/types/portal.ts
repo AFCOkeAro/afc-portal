@@ -475,6 +475,7 @@ export interface DashboardCelebrationItem {
 }
 
 export interface DashboardData {
+  window?: { from: string; to: string }
   scope: {
     isArea: boolean
     label: string

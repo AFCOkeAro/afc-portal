@@ -67,7 +67,7 @@ export default defineEventHandler(async (event): Promise<BranchSummary[]> => {
         'email',
         'pastor',
       ],
-      sort: 'sort,name',
+      sort: 'name',
       limit: -1,
     })
     return result.data.map((branch) => ({ ...branch, id: String(branch.id) }))

@@ -82,6 +82,11 @@ export default defineEventHandler(async (event) => {
   }
   const sessionType =
     typeof query.session_type === 'string' ? query.session_type : undefined
+  // Exact drill-down windows (dashboard cards): session_date range.
+  const isoDateParam = (value: unknown): string | undefined =>
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined
+  const dateFrom = isoDateParam(query.date_from)
+  const dateTo = isoDateParam(query.date_to)
   // AFC-826: the Schedule tab lists one event's sessions.
   const eventId = typeof query.event === 'string' ? query.event : undefined
 
@@ -100,6 +105,8 @@ export default defineEventHandler(async (event) => {
         zone ? { zone: { _eq: zone } } : undefined,
         areaZoneIds ? { zone: { _in: areaZoneIds } } : undefined,
         sessionType ? { session_type: { _eq: sessionType } } : undefined,
+        dateFrom ? { session_date: { _gte: dateFrom } } : undefined,
+        dateTo ? { session_date: { _lte: dateTo } } : undefined,
         eventId ? { event: { _eq: eventId } } : undefined,
         scopeFilter(scope),
       ),

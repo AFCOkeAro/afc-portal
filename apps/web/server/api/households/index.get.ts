@@ -5,6 +5,7 @@ import {
   listItems,
   mergeFilters,
   requireCan,
+  resolveZoneAreaBranchIds,
   scopeFilter,
   throwStoreUnavailable,
 } from '../../utils/portal'
@@ -43,6 +44,14 @@ export default defineEventHandler(async (event) => {
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
   const branch = typeof query.branch === 'string' ? query.branch : undefined
+  const zone =
+    typeof query.zone === 'string' && query.zone !== '' ? query.zone : undefined
+  const area =
+    typeof query.area === 'string' && query.area !== '' ? query.area : undefined
+  // Zone/area picks resolve to branch ids fail-closed (portal helper):
+  // households carry a denormalised zone, but branch resolution keeps one
+  // semantics with the people list.
+  const pickBranchIds = await resolveZoneAreaBranchIds(event, scope, zone, area)
 
   // AFC-566: the household read hits a 0020 collection. A missing table
   // and a missing read grant both arrive as DirectusAuthError — map to the
@@ -61,6 +70,7 @@ export default defineEventHandler(async (event) => {
     result = await listItems<Record<string, unknown>>(event, scope, 'households', {
       filter: mergeFilters(
         branch ? { branch: { _eq: branch } } : undefined,
+        pickBranchIds ? { branch: { _in: pickBranchIds } } : undefined,
         scopeFilter(scope),
       ),
       fields: HOUSEHOLD_FIELDS,

@@ -574,6 +574,53 @@ function clearAllFilters(): void {
   for (const chip of activeFilterChips.value) clearOneFilter(chip.key)
 }
 
+/**
+ * Location cascade (board Dec 2026): a BSC pick fills its Branch -> Zone ->
+ * Area ancestors; picking a higher field clears the lower ones. Guarded by
+ * a lock held until the next tick so programmatic fills don't retrigger.
+ */
+let cascadeLock = false
+function withCascadeLock(fn: () => void): void {
+  cascadeLock = true
+  fn()
+  void nextTick(() => {
+    cascadeLock = false
+  })
+}
+watch(areaId, (next: string, prev: string) => {
+  if (cascadeLock || next === prev) return
+  withCascadeLock(() => {
+    zoneId.value = ''
+    branchIds.value = []
+    bscIds.value = []
+  })
+})
+watch(zoneId, (next: string, prev: string) => {
+  if (cascadeLock || next === prev) return
+  withCascadeLock(() => {
+    branchIds.value = []
+    bscIds.value = []
+  })
+})
+watch(branchIds, () => {
+  if (cascadeLock || bscIds.value.length === 0) return
+  withCascadeLock(() => {
+    bscIds.value = []
+  })
+})
+watch(bscIds, (vals: string[]) => {
+  if (cascadeLock || vals.length !== 1) return
+  const bsc = bscs.data.value?.find((row) => row.id === vals[0])
+  const branchId = bsc?.parent_branch
+  if (!branchId) return
+  withCascadeLock(() => {
+    branchIds.value = [String(branchId)]
+    const branch = branches.data.value?.find((row) => row.id === String(branchId))
+    if (branch?.zone) zoneId.value = String(branch.zone)
+    if (branch?.area) areaId.value = String(branch.area)
+  })
+})
+
 const restricted = computed(() => permissions.hiddenFields(COLLECTIONS.people))
 
 /** Table columns (board Dec 2026): toggleable + exported with the filters. */

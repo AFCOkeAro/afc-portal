@@ -39,6 +39,78 @@ const dashboardQuery = computed(() => {
   }
 })
 
+/**
+ * Exact-record drill-downs (board Dec 2026): every card links to the list
+ * that produced its number, carrying the current location scope (+ the
+ * server-anchored attendance window for attendance cards) so the target
+ * list shows the same records — never the unfiltered register.
+ */
+function linkQs(params: Record<string, string | undefined>): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value) search.set(key, value)
+  }
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
+function scopeLinkParams(): Record<string, string | undefined> {
+  return {
+    area: pageScope.value.area || undefined,
+    zone: pageScope.value.zone || undefined,
+    branch: pageScope.value.branch || undefined,
+    bsc: pageScope.value.bsc || undefined,
+  }
+}
+
+const peopleCardLink = computed(
+  () => `/people${linkQs({ status: 'active', ...scopeLinkParams() })}`,
+)
+const eventsCardLink = computed(
+  () => `/events${linkQs({ branch: pageScope.value.branch || undefined })}`,
+)
+function attendanceCardLink(type?: string): string {
+  return `/attendance${linkQs({
+    session_type: type,
+    date_from: data.value?.window?.from,
+    date_to: data.value?.window?.to,
+    ...scopeLinkParams(),
+  })}`
+}
+const devotionalCardLink = computed(() => attendanceCardLink('devotional'))
+const visitorsCardLink = computed(
+  () =>
+    `/visitors${linkQs({
+      status: 'open',
+      area: pageScope.value.area || undefined,
+      zone: pageScope.value.zone || undefined,
+      branch: pageScope.value.branch || undefined,
+    })}`,
+)
+const welfareCardLink = computed(
+  () =>
+    `/welfare${linkQs({
+      status: 'open',
+      branch: pageScope.value.branch || undefined,
+    })}`,
+)
+const branchesCardLink = computed(
+  () =>
+    `/churches${linkQs({
+      kind: 'branches',
+      zone: pageScope.value.zone || undefined,
+      branch: pageScope.value.branch || undefined,
+    })}`,
+)
+const householdsCardLink = computed(() => `/households${linkQs(scopeLinkParams())}`)
+const sundaySchoolCardLink = computed(
+  () =>
+    `/sunday-school${linkQs({
+      status: 'active',
+      branch: pageScope.value.branch || undefined,
+    })}`,
+)
+
 const { data, pending, error, refresh } = await useAsyncData(
   'dashboard',
   () => api.get<DashboardData>('/api/dashboard', { query: dashboardQuery.value }),
@@ -378,14 +450,14 @@ function formatDate(value: string | null | undefined): string {
             :value="data.metrics.people"
             hint="Active records in scope"
             accent="blue"
-            to="/people"
+            :to="peopleCardLink"
           />
           <ScoreCard
             label="Upcoming events"
             :value="data.metrics.upcomingEvents"
             :hint="`${data.metrics.upcomingRegistrations} registrations`"
             accent="violet"
-            to="/events"
+            :to="eventsCardLink"
           />
           <ScoreCard
             label="Devotional attendance · avg (30d)"
@@ -393,7 +465,7 @@ function formatDate(value: string | null | undefined): string {
             :hint="attendanceChange"
             :delta="attendanceDelta"
             accent="green"
-            to="/attendance"
+            :to="devotionalCardLink"
           />
           <ScoreCard
             v-if="canVisitors"
@@ -401,7 +473,7 @@ function formatDate(value: string | null | undefined): string {
             :value="data.metrics.openFollowUps"
             hint="Visitors awaiting a next step"
             accent="amber"
-            to="/visitors?status=open"
+            :to="visitorsCardLink"
           />
           <ScoreCard
             v-if="canWelfare"
@@ -409,14 +481,14 @@ function formatDate(value: string | null | undefined): string {
             :value="data.metrics.openWelfare"
             hint="Open and in-progress cases"
             accent="rose"
-            to="/welfare?status=open"
+            :to="welfareCardLink"
           />
           <ScoreCard
             label="Branches"
             :value="data.scope.branchCount"
             hint="Active branches in scope"
             accent="teal"
-            to="/branches"
+            :to="branchesCardLink"
           />
           <ScoreCard
             v-if="canHouseholds"
@@ -424,7 +496,7 @@ function formatDate(value: string | null | undefined): string {
             :value="data.metrics.households"
             :hint="`Avg ${Math.round(data.family.avg_members)} members`"
             accent="green"
-            to="/households"
+            :to="householdsCardLink"
           />
           <ScoreCard
             v-if="canSundaySchool"
@@ -432,7 +504,7 @@ function formatDate(value: string | null | undefined): string {
             :value="data.metrics.sundaySchoolClasses"
             :hint="`${data.metrics.sundaySchoolEnrolment} enrolled`"
             accent="indigo"
-            to="/attendance"
+            :to="sundaySchoolCardLink"
           />
           <ScoreCard
             v-if="canCelebrations"
@@ -458,7 +530,7 @@ function formatDate(value: string | null | undefined): string {
           :hint="`×${service.frequency} sessions`"
           :delta="service.delta"
           accent="green"
-          to="/attendance"
+          :to="attendanceCardLink(service.type)"
         />
       </div>
 
@@ -484,7 +556,7 @@ function formatDate(value: string | null | undefined): string {
                 <div class="flex items-center justify-between">
                   <h3 class="text-sm font-semibold">People</h3>
                   <UButton
-                    to="/people?sort=recent"
+                    :to="`/people${linkQs({ sort: 'recent', ...scopeLinkParams() })}`"
                     color="neutral"
                     variant="ghost"
                     size="xs"
@@ -531,7 +603,7 @@ function formatDate(value: string | null | undefined): string {
                 <div class="flex items-center justify-between">
                   <h3 class="text-sm font-semibold">Families</h3>
                   <UButton
-                    to="/households"
+                    :to="householdsCardLink"
                     color="neutral"
                     variant="ghost"
                     size="xs"
@@ -677,7 +749,7 @@ function formatDate(value: string | null | undefined): string {
             <div class="flex items-center justify-between">
               <h2 class="text-base font-semibold" tabindex="-1">Next events</h2>
               <UButton
-                to="/events"
+                :to="eventsCardLink"
                 color="neutral"
                 variant="ghost"
                 size="xs"
@@ -723,7 +795,7 @@ function formatDate(value: string | null | undefined): string {
             <div class="flex items-center justify-between">
               <h2 class="text-base font-semibold" tabindex="-1">Follow-ups</h2>
               <UButton
-                to="/visitors"
+                :to="visitorsCardLink"
                 color="neutral"
                 variant="ghost"
                 size="xs"
