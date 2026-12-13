@@ -295,7 +295,7 @@ export async function buildHierarchyProfile(
   // ---- resolve the root + branch set (fail-closed) ----
   let rootName: string
   let rootCode: string | null
-  let unitAreaId: string | null = null
+  let unitAreaId: string | null
   let unitZoneId: string | null = null
   let unitBranchId: string | null = null
   // rootSubtitle / history keep null initializers: not every kind assigns
