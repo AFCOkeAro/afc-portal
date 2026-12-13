@@ -100,16 +100,43 @@ const {
   { watch: [id, profileQuery] },
 )
 
-/** Preset the filter scope to this unit once (first profile load only). */
-watch(profile, (p: HierarchyProfile | null) => {
-  if (!p || scopePreset) return
-  scopePreset = true
-  pageScope.value = {
-    area: p.unitAreaId ?? '',
-    zone: p.unitZoneId ?? '',
-    branch: p.unitBranchId ?? '',
+/** Preset the filter scope to this unit once (first profile load only).
+ * immediate: the awaited fetch has already resolved by registration, so
+ * without it the preset never fires and the bar opens on "All" scopes. */
+watch(
+  profile,
+  (p: HierarchyProfile | null) => {
+    if (!p || scopePreset) return
+    scopePreset = true
+    pageScope.value = {
+      area: p.unitAreaId ?? '',
+      zone: p.unitZoneId ?? '',
+      branch: p.unitBranchId ?? '',
+    }
+  },
+  { immediate: true },
+)
+
+const attendancePin = ref('')
+const savingPin = ref(false)
+const pinMessage = ref('')
+const pinError = ref('')
+async function saveAttendancePin(): Promise<void> {
+  savingPin.value = true
+  pinMessage.value = ''
+  pinError.value = ''
+  try {
+    await api.post(`/api/branches/${id.value}/attendance-pin`, {
+      pin: attendancePin.value,
+    })
+    pinMessage.value = 'Branch attendance PIN updated.'
+    attendancePin.value = ''
+  } catch (error) {
+    pinError.value = (error as Error).message
+  } finally {
+    savingPin.value = false
   }
-})
+}
 
 const canFinance = computed(() => permissions.can('branch_financial_records', 'read'))
 const canEvents = computed(() => permissions.can('events', 'read'))
@@ -160,7 +187,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
 </script>
 
 <template>
-  <div>
+  <div class="print-live">
     <PageHeader
       :title="
         profile?.name ??
@@ -252,9 +279,46 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         v-model:scope="pageScope"
         v-model:time="pageTime"
         show-time
-        class="mt-4"
+        class="mt-4 print:hidden"
         @update:time="timeTouched = true"
       />
+      <UCard
+        v-if="kind === 'branch' && permissions.can('branches', 'update')"
+        class="mt-4 print:hidden"
+      >
+        <template #header>
+          <h3 class="font-semibold">Branch attendance PIN</h3>
+        </template>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          Ushers open the weekly attendance sheet with this standing PIN — no new code
+          each week. Share it only with branch ushers.
+        </p>
+        <div class="mt-3 flex max-w-md flex-wrap items-end gap-2">
+          <UFormField label="New PIN" class="flex-1">
+            <UInput
+              v-model="attendancePin"
+              type="password"
+              placeholder="At least 4 characters"
+              class="w-full"
+              aria-label="New attendance PIN"
+            />
+          </UFormField>
+          <UButton
+            label="Set PIN"
+            icon="i-lucide-key-round"
+            :loading="savingPin"
+            :disabled="attendancePin.length < 4"
+            @click="saveAttendancePin"
+          />
+        </div>
+        <p v-if="pinMessage" class="mt-2 text-sm text-green-700 dark:text-green-300">
+          {{ pinMessage }}
+        </p>
+        <p v-if="pinError" class="mt-2 text-sm text-red-600 dark:text-red-400">
+          {{ pinError }}
+        </p>
+      </UCard>
+
       <div class="mt-2 flex flex-wrap items-end gap-3">
         <UFormField label="Compare with" class="w-56">
           <USelect

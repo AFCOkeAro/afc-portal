@@ -68,6 +68,7 @@ export const COLLECTIONS = {
    * (session, category, sex).
    */
   serviceTypeDefinitions: 'service_type_definitions',
+  attendanceSheets: 'attendance_sheets',
   attendanceCounts: 'attendance_counts',
   /**
    * Blessings per service/program (AFC-474, data-model-expansion §3.4).

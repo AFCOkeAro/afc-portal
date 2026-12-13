@@ -313,6 +313,11 @@ function typeLabel(value: string): string {
     >
       <template #actions>
         <UButton
+          to="/attendance/weekly"
+          icon="i-lucide-clipboard-list"
+          label="Weekly sheet"
+        />
+        <UButton
           to="/attendance/report"
           color="neutral"
           variant="outline"

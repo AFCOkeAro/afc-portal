@@ -1,0 +1,263 @@
+import {
+  assertWeeklyBranchAccess,
+  legacyHeadcounts,
+  resolveWeeklyAccess,
+  WEEKLY_SERVICES,
+  weeklyFetch,
+  type WeeklyAccess,
+} from '../../../utils/attendance-weekly'
+import { branchNames, throwStoreUnavailable } from '../../../utils/portal'
+
+interface SessionRow {
+  id: string
+  sheet_service_key: string | null
+  session_type: string | null
+  session_name: string | null
+  held: boolean | null
+  is_special: boolean | null
+  special_note: string | null
+}
+
+interface CountRow {
+  session: string | null
+  category: string
+  category_other_label: string | null
+  sex: string | null
+  count: number | null
+}
+
+const SESSION_FIELDS = [
+  'id',
+  'sheet_service_key',
+  'session_type',
+  'session_name',
+  'held',
+  'is_special',
+  'special_note',
+  'headcount_total',
+  'headcount_men',
+  'headcount_women',
+  'headcount_children',
+]
+
+/** Assemble one sheet: sessions + counts regrouped into form rows. */
+export async function assembleWeeklySheet(
+  event: Parameters<typeof weeklyFetch>[0],
+  access: WeeklyAccess,
+  sheet: Record<string, unknown>,
+) {
+  const token = access.token
+  const sessions = await weeklyFetch<{ data: SessionRow[] }>(
+    event,
+    token,
+    '/items/attendance_sessions',
+    {
+      query: {
+        filter: { sheet_id: { _eq: String(sheet.id) } },
+        fields: SESSION_FIELDS.join(','),
+        limit: -1,
+      },
+    },
+  ).catch(() => ({ data: [] as SessionRow[] }))
+
+  const sessionIds = sessions.data.map((s) => s.id)
+  const counts =
+    sessionIds.length > 0
+      ? await weeklyFetch<{ data: CountRow[] }>(
+          event,
+          token,
+          '/items/attendance_counts',
+          {
+            query: {
+              filter: { session: { _in: sessionIds } },
+              fields: 'session,category,category_other_label,sex,count',
+              limit: -1,
+            },
+          },
+        ).catch(() => ({ data: [] as CountRow[] }))
+      : { data: [] as CountRow[] }
+
+  const countsBySession = new Map<string, CountRow[]>()
+  for (const c of counts.data) {
+    const list = countsBySession.get(String(c.session)) ?? []
+    list.push(c)
+    countsBySession.set(String(c.session), list)
+  }
+
+  const labelFor = (category: string, other: string | null): string => {
+    if (other) return other
+    const known: Record<string, string> = {
+      adults: 'Adults',
+      adults_teachers: 'Adults / Teachers',
+      children: 'Children',
+      teachers: 'Teachers',
+      newcomers: 'Newcomers',
+      prayer_0730: 'Prayer Room — 7:30 AM',
+      prayer_0830: 'Prayer Room — 8:30 AM',
+    }
+    return known[category] ?? category
+  }
+
+  const services = sessions.data.map((session) => {
+    const rowsMap = new Map<
+      string,
+      {
+        category: string
+        label: string
+        male: number | null
+        female: number | null
+        total: number | null
+      }
+    >()
+    for (const c of countsBySession.get(session.id) ?? []) {
+      const key = `${c.category}|${c.category_other_label ?? ''}`
+      const row = rowsMap.get(key) ?? {
+        category: c.category,
+        label: labelFor(c.category, c.category_other_label),
+        male: null,
+        female: null,
+        total: null,
+      }
+      if (c.sex === 'male') row.male = c.count
+      else if (c.sex === 'female') row.female = c.count
+      else row.total = c.count
+      rowsMap.set(key, row)
+    }
+    return {
+      service_key: session.sheet_service_key,
+      session_id: session.id,
+      session_type: session.session_type,
+      session_name: session.session_name,
+      held: session.held !== false,
+      is_special: session.is_special === true,
+      special_note: session.special_note,
+      rows: [...rowsMap.values()],
+    }
+  })
+
+  return {
+    ...sheet,
+    id: String(sheet.id),
+    services,
+  }
+}
+
+async function findSheet(
+  event: Parameters<typeof weeklyFetch>[0],
+  access: WeeklyAccess,
+  branch: string,
+  date: string,
+  kind: string,
+) {
+  const rows = await weeklyFetch<{ data: Array<Record<string, unknown>> }>(
+    event,
+    access.token,
+    '/items/attendance_sheets',
+    {
+      query: {
+        filter: {
+          _and: [
+            { branch: { _eq: branch } },
+            { service_date: { _eq: date } },
+            { kind: { _eq: kind } },
+          ],
+        },
+        limit: 1,
+      },
+    },
+  )
+  return rows.data[0] ?? null
+}
+
+/**
+ * GET /api/attendance/sheets
+ *  - ?branch=&date=&kind=  → one assembled sheet (or data:null)
+ *  - ?branch=&from=&to=&kind=sunday → assembled sheets in range (print)
+ */
+export default defineEventHandler(async (event) => {
+  const access = await resolveWeeklyAccess(event)
+  if (!access) {
+    throw createError({
+      statusCode: 401,
+      statusMessage: 'Sign in or enter your branch PIN to open attendance sheets',
+      data: { code: 'weekly_access_required' },
+    })
+  }
+  const query = getQuery(event)
+  const branch = typeof query.branch === 'string' ? query.branch : ''
+  if (!branch) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'A branch is required',
+      data: { code: 'branch_required' },
+    })
+  }
+  assertWeeklyBranchAccess(access, branch)
+
+  const iso = (v: unknown): string | undefined =>
+    typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined
+  const kind = typeof query.kind === 'string' && query.kind !== '' ? query.kind : 'sunday'
+  const from = iso(query.from)
+  const to = iso(query.to)
+  const date = iso(query.date)
+
+  try {
+    if (from && to) {
+      const rows = await weeklyFetch<{ data: Array<Record<string, unknown>> }>(
+        event,
+        access.token,
+        '/items/attendance_sheets',
+        {
+          query: {
+            filter: {
+              _and: [
+                { branch: { _eq: branch } },
+                { kind: { _eq: kind } },
+                { service_date: { _gte: from } },
+                { service_date: { _lte: to } },
+              ],
+            },
+            sort: 'service_date',
+            limit: -1,
+          },
+        },
+      )
+      const data = []
+      for (const sheet of rows.data) {
+        data.push(await assembleWeeklySheet(event, access, sheet))
+      }
+      // Attach each Sunday's previous-Wednesday Bible Study sheet.
+      for (const sheet of data) {
+        const sheetRow = sheet as Record<string, unknown>
+        if (sheetRow.kind !== 'sunday') continue
+        const wed = new Date(`${String(sheetRow.service_date)}T12:00:00Z`)
+        wed.setUTCDate(wed.getUTCDate() - 3)
+        const wedIso = wed.toISOString().slice(0, 10)
+        const bible = await findSheet(event, access, branch, wedIso, 'bible_study').catch(
+          () => null,
+        )
+        ;(sheet as Record<string, unknown>).previousBibleStudy = bible
+          ? await assembleWeeklySheet(event, access, bible)
+          : null
+      }
+      return { data }
+    }
+
+    if (!date) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'A date (or from/to range) is required',
+        data: { code: 'date_required' },
+      })
+    }
+    const sheet = await findSheet(event, access, branch, date, kind)
+    if (!sheet) return { data: null }
+    return { data: await assembleWeeklySheet(event, access, sheet) }
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) throw error
+    throwStoreUnavailable(error, 'attendance_sheet_store', '0152')
+  }
+})
+
+export { WEEKLY_SERVICES, legacyHeadcounts }
+export { branchNames }
