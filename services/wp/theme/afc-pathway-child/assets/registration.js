@@ -46,6 +46,9 @@
   var sitekey = turnstileEl ? turnstileEl.getAttribute('data-sitekey') : ''
   var turnstileToken = ''
   var turnstileMintedAt = 0
+  var pendingTurnstilePromise = null
+  var turnstileErrored = false
+  var turnstileErrorRetries = 0
   var turnstileWidget = null
   var turnstileHelp = document.getElementById('afc-turnstile-help')
   var turnstileRetry = document.getElementById('afc-turnstile-retry')
@@ -464,10 +467,14 @@
   function presolveTurnstile(attempts) {
     if (turnstileToken || !turnstileEl || !sitekey) return
     if (!turnstileWidget) {
-      if ((attempts || 0) >= 20) return
+      // Slow networks: keep waiting while the confirm step is on screen
+      // (the previous 10s cap gave up before api.js arrived, leaving the
+      // submit to fail). Slows to 1s polls after the first 20s.
+      if (step2 && step2.hidden) return
+      var nextAttempts = (attempts || 0) + 1
       setTimeout(function () {
-        presolveTurnstile((attempts || 0) + 1)
-      }, 500)
+        presolveTurnstile(nextAttempts)
+      }, nextAttempts > 40 ? 1000 : 500)
       return
     }
     void ensureTurnstileToken()
@@ -476,15 +483,27 @@
   function ensureTurnstileToken() {
     if (!sitekey) return Promise.resolve('')
     if (turnstileIsFresh()) return Promise.resolve(turnstileToken)
+    // One in-flight execute at a time: a second execute() while the first
+    // challenge is still solving can hand back the first (older) token,
+    // which then dies at siteverify as timeout-or-duplicate.
+    if (pendingTurnstilePromise) return pendingTurnstilePromise
     turnstileToken = ''
     turnstileMintedAt = 0
     if (!turnstileWidget || !window.turnstile || !window.turnstile.execute) {
       return Promise.resolve('')
     }
+    if (turnstileErrored) {
+      // Last solve ended in the widget error state (screenshot reports):
+      // reset it before executing again or the new challenge never runs.
+      turnstileErrored = false
+      try {
+        window.turnstile.reset(turnstileWidget)
+      } catch (_error) {}
+    }
     // The token should already exist (pre-solved when the confirm step
     // opened); reaching execute here means it went stale or never minted,
     // so solve now and let submit wait for the callback (30s cap).
-    return new Promise(function (resolve) {
+    pendingTurnstilePromise = new Promise(function (resolve) {
       var settled = false
       var timer = setTimeout(function () {
         if (settled) return
@@ -506,7 +525,41 @@
         pendingTurnstileResolve = null
         resolve('')
       }
+    }).then(function (value) {
+      pendingTurnstilePromise = null
+      return value
     })
+    return pendingTurnstilePromise
+  }
+
+  // Draft restore after a verification-failed redirect: values were
+  // stashed server-side (passwords never round-trip), so land straight
+  // back on step 3 with a fresh pre-solve instead of an empty form.
+  var afcDraft =
+    (window.afcRegistration && window.afcRegistration.draft) || null
+  if (afcDraft && typeof afcDraft === 'object') {
+    form.querySelectorAll('input, select, textarea').forEach(function (el) {
+      var name = el.getAttribute('name')
+      if (!name || !(name in afcDraft)) return
+      var value = afcDraft[name]
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        el.checked = value === '1' || value === 'on' || value === true
+      } else {
+        el.value = value
+      }
+    })
+    var draftStatus = new URLSearchParams(window.location.search).get('status')
+    if (draftStatus === 'verification-failed') {
+      buildSummary()
+      if (step1) step1.hidden = true
+      if (step2) step2.hidden = false
+      renderTurnstile()
+      presolveTurnstile()
+      showStatus(
+        'Verification did not pass. Please complete the check again — your details are saved below.',
+        'error',
+      )
+    }
   }
 
   form.addEventListener('submit', async function (event) {
@@ -580,6 +633,8 @@
   window.afcTurnstileCallback = function (value) {
     turnstileToken = value
     turnstileMintedAt = value ? Date.now() : 0
+    turnstileErrored = false
+    turnstileErrorRetries = 0
     showTurnstileHelp(false)
     showStatus('', '')
     if (pendingTurnstileResolve) {
@@ -591,6 +646,21 @@
   window.afcTurnstileError = function () {
     turnstileToken = ''
     turnstileMintedAt = 0
+    turnstileErrored = true
+    // Transient network blips recover on their own: reset + re-execute up
+    // to twice before showing the retry help (and before resolving any
+    // pending submit wait with empty).
+    if (turnstileErrorRetries < 2 && turnstileWidget && window.turnstile) {
+      turnstileErrorRetries += 1
+      setTimeout(function () {
+        try {
+          window.turnstile.reset(turnstileWidget)
+          turnstileErrored = false
+          window.turnstile.execute(turnstileWidget)
+        } catch (_error) {}
+      }, 1200)
+      return
+    }
     showTurnstileHelp(true)
     if (pendingTurnstileResolve) {
       var resolve = pendingTurnstileResolve
@@ -977,15 +1047,12 @@
     if (turnstileWidget !== null || !turnstileEl || !sitekey) return
     if (!window.turnstile) {
       turnstileAttempts += 1
-      if (turnstileAttempts > 40) {
+      if (turnstileAttempts === 40) {
         showTurnstileHelp(true)
-        showStatus(
-          'Verification could not load. Tap “Retry verification”, or open this page in Chrome or Safari.',
-          'error',
-        )
-        return
       }
-      setTimeout(renderTurnstile, 250)
+      // Keep polling (slower after 10s): on slow mobile networks api.js
+      // can arrive well past the old 10s give-up point.
+      setTimeout(renderTurnstile, turnstileAttempts > 40 ? 1000 : 250)
       return
     }
     turnstileWidget = window.turnstile.render(turnstileEl, {
@@ -1002,12 +1069,14 @@
       'expired-callback': function () {
         turnstileToken = ''
         turnstileMintedAt = 0
-        showTurnstileHelp(true)
+        showTurnstileHelp(false)
+        presolveTurnstile()
       },
       'timeout-callback': function () {
         turnstileToken = ''
         turnstileMintedAt = 0
-        showTurnstileHelp(true)
+        showTurnstileHelp(false)
+        presolveTurnstile()
       },
     })
     showTurnstileHelp(false)

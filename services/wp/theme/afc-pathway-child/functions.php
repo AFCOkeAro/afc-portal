@@ -99,7 +99,18 @@ add_action( 'wp_enqueue_scripts', function () {
 			'afc_google_maps_key',
 			(string) get_option( 'afc_google_maps_key', '' )
 		);
+		$afc_draft = array();
+		if ( isset( $_GET['draft'] ) ) {
+			$draft_key = sanitize_text_field( wp_unslash( $_GET['draft'] ) );
+			if ( preg_match( '/^[A-Za-z0-9]+$/', $draft_key ) ) {
+				$stored = get_transient( 'afc_reg_draft_' . $draft_key );
+				if ( is_array( $stored ) ) {
+					$afc_draft = $stored;
+				}
+			}
+		}
 		wp_localize_script( 'afc-registration', 'afcRegistration', array(
+			'draft'         => $afc_draft,
 			'googleMapsKey' => $afc_maps_key,
 			'country'       => 'NG',
 			'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
@@ -210,6 +221,49 @@ function afc_registration_redirect( $status, $ref = '' ) {
 		$args['ref'] = $ref;
 	}
 	wp_safe_redirect( add_query_arg( $args, home_url( '/register/confirmation/' ) ) );
+	exit;
+}
+
+/**
+ * Verification-failure redirect that preserves the registrant's typed
+ * data (Dec 2026): a failed human check must never cost a mobile user
+ * the whole form. The draft (passwords/tokens excluded) rides a 1-hour
+ * transient back to /ystc26/, where registration.js restores it onto
+ * step 3 so the retry is one press.
+ */
+function afc_stash_registration_draft() {
+	$skip = array(
+		'password',
+		'password_confirm',
+		'membership_token',
+		'cf-turnstile-response',
+		'turnstile_token',
+		'action',
+		'_wpnonce',
+	);
+	$data = array();
+	foreach ( $_POST as $key => $value ) {
+		if ( in_array( $key, $skip, true ) || ! is_scalar( $value ) ) {
+			continue;
+		}
+		$data[ $key ] = sanitize_text_field( wp_unslash( $value ) );
+	}
+	$draft_key = wp_generate_password( 24, false, false );
+	set_transient( 'afc_reg_draft_' . $draft_key, $data, HOUR_IN_SECONDS );
+	return $draft_key;
+}
+
+function afc_redirect_verification_failed() {
+	$draft_key = afc_stash_registration_draft();
+	wp_safe_redirect(
+		add_query_arg(
+			array(
+				'status' => 'verification-failed',
+				'draft'  => $draft_key,
+			),
+			home_url( '/ystc26/' )
+		)
+	);
 	exit;
 }
 
@@ -877,7 +931,7 @@ function afc_handle_ystc_register() {
 	}
 
 	if ( '' === $turnstile ) {
-		afc_registration_redirect( 'verification-failed' );
+		afc_redirect_verification_failed();
 	}
 	// Step 1b hides + disables the main-form password once ownership is
 	// proven (verify) or the login is minted (create): the signed membership
@@ -962,7 +1016,7 @@ function afc_handle_ystc_register() {
 	}
 	$membership_code = (int) wp_remote_retrieve_response_code( $membership_response );
 	if ( 403 === $membership_code ) {
-		afc_registration_redirect( 'verification-failed' );
+		afc_redirect_verification_failed();
 	}
 	if ( 409 === $membership_code ) {
 		// Existing member: continue to the event step WITHOUT a token.
@@ -1049,7 +1103,7 @@ function afc_handle_ystc_register() {
 		afc_registration_redirect( 'invalid', implode( ',', array_map( 'sanitize_key', $event_fields ) ) );
 	}
 	if ( 403 === $event_code ) {
-		afc_registration_redirect( 'verification-failed' );
+		afc_redirect_verification_failed();
 	}
 	if ( 200 !== $event_code && 201 !== $event_code ) {
 		afc_registration_redirect( 'event-error' );
