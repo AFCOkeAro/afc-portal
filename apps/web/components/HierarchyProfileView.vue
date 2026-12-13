@@ -31,6 +31,14 @@ const year = ref<number | undefined>(
     ? Number(route.query.year)
     : undefined,
 )
+/** Branch subset filter (zone/area profiles): empty = all branches. */
+const selectedBranches = ref<string[]>([])
+const branchSubsetOptions = computed(() =>
+  (profile.value?.branchesDetails ?? []).map((row) => ({
+    label: row.name,
+    value: row.id,
+  })),
+)
 
 const {
   data: profile,
@@ -40,9 +48,14 @@ const {
   `profile-${kind.value}-${id.value}-${year.value ?? 'auto'}`,
   () =>
     api.get<HierarchyProfile>(`/api/profiles/${kind.value}/${id.value}`, {
-      query: year.value ? { year: year.value } : {},
+      query: {
+        ...(year.value ? { year: year.value } : {}),
+        ...(selectedBranches.value.length > 0
+          ? { branches: selectedBranches.value.join(',') }
+          : {}),
+      },
     }),
-  { watch: [id, year] },
+  { watch: [id, year, selectedBranches] },
 )
 
 const canFinance = computed(() => permissions.can('branch_financial_records', 'read'))
@@ -106,17 +119,6 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
       :description="profile?.subtitle ?? 'Progress report'"
     >
       <template #actions>
-        <UFormField label="Year" class="w-32">
-          <USelect
-            :items="yearOptions"
-            value-key="value"
-            label-key="label"
-            :model-value="String(year ?? profile?.year ?? '')"
-            class="w-full"
-            aria-label="Report year"
-            @update:model-value="pickYear"
-          />
-        </UFormField>
         <UButton
           color="neutral"
           variant="outline"
@@ -141,28 +143,99 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
     </div>
 
     <template v-else-if="profile">
-      <!-- Frontage + identity -->
-      <div class="mt-2 flex flex-col items-center text-center">
-        <img
-          v-if="profile.frontagePhoto"
-          :src="`/api/files/${profile.frontagePhoto}`"
-          :alt="`${profile.name} frontage`"
-          class="h-40 w-auto rounded-lg object-cover"
-        />
-        <h2 class="mt-2 text-2xl font-bold tracking-wide text-afc-900 dark:text-afc-100">
-          {{ profile.year }} PROGRESS REPORT
-        </h2>
-        <p class="text-lg font-semibold">{{ profile.name }}</p>
-        <p class="text-sm text-gray-600 dark:text-gray-300">
-          {{ profile.subtitle ?? '' }}
-        </p>
+      <!-- Hero band: identity + headline figures on the AFC navy system. -->
+      <div
+        class="relative mt-2 overflow-hidden rounded-2xl bg-gradient-to-br from-afc-900 via-afc-800 to-afc-700 text-white shadow-md"
+      >
+        <div class="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:gap-6 sm:p-6">
+          <img
+            v-if="profile.frontagePhoto"
+            :src="`/api/files/${profile.frontagePhoto}`"
+            :alt="`${profile.name} frontage`"
+            class="h-28 w-40 shrink-0 rounded-xl border-2 border-afc-gold-500/70 object-cover"
+          />
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-bold uppercase tracking-[0.2em] text-afc-gold-300">
+              {{ profile.year }} Progress Report
+            </p>
+            <h2 class="mt-1 text-2xl font-bold tracking-wide sm:text-3xl">
+              {{ profile.name }}
+            </h2>
+            <p v-if="profile.subtitle" class="mt-1 text-sm text-afc-100">
+              {{ profile.subtitle }}
+            </p>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <span
+                class="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold ring-1 ring-white/20"
+              >
+                {{ formatInt(profile.overview.people) }} people
+              </span>
+              <span
+                class="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold ring-1 ring-white/20"
+              >
+                {{ formatInt(profile.overview.branches) }}
+                {{ profile.kind === 'branch' ? 'branch' : 'branches' }}
+              </span>
+              <span
+                class="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold ring-1 ring-white/20"
+              >
+                {{ formatInt(profile.overview.bscs) }} Bible Study Centres
+              </span>
+              <span
+                class="rounded-full bg-afc-gold-500/20 px-3 py-1 text-xs font-semibold text-afc-gold-200 ring-1 ring-afc-gold-400/40"
+              >
+                {{ formatInt(profile.overview.newcomers) }} newcomers in
+                {{ profile.year }}
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
+
+      <!-- Filter bar: year + branch subset (zone/area profiles). -->
+      <UCard class="mt-4">
+        <div class="flex flex-wrap items-end gap-3">
+          <UFormField label="Report year" class="w-36">
+            <USelect
+              :items="yearOptions"
+              value-key="value"
+              label-key="label"
+              :model-value="String(year ?? profile.year)"
+              class="w-full"
+              aria-label="Report year"
+              @update:model-value="pickYear"
+            />
+          </UFormField>
+          <UFormField
+            v-if="kind !== 'branch'"
+            label="Branches (empty = all)"
+            class="min-w-64 flex-1"
+          >
+            <EntitySelect
+              v-model="selectedBranches"
+              multiple
+              :items="branchSubsetOptions"
+              placeholder="All branches…"
+              aria-label="Filter by branches"
+            />
+          </UFormField>
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-printer"
+            label="Print report"
+            @click="() => window.print()"
+          />
+        </div>
+      </UCard>
 
       <!-- Overview + attendance + blessings + workers -->
       <div class="mt-6 grid gap-6 lg:grid-cols-3">
-        <section class="rounded-lg border p-4">
+        <section
+          class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
+        >
           <h3
-            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
           >
             Overview
           </h3>
@@ -202,9 +275,11 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           </dl>
         </section>
 
-        <section class="rounded-lg border p-4">
+        <section
+          class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
+        >
           <h3
-            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
           >
             {{
               profile.kind === 'zone'
@@ -260,9 +335,11 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           </dl>
         </section>
 
-        <section class="rounded-lg border p-4">
+        <section
+          class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
+        >
           <h3
-            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
           >
             Blessings
           </h3>
@@ -282,9 +359,11 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           </dl>
         </section>
 
-        <section class="rounded-lg border p-4">
+        <section
+          class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
+        >
           <h3
-            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
           >
             Workers
           </h3>
@@ -320,9 +399,11 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           </dl>
         </section>
 
-        <section class="rounded-lg border p-4">
+        <section
+          class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
+        >
           <h3
-            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
           >
             Outreach
           </h3>
@@ -356,10 +437,10 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
 
         <section
           v-if="canFinance && profile.finance.visible"
-          class="rounded-lg border p-4"
+          class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
           >
             Tithe &amp; offering {{ profile.year }}
           </h3>
@@ -385,9 +466,12 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           </dl>
         </section>
 
-        <section v-if="canEvents && profile.events.visible" class="rounded-lg border p-4">
+        <section
+          v-if="canEvents && profile.events.visible"
+          class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
+        >
           <h3
-            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
           >
             Events
           </h3>
@@ -443,16 +527,14 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         class="mt-8"
       >
         <h3
-          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
         >
           Branches details
         </h3>
         <div class="overflow-x-auto rounded-lg border">
           <table class="min-w-full text-sm">
-            <thead class="bg-afc-50 dark:bg-afc-900/40">
-              <tr
-                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
-              >
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
                 <th class="px-3 py-2 font-semibold">Pastor</th>
                 <th class="px-3 py-2 font-semibold">Type</th>
@@ -510,16 +592,14 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
       <!-- Conference centres (zone/area) -->
       <section v-if="profile.conferenceCentres.length > 0" class="mt-8">
         <h3
-          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
         >
           Conference centres
         </h3>
         <div class="overflow-x-auto rounded-lg border">
           <table class="min-w-full text-sm">
-            <thead class="bg-afc-50 dark:bg-afc-900/40">
-              <tr
-                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
-              >
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Centre</th>
                 <th class="px-3 py-2 font-semibold">Branches</th>
                 <th class="px-3 py-2 font-semibold">Leader</th>
@@ -558,16 +638,14 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
       <!-- AVS details -->
       <section v-if="profile.avs.perBranch.length > 0" class="mt-8">
         <h3
-          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
         >
           AVS details
         </h3>
         <div class="overflow-x-auto rounded-lg border">
           <table class="min-w-full text-sm">
-            <thead class="bg-afc-50 dark:bg-afc-900/40">
-              <tr
-                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
-              >
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
                 <th class="px-3 py-2 font-semibold">AVS Leader</th>
                 <th class="px-3 py-2 text-center font-semibold">Pry</th>
@@ -598,16 +676,14 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         class="mt-8"
       >
         <h3
-          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
         >
           Workers by branch
         </h3>
         <div class="overflow-x-auto rounded-lg border">
           <table class="min-w-full text-sm">
-            <thead class="bg-afc-50 dark:bg-afc-900/40">
-              <tr
-                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
-              >
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
                 <th class="px-3 py-2 text-center font-semibold">Min</th>
                 <th class="px-3 py-2 text-center font-semibold">Tea</th>
@@ -640,16 +716,14 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         class="mt-8"
       >
         <h3
-          class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
         >
           Blessings breakdown
         </h3>
         <div class="overflow-x-auto rounded-lg border">
           <table class="min-w-full text-sm">
-            <thead class="bg-afc-50 dark:bg-afc-900/40">
-              <tr
-                class="text-left text-xs uppercase tracking-wide text-afc-800 dark:text-afc-200"
-              >
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Branch</th>
                 <th class="px-3 py-2 text-center font-semibold">Sal.</th>
                 <th class="px-3 py-2 text-center font-semibold">Sanc.</th>
@@ -727,9 +801,11 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
 
       <!-- History + timeline -->
       <div class="mt-8 grid gap-6 lg:grid-cols-2">
-        <section class="rounded-lg border p-4">
+        <section
+          class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
+        >
           <h3
-            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
           >
             History
           </h3>
@@ -746,9 +822,11 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           </NuxtLink>
         </section>
 
-        <section class="rounded-lg border p-4">
+        <section
+          class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
+        >
           <h3
-            class="mb-2 text-sm font-bold uppercase tracking-wide text-afc-700 dark:text-afc-300"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
           >
             Timeline
           </h3>

@@ -25,9 +25,16 @@ export default defineEventHandler(async (event) => {
     typeof raw.year === 'string' && /^\d{4}$/.test(raw.year)
       ? Number(raw.year)
       : undefined
+  const branchesParam =
+    typeof raw.branches === 'string' && raw.branches !== ''
+      ? raw.branches
+          .split(',')
+          .map((value) => value.trim())
+          .filter((value) => /^[0-9a-f-]{36}$/i.test(value))
+      : undefined
 
   try {
-    return await buildHierarchyProfile(event, scope, kind, id, year)
+    return await buildHierarchyProfile(event, scope, kind, id, year, branchesParam)
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'profile_store', '0142')
