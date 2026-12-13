@@ -915,7 +915,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 </div>
               </td>
               <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                <p>{{ person.phone || '—' }}</p>
+                <p><ContactLinks :phone="person.phone" /></p>
                 <p class="text-xs text-gray-500 dark:text-gray-400">
                   {{ person.email || '' }}
                 </p>

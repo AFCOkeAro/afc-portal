@@ -553,7 +553,7 @@ async function convert(mode: 'create' | 'link'): Promise<void> {
             </div>
             <div class="flex justify-between gap-3">
               <dt class="text-gray-500 dark:text-gray-400">Phone</dt>
-              <dd>{{ visitor.phone || '—' }}</dd>
+              <dd><ContactLinks :phone="visitor.phone" /></dd>
             </div>
             <div class="flex justify-between gap-3">
               <dt class="text-gray-500 dark:text-gray-400">Email</dt>

@@ -856,8 +856,9 @@ async function toggleStatus(): Promise<void> {
                     class="mt-0.5 size-5 shrink-0 text-gray-400"
                   />
                   <span class="min-w-0"
-                    ><span class="sr-only">Phone: </span>{{ person.phone || '—' }}</span
-                  >
+                    ><span class="sr-only">Phone: </span
+                    ><ContactLinks :phone="person.phone"
+                  /></span>
                   <UBadge
                     v-if="person.phone"
                     :color="person.phone_verified_at ? 'success' : 'warning'"
