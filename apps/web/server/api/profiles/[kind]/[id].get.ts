@@ -43,12 +43,28 @@ export default defineEventHandler(async (event) => {
   const branchParam =
     typeof raw.branch === 'string' && raw.branch !== '' ? raw.branch : undefined
   const pickBranchIds = await resolveZoneAreaBranchIds(event, scope, zoneParam, areaParam)
-  const pickedBranches = [
-    ...(branchesParam ?? []),
-    ...(pickBranchIds ?? []),
-    ...(branchParam ? [branchParam] : []),
-  ]
-  const requestedBranches = pickedBranches.length > 0 ? pickedBranches : undefined
+  // Location picks INTERSECT: the filter bar presets area+zone+branch
+  // together, so unioning them made the branch pick a no-op (the zone set
+  // swallowed it). Each present constraint narrows the previous one; an
+  // empty intersection stays empty (fail-closed in the collector).
+  const constraints: string[][] = []
+  if (branchesParam && branchesParam.length > 0) constraints.push(branchesParam)
+  if (pickBranchIds) constraints.push(pickBranchIds)
+  if (branchParam) constraints.push([branchParam])
+  let requestedBranches: string[] | undefined
+  if (constraints.length > 0) {
+    let acc = constraints[0] as string[]
+    for (const next of constraints.slice(1)) {
+      const allowed = new Set(next)
+      acc = acc.filter((branchId) => allowed.has(branchId))
+    }
+    requestedBranches = acc
+  }
+  // Compare year (board Dec 2026): same dates in a different calendar year.
+  const compareYear =
+    typeof raw.compare_year === 'string' && /^\d{4}$/.test(raw.compare_year)
+      ? Number(raw.compare_year)
+      : undefined
   // Explicit report window (custom dates from the filter bar).
   const isoDate = (value: unknown): string | null =>
     typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
@@ -68,6 +84,7 @@ export default defineEventHandler(async (event) => {
       year,
       requestedBranches,
       requestedWindow,
+      compareYear,
     )
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

@@ -289,25 +289,56 @@ export async function collectPeopleSummary(
     peopleByZone.set(zoneKey, (peopleByZone.get(zoneKey) ?? 0) + 1)
   }
 
-  const households_visible = can(scope, 'households', 'read')
+  let households_visible = can(scope, 'households', 'read')
   const households: HouseholdRow[] = []
   if (households_visible) {
     try {
-      let householdPage = 1
-      for (;;) {
-        const result = await listItems<HouseholdRow>(event, scope, 'households', {
-          filter,
-          fields: ['id', 'branch', 'zone', 'status'],
-          limit: 200,
-          page: householdPage,
-        })
-        households.push(...result.data)
-        if (result.data.length < 200) break
-        householdPage += 1
+      // Households have no `bsc` column (people do): reuse the BSC-filtered
+      // people filter here would 403 in Directus. Scope households by the
+      // branch base filter, narrowed to the households of the BSC-filtered
+      // people when a BSC pick is active.
+      const householdIds = [
+        ...new Set(
+          people
+            .map((row) => row.household)
+            .filter(
+              (value): value is string => typeof value === 'string' && value.length > 0,
+            ),
+        ),
+      ]
+      const householdFilter =
+        bscIds && bscIds.length > 0
+          ? householdIds.length > 0
+            ? mergeFilters(baseFilter, { id: { _in: householdIds } })
+            : null
+          : baseFilter
+      if (householdFilter) {
+        let householdPage = 1
+        for (;;) {
+          const result = await listItems<HouseholdRow>(event, scope, 'households', {
+            filter: householdFilter,
+            fields: ['id', 'branch', 'zone', 'status'],
+            limit: 200,
+            page: householdPage,
+          })
+          households.push(...result.data)
+          if (result.data.length < 200) break
+          householdPage += 1
+        }
       }
     } catch (error) {
-      if ((error as { statusCode?: number })?.statusCode) throw error
-      throwStoreUnavailable(error, 'household_store', '0020')
+      // A 403 here (policy drift between the portal matrix and Directus)
+      // degrades to "households not visible" so the people figures — the
+      // documented contract — still hold; other failures stay fatal.
+      const status = (error as { statusCode?: number })?.statusCode
+      if (status === 403) {
+        households_visible = false
+        households.length = 0
+      } else if (status) {
+        throw error
+      } else {
+        throwStoreUnavailable(error, 'household_store', '0020')
+      }
     }
   }
 

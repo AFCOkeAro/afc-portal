@@ -37,6 +37,22 @@ const year = ref<number | undefined>(
  * loads. The server intersects every pick with the unit's own branches.
  */
 const pageScope = ref({ area: '', zone: '', branch: '' })
+/**
+ * Compare year (board Dec 2026): '__previous__' keeps the default
+ * prior-period comparison; a calendar year compares the same dates in
+ * that year (e.g. Jun 2025 vs Jun 2024, or 2025 vs 2023).
+ */
+const compareYear = ref('__previous__')
+const compareOptions = [
+  { label: 'Previous period (default)', value: '__previous__' },
+  { label: '2026 (same dates)', value: '2026' },
+  { label: '2025 (same dates)', value: '2025' },
+  { label: '2024 (same dates)', value: '2024' },
+  { label: '2023 (same dates)', value: '2023' },
+]
+function pickCompareYear(value: string): void {
+  compareYear.value = value
+}
 const pageTime = ref({ preset: 'year' as const, from: '', to: '' })
 const timeTouched = ref(false)
 let scopePreset = false
@@ -64,6 +80,7 @@ const profileQuery = computed(() => {
     if (window.from) query.from = window.from
     if (window.to) query.to = window.to
   }
+  if (compareYear.value !== '__previous__') query.compare_year = compareYear.value
   if (pageScope.value.area) query.area = pageScope.value.area
   if (pageScope.value.zone) query.zone = pageScope.value.zone
   if (pageScope.value.branch) query.branch = pageScope.value.branch
@@ -119,6 +136,19 @@ const blessingsRows = computed(() => {
 const quarterSummary = computed(() =>
   (profile.value?.attendance.quarters ?? []).map((q: number) => formatInt(q)).join(' · '),
 )
+
+const compareQuarterSummary = computed(() =>
+  (profile.value?.attendance.compareQuarters ?? [])
+    .map((q: number) => formatInt(q))
+    .join(' · '),
+)
+
+function rowGrowth(row: {
+  growthPct: number | null
+  compareGrowthPct: number | null
+}): number | null {
+  return profile.value?.compare ? row.compareGrowthPct : row.growthPct
+}
 
 const growthLabel = computed(() => {
   const g = profile.value?.attendance.growthPct
@@ -225,6 +255,23 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         class="mt-4"
         @update:time="timeTouched = true"
       />
+      <div class="mt-2 flex flex-wrap items-end gap-3">
+        <UFormField label="Compare with" class="w-56">
+          <USelect
+            :items="compareOptions"
+            value-key="value"
+            label-key="label"
+            :model-value="compareYear"
+            class="w-full"
+            aria-label="Compare with year"
+            @update:model-value="pickCompareYear"
+          />
+        </UFormField>
+        <p v-if="profile.compare" class="pb-2 text-xs text-gray-500 dark:text-gray-400">
+          Comparing {{ profile.from }} – {{ profile.to }} against
+          {{ profile.compare.from }} – {{ profile.compare.to }}
+        </p>
+      </div>
 
       <!-- Overview + attendance + blessings + workers -->
       <div class="mt-6 grid gap-6 lg:grid-cols-3">
@@ -308,6 +355,35 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
                 }}
               </dd>
             </div>
+            <div v-if="profile.compare" class="flex justify-between gap-2">
+              <dt class="text-gray-500">{{ profile.compare.year }} average attendance</dt>
+              <dd class="font-semibold">
+                {{
+                  profile.attendance.compareAvg === null
+                    ? '—'
+                    : formatInt(profile.attendance.compareAvg)
+                }}
+              </dd>
+            </div>
+            <div v-if="profile.compare" class="flex justify-between gap-2">
+              <dt class="text-gray-500">Growth vs {{ profile.compare.year }}</dt>
+              <dd
+                class="font-semibold"
+                :class="
+                  (profile.attendance.compareGrowthPct ?? 0) >= 0
+                    ? 'text-green-700'
+                    : 'text-red-600'
+                "
+              >
+                {{
+                  profile.attendance.compareGrowthPct === null
+                    ? '—'
+                    : profile.attendance.compareGrowthPct >= 0
+                      ? `+${profile.attendance.compareGrowthPct}%`
+                      : `${profile.attendance.compareGrowthPct}%`
+                }}
+              </dd>
+            </div>
             <div class="flex justify-between gap-2">
               <dt class="text-gray-500">Growth / decline</dt>
               <dd
@@ -328,6 +404,10 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
             <div class="flex justify-between gap-2">
               <dt class="text-gray-500">Quarters</dt>
               <dd class="tabular-nums">{{ quarterSummary }}</dd>
+            </div>
+            <div v-if="profile.compare" class="flex justify-between gap-2">
+              <dt class="text-gray-500">{{ profile.compare.year }} quarters</dt>
+              <dd class="tabular-nums">{{ compareQuarterSummary }}</dd>
             </div>
           </dl>
         </section>
@@ -542,7 +622,18 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
                 >
                   {{ q }}
                 </th>
-                <th class="px-2 py-2 text-center font-semibold">Growth</th>
+                <template v-if="profile.compare">
+                  <th
+                    v-for="q in quarterLabels"
+                    :key="`${q}-cmp`"
+                    class="px-2 py-2 text-center font-semibold text-afc-gold-300"
+                  >
+                    {{ q }} {{ profile.compare.year }}
+                  </th>
+                </template>
+                <th class="px-2 py-2 text-center font-semibold">
+                  {{ profile.compare ? `vs ${profile.compare.year}` : 'Growth' }}
+                </th>
                 <th class="px-3 py-2 text-center font-semibold">Newcomers</th>
               </tr>
             </thead>
@@ -566,15 +657,22 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
                   {{ formatInt(q) }}
                 </td>
                 <td
+                  v-for="(q, i) in row.compareQuarters ?? []"
+                  :key="`cmp-${i}`"
+                  class="px-2 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                >
+                  {{ formatInt(q) }}
+                </td>
+                <td
                   class="px-2 py-2 text-center font-semibold"
-                  :class="(row.growthPct ?? 0) >= 0 ? 'text-green-700' : 'text-red-600'"
+                  :class="(rowGrowth(row) ?? 0) >= 0 ? 'text-green-700' : 'text-red-600'"
                 >
                   {{
-                    row.growthPct === null
+                    rowGrowth(row) === null
                       ? '—'
-                      : row.growthPct >= 0
-                        ? `+${row.growthPct}%`
-                        : `${row.growthPct}%`
+                      : (rowGrowth(row) ?? 0) >= 0
+                        ? `+${rowGrowth(row)}%`
+                        : `${rowGrowth(row)}%`
                   }}
                 </td>
                 <td class="px-3 py-2 text-center tabular-nums">
