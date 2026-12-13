@@ -259,7 +259,7 @@ export default defineEventHandler(async (event) => {
         out.push({
           _and: [
             { email: { _nnull: true } },
-            { email: { _neq: '' } },
+            { email: { _nempty: true } },
             { email_verified_at: { _null: true } },
           ],
         })
@@ -267,7 +267,7 @@ export default defineEventHandler(async (event) => {
         out.push({
           _and: [
             { phone: { _nnull: true } },
-            { phone: { _neq: '' } },
+            { phone: { _nempty: true } },
             { phone_verified_at: { _null: true } },
           ],
         })
