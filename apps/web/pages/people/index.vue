@@ -575,6 +575,48 @@ function clearAllFilters(): void {
 }
 
 const restricted = computed(() => permissions.hiddenFields(COLLECTIONS.people))
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const peopleColumns: TableColumnDef<PersonRow>[] = [
+  { key: 'person', label: 'Person', value: (r) => fullName(r) },
+  {
+    key: 'contact',
+    label: 'Contact',
+    value: (r) => [r.phone, r.email].filter(Boolean).join(' · '),
+  },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'membership', label: 'Membership', value: (r) => r.membership_status },
+  { key: 'joined', label: 'Joined', value: (r) => joinDateOf(r) ?? '' },
+  { key: 'profileCheck', label: 'Profile check', value: (r) => profileCheckLabel(r) },
+  { key: 'age', label: 'Age', value: (r) => r.age ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status },
+]
+const {
+  visibleKeys: peopleVisibleKeys,
+  orderedVisibleColumns: peopleVisibleColumns,
+  isVisible: personColumnVisible,
+} = useColumnVisibility('people', peopleColumns)
+
+const exportingPeople = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportPeopleCsv(): Promise<void> {
+  exportingPeople.value = true
+  try {
+    const all = await fetchAllPages<PersonRow>((page) =>
+      api.get<Paginated<PersonRow>>('/api/people', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<PersonRow>[] = peopleVisibleColumns.value
+    downloadCsv(
+      `people-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingPeople.value = false
+  }
+}
 const showDob = computed(() =>
   permissions.isFieldVisible(COLLECTIONS.people, 'date_of_birth'),
 )
@@ -775,6 +817,16 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
           label="Clear all"
           aria-label="Clear all filters"
           @click="clearAllFilters"
+        />
+        <ColumnVisibilityMenu v-model="peopleVisibleKeys" :columns="peopleColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingPeople"
+          aria-label="Export filtered people as CSV"
+          @click="exportPeopleCsv"
         />
       </div>
 
@@ -1158,6 +1210,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 />
               </th>
               <SortableTh
+                v-if="personColumnVisible('person')"
                 label="Person"
                 sort-key="person"
                 :active-key="sortKey"
@@ -1165,6 +1218,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 @sort="togglePeopleSort"
               />
               <SortableTh
+                v-if="personColumnVisible('contact')"
                 label="Contact"
                 sort-key="contact"
                 :active-key="sortKey"
@@ -1172,6 +1226,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 @sort="togglePeopleSort"
               />
               <SortableTh
+                v-if="personColumnVisible('branch')"
                 label="Branch"
                 sort-key="branch"
                 :active-key="sortKey"
@@ -1179,6 +1234,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 @sort="togglePeopleSort"
               />
               <SortableTh
+                v-if="personColumnVisible('membership')"
                 label="Membership"
                 sort-key="membership"
                 :active-key="sortKey"
@@ -1186,6 +1242,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 @sort="togglePeopleSort"
               />
               <SortableTh
+                v-if="personColumnVisible('joined')"
                 label="Joined"
                 sort-key="recent"
                 :active-key="sortKey"
@@ -1193,6 +1250,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 @sort="togglePeopleSort"
               />
               <SortableTh
+                v-if="personColumnVisible('profileCheck')"
                 label="Profile check"
                 sort-key="profile"
                 :active-key="sortKey"
@@ -1200,7 +1258,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 @sort="togglePeopleSort"
               />
               <SortableTh
-                v-if="showDob"
+                v-if="showDob && personColumnVisible('age')"
                 label="Age"
                 sort-key="age"
                 :active-key="sortKey"
@@ -1208,6 +1266,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 @sort="togglePeopleSort"
               />
               <SortableTh
+                v-if="personColumnVisible('status')"
                 label="Status"
                 sort-key="status"
                 :active-key="sortKey"
@@ -1230,7 +1289,7 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                   @update:model-value="toggleOne(person.id)"
                 />
               </td>
-              <td class="px-3 py-3">
+              <td v-if="personColumnVisible('person')" class="px-3 py-3">
                 <div class="flex items-center gap-2">
                   <ProfileAvatar
                     :name="fullName(person)"
@@ -1272,35 +1331,44 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                   </div>
                 </div>
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="personColumnVisible('contact')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 <p><ContactLinks :phone="person.phone" /></p>
                 <p class="text-xs text-gray-500 dark:text-gray-400">
                   {{ person.email || '' }}
                 </p>
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="personColumnVisible('branch')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ person.branch_name || '—' }}
               </td>
-              <td class="px-3 py-3">
+              <td v-if="personColumnVisible('membership')" class="px-3 py-3">
                 <UBadge color="neutral" variant="subtle">
                   {{ person.membership_status.replace(/_/g, ' ') }}
                 </UBadge>
               </td>
-              <td class="px-3 py-3">
+              <td
+                v-if="personColumnVisible('joined')"
+                class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+              >
+                {{ joinLabel(person) }}
+              </td>
+              <td v-if="personColumnVisible('profileCheck')" class="px-3 py-3">
                 <UBadge :color="profileCheckColor(person)" variant="subtle">
                   {{ profileCheckLabel(person) }}
                 </UBadge>
               </td>
-              <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
-                {{ joinLabel(person) }}
-              </td>
               <td
-                v-if="showDob"
+                v-if="showDob && personColumnVisible('age')"
                 class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
               >
                 {{ person.age ?? '—' }}
               </td>
-              <td class="px-3 py-3">
+              <td v-if="personColumnVisible('status')" class="px-3 py-3">
                 <UBadge
                   :color="person.status === 'active' ? 'success' : 'neutral'"
                   variant="subtle"

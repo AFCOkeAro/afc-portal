@@ -42,6 +42,33 @@ const areaOptions = computed(() => [
   ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
 
+const showFilters = ref(
+  Boolean(period.value) ||
+    computationStatus.value !== 'all' ||
+    branch.value !== 'all' ||
+    Boolean(zoneId.value || areaId.value),
+)
+const activeFilterCount = computed(
+  () =>
+    (period.value ? 1 : 0) +
+    (computationStatus.value !== 'all' ? 1 : 0) +
+    (branch.value !== 'all' ? 1 : 0) +
+    (zoneId.value ? 1 : 0) +
+    (areaId.value ? 1 : 0),
+)
+
+/** Table columns (board Dec 2026): toggleable. CSV export stays the
+ *  server-side period summary export above (different aggregate). */
+const returnColumns: TableColumnDef<WecaReturnRow>[] = [
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'period', label: 'Period', value: (r) => r.period ?? '' },
+  { key: 'state', label: 'State', value: (r) => r.computation_status },
+  { key: 'formula', label: 'Formula', value: (r) => r.formula_version ?? '' },
+  { key: 'total_due', label: 'Total due', value: (r) => r.total_due ?? '' },
+]
+const { visibleKeys: returnVisibleKeys, isVisible: returnColumnVisible } =
+  useColumnVisibility('finance-returns', returnColumns)
+
 /** Same-page strip navigation (AFC-588): query-only link, sync the filters. */
 watch(
   () => route.query,
@@ -235,7 +262,19 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
     </PermissionGate>
 
     <UCard>
-      <div class="grid grid-cols-4 gap-2 sm:gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-sliders-horizontal"
+          :label="activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'"
+          :aria-expanded="showFilters"
+          aria-label="Toggle filters"
+          @click="showFilters = !showFilters"
+        />
+        <ColumnVisibilityMenu v-model="returnVisibleKeys" :columns="returnColumns" />
+      </div>
+      <div v-if="showFilters" class="mt-3 grid grid-cols-4 gap-2 sm:gap-3">
         <UInput v-model="period" type="month" aria-label="Filter by period" />
         <USelect
           v-model="computationStatus"
@@ -302,11 +341,24 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Branch</th>
-              <th class="px-3 py-2 font-medium">Period</th>
-              <th class="px-3 py-2 font-medium">State</th>
-              <th class="px-3 py-2 font-medium">Formula</th>
-              <th v-if="computedVisible" class="px-3 py-2 font-medium">Total due</th>
+              <th v-if="returnColumnVisible('branch')" class="px-3 py-2 font-medium">
+                Branch
+              </th>
+              <th v-if="returnColumnVisible('period')" class="px-3 py-2 font-medium">
+                Period
+              </th>
+              <th v-if="returnColumnVisible('state')" class="px-3 py-2 font-medium">
+                State
+              </th>
+              <th v-if="returnColumnVisible('formula')" class="px-3 py-2 font-medium">
+                Formula
+              </th>
+              <th
+                v-if="computedVisible && returnColumnVisible('total_due')"
+                class="px-3 py-2 font-medium"
+              >
+                Total due
+              </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -316,13 +368,19 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
               :key="row.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="returnColumnVisible('branch')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ row.branch_name || 'No branch' }}
               </td>
-              <td class="px-3 py-3 font-mono text-xs text-gray-600 dark:text-gray-300">
+              <td
+                v-if="returnColumnVisible('period')"
+                class="px-3 py-3 font-mono text-xs text-gray-600 dark:text-gray-300"
+              >
                 {{ row.period }}
               </td>
-              <td class="px-3 py-3">
+              <td v-if="returnColumnVisible('state')" class="px-3 py-3">
                 <UBadge
                   :color="statusColor[row.computation_status] ?? 'neutral'"
                   variant="subtle"
@@ -334,11 +392,14 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
                   }}
                 </UBadge>
               </td>
-              <td class="px-3 py-3 font-mono text-xs text-gray-600 dark:text-gray-300">
+              <td
+                v-if="returnColumnVisible('formula')"
+                class="px-3 py-3 font-mono text-xs text-gray-600 dark:text-gray-300"
+              >
                 {{ row.formula_version ?? '—' }}
               </td>
               <td
-                v-if="computedVisible"
+                v-if="computedVisible && returnColumnVisible('total_due')"
                 class="px-3 py-3 text-gray-600 dark:text-gray-300"
               >
                 {{

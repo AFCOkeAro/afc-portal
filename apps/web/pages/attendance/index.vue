@@ -89,6 +89,56 @@ const areaOptions = computed(() => [
   ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
 
+const showSessionFilters = ref(
+  type.value !== 'all' || branch.value !== 'all' || Boolean(zoneId.value || areaId.value),
+)
+const activeSessionFilterCount = computed(
+  () =>
+    (type.value !== 'all' ? 1 : 0) +
+    (branch.value !== 'all' ? 1 : 0) +
+    (zoneId.value ? 1 : 0) +
+    (areaId.value ? 1 : 0) +
+    (search.value ? 1 : 0),
+)
+
+/** Session columns (board Dec 2026): toggleable + exported with filters. */
+const sessionColumns: TableColumnDef<AttendanceSessionRow>[] = [
+  { key: 'session', label: 'Session', value: (r) => r.session_name ?? '' },
+  { key: 'date', label: 'Date', value: (r) => r.session_date ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'men', label: 'Men', value: (r) => r.headcount_men ?? 0 },
+  { key: 'women', label: 'Women', value: (r) => r.headcount_women ?? 0 },
+  { key: 'children', label: 'Children', value: (r) => r.headcount_children ?? 0 },
+  { key: 'total', label: 'Total', value: (r) => r.headcount_total ?? 0 },
+  { key: 'checked_in', label: 'Checked in', value: (r) => r.records_count },
+]
+const {
+  visibleKeys: sessionVisibleKeys,
+  orderedVisibleColumns: sessionVisibleColumns,
+  isVisible: sessionColumnVisible,
+} = useColumnVisibility('attendance-sessions', sessionColumns)
+
+const exportingSessions = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportSessionsCsv(): Promise<void> {
+  exportingSessions.value = true
+  try {
+    const all = await fetchAllPages<AttendanceSessionRow>((page) =>
+      api.get<Paginated<AttendanceSessionRow>>('/api/attendance', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<AttendanceSessionRow>[] = sessionVisibleColumns.value
+    downloadCsv(
+      `attendance-sessions-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingSessions.value = false
+  }
+}
+
 /** Dashboard strip (AFC-588): figures from list-meta counts, no new backend. */
 async function countSessions(params: Record<string, string>): Promise<number> {
   const res = await api.get<Paginated<AttendanceSessionRow>>('/api/attendance', {
@@ -380,13 +430,39 @@ function typeLabel(value: string): string {
     </PermissionGate>
 
     <UCard v-if="view === 'sessions'">
-      <div class="grid gap-3 sm:grid-cols-3">
+      <div class="flex flex-wrap items-center gap-2">
         <UInput
           v-model="searchInput"
           icon="i-lucide-search"
           placeholder="Search sessions"
           aria-label="Search attendance sessions"
+          class="min-w-56 flex-1"
         />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-sliders-horizontal"
+          :label="
+            activeSessionFilterCount > 0
+              ? `Filters (${activeSessionFilterCount})`
+              : 'Filters'
+          "
+          :aria-expanded="showSessionFilters"
+          aria-label="Toggle filters"
+          @click="showSessionFilters = !showSessionFilters"
+        />
+        <ColumnVisibilityMenu v-model="sessionVisibleKeys" :columns="sessionColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingSessions"
+          aria-label="Export filtered attendance sessions as CSV"
+          @click="exportSessionsCsv"
+        />
+      </div>
+      <div v-if="showSessionFilters" class="mt-3 grid gap-3 sm:grid-cols-3">
         <USelect v-model="type" :items="typeOptions" class="w-full" />
         <EntitySelect
           v-model="branch"
@@ -439,14 +515,30 @@ function typeLabel(value: string): string {
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Session</th>
-              <th class="px-3 py-2 font-medium">Date</th>
-              <th class="px-3 py-2 font-medium">Branch</th>
-              <th class="px-3 py-2 font-medium">Men</th>
-              <th class="px-3 py-2 font-medium">Women</th>
-              <th class="px-3 py-2 font-medium">Children</th>
-              <th class="px-3 py-2 font-medium">Total</th>
-              <th class="px-3 py-2 font-medium">Checked in</th>
+              <th v-if="sessionColumnVisible('session')" class="px-3 py-2 font-medium">
+                Session
+              </th>
+              <th v-if="sessionColumnVisible('date')" class="px-3 py-2 font-medium">
+                Date
+              </th>
+              <th v-if="sessionColumnVisible('branch')" class="px-3 py-2 font-medium">
+                Branch
+              </th>
+              <th v-if="sessionColumnVisible('men')" class="px-3 py-2 font-medium">
+                Men
+              </th>
+              <th v-if="sessionColumnVisible('women')" class="px-3 py-2 font-medium">
+                Women
+              </th>
+              <th v-if="sessionColumnVisible('children')" class="px-3 py-2 font-medium">
+                Children
+              </th>
+              <th v-if="sessionColumnVisible('total')" class="px-3 py-2 font-medium">
+                Total
+              </th>
+              <th v-if="sessionColumnVisible('checked_in')" class="px-3 py-2 font-medium">
+                Checked in
+              </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -456,7 +548,7 @@ function typeLabel(value: string): string {
               :key="session.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">
+              <td v-if="sessionColumnVisible('session')" class="px-3 py-3">
                 <NuxtLink
                   :to="`/attendance/${session.id}`"
                   class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
@@ -467,21 +559,37 @@ function typeLabel(value: string): string {
                   {{ typeLabel(session.session_type) }}
                 </p>
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="sessionColumnVisible('date')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ formatDate(session.session_date) }}
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="sessionColumnVisible('branch')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ session.branch_name || '—' }}
               </td>
-              <td class="px-3 py-3 tabular-nums">{{ session.headcount_men ?? 0 }}</td>
-              <td class="px-3 py-3 tabular-nums">{{ session.headcount_women ?? 0 }}</td>
-              <td class="px-3 py-3 tabular-nums">
+              <td v-if="sessionColumnVisible('men')" class="px-3 py-3 tabular-nums">
+                {{ session.headcount_men ?? 0 }}
+              </td>
+              <td v-if="sessionColumnVisible('women')" class="px-3 py-3 tabular-nums">
+                {{ session.headcount_women ?? 0 }}
+              </td>
+              <td v-if="sessionColumnVisible('children')" class="px-3 py-3 tabular-nums">
                 {{ session.headcount_children ?? 0 }}
               </td>
-              <td class="px-3 py-3 font-semibold tabular-nums">
+              <td
+                v-if="sessionColumnVisible('total')"
+                class="px-3 py-3 font-semibold tabular-nums"
+              >
                 {{ session.headcount_total ?? 0 }}
               </td>
-              <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+              <td
+                v-if="sessionColumnVisible('checked_in')"
+                class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+              >
                 {{ session.records_count }}
               </td>
               <td class="px-3 py-3 text-right">
