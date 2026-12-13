@@ -52,6 +52,8 @@ function queryParamArray(name: string, fallback: string[] = []): string[] {
 }
 const statuses = ref<string[]>(queryParamArray('status', ['open']))
 const branchIds = ref<string[]>(queryParamArray('branch'))
+const zoneId = ref('')
+const areaId = ref('')
 /** Event wiring (AFC-649 §F): event pages link here with ?event=. */
 const eventFilter = ref(queryParam('event'))
 const page = ref(1)
@@ -90,6 +92,8 @@ const query = computed(() => ({
   ...(statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}),
   ...(search.value ? { search: search.value } : {}),
   ...(branchIds.value.length > 0 ? { branch: branchIds.value.join(',') } : {}),
+  ...(zoneId.value ? { zone: zoneId.value } : {}),
+  ...(areaId.value ? { area: areaId.value } : {}),
   ...(eventFilter.value ? { event: eventFilter.value } : {}),
 }))
 
@@ -270,6 +274,21 @@ const branchOptions = computed(() => [
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
 
+const zones = await useAsyncData('visitors-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+)
+const areas = await useAsyncData('visitors-areas', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/areas'),
+)
+const zoneOptions = computed(() => [
+  { label: 'All zones', value: '' },
+  ...(zones.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+const areaOptions = computed(() => [
+  { label: 'All areas', value: '' },
+  ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+
 function formatDate(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(`${value}T00:00:00`)
@@ -354,6 +373,20 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'> =
             multiple
             placeholder="All branches"
             class="w-full"
+          />
+          <EntitySelect
+            v-model="zoneId"
+            :items="zoneOptions"
+            placeholder="All zones"
+            class="w-full"
+            aria-label="Filter by zone"
+          />
+          <EntitySelect
+            v-model="areaId"
+            :items="areaOptions"
+            placeholder="All areas"
+            class="w-full"
+            aria-label="Filter by area"
           />
           <USelect
             v-model="sortSelect"

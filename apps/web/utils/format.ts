@@ -26,3 +26,28 @@ export function formatDelta(current: number | null, prior: number | null): strin
   const sign = diff > 0 ? '+' : diff < 0 ? '−' : ''
   return `${sign}${formatInt(Math.abs(diff)).replace(/^/, diff > 0 ? '' : '')} (${sign}${Math.abs(pct).toFixed(1)}%)`
 }
+
+/**
+ * Contact links (board Dec 2026): a phone number is both a tel: call link
+ * and — when valid — a wa.me WhatsApp deep link. They coexist as a number
+ * (tap = call) plus a separate WhatsApp icon button (tap = chat).
+ *
+ * Normalization: digits only; a leading 0 (Nigerian local format) becomes
+ * country code 234. Anything under 10 digits is not dialable.
+ */
+export function normalizePhoneDigits(phone: string | null | undefined): string | null {
+  if (!phone) return null
+  let digits = phone.replace(/[^0-9]/g, '')
+  if (digits.startsWith('0')) digits = `234${digits.slice(1)}`
+  return digits.length >= 10 ? digits : null
+}
+
+export function telHref(phone: string | null | undefined): string | null {
+  const digits = normalizePhoneDigits(phone)
+  return digits ? `tel:+${digits}` : null
+}
+
+export function whatsappHref(phone: string | null | undefined): string | null {
+  const digits = normalizePhoneDigits(phone)
+  return digits ? `https://wa.me/${digits}` : null
+}

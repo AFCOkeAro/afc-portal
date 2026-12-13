@@ -19,12 +19,28 @@ function queryParam(name: string): string | null {
 const period = ref(queryParam('period') ?? '')
 const computationStatus = ref(queryParam('status') ?? 'all')
 const branch = ref(queryParam('branch') ?? 'all')
+const zoneId = ref(queryParam('zone') ?? '')
+const areaId = ref(queryParam('area') ?? '')
 const page = ref(1)
 const limit = 25
 
-watch([period, computationStatus, branch], () => {
+watch([period, computationStatus, branch, zoneId, areaId], () => {
   page.value = 1
 })
+const zones = await useAsyncData('finance-returns-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+)
+const areas = await useAsyncData('finance-returns-areas', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/areas'),
+)
+const zoneOptions = computed(() => [
+  { label: 'All zones', value: '' },
+  ...(zones.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+const areaOptions = computed(() => [
+  { label: 'All areas', value: '' },
+  ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
 
 /** Same-page strip navigation (AFC-588): query-only link, sync the filters. */
 watch(
@@ -41,6 +57,8 @@ const query = computed(() => ({
   ...(period.value ? { period: period.value } : {}),
   ...(computationStatus.value !== 'all' ? { status: computationStatus.value } : {}),
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
+  ...(zoneId.value ? { zone: zoneId.value } : {}),
+  ...(areaId.value ? { area: areaId.value } : {}),
 }))
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -232,6 +250,20 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
           :loading="branchesPending"
           class="w-full"
           aria-label="Filter by branch"
+        />
+        <EntitySelect
+          v-model="zoneId"
+          :items="zoneOptions"
+          placeholder="All zones"
+          class="w-full"
+          aria-label="Filter by zone"
+        />
+        <EntitySelect
+          v-model="areaId"
+          :items="areaOptions"
+          placeholder="All areas"
+          class="w-full"
+          aria-label="Filter by area"
         />
         <UButton
           label="Export CSV"
