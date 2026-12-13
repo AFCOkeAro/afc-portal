@@ -102,6 +102,11 @@ export interface HierarchyProfile {
   code: string | null
   year: number
   priorYear: number
+  from: string
+  to: string
+  unitAreaId: string | null
+  unitZoneId: string | null
+  unitBranchId: string | null
   overview: {
     branches: number
     fullyFormed: number
@@ -282,6 +287,7 @@ export async function buildHierarchyProfile(
   id: string,
   requestedYear?: number,
   requestedBranches?: string[],
+  requestedWindow?: { from: string; to: string },
 ): Promise<HierarchyProfile> {
   const warnings: Array<{ section: string; code: string }> = []
   const names = await branchNames(event, scope).catch(() => new Map<string, string>())
@@ -289,6 +295,9 @@ export async function buildHierarchyProfile(
   // ---- resolve the root + branch set (fail-closed) ----
   let rootName: string
   let rootCode: string | null
+  let unitAreaId: string | null = null
+  let unitZoneId: string | null = null
+  let unitBranchId: string | null = null
   // rootSubtitle / history keep null initializers: not every kind assigns
   // them (a zone has no notable_history field), so the value IS read.
   let rootSubtitle: string | null = null
@@ -331,6 +340,9 @@ export async function buildHierarchyProfile(
     history = (row.notable_history as string | null) ?? null
     frontagePhoto = (row.outdoor_photo as string | null) ?? null
     branchIds = [String(row.id)]
+    unitBranchId = String(row.id)
+    unitZoneId = row.zone ? String(row.zone) : null
+    unitAreaId = row.area ? String(row.area) : null
     if (row.pastor) {
       try {
         const pastor = await listItems<{ first_name: string; last_name: string }>(
@@ -360,6 +372,7 @@ export async function buildHierarchyProfile(
         'code',
         'leader',
         'address',
+        'area',
         'year_started',
         'outdoor_photo',
         'status',
@@ -384,6 +397,8 @@ export async function buildHierarchyProfile(
         data: { code: 'zone_out_of_scope' },
       })
     }
+    unitZoneId = String(row.id)
+    unitAreaId = row.area ? String(row.area) : null
     const children = await readAll<Record<string, unknown>>(event, scope, 'branches', {
       filter: { zone: { _eq: String(row.id) }, status: { _eq: 'active' } },
       fields: ['id', 'name'],
@@ -433,6 +448,7 @@ export async function buildHierarchyProfile(
     rootName = String(row.name)
     rootCode = row.code ? String(row.code) : null
     frontagePhoto = (row.outdoor_photo as string | null) ?? null
+    unitAreaId = String(row.id)
     const children = await readAll<Record<string, unknown>>(event, scope, 'branches', {
       filter: { status: { _eq: 'active' } },
       fields: ['id', 'name'],
@@ -467,45 +483,61 @@ export async function buildHierarchyProfile(
     branchIds = branchIds.filter((branchId) => wanted.has(branchId))
   }
 
-  // ---- year window: latest with data wins (board convention) ----
+  // ---- report window: explicit from/to wins; else the calendar year of
+  // the latest data-bearing session (board convention, Dec 2026). ----
   let year = requestedYear ?? new Date().getUTCFullYear()
-  try {
-    // Data-bearing = a headcount was actually recorded: December sessions
-    // with zero/null headcounts must not pin the report year.
-    const latest = await listItems<{ session_date: string }>(
-      event,
-      scope,
-      'attendance_sessions',
-      {
-        filter: { headcount_total: { _gt: 0 } },
-        fields: ['session_date'],
-        sort: '-session_date',
-        limit: 1,
-      },
-    )
-    const latestDate = latest.data[0]?.session_date
-    const latestYear = latestDate ? Number(latestDate.slice(0, 4)) : NaN
-    // Imported history (2024-2025) lives outside the current year: without
-    // this snap the profile opens onto a zero year and reads as empty.
-    if (
-      requestedYear === undefined &&
-      Number.isFinite(latestYear) &&
-      latestYear < year &&
-      latestYear >= 2024
-    ) {
-      year = latestYear
+  if (!requestedWindow) {
+    try {
+      // Data-bearing = a headcount was actually recorded: December sessions
+      // with zero/null headcounts must not pin the report year.
+      const latest = await listItems<{ session_date: string }>(
+        event,
+        scope,
+        'attendance_sessions',
+        {
+          filter: { headcount_total: { _gt: 0 } },
+          fields: ['session_date'],
+          sort: '-session_date',
+          limit: 1,
+        },
+      )
+      const latestDate = latest.data[0]?.session_date
+      const latestYear = latestDate ? Number(latestDate.slice(0, 4)) : NaN
+      // Imported history (2024-2025) lives outside the current year: without
+      // this snap the profile opens onto a zero year and reads as empty.
+      if (
+        requestedYear === undefined &&
+        Number.isFinite(latestYear) &&
+        latestYear < year &&
+        latestYear >= 2024
+      ) {
+        year = latestYear
+      }
+    } catch {
+      warnings.push({ section: 'year', code: 'year_probe_unavailable' })
     }
-  } catch {
-    warnings.push({ section: 'year', code: 'year_probe_unavailable' })
   }
-  const priorYear = year - 1
-  const inYear = (date: string, y: number): boolean => date.slice(0, 4) === String(y)
+  const windowFrom = requestedWindow?.from ?? `${year}-01-01`
+  const windowTo = requestedWindow?.to ?? `${year}-12-31`
+  const windowLengthMs =
+    new Date(`${windowTo}T00:00:00Z`).getTime() -
+    new Date(`${windowFrom}T00:00:00Z`).getTime()
+  const priorTo = new Date(new Date(`${windowFrom}T00:00:00Z`).getTime() - 86_400_000)
+    .toISOString()
+    .slice(0, 10)
+  const priorFrom = new Date(new Date(`${priorTo}T00:00:00Z`).getTime() - windowLengthMs)
+    .toISOString()
+    .slice(0, 10)
+  const effYear = Number(windowTo.slice(0, 4))
+  const effPriorYear = Number(priorFrom.slice(0, 4))
+  const inWindow = (date: string, from: string, to: string): boolean =>
+    date >= from && date <= to
 
   // ---- sessions (chunked) ----
   const sessionFilter =
     kind === 'branch'
-      ? { branch: { _in: branchIds }, session_date: { _gte: `${priorYear}-01-01` } }
-      : { session_date: { _gte: `${priorYear}-01-01` } }
+      ? { branch: { _in: branchIds }, session_date: { _gte: priorFrom } }
+      : { session_date: { _gte: priorFrom } }
   let sessions: SessionRow[] = []
   try {
     sessions = await readAll<SessionRow>(event, scope, 'attendance_sessions', {
@@ -526,23 +558,26 @@ export async function buildHierarchyProfile(
     byBranchSessions.set(String(s.branch), list)
   }
 
-  const sumYear = (
+  // Frequency = unique Sundays (dates), not branch rows (board Dec 2026 —
+  // the same definition as the dashboard service cards).
+  const sumWindow = (
     rows: SessionRow[],
-    y: number,
+    from: string,
+    to: string,
   ): { total: number; frequency: number } => {
     let total = 0
-    let frequency = 0
+    const dates = new Set<string>()
     for (const s of rows) {
-      if (!inYear(s.session_date, y)) continue
+      if (!inWindow(s.session_date, from, to)) continue
       total += Number(s.headcount_total ?? 0)
-      frequency += 1
+      dates.add(s.session_date)
     }
-    return { total, frequency }
+    return { total, frequency: dates.size }
   }
-  const quartersOf = (rows: SessionRow[], y: number): number[] => {
+  const quartersInWindow = (rows: SessionRow[], from: string, to: string): number[] => {
     const counters = { 1: 0, 2: 0, 3: 0, 4: 0 }
     for (const s of rows) {
-      if (!inYear(s.session_date, y)) continue
+      if (!inWindow(s.session_date, from, to)) continue
       const quarter = quarterOf(s.session_date) as 1 | 2 | 3 | 4
       counters[quarter] += Number(s.headcount_total ?? 0)
     }
@@ -552,8 +587,8 @@ export async function buildHierarchyProfile(
   const scopeSessions = sessions.filter(
     (s) => !s.branch || branchSet.has(String(s.branch)),
   )
-  const cur = sumYear(scopeSessions, year)
-  const prior = sumYear(scopeSessions, priorYear)
+  const cur = sumWindow(scopeSessions, windowFrom, windowTo)
+  const prior = sumWindow(scopeSessions, priorFrom, priorTo)
   // last Sunday = the most recent session with a headcount in the window
   const lastSunday = scopeSessions
     .filter((s) => Number(s.headcount_total ?? 0) > 0)
@@ -563,7 +598,7 @@ export async function buildHierarchyProfile(
   let blessings: BlessingRow[] = []
   try {
     blessings = await readAll<BlessingRow>(event, scope, 'blessings', {
-      filter: { service_date: { _gte: `${year}-01-01`, _lte: `${year}-12-31` } },
+      filter: { service_date: { _gte: windowFrom, _lte: windowTo } },
       fields: ['branch', 'blessing_type', 'other_label', 'count', 'service_date'],
     })
   } catch {
@@ -682,7 +717,7 @@ export async function buildHierarchyProfile(
       scope,
       'visitors',
       {
-        filter: { visit_date: { _gte: `${year}-01-01`, _lte: `${year}-12-31` } },
+        filter: { visit_date: { _gte: windowFrom, _lte: windowTo } },
         fields: ['branch', 'visit_date'],
       },
     )
@@ -718,8 +753,8 @@ export async function buildHierarchyProfile(
       const childId = String(child.id)
       if (!branchSet.has(childId)) continue
       const childSessions = byBranchSessions.get(childId) ?? []
-      const curQ = quartersOf(childSessions, year)
-      const priorQ = quartersOf(childSessions, priorYear)
+      const curQ = quartersInWindow(childSessions, windowFrom, windowTo)
+      const priorQ = quartersInWindow(childSessions, priorFrom, priorTo)
       const curTotal = curQ.reduce((a, b) => a + b, 0)
       const priorTotal = priorQ.reduce((a, b) => a + b, 0)
       let pastorName: string | null = null
@@ -815,7 +850,7 @@ export async function buildHierarchyProfile(
       let avg: number | null = null
       const centreSessions = sessionsByCentre.get(centreName)
       if (centreSessions) {
-        const c = sumYear(centreSessions, year)
+        const c = sumWindow(centreSessions, windowFrom, windowTo)
         avg = c.frequency > 0 ? Math.round(c.total / c.frequency) : null
       }
       const leaderName = await resolvePersonName(event, scope, centre.leader)
@@ -952,7 +987,10 @@ export async function buildHierarchyProfile(
         'branch_financial_records',
         {
           filter: {
-            month: { _gte: `${year}-01-01`, _lte: `${year}-12-31` },
+            month: {
+              _gte: `${windowFrom.slice(0, 7)}-01`,
+              _lte: `${windowTo.slice(0, 7)}-31`,
+            },
             branch: kind === 'area' ? undefined : { _in: branchIds },
           },
           fields: ['month', 'income', 'branch'],
@@ -1013,7 +1051,7 @@ export async function buildHierarchyProfile(
         spent_on: string | null
         branch: string | null
       }>(event, scope, 'event_expenses', {
-        filter: { spent_on: { _gte: `${year}-01-01`, _lte: `${year}-12-31` } },
+        filter: { spent_on: { _gte: windowFrom, _lte: windowTo } },
         fields: ['amount', 'spent_on', 'branch'],
       })
       let total = 0
@@ -1033,7 +1071,7 @@ export async function buildHierarchyProfile(
     const rows = await readAll<Record<string, unknown>>(event, scope, 'transfers', {
       filter: {
         _or: [{ from_branch: { _in: branchIds } }, { to_branch: { _in: branchIds } }],
-        request_date: { _gte: `${year}-01-01` },
+        request_date: { _gte: windowFrom },
       },
       fields: ['from_branch', 'to_branch'],
     })
@@ -1157,8 +1195,13 @@ export async function buildHierarchyProfile(
     name: rootName,
     subtitle: rootSubtitle,
     code: rootCode,
-    year,
-    priorYear,
+    year: effYear,
+    priorYear: effPriorYear,
+    from: windowFrom,
+    to: windowTo,
+    unitAreaId,
+    unitZoneId,
+    unitBranchId,
     overview: overviewCounts,
     attendance: {
       avg: cur.frequency > 0 ? Math.round(cur.total / cur.frequency) : null,
@@ -1169,8 +1212,8 @@ export async function buildHierarchyProfile(
       ),
       lastSunday: lastSunday ? Number(lastSunday.headcount_total ?? 0) : null,
       frequency: cur.frequency,
-      quarters: quartersOf(scopeSessions, year),
-      priorQuarters: quartersOf(scopeSessions, priorYear),
+      quarters: quartersInWindow(scopeSessions, windowFrom, windowTo),
+      priorQuarters: quartersInWindow(scopeSessions, priorFrom, priorTo),
     },
     blessings: {
       salvation: blessingTotals.salvation,
