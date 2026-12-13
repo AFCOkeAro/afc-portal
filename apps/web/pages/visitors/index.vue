@@ -52,8 +52,8 @@ function queryParamArray(name: string, fallback: string[] = []): string[] {
 }
 const statuses = ref<string[]>(queryParamArray('status', ['open']))
 const branchIds = ref<string[]>(queryParamArray('branch'))
-const zoneId = ref('')
-const areaId = ref('')
+const zoneId = ref(queryParam('zone') ?? '')
+const areaId = ref(queryParam('area') ?? '')
 /** Event wiring (AFC-649 §F): event pages link here with ?event=. */
 const eventFilter = ref(queryParam('event'))
 const page = ref(1)
@@ -102,6 +102,28 @@ const { data, pending, error, refresh } = await useAsyncData(
   () => api.get<Paginated<VisitorRow>>('/api/visitors', { query: query.value }),
   { watch: [query] },
 )
+
+let visitorCascadeLock = false
+function withVisitorCascadeLock(fn: () => void): void {
+  visitorCascadeLock = true
+  fn()
+  void nextTick(() => {
+    visitorCascadeLock = false
+  })
+}
+watch(areaId, (next: string, prev: string) => {
+  if (visitorCascadeLock || next === prev) return
+  withVisitorCascadeLock(() => {
+    zoneId.value = ''
+    branchIds.value = []
+  })
+})
+watch(zoneId, (next: string, prev: string) => {
+  if (visitorCascadeLock || next === prev) return
+  withVisitorCascadeLock(() => {
+    branchIds.value = []
+  })
+})
 
 const showFilters = ref(
   statuses.value.length > 0 &&

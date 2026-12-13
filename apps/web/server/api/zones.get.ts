@@ -62,7 +62,7 @@ export default defineEventHandler(async (event): Promise<ZoneSummary[]> => {
         'address',
         'leader',
       ],
-      sort: 'sort,name',
+      sort: 'name',
       limit: -1,
     })
     return result.data.map((zone) => ({ ...zone, id: String(zone.id) }))

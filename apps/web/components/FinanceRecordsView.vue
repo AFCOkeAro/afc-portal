@@ -72,6 +72,28 @@ const areaOptions = computed(() => [
   ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
 
+let recordCascadeLock = false
+function withRecordCascadeLock(fn: () => void): void {
+  recordCascadeLock = true
+  fn()
+  void nextTick(() => {
+    recordCascadeLock = false
+  })
+}
+watch(areaId, (next: string, prev: string) => {
+  if (recordCascadeLock || next === prev) return
+  withRecordCascadeLock(() => {
+    zoneId.value = ''
+    branch.value = 'all'
+  })
+})
+watch(zoneId, (next: string, prev: string) => {
+  if (recordCascadeLock || next === prev) return
+  withRecordCascadeLock(() => {
+    branch.value = 'all'
+  })
+})
+
 const showFilters = ref(
   status.value !== 'all' ||
     branch.value !== 'all' ||

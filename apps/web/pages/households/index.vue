@@ -20,6 +20,8 @@ function queryParam(name: string): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 const branch = ref(queryParam('branch') ?? 'all')
+const zoneId = ref(queryParam('zone') ?? '')
+const areaId = ref(queryParam('area') ?? '')
 const page = ref(1)
 const limit = 25
 
@@ -31,8 +33,30 @@ watch(searchInput, (value: string) => {
   }, 300)
 })
 
-watch([branch, search], () => {
+watch([branch, search, zoneId, areaId], () => {
   page.value = 1
+})
+
+let householdCascadeLock = false
+function withHouseholdCascadeLock(fn: () => void): void {
+  householdCascadeLock = true
+  fn()
+  void nextTick(() => {
+    householdCascadeLock = false
+  })
+}
+watch(areaId, (next: string, prev: string) => {
+  if (householdCascadeLock || next === prev) return
+  withHouseholdCascadeLock(() => {
+    zoneId.value = ''
+    branch.value = 'all'
+  })
+})
+watch(zoneId, (next: string, prev: string) => {
+  if (householdCascadeLock || next === prev) return
+  withHouseholdCascadeLock(() => {
+    branch.value = 'all'
+  })
 })
 
 const query = computed(() => ({
@@ -40,6 +64,8 @@ const query = computed(() => ({
   limit,
   ...(search.value ? { search: search.value } : {}),
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
+  ...(zoneId.value ? { zone: zoneId.value } : {}),
+  ...(areaId.value ? { area: areaId.value } : {}),
 }))
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -100,10 +126,28 @@ const sortedRows = computed(() => {
 const branches = await useAsyncData('households-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
+const zones = await useAsyncData('households-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+)
+const areas = await useAsyncData('households-areas', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/areas'),
+)
+const zoneOptions = computed(() => [
+  { label: 'All zones', value: '' },
+  ...(zones.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
+const areaOptions = computed(() => [
+  { label: 'All areas', value: '' },
+  ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+])
 
 const showFilters = ref(branch.value !== 'all')
 const activeFilterCount = computed(
-  () => (branch.value !== 'all' ? 1 : 0) + (search.value ? 1 : 0),
+  () =>
+    (branch.value !== 'all' ? 1 : 0) +
+    (zoneId.value ? 1 : 0) +
+    (areaId.value ? 1 : 0) +
+    (search.value ? 1 : 0),
 )
 
 /** Table columns (board Dec 2026): toggleable + exported with the filters. */
@@ -207,6 +251,24 @@ function formatDate(value: string | null | undefined): string {
         />
       </div>
       <div v-if="showFilters" class="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <UFormField label="Area">
+          <EntitySelect
+            v-model="areaId"
+            :items="areaOptions"
+            placeholder="All areas"
+            class="w-full"
+            aria-label="Filter by area"
+          />
+        </UFormField>
+        <UFormField label="Zone">
+          <EntitySelect
+            v-model="zoneId"
+            :items="zoneOptions"
+            placeholder="All zones"
+            class="w-full"
+            aria-label="Filter by zone"
+          />
+        </UFormField>
         <UFormField label="Branch">
           <EntitySelect
             v-model="branch"

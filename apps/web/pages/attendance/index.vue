@@ -28,8 +28,10 @@ function queryParam(name: string): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 const branch = ref(queryParam('branch') ?? 'all')
-const zoneId = ref('')
-const areaId = ref('')
+const zoneId = ref(queryParam('zone') ?? '')
+const areaId = ref(queryParam('area') ?? '')
+const dateFrom = ref(queryParam('date_from') ?? '')
+const dateTo = ref(queryParam('date_to') ?? '')
 const page = ref(1)
 const limit = 25
 
@@ -41,8 +43,30 @@ watch(searchInput, (value: string) => {
   }, 300)
 })
 
-watch([type, branch, search], () => {
+watch([type, branch, search, zoneId, areaId, dateFrom, dateTo], () => {
   page.value = 1
+})
+
+let sessionCascadeLock = false
+function withSessionCascadeLock(fn: () => void): void {
+  sessionCascadeLock = true
+  fn()
+  void nextTick(() => {
+    sessionCascadeLock = false
+  })
+}
+watch(areaId, (next: string, prev: string) => {
+  if (sessionCascadeLock || next === prev) return
+  withSessionCascadeLock(() => {
+    zoneId.value = ''
+    branch.value = 'all'
+  })
+})
+watch(zoneId, (next: string, prev: string) => {
+  if (sessionCascadeLock || next === prev) return
+  withSessionCascadeLock(() => {
+    branch.value = 'all'
+  })
 })
 
 /** Same-page strip navigation (AFC-588): query-only link, sync the filter. */
@@ -62,6 +86,8 @@ const query = computed(() => ({
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
   ...(zoneId.value ? { zone: zoneId.value } : {}),
   ...(areaId.value ? { area: areaId.value } : {}),
+  ...(dateFrom.value ? { date_from: dateFrom.value } : {}),
+  ...(dateTo.value ? { date_to: dateTo.value } : {}),
 }))
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -252,6 +278,11 @@ const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
 const typeOptions = [
   { label: 'Any session type', value: 'all' },
+  { label: 'Devotional', value: 'devotional' },
+  { label: 'Evening (Revival)', value: 'revival_service' },
+  { label: 'Sunday School', value: 'sunday_school' },
+  { label: 'Elementary', value: 'elementary' },
+  { label: 'Youth service', value: 'youth_service' },
   { label: 'Sunday service', value: 'sunday_service' },
   { label: 'Midweek', value: 'midweek' },
   { label: 'Event', value: 'event' },
@@ -484,6 +515,22 @@ function typeLabel(value: string): string {
           class="w-full"
           aria-label="Filter by area"
         />
+        <UFormField label="From">
+          <UInput
+            v-model="dateFrom"
+            type="date"
+            class="w-full"
+            aria-label="Sessions from date"
+          />
+        </UFormField>
+        <UFormField label="To">
+          <UInput
+            v-model="dateTo"
+            type="date"
+            class="w-full"
+            aria-label="Sessions to date"
+          />
+        </UFormField>
       </div>
 
       <UAlert

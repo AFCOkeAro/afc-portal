@@ -248,7 +248,22 @@ const pins = computed<ChurchPin[]>(() => {
       scopeArea: zoneAreaById.value.get(c.zone ?? '') ?? null,
     })
   }
+  // Conference centres repeat per branch row (30 rows / 11 centres):
+  // list each centre once, preferring the row anchored at its own branch.
+  const confByName = new Map<string, ConfSummary>()
   for (const c of confRows.value ?? []) {
+    const existing = confByName.get(c.name)
+    if (!existing) {
+      confByName.set(c.name, c)
+    } else {
+      const branchName = (row: ConfSummary) =>
+        (branchRows.value ?? []).find((b) => b.id === row.branch)?.name ?? ''
+      if (branchName(c) === c.name && branchName(existing) !== c.name) {
+        confByName.set(c.name, c)
+      }
+    }
+  }
+  for (const c of confByName.values()) {
     list.push({
       id: `conference:${c.id}`,
       kind: 'conference',

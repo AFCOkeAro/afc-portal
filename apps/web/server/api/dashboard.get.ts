@@ -295,18 +295,34 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         if (branchId) picked.add(String(branchId))
       }
       if (filterCentre) {
-        const rows = await listItems<{ branch: string | null }>(
+        // Centres repeat per branch row (30 rows / 11 centres): resolve the
+        // picked id to its NAME, then take every branch row of that centre.
+        const named = await listItems<{ name: string }>(
           event,
           scope,
           'conference_centres',
           {
             filter: { id: { _eq: filterCentre } },
-            fields: ['branch'],
+            fields: ['name'],
             limit: 1,
           },
         )
-        const branchId = rows.data[0]?.branch
-        if (branchId) picked.add(String(branchId))
+        const centreName = named.data[0]?.name
+        if (centreName) {
+          const rows = await listItems<{ branch: string | null }>(
+            event,
+            scope,
+            'conference_centres',
+            {
+              filter: { name: { _eq: centreName }, status: { _eq: 'active' } },
+              fields: ['branch'],
+              limit: -1,
+            },
+          )
+          for (const row of rows.data) {
+            if (row.branch) picked.add(String(row.branch))
+          }
+        }
       }
     } catch {
       // unreadable register: fail-closed empty
@@ -318,6 +334,10 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   const branchFilter = effectiveBranchIds
     ? { branch: { _in: effectiveBranchIds } }
     : scopeFilter(scope)
+  // BSC picks attribute records to the centre itself (sessions.bsc /
+  // people.bsc), never to the parent branch wholesale (board Dec 2026).
+  const bscPredicate = filterBsc ? { bsc: { _eq: filterBsc } } : undefined
+  const sessionBranchFilter = mergeFilters(branchFilter, bscPredicate)
   // Period window (board Dec 2026): the page time filter drives attendance.
   // A window landing entirely after the latest recorded session shifts back
   // to end at that session, preserving length (land-on-data convention).
@@ -332,6 +352,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         filter: mergeFilters(
           { headcount_total: { _gt: 0 } },
           effectiveBranchIds ? { branch: { _in: effectiveBranchIds } } : undefined,
+          bscPredicate,
         ),
         fields: ['session_date'],
         sort: '-session_date',
@@ -420,7 +441,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
         event,
         scope,
         'people',
-        mergeFilters({ status: { _eq: 'active' } }, branchFilter),
+        mergeFilters({ status: { _eq: 'active' } }, branchFilter, bscPredicate),
       ),
       0,
     ),
@@ -467,7 +488,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
               _lte: windowTo,
             },
           },
-          branchFilter,
+          sessionBranchFilter,
         ),
         fields: ['headcount_total'],
         limit: -1,
@@ -484,7 +505,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
               _lte: priorTo,
             },
           },
-          branchFilter,
+          sessionBranchFilter,
         ),
         fields: ['headcount_total'],
         limit: -1,
@@ -512,7 +533,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           }>(event, scope, 'attendance_sessions', {
             filter: mergeFilters(
               { session_date: { _gte: windowFrom, _lte: windowTo } },
-              branchFilter,
+              sessionBranchFilter,
             ),
             fields: ['session_date', 'headcount_total', 'branch'],
             sort: '-session_date,id',
@@ -567,7 +588,12 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     settleSection(
       'peopleSummary',
       can(scope, 'people', 'read')
-        ? collectPeopleSummary(event, scope, effectiveBranchIds)
+        ? collectPeopleSummary(
+            event,
+            scope,
+            effectiveBranchIds,
+            filterBsc ? [filterBsc] : undefined,
+          )
         : Promise.resolve(null),
       null,
     ),
@@ -601,7 +627,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
           }>(event, scope, 'attendance_sessions', {
             filter: mergeFilters(
               { session_type: { _eq: 'sunday_school' } },
-              branchFilter,
+              sessionBranchFilter,
             ),
             fields: ['id', 'session_date', 'session_name', 'headcount_total', 'branch'],
             sort: '-session_date',
@@ -650,7 +676,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
                     session_type: { _eq: type },
                     session_date: { _gte: from, _lte: to },
                   },
-                  branchFilter,
+                  sessionBranchFilter,
                 ),
                 fields: ['headcount_total', 'session_date'],
                 page,
@@ -760,7 +786,11 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       const [recentPeople, recentHouseholds] = await Promise.all([
         canSeePeople
           ? listItems<Record<string, unknown>>(event, scope, 'people', {
-              filter: mergeFilters({ status: { _eq: 'active' } }, branchFilter),
+              filter: mergeFilters(
+                { status: { _eq: 'active' } },
+                branchFilter,
+                bscPredicate,
+              ),
               fields: [
                 'id',
                 'first_name',
@@ -1190,6 +1220,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
       sundaySchoolEnrolment: canSundaySchool ? sundayEnrolment : 0,
       upcomingCelebrations: celebrationItems.length,
     },
+    window: { from: windowFrom, to: windowTo },
     attendanceTrend,
     upcomingEvents: upcomingRows,
     followUps: visitorRows,

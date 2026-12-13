@@ -193,7 +193,7 @@ watch(
 <template>
   <div
     ref="mapEl"
-    class="h-[420px] w-full rounded-lg border border-gray-200 dark:border-gray-800"
+    class="h-[calc(100dvh-240px)] max-h-[940px] min-h-[520px] w-full rounded-lg border border-gray-200 dark:border-gray-800"
     role="application"
     aria-label="Map of churches. Select a pin to see its details."
   />

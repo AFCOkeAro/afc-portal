@@ -49,6 +49,8 @@ interface NamedRow {
   name: unknown
   zone?: unknown
   area?: unknown
+  branch?: unknown
+  parent_branch?: unknown
 }
 
 async function loadList<T>(path: string): Promise<T[]> {
@@ -90,16 +92,40 @@ const bscOptions = computed(() => [
   { label: 'All Bible Study Centres', value: ALL },
   ...toOptions(bscsData.value ?? []),
 ])
+const centreRowByName = computed(() => {
+  const byName = new Map<string, NamedRow>()
+  const branchNameOf = (row: NamedRow): string => {
+    if (!row.branch) return ''
+    const branch = branches.value.find(
+      (b: NamedRow) => String(b.id) === String(row.branch),
+    )
+    return branch ? String(branch.name ?? '') : ''
+  }
+  for (const row of centresData.value ?? []) {
+    const name = String(row.name ?? '')
+    const existing = byName.get(name)
+    if (!existing) {
+      byName.set(name, row)
+    } else if (branchNameOf(row) === name && branchNameOf(existing) !== name) {
+      byName.set(name, row)
+    }
+  }
+  return byName
+})
 const centreOptions = computed(() => [
   { label: 'All Conference Centres', value: ALL },
-  ...toOptions(centresData.value ?? []),
+  ...toOptions([...centreRowByName.value.values()]),
 ])
 
 function toOptions(rows: NamedRow[]): Array<{ label: string; value: string }> {
-  return rows.map((row) => ({
-    label: String(row.name ?? 'Unnamed'),
-    value: String(row.id),
-  }))
+  return [...rows]
+    .sort((a: NamedRow, b: NamedRow) =>
+      String(a.name ?? '').localeCompare(String(b.name ?? '')),
+    )
+    .map((row) => ({
+      label: String(row.name ?? 'Unnamed'),
+      value: String(row.id),
+    }))
 }
 
 // SSR guard: USelect renders a SelectItem per entry and Reka UI rejects
@@ -130,6 +156,71 @@ const areaOptions = computed(() => [
 
 function setScope(patch: Partial<PageScopeSelection>): void {
   emit('update:scope', { ...props.scope, ...patch })
+}
+
+function pickValue(value: unknown): string {
+  return value === ALL ? '' : String(value ?? '')
+}
+
+function branchRowOf(id: string): NamedRow | undefined {
+  return branches.value.find((row: NamedRow) => String(row.id) === id)
+}
+
+function zoneRowOf(id: string): NamedRow | undefined {
+  return zones.value.find((row: NamedRow) => String(row.id) === id)
+}
+
+function pickArea(value: unknown): void {
+  setScope({ area: pickValue(value), zone: '', branch: '', bsc: '', centre: '' })
+}
+
+function pickZone(value: unknown): void {
+  setScope({ zone: pickValue(value), branch: '', bsc: '', centre: '' })
+}
+
+function pickBranch(value: unknown): void {
+  setScope({ branch: pickValue(value), bsc: '', centre: '' })
+}
+
+function pickBsc(value: unknown): void {
+  const id = pickValue(value)
+  if (!id) {
+    setScope({ bsc: '' })
+    return
+  }
+  const row = (bscsData.value ?? []).find((r: NamedRow) => String(r.id) === id)
+  const branchId = row?.parent_branch ? String(row.parent_branch) : ''
+  const branch = branchId ? branchRowOf(branchId) : undefined
+  setScope({
+    bsc: id,
+    centre: '',
+    ...(branchId ? { branch: branchId } : {}),
+    ...(branch?.zone ? { zone: String(branch.zone) } : {}),
+    ...(branch?.area ? { area: String(branch.area) } : {}),
+  })
+}
+
+function pickCentre(value: unknown): void {
+  const id = pickValue(value)
+  if (!id) {
+    setScope({ centre: '' })
+    return
+  }
+  const row = [...centreRowByName.value.values()].find(
+    (r: NamedRow) => String(r.id) === id,
+  )
+  const branchId = row?.branch ? String(row.branch) : ''
+  const branch = branchId ? branchRowOf(branchId) : undefined
+  const zoneId = row?.zone ? String(row.zone) : branch?.zone ? String(branch.zone) : ''
+  const zone = zoneId ? zoneRowOf(zoneId) : undefined
+  const areaId = branch?.area ? String(branch.area) : zone?.area ? String(zone.area) : ''
+  setScope({
+    centre: id,
+    bsc: '',
+    ...(branchId ? { branch: branchId } : {}),
+    ...(zoneId ? { zone: zoneId } : {}),
+    ...(areaId ? { area: areaId } : {}),
+  })
 }
 
 function scopeField(field: 'area' | 'zone' | 'branch' | 'bsc' | 'centre'): string {
@@ -191,13 +282,7 @@ function setTime(patch: Partial<PageTimeSelection>): void {
           :items="areaOptions"
           class="w-full"
           aria-label="Filter by area"
-          @update:model-value="
-            setScope({
-              area: $event === ALL ? '' : String($event ?? ''),
-              zone: '',
-              branch: '',
-            })
-          "
+          @update:model-value="pickArea"
         />
       </UFormField>
       <UFormField label="Zone">
@@ -206,9 +291,7 @@ function setTime(patch: Partial<PageTimeSelection>): void {
           :items="zoneOptions"
           class="w-full"
           aria-label="Filter by zone"
-          @update:model-value="
-            setScope({ zone: $event === ALL ? '' : String($event ?? ''), branch: '' })
-          "
+          @update:model-value="pickZone"
         />
       </UFormField>
       <UFormField label="Branch">
@@ -217,9 +300,7 @@ function setTime(patch: Partial<PageTimeSelection>): void {
           :items="branchOptions"
           class="w-full"
           aria-label="Filter by branch"
-          @update:model-value="
-            setScope({ branch: $event === ALL ? '' : String($event ?? '') })
-          "
+          @update:model-value="pickBranch"
         />
       </UFormField>
       <UFormField v-if="showCentres" label="Bible Study Centre">
@@ -228,9 +309,7 @@ function setTime(patch: Partial<PageTimeSelection>): void {
           :items="bscOptions"
           class="w-full"
           aria-label="Filter by Bible Study Centre"
-          @update:model-value="
-            setScope({ bsc: $event === ALL ? '' : String($event ?? '') })
-          "
+          @update:model-value="pickBsc"
         />
       </UFormField>
       <UFormField v-if="showCentres" label="Conference Centre">
@@ -239,9 +318,7 @@ function setTime(patch: Partial<PageTimeSelection>): void {
           :items="centreOptions"
           class="w-full"
           aria-label="Filter by Conference Centre"
-          @update:model-value="
-            setScope({ centre: $event === ALL ? '' : String($event ?? '') })
-          "
+          @update:model-value="pickCentre"
         />
       </UFormField>
       <UFormField v-if="showTime" label="Period">
