@@ -8,6 +8,7 @@ import {
 } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
 import { hasValidWpServerKey } from '../../utils/wp-server-key'
+import { signMembershipToken } from '../../utils/membership-token'
 import {
   checkPublicRateLimit,
   evictExpiredPublicRateLimitBuckets,
@@ -40,6 +41,12 @@ const schema = z.object({
 })
 
 let requestsSinceEviction = 0
+
+function normalizeEmailForClaim(value: string): string {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+}
 
 async function verifyTurnstile(event: H3Event, token: string): Promise<void> {
   // Server-to-server trust (single-Turnstile WP form): the church website
@@ -206,10 +213,29 @@ export default defineEventHandler(async (event) => {
     })
 
   const match = matchIdentityPerson(candidates, contact)
+  // Lookup claim (Dec 2026): on an exact step-0 match, mint a short-lived
+  // signed claim bound to the found record. The WP form carries it through
+  // the "Skip — fill the form myself" path so edited contacts UPDATE the
+  // found record instead of creating a duplicate person.
+  let lookupClaim: string | undefined
+  if (match.status === 'one') {
+    try {
+      lookupClaim = signMembershipToken(event, {
+        pid: String(match.person.id),
+        email: normalizeEmailForClaim(match.person.email ?? contact.email),
+        phone: normalizePhoneDigits(match.person.phone ?? contact.phone),
+        tv: false,
+        purpose: 'lookup',
+      })
+    } catch {
+      lookupClaim = undefined
+    }
+  }
   return {
     data: {
       status:
         match.status === 'one' ? 'exact' : match.status === 'many' ? 'possible' : 'none',
+      ...(lookupClaim ? { lookup_claim: lookupClaim } : {}),
     },
   }
 })

@@ -22,6 +22,8 @@ export interface MembershipClaim {
   phone: string
   /** Turnstile was verified before this token was issued */
   tv: boolean
+  /** 'lookup' = surname+contact proven at step 0 (skip-form path). */
+  purpose?: string
   iat: number
   exp: number
 }
@@ -43,7 +45,7 @@ function secretOf(event: H3Event): string {
 
 export function signMembershipToken(
   event: H3Event,
-  claim: Pick<MembershipClaim, 'pid' | 'email' | 'phone' | 'tv'>,
+  claim: Pick<MembershipClaim, 'pid' | 'email' | 'phone' | 'tv' | 'purpose'>,
 ): string {
   const secret = secretOf(event)
   const now = Date.now()

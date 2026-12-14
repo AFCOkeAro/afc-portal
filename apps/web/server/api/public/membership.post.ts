@@ -994,6 +994,78 @@ export default defineEventHandler(async (event) => {
       normalizeEmail(row.last_name) === normalizeEmail(form.last_name),
   )
 
+  // Lookup-claim path (Dec 2026): step 0 proved surname + one contact
+  // channel against exactly one record and minted a signed claim; the
+  // "fill the form myself" skip carries it so edited contacts UPDATE that
+  // record (supersede flow below) instead of minting a duplicate person.
+  // Honoured only when the submitted surname still matches the record.
+  if (!exact && form.membership_token) {
+    const lookupClaim = verifyMembershipToken(event, form.membership_token)
+    if (lookupClaim?.purpose === 'lookup' && lookupClaim.pid) {
+      const claimed = await directusFetch<{ data: PersonRow | null }>(
+        event,
+        `/items/people/${lookupClaim.pid}`,
+        {
+          accessToken: serverToken,
+          query: {
+            fields:
+              'id,first_name,last_name,email,phone,date_of_birth,membership_status,person_type',
+          },
+        },
+      ).catch(() => null)
+      if (
+        claimed?.data &&
+        normalizeEmail(claimed.data.last_name) === normalizeEmail(form.last_name)
+      ) {
+        exact = claimed.data
+      }
+    }
+  }
+
+  // Fuzzy identity fallback (Dec 2026): exact full name + exact date of
+  // birth against exactly one register row is the same person even when
+  // both contact channels changed (the Jeremiah/Mary duplicates). Runs
+  // after Turnstile verification above; unique-match only.
+  if (!exact && form.date_of_birth) {
+    try {
+      const fuzzyRows = await directusFetch<{ data: PersonRow[] }>(
+        event,
+        '/items/people',
+        {
+          accessToken: serverToken,
+          query: {
+            filter: JSON.stringify({
+              _and: [
+                { last_name: { _icontains: form.last_name } },
+                { date_of_birth: { _eq: form.date_of_birth } },
+              ],
+            }),
+            fields:
+              'id,first_name,last_name,email,phone,date_of_birth,membership_status,person_type',
+            limit: 10,
+          },
+        },
+      )
+      const normName = (value: unknown) =>
+        String(value ?? '')
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, ' ')
+      const wantedFirst = normName(form.first_name)
+      const wantedLast = normName(form.last_name)
+      const fuzzyHits = (fuzzyRows.data ?? []).filter(
+        (row) =>
+          normName(row.last_name) === wantedLast &&
+          (normName(row.first_name) === wantedFirst ||
+            normName(row.first_name).includes(wantedFirst) ||
+            wantedFirst.includes(normName(row.first_name))),
+      )
+      if (fuzzyHits.length === 1) exact = fuzzyHits[0]
+    } catch {
+      // Fuzzy aid only; exact/partial/create paths below still apply.
+    }
+  }
+
   // AFC-1452: partial-match continuation. When the record exists but the
   // form's details drift from it (phone changed, name spelling, guardian
   // record vs member record), the submitter can still complete everything in
