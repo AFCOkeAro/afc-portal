@@ -63,6 +63,49 @@ const branches = await useAsyncData('sunday-school-branches', () =>
 
 const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const classColumns: TableColumnDef<SundaySchoolClassRow>[] = [
+  { key: 'class', label: 'Class', value: (r) => r.class_name ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? 'Area class' },
+  { key: 'section', label: 'Section', value: (r) => r.level ?? '' },
+  { key: 'ages', label: 'Ages', value: (r) => ageBandLabel(r) },
+  { key: 'language', label: 'Language', value: (r) => languageLabel(r.language) },
+  {
+    key: 'audience',
+    label: 'Audience',
+    value: (r) =>
+      r.gender === 'male' ? 'Male' : r.gender === 'female' ? 'Female' : 'All',
+  },
+  { key: 'enrolled', label: 'Enrolled', value: (r) => r.students_count ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+]
+const {
+  visibleKeys: classVisibleKeys,
+  orderedVisibleColumns: classVisibleColumns,
+  isVisible: classColumnVisible,
+} = useColumnVisibility('sunday-school-classes', classColumns)
+
+const exportingClasses = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportClassesCsv(): Promise<void> {
+  exportingClasses.value = true
+  try {
+    const all = await fetchAllPages<SundaySchoolClassRow>((page) =>
+      api.get<Paginated<SundaySchoolClassRow>>('/api/sunday-school', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<SundaySchoolClassRow>[] = classVisibleColumns.value
+    downloadCsv(
+      `sunday-school-classes-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingClasses.value = false
+  }
+}
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
 const branchOptions = computed(() => [
@@ -381,6 +424,19 @@ async function openRegister(classId: string): Promise<void> {
           :description="error.message"
         />
 
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <ColumnVisibilityMenu v-model="classVisibleKeys" :columns="classColumns" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            :loading="exportingClasses"
+            aria-label="Export filtered Sunday School classes as CSV"
+            @click="exportClassesCsv"
+          />
+        </div>
+
         <div v-if="pending" class="mt-8 flex justify-center py-10">
           <UIcon
             name="i-lucide-loader-circle"
@@ -400,14 +456,30 @@ async function openRegister(classId: string): Promise<void> {
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Class</th>
-                <th class="px-3 py-2 font-medium">Branch</th>
-                <th class="px-3 py-2 font-medium">Section</th>
-                <th class="px-3 py-2 font-medium">Ages</th>
-                <th class="px-3 py-2 font-medium">Language</th>
-                <th class="px-3 py-2 font-medium">Audience</th>
-                <th class="px-3 py-2 font-medium">Enrolled</th>
-                <th class="px-3 py-2 font-medium">Status</th>
+                <th v-if="classColumnVisible('class')" class="px-3 py-2 font-medium">
+                  Class
+                </th>
+                <th v-if="classColumnVisible('branch')" class="px-3 py-2 font-medium">
+                  Branch
+                </th>
+                <th v-if="classColumnVisible('section')" class="px-3 py-2 font-medium">
+                  Section
+                </th>
+                <th v-if="classColumnVisible('ages')" class="px-3 py-2 font-medium">
+                  Ages
+                </th>
+                <th v-if="classColumnVisible('language')" class="px-3 py-2 font-medium">
+                  Language
+                </th>
+                <th v-if="classColumnVisible('audience')" class="px-3 py-2 font-medium">
+                  Audience
+                </th>
+                <th v-if="classColumnVisible('enrolled')" class="px-3 py-2 font-medium">
+                  Enrolled
+                </th>
+                <th v-if="classColumnVisible('status')" class="px-3 py-2 font-medium">
+                  Status
+                </th>
                 <th class="px-3 py-2"><span class="sr-only">Open</span></th>
               </tr>
             </thead>
@@ -417,7 +489,7 @@ async function openRegister(classId: string): Promise<void> {
                 :key="row.id"
                 class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >
-                <td class="px-3 py-3">
+                <td v-if="classColumnVisible('class')" class="px-3 py-3">
                   <NuxtLink
                     :to="`/sunday-school/${row.id}`"
                     class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
@@ -425,19 +497,34 @@ async function openRegister(classId: string): Promise<void> {
                     {{ row.class_name }}
                   </NuxtLink>
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="classColumnVisible('branch')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ row.branch_name || 'Area class' }}
                 </td>
-                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="classColumnVisible('section')"
+                  class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                >
                   {{ row.level || '—' }}
                 </td>
-                <td class="px-3 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="classColumnVisible('ages')"
+                  class="px-3 py-3 whitespace-nowrap text-gray-600 dark:text-gray-300"
+                >
                   {{ ageBandLabel(row) }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="classColumnVisible('language')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ languageLabel(row.language) }}
                 </td>
-                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="classColumnVisible('audience')"
+                  class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                >
                   {{
                     row.gender === 'male'
                       ? 'Male'
@@ -446,10 +533,16 @@ async function openRegister(classId: string): Promise<void> {
                         : 'All'
                   }}
                 </td>
-                <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="classColumnVisible('enrolled')"
+                  class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+                >
                   {{ row.students_count ?? '—' }}
                 </td>
-                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="classColumnVisible('status')"
+                  class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                >
                   {{ row.status }}
                 </td>
                 <td class="px-3 py-3 text-right">
