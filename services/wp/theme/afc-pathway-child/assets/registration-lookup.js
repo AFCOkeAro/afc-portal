@@ -255,6 +255,18 @@
             }
             var status = payload.data.status
             if (status === 'exact') {
+              // Carry the lookup claim through the skip-fill path so edited
+              // contacts update the found record instead of duplicating it.
+              if (payload.data.lookup_claim) {
+                var claimInput = form.querySelector('input[name="membership_token"]')
+                if (!claimInput) {
+                  claimInput = document.createElement('input')
+                  claimInput.type = 'hidden'
+                  claimInput.name = 'membership_token'
+                  form.appendChild(claimInput)
+                }
+                claimInput.value = payload.data.lookup_claim
+              }
               showStatus('')
               var identity = {
                 surname: surname,

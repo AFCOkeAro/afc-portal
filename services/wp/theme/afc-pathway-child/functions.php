@@ -397,7 +397,11 @@ function afc_handle_ystc_lookup() {
 		wp_send_json_error( array( 'code' => 'lookup_unavailable' ), 503 );
 	}
 	error_log( 'afc_diag lookup ok status=' . sanitize_key( $status ) );
-	wp_send_json_success( array( 'status' => $status ) );
+	$out = array( 'status' => $status );
+	if ( isset( $body['data']['lookup_claim'] ) && is_string( $body['data']['lookup_claim'] ) ) {
+		$out['lookup_claim'] = sanitize_text_field( $body['data']['lookup_claim'] );
+	}
+	wp_send_json_success( $out );
 }
 
 add_action( 'wp_ajax_nopriv_afc_ystc_profile', 'afc_handle_ystc_profile' );

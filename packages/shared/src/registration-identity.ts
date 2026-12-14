@@ -70,7 +70,25 @@ export function matchIdentityPerson(
     return phoneHit || emailHit
   })
   if (hits.length === 0) return { status: 'none' }
-  if (hits.length === 1) return { status: 'one', person: hits[0]! }
+  if (hits.length === 1) {
+    // Sibling guard (Dec 2026): one surname+contact hit whose first name
+    // is a DIFFERENT name belongs to a relative sharing the contact
+    // (family email/phone) — linking it books one sibling under another's
+    // record. Exact-or-contained first names still link (nicknames).
+    const only = hits[0]!
+    const candidateFirst = normalizeSurname(only.first_name ?? '')
+    const wantedFirst = normalizeSurname(contact.firstName)
+    if (
+      wantedFirst !== '' &&
+      candidateFirst !== '' &&
+      candidateFirst !== wantedFirst &&
+      !candidateFirst.includes(wantedFirst) &&
+      !wantedFirst.includes(candidateFirst)
+    ) {
+      return { status: 'many', people: hits }
+    }
+    return { status: 'one', person: only }
+  }
   const firstName = normalizeSurname(contact.firstName)
   const named =
     firstName === ''
