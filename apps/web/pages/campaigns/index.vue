@@ -68,6 +68,44 @@ const { data, pending, error, refresh } = await useAsyncData(
 
 const rows = computed(() => data.value?.data ?? [])
 
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const campaignColumns: TableColumnDef<CampaignRow>[] = [
+  { key: 'campaign', label: 'Campaign', value: (r) => r.name ?? '' },
+  { key: 'type', label: 'Type', value: (r) => r.campaign_type ?? '' },
+  { key: 'consent', label: 'Consent', value: (r) => r.consent_policy ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  { key: 'steps', label: 'Steps', value: (r) => r.step_count },
+  {
+    key: 'purpose',
+    label: 'Purpose',
+    defaultVisible: false,
+    value: (r) => r.purpose ?? '',
+  },
+  {
+    key: 'last_run',
+    label: 'Last run',
+    value: (r) =>
+      r.last_run
+        ? `${r.last_run.status} · sent ${r.last_run.sent_count} · failed ${r.last_run.failed_count}`
+        : '',
+  },
+]
+const {
+  visibleKeys: campaignVisibleKeys,
+  orderedVisibleColumns: campaignVisibleColumns,
+  isVisible: campaignColumnVisible,
+} = useColumnVisibility('campaigns', campaignColumns)
+
+/** Export the loaded (filtered) catalogue with the visible columns. */
+function exportCampaignsCsv(): void {
+  const cols: TableColumnDef<CampaignRow>[] = campaignVisibleColumns.value
+  downloadCsv(
+    `campaigns-${new Date().toISOString().slice(0, 10)}.csv`,
+    cols.map((c) => c.label),
+    rows.value.map((r: CampaignRow) => cols.map((c) => c.value?.(r) ?? '')),
+  )
+}
+
 /** Dashboard strip (AFC-588): figures from list queries, no new backend. */
 async function countCampaigns(params: Record<string, string>): Promise<number> {
   const res = await api.get<{ data: CampaignRow[] }>('/api/campaigns', {
@@ -236,9 +274,25 @@ async function pauseAll(): Promise<void> {
 
     <UCard v-else>
       <template #header>
-        <h2 class="text-base font-semibold" tabindex="-1">
-          Catalogue ({{ rows.length }})
-        </h2>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base font-semibold" tabindex="-1">
+            Catalogue ({{ rows.length }})
+          </h2>
+          <div class="flex gap-2">
+            <ColumnVisibilityMenu
+              v-model="campaignVisibleKeys"
+              :columns="campaignColumns"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              label="Export CSV"
+              aria-label="Export catalogue as CSV"
+              @click="exportCampaignsCsv"
+            />
+          </div>
+        </div>
       </template>
       <p v-if="rows.length === 0" class="text-sm text-gray-600 dark:text-gray-300">
         No campaigns are seeded here yet. The nine expected family keys are:
@@ -252,17 +306,32 @@ async function pauseAll(): Promise<void> {
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Campaign</th>
-              <th class="px-3 py-2 font-medium">Type</th>
-              <th class="px-3 py-2 font-medium">Consent</th>
-              <th class="px-3 py-2 font-medium">Status</th>
-              <th class="px-3 py-2 font-medium">Steps</th>
-              <th class="px-3 py-2 font-medium">Last run</th>
+              <th v-if="campaignColumnVisible('campaign')" class="px-3 py-2 font-medium">
+                Campaign
+              </th>
+              <th v-if="campaignColumnVisible('type')" class="px-3 py-2 font-medium">
+                Type
+              </th>
+              <th v-if="campaignColumnVisible('consent')" class="px-3 py-2 font-medium">
+                Consent
+              </th>
+              <th v-if="campaignColumnVisible('status')" class="px-3 py-2 font-medium">
+                Status
+              </th>
+              <th v-if="campaignColumnVisible('steps')" class="px-3 py-2 font-medium">
+                Steps
+              </th>
+              <th v-if="campaignColumnVisible('purpose')" class="px-3 py-2 font-medium">
+                Purpose
+              </th>
+              <th v-if="campaignColumnVisible('last_run')" class="px-3 py-2 font-medium">
+                Last run
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
             <tr v-for="row in rows" :key="row.id">
-              <td class="px-3 py-2">
+              <td v-if="campaignColumnVisible('campaign')" class="px-3 py-2">
                 <NuxtLink
                   :to="`/campaigns/${row.id}`"
                   class="font-medium text-teal-700 underline dark:text-teal-300"
@@ -271,15 +340,30 @@ async function pauseAll(): Promise<void> {
                 </NuxtLink>
                 <p class="text-xs text-gray-500">{{ row.key }}</p>
               </td>
-              <td class="px-3 py-2">{{ row.campaign_type }}</td>
-              <td class="px-3 py-2">{{ row.consent_policy.replaceAll('_', ' ') }}</td>
-              <td class="px-3 py-2">
+              <td v-if="campaignColumnVisible('type')" class="px-3 py-2">
+                {{ row.campaign_type }}
+              </td>
+              <td v-if="campaignColumnVisible('consent')" class="px-3 py-2">
+                {{ row.consent_policy.replaceAll('_', ' ') }}
+              </td>
+              <td v-if="campaignColumnVisible('status')" class="px-3 py-2">
                 <UBadge :color="statusColor(row.status)" variant="subtle">{{
                   row.status
                 }}</UBadge>
               </td>
-              <td class="px-3 py-2 tabular-nums">{{ row.step_count }}</td>
-              <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+              <td v-if="campaignColumnVisible('steps')" class="px-3 py-2 tabular-nums">
+                {{ row.step_count }}
+              </td>
+              <td
+                v-if="campaignColumnVisible('purpose')"
+                class="px-3 py-2 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.purpose || '—' }}
+              </td>
+              <td
+                v-if="campaignColumnVisible('last_run')"
+                class="px-3 py-2 text-gray-600 dark:text-gray-300"
+              >
                 <span v-if="row.last_run">
                   {{ row.last_run.status }} · sent {{ row.last_run.sent_count }} · failed
                   {{ row.last_run.failed_count }}
