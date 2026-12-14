@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import type { Paginated } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -42,6 +43,52 @@ const { data, pending, error } = await useAsyncData(
 )
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const campusStudentColumns: TableColumnDef<StudentRow>[] = [
+  { key: 'course', label: 'Course', value: (r) => r.course ?? '' },
+  { key: 'level', label: 'Level', value: (r) => r.level ?? '' },
+  { key: 'afcf', label: 'AFCF', value: (r) => r.afcf_handshake_status ?? '' },
+  { key: 'nysc', label: 'NYSC', value: (r) => r.nysc_status ?? '' },
+  {
+    key: 'next_checkup',
+    label: 'Next check-up',
+    value: (r) => r.next_checkup_date ?? '',
+  },
+  {
+    key: 'status',
+    label: 'Status',
+    defaultVisible: false,
+    value: (r) => r.status ?? '',
+  },
+]
+const {
+  visibleKeys: campusStudentVisibleKeys,
+  orderedVisibleColumns: campusStudentVisibleColumns,
+  isVisible: campusStudentColumnVisible,
+} = useColumnVisibility('campus-students', campusStudentColumns)
+
+const exportingCampusStudents = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportCampusStudentsCsv(): Promise<void> {
+  exportingCampusStudents.value = true
+  try {
+    const all = await fetchAllPages<StudentRow>(
+      (page) =>
+        api.get<{ data: StudentRow[]; meta: { total: number } }>('/api/campus/students', {
+          query: { ...query.value, page, limit: 200 },
+        }) as unknown as Promise<Paginated<StudentRow>>,
+    )
+    const cols: TableColumnDef<StudentRow>[] = campusStudentVisibleColumns.value
+    downloadCsv(
+      `campus-students-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingCampusStudents.value = false
+  }
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 </script>
 
@@ -117,16 +164,57 @@ const total = computed(() => data.value?.meta.total ?? 0)
       />
 
       <div v-else class="mt-4 overflow-x-auto">
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <ColumnVisibilityMenu
+            v-model="campusStudentVisibleKeys"
+            :columns="campusStudentColumns"
+          />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            :loading="exportingCampusStudents"
+            aria-label="Export filtered campus students as CSV"
+            @click="exportCampusStudentsCsv"
+          />
+        </div>
+
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Course</th>
-              <th class="px-3 py-2 font-medium">Level</th>
-              <th class="px-3 py-2 font-medium">AFCF</th>
-              <th class="px-3 py-2 font-medium">NYSC</th>
-              <th class="px-3 py-2 font-medium">Next check-up</th>
+              <th
+                v-if="campusStudentColumnVisible('course')"
+                class="px-3 py-2 font-medium"
+              >
+                Course
+              </th>
+              <th
+                v-if="campusStudentColumnVisible('level')"
+                class="px-3 py-2 font-medium"
+              >
+                Level
+              </th>
+              <th v-if="campusStudentColumnVisible('afcf')" class="px-3 py-2 font-medium">
+                AFCF
+              </th>
+              <th v-if="campusStudentColumnVisible('nysc')" class="px-3 py-2 font-medium">
+                NYSC
+              </th>
+              <th
+                v-if="campusStudentColumnVisible('next_checkup')"
+                class="px-3 py-2 font-medium"
+              >
+                Next check-up
+              </th>
+              <th
+                v-if="campusStudentColumnVisible('status')"
+                class="px-3 py-2 font-medium"
+              >
+                Status
+              </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -136,13 +224,24 @@ const total = computed(() => data.value?.meta.total ?? 0)
               :key="row.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">{{ row.course ?? '—' }}</td>
-              <td class="px-3 py-3">{{ (row.level ?? '—').replace(/_/g, ' ') }}</td>
-              <td class="px-3 py-3">
+              <td v-if="campusStudentColumnVisible('course')" class="px-3 py-3">
+                {{ row.course ?? '—' }}
+              </td>
+              <td v-if="campusStudentColumnVisible('level')" class="px-3 py-3">
+                {{ (row.level ?? '—').replace(/_/g, ' ') }}
+              </td>
+              <td v-if="campusStudentColumnVisible('afcf')" class="px-3 py-3">
                 {{ (row.afcf_handshake_status ?? '—').replace(/_/g, ' ') }}
               </td>
-              <td class="px-3 py-3">{{ (row.nysc_status ?? '—').replace(/_/g, ' ') }}</td>
-              <td class="px-3 py-3">{{ row.next_checkup_date ?? '—' }}</td>
+              <td v-if="campusStudentColumnVisible('nysc')" class="px-3 py-3">
+                {{ (row.nysc_status ?? '—').replace(/_/g, ' ') }}
+              </td>
+              <td v-if="campusStudentColumnVisible('next_checkup')" class="px-3 py-3">
+                {{ row.next_checkup_date ?? '—' }}
+              </td>
+              <td v-if="campusStudentColumnVisible('status')" class="px-3 py-3">
+                {{ row.status }}
+              </td>
               <td class="px-3 py-3 text-right">
                 <PermissionGate :collection="COLLECTIONS.campusStudents" action="read">
                   <UButton

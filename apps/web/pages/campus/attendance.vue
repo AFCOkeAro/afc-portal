@@ -94,6 +94,38 @@ const studentOptions = computed(() => [
 ])
 
 const marks = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported (loaded set). */
+const markColumns: TableColumnDef<Mark>[] = [
+  { key: 'date', label: 'Date', value: (r) => r.class_date ?? '' },
+  {
+    key: 'student',
+    label: 'Student',
+    value: (r) => r.campus_student ?? r.person ?? '',
+  },
+  { key: 'present', label: 'Present', value: (r) => (r.present ? 'Yes' : 'No') },
+  {
+    key: 'programme',
+    label: 'Programme',
+    defaultVisible: false,
+    value: (r) => r.programme ?? '',
+  },
+]
+const {
+  visibleKeys: markVisibleKeys,
+  orderedVisibleColumns: markVisibleColumns,
+  isVisible: markColumnVisible,
+} = useColumnVisibility('campus-attendance', markColumns)
+
+/** Export the loaded marks with the visible columns. */
+function exportMarksCsv(): void {
+  const cols: TableColumnDef<Mark>[] = markVisibleColumns.value
+  downloadCsv(
+    `campus-attendance-${new Date().toISOString().slice(0, 10)}.csv`,
+    cols.map((c) => c.label),
+    marks.value.map((r: Mark) => cols.map((c) => c.value?.(r) ?? '')),
+  )
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 const presentCount = computed(
   () => marks.value.filter((mark: Mark) => mark.present).length,
@@ -230,14 +262,33 @@ async function saveMark() {
       />
 
       <div v-else class="mt-4 overflow-x-auto">
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <ColumnVisibilityMenu v-model="markVisibleKeys" :columns="markColumns" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            aria-label="Export filtered campus attendance marks as CSV"
+            @click="exportMarksCsv"
+          />
+        </div>
+
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Date</th>
-              <th class="px-3 py-2 font-medium">Student</th>
-              <th class="px-3 py-2 font-medium">Present</th>
+              <th v-if="markColumnVisible('date')" class="px-3 py-2 font-medium">Date</th>
+              <th v-if="markColumnVisible('student')" class="px-3 py-2 font-medium">
+                Student
+              </th>
+              <th v-if="markColumnVisible('present')" class="px-3 py-2 font-medium">
+                Present
+              </th>
+              <th v-if="markColumnVisible('programme')" class="px-3 py-2 font-medium">
+                Programme
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -246,11 +297,18 @@ async function saveMark() {
               :key="mark.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">{{ mark.class_date }}</td>
-              <td class="px-3 py-3 font-mono text-xs">
+              <td v-if="markColumnVisible('date')" class="px-3 py-3">
+                {{ mark.class_date }}
+              </td>
+              <td v-if="markColumnVisible('student')" class="px-3 py-3 font-mono text-xs">
                 {{ mark.campus_student ?? mark.person ?? '—' }}
               </td>
-              <td class="px-3 py-3">{{ mark.present ? 'Yes' : 'No' }}</td>
+              <td v-if="markColumnVisible('present')" class="px-3 py-3">
+                {{ mark.present ? 'Yes' : 'No' }}
+              </td>
+              <td v-if="markColumnVisible('programme')" class="px-3 py-3">
+                {{ mark.programme ?? '—' }}
+              </td>
             </tr>
           </tbody>
         </table>

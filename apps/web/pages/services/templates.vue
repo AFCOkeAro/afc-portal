@@ -44,6 +44,34 @@ const planMinutes = computed(() =>
 )
 const plannedLink = ref<string | null>(null)
 
+/** Table columns (board Dec 2026): toggleable + exported (catalogue set). */
+const worshipTemplateColumns: TableColumnDef<WorshipTemplate>[] = [
+  { key: 'name', label: 'Name', value: (r) => r.name ?? '' },
+  { key: 'items', label: 'Items', value: (r) => r.items.length },
+  { key: 'duration', label: 'Duration (min)', value: (r) => worshipTemplateDuration(r) },
+  {
+    key: 'description',
+    label: 'Description',
+    defaultVisible: false,
+    value: (r) => r.description ?? '',
+  },
+]
+const {
+  visibleKeys: worshipTemplateVisibleKeys,
+  orderedVisibleColumns: worshipTemplateVisibleColumns,
+  isVisible: worshipTemplateColumnVisible,
+} = useColumnVisibility('service-templates', worshipTemplateColumns)
+
+/** Export the template catalogue with the visible columns. */
+function exportWorshipTemplatesCsv(): void {
+  const cols: TableColumnDef<WorshipTemplate>[] = worshipTemplateVisibleColumns.value
+  downloadCsv(
+    `service-templates-${new Date().toISOString().slice(0, 10)}.csv`,
+    cols.map((c) => c.label),
+    [...WORSHIP_TEMPLATES].map((r) => cols.map((c) => c.value?.(r) ?? '')),
+  )
+}
+
 const branches = await useAsyncData('worship-template-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
@@ -140,22 +168,58 @@ async function submitPlan(): Promise<void> {
       </UAlert>
 
       <UCard>
+        <div class="mb-4 flex flex-wrap justify-end gap-2">
+          <ColumnVisibilityMenu
+            v-model="worshipTemplateVisibleKeys"
+            :columns="worshipTemplateColumns"
+          />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            aria-label="Export service templates as CSV"
+            @click="exportWorshipTemplatesCsv"
+          />
+        </div>
+
         <div class="overflow-x-auto">
           <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <thead>
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Name</th>
-                <th class="px-3 py-2 font-medium">Items</th>
-                <th class="px-3 py-2 font-medium">Duration</th>
+                <th
+                  v-if="worshipTemplateColumnVisible('name')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Name
+                </th>
+                <th
+                  v-if="worshipTemplateColumnVisible('items')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Items
+                </th>
+                <th
+                  v-if="worshipTemplateColumnVisible('duration')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Duration
+                </th>
+                <th
+                  v-if="worshipTemplateColumnVisible('description')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Description
+                </th>
                 <th class="px-3 py-2"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="template in WORSHIP_TEMPLATES" :key="template.id">
                 <tr class="hover:bg-gray-50 dark:hover:bg-gray-900/60">
-                  <td class="px-3 py-3">
+                  <td v-if="worshipTemplateColumnVisible('name')" class="px-3 py-3">
                     <button
                       type="button"
                       class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
@@ -167,11 +231,23 @@ async function submitPlan(): Promise<void> {
                       {{ template.description }}
                     </p>
                   </td>
-                  <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                  <td
+                    v-if="worshipTemplateColumnVisible('items')"
+                    class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+                  >
                     {{ template.items.length }}
                   </td>
-                  <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                  <td
+                    v-if="worshipTemplateColumnVisible('duration')"
+                    class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+                  >
                     {{ worshipTemplateDuration(template) }} min
+                  </td>
+                  <td
+                    v-if="worshipTemplateColumnVisible('description')"
+                    class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ template.description || '—' }}
                   </td>
                   <td class="px-3 py-3 text-right">
                     <div class="flex justify-end gap-2">

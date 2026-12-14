@@ -179,6 +179,31 @@ function statusColor(status: string): string {
   return 'warning'
 }
 
+/** Table columns (board Dec 2026): toggleable on both leave tables
+ *  (my requests + approvals queue share one column set). */
+const leaveColumns: TableColumnDef<LeaveRow>[] = [
+  { key: 'requester', label: 'Requester', value: (r) => r.requester_name ?? '' },
+  { key: 'type', label: 'Type', value: (r) => r.leave_type ?? '' },
+  { key: 'dates', label: 'Dates', value: (r) => dateRange(r) },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  { key: 'reason', label: 'Reason', value: (r) => r.reason ?? '' },
+]
+const {
+  visibleKeys: leaveVisibleKeys,
+  orderedVisibleColumns: leaveVisibleColumns,
+  isVisible: leaveColumnVisible,
+} = useColumnVisibility('time-off', leaveColumns)
+
+/** Export the loaded filtered set with the visible columns. */
+function exportLeaveCsv(rowsToExport: LeaveRow[], suffix: string): void {
+  const cols: TableColumnDef<LeaveRow>[] = leaveVisibleColumns.value
+  downloadCsv(
+    `leave-requests-${suffix}-${new Date().toISOString().slice(0, 10)}.csv`,
+    cols.map((c) => c.label),
+    rowsToExport.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+  )
+}
+
 function dateRange(row: LeaveRow): string {
   return row.start_date === row.end_date
     ? row.start_date
@@ -678,16 +703,50 @@ watch([approvalsQuery, canApprove], () => {
         />
 
         <div v-else class="mt-4 overflow-x-auto">
+          <div class="mt-4 flex flex-wrap justify-end gap-2">
+            <ColumnVisibilityMenu v-model="leaveVisibleKeys" :columns="leaveColumns" />
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              label="Export CSV"
+              aria-label="Export filtered approval queue as CSV"
+              @click="exportLeaveCsv(filteredApprovals, 'approvals')"
+            />
+          </div>
+
+          <div class="mt-4 flex flex-wrap justify-end gap-2">
+            <ColumnVisibilityMenu v-model="leaveVisibleKeys" :columns="leaveColumns" />
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              label="Export CSV"
+              aria-label="Export filtered leave requests as CSV"
+              @click="exportLeaveCsv(filteredRequests, 'mine')"
+            />
+          </div>
+
           <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <thead>
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Requester</th>
-                <th class="px-3 py-2 font-medium">Type</th>
-                <th class="px-3 py-2 font-medium">Dates</th>
-                <th class="px-3 py-2 font-medium">Status</th>
-                <th class="px-3 py-2 font-medium">Reason</th>
+                <th v-if="leaveColumnVisible('requester')" class="px-3 py-2 font-medium">
+                  Requester
+                </th>
+                <th v-if="leaveColumnVisible('type')" class="px-3 py-2 font-medium">
+                  Type
+                </th>
+                <th v-if="leaveColumnVisible('dates')" class="px-3 py-2 font-medium">
+                  Dates
+                </th>
+                <th v-if="leaveColumnVisible('status')" class="px-3 py-2 font-medium">
+                  Status
+                </th>
+                <th v-if="leaveColumnVisible('reason')" class="px-3 py-2 font-medium">
+                  Reason
+                </th>
                 <th class="px-3 py-2"><span class="sr-only">Edit</span></th>
               </tr>
             </thead>
@@ -697,7 +756,7 @@ watch([approvalsQuery, canApprove], () => {
                 :key="row.id"
                 class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >
-                <td class="px-3 py-3">
+                <td v-if="leaveColumnVisible('requester')" class="px-3 py-3">
                   <span class="flex items-center gap-2">
                     <PersonAvatar
                       :name="row.requester_name"
@@ -708,21 +767,30 @@ watch([approvalsQuery, canApprove], () => {
                     </span>
                   </span>
                 </td>
-                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="leaveColumnVisible('type')"
+                  class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                >
                   {{ row.leave_type }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 tabular-nums dark:text-gray-300">
+                <td
+                  v-if="leaveColumnVisible('dates')"
+                  class="px-3 py-3 text-gray-600 tabular-nums dark:text-gray-300"
+                >
                   {{ dateRange(row) }}
                   <span v-if="rowDays(row) !== null" class="text-gray-400"
                     >({{ rowDays(row) }}d)</span
                   >
                 </td>
-                <td class="px-3 py-3">
+                <td v-if="leaveColumnVisible('status')" class="px-3 py-3">
                   <UBadge :color="statusColor(row.status)" variant="subtle">
                     {{ row.status }}
                   </UBadge>
                 </td>
-                <td class="max-w-64 truncate px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="leaveColumnVisible('reason')"
+                  class="max-w-64 truncate px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ row.reason ?? '—' }}
                 </td>
                 <td class="px-3 py-3 text-right">
@@ -853,11 +921,21 @@ watch([approvalsQuery, canApprove], () => {
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Requester</th>
-                <th class="px-3 py-2 font-medium">Type</th>
-                <th class="px-3 py-2 font-medium">Dates</th>
-                <th class="px-3 py-2 font-medium">Status</th>
-                <th class="px-3 py-2 font-medium">Reason</th>
+                <th v-if="leaveColumnVisible('requester')" class="px-3 py-2 font-medium">
+                  Requester
+                </th>
+                <th v-if="leaveColumnVisible('type')" class="px-3 py-2 font-medium">
+                  Type
+                </th>
+                <th v-if="leaveColumnVisible('dates')" class="px-3 py-2 font-medium">
+                  Dates
+                </th>
+                <th v-if="leaveColumnVisible('status')" class="px-3 py-2 font-medium">
+                  Status
+                </th>
+                <th v-if="leaveColumnVisible('reason')" class="px-3 py-2 font-medium">
+                  Reason
+                </th>
                 <th class="px-3 py-2"><span class="sr-only">Decide</span></th>
               </tr>
             </thead>
@@ -867,7 +945,7 @@ watch([approvalsQuery, canApprove], () => {
                 :key="row.id"
                 class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >
-                <td class="px-3 py-3">
+                <td v-if="leaveColumnVisible('requester')" class="px-3 py-3">
                   <span class="flex items-center gap-2">
                     <PersonAvatar
                       :name="row.requester_name"
@@ -878,21 +956,30 @@ watch([approvalsQuery, canApprove], () => {
                     </span>
                   </span>
                 </td>
-                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="leaveColumnVisible('type')"
+                  class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                >
                   {{ row.leave_type }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 tabular-nums dark:text-gray-300">
+                <td
+                  v-if="leaveColumnVisible('dates')"
+                  class="px-3 py-3 text-gray-600 tabular-nums dark:text-gray-300"
+                >
                   {{ dateRange(row) }}
                   <span v-if="rowDays(row) !== null" class="text-gray-400"
                     >({{ rowDays(row) }}d)</span
                   >
                 </td>
-                <td class="px-3 py-3">
+                <td v-if="leaveColumnVisible('status')" class="px-3 py-3">
                   <UBadge :color="statusColor(row.status)" variant="subtle">
                     {{ row.status }}
                   </UBadge>
                 </td>
-                <td class="max-w-64 truncate px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="leaveColumnVisible('reason')"
+                  class="max-w-64 truncate px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ row.reason ?? '—' }}
                 </td>
                 <td class="px-3 py-3 text-right">
