@@ -184,6 +184,9 @@ export async function collectSplitAggregate(
     try {
       sessions = await listItems<SessionRow>(event, scope, 'attendance_sessions', {
         filter: mergeFilters(
+          // Church attendance only: event sessions and not-held services out.
+          { event: { _null: true } },
+          { held: { _eq: true } },
           { session_date: { _gte: options.from, _lte: options.to } },
           options.sessionType
             ? { session_type: { _eq: options.sessionType } }
@@ -432,6 +435,35 @@ export async function buildAttendanceReport(
       female,
       total,
       has_data: prior.sessions > 0,
+      mode: 'prior_year',
+    }
+    if (!compare.has_data) {
+      // Fallback (board Dec 2026): the default range starts 2024, so the
+      // prior year is empty forever. Compare against the immediately
+      // preceding equal-length window instead, labelled as such.
+      const lengthMs = parseDay(to).getTime() - parseDay(from).getTime()
+      const prevTo = isoDay(new Date(parseDay(from).getTime() - DAY_MS))
+      const prevFrom = isoDay(new Date(parseDay(prevTo).getTime() - lengthMs))
+      const prev = await collectSplitAggregate(event, activeScope, {
+        groupBy: query.group_by,
+        sessionType: query.session_type,
+        branch: requestedBranch,
+        zone: effectiveZone,
+        zoneIds: effectiveZoneIds,
+        from: prevFrom,
+        to: prevTo,
+        period: query.period,
+      })
+      compare = {
+        from: prevFrom,
+        to: prevTo,
+        sessions: prev.sessions,
+        male: prev.rows.reduce((sum, row) => sum + row.male, 0),
+        female: prev.rows.reduce((sum, row) => sum + row.female, 0),
+        total: prev.rows.reduce((sum, row) => sum + row.total, 0),
+        has_data: prev.sessions > 0,
+        mode: 'previous_period',
+      }
     }
   }
 

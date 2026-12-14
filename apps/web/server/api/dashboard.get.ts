@@ -341,7 +341,14 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
   // BSC picks attribute records to the centre itself (sessions.bsc /
   // people.bsc), never to the parent branch wholesale (board Dec 2026).
   const bscPredicate = filterBsc ? { bsc: { _eq: filterBsc } } : undefined
-  const sessionBranchFilter = mergeFilters(branchFilter, bscPredicate)
+  const sessionBranchFilter = mergeFilters(
+    branchFilter,
+    bscPredicate,
+    // Church attendance only (board Dec 2026): event-linked sessions and
+    // not-held Sunday services never count toward attendance figures.
+    { event: { _null: true } },
+    { held: { _eq: true } },
+  )
   // Period window (board Dec 2026): the page time filter drives attendance.
   // A window landing entirely after the latest recorded session shifts back
   // to end at that session, preserving length (land-on-data convention).

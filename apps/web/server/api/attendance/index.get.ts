@@ -16,6 +16,8 @@ import { readSessionSpeakers } from '../../utils/session-speakers'
 const FIELDS = [
   'id',
   'branch',
+  'bsc',
+  'event',
   'session_date',
   'session_type',
   'service',
@@ -98,9 +100,16 @@ export default defineEventHandler(async (event) => {
     meta: { total: number; page: number; limit: number }
   }
   const counts = new Map<string, number>()
+  const includeEvent =
+    Boolean(eventId) || query.include_event === '1' || query.include_event === 'true'
+  // Event sessions belong to their event, never to church attendance
+  // (board Dec 2026): excluded unless the event itself asks for them.
+  const eventFilter = includeEvent ? undefined : { event: { _null: true } }
+  const aggregates = { total: 0, men: 0, women: 0, children: 0 }
   try {
     result = await listItems<AttendanceSessionRow>(event, scope, 'attendance_sessions', {
       filter: mergeFilters(
+        eventFilter,
         branch ? { branch: { _eq: branch } } : undefined,
         zone ? { zone: { _eq: zone } } : undefined,
         areaZoneIds ? { zone: { _in: areaZoneIds } } : undefined,
@@ -146,32 +155,161 @@ export default defineEventHandler(async (event) => {
   // whole sessions list, so a denial here degrades to split_total null
   // rather than failing the request. No new endpoint, no DDL.
   const splitTotals = new Map<string, number>()
+  const newcomersBySession = new Map<string, number>()
   {
     const ids = result.data.map((row) => String(row.id))
     if (ids.length > 0) {
       try {
-        const splits = await listItems<{ session: unknown; count: unknown }>(
-          event,
-          scope,
-          'attendance_counts',
-          {
-            filter: { session: { _in: ids } },
-            fields: ['session', 'count'],
-            limit: -1,
-          },
-        )
+        const splits = await listItems<{
+          session: unknown
+          count: unknown
+          category?: unknown
+        }>(event, scope, 'attendance_counts', {
+          filter: { session: { _in: ids } },
+          fields: ['session', 'count', 'category'],
+          limit: -1,
+        })
         for (const split of splits.data) {
           const key = String(split.session)
           const amount = Number(split.count)
-          splitTotals.set(
-            key,
-            (splitTotals.get(key) ?? 0) + (Number.isFinite(amount) ? amount : 0),
-          )
+          const value = Number.isFinite(amount) ? amount : 0
+          splitTotals.set(key, (splitTotals.get(key) ?? 0) + value)
+          if (String(split.category ?? '') === 'newcomers') {
+            newcomersBySession.set(key, (newcomersBySession.get(key) ?? 0) + value)
+          }
         }
       } catch {
         // Deliberate degradation: split_total stays null below.
       }
     }
+  }
+
+  // Blessings per session + conference centres per branch + BSC names
+  // (best-effort enrichments for the services table columns).
+  const blessingsBySession = new Map<string, number>()
+  const centresByBranch = new Map<string, string[]>()
+  const bscNames = new Map<string, string>()
+  {
+    const ids = result.data.map((row) => String(row.id))
+    const branchIds = [
+      ...new Set(
+        result.data
+          .map((row) => row.branch)
+          .filter((v): v is string => typeof v === 'string' && v.length > 0),
+      ),
+    ]
+    const bscIds = [
+      ...new Set(
+        result.data
+          .map((row) => (row as { bsc?: string | null }).bsc)
+          .filter((v): v is string => typeof v === 'string' && v.length > 0),
+      ),
+    ]
+    const jobs: Promise<unknown>[] = []
+    if (ids.length > 0) {
+      jobs.push(
+        listItems<{
+          session: string | null
+          total_count: number | null
+          count: number | null
+        }>(event, scope, 'blessings', {
+          filter: { session: { _in: ids } },
+          fields: ['session', 'total_count', 'count'],
+          limit: -1,
+        })
+          .then((res) => {
+            for (const b of res.data) {
+              if (!b.session) continue
+              blessingsBySession.set(
+                String(b.session),
+                (blessingsBySession.get(String(b.session)) ?? 0) +
+                  Number(b.total_count ?? b.count ?? 0),
+              )
+            }
+          })
+          .catch(() => undefined),
+      )
+    }
+    if (branchIds.length > 0) {
+      jobs.push(
+        listItems<{ branch: string | null; name: string }>(
+          event,
+          scope,
+          'conference_centres',
+          {
+            filter: { branch: { _in: branchIds }, status: { _eq: 'active' } },
+            fields: ['branch', 'name'],
+            limit: -1,
+          },
+        )
+          .then((res) => {
+            for (const c of res.data) {
+              if (!c.branch) continue
+              const list = centresByBranch.get(String(c.branch)) ?? []
+              if (!list.includes(c.name)) list.push(c.name)
+              centresByBranch.set(String(c.branch), list)
+            }
+          })
+          .catch(() => undefined),
+      )
+    }
+    if (bscIds.length > 0) {
+      jobs.push(
+        listItems<{ id: string | number; name: string }>(
+          event,
+          scope,
+          'bible_study_centres',
+          {
+            filter: { id: { _in: bscIds } },
+            fields: ['id', 'name'],
+            limit: bscIds.length,
+          },
+        )
+          .then((res) => {
+            for (const b of res.data) bscNames.set(String(b.id), b.name)
+          })
+          .catch(() => undefined),
+      )
+    }
+    await Promise.all(jobs)
+    for (const list of centresByBranch.values()) list.sort((a, b) => a.localeCompare(b))
+  }
+
+  // Filtered-set aggregates for the strip cards (one light read).
+  try {
+    const light = await listItems<{
+      headcount_total: number | null
+      headcount_men: number | null
+      headcount_women: number | null
+      headcount_children: number | null
+    }>(event, scope, 'attendance_sessions', {
+      filter: mergeFilters(
+        eventFilter,
+        branch ? { branch: { _eq: branch } } : undefined,
+        zone ? { zone: { _eq: zone } } : undefined,
+        areaZoneIds ? { zone: { _in: areaZoneIds } } : undefined,
+        sessionType ? { session_type: { _eq: sessionType } } : undefined,
+        dateFrom ? { session_date: { _gte: dateFrom } } : undefined,
+        dateTo ? { session_date: { _lte: dateTo } } : undefined,
+        eventId ? { event: { _eq: eventId } } : undefined,
+        scopeFilter(scope),
+      ),
+      fields: [
+        'headcount_total',
+        'headcount_men',
+        'headcount_women',
+        'headcount_children',
+      ],
+      limit: -1,
+    })
+    for (const row of light.data) {
+      aggregates.total += Number(row.headcount_total ?? 0)
+      aggregates.men += Number(row.headcount_men ?? 0)
+      aggregates.women += Number(row.headcount_women ?? 0)
+      aggregates.children += Number(row.headcount_children ?? 0)
+    }
+  } catch {
+    // Aggregates are strip aids; the list itself already succeeded.
   }
 
   const names = await branchNames(event, scope)
@@ -194,8 +332,14 @@ export default defineEventHandler(async (event) => {
     branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
     records_count: counts.get(String(row.id)) ?? 0,
     split_total: splitTotals.get(String(row.id)) ?? null,
+    newcomers_count: newcomersBySession.get(String(row.id)) ?? 0,
+    blessings_count: blessingsBySession.get(String(row.id)) ?? 0,
+    conference_centres: row.branch ? (centresByBranch.get(String(row.branch)) ?? []) : [],
+    bsc_name: (row as { bsc?: string | null }).bsc
+      ? (bscNames.get(String((row as { bsc?: string | null }).bsc)) ?? null)
+      : null,
     speakers: speakerSets.get(String(row.id)) ?? [],
   }))
 
-  return { data: rows, meta: result.meta }
+  return { data: rows, meta: result.meta, aggregates }
 })

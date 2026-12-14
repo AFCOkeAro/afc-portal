@@ -138,6 +138,62 @@ async function saveAttendancePin(): Promise<void> {
   }
 }
 
+const generatingPin = ref(false)
+async function generateAttendancePin(): Promise<void> {
+  generatingPin.value = true
+  pinError.value = ''
+  try {
+    const res = await api.post<{ data: { pin?: string } }>(
+      `/api/branches/${id.value}/attendance-pin`,
+      {},
+    )
+    pinMessage.value = res.data.pin
+      ? `New branch code (copy it now, shown once): ${res.data.pin}`
+      : 'Branch attendance code generated.'
+  } catch (error) {
+    pinError.value = (error as Error).message
+  } finally {
+    generatingPin.value = false
+  }
+}
+
+const zonePin = ref('')
+const savingZonePin = ref(false)
+const generatingZonePin = ref(false)
+const zonePinMessage = ref('')
+const zonePinError = ref('')
+async function saveZonePin(): Promise<void> {
+  savingZonePin.value = true
+  zonePinMessage.value = ''
+  zonePinError.value = ''
+  try {
+    await api.post(`/api/zones/${id.value}/attendance-pin`, { pin: zonePin.value })
+    zonePinMessage.value = 'Zone attendance code updated.'
+    zonePin.value = ''
+  } catch (error) {
+    zonePinError.value = (error as Error).message
+  } finally {
+    savingZonePin.value = false
+  }
+}
+async function generateZonePin(): Promise<void> {
+  generatingZonePin.value = true
+  zonePinError.value = ''
+  try {
+    const res = await api.post<{ data: { pin?: string } }>(
+      `/api/zones/${id.value}/attendance-pin`,
+      {},
+    )
+    zonePinMessage.value = res.data.pin
+      ? `New zone code (copy it now, shown once): ${res.data.pin}`
+      : 'Zone attendance code generated.'
+  } catch (error) {
+    zonePinError.value = (error as Error).message
+  } finally {
+    generatingZonePin.value = false
+  }
+}
+
 const canFinance = computed(() => permissions.can('branch_financial_records', 'read'))
 const canEvents = computed(() => permissions.can('events', 'read'))
 const canExpenses = computed(() => permissions.can('event_expenses', 'read'))
@@ -310,12 +366,65 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
             :disabled="attendancePin.length < 4"
             @click="saveAttendancePin"
           />
+          <UButton
+            color="neutral"
+            variant="outline"
+            label="Generate code"
+            icon="i-lucide-dices"
+            :loading="generatingPin"
+            @click="generateAttendancePin"
+          />
         </div>
         <p v-if="pinMessage" class="mt-2 text-sm text-green-700 dark:text-green-300">
           {{ pinMessage }}
         </p>
         <p v-if="pinError" class="mt-2 text-sm text-red-600 dark:text-red-400">
           {{ pinError }}
+        </p>
+      </UCard>
+
+      <UCard
+        v-if="kind === 'zone' && permissions.can('zones', 'update')"
+        class="mt-4 print:hidden"
+      >
+        <template #header>
+          <h3 class="font-semibold">Zone attendance code</h3>
+        </template>
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          A zone code records attendance for one home branch in this zone and can view
+          (read-only) every branch the zone coordinates.
+        </p>
+        <div class="mt-3 flex max-w-md flex-wrap items-end gap-2">
+          <UFormField label="New code" class="flex-1">
+            <UInput
+              v-model="zonePin"
+              type="password"
+              placeholder="At least 4 characters"
+              class="w-full"
+              aria-label="New zone attendance code"
+            />
+          </UFormField>
+          <UButton
+            label="Set code"
+            icon="i-lucide-key-round"
+            :loading="savingZonePin"
+            :disabled="zonePin.length < 4"
+            @click="saveZonePin"
+          />
+          <UButton
+            color="neutral"
+            variant="outline"
+            label="Generate code"
+            icon="i-lucide-dices"
+            :loading="generatingZonePin"
+            @click="generateZonePin"
+          />
+        </div>
+        <p v-if="zonePinMessage" class="mt-2 text-sm text-green-700 dark:text-green-300">
+          {{ zonePinMessage }}
+        </p>
+        <p v-if="zonePinError" class="mt-2 text-sm text-red-600 dark:text-red-400">
+          {{ zonePinError }}
         </p>
       </UCard>
 

@@ -1,5 +1,5 @@
 import {
-  assertWeeklyBranchAccess,
+  assertWeeklyViewAccess,
   legacyHeadcounts,
   resolveWeeklyAccess,
   WEEKLY_SERVICES,
@@ -27,6 +27,7 @@ interface CountRow {
 }
 
 const SESSION_FIELDS = [
+  'bsc',
   'id',
   'sheet_service_key',
   'session_type',
@@ -130,6 +131,14 @@ export async function assembleWeeklySheet(
         !(r.male == null && r.female == null && r.total === 0),
     )
     return {
+      centre_id: (session as SessionRow & { bsc?: string | null }).bsc ?? null,
+      centre_label:
+        session.session_type === 'bible_study'
+          ? session.session_name?.includes('—')
+            ? (session.session_name.split('—').pop() ?? '').trim()
+            : 'Church'
+          : null,
+      extended_sunday_school: session.special_note === 'Extended Sunday School',
       service_key: session.sheet_service_key,
       session_id: session.id,
       session_type: session.session_type,
@@ -143,6 +152,22 @@ export async function assembleWeeklySheet(
 
   // Branch catalogues for the form/print (SS classes, Bible Study
   // centres) ride along so PIN-only ushers need no extra reads.
+  let isConferenceCentreBranch = false
+  const namesForSheet = new Map<string, string>()
+  try {
+    const sheetBranchId = sheet.branch ? String(sheet.branch) : ''
+    if (sheetBranchId) {
+      const brow = await weeklyFetch<{ data: { name: string } }>(
+        event,
+        token,
+        `/items/branches/${sheetBranchId}`,
+        { query: { fields: 'name' } },
+      )
+      namesForSheet.set(sheetBranchId, brow.data.name)
+    }
+  } catch {
+    // Flag is a form aid only.
+  }
   let ssClasses: Array<{ id: string; class_name: string }> = []
   let bibleStudyCentres: Array<{ id: string; name: string }> = []
   try {
@@ -184,6 +209,21 @@ export async function assembleWeeklySheet(
         ).catch(() => ({ data: [] as Array<{ id: string | number; name: string }> })),
       ])
       ssClasses = cls.data.map((c) => ({ id: String(c.id), class_name: c.class_name }))
+      try {
+        const centres = await weeklyFetch<{
+          data: Array<{ branch: string | null; name: string }>
+        }>(event, token, '/items/conference_centres', {
+          query: {
+            filter: { branch: { _eq: branchId }, status: { _eq: 'active' } },
+            fields: 'branch,name',
+            limit: -1,
+          },
+        })
+        const branchName = namesForSheet.get(branchId) ?? ''
+        isConferenceCentreBranch = centres.data.some((c) => c.name === branchName)
+      } catch {
+        // Flag is a form aid only.
+      }
       bibleStudyCentres = bscs.data.map((b) => ({ id: String(b.id), name: b.name }))
     }
   } catch {
@@ -196,6 +236,7 @@ export async function assembleWeeklySheet(
     services,
     ssClasses,
     bibleStudyCentres,
+    isConferenceCentreBranch,
   }
 }
 
@@ -249,7 +290,7 @@ export default defineEventHandler(async (event) => {
       data: { code: 'branch_required' },
     })
   }
-  assertWeeklyBranchAccess(access, branch)
+  await assertWeeklyViewAccess(event, access, branch)
 
   const iso = (v: unknown): string | undefined =>
     typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined

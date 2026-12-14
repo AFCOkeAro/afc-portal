@@ -37,6 +37,27 @@ export default defineEventHandler(async (event) => {
   const form = parsed.data
   assertWeeklyBranchAccess(access, form.branch)
 
+  // Sunday School must carry at least one class row with figures beside
+  // Teachers (board Dec 2026) — a header-only sheet is a mistake, not data.
+  if (form.kind === 'sunday') {
+    const ss = form.services.find((svc) => svc.service_key === 'sunday_school')
+    if (ss && ss.held) {
+      const hasClassFigures = ss.rows.some(
+        (r) =>
+          r.category.startsWith('class:') &&
+          (r.male != null || r.female != null || r.total != null),
+      )
+      if (!hasClassFigures) {
+        throw createError({
+          statusCode: 422,
+          statusMessage:
+            'Sunday School needs at least one class row with attendance, besides Teachers',
+          data: { code: 'ss_class_row_required' },
+        })
+      }
+    }
+  }
+
   const token = access.token
   try {
     // Resolve/create the sheet row.
@@ -129,17 +150,32 @@ export default defineEventHandler(async (event) => {
             : null)
       if (!def) continue
 
-      const rows: WeeklyCountRow[] = service.rows.map((r) => ({
-        category: r.category,
-        label: r.label ?? null,
-        male: r.male ?? null,
-        female: r.female ?? null,
-        total: r.total ?? null,
-      }))
-      const headcounts = legacyHeadcounts(service.service_key, rows)
-      const specialNote =
-        service.special_note ??
-        (service.service_key === 'special' ? (form.special_note ?? null) : null)
+      const extendedSS =
+        service.service_key === 'devotional_adults' &&
+        service.extended_sunday_school === true
+      const rows: WeeklyCountRow[] = extendedSS
+        ? []
+        : service.rows.map((r) => ({
+            category: r.category,
+            label: r.label ?? null,
+            male: r.male ?? null,
+            female: r.female ?? null,
+            total: r.total ?? null,
+          }))
+      const headcounts = legacyHeadcounts(
+        service.service_key,
+        rows.length > 0
+          ? rows
+          : [{ category: 'adults', label: null, male: null, female: null, total: 0 }],
+      )
+      const specialNote = extendedSS
+        ? 'Extended Sunday School'
+        : (service.special_note ??
+          (service.service_key === 'special' ? (form.special_note ?? null) : null))
+      const centreId =
+        service.service_key === 'bible_study' ? (service.centre_id ?? null) : null
+      const centreLabel =
+        service.service_key === 'bible_study' ? (service.centre_label ?? 'Church') : null
 
       const existingSessions = await weeklyFetch<{ data: Array<{ id: string }> }>(
         event,
@@ -151,6 +187,9 @@ export default defineEventHandler(async (event) => {
               _and: [
                 { sheet_id: { _eq: sheetId } },
                 { sheet_service_key: { _eq: service.service_key } },
+                ...(service.service_key === 'bible_study'
+                  ? [centreId ? { bsc: { _eq: centreId } } : { bsc: { _null: true } }]
+                  : []),
               ],
             },
             fields: 'id',
@@ -163,14 +202,19 @@ export default defineEventHandler(async (event) => {
         zone: sheetZone,
         session_date: form.service_date,
         session_type: def.sessionType,
+        bsc: centreId,
         session_name:
-          service.is_special && specialNote
-            ? `${def.sessionName} — ${specialNote}`
-            : def.sessionName,
+          service.service_key === 'bible_study'
+            ? `${def.sessionName} — ${centreLabel ?? 'Church'}`
+            : extendedSS
+              ? def.sessionName
+              : service.is_special && specialNote
+                ? `${def.sessionName} — ${specialNote}`
+                : def.sessionName,
         sheet_id: sheetId,
         sheet_service_key: service.service_key,
-        held: service.held,
-        is_special: service.is_special,
+        held: extendedSS ? false : service.held,
+        is_special: extendedSS ? true : service.is_special,
         special_note: specialNote,
         public_visible: false,
         requires_checkout: false,
@@ -225,7 +269,7 @@ export default defineEventHandler(async (event) => {
         ]),
       )
       const submittedKeys = new Set<string>()
-      if (service.held) {
+      if (service.held && !extendedSS) {
         for (const row of rows) {
           const hasSplit = row.male != null || row.female != null
           const entries: Array<{ sex: string; count: number }> = []

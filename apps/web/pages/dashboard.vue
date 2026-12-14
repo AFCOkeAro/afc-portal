@@ -200,7 +200,8 @@ const attendanceChange = computed(() => {
 const attendanceDelta = computed(() => {
   const current = data.value?.metrics.attendanceCurrent ?? 0
   const prior = data.value?.metrics.attendancePrior ?? 0
-  return current - prior
+  if (prior === 0) return null
+  return Math.round(((current - prior) / prior) * 1000) / 10
 })
 
 /** Per-service averages (board convention Dec 2026): each service type on
@@ -233,7 +234,7 @@ const serviceAverages = computed(() =>
       priorAvg: row.priorAvg,
       delta:
         row.avg !== null && row.priorAvg !== null && row.priorAvg !== 0
-          ? row.avg - row.priorAvg
+          ? Math.round(((row.avg - row.priorAvg) / row.priorAvg) * 1000) / 10
           : null,
     }),
   ),
@@ -464,6 +465,7 @@ function formatDate(value: string | null | undefined): string {
             :value="devotionalAvg ?? '—'"
             :hint="attendanceChange"
             :delta="attendanceDelta"
+            delta-suffix="%"
             accent="green"
             :to="devotionalCardLink"
           />
@@ -529,6 +531,7 @@ function formatDate(value: string | null | undefined): string {
           :value="service.avg ?? '—'"
           :hint="`×${service.frequency} sessions`"
           :delta="service.delta"
+          delta-suffix="%"
           accent="green"
           :to="attendanceCardLink(service.type)"
         />

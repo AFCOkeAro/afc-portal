@@ -303,15 +303,6 @@ function setTime(patch: Partial<PageTimeSelection>): void {
           @update:model-value="pickBranch"
         />
       </UFormField>
-      <UFormField v-if="showCentres" label="Bible Study Centre">
-        <USelect
-          :model-value="scopeField('bsc')"
-          :items="bscOptions"
-          class="w-full"
-          aria-label="Filter by Bible Study Centre"
-          @update:model-value="pickBsc"
-        />
-      </UFormField>
       <UFormField v-if="showCentres" label="Conference Centre">
         <USelect
           :model-value="scopeField('centre')"
@@ -319,6 +310,15 @@ function setTime(patch: Partial<PageTimeSelection>): void {
           class="w-full"
           aria-label="Filter by Conference Centre"
           @update:model-value="pickCentre"
+        />
+      </UFormField>
+      <UFormField v-if="showCentres" label="Bible Study Centre">
+        <USelect
+          :model-value="scopeField('bsc')"
+          :items="bscOptions"
+          class="w-full"
+          aria-label="Filter by Bible Study Centre"
+          @update:model-value="pickBsc"
         />
       </UFormField>
       <UFormField v-if="showTime" label="Period">

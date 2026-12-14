@@ -2,6 +2,7 @@
 import { COLLECTIONS } from '@afc/shared'
 import type { AttendanceSessionRow, BranchSummary, Paginated } from '~/types/portal'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import { formatInt } from '~/utils/format'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -100,7 +101,7 @@ const { data, pending, error, refresh } = await useAsyncData(
 const branches = await useAsyncData('attendance-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
 )
-const zones = await useAsyncData('attendance-sessions-zones', () =>
+const zones = await useAsyncData('service-attendance-zones', () =>
   api.get<Array<{ id: string; name: string }>>('/api/zones'),
 )
 const areas = await useAsyncData('attendance-sessions-areas', () =>
@@ -129,7 +130,7 @@ const activeSessionFilterCount = computed(
 
 /** Session columns (board Dec 2026): toggleable + exported with filters. */
 const sessionColumns: TableColumnDef<AttendanceSessionRow>[] = [
-  { key: 'session', label: 'Session', value: (r) => r.session_name ?? '' },
+  { key: 'session', label: 'Service', value: (r) => r.session_name ?? '' },
   { key: 'date', label: 'Date', value: (r) => r.session_date ?? '' },
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
   { key: 'men', label: 'Men', value: (r) => r.headcount_men ?? 0 },
@@ -137,7 +138,75 @@ const sessionColumns: TableColumnDef<AttendanceSessionRow>[] = [
   { key: 'children', label: 'Children', value: (r) => r.headcount_children ?? 0 },
   { key: 'total', label: 'Total', value: (r) => r.headcount_total ?? 0 },
   { key: 'checked_in', label: 'Checked in', value: (r) => r.records_count },
+  {
+    key: 'newcomers',
+    label: 'Newcomers',
+    defaultVisible: false,
+    value: (r) => r.newcomers_count ?? 0,
+  },
+  {
+    key: 'blessings',
+    label: 'Blessings',
+    defaultVisible: false,
+    value: (r) => r.blessings_count ?? 0,
+  },
+  {
+    key: 'conference',
+    label: 'Conference Centre',
+    defaultVisible: false,
+    value: (r) => (r.conference_centres ?? []).join(', '),
+  },
+  {
+    key: 'bsc',
+    label: 'Bible Study Centre',
+    defaultVisible: false,
+    value: (r) => r.bsc_name ?? '',
+  },
 ]
+
+/** Page footer sums (comma-separated in the table). */
+function pageSum(key: string): number {
+  const rowsNow = rows.value
+  switch (key) {
+    case 'men':
+      return rowsNow.reduce(
+        (sum: number, r: AttendanceSessionRow) => sum + Number(r.headcount_men ?? 0),
+        0,
+      )
+    case 'women':
+      return rowsNow.reduce(
+        (sum: number, r: AttendanceSessionRow) => sum + Number(r.headcount_women ?? 0),
+        0,
+      )
+    case 'children':
+      return rowsNow.reduce(
+        (sum: number, r: AttendanceSessionRow) => sum + Number(r.headcount_children ?? 0),
+        0,
+      )
+    case 'total':
+      return rowsNow.reduce(
+        (sum: number, r: AttendanceSessionRow) => sum + Number(r.headcount_total ?? 0),
+        0,
+      )
+    case 'checked_in':
+      return rowsNow.reduce(
+        (sum: number, r: AttendanceSessionRow) => sum + Number(r.records_count ?? 0),
+        0,
+      )
+    case 'newcomers':
+      return rowsNow.reduce(
+        (sum: number, r: AttendanceSessionRow) => sum + Number(r.newcomers_count ?? 0),
+        0,
+      )
+    case 'blessings':
+      return rowsNow.reduce(
+        (sum: number, r: AttendanceSessionRow) => sum + Number(r.blessings_count ?? 0),
+        0,
+      )
+    default:
+      return 0
+  }
+}
 const {
   visibleKeys: sessionVisibleKeys,
   orderedVisibleColumns: sessionVisibleColumns,
@@ -166,113 +235,88 @@ async function exportSessionsCsv(): Promise<void> {
 }
 
 /** Dashboard strip (AFC-588): figures from list-meta counts, no new backend. */
+function stripFilterParams(): Record<string, string> {
+  return {
+    ...(branch.value !== 'all' ? { branch: branch.value } : {}),
+    ...(zoneId.value ? { zone: zoneId.value } : {}),
+    ...(areaId.value ? { area: areaId.value } : {}),
+    ...(search.value ? { search: search.value } : {}),
+    ...(dateFrom.value ? { date_from: dateFrom.value } : {}),
+    ...(dateTo.value ? { date_to: dateTo.value } : {}),
+  }
+}
+
 async function countSessions(params: Record<string, string>): Promise<number> {
   const res = await api.get<Paginated<AttendanceSessionRow>>('/api/attendance', {
-    query: { page: 1, limit: 1, ...params },
+    query: { page: 1, limit: 1, ...stripFilterParams(), ...params },
   })
   return res.meta.total
 }
 
-const { data: stripCounts } = await useAsyncData('attendance-strip', () =>
-  Promise.all([
-    countSessions({}),
-    countSessions({ session_type: 'sunday_service' }),
-    countSessions({ session_type: 'midweek' }),
-    countSessions({ session_type: 'event' }),
-  ]),
+const { data: stripCounts } = await useAsyncData(
+  'attendance-strip',
+  () =>
+    Promise.all([
+      countSessions({}),
+      countSessions({ session_type: 'sunday_service' }),
+      countSessions({ session_type: 'midweek' }),
+      countSessions({ session_type: 'event', include_event: '1' }),
+    ]),
+  { watch: [branch, zoneId, areaId, search, dateFrom, dateTo] },
 )
-
-/* Branch attendance kiosk (AFC-1403): mint a code for a Sunday/special
-   service and optionally send it to the pastor's WhatsApp. The public page
-   writes the same rows this list reads. */
-const kioskBranch = ref(branch.value !== 'all' ? branch.value : '')
-const kioskDate = ref(new Date().toISOString().slice(0, 10))
-const kioskType = ref<'sunday' | 'special'>('sunday')
-const kioskSaving = ref(false)
-const kioskError = ref('')
-const kioskResult = ref<{
-  code: string
-  link: string
-  service_date: string
-  service_type: string
-  expires_at: string
-  send: { sent: boolean; reason: string } | null
-} | null>(null)
-const kioskCopied = ref(false)
-
-const kioskBranchOptions = computed(() =>
-  (branches.data.value ?? []).map((row) => ({
-    label: `${row.name} (${row.code})`,
-    value: row.id,
-  })),
-)
-
-async function createKioskCode(): Promise<void> {
-  kioskSaving.value = true
-  kioskError.value = ''
-  kioskResult.value = null
-  kioskCopied.value = false
-  try {
-    const response = await api.post<{ data: typeof kioskResult.value }>(
-      '/api/attendance/kiosk-codes',
-      {
-        branch: kioskBranch.value || undefined,
-        service_date: kioskDate.value,
-        service_type: kioskType.value,
-        send: true,
-      },
-    )
-    kioskResult.value = response.data
-  } catch (cause) {
-    const error = cause as { message?: string; fields?: Record<string, string> }
-    kioskError.value =
-      error.fields?.service_date ??
-      error.fields?.branch ??
-      error.message ??
-      'Could not create that kiosk code.'
-  } finally {
-    kioskSaving.value = false
-  }
-}
-
-async function copyKioskLink(): Promise<void> {
-  if (!kioskResult.value) return
-  try {
-    await navigator.clipboard.writeText(kioskResult.value.link)
-    kioskCopied.value = true
-  } catch {
-    kioskCopied.value = false
-  }
-}
 
 const stripItems = computed(() => [
   {
-    label: 'Sessions',
+    label: 'Total attendance',
+    value: aggregates.value ? formatInt(aggregates.value.total) : null,
+    to: servicesLink({}),
+    hint: aggregates.value
+      ? `\u2642 ${formatInt(aggregates.value.men)} \u00b7 \u2640 ${formatInt(aggregates.value.women)} \u00b7 ${formatInt(rows.value.length)} shown`
+      : 'Open filtered list',
+  },
+  {
+    label: 'Services',
     value: stripCounts.value?.[0] ?? null,
-    to: '/attendance?session_type=all',
+    to: servicesLink({}),
     hint: 'Open filtered list',
   },
   {
     label: 'Sunday service',
     value: stripCounts.value?.[1] ?? null,
-    to: '/attendance?session_type=sunday_service',
+    to: servicesLink({ session_type: 'sunday_service' }),
     hint: 'Open filtered list',
   },
   {
     label: 'Midweek',
     value: stripCounts.value?.[2] ?? null,
-    to: '/attendance?session_type=midweek',
+    to: servicesLink({ session_type: 'midweek' }),
     hint: 'Open filtered list',
   },
   {
     label: 'Event sessions',
     value: stripCounts.value?.[3] ?? null,
-    to: '/attendance?session_type=event',
+    to: servicesLink({ session_type: 'event', include_event: '1' }),
     hint: 'Open filtered list',
   },
 ])
 
 const rows = computed(() => data.value?.data ?? [])
+const aggregates = computed(
+  () =>
+    (
+      data.value as {
+        aggregates?: { total: number; men: number; women: number; children: number }
+      } | null
+    )?.aggregates ?? null,
+)
+function servicesLink(params: Record<string, string>): string {
+  const searchParams = new URLSearchParams({
+    view: 'sessions',
+    ...stripFilterParams(),
+    ...params,
+  })
+  return `/attendance?${searchParams.toString()}`
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
@@ -337,7 +381,7 @@ function typeLabel(value: string): string {
 
     <DashboardStrip v-if="view === 'sessions'" :items="stripItems" />
 
-    <div class="mb-3 flex gap-1" role="tablist" aria-label="Report or session list">
+    <div class="mb-3 flex gap-1" role="tablist" aria-label="Report or services list">
       <UButton
         size="sm"
         :color="view === 'report' ? 'primary' : 'neutral'"
@@ -353,7 +397,7 @@ function typeLabel(value: string): string {
         :color="view === 'sessions' ? 'primary' : 'neutral'"
         :variant="view === 'sessions' ? 'solid' : 'ghost'"
         icon="i-lucide-list"
-        label="Session register"
+        label="Services"
         role="tab"
         :aria-selected="view === 'sessions'"
         @click="view = 'sessions'"
@@ -373,105 +417,13 @@ function typeLabel(value: string): string {
     <AttendanceReportView v-if="view === 'report'" />
     <VisitorsListView v-else-if="view === 'newcomers'" />
 
-    <PermissionGate :collection="COLLECTIONS.sundayServices" action="create">
-      <UCard v-if="view === 'sessions'" class="mb-4">
-        <template #header>
-          <div>
-            <h2 class="text-base font-semibold">Branch attendance kiosk</h2>
-            <p class="mt-1 text-sm text-gray-500">
-              Create a no-login link and secret code for a Sunday or special service. The
-              code works only for the branch and date you choose, and expires after 14
-              days.
-            </p>
-          </div>
-        </template>
-        <div class="grid gap-3 sm:grid-cols-4">
-          <UFormField label="Branch">
-            <EntitySelect
-              v-model="kioskBranch"
-              :items="kioskBranchOptions"
-              placeholder="Select branch…"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Service date">
-            <UInput v-model="kioskDate" type="date" class="w-full" />
-          </UFormField>
-          <UFormField label="Service">
-            <USelect
-              v-model="kioskType"
-              :items="[
-                { label: 'Sunday service', value: 'sunday' },
-                { label: 'Special service', value: 'special' },
-              ]"
-              class="w-full"
-            />
-          </UFormField>
-          <div class="flex items-end">
-            <UButton
-              block
-              icon="i-lucide-key-round"
-              label="Create & send code"
-              :loading="kioskSaving"
-              @click="createKioskCode()"
-            />
-          </div>
-        </div>
-
-        <UAlert
-          v-if="kioskError"
-          class="mt-3"
-          color="error"
-          variant="subtle"
-          :description="kioskError"
-        />
-
-        <div
-          v-if="kioskResult"
-          class="mt-3 rounded-xl border border-gray-200 p-3 dark:border-gray-800"
-        >
-          <div class="flex flex-wrap items-center gap-3">
-            <div>
-              <p class="text-xs uppercase tracking-wide text-gray-500">Secret code</p>
-              <p class="font-mono text-lg font-semibold tracking-[0.2em]">
-                {{ kioskResult.code }}
-              </p>
-            </div>
-            <div class="min-w-0 flex-1">
-              <p class="text-xs uppercase tracking-wide text-gray-500">Kiosk link</p>
-              <p class="truncate font-mono text-xs">{{ kioskResult.link }}</p>
-            </div>
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :label="kioskCopied ? 'Copied' : 'Copy link'"
-              icon="i-lucide-copy"
-              @click="copyKioskLink()"
-            />
-          </div>
-          <p class="mt-2 text-xs text-gray-500">
-            {{
-              kioskResult.send && kioskResult.send.sent
-                ? 'Sent to the pastor on WhatsApp.'
-                : kioskResult.send?.reason === 'no_pastor_phone'
-                  ? 'No pastor phone on file — copy the link and send it manually.'
-                  : kioskResult.send?.reason === 'template_pending'
-                    ? 'The WhatsApp template is awaiting Meta approval — copy the link and send it manually for now.'
-                    : 'Copy the link and send it to the pastor.'
-            }}
-          </p>
-        </div>
-      </UCard>
-    </PermissionGate>
-
     <UCard v-if="view === 'sessions'">
       <div class="flex flex-wrap items-center gap-2">
         <UInput
           v-model="searchInput"
           icon="i-lucide-search"
-          placeholder="Search sessions"
-          aria-label="Search attendance sessions"
+          placeholder="Search services"
+          aria-label="Search services"
           class="min-w-56 flex-1"
         />
         <UButton
@@ -553,7 +505,7 @@ function typeLabel(value: string): string {
 
       <EmptyState
         v-else-if="rows.length === 0"
-        title="No attendance sessions match these filters"
+        title="No services match these filters"
         description="Capture the first headcount for this branch."
       >
         <PermissionGate :collection="COLLECTIONS.attendanceSessions" action="create">
@@ -568,7 +520,7 @@ function typeLabel(value: string): string {
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
               <th v-if="sessionColumnVisible('session')" class="px-3 py-2 font-medium">
-                Session
+                Service
               </th>
               <th v-if="sessionColumnVisible('date')" class="px-3 py-2 font-medium">
                 Date
@@ -590,6 +542,18 @@ function typeLabel(value: string): string {
               </th>
               <th v-if="sessionColumnVisible('checked_in')" class="px-3 py-2 font-medium">
                 Checked in
+              </th>
+              <th v-if="sessionColumnVisible('newcomers')" class="px-3 py-2 font-medium">
+                Newcomers
+              </th>
+              <th v-if="sessionColumnVisible('blessings')" class="px-3 py-2 font-medium">
+                Blessings
+              </th>
+              <th v-if="sessionColumnVisible('conference')" class="px-3 py-2 font-medium">
+                Conference Centre
+              </th>
+              <th v-if="sessionColumnVisible('bsc')" class="px-3 py-2 font-medium">
+                Bible Study Centre
               </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
@@ -624,25 +588,43 @@ function typeLabel(value: string): string {
                 {{ session.branch_name || '—' }}
               </td>
               <td v-if="sessionColumnVisible('men')" class="px-3 py-3 tabular-nums">
-                {{ session.headcount_men ?? 0 }}
+                {{ formatInt(session.headcount_men ?? 0) }}
               </td>
               <td v-if="sessionColumnVisible('women')" class="px-3 py-3 tabular-nums">
-                {{ session.headcount_women ?? 0 }}
+                {{ formatInt(session.headcount_women ?? 0) }}
               </td>
               <td v-if="sessionColumnVisible('children')" class="px-3 py-3 tabular-nums">
-                {{ session.headcount_children ?? 0 }}
+                {{ formatInt(session.headcount_children ?? 0) }}
               </td>
               <td
                 v-if="sessionColumnVisible('total')"
                 class="px-3 py-3 font-semibold tabular-nums"
               >
-                {{ session.headcount_total ?? 0 }}
+                {{ formatInt(session.headcount_total ?? 0) }}
               </td>
               <td
                 v-if="sessionColumnVisible('checked_in')"
                 class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
               >
-                {{ session.records_count }}
+                {{ formatInt(session.records_count ?? 0) }}
+              </td>
+              <td v-if="sessionColumnVisible('newcomers')" class="px-3 py-3 tabular-nums">
+                {{ formatInt(session.newcomers_count ?? 0) }}
+              </td>
+              <td v-if="sessionColumnVisible('blessings')" class="px-3 py-3 tabular-nums">
+                {{ formatInt(session.blessings_count ?? 0) }}
+              </td>
+              <td
+                v-if="sessionColumnVisible('conference')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ (session.conference_centres ?? []).join(', ') || '—' }}
+              </td>
+              <td
+                v-if="sessionColumnVisible('bsc')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ session.bsc_name || '—' }}
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton
@@ -651,17 +633,51 @@ function typeLabel(value: string): string {
                   variant="ghost"
                   size="xs"
                   icon="i-lucide-arrow-right"
-                  aria-label="Open session"
+                  aria-label="Open service"
                 />
               </td>
             </tr>
           </tbody>
+          <tfoot>
+            <tr class="border-t border-gray-200 font-semibold dark:border-gray-700">
+              <td v-if="sessionColumnVisible('session')" class="px-3 py-2">Page total</td>
+              <td v-if="sessionColumnVisible('date')" />
+              <td v-if="sessionColumnVisible('branch')" />
+              <td v-if="sessionColumnVisible('men')" class="px-3 py-2 tabular-nums">
+                {{ formatInt(pageSum('men')) }}
+              </td>
+              <td v-if="sessionColumnVisible('women')" class="px-3 py-2 tabular-nums">
+                {{ formatInt(pageSum('women')) }}
+              </td>
+              <td v-if="sessionColumnVisible('children')" class="px-3 py-2 tabular-nums">
+                {{ formatInt(pageSum('children')) }}
+              </td>
+              <td v-if="sessionColumnVisible('total')" class="px-3 py-2 tabular-nums">
+                {{ formatInt(pageSum('total')) }}
+              </td>
+              <td
+                v-if="sessionColumnVisible('checked_in')"
+                class="px-3 py-2 tabular-nums"
+              >
+                {{ formatInt(pageSum('checked_in')) }}
+              </td>
+              <td v-if="sessionColumnVisible('newcomers')" class="px-3 py-2 tabular-nums">
+                {{ formatInt(pageSum('newcomers')) }}
+              </td>
+              <td v-if="sessionColumnVisible('blessings')" class="px-3 py-2 tabular-nums">
+                {{ formatInt(pageSum('blessings')) }}
+              </td>
+              <td v-if="sessionColumnVisible('conference')" />
+              <td v-if="sessionColumnVisible('bsc')" />
+              <td />
+            </tr>
+          </tfoot>
         </table>
       </div>
 
       <div v-if="total > limit" class="mt-4 flex items-center justify-between text-sm">
         <p class="text-gray-500 dark:text-gray-400">
-          {{ total }} sessions · page {{ page }} of {{ pageCount }}
+          {{ total }} services · page {{ page }} of {{ pageCount }}
         </p>
         <div class="flex gap-2">
           <UButton
