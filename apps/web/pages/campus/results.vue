@@ -240,6 +240,19 @@ async function saveResult() {
     </PermissionGate>
 
     <UCard class="mt-4">
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu v-model="resultVisibleKeys" :columns="resultColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingResults"
+          aria-label="Export filtered campus results as CSV"
+          @click="exportResultsCsv"
+        />
+      </div>
+
       <UAlert
         v-if="error"
         color="error"
@@ -259,19 +272,6 @@ async function saveResult() {
       />
 
       <div v-else class="overflow-x-auto">
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
-          <ColumnVisibilityMenu v-model="resultVisibleKeys" :columns="resultColumns" />
-          <UButton
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-download"
-            label="Export CSV"
-            :loading="exportingResults"
-            aria-label="Export filtered campus results as CSV"
-            @click="exportResultsCsv"
-          />
-        </div>
-
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr

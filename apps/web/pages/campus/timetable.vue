@@ -234,6 +234,18 @@ async function saveSlot() {
         />
       </div>
 
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu v-model="slotVisibleKeys" :columns="slotColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          aria-label="Export filtered timetable slots as CSV"
+          @click="exportSlotsCsv"
+        />
+      </div>
+
       <UAlert
         v-if="error"
         class="mt-4"
@@ -258,18 +270,6 @@ async function saveSlot() {
       />
 
       <div v-else class="mt-4 overflow-x-auto">
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
-          <ColumnVisibilityMenu v-model="slotVisibleKeys" :columns="slotColumns" />
-          <UButton
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-download"
-            label="Export CSV"
-            aria-label="Export filtered timetable slots as CSV"
-            @click="exportSlotsCsv"
-          />
-        </div>
-
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr

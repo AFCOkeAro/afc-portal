@@ -689,6 +689,18 @@ watch([approvalsQuery, canApprove], () => {
           <UCheckbox v-model="mine" label="Mine only" name="mine" />
         </div>
 
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <ColumnVisibilityMenu v-model="leaveVisibleKeys" :columns="leaveColumns" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            aria-label="Export filtered leave requests as CSV"
+            @click="exportLeaveCsv(filteredRequests, 'mine')"
+          />
+        </div>
+
         <div v-if="requestsPending" class="mt-8 flex justify-center py-10">
           <UIcon
             name="i-lucide-loader-circle"
@@ -703,30 +715,6 @@ watch([approvalsQuery, canApprove], () => {
         />
 
         <div v-else class="mt-4 overflow-x-auto">
-          <div class="mt-4 flex flex-wrap justify-end gap-2">
-            <ColumnVisibilityMenu v-model="leaveVisibleKeys" :columns="leaveColumns" />
-            <UButton
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-download"
-              label="Export CSV"
-              aria-label="Export filtered approval queue as CSV"
-              @click="exportLeaveCsv(filteredApprovals, 'approvals')"
-            />
-          </div>
-
-          <div class="mt-4 flex flex-wrap justify-end gap-2">
-            <ColumnVisibilityMenu v-model="leaveVisibleKeys" :columns="leaveColumns" />
-            <UButton
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-download"
-              label="Export CSV"
-              aria-label="Export filtered leave requests as CSV"
-              @click="exportLeaveCsv(filteredRequests, 'mine')"
-            />
-          </div>
-
           <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <thead>
               <tr
@@ -899,6 +887,18 @@ watch([approvalsQuery, canApprove], () => {
             :items="statusOptions"
             class="w-full"
             aria-label="Filter by status"
+          />
+        </div>
+
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <ColumnVisibilityMenu v-model="leaveVisibleKeys" :columns="leaveColumns" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            aria-label="Export filtered approval queue as CSV"
+            @click="exportLeaveCsv(filteredApprovals, 'approvals')"
           />
         </div>
 

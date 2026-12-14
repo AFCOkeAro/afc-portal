@@ -242,6 +242,18 @@ async function saveMark() {
         {{ classDate ? `on ${classDate}` : '' }}
       </p>
 
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu v-model="markVisibleKeys" :columns="markColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          aria-label="Export filtered campus attendance marks as CSV"
+          @click="exportMarksCsv"
+        />
+      </div>
+
       <UAlert
         v-if="error"
         class="mt-4"
@@ -262,18 +274,6 @@ async function saveMark() {
       />
 
       <div v-else class="mt-4 overflow-x-auto">
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
-          <ColumnVisibilityMenu v-model="markVisibleKeys" :columns="markColumns" />
-          <UButton
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-download"
-            label="Export CSV"
-            aria-label="Export filtered campus attendance marks as CSV"
-            @click="exportMarksCsv"
-          />
-        </div>
-
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr
