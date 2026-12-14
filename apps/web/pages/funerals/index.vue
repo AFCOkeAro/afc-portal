@@ -94,7 +94,7 @@ const form = ref({
 })
 const branches = ref<Array<{ id: string; name: string }>>([])
 const personSearch = ref('')
-const personResults = ref<Array<{ id: string; label: string }>>([])
+const personResults = ref<Array<{ id: string; label: string; branch: string }>>([])
 const personPending = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -183,14 +183,19 @@ async function searchPeople(term: string): Promise<void> {
     const res = await api.get<{ data: Array<Record<string, unknown>> }>('/api/people', {
       query: { search: term, limit: 8, status: 'active' },
     })
-    personResults.value = (res.data ?? []).map((row) => ({
-      id: String(row.id),
-      label: String(
+    personResults.value = (res.data ?? []).map((row) => {
+      const name = String(
         row.preferred_name ||
           [row.first_name, row.last_name].filter(Boolean).join(' ') ||
           'Someone',
-      ),
-    }))
+      )
+      const suffix = [row.branch_name, row.phone].filter(Boolean).join(' · ')
+      return {
+        id: String(row.id),
+        label: suffix ? `${name} — ${suffix}` : name,
+        branch: typeof row.branch === 'string' ? row.branch : '',
+      }
+    })
   } catch {
     personResults.value = []
   } finally {
@@ -198,9 +203,11 @@ async function searchPeople(term: string): Promise<void> {
   }
 }
 
-function pickPerson(id: string, label: string): void {
+function pickPerson(id: string, label: string, branch?: string): void {
   form.value.person = id
   form.value.deceased_name = label
+  // Auto-fill the branch from the person (board Dec 2026).
+  if (branch) form.value.branch = branch
   personResults.value = []
   personSearch.value = ''
 }
@@ -467,7 +474,7 @@ onMounted(async () => {
                   size="sm"
                   class="w-full justify-start"
                   :label="person.label"
-                  @click="pickPerson(person.id, person.label)"
+                  @click="pickPerson(person.id, person.label, person.branch)"
                 />
               </li>
             </ul>

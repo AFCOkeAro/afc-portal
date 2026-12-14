@@ -12,6 +12,13 @@ export default defineEventHandler(async (event) => {
   requireCan(scope, 'office_minutes', 'read')
 
   const id = String(getRouterParam(event, 'id'))
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'That record was not found in your scope',
+      data: { code: 'not_found' },
+    })
+  }
   let row: Record<string, unknown>
   try {
     row = await findScopedItem<Record<string, unknown>>(

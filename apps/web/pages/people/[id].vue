@@ -565,6 +565,33 @@ function householdRoleLabel(member: {
   return member.household_role?.replace(/_/g, ' ') || 'member'
 }
 
+const addressCoords = computed(() => {
+  const lat = Number(person.value?.address_latitude ?? NaN)
+  const lng = Number(person.value?.address_longitude ?? NaN)
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null
+})
+/** Nigeria-plausible pin (board Dec 2026): stray geocodes from imports or
+ *  place pickers (e.g. a Mexico pin on an Ifo address) must not render. */
+const addressPinPlausible = computed(() => {
+  const c = addressCoords.value
+  if (!c) return false
+  return c.lat >= 4 && c.lat <= 14 && c.lng >= 2.5 && c.lng <= 15.5
+})
+const addressMapEmbed = computed(() => {
+  const c = addressCoords.value
+  if (!c || !addressPinPlausible.value) return null
+  const d = 0.01
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${c.lng - d},${c.lat - d},${c.lng + d},${c.lat + d}&layer=mapnik&marker=${c.lat},${c.lng}`
+})
+const addressMapsLink = computed(() => {
+  const c = addressCoords.value
+  const query =
+    c && addressPinPlausible.value ? `${c.lat},${c.lng}` : person.value?.address || ''
+  return query
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
+    : null
+})
+
 const photoUrl = computed(() =>
   person.value?.photo_file ? `/api/people/${person.value.id}/photo` : null,
 )
@@ -883,8 +910,31 @@ async function toggleStatus(): Promise<void> {
                     class="mt-0.5 size-5 shrink-0 text-gray-400"
                   />
                   <span class="min-w-0 whitespace-pre-line"
-                    ><span class="sr-only">Address: </span
-                    >{{ person.address || '—' }}</span
+                    ><span class="sr-only">Address: </span>{{ person.address || '—' }}
+                    <span v-if="addressMapEmbed" class="mt-2 block">
+                      <iframe
+                        :src="addressMapEmbed"
+                        class="h-40 w-full rounded-lg border border-gray-200 dark:border-gray-700"
+                        loading="lazy"
+                        title="Map of this person's address"
+                      />
+                    </span>
+                    <a
+                      v-if="addressMapsLink"
+                      :href="addressMapsLink"
+                      target="_blank"
+                      rel="noopener"
+                      class="mt-1 inline-flex items-center gap-1 text-xs text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                    >
+                      <UIcon name="i-lucide-external-link" class="size-3" />
+                      Open in Google Maps
+                    </a>
+                    <span
+                      v-else-if="addressCoords"
+                      class="mt-1 block text-xs text-amber-600 dark:text-amber-400"
+                    >
+                      Saved GPS pin looks wrong for this address — check it in Edit.
+                    </span></span
                   >
                 </li>
                 <li

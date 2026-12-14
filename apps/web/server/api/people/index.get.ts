@@ -103,6 +103,12 @@ export default defineEventHandler(async (event) => {
   const limit = Math.min(200, Math.max(1, Number(query.limit) || 25))
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
+  // Multi-token search (board Dec 2026): Directus `search` matches the
+  // whole phrase in one field, so "John Smith" found nobody. Search the
+  // first token server-side, then require every remaining token to appear
+  // somewhere in the person's name/contact fields (either order works).
+  const searchTokens = search ? search.split(/\s+/).filter(Boolean) : []
+  const directusSearch = searchTokens[0] || undefined
   const branch = multiQueryValues(query.branch)
   const sundaySchoolClass =
     typeof query.sunday_school_class === 'string' && query.sunday_school_class !== ''
@@ -404,13 +410,36 @@ export default defineEventHandler(async (event) => {
     ),
     fields: visibleFields(scope, 'people', PERSON_FIELDS),
     sort,
-    page,
-    limit,
-    search: search || undefined,
+    page: searchTokens.length > 1 ? 1 : page,
+    limit: searchTokens.length > 1 ? -1 : limit,
+    search: directusSearch,
   })
 
   const names = await branchNames(event, scope)
-  const rows = result.data.map((row) => {
+  // Apply remaining search tokens in memory (see searchTokens above).
+  let workingData = result.data
+  let workingTotal: number | undefined
+  if (searchTokens.length > 1) {
+    const needles = searchTokens.map((t) => t.toLowerCase())
+    workingData = result.data.filter((row) => {
+      const record = row as unknown as Record<string, unknown>
+      const haystack = [
+        record.first_name,
+        record.last_name,
+        record.preferred_name,
+        record.other_names,
+        record.email,
+        record.phone,
+        record.alternate_phone,
+      ]
+        .map((v) => String(v ?? '').toLowerCase())
+        .join(' ')
+      return needles.every((needle) => haystack.includes(needle))
+    })
+    workingTotal = workingData.length
+    workingData = workingData.slice((page - 1) * limit, page * limit)
+  }
+  const rows = workingData.map((row) => {
     const record = row as unknown as Record<string, unknown>
     return stripHidden(scope, 'people', {
       ...record,
@@ -486,5 +515,9 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  return { data: rows, meta: result.meta }
+  return {
+    data: rows,
+    meta:
+      workingTotal === undefined ? result.meta : { ...result.meta, total: workingTotal },
+  }
 })
