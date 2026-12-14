@@ -253,6 +253,19 @@ async function saveProgress() {
     </PermissionGate>
 
     <UCard class="mt-4">
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu v-model="progressVisibleKeys" :columns="progressColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingProgress"
+          aria-label="Export filtered campus progress records as CSV"
+          @click="exportProgressCsv"
+        />
+      </div>
+
       <UAlert
         v-if="error"
         color="error"
@@ -272,22 +285,6 @@ async function saveProgress() {
       />
 
       <div v-else class="overflow-x-auto">
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
-          <ColumnVisibilityMenu
-            v-model="progressVisibleKeys"
-            :columns="progressColumns"
-          />
-          <UButton
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-download"
-            label="Export CSV"
-            :loading="exportingProgress"
-            aria-label="Export filtered campus progress records as CSV"
-            @click="exportProgressCsv"
-          />
-        </div>
-
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr

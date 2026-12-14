@@ -144,6 +144,22 @@ const total = computed(() => data.value?.meta.total ?? 0)
         {{ total }} student{{ total === 1 ? '' : 's' }} in scope.
       </p>
 
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu
+          v-model="campusStudentVisibleKeys"
+          :columns="campusStudentColumns"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingCampusStudents"
+          aria-label="Export filtered campus students as CSV"
+          @click="exportCampusStudentsCsv"
+        />
+      </div>
+
       <UAlert
         v-if="error"
         class="mt-4"
@@ -164,22 +180,6 @@ const total = computed(() => data.value?.meta.total ?? 0)
       />
 
       <div v-else class="mt-4 overflow-x-auto">
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
-          <ColumnVisibilityMenu
-            v-model="campusStudentVisibleKeys"
-            :columns="campusStudentColumns"
-          />
-          <UButton
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-download"
-            label="Export CSV"
-            :loading="exportingCampusStudents"
-            aria-label="Export filtered campus students as CSV"
-            @click="exportCampusStudentsCsv"
-          />
-        </div>
-
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr
