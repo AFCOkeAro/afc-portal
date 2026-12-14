@@ -87,22 +87,59 @@ export default defineEventHandler(async (event) => {
     data: Record<string, unknown>[]
     meta: { total: number; page: number; limit: number }
   }
+  // Hierarchy rollup (Dec 2026): an explicit zone/area filter includes
+  // branch departments inside it (single-scope rows carry branch only,
+  // zone rows carry zone, area rows carry area), resolved branch-side.
+  let rollupBranchIds: string[] | undefined
+  if (!branch && (zone || area)) {
+    try {
+      const branchRows = await listItems<{ id: string | number }>(
+        event,
+        scope,
+        'branches',
+        {
+          filter: mergeFilters(
+            zone ? { zone: { _eq: zone } } : undefined,
+            area ? { area: { _eq: area } } : undefined,
+          ),
+          fields: ['id'],
+          limit: -1,
+        },
+      )
+      rollupBranchIds = branchRows.data.map((b) => String(b.id))
+    } catch {
+      rollupBranchIds = []
+    }
+  }
+  const levelFilter = branch
+    ? { branch: { _eq: branch } }
+    : zone
+      ? {
+          _or: [
+            { zone: { _eq: zone } },
+            ...(rollupBranchIds && rollupBranchIds.length > 0
+              ? [{ branch: { _in: rollupBranchIds } }]
+              : []),
+          ],
+        }
+      : area
+        ? {
+            _or: [
+              { area: { _eq: area } },
+              ...(rollupBranchIds && rollupBranchIds.length > 0
+                ? [{ branch: { _in: rollupBranchIds } }]
+                : []),
+            ],
+          }
+        : departmentScopeFilter(scope)
+
   const counts = new Map<string, number>()
   try {
     result = await listItems<Record<string, unknown>>(event, scope, 'departments', {
       filter: mergeFilters(
         status ? { status: { _eq: status } } : undefined,
         departmentType ? { department_type: { _eq: departmentType } } : undefined,
-        // An explicit level narrows to that level only (area-wide rows drop
-        // out of a narrowed view by construction). Otherwise the scope
-        // predicate (branch + granted zone/area + fully unscoped) applies.
-        branch
-          ? { branch: { _eq: branch } }
-          : zone
-            ? { zone: { _eq: zone } }
-            : area
-              ? { area: { _eq: area } }
-              : departmentScopeFilter(scope),
+        levelFilter,
       ),
       fields: DEPARTMENT_FIELDS,
       sort: 'name',

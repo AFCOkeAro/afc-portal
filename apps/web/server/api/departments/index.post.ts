@@ -79,7 +79,9 @@ export default defineEventHandler(async (event) => {
       })
     }
     branch = String(row.id)
-    zone = row.zone ? String(row.zone) : null
+    // Single-scope invariant: branch rows carry area denorm only; zone
+    // rollup happens in the list query (branch ∈ zone's branches).
+    zone = null
     placedArea = row.area ? String(row.area) : placedArea
   } else if (!isMinistry && !area) {
     throw createError({

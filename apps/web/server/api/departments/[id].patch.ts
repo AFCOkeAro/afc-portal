@@ -73,7 +73,7 @@ export default defineEventHandler(async (event) => {
         nextBranch,
         { fields: ['id', 'zone', 'area'] },
       )
-      nextZone = branchRow.zone ? String(branchRow.zone) : null
+      nextZone = null
       nextArea = branchRow.area ? String(branchRow.area) : null
     } else if (form.branch === null) {
       nextBranch = null
