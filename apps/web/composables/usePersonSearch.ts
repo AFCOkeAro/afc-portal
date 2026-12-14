@@ -27,14 +27,12 @@ export function usePersonSearch() {
 
   const { data, pending } = useAsyncData(
     () =>
-      term.value.trim()
-        ? api.get<Paginated<PersonRow>>('/api/people', {
-            query: { search: term.value.trim(), limit: 25 },
-          })
-        : Promise.resolve({
-            data: [],
-            meta: { total: 0, page: 1, limit: 25 },
-          }),
+      api.get<Paginated<PersonRow>>('/api/people', {
+        query: {
+          ...(term.value.trim() ? { search: term.value.trim() } : {}),
+          limit: 25,
+        },
+      }),
     { watch: [term] },
   )
 
