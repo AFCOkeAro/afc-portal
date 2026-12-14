@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import type { Paginated } from '~/types/portal'
 
 /**
  * Delivery-log list for staff (AFC-527, US-C2 AC4 + data-model-v4 §5.1).
@@ -78,6 +79,60 @@ const { data, pending, error } = await useAsyncData(
 )
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const deliveryColumns: TableColumnDef<LogRow>[] = [
+  { key: 'message', label: 'Message', value: (r) => r.id ?? '' },
+  { key: 'source', label: 'Source', value: (r) => r.source_kind ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  {
+    key: 'counts',
+    label: 'Counts',
+    value: (r) =>
+      r.recipient_counts
+        ? `${r.recipient_counts.total} total · ${r.recipient_counts.delivered} delivered · ${r.recipient_counts.read} read · ${r.recipient_counts.failed} failed · ${r.recipient_counts.excluded} excluded`
+        : 'counts withheld for this role',
+  },
+  {
+    key: 'created',
+    label: 'Created',
+    defaultVisible: false,
+    value: (r) => r.created_at ?? '',
+  },
+  {
+    key: 'branch',
+    label: 'Branch',
+    defaultVisible: false,
+    value: (r) => r.branch_name ?? '',
+  },
+]
+const {
+  visibleKeys: deliveryVisibleKeys,
+  orderedVisibleColumns: deliveryVisibleColumns,
+  isVisible: deliveryColumnVisible,
+} = useColumnVisibility('delivery-log', deliveryColumns)
+
+const exportingDeliveries = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportDeliveriesCsv(): Promise<void> {
+  exportingDeliveries.value = true
+  try {
+    const all = await fetchAllPages<LogRow>(
+      (page) =>
+        api.get<{ data: LogRow[]; meta: { total: number } }>('/api/communications', {
+          query: { ...query.value, page, limit: 200 },
+        }) as unknown as Promise<Paginated<LogRow>>,
+    )
+    const cols: TableColumnDef<LogRow>[] = deliveryVisibleColumns.value
+    downloadCsv(
+      `delivery-log-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingDeliveries.value = false
+  }
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
@@ -184,7 +239,24 @@ const statusOptions = [
 
       <UCard v-else>
         <template #header>
-          <h2 class="text-base font-semibold" tabindex="-1">Messages ({{ total }})</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-semibold" tabindex="-1">Messages ({{ total }})</h2>
+            <div class="flex gap-2">
+              <ColumnVisibilityMenu
+                v-model="deliveryVisibleKeys"
+                :columns="deliveryColumns"
+              />
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-download"
+                label="Export CSV"
+                :loading="exportingDeliveries"
+                aria-label="Export filtered delivery log as CSV"
+                @click="exportDeliveriesCsv"
+              />
+            </div>
+          </div>
         </template>
         <p v-if="rows.length === 0" class="text-sm text-gray-600 dark:text-gray-300">
           No messages match.
@@ -195,15 +267,29 @@ const statusOptions = [
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Message</th>
-                <th class="px-3 py-2 font-medium">Source</th>
-                <th class="px-3 py-2 font-medium">Status</th>
-                <th class="px-3 py-2 font-medium">Counts</th>
+                <th v-if="deliveryColumnVisible('message')" class="px-3 py-2 font-medium">
+                  Message
+                </th>
+                <th v-if="deliveryColumnVisible('source')" class="px-3 py-2 font-medium">
+                  Source
+                </th>
+                <th v-if="deliveryColumnVisible('status')" class="px-3 py-2 font-medium">
+                  Status
+                </th>
+                <th v-if="deliveryColumnVisible('counts')" class="px-3 py-2 font-medium">
+                  Counts
+                </th>
+                <th v-if="deliveryColumnVisible('created')" class="px-3 py-2 font-medium">
+                  Created
+                </th>
+                <th v-if="deliveryColumnVisible('branch')" class="px-3 py-2 font-medium">
+                  Branch
+                </th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr v-for="row in rows" :key="row.id">
-                <td class="px-3 py-2">
+                <td v-if="deliveryColumnVisible('message')" class="px-3 py-2">
                   <NuxtLink
                     :to="`/communications/${row.id}`"
                     class="font-mono text-teal-700 underline dark:text-teal-300"
@@ -214,11 +300,14 @@ const statusOptions = [
                     {{ row.branch_name ?? 'area-wide' }} · {{ row.created_at }}
                   </p>
                 </td>
-                <td class="px-3 py-2">{{ row.source_kind }}</td>
-                <td class="px-3 py-2">
+                <td v-if="deliveryColumnVisible('source')" class="px-3 py-2">
+                  {{ row.source_kind }}
+                </td>
+                <td v-if="deliveryColumnVisible('status')" class="px-3 py-2">
                   <UBadge color="neutral" variant="subtle">{{ row.status }}</UBadge>
                 </td>
                 <td
+                  v-if="deliveryColumnVisible('counts')"
                   class="px-3 py-2 text-xs tabular-nums text-gray-600 dark:text-gray-300"
                 >
                   <span v-if="row.recipient_counts">
@@ -229,6 +318,18 @@ const statusOptions = [
                     {{ row.recipient_counts.excluded }} excluded
                   </span>
                   <span v-else>counts withheld for this role</span>
+                </td>
+                <td
+                  v-if="deliveryColumnVisible('created')"
+                  class="px-3 py-2 text-xs text-gray-600 dark:text-gray-300"
+                >
+                  {{ row.created_at }}
+                </td>
+                <td
+                  v-if="deliveryColumnVisible('branch')"
+                  class="px-3 py-2 text-gray-600 dark:text-gray-300"
+                >
+                  {{ row.branch_name ?? 'area-wide' }}
                 </td>
               </tr>
             </tbody>

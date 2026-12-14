@@ -78,6 +78,40 @@ watch(programmeId, () => {
 
 const slots = computed(() => data.value?.data ?? [])
 
+/** Table columns (board Dec 2026): toggleable + exported (loaded set). */
+const slotColumns: TableColumnDef<Slot>[] = [
+  { key: 'subject', label: 'Subject', value: (r) => r.subject ?? '' },
+  { key: 'day', label: 'Day', value: (r) => r.day_of_week ?? '' },
+  {
+    key: 'time',
+    label: 'Time',
+    value: (r) => `${String(r.start_time ?? '')} – ${String(r.end_time ?? '')}`,
+  },
+  { key: 'location', label: 'Location', value: (r) => r.location ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  {
+    key: 'facilitator',
+    label: 'Facilitator',
+    defaultVisible: false,
+    value: (r) => r.facilitator ?? '',
+  },
+]
+const {
+  visibleKeys: slotVisibleKeys,
+  orderedVisibleColumns: slotVisibleColumns,
+  isVisible: slotColumnVisible,
+} = useColumnVisibility('campus-timetable', slotColumns)
+
+/** Export the loaded slots with the visible columns. */
+function exportSlotsCsv(): void {
+  const cols: TableColumnDef<Slot>[] = slotVisibleColumns.value
+  downloadCsv(
+    `campus-timetable-${new Date().toISOString().slice(0, 10)}.csv`,
+    cols.map((c) => c.label),
+    slots.value.map((r: Slot) => cols.map((c) => c.value?.(r) ?? '')),
+  )
+}
+
 async function saveSlot() {
   if (!programmeId.value) return
   saving.value = true
@@ -224,16 +258,37 @@ async function saveSlot() {
       />
 
       <div v-else class="mt-4 overflow-x-auto">
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <ColumnVisibilityMenu v-model="slotVisibleKeys" :columns="slotColumns" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            aria-label="Export filtered timetable slots as CSV"
+            @click="exportSlotsCsv"
+          />
+        </div>
+
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Subject</th>
-              <th class="px-3 py-2 font-medium">Day</th>
-              <th class="px-3 py-2 font-medium">Time</th>
-              <th class="px-3 py-2 font-medium">Location</th>
-              <th class="px-3 py-2 font-medium">Status</th>
+              <th v-if="slotColumnVisible('subject')" class="px-3 py-2 font-medium">
+                Subject
+              </th>
+              <th v-if="slotColumnVisible('day')" class="px-3 py-2 font-medium">Day</th>
+              <th v-if="slotColumnVisible('time')" class="px-3 py-2 font-medium">Time</th>
+              <th v-if="slotColumnVisible('location')" class="px-3 py-2 font-medium">
+                Location
+              </th>
+              <th v-if="slotColumnVisible('status')" class="px-3 py-2 font-medium">
+                Status
+              </th>
+              <th v-if="slotColumnVisible('facilitator')" class="px-3 py-2 font-medium">
+                Facilitator
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -242,13 +297,24 @@ async function saveSlot() {
               :key="slot.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">{{ slot.subject }}</td>
-              <td class="px-3 py-3 capitalize">{{ slot.day_of_week ?? '—' }}</td>
-              <td class="px-3 py-3">
+              <td v-if="slotColumnVisible('subject')" class="px-3 py-3">
+                {{ slot.subject }}
+              </td>
+              <td v-if="slotColumnVisible('day')" class="px-3 py-3 capitalize">
+                {{ slot.day_of_week ?? '—' }}
+              </td>
+              <td v-if="slotColumnVisible('time')" class="px-3 py-3">
                 {{ slot.start_time ?? '—' }} – {{ slot.end_time ?? '—' }}
               </td>
-              <td class="px-3 py-3">{{ slot.location ?? '—' }}</td>
-              <td class="px-3 py-3">{{ slot.status }}</td>
+              <td v-if="slotColumnVisible('location')" class="px-3 py-3">
+                {{ slot.location ?? '—' }}
+              </td>
+              <td v-if="slotColumnVisible('status')" class="px-3 py-3">
+                {{ slot.status }}
+              </td>
+              <td v-if="slotColumnVisible('facilitator')" class="px-3 py-3">
+                {{ slot.facilitator ?? '—' }}
+              </td>
             </tr>
           </tbody>
         </table>

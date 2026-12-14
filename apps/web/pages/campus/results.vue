@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import type { Paginated } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -60,6 +61,48 @@ const { data, pending, error, refresh } = await useAsyncData(
 )
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const resultColumns: TableColumnDef<ResultRow>[] = [
+  { key: 'exam', label: 'Exam', value: (r) => r.exam ?? '' },
+  { key: 'year', label: 'Year', value: (r) => r.exam_year ?? '' },
+  { key: 'scores', label: 'Scores / aggregate', value: (r) => scoreSummary(r) },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  { key: 'institution', label: 'Institution', value: (r) => r.institution ?? '' },
+  {
+    key: 'student',
+    label: 'Student',
+    defaultVisible: false,
+    value: (r) => r.campus_student ?? r.person ?? '',
+  },
+]
+const {
+  visibleKeys: resultVisibleKeys,
+  orderedVisibleColumns: resultVisibleColumns,
+  isVisible: resultColumnVisible,
+} = useColumnVisibility('campus-results', resultColumns)
+
+const exportingResults = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportResultsCsv(): Promise<void> {
+  exportingResults.value = true
+  try {
+    const all = await fetchAllPages<ResultRow>(
+      (page) =>
+        api.get<{ data: ResultRow[]; meta: { total: number } }>('/api/campus/results', {
+          query: { ...query.value, page, limit: 200 },
+        }) as unknown as Promise<Paginated<ResultRow>>,
+    )
+    const cols: TableColumnDef<ResultRow>[] = resultVisibleColumns.value
+    downloadCsv(
+      `campus-results-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingResults.value = false
+  }
+}
 
 // Preloaded caller-scoped option list for the searchable student picker.
 // No new endpoints: same list route the students page uses.
@@ -216,16 +259,42 @@ async function saveResult() {
       />
 
       <div v-else class="overflow-x-auto">
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <ColumnVisibilityMenu v-model="resultVisibleKeys" :columns="resultColumns" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            :loading="exportingResults"
+            aria-label="Export filtered campus results as CSV"
+            @click="exportResultsCsv"
+          />
+        </div>
+
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Exam</th>
-              <th class="px-3 py-2 font-medium">Year</th>
-              <th class="px-3 py-2 font-medium">Scores / aggregate</th>
-              <th class="px-3 py-2 font-medium">Status</th>
-              <th class="px-3 py-2 font-medium">Institution</th>
+              <th v-if="resultColumnVisible('exam')" class="px-3 py-2 font-medium">
+                Exam
+              </th>
+              <th v-if="resultColumnVisible('year')" class="px-3 py-2 font-medium">
+                Year
+              </th>
+              <th v-if="resultColumnVisible('scores')" class="px-3 py-2 font-medium">
+                Scores / aggregate
+              </th>
+              <th v-if="resultColumnVisible('status')" class="px-3 py-2 font-medium">
+                Status
+              </th>
+              <th v-if="resultColumnVisible('institution')" class="px-3 py-2 font-medium">
+                Institution
+              </th>
+              <th v-if="resultColumnVisible('student')" class="px-3 py-2 font-medium">
+                Student
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -234,11 +303,27 @@ async function saveResult() {
               :key="row.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3 uppercase">{{ row.exam }}</td>
-              <td class="px-3 py-3">{{ row.exam_year ?? '—' }}</td>
-              <td class="px-3 py-3">{{ scoreSummary(row) }}</td>
-              <td class="px-3 py-3">{{ row.status.replace(/_/g, ' ') }}</td>
-              <td class="px-3 py-3">{{ row.institution ?? '—' }}</td>
+              <td v-if="resultColumnVisible('exam')" class="px-3 py-3 uppercase">
+                {{ row.exam }}
+              </td>
+              <td v-if="resultColumnVisible('year')" class="px-3 py-3">
+                {{ row.exam_year ?? '—' }}
+              </td>
+              <td v-if="resultColumnVisible('scores')" class="px-3 py-3">
+                {{ scoreSummary(row) }}
+              </td>
+              <td v-if="resultColumnVisible('status')" class="px-3 py-3">
+                {{ row.status.replace(/_/g, ' ') }}
+              </td>
+              <td v-if="resultColumnVisible('institution')" class="px-3 py-3">
+                {{ row.institution ?? '—' }}
+              </td>
+              <td
+                v-if="resultColumnVisible('student')"
+                class="px-3 py-3 font-mono text-xs"
+              >
+                {{ row.campus_student ?? row.person ?? '—' }}
+              </td>
             </tr>
           </tbody>
         </table>

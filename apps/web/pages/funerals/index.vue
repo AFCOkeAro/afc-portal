@@ -51,6 +51,22 @@ interface FuneralRow {
 }
 
 const rows = ref<FuneralRow[]>([])
+
+/** CSV export of the loaded funeral cases (the lists are cards, not a
+ *  table, so there are no toggleable columns — export covers all fields). */
+function exportFuneralsCsv(): void {
+  downloadCsv(
+    `funerals-${new Date().toISOString().slice(0, 10)}.csv`,
+    ['Deceased', 'Stage', 'Branch', 'Funeral date', 'Service of songs date'],
+    rows.value.map((r: FuneralRow) => [
+      r.deceased_display ?? '',
+      r.stage ?? '',
+      r.branch_name ?? '',
+      r.funeral_date ?? '',
+      r.service_of_songs_date ?? '',
+    ]),
+  )
+}
 const pending = ref(false)
 const error = ref('')
 const showNew = ref(false)
@@ -260,6 +276,14 @@ onMounted(async () => {
       description="Farewell records for the family: paper trail, programme approval, both days."
     >
       <template #actions>
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          aria-label="Export funeral cases as CSV"
+          @click="exportFuneralsCsv"
+        />
         <PermissionGate :collection="COLLECTIONS.funeralCases" action="create">
           <UButton label="New funeral" icon="i-lucide-plus" @click="showNew = true" />
         </PermissionGate>
