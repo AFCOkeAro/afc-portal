@@ -63,6 +63,20 @@ export default defineEventHandler(async (event) => {
       { fields: ['id', 'branch'] },
     )
     if (!linkBranch && personRow.branch) linkBranch = String(personRow.branch)
+    if (!linkZone && linkBranch) {
+      // Rollup: area-wide departments stamp the member's own zone too.
+      const branchRows = await listItems<{ zone: string | null }>(
+        event,
+        scope,
+        'branches',
+        {
+          filter: { id: { _eq: linkBranch } },
+          fields: ['zone'],
+          limit: 1,
+        },
+      ).catch(() => ({ data: [] as Array<{ zone: string | null }> }))
+      linkZone = branchRows.data[0]?.zone ? String(branchRows.data[0].zone) : null
+    }
 
     existing = await listItems<Record<string, unknown>>(
       event,
