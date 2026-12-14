@@ -75,11 +75,30 @@ const categoryOptions = [
   { label: 'Youth', value: 'youth' },
 ]
 
+const { data: editAreaRows } = await useAsyncData('dept-edit-areas', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/areas'),
+)
+const editAreaOptions = computed(() =>
+  (editAreaRows.value ?? []).map((row) => ({ label: row.name, value: String(row.id) })),
+)
+const { data: editBranchRows } = await useAsyncData('dept-edit-branches', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/branches'),
+)
+const editBranchOptions = computed(() => [
+  { label: 'Area-wide (no branch)', value: '' },
+  ...(editBranchRows.value ?? []).map((row) => ({
+    label: row.name,
+    value: String(row.id),
+  })),
+])
+
 function openEditDept(): void {
   editDeptForm.value = {
     name: department.value?.name ?? '',
     code: (department.value?.code as string | null) ?? '',
     department_type: department.value?.department_type ?? 'group',
+    branch: (department.value?.branch as string | null) ?? '',
+    area: (department.value?.area as string | null) ?? '',
     description: (department.value?.description as string | null) ?? '',
     status: department.value?.status ?? 'active',
   }
@@ -92,6 +111,8 @@ const editDeptForm = ref({
   name: '',
   code: '',
   department_type: 'group',
+  branch: '',
+  area: '',
   description: '',
   status: 'active' as string,
 })
@@ -116,6 +137,11 @@ async function saveEditDept(): Promise<void> {
           ? undefined
           : editDeptForm.value.code.trim().toUpperCase(),
       department_type: editDeptForm.value.department_type,
+      branch: editDeptForm.value.branch === '' ? null : editDeptForm.value.branch,
+      area:
+        editDeptForm.value.branch === '' && editDeptForm.value.area !== ''
+          ? editDeptForm.value.area
+          : null,
       description:
         editDeptForm.value.description.trim() === ''
           ? null
@@ -729,7 +755,7 @@ async function saveLeader(personId: string | null): Promise<void> {
       <UModal
         v-model:open="showEditDept"
         title="Edit department"
-        description="Name, code, category, description and status. Branch, zone and area never move."
+        description="Name, code, category, placement, description and status. Branch departments appear under their zone and area automatically."
       >
         <template #body>
           <div class="space-y-4">
@@ -755,6 +781,27 @@ async function saveLeader(personId: string | null): Promise<void> {
                 v-model="editDeptForm.code"
                 class="w-full uppercase"
                 aria-label="Department code"
+              />
+            </UFormField>
+            <UFormField
+              label="Branch"
+              hint="Branch departments roll up into their zone and area automatically. Leave area-wide to span the area."
+            >
+              <EntitySelect
+                v-model="editDeptForm.branch"
+                :items="editBranchOptions"
+                placeholder="Area-wide (no branch)"
+                class="w-full"
+                aria-label="Department branch"
+              />
+            </UFormField>
+            <UFormField v-if="editDeptForm.branch === ''" label="Area">
+              <EntitySelect
+                v-model="editDeptForm.area"
+                :items="editAreaOptions"
+                placeholder="Select area…"
+                class="w-full"
+                aria-label="Department area"
               />
             </UFormField>
             <UFormField label="Description">

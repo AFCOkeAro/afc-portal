@@ -203,7 +203,7 @@ async function submitGroup(): Promise<void> {
   if (
     groupName.value.trim() === '' ||
     groupCode.value.trim() === '' ||
-    (kind === 'group' && groupArea.value === '')
+    (kind === 'group' && groupArea.value === '' && groupBranch.value === '')
   ) {
     groupIsError.value = true
     groupMessage.value =
@@ -219,7 +219,11 @@ async function submitGroup(): Promise<void> {
       code: groupCode.value.trim().toUpperCase(),
       department_type: kind === 'group' ? 'group' : groupType.value,
       ...(kind === 'group'
-        ? { area: groupArea.value }
+        ? {
+            ...(groupBranch.value !== ''
+              ? { branch: groupBranch.value }
+              : { area: groupArea.value }),
+          }
         : {
             ...(groupBranch.value !== '' ? { branch: groupBranch.value } : {}),
             ...(groupArea.value !== '' ? { area: groupArea.value } : {}),
@@ -362,7 +366,11 @@ const createBranchOptions = computed(() => [
               class="w-full"
             />
           </UFormField>
-          <UFormField v-if="createKind === 'group'" label="Area" required>
+          <UFormField
+            v-if="createKind === 'group'"
+            label="Area"
+            hint="Required only when no branch is chosen (area-wide)"
+          >
             <EntitySelect
               v-model="groupArea"
               :items="areaOptions"
