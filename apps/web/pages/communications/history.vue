@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import type { Paginated } from '~/types/portal'
 import DeliveryLogPanel from '~/components/DeliveryLogPanel.vue'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
@@ -126,6 +127,58 @@ const { data, pending, error, refresh } = await useAsyncData(
 )
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters.
+ *  The expand-details column is always present; the expanded row spans the
+ *  visible columns plus that one. */
+const historyColumns: TableColumnDef<HistoryRow>[] = [
+  { key: 'date', label: 'Date · Time', value: (r) => r.sent_at ?? r.created_at ?? '' },
+  { key: 'recipient', label: 'Recipient', value: (r) => r.contact_value ?? '' },
+  { key: 'platform', label: 'Platform', value: (r) => r.channel ?? '' },
+  {
+    key: 'message',
+    label: 'Message',
+    value: (r) => r.campaign_name ?? r.event_title ?? r.communication_source ?? '',
+  },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  { key: 'delivered', label: 'Delivered', value: (r) => r.delivered_at ?? '' },
+  { key: 'opened', label: 'Opened', value: (r) => r.read_at ?? '' },
+  {
+    key: 'branch',
+    label: 'Branch',
+    defaultVisible: false,
+    value: (r) => r.branch_name ?? '',
+  },
+]
+const {
+  visibleKeys: historyVisibleKeys,
+  orderedVisibleColumns: historyVisibleColumns,
+  isVisible: historyColumnVisible,
+} = useColumnVisibility('communications-history', historyColumns)
+const historyColspan = computed(() => historyVisibleColumns.value.length + 1)
+
+const exportingHistory = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportHistoryCsv(): Promise<void> {
+  exportingHistory.value = true
+  try {
+    const all = await fetchAllPages<HistoryRow>(
+      (page) =>
+        api.get<{ data: HistoryRow[]; meta: { total: number } }>(
+          '/api/communications/history',
+          { query: { ...query.value, page, limit: 200 } },
+        ) as unknown as Promise<Paginated<HistoryRow>>,
+    )
+    const cols: TableColumnDef<HistoryRow>[] = historyVisibleColumns.value
+    downloadCsv(
+      `communications-history-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingHistory.value = false
+  }
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
@@ -291,19 +344,58 @@ const statusOptions = [
           delivered through the portal.
         </p>
         <div v-else class="overflow-x-auto">
+          <div class="mb-4 flex flex-wrap justify-end gap-2">
+            <ColumnVisibilityMenu
+              v-model="historyVisibleKeys"
+              :columns="historyColumns"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              label="Export CSV"
+              :loading="exportingHistory"
+              aria-label="Export filtered message history as CSV"
+              @click="exportHistoryCsv"
+            />
+          </div>
+
           <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <thead>
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
                 <th class="px-3 py-2"><span class="sr-only">Details</span></th>
-                <th class="px-3 py-2 font-medium">Date · Time</th>
-                <th class="px-3 py-2 font-medium">Recipient</th>
-                <th class="px-3 py-2 font-medium">Platform</th>
-                <th class="px-3 py-2 font-medium">Message</th>
-                <th class="px-3 py-2 font-medium">Status</th>
-                <th class="px-3 py-2 font-medium">Delivered</th>
-                <th class="px-3 py-2 font-medium">Opened</th>
+                <th v-if="historyColumnVisible('date')" class="px-3 py-2 font-medium">
+                  Date · Time
+                </th>
+                <th
+                  v-if="historyColumnVisible('recipient')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Recipient
+                </th>
+                <th v-if="historyColumnVisible('platform')" class="px-3 py-2 font-medium">
+                  Platform
+                </th>
+                <th v-if="historyColumnVisible('message')" class="px-3 py-2 font-medium">
+                  Message
+                </th>
+                <th v-if="historyColumnVisible('status')" class="px-3 py-2 font-medium">
+                  Status
+                </th>
+                <th
+                  v-if="historyColumnVisible('delivered')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Delivered
+                </th>
+                <th v-if="historyColumnVisible('opened')" class="px-3 py-2 font-medium">
+                  Opened
+                </th>
+                <th v-if="historyColumnVisible('branch')" class="px-3 py-2 font-medium">
+                  Branch
+                </th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -325,16 +417,20 @@ const statusOptions = [
                       @click="toggleRow(row.id)"
                     />
                   </td>
-                  <td class="whitespace-nowrap px-3 py-2 tabular-nums">
+                  <td
+                    v-if="historyColumnVisible('date')"
+                    class="whitespace-nowrap px-3 py-2 tabular-nums"
+                  >
                     {{ formatDateTime(row.sent_at ?? row.created_at) }}
                   </td>
-                  <td class="px-3 py-2">
+                  <td v-if="historyColumnVisible('recipient')" class="px-3 py-2">
                     {{ row.contact_value ?? 'withheld for this role' }}
                   </td>
-                  <td class="px-3 py-2">
+                  <td v-if="historyColumnVisible('platform')" class="px-3 py-2">
                     <UBadge color="neutral" variant="subtle">{{ row.channel }}</UBadge>
                   </td>
                   <td
+                    v-if="historyColumnVisible('message')"
                     class="max-w-56 truncate px-3 py-2 text-xs text-gray-600 dark:text-gray-300"
                   >
                     {{
@@ -347,7 +443,7 @@ const statusOptions = [
                       {{ row.error_detail }}
                     </p>
                   </td>
-                  <td class="px-3 py-2">
+                  <td v-if="historyColumnVisible('status')" class="px-3 py-2">
                     <NuxtLink
                       :to="`/communications/${row.communication}`"
                       class="underline decoration-dotted"
@@ -357,15 +453,30 @@ const statusOptions = [
                       </UBadge>
                     </NuxtLink>
                   </td>
-                  <td class="whitespace-nowrap px-3 py-2 tabular-nums">
+                  <td
+                    v-if="historyColumnVisible('delivered')"
+                    class="whitespace-nowrap px-3 py-2 tabular-nums"
+                  >
                     {{ formatDateTime(row.delivered_at) }}
                   </td>
-                  <td class="whitespace-nowrap px-3 py-2 tabular-nums">
+                  <td
+                    v-if="historyColumnVisible('opened')"
+                    class="whitespace-nowrap px-3 py-2 tabular-nums"
+                  >
                     {{ formatDateTime(row.read_at) }}
+                  </td>
+                  <td
+                    v-if="historyColumnVisible('branch')"
+                    class="px-3 py-2 text-gray-600 dark:text-gray-300"
+                  >
+                    {{ row.branch_name || '—' }}
                   </td>
                 </tr>
                 <tr v-if="expandedId === row.id">
-                  <td colspan="8" class="bg-gray-50 px-4 py-3 dark:bg-gray-900/60">
+                  <td
+                    :colspan="historyColspan"
+                    class="bg-gray-50 px-4 py-3 dark:bg-gray-900/60"
+                  >
                     <dl class="grid gap-2 text-xs sm:grid-cols-2">
                       <div>
                         <dt class="font-medium text-gray-500 dark:text-gray-400">

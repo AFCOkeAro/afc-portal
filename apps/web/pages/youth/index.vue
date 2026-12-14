@@ -85,6 +85,47 @@ const csvHref = computed(() => {
 })
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const youthColumns: TableColumnDef<YouthRow>[] = [
+  { key: 'youth', label: 'Youth', value: (r) => r.person_name ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'education', label: 'Education', value: (r) => r.education_level ?? '' },
+  { key: 'employment', label: 'Employment', value: (r) => r.employment_status ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  {
+    key: 'leadership',
+    label: 'Leadership role',
+    defaultVisible: false,
+    value: (r) => r.youth_leadership_role ?? '',
+  },
+]
+const {
+  visibleKeys: youthVisibleKeys,
+  orderedVisibleColumns: youthVisibleColumns,
+  isVisible: youthColumnVisible,
+} = useColumnVisibility('youth', youthColumns)
+
+const exportingYouth = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportYouthCsv(): Promise<void> {
+  exportingYouth.value = true
+  try {
+    const all = await fetchAllPages<YouthRow>((page) =>
+      api.get<YouthResponse>('/api/youth', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<YouthRow>[] = youthVisibleColumns.value
+    downloadCsv(
+      `youth-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingYouth.value = false
+  }
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
@@ -262,16 +303,42 @@ const statusOptions = [
       </EmptyState>
 
       <div v-else class="mt-4 overflow-x-auto">
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <ColumnVisibilityMenu v-model="youthVisibleKeys" :columns="youthColumns" />
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-download"
+            label="Export CSV"
+            :loading="exportingYouth"
+            aria-label="Export filtered youth profiles as CSV"
+            @click="exportYouthCsv"
+          />
+        </div>
+
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Youth</th>
-              <th class="px-3 py-2 font-medium">Branch</th>
-              <th class="px-3 py-2 font-medium">Education</th>
-              <th class="px-3 py-2 font-medium">Employment</th>
-              <th class="px-3 py-2 font-medium">Status</th>
+              <th v-if="youthColumnVisible('youth')" class="px-3 py-2 font-medium">
+                Youth
+              </th>
+              <th v-if="youthColumnVisible('branch')" class="px-3 py-2 font-medium">
+                Branch
+              </th>
+              <th v-if="youthColumnVisible('education')" class="px-3 py-2 font-medium">
+                Education
+              </th>
+              <th v-if="youthColumnVisible('employment')" class="px-3 py-2 font-medium">
+                Employment
+              </th>
+              <th v-if="youthColumnVisible('status')" class="px-3 py-2 font-medium">
+                Status
+              </th>
+              <th v-if="youthColumnVisible('leadership')" class="px-3 py-2 font-medium">
+                Leadership role
+              </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -281,7 +348,7 @@ const statusOptions = [
               :key="row.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">
+              <td v-if="youthColumnVisible('youth')" class="px-3 py-3">
                 <NuxtLink
                   :to="`/youth/${row.id}`"
                   class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
@@ -295,17 +362,35 @@ const statusOptions = [
                   {{ row.youth_leadership_role }}
                 </p>
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="youthColumnVisible('branch')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ row.branch_name || '—' }}
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="youthColumnVisible('education')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ row.education_level || '—' }}
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="youthColumnVisible('employment')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ (row.employment_status || '—').replace(/_/g, ' ') }}
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="youthColumnVisible('status')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ row.status }}
+              </td>
+              <td
+                v-if="youthColumnVisible('leadership')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.youth_leadership_role || '—' }}
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton
