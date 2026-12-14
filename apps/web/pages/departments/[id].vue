@@ -92,6 +92,17 @@ const editBranchOptions = computed(() => [
   })),
 ])
 
+const { data: editZoneRows } = await useAsyncData('dept-edit-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones'),
+)
+const editZoneOptions = computed(() => [
+  { label: 'No zone (area-wide)', value: '' },
+  ...(editZoneRows.value ?? []).map((row) => ({
+    label: row.name,
+    value: String(row.id),
+  })),
+])
+
 const { data: parentDeptRows } = await useAsyncData('dept-parent-options', () =>
   api.get<{ data: Array<Record<string, unknown>> }>('/api/departments?limit=100'),
 )
@@ -110,6 +121,7 @@ function openEditDept(): void {
     code: (department.value?.code as string | null) ?? '',
     department_type: department.value?.department_type ?? 'group',
     branch: (department.value?.branch as string | null) ?? '',
+    zone: (department.value?.zone as string | null) ?? '',
     area: (department.value?.area as string | null) ?? '',
     parent_department: (department.value?.parent_department as string | null) ?? '',
     description: (department.value?.description as string | null) ?? '',
@@ -125,6 +137,7 @@ const editDeptForm = ref({
   code: '',
   department_type: 'group',
   branch: '',
+  zone: '',
   area: '',
   parent_department: '',
   description: '',
@@ -152,12 +165,20 @@ async function saveEditDept(): Promise<void> {
           : editDeptForm.value.code.trim().toUpperCase(),
       department_type: editDeptForm.value.department_type,
       branch: editDeptForm.value.branch === '' ? null : editDeptForm.value.branch,
+      zone:
+        editDeptForm.value.branch === ''
+          ? editDeptForm.value.zone === ''
+            ? null
+            : editDeptForm.value.zone
+          : null,
       parent_department:
         editDeptForm.value.parent_department === ''
           ? null
           : editDeptForm.value.parent_department,
       area:
-        editDeptForm.value.branch === '' && editDeptForm.value.area !== ''
+        editDeptForm.value.branch === '' &&
+        editDeptForm.value.zone === '' &&
+        editDeptForm.value.area !== ''
           ? editDeptForm.value.area
           : null,
       description:
@@ -948,7 +969,23 @@ async function saveLeader(personId: string | null): Promise<void> {
                 aria-label="Department branch"
               />
             </UFormField>
-            <UFormField v-if="editDeptForm.branch === ''" label="Area">
+            <UFormField
+              v-if="editDeptForm.branch === ''"
+              label="Zone"
+              hint="Zone placement spans this zone's branches. Leave as no zone for area-wide."
+            >
+              <EntitySelect
+                v-model="editDeptForm.zone"
+                :items="editZoneOptions"
+                placeholder="No zone (area-wide)"
+                class="w-full"
+                aria-label="Department zone"
+              />
+            </UFormField>
+            <UFormField
+              v-if="editDeptForm.branch === '' && editDeptForm.zone === ''"
+              label="Area"
+            >
               <EntitySelect
                 v-model="editDeptForm.area"
                 :items="editAreaOptions"

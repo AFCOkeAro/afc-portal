@@ -12,6 +12,8 @@ import {
   getPortalScope,
   listItems,
   requireCan,
+  requireZoneInScope,
+  scopeZoneIds,
   throwValidation,
   updateItem,
 } from '../../utils/portal'
@@ -82,6 +84,28 @@ export default defineEventHandler(async (event) => {
     // Single-scope invariant: branch rows carry area denorm only; zone
     // rollup happens in the list query (branch ∈ zone's branches).
     zone = null
+    placedArea = row.area ? String(row.area) : placedArea
+  } else if ((form as { zone?: string | null }).zone) {
+    const wantedZone = String((form as { zone?: string | null }).zone)
+    await requireZoneInScope(scope, wantedZone, await scopeZoneIds(event, scope))
+    const row = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'zones',
+      wantedZone,
+      { fields: ['id', 'area'] },
+    ).catch(() => null)
+    if (!row) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'That zone is outside your scope',
+        data: {
+          code: 'zone_out_of_scope',
+          fields: { zone: 'Choose a zone you can see' },
+        },
+      })
+    }
+    zone = String(row.id)
     placedArea = row.area ? String(row.area) : placedArea
   } else if (!isMinistry && !area) {
     throw createError({

@@ -174,7 +174,21 @@ const groupName = ref('')
 const groupCode = ref('')
 const groupDescription = ref('')
 const groupBranch = ref('')
+const groupZone = ref('')
 const groupArea = ref('')
+const groupParent = ref('')
+const { data: parentOptionRows } = await useAsyncData('departments-parent-options', () =>
+  api.get<{ data: Array<Record<string, unknown>> }>('/api/departments?limit=100'),
+)
+const parentOptions = computed(() =>
+  (parentOptionRows.value?.data ?? []).map((row) => ({
+    label: `${String(row.name ?? '')} (${String(row.department_type ?? '')})`,
+    value: String(row.id),
+  })),
+)
+const createZoneOptions = computed(() =>
+  (zones.data.value ?? []).map((row) => ({ label: row.name, value: String(row.id) })),
+)
 const groupType = ref('worship')
 const groupLeader = ref('')
 const groupSaving = ref(false)
@@ -203,12 +217,15 @@ async function submitGroup(): Promise<void> {
   if (
     groupName.value.trim() === '' ||
     groupCode.value.trim() === '' ||
-    (kind === 'group' && groupArea.value === '' && groupBranch.value === '')
+    (kind === 'group' &&
+      groupArea.value === '' &&
+      groupBranch.value === '' &&
+      groupZone.value === '')
   ) {
     groupIsError.value = true
     groupMessage.value =
       kind === 'group'
-        ? 'Name, code and area are required.'
+        ? 'Name, code and a placement (branch, zone or area) are required.'
         : 'Name and code are required.'
     return
   }
@@ -222,12 +239,16 @@ async function submitGroup(): Promise<void> {
         ? {
             ...(groupBranch.value !== ''
               ? { branch: groupBranch.value }
-              : { area: groupArea.value }),
+              : groupZone.value !== ''
+                ? { zone: groupZone.value }
+                : { area: groupArea.value }),
           }
         : {
             ...(groupBranch.value !== '' ? { branch: groupBranch.value } : {}),
+            ...(groupZone.value !== '' ? { zone: groupZone.value } : {}),
             ...(groupArea.value !== '' ? { area: groupArea.value } : {}),
           }),
+      ...(groupParent.value !== '' ? { parent_department: groupParent.value } : {}),
       description:
         groupDescription.value.trim() === '' ? null : groupDescription.value.trim(),
       leader_person: groupLeader.value === '' ? null : groupLeader.value,
@@ -238,7 +259,9 @@ async function submitGroup(): Promise<void> {
     groupCode.value = ''
     groupDescription.value = ''
     groupBranch.value = ''
+    groupZone.value = ''
     groupArea.value = ''
+    groupParent.value = ''
     groupLeader.value = ''
     showCreate.value = false
     await refreshDepartments()
@@ -358,18 +381,31 @@ const createBranchOptions = computed(() => [
           <UFormField v-if="createKind === 'ministry'" label="Ministry type" required>
             <USelect v-model="groupType" :items="ministryTypeOptions" class="w-full" />
           </UFormField>
-          <UFormField label="Branch" :required="false" hint="Blank = area-wide">
+          <UFormField label="Branch" :required="false" hint="Blank = zone or area-wide">
             <EntitySelect
               v-model="groupBranch"
               :items="createBranchOptions"
-              placeholder="Area-wide (no branch)"
+              placeholder="No branch (zone/area-wide)"
               class="w-full"
             />
           </UFormField>
           <UFormField
-            v-if="createKind === 'group'"
+            v-if="groupBranch === ''"
+            label="Zone"
+            hint="Zone placement spans this zone's branches. Blank = area-wide."
+          >
+            <EntitySelect
+              v-model="groupZone"
+              :items="createZoneOptions"
+              placeholder="No zone (area-wide)"
+              class="w-full"
+              aria-label="Department zone"
+            />
+          </UFormField>
+          <UFormField
+            v-if="createKind === 'group' && groupZone === ''"
             label="Area"
-            hint="Required only when no branch is chosen (area-wide)"
+            hint="Required only when no branch or zone is chosen (area-wide)"
           >
             <EntitySelect
               v-model="groupArea"
@@ -378,12 +414,28 @@ const createBranchOptions = computed(() => [
               class="w-full"
             />
           </UFormField>
-          <UFormField v-else label="Area" hint="Optional when a branch is set">
+          <UFormField
+            v-else-if="groupBranch === '' && groupZone === ''"
+            label="Area"
+            hint="Optional when a branch or zone is set"
+          >
             <EntitySelect
               v-model="groupArea"
               :items="areaOptions"
               placeholder="Select area…"
               class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Parent department (level above)"
+            hint="Optional — link a branch group to its zone group, and a zone group to the area group."
+          >
+            <EntitySelect
+              v-model="groupParent"
+              :items="parentOptions"
+              placeholder="No parent department"
+              class="w-full"
+              aria-label="Parent department"
             />
           </UFormField>
           <UFormField label="Description">

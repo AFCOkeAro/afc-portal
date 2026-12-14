@@ -78,7 +78,7 @@ export default defineEventHandler(async (event) => {
       nextArea = branchRow.area ? String(branchRow.area) : null
     } else if (form.branch === null) {
       nextBranch = null
-      nextZone = form.zone ?? deptZone
+      nextZone = form.zone !== undefined ? form.zone : deptZone
       if (nextZone) {
         await requireZoneInScope(scope, nextZone, await scopeZoneIds(event, scope))
         const zoneRow = await findScopedItem<Record<string, unknown>>(

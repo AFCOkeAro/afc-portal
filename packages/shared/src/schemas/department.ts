@@ -67,8 +67,9 @@ export type DepartmentMemberUnlink = z.infer<typeof departmentMemberUnlinkSchema
  */
 export const departmentGroupCreateSchema = z.object({
   name: z.string().trim().min(1, 'Name the group').max(200),
-  /** Branch-based group (Dec 2026): branch xor area-wide placement. */
+  /** Branch-based group (Dec 2026): branch xor zone xor area placement. */
   branch: uuidSchema.nullable().optional(),
+  zone: uuidSchema.nullable().optional(),
   code: z
     .string()
     .trim()
@@ -97,6 +98,7 @@ export const departmentMinistryCreateSchema = z.object({
     .regex(/^[A-Z0-9][A-Z0-9-]*$/, 'Code uses capitals, digits and dashes'),
   department_type: z.enum(DEPARTMENT_MINISTRY_TYPES),
   branch: uuidSchema.nullable().optional(),
+  zone: uuidSchema.nullable().optional(),
   area: uuidSchema.optional(),
   description: z.string().trim().max(2000).optional(),
   leader_person: uuidSchema.optional(),
