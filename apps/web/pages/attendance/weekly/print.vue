@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatInt } from '~/utils/format'
+
 definePageMeta({ layout: 'public' })
 
 const api = useApi()
@@ -19,6 +21,7 @@ interface PrintRow {
   total: number | null
 }
 interface PrintService {
+  centre_label?: string | null
   service_key: string
   session_name: string | null
   held: boolean
@@ -227,7 +230,33 @@ function newcomersTotal(sheet: PrintSheet): number {
           >
         </p>
 
-        <!-- Sunday School (incl. Prayer Room at the top) -->
+        <!-- Prayer Room (own section, board Dec 2026) -->
+        <template v-if="serviceByKey(sheet, 'prayer_room')">
+          <h3>PRAYER ROOM</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Male</th>
+                <th>Female</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in serviceByKey(sheet, 'prayer_room')!.rows"
+                :key="row.category"
+              >
+                <td>{{ row.label }}</td>
+                <td>{{ row.male ?? '—' }}</td>
+                <td>{{ row.female ?? '—' }}</td>
+                <td>{{ formatInt(rowTotal(row)) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </template>
+
+        <!-- Sunday School Service -->
         <template v-if="serviceByKey(sheet, 'sunday_school')">
           <h3>SUNDAY SCHOOL SERVICE</h3>
           <table>
@@ -306,7 +335,12 @@ function newcomersTotal(sheet: PrintSheet): number {
         >
           <template v-if="serviceByKey(sheet, key)">
             <h3>{{ serviceByKey(sheet, key)!.session_name?.toUpperCase() }}</h3>
-            <p v-if="serviceByKey(sheet, key)!.held === false">Not held this Sunday.</p>
+            <p v-if="serviceByKey(sheet, key)!.special_note === 'Extended Sunday School'">
+              Extended Sunday School — shares the Sunday School attendance above.
+            </p>
+            <p v-else-if="serviceByKey(sheet, key)!.held === false">
+              Not held this Sunday.
+            </p>
             <table v-else>
               <thead>
                 <tr>
@@ -365,30 +399,31 @@ function newcomersTotal(sheet: PrintSheet): number {
           </template>
         </template>
 
-        <!-- Previous Wednesday Bible Study -->
-        <template v-if="sheet.previousBibleStudy?.services?.[0]">
+        <!-- Previous Wednesday Bible Study (per centre) -->
+        <template
+          v-for="(bibleSvc, bIdx) in sheet.previousBibleStudy?.services ?? []"
+          :key="bIdx"
+        >
           <h3>
-            BIBLE STUDY —
-            {{ formatDate(sheet.previousBibleStudy.service_date) }}
+            BIBLE STUDY — {{ bibleSvc.centre_label || 'Church' }} ·
+            {{ formatDate(sheet.previousBibleStudy!.service_date) }}
           </h3>
-          <table>
+          <p v-if="bibleSvc.held === false">Not held.</p>
+          <table v-else>
             <thead>
               <tr>
-                <th>Centre</th>
+                <th>Group</th>
                 <th>Male</th>
                 <th>Female</th>
                 <th>Total</th>
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="row in sheet.previousBibleStudy.services[0].rows"
-                :key="row.category"
-              >
+              <tr v-for="row in bibleSvc.rows" :key="row.category">
                 <td>{{ row.label }}</td>
                 <td>{{ row.male ?? '—' }}</td>
                 <td>{{ row.female ?? '—' }}</td>
-                <td>{{ rowTotal(row) }}</td>
+                <td>{{ formatInt(rowTotal(row)) }}</td>
               </tr>
             </tbody>
           </table>

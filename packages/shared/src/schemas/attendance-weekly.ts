@@ -13,6 +13,7 @@ export const ATTENDANCE_SPECIAL_PROGRAMS = [
 /** Service rows on a weekly sheet (board Dec 2026). Prayer Room counts
  *  ride on the Sunday School session as prayer_0730/prayer_0830 rows. */
 export const ATTENDANCE_SERVICE_KEYS = [
+  'prayer_room',
   'sunday_school',
   'elementary',
   'devotional_children',
@@ -38,6 +39,11 @@ export const attendanceSheetServiceSchema = z.object({
   held: z.boolean().default(true),
   is_special: z.boolean().default(false),
   special_note: z.string().trim().max(500).nullable().optional(),
+  /** Bible Study centre (BSC id) this entry belongs to; null = Church. */
+  centre_id: uuidSchema.nullable().optional(),
+  centre_label: z.string().trim().max(160).nullable().optional(),
+  /** Adults Devotional taken as extended Sunday School (shares its counts). */
+  extended_sunday_school: z.boolean().optional(),
   rows: z.array(attendanceSheetRowSchema).max(200).default([]),
 })
 

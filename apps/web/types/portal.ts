@@ -271,6 +271,10 @@ export interface EventDetail extends EventRow {
 export interface AttendanceSessionRow extends AttendanceSession {
   branch_name: string | null
   records_count: number
+  newcomers_count?: number
+  blessings_count?: number
+  conference_centres?: string[]
+  bsc_name?: string | null
 }
 
 export interface ServiceRow extends SundayService {
@@ -601,6 +605,7 @@ export interface AttendanceReportCompare extends AttendanceReportTotals {
   from: string
   to: string
   has_data: boolean
+  mode?: 'prior_year' | 'previous_period'
 }
 
 export interface AttendanceReport {

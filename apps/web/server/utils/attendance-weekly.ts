@@ -28,6 +28,12 @@ export interface WeeklyServiceDef {
 
 export const WEEKLY_SERVICES: WeeklyServiceDef[] = [
   {
+    key: 'prayer_room',
+    label: 'Prayer Room',
+    sessionType: 'prayer_room',
+    sessionName: 'Prayer Room',
+  },
+  {
     key: 'sunday_school',
     label: 'Sunday School Service',
     sessionType: 'sunday_school',
@@ -38,12 +44,6 @@ export const WEEKLY_SERVICES: WeeklyServiceDef[] = [
     label: 'Elementary Service',
     sessionType: 'elementary',
     sessionName: 'Elementary Service',
-  },
-  {
-    key: 'devotional_children',
-    label: 'Children Devotional Service',
-    sessionType: 'devotional',
-    sessionName: 'Children Devotional Service',
   },
   {
     key: 'devotional_adults',
@@ -67,7 +67,15 @@ export const WEEKLY_SERVICES: WeeklyServiceDef[] = [
 
 export type WeeklyAccess =
   | { via: 'staff'; scope: PortalScope; token: string; userId: string | null }
-  | { via: 'pin'; branchId: string; token: string }
+  | {
+      via: 'pin'
+      pinKind: 'branch' | 'zone'
+      /** Branch the PIN may RECORD for (its own, or the chosen home branch). */
+      branchId: string
+      /** Zone the PIN belongs to (zone PINs only): view spans the zone. */
+      zoneId: string | null
+      token: string
+    }
 
 function serverToken(event: H3Event): string {
   return String(useRuntimeConfig(event).directusServerToken ?? '')
@@ -95,39 +103,84 @@ export function verifyAttendancePin(
   return actual.length === expected.length && timingSafeEqual(actual, expected)
 }
 
-export function signBranchCookie(event: H3Event, branchId: string): string {
+function signPinPayload(event: H3Event, payload: string): string {
   const exp = Date.now() + 30 * 24 * 3600_000
-  const payload = `${branchId}.${exp}`
-  const signature = createHmac('sha256', pinSecret(event)).update(payload).digest('hex')
-  return `${payload}.${signature}`
+  const full = `${payload}.${exp}`
+  const signature = createHmac('sha256', pinSecret(event)).update(full).digest('hex')
+  return `${full}.${signature}`
+}
+
+export function signBranchCookie(event: H3Event, branchId: string): string {
+  return signPinPayload(event, `b:${branchId}`)
+}
+
+export function signZoneCookie(
+  event: H3Event,
+  zoneId: string,
+  recordBranchId: string,
+): string {
+  return signPinPayload(event, `z:${zoneId}:${recordBranchId}`)
+}
+
+export interface PinCookieClaims {
+  pinKind: 'branch' | 'zone'
+  branchId: string
+  zoneId: string | null
 }
 
 export function verifyBranchCookie(
   event: H3Event,
   value: string | undefined,
-): string | null {
+): PinCookieClaims | null {
   if (!value) return null
-  const [branchId, expText, signature] = value.split('.')
-  if (!branchId || !expText || !signature) return null
+  const parts = value.split('.')
+  if (parts.length !== 3) return null
+  const [payload, expText, signature] = parts as [string, string, string]
   const exp = Number(expText)
   if (!Number.isFinite(exp) || exp < Date.now()) return null
   const expected = createHmac('sha256', pinSecret(event))
-    .update(`${branchId}.${expText}`)
+    .update(`${payload}.${expText}`)
     .digest('hex')
   const a = Buffer.from(signature)
   const b = Buffer.from(expected)
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null
-  return branchId
+  const bits = payload.split(':')
+  if (bits[0] === 'b' && bits[1]) {
+    return { pinKind: 'branch', branchId: bits[1], zoneId: null }
+  }
+  if (bits[0] === 'z' && bits[1] && bits[2]) {
+    return { pinKind: 'zone', branchId: bits[2], zoneId: bits[1] }
+  }
+  return null
 }
 
-export function setBranchCookie(event: H3Event, branchId: string): void {
-  setCookie(event, ATTENDANCE_PIN_COOKIE, signBranchCookie(event, branchId), {
+function setPinCookie(event: H3Event, value: string): void {
+  setCookie(event, ATTENDANCE_PIN_COOKIE, value, {
     httpOnly: true,
     sameSite: 'lax',
     path: '/',
     maxAge: 30 * 24 * 3600,
     secure: process.env.NODE_ENV === 'production',
   })
+}
+
+export function setBranchCookie(event: H3Event, branchId: string): void {
+  setPinCookie(event, signBranchCookie(event, branchId))
+}
+
+export function setZoneCookie(
+  event: H3Event,
+  zoneId: string,
+  recordBranchId: string,
+): void {
+  setPinCookie(event, signZoneCookie(event, zoneId, recordBranchId))
+}
+
+/** One-time shareable code (admin generates, ushers reuse it weekly). */
+export function generateAttendancePin(): string {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+  const bytes = randomBytes(6)
+  return [...bytes].map((b) => alphabet[b % alphabet.length]).join('')
 }
 
 export function clearBranchCookie(event: H3Event): void {
@@ -153,23 +206,35 @@ export async function resolveWeeklyAccess(event: H3Event): Promise<WeeklyAccess 
   } catch {
     // No staff session (or unscoped): fall through to the PIN cookie.
   }
-  const branchId = verifyBranchCookie(event, getCookie(event, ATTENDANCE_PIN_COOKIE))
-  if (branchId) {
-    return { via: 'pin', branchId, token: serverToken(event) }
+  const claims = verifyBranchCookie(event, getCookie(event, ATTENDANCE_PIN_COOKIE))
+  if (claims) {
+    return {
+      via: 'pin',
+      pinKind: claims.pinKind,
+      branchId: claims.branchId,
+      zoneId: claims.zoneId,
+      token: serverToken(event),
+    }
   }
   return null
 }
 
-export function assertWeeklyBranchAccess(access: WeeklyAccess, branchId: string): void {
+export function assertWeeklyBranchAccess(
+  access: WeeklyAccess,
+  branchId: string,
+  mode: 'edit' | 'view' = 'edit',
+): void {
   if (access.via === 'pin') {
-    if (access.branchId !== branchId) {
-      throw createError({
-        statusCode: 403,
-        statusMessage: 'This PIN is for a different branch',
-        data: { code: 'branch_mismatch' },
-      })
-    }
-    return
+    if (access.branchId === branchId) return
+    if (access.pinKind === 'zone' && mode === 'view') return
+    throw createError({
+      statusCode: 403,
+      statusMessage:
+        access.pinKind === 'zone'
+          ? 'A zone code records only for its own branch — coordinated branches are view-only'
+          : 'This PIN is for a different branch',
+      data: { code: 'branch_mismatch' },
+    })
   }
   if (!access.scope.isArea && !access.scope.branchIds.includes(branchId)) {
     throw createError({
@@ -281,4 +346,32 @@ export function legacyHeadcounts(
 
 export function hashPinForLog(pin: string): string {
   return createHash('sha256').update(pin).digest('hex').slice(0, 8)
+}
+
+/**
+ * View-scope check for zone PINs: the branch must belong to the PIN's
+ * zone. Staff/branch PINs use the sync assert above.
+ */
+export async function assertWeeklyViewAccess(
+  event: H3Event,
+  access: WeeklyAccess,
+  branchId: string,
+): Promise<void> {
+  if (access.via === 'pin' && access.pinKind === 'zone' && access.branchId !== branchId) {
+    const row = await weeklyFetch<{ data: { zone: string | null } }>(
+      event,
+      access.token,
+      `/items/branches/${branchId}`,
+      { query: { fields: 'zone' } },
+    ).catch(() => null)
+    if (!row?.data?.zone || String(row.data.zone) !== access.zoneId) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'That branch is outside this zone code',
+        data: { code: 'branch_out_of_scope' },
+      })
+    }
+    return
+  }
+  assertWeeklyBranchAccess(access, branchId, 'view')
 }

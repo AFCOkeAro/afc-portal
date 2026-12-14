@@ -31,6 +31,9 @@ interface ServiceState {
   held: boolean
   is_special: boolean
   special_note: string
+  centre_id?: string | null
+  centre_label?: string | null
+  extended?: boolean
   rows: SheetRow[]
 }
 interface LoadedSheet {
@@ -49,8 +52,12 @@ interface LoadedSheet {
   other_count: number | null
   ssClasses: Array<{ id: string; class_name: string }>
   bibleStudyCentres: Array<{ id: string; name: string }>
+  isConferenceCentreBranch?: boolean
   services: Array<{
     service_key: string
+    centre_id?: string | null
+    centre_label?: string | null
+    extended_sunday_school?: boolean
     held: boolean
     is_special: boolean
     special_note: string | null
@@ -102,6 +109,20 @@ function defaultDateFor(k: string): string {
 }
 
 const branchId = ref('')
+const accessPinKind = ref<string | null>(null)
+const recordBranchId = ref<string | null>(null)
+const sheetIsConferenceBranch = ref(false)
+const selectedIsConferenceBranch = computed(
+  () =>
+    accessBranches.value.find((b: AccessBranch) => b.id === branchId.value)
+      ?.isConferenceCentre === true || sheetIsConferenceBranch.value,
+)
+const canEditSheet = computed(() => {
+  if (accessVia.value === 'staff' || accessPinKind.value === 'branch') return true
+  if (accessPinKind.value === 'zone')
+    return Boolean(recordBranchId.value && branchId.value === recordBranchId.value)
+  return false
+})
 const serviceDate = ref(defaultDateFor(kind.value))
 const specialProgram = ref('wedding')
 const specialNote = ref('')
@@ -126,21 +147,8 @@ function emptyRow(category: string, label: string): SheetRow {
 
 function defaultServices(k: string): ServiceState[] {
   if (k === 'bible_study') {
-    return [
-      {
-        service_key: 'bible_study',
-        label: 'Bible Study (Wednesday)',
-        held: true,
-        is_special: false,
-        special_note: '',
-        rows: [
-          emptyRow('centre:church', 'Church'),
-          ...bibleStudyCentres.value.map((c: { id: string; name: string }) =>
-            emptyRow(`centre:${c.id}`, c.name),
-          ),
-        ],
-      },
-    ]
+    // Bible Study sections render from bibleSections (per centre) below.
+    return []
   }
   if (k === 'special') {
     return [
@@ -161,7 +169,8 @@ function defaultServices(k: string): ServiceState[] {
   const capability = (
     key: string,
     label: string,
-    firstLabel = 'Adults',
+    childLabel = 'Children',
+    withNewcomers = true,
   ): ServiceState => ({
     service_key: key,
     label,
@@ -169,15 +178,20 @@ function defaultServices(k: string): ServiceState[] {
     is_special: false,
     special_note: '',
     rows: [
-      emptyRow(
-        firstLabel === 'Adults / Teachers' ? 'adults_teachers' : 'adults',
-        firstLabel,
-      ),
-      emptyRow('children', 'Children'),
-      emptyRow('newcomers', 'Newcomers'),
+      emptyRow('adults', 'Adults'),
+      emptyRow('children', childLabel),
+      ...(withNewcomers ? [emptyRow('newcomers', 'Newcomers')] : []),
     ],
   })
   return [
+    {
+      service_key: 'prayer_room',
+      label: 'Prayer Room',
+      held: true,
+      is_special: false,
+      special_note: '',
+      rows: [emptyRow('prayer_0730', '7:30 AM'), emptyRow('prayer_0830', '8:30 AM')],
+    },
     {
       service_key: 'sunday_school',
       label: 'Sunday School Service',
@@ -185,8 +199,6 @@ function defaultServices(k: string): ServiceState[] {
       is_special: false,
       special_note: '',
       rows: [
-        emptyRow('prayer_0730', 'Prayer Room — 7:30 AM'),
-        emptyRow('prayer_0830', 'Prayer Room — 8:30 AM'),
         emptyRow('teachers', 'Teachers'),
         ...ssClasses.value.map((c: { id: string; class_name: string }) =>
           emptyRow(`class:${c.id}`, c.class_name),
@@ -195,10 +207,9 @@ function defaultServices(k: string): ServiceState[] {
       ],
     },
     capability('elementary', 'Elementary Service'),
-    capability('devotional_children', 'Children Devotional Service', 'Adults / Teachers'),
     capability('devotional_adults', 'Adults Devotional Service'),
-    capability('youth', 'Young People Service'),
-    capability('revival', 'Evening Revival and Evangelistic Service'),
+    capability('youth', 'Young People Service', 'Youths', false),
+    capability('revival', 'Evening Revival and Evangelistic Service', 'Children', false),
   ]
 }
 
@@ -217,11 +228,256 @@ function serviceTotal(service: ServiceState): number {
     .reduce((sum, r) => sum + rowTotal(r), 0)
 }
 
-function numOrNull(value: string): number | null {
-  const trimmed = value.trim()
+function numOrNull(value: string | number | null | undefined): number | null {
+  const trimmed = String(value ?? '').trim()
   if (trimmed === '') return null
   const num = Number(trimmed)
   return Number.isFinite(num) ? Math.round(num) : null
+}
+
+/** Custom Sunday School class rows (board Dec 2026): level + age group +
+ * gender (one or both) + language compose the row label. */
+interface CustomSsRow {
+  uid: string
+  level: string
+  ageGroup: string
+  gender: string
+  language: string
+}
+const customSsRows = ref<CustomSsRow[]>([])
+const SS_LEVEL_OPTIONS = [
+  { label: 'Elementary', value: 'Elementary' },
+  { label: 'Junior', value: 'Junior' },
+  { label: 'Senior', value: 'Senior' },
+]
+const SS_GENDER_OPTIONS = [
+  { label: 'Male and Female', value: 'Male and Female' },
+  { label: 'Male only', value: 'Male' },
+  { label: 'Female only', value: 'Female' },
+]
+const SS_LANGUAGE_OPTIONS = [
+  { label: 'English', value: 'English' },
+  { label: 'Yoruba', value: 'Yoruba' },
+  { label: 'Igbo', value: 'Igbo' },
+  { label: 'Sign Language', value: 'Sign Language' },
+  { label: 'Other', value: 'Other' },
+]
+function customSsLabel(row: CustomSsRow): string {
+  return [row.level, row.ageGroup || 'All ages', row.gender, row.language]
+    .filter(Boolean)
+    .join(' · ')
+}
+function addCustomSsRow(): void {
+  customSsRows.value.push({
+    uid: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    level: 'Elementary',
+    ageGroup: '',
+    gender: 'Male and Female',
+    language: 'English',
+  })
+  syncCustomSsRows()
+}
+function removeCustomSsRow(uid: string): void {
+  customSsRows.value = customSsRows.value.filter((r: CustomSsRow) => r.uid !== uid)
+  syncCustomSsRows()
+}
+function syncCustomSsRows(): void {
+  const ss = services.value.find(
+    (svc: ServiceState) => svc.service_key === 'sunday_school',
+  )
+  if (!ss) return
+  ss.rows = ss.rows.filter((r: SheetRow) => !r.category.startsWith('class:custom-'))
+  const newcomersIdx = ss.rows.findIndex((r: SheetRow) => r.category === 'newcomers')
+  const customs = customSsRows.value.map((meta: CustomSsRow) => ({
+    category: `class:custom-${meta.uid}`,
+    label: customSsLabel(meta),
+    male: '',
+    female: '',
+    total: '',
+  }))
+  if (newcomersIdx >= 0) ss.rows.splice(newcomersIdx, 0, ...customs)
+  else ss.rows.push(...customs)
+}
+function parseCustomSsLabel(label: string): Omit<CustomSsRow, 'uid'> {
+  const parts = label.split(' · ').map((part) => part.trim())
+  return {
+    level: SS_LEVEL_OPTIONS.some((o) => o.value === parts[0])
+      ? (parts[0] as string)
+      : 'Elementary',
+    ageGroup: parts[1] && parts[1] !== 'All ages' ? parts[1] : '',
+    gender: SS_GENDER_OPTIONS.some((o) => o.value === parts[2])
+      ? (parts[2] as string)
+      : 'Male and Female',
+    language: SS_LANGUAGE_OPTIONS.some((o) => o.value === parts[3])
+      ? (parts[3] as string)
+      : 'English',
+  }
+}
+
+/** Extended Sunday School: Adults Devotional shares SS attendance. */
+function setExtended(service: ServiceState, value: boolean): void {
+  service.extended = value
+  if (value) {
+    service.held = false
+    service.is_special = true
+    service.special_note = 'Extended Sunday School'
+  }
+}
+
+const totalNewcomers = computed(() =>
+  services.value
+    .filter((svc: ServiceState) => svc.held && !svc.extended)
+    .reduce(
+      (sum: number, svc: ServiceState) =>
+        sum +
+        svc.rows
+          .filter((r: SheetRow) => r.category === 'newcomers')
+          .reduce((acc: number, r: SheetRow) => acc + rowTotal(r), 0),
+      0,
+    ),
+)
+
+/** Bible Study per-centre sections (board Dec 2026): Church + every BSC,
+ * Teachers/Adults/Children each. Previous Wednesday rides the Sunday sheet. */
+interface BibleSection {
+  centre_id: string | null
+  label: string
+  held: boolean
+  rows: SheetRow[]
+}
+const bibleSections = ref<BibleSection[]>([])
+const bibleLoadedId = ref<string | null>(null)
+const bibleSnapshot = ref('')
+const bibleDirty = ref(true)
+
+function formatSheetDate(value: string): string {
+  const d = new Date(`${value}T00:00:00`)
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString()
+}
+function previousWednesdayIso(fromIso: string): string {
+  const d = new Date(`${fromIso}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - 3)
+  return d.toISOString().slice(0, 10)
+}
+function bibleDateForKind(): string {
+  return kind.value === 'bible_study'
+    ? serviceDate.value
+    : previousWednesdayIso(serviceDate.value)
+}
+function bibleSectionRows(): SheetRow[] {
+  return [
+    emptyRow('teachers', 'Teachers'),
+    emptyRow('adults', 'Adults'),
+    emptyRow('children', 'Children'),
+  ]
+}
+function defaultBibleSections(): BibleSection[] {
+  return [
+    { centre_id: null, label: 'Church', held: true, rows: bibleSectionRows() },
+    ...bibleStudyCentres.value.map((c: { id: string; name: string }) => ({
+      centre_id: c.id,
+      label: c.name,
+      held: true,
+      rows: bibleSectionRows(),
+    })),
+  ]
+}
+function bibleSectionFilled(section: BibleSection): boolean {
+  return section.rows.some((r: SheetRow) => rowTotal(r) > 0)
+}
+const bibleCompletedCount = computed(
+  () =>
+    bibleSections.value.filter(
+      (sec: BibleSection) => !sec.held || bibleSectionFilled(sec),
+    ).length,
+)
+const bibleComplete = computed(
+  () =>
+    bibleSections.value.length > 0 &&
+    bibleCompletedCount.value === bibleSections.value.length,
+)
+function markBibleWholeDayNotHeld(): void {
+  for (const sec of bibleSections.value) sec.held = false
+}
+function biblePayloadServices() {
+  return bibleSections.value.map((sec: BibleSection) => ({
+    service_key: 'bible_study' as const,
+    centre_id: sec.centre_id,
+    centre_label: sec.label,
+    held: sec.held,
+    is_special: false,
+    special_note: null,
+    rows: sec.rows.map((r: SheetRow) => ({
+      category: r.category,
+      label: r.label,
+      male: numOrNull(r.male),
+      female: numOrNull(r.female),
+      total: numOrNull(r.total),
+    })),
+  }))
+}
+async function loadBibleSections(): Promise<void> {
+  bibleSections.value = defaultBibleSections()
+  bibleLoadedId.value = null
+  if (!branchId.value) return
+  try {
+    const res = await api.get<{ data: LoadedSheet | null }>('/api/attendance/sheets', {
+      query: { branch: branchId.value, date: bibleDateForKind(), kind: 'bible_study' },
+    })
+    const sheet = res.data
+    if (sheet) {
+      bibleStudyCentres.value = sheet.bibleStudyCentres ?? bibleStudyCentres.value
+      ssClasses.value = sheet.ssClasses ?? ssClasses.value
+      // Rebuild defaults with fresh catalogues, then overlay saved values.
+      bibleSections.value = defaultBibleSections()
+      bibleLoadedId.value = sheet.id
+      for (const saved of sheet.services) {
+        const target = bibleSections.value.find(
+          (sec: BibleSection) => (sec.centre_id ?? null) === (saved.centre_id ?? null),
+        )
+        if (!target) continue
+        target.held = saved.held !== false
+        for (const savedRow of saved.rows) {
+          const row = target.rows.find((r: SheetRow) => r.category === savedRow.category)
+          if (row) {
+            row.male = savedRow.male != null ? String(savedRow.male) : ''
+            row.female = savedRow.female != null ? String(savedRow.female) : ''
+            row.total = savedRow.total != null ? String(savedRow.total) : ''
+          }
+        }
+      }
+    }
+  } catch {
+    // No Bible Study sheet yet — defaults stay editable.
+  }
+  bibleSnapshot.value = JSON.stringify(biblePayloadServices())
+  bibleDirty.value = false
+}
+watch(
+  bibleSections,
+  () => {
+    if (JSON.stringify(biblePayloadServices()) !== bibleSnapshot.value) {
+      bibleDirty.value = true
+    }
+  },
+  { deep: true },
+)
+async function saveBibleStudySheet(): Promise<void> {
+  const res = await api.put<{ data: { id: string } }>('/api/attendance/sheets', {
+    id: bibleLoadedId.value ?? undefined,
+    branch: branchId.value,
+    service_date: bibleDateForKind(),
+    kind: 'bible_study',
+    bible_study_submitted: bibleComplete.value,
+    teachers_conference_submitted: false,
+    services: biblePayloadServices(),
+  })
+  bibleLoadedId.value = res.data.id
+  bibleSnapshot.value = JSON.stringify(biblePayloadServices())
+  bibleDirty.value = false
+}
+function openBibleStudySheet(): void {
+  kind.value = 'bible_study'
 }
 
 const loadingSheet = ref(false)
@@ -269,6 +525,8 @@ async function loadSheet(): Promise<void> {
       reanointing: sheet.reanointing != null ? String(sheet.reanointing) : '',
       other_count: sheet.other_count != null ? String(sheet.other_count) : '',
     }
+    sheetIsConferenceBranch.value = sheet.isConferenceCentreBranch === true
+    customSsRows.value = []
     for (const saved of sheet.services) {
       const target = services.value.find(
         (s: ServiceState) => s.service_key === saved.service_key,
@@ -277,6 +535,10 @@ async function loadSheet(): Promise<void> {
       target.held = saved.held !== false
       target.is_special = saved.is_special === true
       target.special_note = saved.special_note ?? ''
+      if (saved.extended_sunday_school) {
+        target.extended = true
+        target.held = false
+      }
       for (const savedRow of saved.rows) {
         const row = target.rows.find(
           (r: SheetRow) => r.category === savedRow.category && r.label === savedRow.label,
@@ -285,14 +547,31 @@ async function loadSheet(): Promise<void> {
           row.male = savedRow.male != null ? String(savedRow.male) : ''
           row.female = savedRow.female != null ? String(savedRow.female) : ''
           row.total = savedRow.total != null ? String(savedRow.total) : ''
+        } else if (savedRow.category.startsWith('class:custom-')) {
+          const restored = {
+            category: savedRow.category,
+            label: savedRow.label,
+            male: savedRow.male != null ? String(savedRow.male) : '',
+            female: savedRow.female != null ? String(savedRow.female) : '',
+            total: savedRow.total != null ? String(savedRow.total) : '',
+          }
+          const newcomersAt = target.rows.findIndex(
+            (r: SheetRow) => r.category === 'newcomers',
+          )
+          if (newcomersAt >= 0) target.rows.splice(newcomersAt, 0, restored)
+          else target.rows.push(restored)
+          customSsRows.value.push({
+            uid: savedRow.category.replace('class:custom-', ''),
+            ...parseCustomSsLabel(savedRow.label),
+          })
         }
       }
     }
   } catch {
     // A missing sheet is the normal first-open state; keep defaults.
-  } finally {
-    loadingSheet.value = false
   }
+  await loadBibleSections()
+  loadingSheet.value = false
 }
 
 async function refreshCataloguesAndLoad(): Promise<void> {
@@ -327,8 +606,10 @@ async function saveSheet(): Promise<void> {
       kind: kind.value,
       special_program: kind.value === 'special' ? specialProgram.value : null,
       special_note: kind.value === 'special' ? specialNote.value || null : null,
-      bible_study_submitted: bibleStudySubmitted.value,
-      teachers_conference_submitted: teachersConferenceSubmitted.value,
+      bible_study_submitted: bibleComplete.value,
+      teachers_conference_submitted: selectedIsConferenceBranch.value
+        ? teachersConferenceSubmitted.value
+        : false,
       blessings: {
         salvation: numOrNull(blessings.value.salvation),
         sanctification: numOrNull(blessings.value.sanctification),
@@ -339,9 +620,12 @@ async function saveSheet(): Promise<void> {
       },
       services: services.value.map((s: ServiceState) => ({
         service_key: s.service_key,
-        held: s.held,
-        is_special: s.is_special,
-        special_note: s.special_note.trim() || null,
+        held: s.extended ? false : s.held,
+        is_special: s.extended ? true : s.is_special,
+        extended_sunday_school: s.extended === true,
+        special_note: s.extended
+          ? 'Extended Sunday School'
+          : s.special_note.trim() || null,
         rows: s.rows.map((r: SheetRow) => ({
           category: r.category,
           label: r.label,
@@ -352,6 +636,9 @@ async function saveSheet(): Promise<void> {
       })),
     })
     loadedSheetId.value = res.data.id
+    if (kind.value === 'sunday' && bibleDirty.value) {
+      await saveBibleStudySheet()
+    }
     saveMessage.value = 'Attendance saved. Thank you!'
   } catch (error) {
     saveError.value = (error as Error).message
@@ -371,7 +658,11 @@ const blessingsTotal = computed(
 )
 
 // PIN gate (no staff session): branch picker + standing PIN.
+const pinMode = ref<'branch' | 'zone'>('branch')
 const pinBranch = ref('')
+const pinBranchCode = ref('')
+const pinZoneCode = ref('')
+const pinRecordBranch = ref('')
 const pinValue = ref('')
 const pinError = ref('')
 const pinBusy = ref(false)
@@ -381,8 +672,18 @@ async function unlockWithPin(): Promise<void> {
   pinError.value = ''
   try {
     await api.post('/api/attendance/sheets/branch-access', {
-      branch: pinBranch.value,
       pin: pinValue.value,
+      ...(pinMode.value === 'zone'
+        ? {
+            zone_code: pinZoneCode.value.trim(),
+            record_branch: pinRecordBranch.value,
+          }
+        : {
+            ...(pinBranch.value ? { branch: pinBranch.value } : {}),
+            ...(pinBranchCode.value.trim()
+              ? { branch_code: pinBranchCode.value.trim() }
+              : {}),
+          }),
     })
     await probeAccess()
   } catch (error) {
@@ -461,22 +762,68 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
         <h2 class="font-semibold">Branch attendance</h2>
       </template>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Enter your branch PIN to open this week’s attendance sheet. Your branch leader can
-        set or change the PIN.
+        Enter your branch unique code and PIN to open the attendance sheet — no new code
+        each week. Zone codes record for one home branch and can view the zone’s branches.
       </p>
       <div class="mt-3 space-y-3">
-        <UFormField label="Branch">
-          <EntitySelect
-            v-model="pinBranch"
-            :items="
-              publicBranches.map((b: AccessBranch) => ({ label: b.name, value: b.id }))
-            "
-            placeholder="Select branch…"
-            class="w-full"
-            aria-label="Branch"
+        <div class="flex gap-2" role="tablist" aria-label="Code type">
+          <UButton
+            size="sm"
+            :color="pinMode === 'branch' ? 'primary' : 'neutral'"
+            :variant="pinMode === 'branch' ? 'solid' : 'outline'"
+            label="Branch code"
+            @click="pinMode = 'branch'"
           />
+          <UButton
+            size="sm"
+            :color="pinMode === 'zone' ? 'primary' : 'neutral'"
+            :variant="pinMode === 'zone' ? 'solid' : 'outline'"
+            label="Zone code"
+            @click="pinMode = 'zone'"
+          />
+        </div>
+        <UFormField v-if="pinMode === 'branch'" label="Branch unique code">
+          <UInput
+            v-model="pinBranchCode"
+            placeholder="e.g. OKE-ARO"
+            class="w-full uppercase"
+            aria-label="Branch unique code"
+          />
+          <p class="mt-1 text-xs text-gray-500">
+            Or pick:
+            <EntitySelect
+              v-model="pinBranch"
+              :items="
+                publicBranches.map((b: AccessBranch) => ({ label: b.name, value: b.id }))
+              "
+              placeholder="Select branch…"
+              class="mt-1 w-full"
+              aria-label="Branch"
+            />
+          </p>
         </UFormField>
-        <UFormField label="Branch PIN">
+        <template v-else>
+          <UFormField label="Zone unique code">
+            <UInput
+              v-model="pinZoneCode"
+              placeholder="e.g. LAG-NORTH-Z1"
+              class="w-full uppercase"
+              aria-label="Zone unique code"
+            />
+          </UFormField>
+          <UFormField label="Branch you will record for">
+            <EntitySelect
+              v-model="pinRecordBranch"
+              :items="
+                publicBranches.map((b: AccessBranch) => ({ label: b.name, value: b.id }))
+              "
+              placeholder="Select your branch…"
+              class="w-full"
+              aria-label="Branch you will record for"
+            />
+          </UFormField>
+        </template>
+        <UFormField :label="pinMode === 'zone' ? 'Zone PIN' : 'Branch PIN'">
           <UInput
             v-model="pinValue"
             type="password"
@@ -497,7 +844,11 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
           icon="i-lucide-lock-open"
           label="Open attendance sheet"
           :loading="pinBusy"
-          :disabled="!pinBranch || !pinValue"
+          :disabled="
+            (!pinBranch && !pinBranchCode.trim() && pinMode === 'branch') ||
+            (pinMode === 'zone' && (!pinZoneCode.trim() || !pinRecordBranch)) ||
+            !pinValue
+          "
           @click="unlockWithPin"
         />
         <p class="text-xs text-gray-500">
@@ -600,8 +951,25 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
             <div class="flex flex-wrap items-center gap-3">
               <h2 class="font-semibold">{{ service.label }}</h2>
               <span class="ms-auto flex flex-wrap items-center gap-4 text-sm">
+                <label
+                  v-if="service.service_key === 'devotional_adults'"
+                  class="flex items-center gap-1.5"
+                >
+                  <UCheckbox
+                    :model-value="service.extended === true"
+                    aria-label="Extended Sunday School"
+                    @update:model-value="
+                      (v: boolean | 'indeterminate') => setExtended(service, v === true)
+                    "
+                  />
+                  Extended Sunday School
+                </label>
                 <label class="flex items-center gap-1.5">
-                  <UCheckbox v-model="service.held" aria-label="Service was held" />
+                  <UCheckbox
+                    v-model="service.held"
+                    :disabled="service.extended === true"
+                    aria-label="Service was held"
+                  />
                   Held
                 </label>
                 <label class="flex items-center gap-1.5">
@@ -625,7 +993,11 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
             </div>
           </template>
 
-          <p v-if="!service.held" class="text-sm text-gray-500">
+          <p v-if="service.extended" class="text-sm text-gray-500">
+            Extended Sunday School — this service shares the Sunday School attendance
+            above; no separate Devotional counts.
+          </p>
+          <p v-else-if="!service.held" class="text-sm text-gray-500">
             Marked as not held this week — no counts needed.
           </p>
           <div v-else class="overflow-x-auto">
@@ -634,11 +1006,13 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
                 <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
                   <th class="px-2 py-1.5 font-medium">
                     {{
-                      service.service_key === 'bible_study'
-                        ? 'Centre'
-                        : service.service_key === 'sunday_school'
-                          ? 'Class'
-                          : 'Group'
+                      service.service_key === 'prayer_room'
+                        ? 'Time'
+                        : service.service_key === 'bible_study'
+                          ? 'Centre'
+                          : service.service_key === 'sunday_school'
+                            ? 'Class'
+                            : 'Group'
                     }}
                   </th>
                   <th class="px-2 py-1.5 font-medium">Male</th>
@@ -655,37 +1029,258 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
                   <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
                   <td class="px-2 py-1.5">
                     <UInput
-                      v-model="row.male"
+                      :model-value="row.male"
                       type="number"
                       min="0"
                       class="w-24"
+                      :disabled="row.total !== ''"
                       :aria-label="`${row.label} male`"
+                      @update:model-value="
+                        (v: string | number) => {
+                          row.male = String(v ?? '')
+                          if (row.male !== '') row.total = ''
+                        }
+                      "
                     />
                   </td>
                   <td class="px-2 py-1.5">
                     <UInput
-                      v-model="row.female"
+                      :model-value="row.female"
                       type="number"
                       min="0"
                       class="w-24"
+                      :disabled="row.total !== ''"
                       :aria-label="`${row.label} female`"
+                      @update:model-value="
+                        (v: string | number) => {
+                          row.female = String(v ?? '')
+                          if (row.female !== '') row.total = ''
+                        }
+                      "
                     />
                   </td>
                   <td class="px-2 py-1.5">
                     <UInput
-                      v-model="row.total"
+                      :model-value="
+                        row.male !== '' || row.female !== ''
+                          ? String(rowTotal(row))
+                          : row.total
+                      "
                       type="number"
                       min="0"
                       class="w-24"
-                      :disabled="row.male !== '' || row.female !== ''"
+                      :readonly="row.male !== '' || row.female !== ''"
                       :aria-label="`${row.label} total`"
+                      @update:model-value="
+                        (v: string | number) => {
+                          if (row.male === '' && row.female === '')
+                            row.total = String(v ?? '')
+                        }
+                      "
                     />
-                    <span
-                      v-if="row.male !== '' || row.female !== ''"
-                      class="ms-2 tabular-nums font-semibold"
-                    >
-                      {{ rowTotal(row) }}
-                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Custom Sunday School class rows -->
+          <div
+            v-if="service.service_key === 'sunday_school' && service.held"
+            class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
+          >
+            <p class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
+              Custom class rows
+            </p>
+            <div
+              v-for="custom in customSsRows"
+              :key="custom.uid"
+              class="mb-2 flex flex-wrap items-end gap-2"
+            >
+              <UFormField label="Level">
+                <USelect
+                  v-model="custom.level"
+                  :items="SS_LEVEL_OPTIONS"
+                  class="w-32"
+                  :aria-label="`Custom class level ${custom.uid}`"
+                  @update:model-value="syncCustomSsRows"
+                />
+              </UFormField>
+              <UFormField label="Age group">
+                <UInput
+                  v-model="custom.ageGroup"
+                  placeholder="e.g. 2–4"
+                  class="w-28"
+                  :aria-label="`Custom class age group ${custom.uid}`"
+                  @update:model-value="syncCustomSsRows"
+                />
+              </UFormField>
+              <UFormField label="Gender">
+                <USelect
+                  v-model="custom.gender"
+                  :items="SS_GENDER_OPTIONS"
+                  class="w-40"
+                  :aria-label="`Custom class gender ${custom.uid}`"
+                  @update:model-value="syncCustomSsRows"
+                />
+              </UFormField>
+              <UFormField label="Language">
+                <USelect
+                  v-model="custom.language"
+                  :items="SS_LANGUAGE_OPTIONS"
+                  class="w-36"
+                  :aria-label="`Custom class language ${custom.uid}`"
+                  @update:model-value="syncCustomSsRows"
+                />
+              </UFormField>
+              <span class="pb-2 text-xs text-gray-500">{{ customSsLabel(custom) }}</span>
+              <UButton
+                size="xs"
+                color="error"
+                variant="ghost"
+                icon="i-lucide-trash-2"
+                :aria-label="`Remove custom class row ${customSsLabel(custom)}`"
+                @click="removeCustomSsRow(custom.uid)"
+              />
+            </div>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-plus"
+              label="Add class row"
+              @click="addCustomSsRow"
+            />
+            <p class="mt-1 text-xs text-gray-500">
+              Sunday School still needs at least one class row with figures, besides
+              Teachers.
+            </p>
+          </div>
+        </UCard>
+
+        <!-- Bible Study sections (previous Wednesday on Sunday sheets) -->
+        <UCard v-if="kind === 'sunday' || kind === 'bible_study'">
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-semibold">
+                Bible Study —
+                {{
+                  kind === 'bible_study'
+                    ? formatSheetDate(serviceDate)
+                    : formatSheetDate(previousWednesdayIso(serviceDate))
+                }}
+              </h2>
+              <span class="text-sm font-medium">
+                {{ bibleCompletedCount }}/{{ bibleSections.length }} centres completed
+              </span>
+            </div>
+          </template>
+          <div class="mb-3 flex flex-wrap items-center gap-2">
+            <UButton
+              v-if="kind === 'sunday'"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-external-link"
+              label="Open Wednesday sheet"
+              @click="openBibleStudySheet"
+            />
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              label="Mark whole day not held"
+              @click="markBibleWholeDayNotHeld"
+            />
+            <span
+              v-if="!bibleComplete"
+              class="text-sm text-amber-600 dark:text-amber-400"
+            >
+              Fill each centre (or mark it not held) to complete the week’s Bible Study.
+            </span>
+          </div>
+          <div
+            v-for="section in bibleSections"
+            :key="section.centre_id ?? 'church'"
+            class="mb-4"
+          >
+            <div class="mb-1 flex items-center gap-3">
+              <h3 class="text-sm font-bold">{{ section.label }}</h3>
+              <label class="flex items-center gap-1.5 text-sm">
+                <UCheckbox v-model="section.held" :aria-label="`${section.label} held`" />
+                Held
+              </label>
+              <span v-if="!section.held" class="text-xs text-gray-500"
+                >Not held — no counts needed.</span
+              >
+            </div>
+            <table v-if="section.held" class="min-w-full text-sm">
+              <thead>
+                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                  <th class="px-2 py-1.5 font-medium">Group</th>
+                  <th class="px-2 py-1.5 font-medium">Male</th>
+                  <th class="px-2 py-1.5 font-medium">Female</th>
+                  <th class="px-2 py-1.5 font-medium">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="row in section.rows"
+                  :key="`${section.centre_id ?? 'church'}:${row.category}`"
+                  class="border-t border-gray-100 dark:border-gray-800"
+                >
+                  <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
+                  <td class="px-2 py-1.5">
+                    <UInput
+                      :model-value="row.male"
+                      type="number"
+                      min="0"
+                      class="w-24"
+                      :disabled="row.total !== ''"
+                      :aria-label="`${section.label} ${row.label} male`"
+                      @update:model-value="
+                        (v: string | number) => {
+                          row.male = String(v ?? '')
+                          if (row.male !== '') row.total = ''
+                        }
+                      "
+                    />
+                  </td>
+                  <td class="px-2 py-1.5">
+                    <UInput
+                      :model-value="row.female"
+                      type="number"
+                      min="0"
+                      class="w-24"
+                      :disabled="row.total !== ''"
+                      :aria-label="`${section.label} ${row.label} female`"
+                      @update:model-value="
+                        (v: string | number) => {
+                          row.female = String(v ?? '')
+                          if (row.female !== '') row.total = ''
+                        }
+                      "
+                    />
+                  </td>
+                  <td class="px-2 py-1.5">
+                    <UInput
+                      :model-value="
+                        row.male !== '' || row.female !== ''
+                          ? String(rowTotal(row))
+                          : row.total
+                      "
+                      type="number"
+                      min="0"
+                      class="w-24"
+                      :readonly="row.male !== '' || row.female !== ''"
+                      :aria-label="`${section.label} ${row.label} total`"
+                      @update:model-value="
+                        (v: string | number) => {
+                          if (row.male === '' && row.female === '')
+                            row.total = String(v ?? '')
+                        }
+                      "
+                    />
                   </td>
                 </tr>
               </tbody>
@@ -698,28 +1293,41 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
             <h2 class="font-semibold">Before you save — weekly checks</h2>
           </template>
           <div class="space-y-2 text-sm">
-            <label class="flex items-center gap-2">
-              <UCheckbox
-                v-model="bibleStudySubmitted"
-                aria-label="Previous Wednesday Bible Study submitted"
-              />
-              Previous Wednesday Bible Study attendance submitted
-            </label>
-            <p v-if="!bibleStudySubmitted" class="text-amber-600 dark:text-amber-400">
-              Not yet — submit the Bible Study sheet for last Wednesday if it was held.
+            <p>
+              Previous Wednesday Bible Study:
+              <strong
+                >{{ bibleCompletedCount }}/{{ bibleSections.length }} centres
+                completed</strong
+              >
+              <span v-if="bibleComplete" class="text-green-700 dark:text-green-300"
+                >(submitted)</span
+              >
+              <span v-else class="text-amber-600 dark:text-amber-400"
+                >(not yet complete)</span
+              >
             </p>
-            <label class="flex items-center gap-2">
-              <UCheckbox
-                v-model="teachersConferenceSubmitted"
-                aria-label="Sunday School Teachers Conference submitted"
-              />
-              Sunday School Teachers Conference attendance submitted
-            </label>
-            <p
-              v-if="!teachersConferenceSubmitted"
-              class="text-amber-600 dark:text-amber-400"
-            >
-              Not yet — confirm the Teachers Conference record was submitted this week.
+            <p>
+              Total newcomers this Sunday:
+              <strong class="tabular-nums">{{ totalNewcomers }}</strong>
+            </p>
+            <template v-if="selectedIsConferenceBranch">
+              <label class="flex items-center gap-2">
+                <UCheckbox
+                  v-model="teachersConferenceSubmitted"
+                  aria-label="Sunday School Teachers Conference submitted"
+                />
+                Sunday School Teachers Conference attendance submitted
+              </label>
+              <p
+                v-if="!teachersConferenceSubmitted"
+                class="text-amber-600 dark:text-amber-400"
+              >
+                Not yet — confirm the Teachers Conference record was submitted this week.
+              </p>
+            </template>
+            <p v-else class="text-xs text-gray-500">
+              Sunday School Teachers Conference applies only at conference-centre
+              branches, so it is not required here.
             </p>
           </div>
         </UCard>
@@ -789,12 +1397,21 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
           </div>
         </UCard>
 
+        <UAlert
+          v-if="accessPinKind === 'zone' && !canEditSheet"
+          class="mb-3"
+          color="warning"
+          variant="subtle"
+          title="View only for this branch"
+          description="A zone code records only for its own branch; coordinated branches are read-only."
+        />
         <div class="flex flex-wrap items-center gap-2">
           <UButton
             icon="i-lucide-save"
             label="Save attendance"
             size="lg"
             :loading="saving"
+            :disabled="!canEditSheet"
             @click="saveSheet"
           />
           <UButton

@@ -112,15 +112,11 @@ const totalPages = computed(() =>
   Math.max(1, Math.ceil((data.value?.meta.total ?? 0) / limit)),
 )
 
-/** Average attendance = total headcount ÷ frequency (sessions), 1dp. */
+/** Average attendance = total headcount ÷ frequency, whole number. */
 const averageAttendance = computed((): string => {
   const totals = data.value?.totals
   if (!totals || totals.sessions === 0) return '—'
-  const avg = totals.total / totals.sessions
-  return avg.toLocaleString('en-US', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  })
+  return formatInt(Math.round(totals.total / totals.sessions))
 })
 
 /** Up/down vs the prior year, absolute + percent (board convention). */
@@ -141,6 +137,13 @@ const csvUrl = computed(() => {
   params.delete('limit')
   return `/api/attendance/report.csv?${params.toString()}`
 })
+
+function applySummary(): void {
+  period.value = 'custom'
+  dateFrom.value = '2024-01-01'
+  dateTo.value = isoToday()
+  year.value = 'all'
+}
 
 function groupLabel(row: AttendanceReport['rows'][number]): string {
   return groupBy.value === 'zone'
@@ -235,7 +238,7 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
             :value="formatInt(data.totals.total)"
             :hint="
               data.compare?.has_data
-                ? `Prior: ${formatInt(data.compare.total)} · ${compareDelta}`
+                ? `${data.compare.mode === 'previous_period' ? 'Previous period' : 'Prior year'}: ${formatInt(data.compare.total)} · ${compareDelta}`
                 : undefined
             "
           />
@@ -248,6 +251,26 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
 
         <div class="mt-6 flex items-center justify-between">
           <h2 class="text-base font-semibold">Breakdown</h2>
+          <div class="flex gap-1" role="tablist" aria-label="Weekly or summary view">
+            <UButton
+              size="xs"
+              :color="period === 'weekly' ? 'primary' : 'neutral'"
+              :variant="period === 'weekly' ? 'solid' : 'ghost'"
+              label="Weekly"
+              role="tab"
+              :aria-selected="period === 'weekly'"
+              @click="period = 'weekly'"
+            />
+            <UButton
+              size="xs"
+              :color="period !== 'weekly' ? 'primary' : 'neutral'"
+              :variant="period !== 'weekly' ? 'solid' : 'ghost'"
+              label="Summary"
+              role="tab"
+              :aria-selected="period !== 'weekly'"
+              @click="applySummary"
+            />
+          </div>
           <UButton
             color="neutral"
             variant="ghost"
@@ -293,22 +316,24 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
                 <td class="px-3 py-3 capitalize">
                   {{ row.category.replace(/_/g, ' ') }}
                 </td>
-                <td class="px-3 py-3 tabular-nums">{{ row.male }}</td>
-                <td class="px-3 py-3 tabular-nums">{{ row.female }}</td>
-                <td class="px-3 py-3 font-semibold tabular-nums">{{ row.total }}</td>
+                <td class="px-3 py-3 tabular-nums">{{ formatInt(row.male) }}</td>
+                <td class="px-3 py-3 tabular-nums">{{ formatInt(row.female) }}</td>
+                <td class="px-3 py-3 font-semibold tabular-nums">
+                  {{ formatInt(row.total) }}
+                </td>
               </tr>
             </tbody>
             <tfoot>
               <tr class="border-t border-gray-200 dark:border-gray-700">
                 <td class="px-3 py-3 font-semibold" colspan="4">Total</td>
                 <td class="px-3 py-3 font-semibold tabular-nums">
-                  {{ data.totals.male }}
+                  {{ formatInt(data.totals.male) }}
                 </td>
                 <td class="px-3 py-3 font-semibold tabular-nums">
-                  {{ data.totals.female }}
+                  {{ formatInt(data.totals.female) }}
                 </td>
                 <td class="px-3 py-3 font-semibold tabular-nums">
-                  {{ data.totals.total }}
+                  {{ formatInt(data.totals.total) }}
                 </td>
               </tr>
             </tfoot>
