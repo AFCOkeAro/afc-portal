@@ -332,6 +332,9 @@ const typeOptions = [
   { label: 'Event', value: 'event' },
   { label: 'Camp', value: 'camp' },
   { label: 'Department', value: 'department' },
+  { label: 'Special', value: 'special' },
+  { label: 'Bible Study', value: 'bible_study' },
+  { label: 'Prayer Room', value: 'prayer_room' },
 ]
 
 const branchOptions = computed(() => [

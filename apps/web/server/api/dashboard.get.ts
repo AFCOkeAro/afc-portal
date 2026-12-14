@@ -348,6 +348,7 @@ export default defineEventHandler(async (event): Promise<DashboardData> => {
     // not-held Sunday services never count toward attendance figures.
     { event: { _null: true } },
     { held: { _eq: true } },
+    { session_type: { _nin: ['prayer_room', 'bible_study'] } },
   )
   // Period window (board Dec 2026): the page time filter drives attendance.
   // A window landing entirely after the latest recorded session shifts back

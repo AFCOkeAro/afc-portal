@@ -187,6 +187,9 @@ export async function collectSplitAggregate(
           // Church attendance only: event sessions and not-held services out.
           { event: { _null: true } },
           { held: { _eq: true } },
+          ...(options.sessionType
+            ? []
+            : [{ session_type: { _nin: ['prayer_room', 'bible_study'] } }]),
           { session_date: { _gte: options.from, _lte: options.to } },
           options.sessionType
             ? { session_type: { _eq: options.sessionType } }

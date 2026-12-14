@@ -356,7 +356,7 @@ function formatSheetDate(value: string): string {
 }
 function previousWednesdayIso(fromIso: string): string {
   const d = new Date(`${fromIso}T12:00:00Z`)
-  d.setUTCDate(d.getUTCDate() - 3)
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 4) % 7))
   return d.toISOString().slice(0, 10)
 }
 function bibleDateForKind(): string {

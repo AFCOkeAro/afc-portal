@@ -126,9 +126,7 @@ export async function assembleWeeklySheet(
     }
     // Zeroed rows are removals from a re-save, not entered figures.
     const visibleRows = [...rowsMap.values()].filter(
-      (r) =>
-        !(r.male === 0 && r.female === 0 && r.total === 0) &&
-        !(r.male == null && r.female == null && r.total === 0),
+      (r) => (r.male ?? 0) + (r.female ?? 0) + (r.total ?? 0) > 0,
     )
     return {
       centre_id: (session as SessionRow & { bsc?: string | null }).bsc ?? null,
@@ -329,7 +327,7 @@ export default defineEventHandler(async (event) => {
         const sheetRow = sheet as Record<string, unknown>
         if (sheetRow.kind !== 'sunday') continue
         const wed = new Date(`${String(sheetRow.service_date)}T12:00:00Z`)
-        wed.setUTCDate(wed.getUTCDate() - 3)
+        wed.setUTCDate(wed.getUTCDate() - ((wed.getUTCDay() + 4) % 7))
         const wedIso = wed.toISOString().slice(0, 10)
         const bible = await findSheet(event, access, branch, wedIso, 'bible_study').catch(
           () => null,

@@ -93,6 +93,7 @@ const typeOptions = [
   { label: 'Camp', value: 'camp' },
   { label: 'Department', value: 'department' },
   { label: 'Special', value: 'special' },
+  { label: 'Bible Study', value: 'bible_study' },
 ]
 
 const periodOptions = [
