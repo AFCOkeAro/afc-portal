@@ -82,6 +82,16 @@ export interface ProfileConferenceCentre {
   avgAttendance: number | null
 }
 
+export interface ProfileLeadershipEntry {
+  personId: string
+  personName: string
+  departmentId: string
+  department: string
+  role: string
+  level: 'branch' | 'zone' | 'area'
+  scopeLabel: string
+}
+
 export interface ProfileManagementHead {
   departmentId: string
   department: string
@@ -169,6 +179,7 @@ export interface HierarchyProfile {
   branchesDetails: ProfileUnitRow[]
   conferenceCentres: ProfileConferenceCentre[]
   managementTeam: ProfileManagementHead[]
+  leadershipCoverage: ProfileLeadershipEntry[]
   finance: {
     visible: boolean
     incomeTotal: number | null
@@ -1008,6 +1019,124 @@ export async function buildHierarchyProfile(
     warnings.push({ section: 'management', code: 'departments_unavailable' })
   }
 
+  // ---- leadership coverage (board Dec 2026): every leadership role whose
+  // department placement covers this unit — branch departments, the zone
+  // department above them, and the area department above that. ----
+  const leadershipCoverage: ProfileLeadershipEntry[] = []
+  try {
+    const allDepts = await readAll<Record<string, unknown>>(event, scope, 'departments', {
+      filter: { status: { _eq: 'active' } },
+      fields: ['id', 'name', 'branch', 'zone', 'area'],
+    })
+    const zoneRows = await readAll<Record<string, unknown>>(event, scope, 'zones', {
+      fields: ['id', 'name', 'area'],
+    }).catch(() => [])
+    const areaRows = await readAll<Record<string, unknown>>(event, scope, 'areas', {
+      fields: ['id', 'name'],
+    }).catch(() => [])
+    const zoneNameById = new Map(
+      zoneRows.map((z) => [String(z.id), String(z.name ?? '')]),
+    )
+    const zoneAreaById = new Map(
+      zoneRows.map((z) => [String(z.id), z.area ? String(z.area) : null]),
+    )
+    const areaNameById = new Map(
+      areaRows.map((a) => [String(a.id), String(a.name ?? '')]),
+    )
+    const covers = (d: Record<string, unknown>): boolean => {
+      const dBranch = d.branch ? String(d.branch) : null
+      const dZone = d.zone ? String(d.zone) : null
+      const dArea = d.area ? String(d.area) : null
+      if (kind === 'branch') {
+        return (
+          dBranch === unitBranchId ||
+          (dZone !== null && dZone === unitZoneId) ||
+          (dArea !== null && dArea === unitAreaId)
+        )
+      }
+      if (kind === 'zone') {
+        return (
+          dZone === id ||
+          (dBranch !== null && branchIds.includes(dBranch)) ||
+          (dArea !== null && dArea === unitAreaId)
+        )
+      }
+      return (
+        dArea === id ||
+        (dBranch !== null && branchIds.includes(dBranch)) ||
+        (dZone !== null && zoneAreaById.get(dZone) === id)
+      )
+    }
+    const covering = allDepts.filter(covers)
+    if (covering.length > 0) {
+      const deptById = new Map(covering.map((d) => [String(d.id), d]))
+      const junctions = await readAll<Record<string, unknown>>(
+        event,
+        scope,
+        'people_departments',
+        {
+          filter: {
+            _and: [
+              { departments: { _in: covering.map((d) => String(d.id)) } },
+              { status: { _eq: 'active' } },
+              { role: { _in: ['leader', 'assistant', 'treasurer', 'secretary'] } },
+            ],
+          },
+          fields: ['people', 'departments', 'role'],
+        },
+      )
+      const nameCache = new Map<string, string | null>()
+      const nameFor = async (personId: string) => {
+        if (!nameCache.has(personId)) {
+          nameCache.set(
+            personId,
+            await resolvePersonName(event, scope, personId).catch(() => null),
+          )
+        }
+        return nameCache.get(personId) ?? null
+      }
+      for (const junction of junctions) {
+        const dept = deptById.get(String(junction.departments))
+        if (!dept || !junction.people) continue
+        const level: ProfileLeadershipEntry['level'] = dept.branch
+          ? 'branch'
+          : dept.zone
+            ? 'zone'
+            : 'area'
+        const scopeLabel = dept.branch
+          ? `Branch · ${names.get(String(dept.branch)) ?? 'Unknown branch'}`
+          : dept.zone
+            ? `Zone · ${zoneNameById.get(String(dept.zone)) ?? 'Unknown zone'}`
+            : `Area · ${areaNameById.get(String(dept.area)) ?? 'Area'}`
+        leadershipCoverage.push({
+          personId: String(junction.people),
+          personName: (await nameFor(String(junction.people))) ?? 'Unknown',
+          departmentId: String(dept.id),
+          department: String(dept.name ?? ''),
+          role: String(junction.role ?? 'member'),
+          level,
+          scopeLabel,
+        })
+      }
+      const roleRank: Record<string, number> = {
+        leader: 0,
+        assistant: 1,
+        treasurer: 2,
+        secretary: 3,
+      }
+      const levelRank: Record<string, number> = { branch: 0, zone: 1, area: 2 }
+      leadershipCoverage.sort(
+        (a, b) =>
+          (levelRank[a.level] ?? 9) - (levelRank[b.level] ?? 9) ||
+          a.department.localeCompare(b.department) ||
+          (roleRank[a.role] ?? 9) - (roleRank[b.role] ?? 9) ||
+          a.personName.localeCompare(b.personName),
+      )
+    }
+  } catch {
+    warnings.push({ section: 'leadership', code: 'leadership_unavailable' })
+  }
+
   // ---- finance (role-gated) ----
   const financeVisible = can(scope, 'branch_financial_records', 'read')
   const finance = {
@@ -1299,6 +1428,7 @@ export async function buildHierarchyProfile(
     branchesDetails: branchesDetails.sort((a, b) => a.name.localeCompare(b.name)),
     conferenceCentres,
     managementTeam,
+    leadershipCoverage,
     finance,
     events: eventsSection,
     transfers,

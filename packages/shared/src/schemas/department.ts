@@ -76,6 +76,7 @@ export const departmentGroupCreateSchema = z.object({
     .max(40)
     .regex(/^[A-Z0-9][A-Z0-9-]*$/, 'Code uses capitals, digits and dashes'),
   department_type: z.literal('group'),
+  parent_department: uuidSchema.nullable().optional(),
   area: uuidSchema.nullable().optional(),
   description: z.string().trim().max(2000).optional(),
   leader_person: uuidSchema.optional(),
@@ -87,6 +88,7 @@ export type DepartmentGroupCreate = z.infer<typeof departmentGroupCreateSchema>
  *  ministry units (Teacher, Usher, AVS, Minister, Chorister) once. */
 export const departmentMinistryCreateSchema = z.object({
   name: z.string().trim().min(1, 'Name the ministry').max(200),
+  parent_department: uuidSchema.nullable().optional(),
   code: z
     .string()
     .trim()
@@ -112,6 +114,7 @@ export const departmentGroupPatchSchema = z.object({
   branch: uuidSchema.nullable().optional(),
   zone: uuidSchema.nullable().optional(),
   area: uuidSchema.nullable().optional(),
+  parent_department: uuidSchema.nullable().optional(),
   department_type: z.enum(['group', ...DEPARTMENT_MINISTRY_TYPES]).optional(),
   code: z
     .string()

@@ -91,6 +91,44 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Parent link (0167): optional level-above department, rank-checked.
+  let parentDepartment: string | null = null
+  const wantedParent = (form as { parent_department?: string | null }).parent_department
+  if (wantedParent) {
+    const parent = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'departments',
+      String(wantedParent),
+      { fields: ['id', 'branch', 'zone', 'area'] },
+    ).catch(() => null)
+    if (!parent) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'That parent department is outside your scope',
+        data: {
+          code: 'parent_out_of_scope',
+          fields: { parent_department: 'Choose a department you can see' },
+        },
+      })
+    }
+    const rankOf = (r: { branch?: unknown; zone?: unknown; area?: unknown }) =>
+      r.branch ? 0 : r.zone ? 1 : 2
+    const childRank = branch ? 0 : zone ? 1 : 2
+    if (rankOf(parent) <= childRank) {
+      throw createError({
+        statusCode: 422,
+        statusMessage:
+          'The parent department must be at a higher level (zone above branch, area above zone)',
+        data: {
+          code: 'parent_level_invalid',
+          fields: { parent_department: 'Pick a zone or area department above this one' },
+        },
+      })
+    }
+    parentDepartment = String(wantedParent)
+  }
+
   let created: Record<string, unknown>
   try {
     created = await createItem<Record<string, unknown>>(event, scope, 'departments', {
@@ -102,6 +140,7 @@ export default defineEventHandler(async (event) => {
       branch,
       zone,
       area: placedArea,
+      parent_department: parentDepartment,
       leader_person: (form as { leader_person?: string | null }).leader_person ?? null,
       description: ((form as { description?: string | null }).description ?? null) as
         string | null,

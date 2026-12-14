@@ -1,6 +1,7 @@
 import { departmentGroupPatchSchema } from '@afc/shared'
 import { syncDepartmentLeader } from '../../utils/department-leader'
 import {
+  departmentScopeFilter,
   findScopedItem,
   getPortalScope,
   listItems,
@@ -111,7 +112,78 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // Parent link (0167): level-above department, rank + cycle checked
+  // against the NEW placement computed above.
+  let parentDepartment: string | null | undefined
+  if (form.parent_department !== undefined) {
+    parentDepartment = form.parent_department
+    if (parentDepartment) {
+      const parent = await findScopedItem<Record<string, unknown>>(
+        event,
+        scope,
+        'departments',
+        parentDepartment,
+        {
+          fields: ['id', 'branch', 'zone', 'area', 'parent_department'],
+          scope: departmentScopeFilter(scope),
+        },
+      ).catch(() => null)
+      if (!parent) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That parent department is outside your scope',
+          data: {
+            code: 'parent_out_of_scope',
+            fields: { parent_department: 'Choose a department you can see' },
+          },
+        })
+      }
+      const rankOf = (r: { branch?: unknown; zone?: unknown }) =>
+        r.branch ? 0 : r.zone ? 1 : 2
+      const childRank = nextBranch ? 0 : nextZone ? 1 : 2
+      if (rankOf(parent) <= childRank) {
+        throw createError({
+          statusCode: 422,
+          statusMessage:
+            'The parent department must be at a higher level (zone above branch, area above zone)',
+          data: {
+            code: 'parent_level_invalid',
+            fields: {
+              parent_department: 'Pick a zone or area department above this one',
+            },
+          },
+        })
+      }
+      // Cycle walk up the selected parent's chain.
+      let cursor: Record<string, unknown> | null = parent
+      for (let depth = 0; depth < 10 && cursor; depth++) {
+        if (String(cursor.id) === id) {
+          throw createError({
+            statusCode: 422,
+            statusMessage: 'That parent would create a circular department chain',
+            data: {
+              code: 'parent_cycle',
+              fields: { parent_department: 'Circular parent chain' },
+            },
+          })
+        }
+        const nextId: string | null = cursor.parent_department
+          ? String(cursor.parent_department)
+          : null
+        if (!nextId) break
+        cursor = await findScopedItem<Record<string, unknown>>(
+          event,
+          scope,
+          'departments',
+          nextId,
+          { fields: ['id', 'parent_department'], scope: departmentScopeFilter(scope) },
+        ).catch(() => null)
+      }
+    }
+  }
+
   const patch: Record<string, unknown> = {}
+  if (parentDepartment !== undefined) patch.parent_department = parentDepartment
   if (form.name !== undefined) patch.name = form.name
   if (form.department_type !== undefined) patch.department_type = form.department_type
   if (form.code !== undefined) patch.code = form.code

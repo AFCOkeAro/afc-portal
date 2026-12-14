@@ -17,6 +17,7 @@ const DEPARTMENT_FIELDS = [
   'name',
   'code',
   'department_type',
+  'parent_department',
   'branch',
   'zone',
   'area',
@@ -55,6 +56,15 @@ export interface DepartmentDetail extends Department {
   branch_name: string | null
   zone_name: string | null
   area_name: string | null
+  parent_name: string | null
+  children: Array<{
+    id: string
+    name: string
+    department_type: string
+    branch_name: string | null
+    zone_name: string | null
+    area_name: string | null
+  }>
   leader_name: string | null
   member_count: number
   members: DepartmentMemberRow[]
@@ -220,6 +230,54 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
     if (junctionLeader) leaderName = junctionLeader.display_name
   }
 
+  // Parent (level above) + children (levels below) for cross-level links.
+  let parentName: string | null = null
+  const parentId = department.parent_department
+    ? String(department.parent_department)
+    : null
+  const children: DepartmentDetail['children'] = []
+  try {
+    if (parentId) {
+      const parents = await listItems<{ id: string | number; name: string }>(
+        event,
+        scope,
+        'departments',
+        {
+          filter: mergeFilters({ id: { _eq: parentId } }, departmentScopeFilter(scope)),
+          fields: ['id', 'name'],
+          limit: 1,
+        },
+      )
+      parentName = parents.data[0]?.name ?? null
+    }
+    const childRows = await listItems<Record<string, unknown>>(
+      event,
+      scope,
+      'departments',
+      {
+        filter: mergeFilters(
+          { parent_department: { _eq: id } },
+          departmentScopeFilter(scope),
+        ),
+        fields: ['id', 'name', 'department_type', 'branch', 'zone', 'area'],
+        sort: 'name',
+        limit: -1,
+      },
+    )
+    for (const child of childRows.data) {
+      children.push({
+        id: String(child.id),
+        name: String(child.name ?? ''),
+        department_type: String(child.department_type ?? ''),
+        branch_name: child.branch ? (names.get(String(child.branch)) ?? null) : null,
+        zone_name: child.zone ? (zoneNames.get(String(child.zone)) ?? null) : null,
+        area_name: child.area ? (areaNames.get(String(child.area)) ?? null) : null,
+      })
+    }
+  } catch {
+    // Links are navigation aids; the department itself already loaded.
+  }
+
   return {
     ...(department as unknown as Department),
     id: String(department.id),
@@ -228,6 +286,8 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
       : null,
     zone_name: department.zone ? (zoneNames.get(String(department.zone)) ?? null) : null,
     area_name: department.area ? (areaNames.get(String(department.area)) ?? null) : null,
+    parent_name: parentName,
+    children,
     leader_name: leaderName,
     member_count: members.length,
     members,
