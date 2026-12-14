@@ -1067,6 +1067,61 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         </EmptyState>
       </section>
 
+      <!-- Leadership coverage: every leadership role at or above this unit -->
+      <section
+        v-if="profile.leadershipCoverage && profile.leadershipCoverage.length > 0"
+        class="mt-8"
+      >
+        <h3
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+        >
+          Leadership covering this
+          {{
+            profile.kind === 'branch'
+              ? 'branch'
+              : profile.kind === 'zone'
+                ? 'zone'
+                : 'area'
+          }}
+        </h3>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
+                <th class="px-3 py-2 font-semibold">Person</th>
+                <th class="px-3 py-2 font-semibold">Department</th>
+                <th class="px-3 py-2 font-semibold">Role</th>
+                <th class="px-3 py-2 font-semibold">Level</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="(entry, i) in profile.leadershipCoverage" :key="i">
+                <td class="px-3 py-2">
+                  <NuxtLink
+                    :to="`/people/${entry.personId}`"
+                    class="font-medium text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                  >
+                    {{ entry.personName }}
+                  </NuxtLink>
+                </td>
+                <td class="px-3 py-2">
+                  <NuxtLink
+                    :to="`/departments/${entry.departmentId}`"
+                    class="text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                  >
+                    {{ entry.department }}
+                  </NuxtLink>
+                </td>
+                <td class="px-3 py-2 capitalize">{{ entry.role }}</td>
+                <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                  {{ entry.scopeLabel }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- History + timeline -->
       <div class="mt-8 grid gap-6 lg:grid-cols-2">
         <section

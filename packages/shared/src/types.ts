@@ -212,6 +212,8 @@ export interface Department {
   id: string
   name: string
   code: string | null
+  /** Level above (0167): branch dept -> zone dept -> area dept. */
+  parent_department?: string | null
   department_type:
     | 'youth'
     | 'teens'

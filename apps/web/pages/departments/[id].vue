@@ -92,6 +92,18 @@ const editBranchOptions = computed(() => [
   })),
 ])
 
+const { data: parentDeptRows } = await useAsyncData('dept-parent-options', () =>
+  api.get<{ data: Array<Record<string, unknown>> }>('/api/departments?limit=100'),
+)
+const parentDeptOptions = computed(() =>
+  (parentDeptRows.value?.data ?? [])
+    .filter((row) => String(row.id) !== departmentId)
+    .map((row) => ({
+      label: `${String(row.name ?? '')} (${String(row.department_type ?? '')})`,
+      value: String(row.id),
+    })),
+)
+
 function openEditDept(): void {
   editDeptForm.value = {
     name: department.value?.name ?? '',
@@ -99,6 +111,7 @@ function openEditDept(): void {
     department_type: department.value?.department_type ?? 'group',
     branch: (department.value?.branch as string | null) ?? '',
     area: (department.value?.area as string | null) ?? '',
+    parent_department: (department.value?.parent_department as string | null) ?? '',
     description: (department.value?.description as string | null) ?? '',
     status: department.value?.status ?? 'active',
   }
@@ -113,6 +126,7 @@ const editDeptForm = ref({
   department_type: 'group',
   branch: '',
   area: '',
+  parent_department: '',
   description: '',
   status: 'active' as string,
 })
@@ -138,6 +152,10 @@ async function saveEditDept(): Promise<void> {
           : editDeptForm.value.code.trim().toUpperCase(),
       department_type: editDeptForm.value.department_type,
       branch: editDeptForm.value.branch === '' ? null : editDeptForm.value.branch,
+      parent_department:
+        editDeptForm.value.parent_department === ''
+          ? null
+          : editDeptForm.value.parent_department,
       area:
         editDeptForm.value.branch === '' && editDeptForm.value.area !== ''
           ? editDeptForm.value.area
@@ -518,6 +536,42 @@ async function saveLeader(personId: string | null): Promise<void> {
                 <dt class="text-gray-500 dark:text-gray-400">Branch</dt>
                 <dd class="text-right">{{ department.branch_name || 'Area-wide' }}</dd>
               </div>
+              <div v-if="department.parent_name" class="flex justify-between gap-4">
+                <dt class="text-gray-500 dark:text-gray-400">Level above</dt>
+                <dd class="text-right">
+                  <NuxtLink
+                    v-if="department.parent_department"
+                    :to="`/departments/${department.parent_department}`"
+                    class="text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                  >
+                    {{ department.parent_name }}
+                  </NuxtLink>
+                  <span v-else>{{ department.parent_name }}</span>
+                </dd>
+              </div>
+              <div v-if="department.children.length > 0">
+                <dt class="text-gray-500 dark:text-gray-400">Lower-level departments</dt>
+                <ul class="mt-1 space-y-1 text-right">
+                  <li v-for="child in department.children" :key="child.id">
+                    <NuxtLink
+                      :to="`/departments/${child.id}`"
+                      class="text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                    >
+                      {{ child.name }}
+                    </NuxtLink>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">
+                      ·
+                      {{
+                        child.branch_name
+                          ? `Branch · ${child.branch_name}`
+                          : child.zone_name
+                            ? `Zone · ${child.zone_name}`
+                            : 'Area-wide'
+                      }}
+                    </span>
+                  </li>
+                </ul>
+              </div>
               <div class="flex justify-between gap-4">
                 <dt class="text-gray-500 dark:text-gray-400">Status</dt>
                 <dd>
@@ -560,13 +614,10 @@ async function saveLeader(personId: string | null): Promise<void> {
                     {{ leader.display_name }}
                   </NuxtLink>
                   <p class="text-xs text-gray-500 dark:text-gray-400">
-                    <span v-if="leader.scope_zone_name"
-                      >Zone · {{ leader.scope_zone_name }}</span
+                    {{ deptScopeText
+                    }}<span v-if="leader.scope_branch_name && !department.branch_name">
+                      · {{ leader.scope_branch_name }}</span
                     >
-                    <span v-else-if="leader.scope_branch_name"
-                      >Branch · {{ leader.scope_branch_name }}</span
-                    >
-                    <span v-else>{{ department.branch_name || 'Area-wide' }}</span>
                   </p>
                 </div>
                 <UBadge
@@ -616,12 +667,13 @@ async function saveLeader(personId: string | null): Promise<void> {
                         {{ member.display_name }}
                       </NuxtLink>
                       <p class="text-xs text-gray-500 dark:text-gray-400">
-                        <span v-if="member.scope_zone_name"
-                          >Zone · {{ member.scope_zone_name }} ·</span
-                        ><span v-else-if="member.scope_branch_name"
-                          >Branch · {{ member.scope_branch_name }} ·</span
+                        {{ deptScopeText
+                        }}<span
+                          v-if="member.scope_branch_name && !department.branch_name"
                         >
-                        joined {{ formatDate(member.joined_at) }}
+                          · {{ member.scope_branch_name }}</span
+                        >
+                        · joined {{ formatDate(member.joined_at) }}
                       </p>
                     </div>
                     <div class="flex shrink-0 items-center gap-2">
@@ -903,6 +955,18 @@ async function saveLeader(personId: string | null): Promise<void> {
                 placeholder="Select area…"
                 class="w-full"
                 aria-label="Department area"
+              />
+            </UFormField>
+            <UFormField
+              label="Parent department (level above)"
+              hint="Link this branch department to its zone department, and that zone department to the area department."
+            >
+              <EntitySelect
+                v-model="editDeptForm.parent_department"
+                :items="parentDeptOptions"
+                placeholder="No parent department"
+                class="w-full"
+                aria-label="Parent department"
               />
             </UFormField>
             <UFormField label="Description">
