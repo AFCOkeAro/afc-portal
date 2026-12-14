@@ -100,11 +100,13 @@ export const departmentMinistryCreateSchema = z.object({
 export type DepartmentMinistryCreate = z.infer<typeof departmentMinistryCreateSchema>
 
 /**
- * Edit a group (AFC-758). Name/description/status/leader only — scope
- * placement (branch/zone/area) and type never move through the app.
+ * Edit a group or ministry (AFC-758, category editing Dec 2026).
+ * Name/code/description/status/leader/category editable — scope
+ * placement (branch/zone/area) never moves through the app.
  */
 export const departmentGroupPatchSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
+  department_type: z.enum(['group', ...DEPARTMENT_MINISTRY_TYPES]).optional(),
   code: z
     .string()
     .trim()
