@@ -6,6 +6,7 @@ import {
   expandTaskTemplate,
   getTaskTemplate,
 } from '@afc/shared'
+import type { Paginated } from '~/types/portal'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -228,6 +229,53 @@ const priorityOptions = [
 ]
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const taskColumns: TableColumnDef<Record<string, unknown>>[] = [
+  { key: 'title', label: 'Title', value: (r) => String(r.title ?? '') },
+  { key: 'status', label: 'Status', value: (r) => String(r.status ?? '') },
+  { key: 'due', label: 'Due', value: (r) => String(r.due_date ?? '') },
+  {
+    key: 'priority',
+    label: 'Priority',
+    defaultVisible: false,
+    value: (r) => String(r.priority ?? ''),
+  },
+  {
+    key: 'branch',
+    label: 'Branch',
+    defaultVisible: false,
+    value: (r) => String(r.branch_name ?? r.branch ?? ''),
+  },
+]
+const {
+  visibleKeys: taskVisibleKeys,
+  orderedVisibleColumns: taskVisibleColumns,
+  isVisible: taskColumnVisible,
+} = useColumnVisibility('tasks', taskColumns)
+
+const exportingTasks = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportTasksCsv(): Promise<void> {
+  exportingTasks.value = true
+  try {
+    const all = await fetchAllPages<Record<string, unknown>>(
+      (page) =>
+        api.get<{ data: Record<string, unknown>[]; meta: { total: number } }>(
+          '/api/tasks',
+          { query: { ...query.value, page, limit: 200 } },
+        ) as unknown as Promise<Paginated<Record<string, unknown>>>,
+    )
+    const cols: TableColumnDef<Record<string, unknown>>[] = taskVisibleColumns.value
+    downloadCsv(
+      `tasks-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingTasks.value = false
+  }
+}
 
 function isOverdue(row: Record<string, unknown>): boolean {
   return isTaskOverdue({
@@ -460,6 +508,19 @@ function isOverdue(row: Record<string, unknown>): boolean {
         <UCheckbox v-model="mine" label="Assigned to me" name="mine" />
       </div>
 
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu v-model="taskVisibleKeys" :columns="taskColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingTasks"
+          aria-label="Export filtered tasks as CSV"
+          @click="exportTasksCsv"
+        />
+      </div>
+
       <div v-if="pending" class="mt-8 flex justify-center py-10">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
@@ -480,9 +541,19 @@ function isOverdue(row: Record<string, unknown>): boolean {
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Title</th>
-              <th class="px-3 py-2 font-medium">Status</th>
-              <th class="px-3 py-2 font-medium">Due</th>
+              <th v-if="taskColumnVisible('title')" class="px-3 py-2 font-medium">
+                Title
+              </th>
+              <th v-if="taskColumnVisible('status')" class="px-3 py-2 font-medium">
+                Status
+              </th>
+              <th v-if="taskColumnVisible('due')" class="px-3 py-2 font-medium">Due</th>
+              <th v-if="taskColumnVisible('priority')" class="px-3 py-2 font-medium">
+                Priority
+              </th>
+              <th v-if="taskColumnVisible('branch')" class="px-3 py-2 font-medium">
+                Branch
+              </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -492,7 +563,7 @@ function isOverdue(row: Record<string, unknown>): boolean {
               :key="String(row.id)"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">
+              <td v-if="taskColumnVisible('title')" class="px-3 py-3">
                 <NuxtLink
                   :to="`/tasks/${String(row.id)}`"
                   class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
@@ -500,16 +571,29 @@ function isOverdue(row: Record<string, unknown>): boolean {
                   {{ row.title }}
                 </NuxtLink>
               </td>
-              <td class="px-3 py-3">
+              <td v-if="taskColumnVisible('status')" class="px-3 py-3">
                 <UBadge color="neutral" variant="subtle">{{ row.status }}</UBadge>
               </td>
               <td
+                v-if="taskColumnVisible('due')"
                 class="px-3 py-3 text-gray-600 dark:text-gray-300"
                 :class="
                   isOverdue(row) ? 'font-semibold text-red-600 dark:text-red-400' : ''
                 "
               >
                 {{ row.due_date ?? '—' }}
+              </td>
+              <td
+                v-if="taskColumnVisible('priority')"
+                class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+              >
+                {{ row.priority ?? '—' }}
+              </td>
+              <td
+                v-if="taskColumnVisible('branch')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.branch_name || row.branch || '—' }}
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton

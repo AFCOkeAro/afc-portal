@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import type { Paginated } from '~/types/portal'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -125,6 +126,63 @@ const statusOptions = [
 ]
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const transferColumns: TableColumnDef<Record<string, unknown>>[] = [
+  { key: 'person', label: 'Person', value: (r) => String(r.person ?? '') },
+  {
+    key: 'route',
+    label: 'From → To',
+    value: (r) => `${String(r.from_branch ?? '')} → ${String(r.to_branch ?? '')}`,
+  },
+  { key: 'status', label: 'Status', value: (r) => String(r.status ?? '') },
+  {
+    key: 'effective',
+    label: 'Effective date',
+    defaultVisible: false,
+    value: (r) => String(r.effective_date ?? ''),
+  },
+  {
+    key: 'type',
+    label: 'Type',
+    defaultVisible: false,
+    value: (r) => String(r.transfer_type ?? ''),
+  },
+  {
+    key: 'reason',
+    label: 'Reason',
+    defaultVisible: false,
+    value: (r) => String(r.reason ?? ''),
+  },
+]
+const {
+  visibleKeys: transferVisibleKeys,
+  orderedVisibleColumns: transferVisibleColumns,
+  isVisible: transferColumnVisible,
+} = useColumnVisibility('transfers', transferColumns)
+
+const exportingTransfers = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportTransfersCsv(): Promise<void> {
+  exportingTransfers.value = true
+  try {
+    const all = await fetchAllPages<Record<string, unknown>>(
+      (page) =>
+        api.get<{ data: Record<string, unknown>[]; meta: { total: number } }>(
+          '/api/transfers',
+          { query: { ...query.value, page, limit: 200 } },
+        ) as unknown as Promise<Paginated<Record<string, unknown>>>,
+    )
+    const cols: TableColumnDef<Record<string, unknown>>[] = transferVisibleColumns.value
+    downloadCsv(
+      `transfers-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingTransfers.value = false
+  }
+}
 
 /** Dashboard strip (AFC-588): figures from list-meta counts, no new backend. */
 async function countTransfers(params: Record<string, string>): Promise<number> {
@@ -311,6 +369,19 @@ const stripItems = computed(() => [
         />
       </div>
 
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu v-model="transferVisibleKeys" :columns="transferColumns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingTransfers"
+          aria-label="Export filtered transfers as CSV"
+          @click="exportTransfersCsv"
+        />
+      </div>
+
       <div v-if="pending" class="mt-8 flex justify-center py-10">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
@@ -331,9 +402,24 @@ const stripItems = computed(() => [
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Person</th>
-              <th class="px-3 py-2 font-medium">From → To</th>
-              <th class="px-3 py-2 font-medium">Status</th>
+              <th v-if="transferColumnVisible('person')" class="px-3 py-2 font-medium">
+                Person
+              </th>
+              <th v-if="transferColumnVisible('route')" class="px-3 py-2 font-medium">
+                From → To
+              </th>
+              <th v-if="transferColumnVisible('status')" class="px-3 py-2 font-medium">
+                Status
+              </th>
+              <th v-if="transferColumnVisible('effective')" class="px-3 py-2 font-medium">
+                Effective date
+              </th>
+              <th v-if="transferColumnVisible('type')" class="px-3 py-2 font-medium">
+                Type
+              </th>
+              <th v-if="transferColumnVisible('reason')" class="px-3 py-2 font-medium">
+                Reason
+              </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -343,12 +429,38 @@ const stripItems = computed(() => [
               :key="String(row.id)"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">{{ row.person }}</td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="transferColumnVisible('person')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.person }}
+              </td>
+              <td
+                v-if="transferColumnVisible('route')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ row.from_branch }} → {{ row.to_branch }}
               </td>
-              <td class="px-3 py-3">
+              <td v-if="transferColumnVisible('status')" class="px-3 py-3">
                 <UBadge color="neutral" variant="subtle">{{ row.status }}</UBadge>
+              </td>
+              <td
+                v-if="transferColumnVisible('effective')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.effective_date ?? '—' }}
+              </td>
+              <td
+                v-if="transferColumnVisible('type')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.transfer_type ?? '—' }}
+              </td>
+              <td
+                v-if="transferColumnVisible('reason')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ row.reason ?? '—' }}
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton
