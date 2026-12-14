@@ -288,60 +288,65 @@ function isOverdue(row: Record<string, unknown>): boolean {
       />
     </div>
 
-    <UCard v-if="showForm" class="mb-4">
-      <template #header>
-        <h2 class="font-semibold">New task</h2>
+    <UModal v-model:open="showForm" title="New task" :dismissible="false">
+      <template #body>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Title" class="sm:col-span-2">
+            <UInput v-model="form.title" class="w-full" placeholder="Title" />
+          </UFormField>
+          <UFormField label="Assignee user id">
+            <UInput
+              v-model="form.assignee_user"
+              class="w-full"
+              placeholder="Assignee user id"
+            />
+          </UFormField>
+          <UFormField label="Assignee person">
+            <EntitySelect
+              v-model="form.assignee_person"
+              :items="personOptions"
+              placeholder="Type a name to search…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UFormField label="Branch">
+            <EntitySelect
+              v-model="form.branch"
+              :items="branchOptions"
+              placeholder="Select branch…"
+              :loading="branchesPending"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Due date">
+            <UInput v-model="form.due_date" type="date" class="w-full" />
+          </UFormField>
+          <UFormField label="Priority" class="sm:col-span-2">
+            <USelect v-model="form.priority" :items="priorityOptions" class="w-full" />
+          </UFormField>
+        </div>
+        <UAlert
+          v-if="error"
+          class="mt-4"
+          color="error"
+          variant="subtle"
+          title="Could not create the task"
+          :description="error"
+        />
+        <div class="mt-4 flex justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showForm = false"
+          />
+          <UButton label="Save" icon="i-lucide-check" @click="create" />
+        </div>
       </template>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <UFormField label="Title" class="sm:col-span-2">
-          <UInput v-model="form.title" class="w-full" placeholder="Title" />
-        </UFormField>
-        <UFormField label="Assignee user id">
-          <UInput
-            v-model="form.assignee_user"
-            class="w-full"
-            placeholder="Assignee user id"
-          />
-        </UFormField>
-        <UFormField label="Assignee person">
-          <EntitySelect
-            v-model="form.assignee_person"
-            :items="personOptions"
-            placeholder="Type a name to search…"
-            :loading="personPending"
-            server-search
-            class="w-full"
-            @update:search-term="onPersonSearch"
-          />
-        </UFormField>
-        <UFormField label="Branch">
-          <EntitySelect
-            v-model="form.branch"
-            :items="branchOptions"
-            placeholder="Select branch…"
-            :loading="branchesPending"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Due date">
-          <UInput v-model="form.due_date" type="date" class="w-full" />
-        </UFormField>
-        <UFormField label="Priority" class="sm:col-span-2">
-          <USelect v-model="form.priority" :items="priorityOptions" class="w-full" />
-        </UFormField>
-      </div>
-      <UAlert
-        v-if="error"
-        class="mt-4"
-        color="error"
-        variant="subtle"
-        title="Could not create the task"
-        :description="error"
-      />
-      <div class="mt-4">
-        <UButton label="Save" icon="i-lucide-check" @click="create" />
-      </div>
-    </UCard>
+    </UModal>
 
     <UModal
       :dismissible="false"

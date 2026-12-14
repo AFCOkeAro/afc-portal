@@ -16,6 +16,7 @@ const DEPARTMENT_FIELDS = [
   'name',
   'code',
   'department_type',
+  'parent_department',
   'branch',
   'zone',
   'area',
@@ -26,6 +27,7 @@ const DEPARTMENT_FIELDS = [
 
 export interface DepartmentRow extends Department {
   branch_name: string | null
+  parent_name: string | null
   leader_name: string | null
   member_count: number
 }
@@ -255,12 +257,43 @@ export default defineEventHandler(async (event) => {
   } catch {
     // Names are labels only; ids still differentiate the level.
   }
+  const parentIds = [
+    ...new Set(
+      result.data
+        .map((row) => (row as { parent_department?: string | null }).parent_department)
+        .filter(
+          (value): value is string => typeof value === 'string' && value.length > 0,
+        ),
+    ),
+  ]
+  const parentNames = new Map<string, string>()
+  if (parentIds.length > 0) {
+    try {
+      const parents = await listItems<{ id: string | number; name: string }>(
+        event,
+        scope,
+        'departments',
+        {
+          filter: mergeFilters({ id: { _in: parentIds } }, departmentScopeFilter(scope)),
+          fields: ['id', 'name'],
+          limit: parentIds.length,
+        },
+      )
+      for (const parent of parents.data) parentNames.set(String(parent.id), parent.name)
+    } catch {
+      // Parent name is a label only; the link id still resolves on the detail page.
+    }
+  }
+
   const rows: DepartmentRow[] = result.data.map((row) => ({
     ...(row as unknown as Department),
     id: String(row.id),
     branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
     zone_name: row.zone ? (zoneNames.get(String(row.zone)) ?? null) : null,
     area_name: row.area ? (areaNames.get(String(row.area)) ?? null) : null,
+    parent_name: row.parent_department
+      ? (parentNames.get(String(row.parent_department)) ?? null)
+      : null,
     leader_name: row.leader_person
       ? (leaderNames.get(String(row.leader_person)) ?? null)
       : null,

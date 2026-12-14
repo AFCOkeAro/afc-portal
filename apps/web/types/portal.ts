@@ -208,6 +208,7 @@ export interface DepartmentRow extends Department {
   branch_name: string | null
   zone_name: string | null
   area_name: string | null
+  parent_name: string | null
   leader_name: string | null
   member_count: number
 }

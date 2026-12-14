@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BranchSummary, DepartmentRow } from '~/types/portal'
+import type { BranchSummary, DepartmentRow, Paginated } from '~/types/portal'
 import { COLLECTIONS } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import { departmentScopeLabel } from '~/utils/format'
@@ -19,6 +19,8 @@ function queryParam(name: string): string | null {
 const branch = ref(queryParam('branch') ?? 'all')
 const zone = ref(queryParam('zone') ?? 'all')
 const area = ref(queryParam('area') ?? 'all')
+const statusFilter = ref(queryParam('status') ?? 'active')
+const typeFilter = ref(queryParam('department_type') ?? 'all')
 const page = ref(Number(queryParam('page')) || 1)
 const PAGE_SIZES = [10, 25, 50, 100] as const
 type PageSize = (typeof PAGE_SIZES)[number]
@@ -41,7 +43,7 @@ watch(
   },
 )
 
-watch([search, branch, zone, area, limit], () => {
+watch([search, branch, zone, area, limit, statusFilter, typeFilter], () => {
   page.value = 1
 })
 
@@ -60,6 +62,8 @@ const query = computed(() => ({
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
   ...(zone.value !== 'all' ? { zone: zone.value } : {}),
   ...(area.value !== 'all' ? { area: area.value } : {}),
+  status: statusFilter.value,
+  ...(typeFilter.value !== 'all' ? { department_type: typeFilter.value } : {}),
 }))
 
 const {
@@ -130,9 +134,9 @@ const createTitle = computed(() =>
   createKind.value === 'ministry' ? 'New ministry unit' : 'New group',
 )
 const ministryBlurb =
-  'Ministry units (Teacher, Usher, AVS, Minister, Chorister and the §2.2 set) are branch-set or area-wide. Area staff seed them once; leaders edit them after.'
+  'A ministry unit is one of the fixed board ministries — Worship, Ushering, Children, Media, Welfare, Outreach, Admin, Teens or Youth. The area team seeds each one once (at branch, zone or area level); leaders then manage its members.'
 const groupBlurb =
-  'Groups 1-4 are area-level member subsets with a leader, assistant, treasurer and secretary.'
+  'A group is a member subset like Groups 1-4 — people grouped at branch, zone or area level with a leader, assistant, treasurer and secretary. Create the same group at each level and link them with Parent department.'
 function openCreate(kind: 'ministry' | 'group'): void {
   createKind.value = kind
   groupMessage.value = ''
@@ -214,19 +218,23 @@ const areaOptions = computed(() =>
 async function submitGroup(): Promise<void> {
   groupMessage.value = ''
   const kind = createKind.value
+  if (groupName.value.trim() === '' || groupCode.value.trim() === '') {
+    groupIsError.value = true
+    groupMessage.value =
+      'Name and code are required — every ' +
+      (kind === 'group' ? 'group' : 'ministry') +
+      ' needs a short code (capitals, digits, dashes).'
+    return
+  }
   if (
-    groupName.value.trim() === '' ||
-    groupCode.value.trim() === '' ||
-    (kind === 'group' &&
-      groupArea.value === '' &&
-      groupBranch.value === '' &&
-      groupZone.value === '')
+    kind === 'group' &&
+    groupArea.value === '' &&
+    groupBranch.value === '' &&
+    groupZone.value === ''
   ) {
     groupIsError.value = true
     groupMessage.value =
-      kind === 'group'
-        ? 'Name, code and a placement (branch, zone or area) are required.'
-        : 'Name and code are required.'
+      'Choose a placement for this group: a branch, a zone, or an area.'
     return
   }
   groupSaving.value = true
@@ -278,6 +286,138 @@ async function submitGroup(): Promise<void> {
   }
 }
 
+/** Filters panel (People pattern): every dimension in one panel, with
+ *  active chips. The status select was previously unbound in the template
+ *  (no state, no query) — it is wired to the API status param now. */
+const statusOptions = [
+  { label: 'Active only', value: 'active' },
+  { label: 'Inactive only', value: 'inactive' },
+  { label: 'All statuses', value: 'all' },
+]
+const typeOptions = computed(() => [
+  { label: 'All types', value: 'all' },
+  { label: 'Groups', value: 'group' },
+  ...ministryTypeOptions.map((option) => ({
+    label: option.label,
+    value: option.value,
+  })),
+])
+const showFilters = ref(
+  branch.value !== 'all' ||
+    zone.value !== 'all' ||
+    area.value !== 'all' ||
+    typeFilter.value !== 'all' ||
+    statusFilter.value !== 'active',
+)
+const activeFilterCount = computed(
+  () =>
+    (branch.value !== 'all' ? 1 : 0) +
+    (zone.value !== 'all' ? 1 : 0) +
+    (area.value !== 'all' ? 1 : 0) +
+    (typeFilter.value !== 'all' ? 1 : 0) +
+    (statusFilter.value !== 'active' ? 1 : 0) +
+    (search.value ? 1 : 0),
+)
+const activeFilterChips = computed<Array<{ key: string; label: string }>>(() => {
+  const chips: Array<{ key: string; label: string }> = []
+  const labelOf = (options: Array<{ label: string; value: string }>, value: string) =>
+    options.find((o) => o.value === value)?.label ?? value
+  if (area.value !== 'all')
+    chips.push({ key: 'area', label: `Area: ${labelOf(areaOptions.value, area.value)}` })
+  if (zone.value !== 'all')
+    chips.push({ key: 'zone', label: `Zone: ${labelOf(zoneOptions.value, zone.value)}` })
+  if (branch.value !== 'all')
+    chips.push({
+      key: 'branch',
+      label: `Branch: ${labelOf(branchOptions.value, branch.value)}`,
+    })
+  if (typeFilter.value !== 'all')
+    chips.push({
+      key: 'type',
+      label: `Type: ${labelOf(typeOptions.value, typeFilter.value)}`,
+    })
+  if (statusFilter.value !== 'active')
+    chips.push({
+      key: 'status',
+      label: `Status: ${labelOf(statusOptions, statusFilter.value)}`,
+    })
+  if (search.value) chips.push({ key: 'search', label: `Search: ${search.value}` })
+  return chips
+})
+function clearOneFilter(key: string): void {
+  if (key === 'area') area.value = 'all'
+  else if (key === 'zone') zone.value = 'all'
+  else if (key === 'branch') branch.value = 'all'
+  else if (key === 'type') typeFilter.value = 'all'
+  else if (key === 'status') statusFilter.value = 'active'
+  else if (key === 'search') {
+    search.value = ''
+    searchInput.value = ''
+  }
+}
+function clearAllFilters(): void {
+  area.value = 'all'
+  zone.value = 'all'
+  branch.value = 'all'
+  typeFilter.value = 'all'
+  statusFilter.value = 'active'
+  search.value = ''
+  searchInput.value = ''
+}
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const departmentColumns: TableColumnDef<DepartmentRow>[] = [
+  { key: 'department', label: 'Department', value: (r) => r.name ?? '' },
+  { key: 'code', label: 'Code', defaultVisible: false, value: (r) => r.code ?? '' },
+  {
+    key: 'type',
+    label: 'Type',
+    defaultVisible: false,
+    value: (r) => r.department_type ?? '',
+  },
+  { key: 'placement', label: 'Placement', value: (r) => departmentScopeLabel(r) },
+  { key: 'leader', label: 'Leader', value: (r) => r.leader_name ?? '' },
+  { key: 'members', label: 'Members', value: (r) => r.member_count },
+  {
+    key: 'status',
+    label: 'Status',
+    defaultVisible: false,
+    value: (r) => r.status ?? '',
+  },
+  {
+    key: 'parent',
+    label: 'Level above',
+    defaultVisible: false,
+    value: (r) => r.parent_name ?? '',
+  },
+]
+const {
+  visibleKeys: departmentVisibleKeys,
+  orderedVisibleColumns: departmentVisibleColumns,
+  isVisible: departmentColumnVisible,
+} = useColumnVisibility('departments', departmentColumns)
+
+const exportingDepartments = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportDepartmentsCsv(): Promise<void> {
+  exportingDepartments.value = true
+  try {
+    const all = await fetchAllPages<DepartmentRow>((page) =>
+      api.get<Paginated<DepartmentRow>>('/api/departments', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<DepartmentRow>[] = departmentVisibleColumns.value
+    downloadCsv(
+      `departments-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingDepartments.value = false
+  }
+}
+
 const branchOptions = computed(() => [
   { label: 'All branches', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
@@ -299,48 +439,124 @@ const createBranchOptions = computed(() => [
     <DashboardStrip :items="stripItems" />
 
     <UCard>
-      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="flex flex-wrap items-center gap-2">
         <UInput
           v-model="searchInput"
           icon="i-lucide-search"
           placeholder="Search department name"
           aria-label="Search departments"
+          class="min-w-56 flex-1"
         />
-        <USelect
-          v-model="statusFilter"
-          :items="statusOptions"
-          class="w-full"
-          aria-label="Filter by status"
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-sliders-horizontal"
+          :label="activeFilterCount > 0 ? `Filters (${activeFilterCount})` : 'Filters'"
+          :aria-expanded="showFilters"
+          aria-label="Toggle filters"
+          @click="showFilters = !showFilters"
+        />
+        <UButton
+          v-if="activeFilterCount > 0"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-x"
+          label="Clear all"
+          aria-label="Clear all filters"
+          @click="clearAllFilters"
+        />
+        <ColumnVisibilityMenu
+          v-model="departmentVisibleKeys"
+          :columns="departmentColumns"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-download"
+          label="Export CSV"
+          :loading="exportingDepartments"
+          aria-label="Export filtered departments as CSV"
+          @click="exportDepartmentsCsv"
         />
         <USelect
           v-model="limit"
           :items="pageSizeOptions"
-          class="w-full"
+          class="w-28"
           aria-label="Rows per page"
         />
       </div>
-      <div class="mt-3 grid gap-3 sm:grid-cols-3">
-        <EntitySelect
-          v-model="area"
-          :items="areaFilterOptions"
-          placeholder="All areas…"
-          class="w-full"
-          aria-label="Filter by area"
-        />
-        <EntitySelect
-          v-model="zone"
-          :items="zoneOptions"
-          placeholder="All zones…"
-          class="w-full"
-          aria-label="Filter by zone"
-        />
-        <EntitySelect
-          v-model="branch"
-          :items="branchOptions"
-          placeholder="Select branch…"
-          class="w-full"
-          aria-label="Filter by branch"
-        />
+
+      <div
+        v-if="activeFilterChips.length > 0"
+        class="mt-3 flex flex-wrap gap-1.5"
+        aria-label="Active filters"
+      >
+        <span
+          v-for="chip in activeFilterChips"
+          :key="chip.key"
+          class="inline-flex items-center rounded-full bg-afc-50 px-2.5 py-1 text-xs font-medium text-afc-800 ring-1 ring-afc-200 dark:bg-afc-900 dark:text-afc-200"
+        >
+          <button
+            type="button"
+            class="inline-flex items-center gap-1"
+            :aria-label="`Remove filter ${chip.label}`"
+            @click="clearOneFilter(chip.key)"
+          >
+            {{ chip.label }}
+            <UIcon name="i-lucide-x" class="size-3" />
+          </button>
+        </span>
+      </div>
+
+      <div
+        v-if="showFilters"
+        class="mt-3 rounded-lg border border-gray-200 p-4 dark:border-gray-800"
+      >
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <UFormField label="Type">
+            <USelect
+              v-model="typeFilter"
+              :items="typeOptions"
+              class="w-full"
+              aria-label="Filter by type"
+            />
+          </UFormField>
+          <UFormField label="Status">
+            <USelect
+              v-model="statusFilter"
+              :items="statusOptions"
+              class="w-full"
+              aria-label="Filter by status"
+            />
+          </UFormField>
+          <UFormField label="Area">
+            <EntitySelect
+              v-model="area"
+              :items="areaFilterOptions"
+              placeholder="All areas…"
+              class="w-full"
+              aria-label="Filter by area"
+            />
+          </UFormField>
+          <UFormField label="Zone">
+            <EntitySelect
+              v-model="zone"
+              :items="zoneOptions"
+              placeholder="All zones…"
+              class="w-full"
+              aria-label="Filter by zone"
+            />
+          </UFormField>
+          <UFormField label="Branch">
+            <EntitySelect
+              v-model="branch"
+              :items="branchOptions"
+              placeholder="Select branch…"
+              class="w-full"
+              aria-label="Filter by branch"
+            />
+          </UFormField>
+        </div>
       </div>
 
       <div v-if="canCreateGroup" class="mt-3 flex flex-wrap justify-end gap-2">
@@ -371,7 +587,7 @@ const createBranchOptions = computed(() => [
         <p class="text-sm text-gray-500">
           {{ createKind === 'ministry' ? ministryBlurb : groupBlurb }}
         </p>
-        <div class="mt-4 grid gap-3">
+        <div class="mt-4 grid gap-3 sm:grid-cols-2">
           <UFormField label="Name" required>
             <UInput v-model="groupName" class="w-full" />
           </UFormField>
@@ -438,9 +654,6 @@ const createBranchOptions = computed(() => [
               aria-label="Parent department"
             />
           </UFormField>
-          <UFormField label="Description">
-            <UTextarea v-model="groupDescription" class="w-full" />
-          </UFormField>
           <UFormField
             :label="createKind === 'ministry' ? 'Ministry leader' : 'Group leader'"
             hint="Optional — member of the church database"
@@ -454,6 +667,9 @@ const createBranchOptions = computed(() => [
               class="w-full"
               @update:search-term="onPersonSearch"
             />
+          </UFormField>
+          <UFormField label="Description" class="sm:col-span-2">
+            <UTextarea v-model="groupDescription" class="w-full" :rows="2" />
           </UFormField>
         </div>
         <p
@@ -472,7 +688,7 @@ const createBranchOptions = computed(() => [
               @click="showCreate = false"
             />
             <UButton
-              label="Create group"
+              :label="createKind === 'ministry' ? 'Create ministry' : 'Create group'"
               icon="i-lucide-plus"
               :loading="groupSaving"
               @click="submitGroup"
@@ -506,10 +722,36 @@ const createBranchOptions = computed(() => [
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Department</th>
-              <th class="px-3 py-2 font-medium">Branch</th>
-              <th class="px-3 py-2 font-medium">Leader</th>
-              <th class="px-3 py-2 font-medium">Members</th>
+              <th
+                v-if="departmentColumnVisible('department')"
+                class="px-3 py-2 font-medium"
+              >
+                Department
+              </th>
+              <th v-if="departmentColumnVisible('code')" class="px-3 py-2 font-medium">
+                Code
+              </th>
+              <th v-if="departmentColumnVisible('type')" class="px-3 py-2 font-medium">
+                Type
+              </th>
+              <th
+                v-if="departmentColumnVisible('placement')"
+                class="px-3 py-2 font-medium"
+              >
+                Placement
+              </th>
+              <th v-if="departmentColumnVisible('leader')" class="px-3 py-2 font-medium">
+                Leader
+              </th>
+              <th v-if="departmentColumnVisible('members')" class="px-3 py-2 font-medium">
+                Members
+              </th>
+              <th v-if="departmentColumnVisible('status')" class="px-3 py-2 font-medium">
+                Status
+              </th>
+              <th v-if="departmentColumnVisible('parent')" class="px-3 py-2 font-medium">
+                Level above
+              </th>
               <th class="px-3 py-2"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
@@ -519,7 +761,7 @@ const createBranchOptions = computed(() => [
               :key="department.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3">
+              <td v-if="departmentColumnVisible('department')" class="px-3 py-3">
                 <NuxtLink
                   :to="`/departments/${department.id}`"
                   class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
@@ -530,10 +772,28 @@ const createBranchOptions = computed(() => [
                   {{ department.department_type }}
                 </p>
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="departmentColumnVisible('code')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                {{ department.code || '—' }}
+              </td>
+              <td
+                v-if="departmentColumnVisible('type')"
+                class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+              >
+                {{ department.department_type }}
+              </td>
+              <td
+                v-if="departmentColumnVisible('placement')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 {{ departmentScopeLabel(department) }}
               </td>
-              <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="departmentColumnVisible('leader')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
                 <span>{{ department.leader_name || '—' }}</span>
                 <span
                   v-if="department.leader_name"
@@ -542,8 +802,33 @@ const createBranchOptions = computed(() => [
                   {{ departmentScopeLabel(department) }} leader
                 </span>
               </td>
-              <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+              <td
+                v-if="departmentColumnVisible('members')"
+                class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+              >
                 {{ department.member_count }}
+              </td>
+              <td v-if="departmentColumnVisible('status')" class="px-3 py-3">
+                <UBadge
+                  :color="department.status === 'active' ? 'success' : 'neutral'"
+                  variant="subtle"
+                  class="capitalize"
+                >
+                  {{ department.status }}
+                </UBadge>
+              </td>
+              <td
+                v-if="departmentColumnVisible('parent')"
+                class="px-3 py-3 text-gray-600 dark:text-gray-300"
+              >
+                <NuxtLink
+                  v-if="department.parent_department"
+                  :to="`/departments/${department.parent_department}`"
+                  class="text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                >
+                  {{ department.parent_name || 'Linked' }}
+                </NuxtLink>
+                <span v-else>—</span>
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton

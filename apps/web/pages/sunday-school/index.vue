@@ -254,103 +254,103 @@ async function openRegister(classId: string): Promise<void> {
       </template>
     </PageHeader>
 
-    <UCard v-if="showClassForm" class="mb-4">
-      <template #header>
-        <h2 class="font-semibold">Create a class</h2>
+    <UModal v-model:open="showClassForm" title="Create a class" :dismissible="false">
+      <template #body>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Class name">
+            <UInput
+              v-model="classForm.class_name"
+              placeholder="e.g. Junior English Male"
+              class="w-full"
+              aria-label="Class name"
+            />
+          </UFormField>
+          <UFormField label="Branch">
+            <EntitySelect
+              v-model="classForm.branch"
+              :items="createBranchOptions"
+              placeholder="Select branch…"
+              class="w-full"
+              aria-label="Class branch"
+            />
+          </UFormField>
+          <UFormField label="Section">
+            <USelect
+              v-model="classForm.level"
+              :items="levelOptions"
+              class="w-full"
+              aria-label="Class section"
+            />
+          </UFormField>
+          <UFormField label="Age from">
+            <UInput
+              v-model="classForm.age_min"
+              type="number"
+              min="0"
+              max="120"
+              placeholder="e.g. 13"
+              class="w-full"
+              aria-label="Minimum age"
+            />
+          </UFormField>
+          <UFormField label="Age to">
+            <UInput
+              v-model="classForm.age_max"
+              type="number"
+              min="0"
+              max="120"
+              placeholder="e.g. 17"
+              class="w-full"
+              aria-label="Maximum age"
+            />
+          </UFormField>
+          <UFormField label="Language">
+            <USelect
+              v-model="classForm.language"
+              :items="languageOptions"
+              class="w-full"
+              aria-label="Teaching language"
+            />
+          </UFormField>
+          <UFormField label="Audience">
+            <USelect
+              v-model="classForm.gender"
+              :items="genderOptions"
+              class="w-full"
+              aria-label="Class audience"
+            />
+          </UFormField>
+        </div>
+        <UAlert
+          v-if="createClassError"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          title="Could not create the class"
+          :description="createClassError"
+        />
+        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          Tip: bands are flexible — one combined Junior+Senior class (ages 13+) or a
+          single Elementary class (2–12) works; its teacher is mapped per Sunday on the
+          register.
+        </p>
+        <div class="mt-4 flex justify-end gap-2">
+          <UButton
+            label="Create class"
+            icon="i-lucide-plus"
+            :loading="creatingClass"
+            :disabled="!classForm.class_name.trim()"
+            @click="createClass"
+          />
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showClassForm = false"
+          />
+        </div>
       </template>
-      <div class="grid gap-3 sm:grid-cols-3">
-        <UFormField label="Class name">
-          <UInput
-            v-model="classForm.class_name"
-            placeholder="e.g. Junior English Male"
-            class="w-full"
-            aria-label="Class name"
-          />
-        </UFormField>
-        <UFormField label="Branch">
-          <EntitySelect
-            v-model="classForm.branch"
-            :items="createBranchOptions"
-            placeholder="Select branch…"
-            class="w-full"
-            aria-label="Class branch"
-          />
-        </UFormField>
-        <UFormField label="Section">
-          <USelect
-            v-model="classForm.level"
-            :items="levelOptions"
-            class="w-full"
-            aria-label="Class section"
-          />
-        </UFormField>
-        <UFormField label="Age from">
-          <UInput
-            v-model="classForm.age_min"
-            type="number"
-            min="0"
-            max="120"
-            placeholder="e.g. 13"
-            class="w-full"
-            aria-label="Minimum age"
-          />
-        </UFormField>
-        <UFormField label="Age to">
-          <UInput
-            v-model="classForm.age_max"
-            type="number"
-            min="0"
-            max="120"
-            placeholder="e.g. 17"
-            class="w-full"
-            aria-label="Maximum age"
-          />
-        </UFormField>
-        <UFormField label="Language">
-          <USelect
-            v-model="classForm.language"
-            :items="languageOptions"
-            class="w-full"
-            aria-label="Teaching language"
-          />
-        </UFormField>
-        <UFormField label="Audience">
-          <USelect
-            v-model="classForm.gender"
-            :items="genderOptions"
-            class="w-full"
-            aria-label="Class audience"
-          />
-        </UFormField>
-      </div>
-      <UAlert
-        v-if="createClassError"
-        class="mt-3"
-        color="error"
-        variant="subtle"
-        title="Could not create the class"
-        :description="createClassError"
-      />
-      <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-        Tip: bands are flexible — one combined Junior+Senior class (ages 13+) or a single
-        Elementary class (2–12) works; its teacher is mapped per Sunday on the register.
-      </p>
-      <div class="mt-3 flex gap-2">
-        <UButton
-          label="Create class"
-          icon="i-lucide-plus"
-          :loading="creatingClass"
-          :disabled="!classForm.class_name.trim()"
-          @click="createClass"
-        />
-        <UButton
-          color="neutral"
-          variant="outline"
-          label="Cancel"
-          @click="showClassForm = false"
-        />
-      </div>
-    </UCard>
+    </UModal>
     <SectionHubTabs group="worship" active="/sunday-school" />
 
     <PermissionGate :collection="COLLECTIONS.sundaySchoolClasses" action="read">

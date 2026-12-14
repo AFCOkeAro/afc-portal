@@ -932,9 +932,10 @@ async function saveLeader(personId: string | null): Promise<void> {
         description="Name, code, category, placement, description and status. Branch departments appear under their zone and area automatically."
       >
         <template #body>
-          <div class="space-y-4">
+          <div class="grid gap-3 sm:grid-cols-2">
             <UAlert
               v-if="editDeptError"
+              class="sm:col-span-2"
               color="error"
               variant="subtle"
               :description="editDeptError"
@@ -1006,9 +1007,6 @@ async function saveLeader(personId: string | null): Promise<void> {
                 aria-label="Parent department"
               />
             </UFormField>
-            <UFormField label="Description">
-              <UTextarea v-model="editDeptForm.description" class="w-full" :rows="3" />
-            </UFormField>
             <UFormField label="Status">
               <USelect
                 v-model="editDeptForm.status"
@@ -1018,6 +1016,9 @@ async function saveLeader(personId: string | null): Promise<void> {
                 ]"
                 class="w-full"
               />
+            </UFormField>
+            <UFormField label="Description" class="sm:col-span-2">
+              <UTextarea v-model="editDeptForm.description" class="w-full" :rows="3" />
             </UFormField>
           </div>
         </template>
