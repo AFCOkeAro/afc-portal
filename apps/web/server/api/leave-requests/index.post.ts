@@ -39,7 +39,26 @@ export default defineEventHandler(async (event) => {
       },
     })
   }
-  const branch = resolveBranch(scope, form.branch)
+  let branch = resolveBranch(scope, form.branch)
+  if (!branch) {
+    // Derive from the person the leave belongs to (linked record first,
+    // then the filer's own linked person) before refusing — area staff
+    // filing without naming a branch still land on the person's branch.
+    const deriveFrom = async (personId: string | null | undefined) => {
+      if (!personId) return null
+      const row = await findScopedItem<Record<string, unknown>>(
+        event,
+        scope,
+        COLLECTIONS.people,
+        personId,
+        { fields: ['id', 'branch'] },
+      )
+      return row.branch ? String(row.branch) : null
+    }
+    branch =
+      (await deriveFrom(form.requester_person)) ??
+      (await deriveFrom(scope.session.user.personId ?? null))
+  }
   if (!branch) {
     throw createError({
       statusCode: 400,

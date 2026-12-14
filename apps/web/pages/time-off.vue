@@ -36,7 +36,9 @@ const api = useApi()
 const permissions = usePermissions()
 const route = useRoute()
 const router = useRouter()
-const { personOptions, personPending, onPersonSearch } = usePersonSearch()
+const { personOptions, personPending, onPersonSearch, personById } = usePersonSearch()
+const { branchOptions, branchesPending } = useBranchOptions()
+const auth = useAuth()
 
 const TABS = [
   { id: 'balances', label: 'Balances', icon: 'i-lucide-wallet' },
@@ -305,11 +307,27 @@ const previewPending = ref(false)
 
 const newRequest = ref({
   person: '',
+  branch: '',
   start_date: '',
   end_date: '',
   leave_type: 'annual',
   reason: '',
 })
+
+onMounted(() => {
+  const user = auth.user.value as { branchId?: string; branchIds?: string[] } | null
+  if (user?.branchId) newRequest.value.branch = user.branchId
+  else if (Array.isArray(user?.branchIds) && user.branchIds.length === 1)
+    newRequest.value.branch = user.branchIds[0] as string
+})
+
+watch(
+  () => newRequest.value.person,
+  (personId: string) => {
+    const hit = personById.value.get(personId)
+    if (hit?.branch) newRequest.value.branch = String(hit.branch)
+  },
+)
 const requestSaving = ref(false)
 const requestError = ref('')
 
@@ -364,6 +382,7 @@ async function createRequest(): Promise<void> {
   requestError.value = ''
   try {
     await api.post('/api/leave-requests', {
+      ...(newRequest.value.branch === '' ? {} : { branch: newRequest.value.branch }),
       ...(newRequest.value.person === ''
         ? {}
         : { requester_person: newRequest.value.person }),
@@ -374,6 +393,7 @@ async function createRequest(): Promise<void> {
     })
     newRequest.value = {
       person: '',
+      branch: newRequest.value.branch,
       start_date: '',
       end_date: '',
       leave_type: 'annual',
@@ -734,6 +754,16 @@ watch([approvalsQuery, canApprove], () => {
           </p>
         </template>
         <div class="grid gap-2 sm:grid-cols-2">
+          <UFormField label="Branch" class="sm:col-span-2">
+            <EntitySelect
+              v-model="newRequest.branch"
+              :items="branchOptions"
+              placeholder="Select branch…"
+              :loading="branchesPending"
+              class="w-full"
+              aria-label="Leave branch"
+            />
+          </UFormField>
           <UFormField label="Link a person record (optional)" class="sm:col-span-2">
             <EntitySelect
               v-model="newRequest.person"

@@ -122,7 +122,11 @@ const ENVIRONMENTS = {
 // socket (containerized run). Neither means no audit.
 let hasDocker = false
 try {
-  execFileSync('docker', ['version'], { encoding: 'utf8', timeout: 30_000, stdio: 'ignore' })
+  execFileSync('docker', ['version'], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    stdio: 'ignore',
+  })
   hasDocker = true
 } catch {
   try {
@@ -380,6 +384,45 @@ for (const [role, grants] of matrix) {
       gaps.push({ role, policy, collection, action: grant.action })
     }
   }
+}
+
+// ---- audit-column grants (Directus stamps created_at/updated_at) ----
+// Every create/update through the portal writes these columns; a table
+// missing the directus_app column grant fails at runtime with
+// "permission denied" (marriage_matters, Dec 2026). Report as gaps.
+let auditColRows = ''
+try {
+  auditColRows = await psql(
+    `SELECT c.table_name, c.column_name FROM information_schema.columns c
+     WHERE c.table_schema = 'public' AND c.column_name IN ('created_at', 'updated_at')
+       AND c.table_name IN (SELECT collection FROM directus_collections)
+       AND NOT EXISTS (
+         SELECT 1 FROM information_schema.role_column_grants g
+         WHERE g.table_schema = 'public' AND g.table_name = c.table_name
+           AND g.column_name = c.column_name AND g.grantee = 'directus_app'
+           AND ((g.privilege_type = 'INSERT') OR (g.privilege_type = 'UPDATE'))
+       )`,
+  )
+} catch (error) {
+  console.error('could not read column grants:', error.message)
+  process.exit(2)
+}
+const auditGaps = auditColRows
+  .split('\n')
+  .map((l) => l.trim())
+  .filter(Boolean)
+  .map((line) => {
+    const [table, column] = line.split('\t')
+    return { table, column }
+  })
+  .filter((g) => g.table && g.column)
+for (const gap of auditGaps) {
+  gaps.push({
+    role: 'directus_app',
+    policy: 'SQL GRANT',
+    collection: `${gap.table}.${gap.column}`,
+    action: 'insert/update',
+  })
 }
 
 console.log(`policy parity audit — ${envName} — ${new Date().toISOString()}`)

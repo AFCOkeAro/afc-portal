@@ -54,6 +54,10 @@ const PUBLIC_ROUTES = [
   // Branch attendance kiosk (AFC-1403): no login; the secret code is the key
   // and the only branch it can reach is the one the code was minted for.
   '/attendance/record',
+  // Weekly attendance sheets (Dec 2026): ushers without staff accounts
+  // open this with a standing branch/zone code; the PIN gate (server
+  // cookie) is the access control and the page renders no data without it.
+  '/attendance/weekly',
   // Standing event Rules & Guidelines (AFC-1403 v6 ticket button): linked
   // from the WhatsApp ticket, so it must render with no session. Static
   // standing rules only — no roster, no personal data, no fetch.
