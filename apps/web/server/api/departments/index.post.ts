@@ -53,42 +53,40 @@ export default defineEventHandler(async (event) => {
         },
       ).catch(() => null)
     : null
-  // Groups require an area (area-scoped precedent). Ministries take the
-  // branch when given, else the area — one of them must resolve.
+  // Placement (Dec 2026): branch-based rows denormalise zone+area from
+  // the branch (so zone/area lists roll them up); area-wide rows carry
+  // area only. Groups may be either; one of branch/area must resolve.
   let branch: string | null = null
-  if (!isMinistry && !area) {
+  let zone: string | null = null
+  let placedArea: string | null = area ? String(form.area) : null
+  const wantedBranch = (form as { branch?: string | null }).branch
+  if (wantedBranch) {
+    const row = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'branches',
+      String(wantedBranch),
+      { fields: ['id', 'zone', 'area'] },
+    ).catch(() => null)
+    if (!row) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'That branch is outside your scope',
+        data: {
+          code: 'branch_out_of_scope',
+          fields: { branch: 'Choose a branch you can see' },
+        },
+      })
+    }
+    branch = String(row.id)
+    zone = row.zone ? String(row.zone) : null
+    placedArea = row.area ? String(row.area) : placedArea
+  } else if (!isMinistry && !area) {
     throw createError({
       statusCode: 403,
       statusMessage: 'That area is outside your scope',
       data: { code: 'area_out_of_scope', fields: { area: 'Choose an area you can see' } },
     })
-  }
-  if (isMinistry) {
-    const ministry = form as {
-      branch?: string | null
-      area?: string
-      department_type: string
-    }
-    if (ministry.branch) {
-      const row = await findScopedItem<Record<string, unknown>>(
-        event,
-        scope,
-        'branches',
-        String(ministry.branch),
-        { fields: ['id', 'area'] },
-      ).catch(() => null)
-      if (!row) {
-        throw createError({
-          statusCode: 403,
-          statusMessage: 'That branch is outside your scope',
-          data: {
-            code: 'branch_out_of_scope',
-            fields: { branch: 'Choose a branch you can see' },
-          },
-        })
-      }
-      branch = String(row.id)
-    }
   }
 
   let created: Record<string, unknown>
@@ -100,12 +98,8 @@ export default defineEventHandler(async (event) => {
         ? (form as { department_type: string }).department_type
         : 'group',
       branch,
-      zone: null,
-      area: isMinistry
-        ? branch
-          ? null
-          : ((form as { area?: string }).area ?? null)
-        : ((form as { area: string }).area ?? null),
+      zone,
+      area: placedArea,
       leader_person: (form as { leader_person?: string | null }).leader_person ?? null,
       description: ((form as { description?: string | null }).description ?? null) as
         string | null,
@@ -168,6 +162,8 @@ export default defineEventHandler(async (event) => {
       await updateItem(event, scope, 'people_departments', String(row.id), {
         status: 'active',
         role: 'leader',
+        branch: leaderBranch,
+        zone,
       })
     } else if (!row) {
       await createItem(event, scope, 'people_departments', {
@@ -177,7 +173,7 @@ export default defineEventHandler(async (event) => {
         joined_at: new Date().toISOString().slice(0, 10),
         status: 'active',
         branch: leaderBranch,
-        zone: null,
+        zone,
       })
     }
   }

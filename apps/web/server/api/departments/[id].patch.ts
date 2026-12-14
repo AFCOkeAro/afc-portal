@@ -3,17 +3,22 @@ import { syncDepartmentLeader } from '../../utils/department-leader'
 import {
   findScopedItem,
   getPortalScope,
+  listItems,
   requireCan,
+  requireZoneInScope,
+  resolveBranch,
+  scopeZoneIds,
   throwValidation,
   updateItem,
 } from '../../utils/portal'
 
 /**
  * PATCH /api/departments/:id — edit a group or ministry (UX round 4).
- * Editable: name, code, description, status, category and leader. A
- * leader change syncs column + junction via syncDepartmentLeader.
- * Scope placement (branch / zone / area) never moves here. Failures
- * carry { code, fields }, never a bare 500.
+ * Editable: name, code, description, status, category, leader and
+ * placement (branch / zone / area, board Dec 2026). Branch placement
+ * denormalises zone+area so the department rolls up into zone/area
+ * lists; member junction rows are repointed to the new placement.
+ * Failures carry { code, fields }, never a bare 500.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -33,11 +38,78 @@ export default defineEventHandler(async (event) => {
     'departments',
     id,
     {
-      fields: ['id', 'branch', 'zone'],
+      fields: ['id', 'branch', 'zone', 'area'],
     },
   )
   const deptBranch = row.branch ? String(row.branch) : null
   const deptZone = row.zone ? String(row.zone) : null
+  const deptArea = row.area ? String(row.area) : null
+
+  // Placement resolution: branch wins and derives zone+area; explicit
+  // null branch means area/zone-wide from the submitted zone/area.
+  let nextBranch = deptBranch
+  let nextZone = deptZone
+  let nextArea = deptArea
+  let placementChanged = false
+  if (form.branch !== undefined || form.zone !== undefined || form.area !== undefined) {
+    placementChanged = true
+    if (form.branch) {
+      const resolvedBranch = resolveBranch(scope, form.branch)
+      if (!resolvedBranch) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That branch is outside your scope',
+          data: {
+            code: 'branch_out_of_scope',
+            fields: { branch: 'Choose a branch you can see' },
+          },
+        })
+      }
+      nextBranch = resolvedBranch
+      const branchRow = await findScopedItem<Record<string, unknown>>(
+        event,
+        scope,
+        'branches',
+        nextBranch,
+        { fields: ['id', 'zone', 'area'] },
+      )
+      nextZone = branchRow.zone ? String(branchRow.zone) : null
+      nextArea = branchRow.area ? String(branchRow.area) : null
+    } else if (form.branch === null) {
+      nextBranch = null
+      nextZone = form.zone ?? deptZone
+      if (nextZone) {
+        await requireZoneInScope(scope, nextZone, await scopeZoneIds(event, scope))
+        const zoneRow = await findScopedItem<Record<string, unknown>>(
+          event,
+          scope,
+          'zones',
+          nextZone,
+          { fields: ['id', 'area'] },
+        ).catch(() => null)
+        nextArea = form.area ?? (zoneRow?.area ? String(zoneRow.area) : null)
+      } else {
+        nextArea = form.area ?? deptArea
+      }
+      if (nextArea && !scope.isArea && nextArea !== scope.areaId) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'That area is outside your scope',
+          data: {
+            code: 'area_out_of_scope',
+            fields: { area: 'Choose an area you can see' },
+          },
+        })
+      }
+    } else {
+      // No branch change: zone/area edits only.
+      if (form.zone !== undefined) nextZone = form.zone
+      if (form.area !== undefined) nextArea = form.area
+      if (nextZone && !nextBranch) {
+        await requireZoneInScope(scope, nextZone, await scopeZoneIds(event, scope))
+      }
+    }
+  }
 
   const patch: Record<string, unknown> = {}
   if (form.name !== undefined) patch.name = form.name
@@ -46,6 +118,11 @@ export default defineEventHandler(async (event) => {
   if (form.description !== undefined) patch.description = form.description
   if (form.status !== undefined) patch.status = form.status
   if (form.leader_person !== undefined) patch.leader_person = form.leader_person
+  if (placementChanged) {
+    patch.branch = nextBranch
+    patch.zone = nextZone
+    patch.area = nextArea
+  }
 
   const updated =
     Object.keys(patch).length > 0
@@ -69,6 +146,58 @@ export default defineEventHandler(async (event) => {
       branch: leaderBranch,
       zone: deptZone,
     })
+  }
+
+  if (placementChanged) {
+    // Repoint active member junctions to the new placement: branch rows
+    // take the department branch; area-wide rows keep each member's own
+    // branch (filled from their people row when missing).
+    const junctions = await listItems<Record<string, unknown>>(
+      event,
+      scope,
+      'people_departments',
+      {
+        filter: {
+          _and: [{ departments: { _eq: id } }, { status: { _eq: 'active' } }],
+        },
+        fields: ['id', 'people', 'branch', 'zone'],
+        limit: -1,
+      },
+    ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+    const personIds = [
+      ...new Set(
+        junctions.data
+          .map((j) => j.people)
+          .filter((v): v is string => typeof v === 'string' && v.length > 0),
+      ),
+    ]
+    const personBranch = new Map<string, string | null>()
+    if (!nextBranch && personIds.length > 0) {
+      const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
+        filter: { id: { _in: personIds } },
+        fields: ['id', 'branch'],
+        limit: personIds.length,
+      }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+      for (const person of people.data) {
+        personBranch.set(String(person.id), person.branch ? String(person.branch) : null)
+      }
+    }
+    for (const junction of junctions.data) {
+      const targetBranch =
+        nextBranch ??
+        personBranch.get(String(junction.people)) ??
+        (junction.branch ? String(junction.branch) : null)
+      const targetZone = nextZone ?? (junction.zone ? String(junction.zone) : null)
+      if (
+        String(junction.branch ?? '') !== String(targetBranch ?? '') ||
+        String(junction.zone ?? '') !== String(targetZone ?? '')
+      ) {
+        await updateItem(event, scope, 'people_departments', String(junction.id), {
+          branch: targetBranch,
+          zone: targetZone,
+        })
+      }
+    }
   }
 
   return {
