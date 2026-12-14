@@ -182,6 +182,22 @@ const pivotTotal = computed(() =>
   pivot.value.reduce((sum: number, row: BlessingPivotRow) => sum + row.total, 0),
 )
 
+/** Pivot columns (board Dec 2026): toggleable per blessing type. */
+const blessingPivotColumns: TableColumnDef<BlessingPivotRow>[] = [
+  { key: 'branch', label: 'Branch', value: (r) => r.branch },
+  ...TYPES.map((type) => ({
+    key: type.key,
+    label: type.label,
+    value: (r: BlessingPivotRow) => r.counts[type.key] ?? 0,
+  })),
+  { key: 'total', label: 'Total', value: (r) => r.total },
+]
+const { visibleKeys: blessingPivotVisibleKeys, isVisible: blessingPivotColumnVisible } =
+  useColumnVisibility('blessings-pivot', blessingPivotColumns)
+const visibleBlessingTypes = computed(() =>
+  TYPES.filter((type) => blessingPivotColumnVisible(type.key)),
+)
+
 const branchOptions = computed(() => [
   { label: 'All branches', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
@@ -221,6 +237,10 @@ const sortOptions = [
       description="Salvation, sanctification, Holy-Ghost baptism, reanointing, healing and other blessings per service."
     >
       <template #actions>
+        <ColumnVisibilityMenu
+          v-model="blessingPivotVisibleKeys"
+          :columns="blessingPivotColumns"
+        />
         <UButton
           :to="csvHref"
           external
@@ -346,11 +366,25 @@ const sortOptions = [
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
-              <th class="px-3 py-2 font-medium">Branch</th>
-              <th v-for="type in TYPES" :key="type.key" class="px-3 py-2 font-medium">
+              <th
+                v-if="blessingPivotColumnVisible('branch')"
+                class="px-3 py-2 font-medium"
+              >
+                Branch
+              </th>
+              <th
+                v-for="type in visibleBlessingTypes"
+                :key="type.key"
+                class="px-3 py-2 font-medium"
+              >
                 {{ type.label }}
               </th>
-              <th class="px-3 py-2 font-medium">Total</th>
+              <th
+                v-if="blessingPivotColumnVisible('total')"
+                class="px-3 py-2 font-medium"
+              >
+                Total
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -359,11 +393,14 @@ const sortOptions = [
               :key="row.branch"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
-              <td class="px-3 py-3 font-medium text-gray-900 dark:text-white">
+              <td
+                v-if="blessingPivotColumnVisible('branch')"
+                class="px-3 py-3 font-medium text-gray-900 dark:text-white"
+              >
                 {{ row.branch }}
               </td>
               <td
-                v-for="type in TYPES"
+                v-for="type in visibleBlessingTypes"
                 :key="type.key"
                 class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
               >
@@ -373,15 +410,24 @@ const sortOptions = [
                     : '·'
                 }}
               </td>
-              <td class="px-3 py-3 font-semibold tabular-nums">
+              <td
+                v-if="blessingPivotColumnVisible('total')"
+                class="px-3 py-3 font-semibold tabular-nums"
+              >
                 {{ row.total.toLocaleString('en-US') }}
               </td>
             </tr>
           </tbody>
           <tfoot>
             <tr class="border-t border-gray-200 font-semibold dark:border-gray-800">
-              <td class="px-3 py-2">All branches</td>
-              <td v-for="type in TYPES" :key="type.key" class="px-3 py-2 tabular-nums">
+              <td v-if="blessingPivotColumnVisible('branch')" class="px-3 py-2">
+                All branches
+              </td>
+              <td
+                v-for="type in visibleBlessingTypes"
+                :key="type.key"
+                class="px-3 py-2 tabular-nums"
+              >
                 {{
                   pivot
                     .reduce(
@@ -392,7 +438,10 @@ const sortOptions = [
                     .toLocaleString('en-US')
                 }}
               </td>
-              <td class="px-3 py-2 tabular-nums">
+              <td
+                v-if="blessingPivotColumnVisible('total')"
+                class="px-3 py-2 tabular-nums"
+              >
                 {{ pivotTotal.toLocaleString('en-US') }}
               </td>
             </tr>

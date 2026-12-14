@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
+import type { Paginated } from '~/types/portal'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
@@ -75,6 +76,57 @@ const { data, pending, error, refresh } = await useAsyncData(
 
 const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const inviteColumns: TableColumnDef<InviteRow>[] = [
+  { key: 'invitee', label: 'Invitee', value: (r) => r.invitee_name ?? '' },
+  {
+    key: 'phone',
+    label: 'Phone',
+    defaultVisible: false,
+    value: (r) => r.invitee_phone ?? '',
+  },
+  {
+    key: 'channel',
+    label: 'Channel',
+    defaultVisible: false,
+    value: (r) => r.channel_choice ?? '',
+  },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  { key: 'reason', label: 'Reason / error', value: (r) => r.blocked_reason ?? '' },
+  {
+    key: 'created',
+    label: 'Created',
+    defaultVisible: false,
+    value: (r) => r.created_at ?? '',
+  },
+]
+const {
+  visibleKeys: inviteVisibleKeys,
+  orderedVisibleColumns: inviteVisibleColumns,
+  isVisible: inviteColumnVisible,
+} = useColumnVisibility('invites', inviteColumns)
+
+const exportingInvites = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportInvitesCsv(): Promise<void> {
+  exportingInvites.value = true
+  try {
+    const all = await fetchAllPages<InviteRow>((page) =>
+      api.get<Paginated<InviteRow>>('/api/invites', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<InviteRow>[] = inviteVisibleColumns.value
+    downloadCsv(
+      `invitations-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingInvites.value = false
+  }
+}
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
 // Preloaded caller-scoped event list for the searchable filter below.
@@ -255,7 +307,26 @@ async function act(id: string, action: 'approve' | 'retry' | 'withdraw'): Promis
 
       <UCard v-else>
         <template #header>
-          <h2 class="text-base font-semibold" tabindex="-1">Invitations ({{ total }})</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-semibold" tabindex="-1">
+              Invitations ({{ total }})
+            </h2>
+            <div class="flex gap-2">
+              <ColumnVisibilityMenu
+                v-model="inviteVisibleKeys"
+                :columns="inviteColumns"
+              />
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-download"
+                label="Export CSV"
+                :loading="exportingInvites"
+                aria-label="Export filtered invitations as CSV"
+                @click="exportInvitesCsv"
+              />
+            </div>
+          </div>
         </template>
         <p v-if="rows.length === 0" class="text-sm text-gray-600 dark:text-gray-300">
           No invitations match.
@@ -266,27 +337,60 @@ async function act(id: string, action: 'approve' | 'retry' | 'withdraw'): Promis
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Invitee</th>
-                <th class="px-3 py-2 font-medium">Status</th>
-                <th class="px-3 py-2 font-medium">Reason / error</th>
+                <th v-if="inviteColumnVisible('invitee')" class="px-3 py-2 font-medium">
+                  Invitee
+                </th>
+                <th v-if="inviteColumnVisible('phone')" class="px-3 py-2 font-medium">
+                  Phone
+                </th>
+                <th v-if="inviteColumnVisible('channel')" class="px-3 py-2 font-medium">
+                  Channel
+                </th>
+                <th v-if="inviteColumnVisible('status')" class="px-3 py-2 font-medium">
+                  Status
+                </th>
+                <th v-if="inviteColumnVisible('reason')" class="px-3 py-2 font-medium">
+                  Reason / error
+                </th>
+                <th v-if="inviteColumnVisible('created')" class="px-3 py-2 font-medium">
+                  Created
+                </th>
                 <th class="px-3 py-2 font-medium">Actions</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr v-for="row in rows" :key="row.id">
-                <td class="px-3 py-2">
+                <td v-if="inviteColumnVisible('invitee')" class="px-3 py-2">
                   <p class="font-medium">{{ row.invitee_name ?? '—' }}</p>
                   <p class="font-mono text-xs text-gray-500">
                     {{ row.invitee_phone ?? '—' }} · {{ row.channel_choice ?? 'auto' }}
                   </p>
                 </td>
-                <td class="px-3 py-2">
+                <td
+                  v-if="inviteColumnVisible('phone')"
+                  class="px-3 py-2 font-mono text-xs"
+                >
+                  {{ row.invitee_phone ?? '—' }}
+                </td>
+                <td v-if="inviteColumnVisible('channel')" class="px-3 py-2">
+                  {{ row.channel_choice ?? 'auto' }}
+                </td>
+                <td v-if="inviteColumnVisible('status')" class="px-3 py-2">
                   <UBadge color="neutral" variant="subtle">{{
                     (row.status ?? 'unknown').replaceAll('_', ' ')
                   }}</UBadge>
                 </td>
-                <td class="px-3 py-2 text-xs text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="inviteColumnVisible('reason')"
+                  class="px-3 py-2 text-xs text-gray-600 dark:text-gray-300"
+                >
                   {{ row.blocked_reason ?? '—' }}
+                </td>
+                <td
+                  v-if="inviteColumnVisible('created')"
+                  class="px-3 py-2 text-xs text-gray-600 dark:text-gray-300"
+                >
+                  {{ row.created_at ?? '—' }}
                 </td>
                 <td class="px-3 py-2">
                   <div class="flex flex-wrap gap-1">
