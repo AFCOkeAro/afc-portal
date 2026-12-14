@@ -38,14 +38,23 @@ export function usePersonSearch() {
     { watch: [term] },
   )
 
+  // Labels differentiate same-name people (board Dec 2026): name plus
+  // branch and phone when the row carries them.
   const personOptions = computed(() =>
-    (data.value?.data ?? []).map((row) => ({
-      label: [row.preferred_name || row.first_name, row.last_name]
+    (data.value?.data ?? []).map((row) => {
+      const name = [row.preferred_name || row.first_name, row.last_name]
         .filter(Boolean)
-        .join(' '),
-      value: row.id,
-    })),
+        .join(' ')
+      const suffix = [row.branch_name, row.phone].filter(Boolean).join(' · ')
+      return { label: suffix ? `${name} — ${suffix}` : name, value: row.id }
+    }),
   )
+
+  const personById = computed(() => {
+    const map = new Map<string, PersonRow>()
+    for (const row of data.value?.data ?? []) map.set(row.id, row)
+    return map
+  })
 
   let timer: ReturnType<typeof setTimeout> | null = null
   function onPersonSearch(value: string): void {
@@ -55,5 +64,5 @@ export function usePersonSearch() {
     }, 250)
   }
 
-  return { personOptions, personPending: pending, onPersonSearch }
+  return { personOptions, personPending: pending, onPersonSearch, personById }
 }

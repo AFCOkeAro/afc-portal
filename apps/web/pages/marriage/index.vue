@@ -63,6 +63,41 @@ const matterForm = ref({
 })
 const matterError = ref('')
 
+/** Auto-fill branch from the selected person (board Dec 2026). */
+async function autofillBranchFromPerson(
+  personId: string,
+  apply: (branchId: string) => void,
+): Promise<void> {
+  if (!personId) return
+  try {
+    const res = await api.get<{ data: Record<string, unknown> }>(
+      `/api/people/${personId}`,
+    )
+    const branch = res.data?.branch
+    if (typeof branch === 'string' && branch) apply(branch)
+    else if (branch && typeof branch === 'object' && 'id' in branch)
+      apply(String((branch as { id: string }).id))
+  } catch {
+    // Branch stays manually selectable.
+  }
+}
+watch(
+  () => matterForm.value.person,
+  (personId: string) => {
+    void autofillBranchFromPerson(personId, (branchId) => {
+      matterForm.value.branch = branchId
+    })
+  },
+)
+watch(
+  () => [caseForm.value.brother_person, caseForm.value.sister_person] as const,
+  ([brother, sister]: readonly [string, string]) => {
+    void autofillBranchFromPerson(brother || sister, (branchId) => {
+      caseForm.value.branch = branchId
+    })
+  },
+)
+
 const {
   data: matterData,
   pending: matterPending,

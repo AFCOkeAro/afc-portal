@@ -5,7 +5,7 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
-const { personOptions, personPending, onPersonSearch } = usePersonSearch()
+const { personOptions, personPending, onPersonSearch, personById } = usePersonSearch()
 const { branchOptions, branchesPending } = useBranchOptions()
 const route = useRoute()
 
@@ -48,6 +48,13 @@ watch(
   async (personId: string) => {
     if (!personId) {
       form.value.from_branch = ''
+      return
+    }
+    // Auto-fill from the person's own branch (search row first, then the
+    // detail record) — branch is the person's home branch on people.
+    const hit = personById.value.get(personId)
+    if (hit?.branch) {
+      form.value.from_branch = String(hit.branch)
       return
     }
     try {
@@ -212,8 +219,16 @@ const stripItems = computed(() => [
         <UFormField label="Effective date">
           <UInput v-model="form.effective_date" type="date" class="w-full" />
         </UFormField>
-        <UFormField label="From branch (auto-filled)">
-          <UInput v-model="form.from_branch" class="w-full" disabled />
+        <UFormField label="From branch (auto-filled from person)">
+          <EntitySelect
+            v-model="form.from_branch"
+            :items="branchOptions"
+            placeholder="Pick a person first…"
+            :loading="branchesPending"
+            disabled
+            class="w-full"
+            aria-label="From branch"
+          />
         </UFormField>
         <UFormField label="Transfer type">
           <USelect

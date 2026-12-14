@@ -272,7 +272,7 @@ export interface Person {
   consent_signed_at: string | null
   /** Last annual "still correct" confirmation (AFC-1367). Null = never. */
   profile_verified_at?: string | null
-  status: 'active' | 'archived'
+  status: 'active' | 'archived' | 'deceased' | 'left' | 'unknown' | 'disciplined'
   /** Portrait slot (AFC-864): Directus file id, served proxied. Null when unset. */
   photo_file: string | null
   /** HQ portal worker id (worker register WID, migration 0127). Reserved as

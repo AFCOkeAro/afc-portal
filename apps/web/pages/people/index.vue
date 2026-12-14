@@ -388,6 +388,10 @@ const membershipOptions = [
 const statusOptions = [
   { label: 'Active', value: 'active' },
   { label: 'Archived', value: 'archived' },
+  { label: 'Deceased', value: 'deceased' },
+  { label: 'Left', value: 'left' },
+  { label: 'Unknown', value: 'unknown' },
+  { label: 'Disciplined', value: 'disciplined' },
 ]
 
 const profileCheckOptions = [
