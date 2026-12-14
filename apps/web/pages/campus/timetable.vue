@@ -139,47 +139,49 @@ async function saveSlot() {
       :description="clashWarning"
     />
 
-    <UCard v-if="showForm" class="mt-4">
-      <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveSlot">
-        <UFormField label="Subject" required>
-          <UInput
-            v-model="form.subject"
-            placeholder="Mathematics"
-            required
-            class="w-full"
+    <UModal v-model:open="showForm" title="Add timetable slot" :dismissible="false">
+      <template #body>
+        <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveSlot">
+          <UFormField label="Subject" required>
+            <UInput
+              v-model="form.subject"
+              placeholder="Mathematics"
+              required
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Day">
+            <USelect v-model="form.day_of_week" :items="formDayOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Start (HH:MM)">
+            <UInput v-model="form.start_time" placeholder="09:00" class="w-full" />
+          </UFormField>
+          <UFormField label="End (HH:MM)">
+            <UInput v-model="form.end_time" placeholder="12:00" class="w-full" />
+          </UFormField>
+          <UFormField label="Location" class="sm:col-span-2">
+            <UInput v-model="form.location" placeholder="Oke Aro hall" class="w-full" />
+          </UFormField>
+          <div class="flex gap-2 sm:col-span-2">
+            <UButton type="submit" label="Save slot" :loading="saving" />
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showForm = false"
+            />
+          </div>
+          <UAlert
+            v-if="formError"
+            class="sm:col-span-2"
+            color="error"
+            variant="subtle"
+            title="Could not save the slot"
+            :description="formError"
           />
-        </UFormField>
-        <UFormField label="Day">
-          <USelect v-model="form.day_of_week" :items="formDayOptions" class="w-full" />
-        </UFormField>
-        <UFormField label="Start (HH:MM)">
-          <UInput v-model="form.start_time" placeholder="09:00" class="w-full" />
-        </UFormField>
-        <UFormField label="End (HH:MM)">
-          <UInput v-model="form.end_time" placeholder="12:00" class="w-full" />
-        </UFormField>
-        <UFormField label="Location" class="sm:col-span-2">
-          <UInput v-model="form.location" placeholder="Oke Aro hall" class="w-full" />
-        </UFormField>
-        <div class="flex gap-2 sm:col-span-2">
-          <UButton type="submit" label="Save slot" :loading="saving" />
-          <UButton
-            color="neutral"
-            variant="ghost"
-            label="Cancel"
-            @click="showForm = false"
-          />
-        </div>
-        <UAlert
-          v-if="formError"
-          class="sm:col-span-2"
-          color="error"
-          variant="subtle"
-          title="Could not save the slot"
-          :description="formError"
-        />
-      </form>
-    </UCard>
+        </form>
+      </template>
+    </UModal>
 
     <UCard class="mt-4">
       <div class="grid gap-3 sm:grid-cols-2">

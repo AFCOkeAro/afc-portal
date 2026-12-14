@@ -77,47 +77,52 @@ const stripItems = computed(() => [
 
     <DashboardStrip :items="stripItems" />
 
-    <UCard v-if="showForm" class="mb-4">
-      <template #header>
-        <h2 class="font-semibold">New draft</h2>
-      </template>
-      <div class="grid gap-3">
-        <UFormField label="Title">
-          <UInput v-model="form.title" class="w-full" placeholder="Title" />
-        </UFormField>
-        <UFormField label="Body">
-          <UTextarea v-model="form.body" class="w-full" placeholder="Body" />
-        </UFormField>
+    <UModal v-model:open="showForm" title="New draft" :dismissible="false">
+      <template #body>
         <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField label="Publish from">
-            <UInput v-model="form.publish_from" type="datetime-local" class="w-full" />
+          <UFormField label="Title">
+            <UInput v-model="form.title" class="w-full" placeholder="Title" />
           </UFormField>
-          <UFormField label="Publish to">
-            <UInput v-model="form.publish_to" type="datetime-local" class="w-full" />
+          <UFormField label="Branch" hint="Blank means area-wide; area staff only.">
+            <EntitySelect
+              v-model="form.branch"
+              :items="branchOptions"
+              placeholder="Select branch…"
+              :loading="branchesPending"
+              class="w-full"
+            />
           </UFormField>
+          <UFormField label="Body" class="sm:col-span-2">
+            <UTextarea v-model="form.body" class="w-full" placeholder="Body" :rows="4" />
+          </UFormField>
+          <div class="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+            <UFormField label="Publish from">
+              <UInput v-model="form.publish_from" type="datetime-local" class="w-full" />
+            </UFormField>
+            <UFormField label="Publish to">
+              <UInput v-model="form.publish_to" type="datetime-local" class="w-full" />
+            </UFormField>
+          </div>
         </div>
-        <UFormField label="Branch" hint="Blank means area-wide; area staff only.">
-          <EntitySelect
-            v-model="form.branch"
-            :items="branchOptions"
-            placeholder="Select branch…"
-            :loading="branchesPending"
-            class="w-full"
+        <UAlert
+          v-if="error"
+          class="mt-4"
+          color="error"
+          variant="subtle"
+          title="Could not save the draft"
+          :description="error"
+        />
+        <div class="mt-4 flex justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showForm = false"
           />
-        </UFormField>
-      </div>
-      <UAlert
-        v-if="error"
-        class="mt-4"
-        color="error"
-        variant="subtle"
-        title="Could not save the draft"
-        :description="error"
-      />
-      <div class="mt-4">
-        <UButton label="Save draft" icon="i-lucide-check" @click="create" />
-      </div>
-    </UCard>
+          <UButton label="Save draft" icon="i-lucide-check" @click="create" />
+        </div>
+      </template>
+    </UModal>
 
     <UCard>
       <div v-if="pending" class="mt-8 flex justify-center py-10">

@@ -200,101 +200,106 @@ const stripItems = computed(() => [
 
     <DashboardStrip :items="stripItems" />
 
-    <UCard v-if="showForm" class="mb-4">
-      <template #header>
-        <h2 class="font-semibold">New transfer</h2>
+    <UModal v-model:open="showForm" title="New transfer" :dismissible="false">
+      <template #body>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Person">
+            <EntitySelect
+              v-model="form.person"
+              :items="personOptions"
+              placeholder="Type a name to search…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UFormField label="Effective date">
+            <UInput v-model="form.effective_date" type="date" class="w-full" />
+          </UFormField>
+          <UFormField label="From branch (auto-filled from person)">
+            <EntitySelect
+              v-model="form.from_branch"
+              :items="branchOptions"
+              placeholder="Pick a person first…"
+              :loading="branchesPending"
+              disabled
+              class="w-full"
+              aria-label="From branch"
+            />
+          </UFormField>
+          <UFormField label="Transfer type">
+            <USelect
+              v-model="form.transfer_type"
+              :items="[
+                { label: 'Within Nigeria', value: 'domestic' },
+                { label: 'International', value: 'international' },
+              ]"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Destination">
+            <USelect
+              v-model="isOther"
+              :items="[
+                { label: 'A branch in this area', value: false },
+                { label: 'Other (outside area) — type the name', value: true },
+              ]"
+              value-key="value"
+              class="w-full"
+              aria-label="Destination kind"
+            />
+          </UFormField>
+          <UFormField v-if="isOther" label="Outside branch name (reference)">
+            <UInput
+              v-model="form.other_branch"
+              placeholder="e.g. Ibadan Central"
+              class="w-full"
+              aria-label="Outside branch name"
+            />
+          </UFormField>
+          <UFormField v-if="!isOther" label="To branch">
+            <EntitySelect
+              v-model="form.to_branch"
+              :items="branchOptions"
+              placeholder="Select destination branch…"
+              :loading="branchesPending"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            v-if="form.transfer_type === 'international'"
+            label="Destination country"
+          >
+            <UInput
+              v-model="form.destination_country"
+              class="w-full"
+              placeholder="e.g. United Kingdom"
+            />
+          </UFormField>
+          <UFormField label="Reason" class="sm:col-span-2">
+            <UTextarea v-model="form.reason" class="w-full" placeholder="Reason" />
+          </UFormField>
+        </div>
+        <UAlert
+          v-if="error"
+          class="mt-4"
+          color="error"
+          variant="subtle"
+          title="Could not record the transfer"
+          :description="error"
+        />
+        <div class="mt-4 flex justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showForm = false"
+          />
+          <UButton label="Save" icon="i-lucide-check" @click="create" />
+        </div>
       </template>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <UFormField label="Person">
-          <EntitySelect
-            v-model="form.person"
-            :items="personOptions"
-            placeholder="Type a name to search…"
-            :loading="personPending"
-            server-search
-            class="w-full"
-            @update:search-term="onPersonSearch"
-          />
-        </UFormField>
-        <UFormField label="Effective date">
-          <UInput v-model="form.effective_date" type="date" class="w-full" />
-        </UFormField>
-        <UFormField label="From branch (auto-filled from person)">
-          <EntitySelect
-            v-model="form.from_branch"
-            :items="branchOptions"
-            placeholder="Pick a person first…"
-            :loading="branchesPending"
-            disabled
-            class="w-full"
-            aria-label="From branch"
-          />
-        </UFormField>
-        <UFormField label="Transfer type">
-          <USelect
-            v-model="form.transfer_type"
-            :items="[
-              { label: 'Within Nigeria', value: 'domestic' },
-              { label: 'International', value: 'international' },
-            ]"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Destination">
-          <USelect
-            v-model="isOther"
-            :items="[
-              { label: 'A branch in this area', value: false },
-              { label: 'Other (outside area) — type the name', value: true },
-            ]"
-            value-key="value"
-            class="w-full"
-            aria-label="Destination kind"
-          />
-        </UFormField>
-        <UFormField v-if="isOther" label="Outside branch name (reference)">
-          <UInput
-            v-model="form.other_branch"
-            placeholder="e.g. Ibadan Central"
-            class="w-full"
-            aria-label="Outside branch name"
-          />
-        </UFormField>
-        <UFormField v-if="!isOther" label="To branch">
-          <EntitySelect
-            v-model="form.to_branch"
-            :items="branchOptions"
-            placeholder="Select destination branch…"
-            :loading="branchesPending"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField
-          v-if="form.transfer_type === 'international'"
-          label="Destination country"
-        >
-          <UInput
-            v-model="form.destination_country"
-            class="w-full"
-            placeholder="e.g. United Kingdom"
-          />
-        </UFormField>
-        <UFormField label="Reason" class="sm:col-span-2">
-          <UTextarea v-model="form.reason" class="w-full" placeholder="Reason" />
-        </UFormField>
-      </div>
-      <UAlert
-        v-if="error"
-        class="mt-4"
-        color="error"
-        variant="subtle"
-        title="Could not record the transfer"
-        :description="error"
-      />
-      <div class="mt-4">
-        <UButton label="Save" icon="i-lucide-check" @click="create" />
-      </div>
-    </UCard>
+    </UModal>
 
     <UCard>
       <div class="grid gap-3 sm:grid-cols-3">
