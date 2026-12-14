@@ -241,6 +241,42 @@ const memberIds = computed(
   () => new Set((department.value?.members ?? []).map((member) => member.id)),
 )
 
+/** Leadership roles for the left-rail panel (leader first). */
+const ROLE_ORDER: Record<string, number> = {
+  leader: 0,
+  assistant: 1,
+  treasurer: 2,
+  secretary: 3,
+}
+const leadershipMembers = computed(() =>
+  (department.value?.members ?? [])
+    .filter((member) => member.role !== 'member')
+    .sort(
+      (a, b) =>
+        (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9) ||
+        a.display_name.localeCompare(b.display_name),
+    ),
+)
+
+const roleChanging = ref<string | null>(null)
+/** Change a member's junction role in place — no unlink/relink needed.
+ *  The server demotes/promotes leader rows and syncs leader_person. */
+async function changeMemberRole(personId: string, role: string): Promise<void> {
+  const member = (department.value?.members ?? []).find((m) => m.id === personId)
+  if (!member || member.role === role) return
+  roleChanging.value = personId
+  actionError.value = ''
+  try {
+    await api.post(`/api/departments/${departmentId}/members`, { person: personId, role })
+    await refresh()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not change that role'
+  } finally {
+    roleChanging.value = null
+  }
+}
+
 const linkSearch = ref('')
 const linkResults = ref<PersonRow[]>([])
 const linkPending = ref(false)
@@ -422,84 +458,128 @@ async function saveLeader(personId: string | null): Promise<void> {
       />
 
       <div class="grid gap-6 xl:grid-cols-3">
-        <UCard>
-          <template #header>
-            <div class="flex items-center justify-between">
-              <h2 class="text-base font-semibold" tabindex="-1">Details</h2>
-              <div v-if="canManageDept" class="flex gap-1">
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-pencil"
-                  label="Edit"
-                  @click="openEditDept"
-                />
-                <UButton
-                  v-if="department.status === 'active'"
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-archive"
-                  label="Archive"
-                  @click="showArchiveDept = true"
-                />
+        <div class="space-y-4">
+          <UCard>
+            <template #header>
+              <div class="flex items-center justify-between">
+                <h2 class="text-base font-semibold" tabindex="-1">Details</h2>
+                <div v-if="canManageDept" class="flex gap-1">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    @click="openEditDept"
+                  />
+                  <UButton
+                    v-if="department.status === 'active'"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-archive"
+                    label="Archive"
+                    @click="showArchiveDept = true"
+                  />
+                </div>
               </div>
-            </div>
-          </template>
-          <dl class="space-y-3 text-sm">
-            <div class="flex justify-between gap-4">
-              <dt class="text-gray-500 dark:text-gray-400">Leader</dt>
-              <dd class="text-right">
-                <template v-if="canUpdate">
-                  <div class="inline-flex flex-col items-end gap-1">
-                    <USelectMenu
-                      v-model="leaderDraft"
-                      :items="leaderOptions"
-                      :loading="leaderPending"
-                      searchable
-                      ignore-filter
-                      value-key="value"
-                      label-key="label"
-                      placeholder="Search people or worker ID (e.g. 4481)…"
-                      class="w-64"
-                      @update:search-term="searchLeader"
-                      @update:model-value="saveLeader"
-                    />
-                    <span v-if="leaderError" class="text-xs text-red-600">{{
-                      leaderError
-                    }}</span>
-                    <span v-if="leaderSaved" class="text-xs text-green-700">{{
-                      leaderSaved
-                    }}</span>
-                  </div>
-                </template>
-                <template v-else>{{ department.leader_name || '—' }}</template>
-              </dd>
-            </div>
-            <div class="flex justify-between gap-4">
-              <dt class="text-gray-500 dark:text-gray-400">Branch</dt>
-              <dd class="text-right">{{ department.branch_name || 'Area-wide' }}</dd>
-            </div>
-            <div class="flex justify-between gap-4">
-              <dt class="text-gray-500 dark:text-gray-400">Status</dt>
-              <dd>
+            </template>
+            <dl class="space-y-3 text-sm">
+              <div class="flex justify-between gap-4">
+                <dt class="text-gray-500 dark:text-gray-400">Leader</dt>
+                <dd class="text-right">
+                  <template v-if="canUpdate">
+                    <div class="inline-flex flex-col items-end gap-1">
+                      <USelectMenu
+                        v-model="leaderDraft"
+                        :items="leaderOptions"
+                        :loading="leaderPending"
+                        searchable
+                        ignore-filter
+                        value-key="value"
+                        label-key="label"
+                        placeholder="Search people or worker ID (e.g. 4481)…"
+                        class="w-64"
+                        @update:search-term="searchLeader"
+                        @update:model-value="saveLeader"
+                      />
+                      <span v-if="leaderError" class="text-xs text-red-600">{{
+                        leaderError
+                      }}</span>
+                      <span v-if="leaderSaved" class="text-xs text-green-700">{{
+                        leaderSaved
+                      }}</span>
+                    </div>
+                  </template>
+                  <template v-else>{{ department.leader_name || '—' }}</template>
+                </dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-gray-500 dark:text-gray-400">Branch</dt>
+                <dd class="text-right">{{ department.branch_name || 'Area-wide' }}</dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-gray-500 dark:text-gray-400">Status</dt>
+                <dd>
+                  <UBadge
+                    :color="department.status === 'active' ? 'success' : 'neutral'"
+                    variant="subtle"
+                  >
+                    {{ department.status }}
+                  </UBadge>
+                </dd>
+              </div>
+            </dl>
+            <p
+              v-if="department.description"
+              class="mt-4 border-t border-gray-100 pt-4 text-sm whitespace-pre-line dark:border-gray-800"
+            >
+              {{ department.description }}
+            </p>
+          </UCard>
+
+          <UCard>
+            <template #header>
+              <h2 class="font-semibold">Leadership</h2>
+            </template>
+            <p v-if="leadershipMembers.length === 0" class="text-sm text-gray-500">
+              No leader, assistant, treasurer or secretary yet — promote a member from the
+              Members tab.
+            </p>
+            <ul v-else class="space-y-2 text-sm">
+              <li
+                v-for="leader in leadershipMembers"
+                :key="leader.id"
+                class="flex items-center justify-between gap-2"
+              >
+                <div class="min-w-0">
+                  <NuxtLink
+                    :to="`/people/${leader.id}`"
+                    class="font-medium text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                  >
+                    {{ leader.display_name }}
+                  </NuxtLink>
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    <span v-if="leader.scope_zone_name"
+                      >Zone · {{ leader.scope_zone_name }}</span
+                    >
+                    <span v-else-if="leader.scope_branch_name"
+                      >Branch · {{ leader.scope_branch_name }}</span
+                    >
+                    <span v-else>{{ department.branch_name || 'Area-wide' }}</span>
+                  </p>
+                </div>
                 <UBadge
-                  :color="department.status === 'active' ? 'success' : 'neutral'"
+                  :color="leader.role === 'leader' ? 'primary' : 'neutral'"
                   variant="subtle"
+                  class="capitalize"
                 >
-                  {{ department.status }}
+                  {{ leader.role }}
                 </UBadge>
-              </dd>
-            </div>
-          </dl>
-          <p
-            v-if="department.description"
-            class="mt-4 border-t border-gray-100 pt-4 text-sm whitespace-pre-line dark:border-gray-800"
-          >
-            {{ department.description }}
-          </p>
-        </UCard>
+              </li>
+            </ul>
+          </UCard>
+        </div>
 
         <div class="xl:col-span-2">
           <UTabs :items="guideTabs">
@@ -536,25 +616,46 @@ async function saveLeader(personId: string | null): Promise<void> {
                         {{ member.display_name }}
                       </NuxtLink>
                       <p class="text-xs text-gray-500 dark:text-gray-400">
-                        {{ member.role
-                        }}<span v-if="member.scope_zone_name"
-                          >· Zone · {{ member.scope_zone_name }}</span
+                        <span v-if="member.scope_zone_name"
+                          >Zone · {{ member.scope_zone_name }} ·</span
                         ><span v-else-if="member.scope_branch_name"
-                          >· Branch · {{ member.scope_branch_name }}</span
+                          >Branch · {{ member.scope_branch_name }} ·</span
                         >
-                        · joined {{ formatDate(member.joined_at) }}
+                        joined {{ formatDate(member.joined_at) }}
                       </p>
                     </div>
-                    <UButton
-                      v-if="canUnlink"
-                      color="neutral"
-                      variant="ghost"
-                      size="xs"
-                      icon="i-lucide-unlink"
-                      aria-label="Unlink member"
-                      :disabled="saving"
-                      @click="unlinkMember(member.id)"
-                    />
+                    <div class="flex shrink-0 items-center gap-2">
+                      <USelect
+                        v-if="canEdit"
+                        :model-value="member.role"
+                        :items="roleOptions"
+                        size="xs"
+                        class="w-36"
+                        :loading="roleChanging === member.id"
+                        :aria-label="`Change role for ${member.display_name}`"
+                        @update:model-value="
+                          (v: string) => changeMemberRole(member.id, v)
+                        "
+                      />
+                      <UBadge
+                        v-else
+                        :color="member.role === 'leader' ? 'primary' : 'neutral'"
+                        variant="subtle"
+                        class="capitalize"
+                      >
+                        {{ member.role }}
+                      </UBadge>
+                      <UButton
+                        v-if="canUnlink"
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        icon="i-lucide-unlink"
+                        aria-label="Unlink member"
+                        :disabled="saving"
+                        @click="unlinkMember(member.id)"
+                      />
+                    </div>
                   </li>
                 </ul>
               </UCard>
