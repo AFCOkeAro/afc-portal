@@ -174,6 +174,90 @@ const lookaheadHref = computed(
 )
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters,
+ *  for both the auto feed (Birthdays/Anniversaries tabs) and the records
+ *  feed table. */
+const autoCelebrationColumns: TableColumnDef<AutoCelebrationItem>[] = [
+  { key: 'celebration', label: 'Celebration', value: (r) => r.title ?? '' },
+  { key: 'date', label: 'Date', value: (r) => r.date ?? '' },
+  { key: 'turning', label: 'Turning', value: (r) => r.turning_age ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  {
+    key: 'kind',
+    label: 'Kind',
+    defaultVisible: false,
+    value: (r) => r.item_type ?? '',
+  },
+]
+const {
+  visibleKeys: autoCelebrationVisibleKeys,
+  orderedVisibleColumns: autoCelebrationVisibleColumns,
+  isVisible: autoCelebrationColumnVisible,
+} = useColumnVisibility('celebrations-auto', autoCelebrationColumns)
+
+const celebrationColumns: TableColumnDef<CelebrationRow>[] = [
+  { key: 'celebration', label: 'Celebration', value: (r) => typeLabel(r) },
+  { key: 'person', label: 'Person', value: (r) => r.person_name ?? '' },
+  { key: 'date', label: 'Date', value: (r) => r.event_date ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'visibility', label: 'Visibility', value: (r) => r.visibility ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  {
+    key: 'zone',
+    label: 'Zone',
+    defaultVisible: false,
+    value: (r) => r.zone_name ?? '',
+  },
+]
+const {
+  visibleKeys: celebrationVisibleKeys,
+  orderedVisibleColumns: celebrationVisibleColumns,
+  isVisible: celebrationColumnVisible,
+} = useColumnVisibility('celebrations-records', celebrationColumns)
+
+const exportingAutoCelebrations = ref(false)
+/** Export exactly the filtered auto feed (all pages), visible columns. */
+async function exportAutoCelebrationsCsv(): Promise<void> {
+  exportingAutoCelebrations.value = true
+  try {
+    const all = await fetchAllPages<AutoCelebrationItem>((page) =>
+      api.get<AutoCelebrationResponse>('/api/celebrations/auto', {
+        query: { ...autoQuery.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<AutoCelebrationItem>[] =
+      autoCelebrationVisibleColumns.value
+    downloadCsv(
+      `celebrations-${activeTab.value}-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingAutoCelebrations.value = false
+  }
+}
+
+const exportingCelebrations = ref(false)
+/** Export exactly the filtered records set (all pages), visible columns. */
+async function exportCelebrationsCsv(): Promise<void> {
+  exportingCelebrations.value = true
+  try {
+    const all = await fetchAllPages<CelebrationRow>((page) =>
+      api.get<CelebrationsResponse>('/api/celebrations', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<CelebrationRow>[] = celebrationVisibleColumns.value
+    downloadCsv(
+      `celebrations-records-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingCelebrations.value = false
+  }
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
@@ -375,25 +459,94 @@ function formatDate(value: string, recurring: boolean): string {
           description="Birthdays and anniversaries appear here as their dates approach."
         />
         <div v-else class="mt-4 overflow-x-auto">
+          <div class="mt-4 flex flex-wrap justify-end gap-2">
+            <ColumnVisibilityMenu
+              v-model="celebrationVisibleKeys"
+              :columns="celebrationColumns"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              label="Export CSV"
+              :loading="exportingCelebrations"
+              aria-label="Export filtered celebration records as CSV"
+              @click="exportCelebrationsCsv"
+            />
+          </div>
+
+          <div class="mt-4 flex flex-wrap justify-end gap-2">
+            <ColumnVisibilityMenu
+              v-model="autoCelebrationVisibleKeys"
+              :columns="autoCelebrationColumns"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              label="Export CSV"
+              :loading="exportingAutoCelebrations"
+              aria-label="Export filtered celebrations as CSV"
+              @click="exportAutoCelebrationsCsv"
+            />
+          </div>
+
           <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <thead>
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Celebration</th>
-                <th class="px-3 py-2 font-medium">Date</th>
-                <th class="px-3 py-2 font-medium">Turning</th>
-                <th class="px-3 py-2 font-medium">Branch</th>
+                <th
+                  v-if="autoCelebrationColumnVisible('celebration')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Celebration
+                </th>
+                <th
+                  v-if="autoCelebrationColumnVisible('date')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Date
+                </th>
+                <th
+                  v-if="autoCelebrationColumnVisible('turning')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Turning
+                </th>
+                <th
+                  v-if="autoCelebrationColumnVisible('branch')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Branch
+                </th>
+                <th
+                  v-if="autoCelebrationColumnVisible('kind')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Kind
+                </th>
                 <th class="px-3 py-2"><span class="sr-only">Open</span></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr v-for="item in autoRows" :key="item.id">
-                <td class="px-3 py-3 font-medium">{{ item.title }}</td>
-                <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="autoCelebrationColumnVisible('celebration')"
+                  class="px-3 py-3 font-medium"
+                >
+                  {{ item.title }}
+                </td>
+                <td
+                  v-if="autoCelebrationColumnVisible('date')"
+                  class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+                >
                   {{ formatDate(item.date, true) }}
                 </td>
-                <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="autoCelebrationColumnVisible('turning')"
+                  class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+                >
                   {{
                     item.turning_age === null || item.turning_age === undefined
                       ? '—'
@@ -402,8 +555,17 @@ function formatDate(value: string, recurring: boolean): string {
                         : `turns ${item.turning_age}`
                   }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="autoCelebrationColumnVisible('branch')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ item.branch_name || '—' }}
+                </td>
+                <td
+                  v-if="autoCelebrationColumnVisible('kind')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
+                  {{ item.item_type }}
                 </td>
                 <td class="px-3 py-3 text-right">
                   <UButton
@@ -533,12 +695,42 @@ function formatDate(value: string, recurring: boolean): string {
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Celebration</th>
-                <th class="px-3 py-2 font-medium">Person</th>
-                <th class="px-3 py-2 font-medium">Date</th>
-                <th class="px-3 py-2 font-medium">Branch</th>
-                <th class="px-3 py-2 font-medium">Visibility</th>
-                <th class="px-3 py-2 font-medium">Status</th>
+                <th
+                  v-if="celebrationColumnVisible('celebration')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Celebration
+                </th>
+                <th
+                  v-if="celebrationColumnVisible('person')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Person
+                </th>
+                <th v-if="celebrationColumnVisible('date')" class="px-3 py-2 font-medium">
+                  Date
+                </th>
+                <th
+                  v-if="celebrationColumnVisible('branch')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Branch
+                </th>
+                <th
+                  v-if="celebrationColumnVisible('visibility')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Visibility
+                </th>
+                <th
+                  v-if="celebrationColumnVisible('status')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Status
+                </th>
+                <th v-if="celebrationColumnVisible('zone')" class="px-3 py-2 font-medium">
+                  Zone
+                </th>
                 <th class="px-3 py-2"><span class="sr-only">Open</span></th>
               </tr>
             </thead>
@@ -548,7 +740,7 @@ function formatDate(value: string, recurring: boolean): string {
                 :key="row.id"
                 class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >
-                <td class="px-3 py-3">
+                <td v-if="celebrationColumnVisible('celebration')" class="px-3 py-3">
                   <NuxtLink
                     :to="`/celebrations/${row.id}`"
                     class="font-medium capitalize text-gray-900 hover:text-primary-600 dark:text-white"
@@ -560,20 +752,41 @@ function formatDate(value: string, recurring: boolean): string {
                     }}{{ row.is_recurring ? ' · yearly' : '' }}
                   </p>
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="celebrationColumnVisible('person')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ row.person_name || '—' }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="celebrationColumnVisible('date')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ formatDate(row.event_date, row.is_recurring) }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="celebrationColumnVisible('branch')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ row.branch_name || '—' }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="celebrationColumnVisible('visibility')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ row.visibility }}
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="celebrationColumnVisible('status')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ row.status }}
+                </td>
+                <td
+                  v-if="celebrationColumnVisible('zone')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
+                  {{ row.zone_name || '—' }}
                 </td>
                 <td class="px-3 py-3 text-right">
                   <UButton

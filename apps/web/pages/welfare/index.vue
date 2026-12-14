@@ -144,6 +144,55 @@ const stripItems = computed(() => [
 ])
 
 const rows = computed(() => data.value?.data ?? [])
+
+/** Table columns (board Dec 2026): toggleable + exported with the filters. */
+const welfareColumns: TableColumnDef<WelfareCaseRow>[] = [
+  { key: 'case', label: 'Case', value: (r) => r.case_ref ?? '' },
+  { key: 'person', label: 'Person', value: (r) => r.person_name ?? '' },
+  { key: 'category', label: 'Category', value: (r) => r.category ?? '' },
+  { key: 'priority', label: 'Priority', value: (r) => r.priority ?? '' },
+  {
+    key: 'assistance',
+    label: 'Assistance',
+    value: (r) =>
+      `${r.amount_assisted ?? '0.00'} assisted / ${r.contribution_total} contributed`,
+  },
+  { key: 'activity', label: 'Activity', value: (r) => r.event_count },
+  { key: 'opened', label: 'Opened', value: (r) => r.opened_at ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status ?? '' },
+  {
+    key: 'confidentiality',
+    label: 'Confidentiality',
+    defaultVisible: false,
+    value: (r) => r.confidentiality ?? '',
+  },
+]
+const {
+  visibleKeys: welfareVisibleKeys,
+  orderedVisibleColumns: welfareVisibleColumns,
+  isVisible: welfareColumnVisible,
+} = useColumnVisibility('welfare-cases', welfareColumns)
+
+const exportingWelfare = ref(false)
+/** Export exactly the filtered set (all pages) with the visible columns. */
+async function exportWelfareCsv(): Promise<void> {
+  exportingWelfare.value = true
+  try {
+    const all = await fetchAllPages<WelfareCaseRow>((page) =>
+      api.get<Paginated<WelfareCaseRow>>('/api/welfare', {
+        query: { ...query.value, page, limit: 200 },
+      }),
+    )
+    const cols: TableColumnDef<WelfareCaseRow>[] = welfareVisibleColumns.value
+    downloadCsv(
+      `welfare-cases-${new Date().toISOString().slice(0, 10)}.csv`,
+      cols.map((c) => c.label),
+      all.map((r) => cols.map((c) => c.value?.(r) ?? '')),
+    )
+  } finally {
+    exportingWelfare.value = false
+  }
+}
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
@@ -309,19 +358,60 @@ const priorityColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'>
         </EmptyState>
 
         <div v-else class="mt-4 overflow-x-auto">
+          <div class="mt-4 flex flex-wrap justify-end gap-2">
+            <ColumnVisibilityMenu
+              v-model="welfareVisibleKeys"
+              :columns="welfareColumns"
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              label="Export CSV"
+              :loading="exportingWelfare"
+              aria-label="Export filtered welfare cases as CSV"
+              @click="exportWelfareCsv"
+            />
+          </div>
+
           <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <thead>
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Case</th>
-                <th class="px-3 py-2 font-medium">Person</th>
-                <th class="px-3 py-2 font-medium">Category</th>
-                <th class="px-3 py-2 font-medium">Priority</th>
-                <th class="px-3 py-2 font-medium">Assistance</th>
-                <th class="px-3 py-2 font-medium">Activity</th>
-                <th class="px-3 py-2 font-medium">Opened</th>
-                <th class="px-3 py-2 font-medium">Status</th>
+                <th v-if="welfareColumnVisible('case')" class="px-3 py-2 font-medium">
+                  Case
+                </th>
+                <th v-if="welfareColumnVisible('person')" class="px-3 py-2 font-medium">
+                  Person
+                </th>
+                <th v-if="welfareColumnVisible('category')" class="px-3 py-2 font-medium">
+                  Category
+                </th>
+                <th v-if="welfareColumnVisible('priority')" class="px-3 py-2 font-medium">
+                  Priority
+                </th>
+                <th
+                  v-if="welfareColumnVisible('assistance')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Assistance
+                </th>
+                <th v-if="welfareColumnVisible('activity')" class="px-3 py-2 font-medium">
+                  Activity
+                </th>
+                <th v-if="welfareColumnVisible('opened')" class="px-3 py-2 font-medium">
+                  Opened
+                </th>
+                <th v-if="welfareColumnVisible('status')" class="px-3 py-2 font-medium">
+                  Status
+                </th>
+                <th
+                  v-if="welfareColumnVisible('confidentiality')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Confidentiality
+                </th>
                 <th class="px-3 py-2"><span class="sr-only">Open</span></th>
               </tr>
             </thead>
@@ -331,7 +421,7 @@ const priorityColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'>
                 :key="welfareCase.id"
                 class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >
-                <td class="px-3 py-3">
+                <td v-if="welfareColumnVisible('case')" class="px-3 py-3">
                   <NuxtLink
                     :to="`/welfare/${welfareCase.id}`"
                     class="font-mono text-xs font-medium text-gray-900 hover:text-primary-600 dark:text-white"
@@ -342,13 +432,19 @@ const priorityColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'>
                     {{ welfareCase.branch_name || 'No branch' }}
                   </p>
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="welfareColumnVisible('person')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ welfareCase.person_name || '—' }}
                 </td>
-                <td class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="welfareColumnVisible('category')"
+                  class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                >
                   {{ welfareCase.category }}
                 </td>
-                <td class="px-3 py-3">
+                <td v-if="welfareColumnVisible('priority')" class="px-3 py-3">
                   <UBadge
                     :color="priorityColor[welfareCase.priority ?? 'normal'] ?? 'neutral'"
                     variant="subtle"
@@ -356,19 +452,28 @@ const priorityColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'>
                     {{ welfareCase.priority ?? 'normal' }}
                   </UBadge>
                 </td>
-                <td class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="welfareColumnVisible('assistance')"
+                  class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+                >
                   <p>{{ welfareCase.amount_assisted || '0.00' }} assisted</p>
                   <p class="text-xs text-gray-500 dark:text-gray-400">
                     {{ welfareCase.contribution_total }} contributed
                   </p>
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="welfareColumnVisible('activity')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ welfareCase.event_count }} entries
                 </td>
-                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                <td
+                  v-if="welfareColumnVisible('opened')"
+                  class="px-3 py-3 text-gray-600 dark:text-gray-300"
+                >
                   {{ formatDate(welfareCase.opened_at) }}
                 </td>
-                <td class="px-3 py-3">
+                <td v-if="welfareColumnVisible('status')" class="px-3 py-3">
                   <UBadge
                     :color="statusColor[welfareCase.status ?? 'open'] ?? 'neutral'"
                     variant="subtle"
@@ -383,6 +488,12 @@ const priorityColor: Record<string, 'success' | 'warning' | 'neutral' | 'error'>
                   >
                     area
                   </UBadge>
+                </td>
+                <td
+                  v-if="welfareColumnVisible('confidentiality')"
+                  class="px-3 py-3 capitalize text-gray-600 dark:text-gray-300"
+                >
+                  {{ welfareCase.confidentiality || '—' }}
                 </td>
                 <td class="px-3 py-3 text-right">
                   <UButton
