@@ -134,6 +134,43 @@ export default defineEventHandler(async (event) => {
     throwStoreUnavailable(error, 'department_store', '0020')
   }
 
+  // Junction-leader fallback: stamp leader_person from the junction when
+  // the column was never set (linked via members), so the name resolution
+  // below names them in the list.
+  try {
+    const missing = result.data
+      .filter((row) => !row.leader_person)
+      .map((row) => String(row.id))
+    if (missing.length > 0) {
+      const links = await listItems<{
+        departments: string | null
+        people: string | null
+      }>(event, scope, 'people_departments', {
+        filter: {
+          _and: [
+            { departments: { _in: missing } },
+            { role: { _eq: 'leader' } },
+            { status: { _eq: 'active' } },
+          ],
+        },
+        fields: ['departments', 'people'],
+        limit: -1,
+      })
+      const byDept = new Map<string, string>()
+      for (const link of links.data) {
+        if (link.departments && link.people && !byDept.has(String(link.departments))) {
+          byDept.set(String(link.departments), String(link.people))
+        }
+      }
+      for (const row of result.data) {
+        const hit = byDept.get(String(row.id))
+        if (!row.leader_person && hit) row.leader_person = hit
+      }
+    }
+  } catch {
+    // Fallback only; column leaders still hold.
+  }
+
   const leaderIds = [
     ...new Set(
       result.data

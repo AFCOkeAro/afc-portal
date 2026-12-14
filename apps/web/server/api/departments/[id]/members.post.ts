@@ -1,4 +1,5 @@
 import { departmentMemberLinkSchema } from '@afc/shared'
+import { syncDepartmentLeader } from '../../../utils/department-leader'
 import {
   createItem,
   departmentScopeFilter,
@@ -81,12 +82,38 @@ export default defineEventHandler(async (event) => {
   }
   const row = existing.data[0]
   if (row && row.status === 'active') {
+    // Role change on an active member (e.g. promote to leader) must take
+    // effect — previously this returned the old role unchanged, so a
+    // newly linked leader never appeared as leader anywhere.
+    if (String(row.role ?? 'member') !== role) {
+      await updateItem(event, scope, 'people_departments', String(row.id), { role })
+    }
+    if (role === 'leader') {
+      await syncDepartmentLeader(event, scope, id, personId, {
+        branch: linkBranch,
+        zone: linkZone,
+      })
+    } else {
+      const dept = await findScopedItem<Record<string, unknown>>(
+        event,
+        scope,
+        'departments',
+        id,
+        { fields: ['id', 'leader_person'] },
+      ).catch(() => null)
+      if (dept && String(dept.leader_person ?? '') === personId) {
+        await syncDepartmentLeader(event, scope, id, null, {
+          branch: linkBranch,
+          zone: linkZone,
+        })
+      }
+    }
     return {
       data: {
         id: String(row.id),
         departments: id,
         person: personId,
-        role: String(row.role ?? 'member'),
+        role,
         reactivated: false,
       },
     }
@@ -103,6 +130,12 @@ export default defineEventHandler(async (event) => {
         String(row.id),
         { status: 'active', role },
       )
+      if (role === 'leader') {
+        await syncDepartmentLeader(event, scope, id, personId, {
+          branch: linkBranch,
+          zone: linkZone,
+        })
+      }
       return {
         data: {
           id: String(reactivated.id),
@@ -130,6 +163,12 @@ export default defineEventHandler(async (event) => {
         zone: linkZone,
       },
     )
+    if (role === 'leader') {
+      await syncDepartmentLeader(event, scope, id, personId, {
+        branch: linkBranch,
+        zone: linkZone,
+      })
+    }
     return {
       data: {
         id: String(created.id),

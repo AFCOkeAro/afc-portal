@@ -1,4 +1,5 @@
 import { departmentMemberUnlinkSchema } from '@afc/shared'
+import { syncDepartmentLeader } from '../../../utils/department-leader'
 import {
   departmentScopeFilter,
   findScopedItem,
@@ -72,6 +73,19 @@ export default defineEventHandler(async (event) => {
     await updateItem(event, scope, 'people_departments', String(row.id), {
       status: 'inactive',
     })
+    const dept = await findScopedItem<Record<string, unknown>>(
+      event,
+      scope,
+      'departments',
+      id,
+      { fields: ['id', 'leader_person', 'branch', 'zone'] },
+    ).catch(() => null)
+    if (dept && String(dept.leader_person ?? '') === parsed.data.person) {
+      await syncDepartmentLeader(event, scope, id, null, {
+        branch: dept.branch ? String(dept.branch) : null,
+        zone: dept.zone ? String(dept.zone) : null,
+      })
+    }
     return { data: { id: parsed.data.person, departments: id, status: 'inactive' } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

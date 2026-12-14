@@ -215,6 +215,11 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
     }
   }
 
+  if (!leaderName) {
+    const junctionLeader = members.find((m) => m.role === 'leader')
+    if (junctionLeader) leaderName = junctionLeader.display_name
+  }
+
   return {
     ...(department as unknown as Department),
     id: String(department.id),

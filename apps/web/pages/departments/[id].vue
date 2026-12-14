@@ -62,9 +62,24 @@ const canEdit = computed(() => permissions.can(COLLECTIONS.peopleDepartments, 'c
 const canManageDept = computed(() => permissions.can(COLLECTIONS.departments, 'update'))
 
 const showEditDept = ref(false)
+const categoryOptions = [
+  { label: 'Group', value: 'group' },
+  { label: 'Worship', value: 'worship' },
+  { label: 'Welfare', value: 'welfare' },
+  { label: 'Outreach', value: 'outreach' },
+  { label: 'Children', value: 'children' },
+  { label: 'Media', value: 'media' },
+  { label: 'Ushering', value: 'ushering' },
+  { label: 'Admin', value: 'admin' },
+  { label: 'Teens', value: 'teens' },
+  { label: 'Youth', value: 'youth' },
+]
+
 function openEditDept(): void {
   editDeptForm.value = {
     name: department.value?.name ?? '',
+    code: (department.value?.code as string | null) ?? '',
+    department_type: department.value?.department_type ?? 'group',
     description: (department.value?.description as string | null) ?? '',
     status: department.value?.status ?? 'active',
   }
@@ -73,7 +88,13 @@ function openEditDept(): void {
 }
 
 const showArchiveDept = ref(false)
-const editDeptForm = ref({ name: '', description: '', status: 'active' as string })
+const editDeptForm = ref({
+  name: '',
+  code: '',
+  department_type: 'group',
+  description: '',
+  status: 'active' as string,
+})
 const editDeptError = ref('')
 const editDeptSaving = ref(false)
 const archiveReason = ref('')
@@ -90,6 +111,11 @@ async function saveEditDept(): Promise<void> {
   try {
     await api.patch(`/api/departments/${departmentId}`, {
       name: editDeptForm.value.name.trim(),
+      code:
+        editDeptForm.value.code.trim() === ''
+          ? undefined
+          : editDeptForm.value.code.trim().toUpperCase(),
+      department_type: editDeptForm.value.department_type,
       description:
         editDeptForm.value.description.trim() === ''
           ? null
@@ -271,7 +297,16 @@ const leaderDraft = ref<string | null>(department.value?.leader_person ?? null)
 const leaderError = ref('')
 const leaderSaved = ref('')
 const leaderPending = ref(false)
-const leaderOptions = ref<Array<{ label: string; value: string }>>([])
+const leaderOptions = ref<Array<{ label: string; value: string }>>([
+  ...(department.value?.leader_person && department.value?.leader_name
+    ? [
+        {
+          label: department.value.leader_name,
+          value: String(department.value.leader_person),
+        },
+      ]
+    : []),
+])
 let leaderTimer: ReturnType<typeof setTimeout> | undefined
 
 const leaderLabel = (p: PersonRow): string => {
@@ -516,6 +551,13 @@ async function saveLeader(personId: string | null): Promise<void> {
                   </div>
                 </template>
 
+                <p class="mb-3 text-sm text-gray-500 dark:text-gray-400">
+                  Guides are this department’s how-to documents — arrival times, seating
+                  or visit protocol, checklists for event days, who to call when. Leaders
+                  write them once; every member can read them here whenever they need the
+                  standard way of doing something.
+                </p>
+
                 <div v-if="guidesPending" class="flex justify-center py-8">
                   <UIcon
                     name="i-lucide-loader-circle"
@@ -530,7 +572,6 @@ async function saveLeader(personId: string | null): Promise<void> {
                   title="Could not load the guides"
                   :description="guidesError.message"
                 />
-
                 <EmptyState
                   v-else-if="guides.length === 0"
                   title="No guides yet"
@@ -688,7 +729,7 @@ async function saveLeader(personId: string | null): Promise<void> {
       <UModal
         v-model:open="showEditDept"
         title="Edit department"
-        description="Name, description and status. Branch, area and type never move."
+        description="Name, code, category, description and status. Branch, zone and area never move."
       >
         <template #body>
           <div class="space-y-4">
@@ -700,6 +741,21 @@ async function saveLeader(personId: string | null): Promise<void> {
             />
             <UFormField label="Name" required>
               <UInput v-model="editDeptForm.name" class="w-full" />
+            </UFormField>
+            <UFormField label="Category">
+              <USelect
+                v-model="editDeptForm.department_type"
+                :items="categoryOptions"
+                class="w-full"
+                aria-label="Department category"
+              />
+            </UFormField>
+            <UFormField label="Code">
+              <UInput
+                v-model="editDeptForm.code"
+                class="w-full uppercase"
+                aria-label="Department code"
+              />
             </UFormField>
             <UFormField label="Description">
               <UTextarea v-model="editDeptForm.description" class="w-full" :rows="3" />
