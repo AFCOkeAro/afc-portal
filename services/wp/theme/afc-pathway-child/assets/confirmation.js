@@ -966,9 +966,7 @@
     // placeholder is a hint, never content.
     var roleFieldHidden = flyerText.showRoleField === false
     var role =
-      !roleFieldHidden &&
-      roleInput &&
-      (!roleVisible || !roleVisible.hidden)
+      !roleFieldHidden && roleInput && (!roleVisible || !roleVisible.hidden)
         ? roleInput.value.trim()
         : ''
     var eventTitle =
@@ -1602,7 +1600,10 @@
     }
   }
 
-  if (status !== 'success' && status !== 'waitlisted') {
+  // Returning members arrive as success-existing (account=exists remap
+  // above); excluding it here hid Invite-a-friend + Flyer for exactly the
+  // people most likely to share. Confirmed is accepted for email links.
+  if (!['success', 'success-existing', 'waitlisted', 'confirmed'].includes(status)) {
     hideTicketSections()
   }
 

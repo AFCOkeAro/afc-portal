@@ -36,6 +36,40 @@ interface RegistrationRow {
   age_group: string | null
   team: string | null
   person: string | null
+  branch: string | null
+}
+
+export interface BranchSegment {
+  male: number
+  female: number
+  unspecified: number
+  total: number
+}
+
+export interface BranchRegistrationRow {
+  branchId: string | null
+  branchName: string
+  teens: BranchSegment
+  youth: BranchSegment
+  adult: BranchSegment
+  children: BranchSegment
+  na: BranchSegment
+  total: number
+}
+
+function emptySegment(): BranchSegment {
+  return { male: 0, female: 0, unspecified: 0, total: 0 }
+}
+
+function ageBucket(
+  ageGroup: string | null,
+): 'teens' | 'youth' | 'adult' | 'children' | 'na' {
+  const age = String(ageGroup ?? '').toLowerCase()
+  if (age === 'teen' || age === 'teens') return 'teens'
+  if (age === 'youth') return 'youth'
+  if (age === 'adult') return 'adult'
+  if (age === 'child' || age === 'children') return 'children'
+  return 'na'
 }
 
 export interface DashboardTeam {
@@ -76,6 +110,8 @@ export interface EventDashboard {
   }
   ageGroups: Record<string, number>
   genders: { male: number; female: number; unspecified: number; unknown: number }
+  /** Registrations by branch, segmented by age type and sex (Dec 2026). */
+  byBranch: BranchRegistrationRow[] | null
   invites: { total: number; whatsapp: number; sms: number; auto: number } | null
   flyers: number | null
 }
@@ -100,7 +136,7 @@ async function fetchRegistrations(
         accessToken: serverToken,
         query: {
           filter: { event: { _eq: eventId } },
-          fields: 'id,registration_status,age_group,team,person',
+          fields: 'id,registration_status,age_group,team,person,branch',
           limit: -1,
         },
       },
@@ -151,25 +187,17 @@ async function fetchTeams(
   }
 }
 
-async function fetchGenders(
+async function fetchGenderMap(
   event: Parameters<typeof directusFetch>[0],
   serverToken: string,
   registrations: RegistrationRow[],
-): Promise<EventDashboard['genders']> {
+): Promise<Map<string, string>> {
   const personIds = new Set<string>()
   for (const row of registrations) {
     if (row.person) personIds.add(String(row.person))
   }
-  const genders: EventDashboard['genders'] = {
-    male: 0,
-    female: 0,
-    unspecified: 0,
-    unknown: 0,
-  }
-  if (personIds.size === 0) {
-    genders.unknown = registrations.length
-    return genders
-  }
+  const byId = new Map<string, string>()
+  if (personIds.size === 0) return byId
   try {
     const people = await directusFetch<{
       data: Array<{ id: string; gender: string | null }>
@@ -177,29 +205,100 @@ async function fetchGenders(
       accessToken: serverToken,
       query: { filter: { id: { _in: [...personIds] } }, fields: 'id,gender', limit: -1 },
     })
-    const byId = new Map(
-      (people.data ?? []).map((person) => [
-        String(person.id),
-        String(person.gender ?? '').toLowerCase(),
-      ]),
-    )
-    for (const row of registrations) {
-      if (!row.person) {
-        genders.unknown += 1
-        continue
-      }
-      const gender = byId.get(String(row.person)) ?? ''
-      if (gender === 'male') genders.male += 1
-      else if (gender === 'female') genders.female += 1
-      else genders.unspecified += 1
+    for (const person of people.data ?? []) {
+      byId.set(String(person.id), String(person.gender ?? '').toLowerCase())
     }
   } catch {
-    for (const row of registrations) {
-      if (row.person) genders.unspecified += 1
-      else genders.unknown += 1
+    // Sex stays unspecified for unlinked/unreadable rows (fail-soft).
+  }
+  return byId
+}
+
+async function fetchGenders(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  registrations: RegistrationRow[],
+): Promise<EventDashboard['genders']> {
+  const byId = await fetchGenderMap(event, serverToken, registrations)
+  const genders: EventDashboard['genders'] = {
+    male: 0,
+    female: 0,
+    unspecified: 0,
+    unknown: 0,
+  }
+  for (const row of registrations) {
+    if (!row.person) {
+      genders.unknown += 1
+      continue
     }
+    const gender = byId.get(String(row.person)) ?? ''
+    if (gender === 'male') genders.male += 1
+    else if (gender === 'female') genders.female += 1
+    else genders.unspecified += 1
   }
   return genders
+}
+
+/**
+ * Registration cross-tab by branch x age type x sex (board Dec 2026).
+ * Sex comes from the linked people record (the same join fetchGenders
+ * uses); registrations without a linked record count as unspecified
+ * inside their age segment, never dropped.
+ */
+async function fetchByBranch(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  registrations: RegistrationRow[],
+): Promise<BranchRegistrationRow[] | null> {
+  try {
+    const genderById = await fetchGenderMap(event, serverToken, registrations)
+    const names = new Map<string, string>()
+    try {
+      const branches = await directusFetch<{
+        data: Array<{ id: string; name: string }>
+      }>(event, '/items/branches', {
+        accessToken: serverToken,
+        query: { fields: 'id,name', limit: -1 },
+      })
+      for (const branch of branches.data ?? []) names.set(String(branch.id), branch.name)
+    } catch {
+      // Branch ids still group correctly; names fall back to the id label.
+    }
+    const rows = new Map<string, BranchRegistrationRow>()
+    const rowFor = (branchId: string | null): BranchRegistrationRow => {
+      const key = branchId ?? ''
+      let row = rows.get(key)
+      if (!row) {
+        row = {
+          branchId,
+          branchName: branchId ? (names.get(branchId) ?? 'Unknown branch') : 'No branch',
+          teens: emptySegment(),
+          youth: emptySegment(),
+          adult: emptySegment(),
+          children: emptySegment(),
+          na: emptySegment(),
+          total: 0,
+        }
+        rows.set(key, row)
+      }
+      return row
+    }
+    for (const reg of registrations) {
+      const row = rowFor(reg.branch ? String(reg.branch) : null)
+      const segment = row[ageBucket(reg.age_group)]
+      const gender = reg.person ? (genderById.get(String(reg.person)) ?? '') : ''
+      if (gender === 'male') segment.male += 1
+      else if (gender === 'female') segment.female += 1
+      else segment.unspecified += 1
+      segment.total += 1
+      row.total += 1
+    }
+    return [...rows.values()].sort(
+      (a, b) => b.total - a.total || a.branchName.localeCompare(b.branchName),
+    )
+  } catch {
+    return null
+  }
 }
 
 async function fetchComms(
@@ -321,38 +420,40 @@ export default defineEventHandler(async (event) => {
     ageGroups[age] = (ageGroups[age] ?? 0) + 1
   }
 
-  const [teamResult, genders, comms, accommodation, invites] = await Promise.all([
-    fetchTeams(event, serverToken, found.id, registrations),
-    fetchGenders(event, serverToken, registrations),
-    fetchComms(event, serverToken, found.id),
-    (async () => {
-      try {
-        const payload = await loadAccommodation(event, scope, found.id)
-        return {
-          enabled: true,
-          rooms: payload.rooms.map((room) => ({
-            id: String(room.id),
-            name: String(room.name ?? 'Room'),
-            capacity: Number(room.capacity ?? 0),
-            allocated: Number(room.allocated_count ?? 0),
-            checked_in: Number(room.checked_in_count ?? 0),
-          })),
-          capacity: payload.summary.capacity,
-          allocated: payload.summary.allocated,
-          unallocated: payload.summary.unallocated,
+  const [teamResult, genders, comms, accommodation, invites, byBranch] =
+    await Promise.all([
+      fetchTeams(event, serverToken, found.id, registrations),
+      fetchGenders(event, serverToken, registrations),
+      fetchComms(event, serverToken, found.id),
+      (async () => {
+        try {
+          const payload = await loadAccommodation(event, scope, found.id)
+          return {
+            enabled: true,
+            rooms: payload.rooms.map((room) => ({
+              id: String(room.id),
+              name: String(room.name ?? 'Room'),
+              capacity: Number(room.capacity ?? 0),
+              allocated: Number(room.allocated_count ?? 0),
+              checked_in: Number(room.checked_in_count ?? 0),
+            })),
+            capacity: payload.summary.capacity,
+            allocated: payload.summary.allocated,
+            unallocated: payload.summary.unallocated,
+          }
+        } catch {
+          return {
+            enabled: false,
+            rooms: null,
+            capacity: null,
+            allocated: null,
+            unallocated: null,
+          }
         }
-      } catch {
-        return {
-          enabled: false,
-          rooms: null,
-          capacity: null,
-          allocated: null,
-          unallocated: null,
-        }
-      }
-    })(),
-    fetchInvites(event, scope, serverToken, found.id),
-  ])
+      })(),
+      fetchInvites(event, scope, serverToken, found.id),
+      fetchByBranch(event, serverToken, registrations),
+    ])
 
   return {
     data: {
@@ -367,6 +468,7 @@ export default defineEventHandler(async (event) => {
       },
       ageGroups,
       genders,
+      byBranch,
       invites: invites.invites,
       flyers: invites.flyers,
     } satisfies EventDashboard,

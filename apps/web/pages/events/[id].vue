@@ -1481,6 +1481,16 @@ interface EventDashboard {
   }
   ageGroups: Record<string, number>
   genders: { male: number; female: number; unspecified: number; unknown: number }
+  byBranch: Array<{
+    branchId: string | null
+    branchName: string
+    teens: { male: number; female: number; unspecified: number; total: number }
+    youth: { male: number; female: number; unspecified: number; total: number }
+    adult: { male: number; female: number; unspecified: number; total: number }
+    children: { male: number; female: number; unspecified: number; total: number }
+    na: { male: number; female: number; unspecified: number; total: number }
+    total: number
+  }> | null
   invites: { total: number; whatsapp: number; sms: number; auto: number } | null
   flyers: number | null
 }
@@ -5813,6 +5823,59 @@ watch(
                   <p class="mt-2 text-xs text-gray-500">
                     Sex is known only where the registration links a membership record.
                   </p>
+                </UCard>
+                <UCard v-if="dash.byBranch?.length">
+                  <template #header>
+                    <h4 class="text-sm font-semibold">Registrations by branch</h4>
+                    <p class="text-xs text-gray-500">
+                      Male / female per type. Sex is known only where the registration
+                      links a membership record; unlinked rows count in the segment total
+                      only.
+                    </p>
+                  </template>
+                  <div class="overflow-x-auto">
+                    <table class="min-w-full text-left text-sm">
+                      <thead>
+                        <tr
+                          class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                        >
+                          <th class="px-2 py-1 font-medium">Branch</th>
+                          <th class="px-2 py-1 font-medium">Teens M/F</th>
+                          <th class="px-2 py-1 font-medium">Youth M/F</th>
+                          <th class="px-2 py-1 font-medium">Adult M/F</th>
+                          <th class="px-2 py-1 font-medium">Children M/F</th>
+                          <th class="px-2 py-1 font-medium">N/A M/F</th>
+                          <th class="px-2 py-1 font-medium">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                        <tr
+                          v-for="row in dash.byBranch"
+                          :key="row.branchId ?? row.branchName"
+                        >
+                          <td class="px-2 py-1.5 font-medium">{{ row.branchName }}</td>
+                          <td class="px-2 py-1.5 tabular-nums">
+                            {{ row.teens.male }}/{{ row.teens.female }}
+                          </td>
+                          <td class="px-2 py-1.5 tabular-nums">
+                            {{ row.youth.male }}/{{ row.youth.female }}
+                          </td>
+                          <td class="px-2 py-1.5 tabular-nums">
+                            {{ row.adult.male }}/{{ row.adult.female }}
+                          </td>
+                          <td class="px-2 py-1.5 tabular-nums">
+                            {{ row.children.male }}/{{ row.children.female }}
+                          </td>
+                          <td class="px-2 py-1.5 tabular-nums">
+                            {{ row.na.male }}/{{ row.na.female }}
+                          </td>
+                          <td class="px-2 py-1.5 font-semibold tabular-nums">
+                            {{ row.total }}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </UCard>
                 <UCard>
                   <template #header>

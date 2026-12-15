@@ -58,6 +58,8 @@ interface DoneResult {
   count?: number
   /** Session this check-in was assigned to (kiosk session picker). */
   sessionName?: string | null
+  branchName?: string | null
+  teamName?: string | null
   /** Residential room for this registration, when allocated. */
   room?: { name: string; building: string | null; notes: string | null } | null
 }
@@ -823,6 +825,8 @@ async function confirmCheckIn(override?: {
       kind: already ? 'already' : 'success',
       name,
       ticketCode: ticket,
+      branchName: typeof data.branch_name === 'string' ? data.branch_name : null,
+      teamName: typeof data.team_name === 'string' ? data.team_name : null,
       at,
       sessionName: session?.name ?? null,
       room:
@@ -917,7 +921,9 @@ function badgeLink(): string {
     ticket: row.ticketCode,
     name: row.name || row.ticketCode,
     event: eventTitle.value,
-    category: lastCategory.value ?? '',
+    category: row.teamName ? `Team: ${row.teamName}` : (lastCategory.value ?? ''),
+    branch: row.branchName ?? '',
+    team: row.teamName ?? '',
     at: row.at,
   })
   return `/events/${id}/badge?${params.toString()}`
