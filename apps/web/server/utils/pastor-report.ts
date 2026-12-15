@@ -210,8 +210,14 @@ export async function collectReportAnniversaries(
   )
 }
 
-function yearStart(iso: string): string {
-  return `${iso.slice(0, 4)}-01-01`
+/**
+ * Trailing-12-months window (not calendar YTD): the imported worship
+ * history ends in 2025, so a calendar-year read in early 2026 would show
+ * near-zero and mislead. The label in the rendered report says
+ * "Last 12 months" so the window is never implicit.
+ */
+function trailing12mStart(iso: string): string {
+  return addDaysISO(iso, -364)
 }
 
 /** YTD stats, each fail-soft to null (rendered as "unavailable"). */
@@ -225,7 +231,7 @@ export async function collectYtdStats(
   blessingsYtd: number | null
   visitorsYtd: number | null
 }> {
-  const from = yearStart(today)
+  const from = trailing12mStart(today)
   let avgAttendance: number | null = null
   let attendanceDays = 0
   try {
@@ -234,7 +240,9 @@ export async function collectYtdStats(
       token,
       '/items/attendance_sessions',
       {
-        filter: { session_date: { _gte: from } },
+        filter: {
+          _and: [{ session_date: { _gte: from } }, { session_date: { _lte: today } }],
+        },
         fields: 'session_date,headcount_total',
         meta: 'filter_count',
       },
@@ -345,13 +353,13 @@ export function renderPastorReport(report: PastorReportData): string {
     ? `🙏 Weekly celebrations — ${fmtDay(report.from)} to ${fmtDay(report.to)}`
     : `🙏 Today's celebrations — ${fmtDay(report.today)}`
   const stats = [
-    `Average attendance (YTD, per service day): ${
+    `Average attendance (last 12 months, per service day): ${
       report.avgAttendance === null
         ? 'unavailable'
         : `${report.avgAttendance} over ${report.attendanceDays} service days`
     }`,
-    `Blessings recorded (YTD): ${report.blessingsYtd === null ? 'unavailable' : report.blessingsYtd}`,
-    `First-time visitors (YTD): ${report.visitorsYtd === null ? 'unavailable' : report.visitorsYtd}`,
+    `Blessings recorded (last 12 months): ${report.blessingsYtd === null ? 'unavailable' : report.blessingsYtd}`,
+    `First-time visitors (last 12 months): ${report.visitorsYtd === null ? 'unavailable' : report.visitorsYtd}`,
   ]
   const totalCelebrations = report.birthdays.length + report.anniversaries.length
   const prompt =
@@ -377,7 +385,7 @@ export function renderPastorReport(report: PastorReportData): string {
     '',
     prompt,
     '',
-    '📊 Year to date',
+    '📊 Last 12 months',
     ...stats,
     '',
     '— Apostolic Faith Church, Lagos North (portal pastor report)',
