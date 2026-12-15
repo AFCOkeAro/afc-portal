@@ -39,7 +39,7 @@ const showQr = ref(flag('qr', true))
 const showCode = ref(flag('code', true))
 const showBranch = ref(flag('branch', true))
 const showTeam = ref(flag('team', true))
-const showCategory = ref(flag('category', true))
+const showCategory = ref(flag('category_print', true))
 const checkedInAt = computed(() => {
   const value = route.query.at
   return typeof value === 'string' && value ? value : null

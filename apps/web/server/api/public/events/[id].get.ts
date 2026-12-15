@@ -29,6 +29,9 @@ import { isEventId } from '../../../utils/event-ids'
  */
 
 interface PublicEventRow {
+  feedback_enabled: boolean
+  feedback_questions: unknown
+
   id: string
   title: string
   summary: string | null
@@ -100,6 +103,7 @@ const PUBLIC_DETAIL_FIELDS = [
   'branch',
   'registration_mode',
   'feedback_enabled',
+  'feedback_questions',
   'recurrence',
   'series_id',
 ].join(',')
@@ -320,6 +324,9 @@ export default defineEventHandler(async (event: H3Event) => {
       age_min: row.age_min,
       age_max: row.age_max,
       registration_open: atPublic(row.registration_visibility),
+      feedback_questions: row.feedback_enabled
+        ? ((row as { feedback_questions?: unknown }).feedback_questions ?? [])
+        : [],
       branch_name: branchId ? (branchNames.get(branchId) ?? null) : null,
       speakers: atPublic(row.speakers_visibility) ? (row.speakers ?? []) : null,
       resources: atPublic(row.resources_visibility) ? (row.resources ?? []) : null,

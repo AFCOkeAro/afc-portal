@@ -216,7 +216,9 @@ export async function collectBlessings(
     { service_date: { _gte: from, _lte: end } },
     filters.blessing_type ? { blessing_type: { _eq: filters.blessing_type } } : undefined,
     filters.session ? { session: { _eq: filters.session } } : undefined,
-    filters.event ? { event: { _eq: filters.event } } : undefined,
+    // Event blessings belong to the event (board Dec 2026): church-wide
+    // reports exclude them unless an event is explicitly requested.
+    filters.event ? { event: { _eq: filters.event } } : { event: { _null: true } },
     filters.sunday_service
       ? { sunday_service: { _eq: filters.sunday_service } }
       : undefined,

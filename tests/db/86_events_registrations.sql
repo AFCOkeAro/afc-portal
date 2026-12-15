@@ -423,6 +423,9 @@ ALTER TABLE event_settlements DROP CONSTRAINT IF EXISTS event_settlements_event_
 -- 0170: fund allocations also link events (RESTRICT); park that FK too.
 -- event_expenses.allocation_id drops with the 0044 register above.
 ALTER TABLE event_fund_allocations DROP CONSTRAINT IF EXISTS event_fund_allocations_event_fkey;
+-- 0172: feedback registration link references event_registrations;
+-- park it so the 0021 down can drop that register.
+ALTER TABLE event_feedback DROP CONSTRAINT IF EXISTS event_feedback_registration_fkey;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 
@@ -469,6 +472,9 @@ ALTER TABLE event_settlements ADD CONSTRAINT event_settlements_event_fkey
 -- 0170: restore the allocation event FK now events is back.
 ALTER TABLE event_fund_allocations ADD CONSTRAINT event_fund_allocations_event_fkey
   FOREIGN KEY (event) REFERENCES events(id) ON DELETE RESTRICT;
+-- 0172: restore the feedback registration link now registrations are back.
+ALTER TABLE event_feedback ADD CONSTRAINT event_feedback_registration_fkey
+  FOREIGN KEY (registration) REFERENCES event_registrations(id) ON DELETE SET NULL;
 
 \i services/directus/schema/migrations/20261020_0023_attendance_sessions.sql
 
