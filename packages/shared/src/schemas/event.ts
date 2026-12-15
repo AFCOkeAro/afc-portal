@@ -104,6 +104,8 @@ export const eventFormSchema = z
     /** 'none' means no registration list, but feedback and attendance still apply. */
     registration_mode: z.enum(['list', 'none']).default('list'),
     feedback_enabled: z.boolean().default(false),
+    /** Per-event feedback questions (0172); loose records like sections. */
+    feedback_questions: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
     /**
      * AFC-871 slice 2: programme section content (staff-managed jsonb
      * arrays). Optional so existing drafts validate and older staff forms
@@ -250,6 +252,9 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     recurrence_until: form.recurrence_until ?? null,
     registration_mode: form.registration_mode,
     feedback_enabled: form.feedback_enabled,
+    ...(form.feedback_questions !== undefined
+      ? { feedback_questions: form.feedback_questions }
+      : {}),
     // AFC-871 slice 2: only send section arrays the form actually carries,
     // so an older staff form that knows nothing about sections cannot wipe
     // them to [] by omitting the keys.

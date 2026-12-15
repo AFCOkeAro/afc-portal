@@ -271,7 +271,13 @@ export default defineEventHandler(async (event) => {
   }
   // Residential events: the room travels with the check-in result so the
   // kiosk, the desk and the badge can tell the attendee where to go.
-  const room = await roomForRegistration(event, String(row.id))
+  // Dec 2026: the operator confirms overnight need first
+  // (accommodation_needed=false suppresses the room entirely, so day
+  // attendees are never roomed by assumption).
+  const room =
+    body.accommodation_needed === false
+      ? null
+      : await roomForRegistration(event, String(row.id))
   if (row.registration_status === 'attended') {
     const session =
       sessionId !== ''
