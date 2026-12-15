@@ -76,7 +76,7 @@ describe('rich dashboards (chart kit, no new dependencies)', () => {
     ['apps/web/pages/outreach/dashboard.vue', '<DonutChart'],
     ['apps/web/pages/worship/dashboard.vue', '<DonutChart'],
     ['apps/web/pages/youth/dashboard.vue', '<DonutChart'],
-    ['apps/web/pages/events/dashboard.vue', '<DonutChart'],
+    ['apps/web/pages/events/index.vue', '<DonutChart'],
     ['apps/web/pages/communications/dashboard.vue', '<DonutChart'],
     ['apps/web/pages/admin/dashboard.vue', '<DonutChart'],
   ]) {

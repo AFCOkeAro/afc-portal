@@ -203,7 +203,7 @@ function formatDate(value: string): string {
         </PermissionGate>
       </template>
     </PageHeader>
-    <SectionHubTabs group="events" active="/services" />
+    <SectionHubTabs group="worship" active="/services" />
 
     <DashboardStrip :items="stripItems" />
 

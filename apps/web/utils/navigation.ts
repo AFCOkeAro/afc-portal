@@ -99,7 +99,9 @@ export const NAVIGATION_GROUPS: readonly NavigationGroupDef[] = [
     key: 'events',
     label: 'Programs',
     icon: 'i-lucide-calendar-days',
-    to: '/events/dashboard',
+    // Dec 2026: the Programs dashboard merged into the programmes list
+    // (/events) — dashboard strip on top, click-through list below.
+    to: '/events',
   },
   {
     key: 'communications',
@@ -125,6 +127,24 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/calendar',
     icon: 'i-lucide-calendar-range',
     requires: ['sunday_services', 'read'],
+    group: 'dashboard',
+    inSidebar: true,
+  },
+  {
+    // Metabase-style builder (Dec 2026): saved questions over scoped
+    // registers + composable custom dashboards built from them.
+    label: 'Query builder',
+    to: '/builder',
+    icon: 'i-lucide-chart-column',
+    requires: ['people', 'read'],
+    group: 'dashboard',
+    inSidebar: true,
+  },
+  {
+    label: 'Custom dashboards',
+    to: '/builder/dashboards',
+    icon: 'i-lucide-layout-dashboard',
+    requires: ['people', 'read'],
     group: 'dashboard',
     inSidebar: true,
   },
@@ -378,6 +398,26 @@ export const NAVIGATION: readonly NavigationItem[] = [
     group: 'worship',
     inSidebar: true,
   },
+  {
+    // Dec 2026: Sunday services planning moved from Programs to Worship
+    // (services are worship, not programme marketing).
+    label: 'Services',
+    to: '/services',
+    icon: 'i-lucide-church',
+    requires: ['sunday_services', 'read'],
+    group: 'worship',
+    inSidebar: true,
+  },
+  {
+    // AFC-870: in-code worship planner templates; planning reuses POST
+    // /api/services, so the same read grant reveals the entry.
+    label: 'Worship templates',
+    to: '/services/templates',
+    icon: 'i-lucide-list-music',
+    requires: ['sunday_services', 'read'],
+    group: 'worship',
+    inSidebar: true,
+  },
 
   // People hub: one sidebar entry landing on the dashboard; the People /
   // Household tabs on the pages do the rest. Tags and worker claims live
@@ -410,41 +450,10 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
 
-  // Events
-  {
-    label: 'Invitations',
-    to: '/invites',
-    icon: 'i-lucide-mail-plus',
-    requires: ['events', 'read'],
-    group: 'events',
-    inSidebar: true,
-  },
-  {
-    label: 'My invitations',
-    to: '/me/invitations',
-    icon: 'i-lucide-mail-open',
-    requires: ['events', 'read'],
-    group: 'events',
-    inSidebar: true,
-  },
-  {
-    label: 'Services',
-    to: '/services',
-    icon: 'i-lucide-church',
-    requires: ['sunday_services', 'read'],
-    group: 'events',
-    inSidebar: true,
-  },
-  {
-    // AFC-870: in-code worship planner templates; planning reuses POST
-    // /api/services, so the same read grant reveals the entry.
-    label: 'Worship templates',
-    to: '/services/templates',
-    icon: 'i-lucide-list-music',
-    requires: ['sunday_services', 'read'],
-    group: 'events',
-    inSidebar: true,
-  },
+  // Events/Programs: invitations live inside each event now
+  // (?tab=invitations on the programme page, Dec 2026) and Services +
+  // Worship templates moved to the Worship menu — no top-level entries
+  // remain here; the Programs section lands on /events.
 
   // Communications
   {

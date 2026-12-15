@@ -236,7 +236,7 @@ async function confirmInvite(): Promise<void> {
             variant="ghost"
             icon="i-lucide-send"
             label="Sent invitations"
-            :to="`/invites?event=${id}`"
+            :to="`/events/${id}?tab=invitations`"
           />
           <UButton
             size="sm"
@@ -257,7 +257,7 @@ async function confirmInvite(): Promise<void> {
         :title="`Invitation ${created.status.replaceAll('_', ' ')}`"
         :description="
           created.blocked_reason ??
-          'The single invitation message is queued. Track it under My invitations.'
+          'The single invitation message is queued. Track it on the event Invitations tab.'
         "
       />
 

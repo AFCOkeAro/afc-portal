@@ -30,7 +30,7 @@ const SECTION_DASHBOARD_TO: Record<NavigationGroup, string> = {
   worship: '/worship/dashboard',
   people: '/people/dashboard',
   youth: '/youth/dashboard',
-  events: '/events/dashboard',
+  events: '/events',
   communications: '/communications/dashboard',
   admin: '/admin/dashboard',
 }
