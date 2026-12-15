@@ -68,6 +68,16 @@ function normalizeClone(node: HTMLElement): { clone: HTMLElement; cleanup: () =>
   }
 }
 
+function dataUrlToBlob(dataUrl: string): Blob {
+  const comma = dataUrl.indexOf(',')
+  const head = dataUrl.slice(0, comma)
+  const binary = atob(dataUrl.slice(comma + 1))
+  const mime = /:(.*?);/.exec(head)?.[1] ?? 'image/png'
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
+
 async function renderPng(node: HTMLElement): Promise<string> {
   const { toPng } = await import('html-to-image')
   try {
@@ -88,7 +98,9 @@ async function copyAsImage(): Promise<void> {
   flash('busy')
   try {
     const dataUrl = await renderPng(node)
-    const blob = await (await fetch(dataUrl)).blob()
+    // NOTE: fetch(dataUrl) rejects multi-MB data URLs in Chromium — the
+    // "copies nothing" failure (Dec 2026 repro). Decode base64 directly.
+    const blob = dataUrlToBlob(dataUrl)
     let done = false
     try {
       if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
