@@ -107,6 +107,64 @@ export default defineEventHandler(async (event) => {
       })
     }
 
+    // 0170: a spend drawing against a fund allocation must fit the
+    // allocation's remaining balance (allocated - already drawn).
+    if (parsed.data.allocation_id) {
+      const allocations = await listItems<Record<string, unknown>>(
+        event,
+        scope,
+        'event_fund_allocations',
+        {
+          filter: {
+            _and: [{ id: { _eq: parsed.data.allocation_id } }, { event: { _eq: id } }],
+          },
+          fields: ['id', 'amount'],
+          limit: 1,
+        },
+      )
+      const allocation = allocations.data[0]
+      if (!allocation) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'That fund allocation is not on record for this event',
+          data: {
+            code: 'unknown_allocation',
+            fields: { allocation_id: 'Pick a fund allocation for this event' },
+          },
+        })
+      }
+      const drawn = await listItems<Record<string, unknown>>(
+        event,
+        scope,
+        'event_expenses',
+        {
+          filter: { allocation_id: { _eq: parsed.data.allocation_id } },
+          fields: ['amount'],
+          limit: -1,
+        },
+      )
+      const alreadyDrawn = drawn.data.reduce(
+        (sum: number, row: Record<string, unknown>) => sum + Number(row.amount ?? 0),
+        0,
+      )
+      const remaining = Number(allocation.amount ?? 0) - alreadyDrawn
+      if (Number(parsed.data.amount) > remaining) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: 'That spend is more than the allocation has left',
+          data: {
+            code: 'allocation_exceeded',
+            fields: {
+              amount:
+                remaining > 0
+                  ? `Only ${remaining.toFixed(2)} is left on this allocation`
+                  : 'This allocation is fully drawn — release more funds or record general spend',
+            },
+          },
+        })
+      }
+    }
+
     const created = await createItem<Record<string, unknown>>(
       event,
       scope,

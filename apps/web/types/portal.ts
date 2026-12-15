@@ -350,6 +350,10 @@ export interface ExpenseRow {
     | 'other'
     | null
   spent_on: string
+  /** Fund allocation drawn against (0170); null = general spend. */
+  allocation_id?: string | null
+  /** Resolved submitter display name (0169+); absent when unresolved. */
+  recorded_by_name?: string | null
   receipt: string | null
   notes?: string | null
   recorded_by: string | null
@@ -357,6 +361,26 @@ export interface ExpenseRow {
 }
 
 /** Event income row (0169): money received, by source. */
+/** Fund allocation row (0170): funds released to a named leader. */
+export interface EventAllocationRow {
+  id: string
+  event: string
+  branch: string | null
+  zone: string | null
+  holder_person: string | null
+  holder_label: string
+  source: string
+  source_other_label: string | null
+  amount?: string | number | null
+  currency: string
+  purpose: string
+  allocated_on: string
+  reference?: string | null
+  notes?: string | null
+  recorded_by: string | null
+  created_at: string
+}
+
 export interface EventIncomeRow {
   id: string
   event: string
