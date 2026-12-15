@@ -175,6 +175,23 @@ const {
   { watch: [allowedBranchIds, () => dashboardScope.value.bscs] },
 )
 
+const PEOPLE_BLOCKS = [
+  { key: 'scorecards', label: 'Headline figures' },
+  { key: 'gender', label: 'Gender chart' },
+  { key: 'annual-check', label: 'Annual profile check' },
+  { key: 'age', label: 'Age distribution' },
+  { key: 'households-branch', label: 'Households by branch' },
+  { key: 'households-zone', label: 'Households by zone' },
+  { key: 'recent-people', label: 'Recent people' },
+  { key: 'recent-households', label: 'Recent households' },
+  { key: 'map', label: 'People on the map' },
+]
+const peopleLayout = useDashboardLayout(
+  PEOPLE_BLOCKS.map((b) => b.key),
+  'people',
+)
+const customizing = ref(false)
+
 const summary = computed(() => summaryData.value?.data ?? null)
 const ageBucketOrder = ['0-12', '13-17', '18-25', '26-40', '41-60', '60+', 'unknown']
 const ageRows = computed(() => {
