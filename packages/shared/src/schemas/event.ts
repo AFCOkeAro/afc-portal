@@ -106,6 +106,8 @@ export const eventFormSchema = z
     feedback_enabled: z.boolean().default(false),
     /** Per-event feedback questions (0172); loose records like sections. */
     feedback_questions: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
+    /** Per-day unit-report questions (0174); loose records like sections. */
+    report_fields: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
     /**
      * AFC-871 slice 2: programme section content (staff-managed jsonb
      * arrays). Optional so existing drafts validate and older staff forms
@@ -255,6 +257,7 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     ...(form.feedback_questions !== undefined
       ? { feedback_questions: form.feedback_questions }
       : {}),
+    ...(form.report_fields !== undefined ? { report_fields: form.report_fields } : {}),
     // AFC-871 slice 2: only send section arrays the form actually carries,
     // so an older staff form that knows nothing about sections cannot wipe
     // them to [] by omitting the keys.

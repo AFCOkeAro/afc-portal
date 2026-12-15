@@ -58,6 +58,7 @@ const EVENT_FIELDS = [
   'registration_mode',
   'feedback_enabled',
   'feedback_questions',
+  'report_fields',
 ]
 
 const REGISTRATION_FIELDS = [

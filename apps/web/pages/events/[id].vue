@@ -47,7 +47,7 @@ interface RegistrationRollups {
 const TABS = [
   { id: 'overview', label: 'Overview', icon: 'i-lucide-layout-grid' },
   { id: 'registrations', label: 'Registrations', icon: 'i-lucide-users' },
-  { id: 'teams', label: 'Teams', icon: 'i-lucide-users-round' },
+  { id: 'organisers', label: 'Organisers', icon: 'i-lucide-shield-check' },
   { id: 'accommodation', label: 'Accommodation', icon: 'i-lucide-bed-double' },
   { id: 'checkin', label: 'Check-in', icon: 'i-lucide-scan-line' },
   { id: 'reports', label: 'Reports', icon: 'i-lucide-chart-column' },
@@ -62,6 +62,7 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id']
 const REPORT_SUBTABS = [
   'Dashboard',
+  'Unit reports',
   'Attendance',
   'Feedback',
   'Blessings',
@@ -324,6 +325,228 @@ function printSeriesReport(): void {
   win.document.close()
   win.focus()
   win.print()
+}
+
+/* ---------- Unit reports (0174): per-day area/zone/branch reporting ---------- */
+interface UnitReportRow {
+  id: string
+  day: string
+  level: 'area' | 'zone' | 'branch'
+  unit_id: string | null
+  unit_key: string
+  unit_label: string
+  attendance: number
+  blessings: number
+  newcomers: number
+  answers: Record<string, unknown> | null
+}
+interface UnitFieldDef {
+  key: string
+  label: string
+  type: 'text' | 'textarea' | 'radio' | 'checkbox' | 'stars'
+  options?: string[]
+  required?: boolean
+}
+const unitReportDay = ref(new Date().toISOString().slice(0, 10))
+const unitReportLevel = ref<'area' | 'zone' | 'branch'>('branch')
+const unitReports = ref<UnitReportRow[]>([])
+const unitZones = ref<Array<{ id: string; name: string }>>([])
+const unitReportPending = ref(false)
+const unitReportError = ref('')
+const showUnitReportForm = ref(false)
+const unitReportForm = ref({
+  unitId: '' as string,
+  unitLabel: '',
+  attendance: '',
+  blessings: '',
+  newcomers: '',
+  answers: {} as Record<string, unknown>,
+})
+const unitReportSaving = ref(false)
+const unitReportNotice = ref('')
+const reportFieldDefs = ref<UnitFieldDef[]>([])
+const reportFieldsSaving = ref(false)
+const reportFieldsError = ref('')
+const reportFieldsSaved = ref(false)
+
+const eventDays = computed(() => {
+  const days: string[] = []
+  const start = event.value?.start_at ? String(event.value.start_at).slice(0, 10) : ''
+  const end = event.value?.end_at ? String(event.value.end_at).slice(0, 10) : start
+  if (/^\d{4}-\d{2}-\d{2}$/.test(start)) {
+    let cursor = start
+    for (let i = 0; i < 31; i++) {
+      days.push(cursor)
+      if (cursor >= end) break
+      const d = new Date(`${cursor}T12:00:00Z`)
+      d.setUTCDate(d.getUTCDate() + 1)
+      cursor = d.toISOString().slice(0, 10)
+    }
+  }
+  if (!days.includes(unitReportDay.value) && unitReportDay.value) {
+    days.push(unitReportDay.value)
+    days.sort()
+  }
+  return days
+})
+
+const unitReportUnits = computed<Array<{ id: string | null; label: string }>>(() => {
+  if (unitReportLevel.value === 'area') return [{ id: null, label: 'Area' }]
+  if (unitReportLevel.value === 'zone') {
+    return unitZones.value.map((z: { id: string; name: string }) => ({
+      id: String(z.id),
+      label: z.name,
+    }))
+  }
+  return (branches.data.value ?? []).map((b: BranchSummary) => ({
+    id: String(b.id),
+    label: b.name,
+  }))
+})
+
+const unitReportByKey = computed(() => {
+  const map = new Map<string, UnitReportRow>()
+  for (const row of unitReports.value) map.set(row.unit_key, row)
+  return map
+})
+
+const unitCoverage = computed(() => {
+  const reported = unitReportUnits.value.filter(
+    (u: { id: string | null; label: string }) =>
+      unitReportByKey.value.has(u.id ?? unitReportLevel.value),
+  ).length
+  return {
+    reported,
+    total: unitReportUnits.value.length,
+    attendance: unitReports.value.reduce(
+      (sum: number, r: UnitReportRow) => sum + Number(r.attendance ?? 0),
+      0,
+    ),
+    blessings: unitReports.value.reduce(
+      (sum: number, r: UnitReportRow) => sum + Number(r.blessings ?? 0),
+      0,
+    ),
+    newcomers: unitReports.value.reduce(
+      (sum: number, r: UnitReportRow) => sum + Number(r.newcomers ?? 0),
+      0,
+    ),
+  }
+})
+
+async function loadUnitReports(): Promise<void> {
+  unitReportPending.value = true
+  unitReportError.value = ''
+  try {
+    if (unitZones.value.length === 0) {
+      const zonesRes = await api
+        .get<Array<{ id: string; name: string }>>('/api/zones')
+        .catch(() => [])
+      unitZones.value = Array.isArray(zonesRes) ? zonesRes : []
+    }
+    const res = await api.get<{ data: UnitReportRow[] }>(
+      `/api/events/${id}/unit-reports?day=${unitReportDay.value}`,
+    )
+    unitReports.value = (res.data ?? []).filter((r) => r.level === unitReportLevel.value)
+    const defs = (event.value as { report_fields?: unknown } | null)?.report_fields
+    reportFieldDefs.value = Array.isArray(defs)
+      ? (defs as UnitFieldDef[])
+      : reportFieldDefs.value
+  } catch (cause) {
+    unitReportError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not load unit reports.'
+    unitReports.value = []
+  } finally {
+    unitReportPending.value = false
+  }
+}
+
+watch([unitReportDay, unitReportLevel], () => {
+  if (tab.value === 'reports' && reportSubtab.value === 'Unit reports') {
+    void loadUnitReports()
+  }
+})
+
+function openUnitReport(unit: { id: string | null; label: string }): void {
+  const existing = unitReportByKey.value.get(unit.id ?? unitReportLevel.value)
+  unitReportForm.value = {
+    unitId: unit.id ?? '',
+    unitLabel: existing?.unit_label ?? unit.label,
+    attendance: existing ? String(existing.attendance) : '',
+    blessings: existing ? String(existing.blessings) : '',
+    newcomers: existing ? String(existing.newcomers) : '',
+    answers: existing?.answers ? { ...existing.answers } : {},
+  }
+  unitReportNotice.value = ''
+  showUnitReportForm.value = true
+}
+
+function toggleUnitMulti(key: string, option: string): void {
+  const current = Array.isArray(unitReportForm.value.answers[key])
+    ? (unitReportForm.value.answers[key] as string[])
+    : []
+  unitReportForm.value.answers[key] = current.includes(option)
+    ? current.filter((o) => o !== option)
+    : [...current, option]
+}
+
+async function submitUnitReport(): Promise<void> {
+  unitReportSaving.value = true
+  unitReportError.value = ''
+  try {
+    await api.post(`/api/events/${id}/unit-reports`, {
+      day: unitReportDay.value,
+      level: unitReportLevel.value,
+      ...(unitReportForm.value.unitId ? { unit_id: unitReportForm.value.unitId } : {}),
+      unit_label: unitReportForm.value.unitLabel,
+      attendance: Number(unitReportForm.value.attendance || 0),
+      blessings: Number(unitReportForm.value.blessings || 0),
+      newcomers: Number(unitReportForm.value.newcomers || 0),
+      answers: unitReportForm.value.answers,
+    })
+    unitReportNotice.value = 'Report saved.'
+    showUnitReportForm.value = false
+    await loadUnitReports()
+  } catch (cause) {
+    unitReportError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not save that report.'
+  } finally {
+    unitReportSaving.value = false
+  }
+}
+
+function addReportField(): void {
+  reportFieldDefs.value.push({
+    key: `f${reportFieldDefs.value.length + 1}`,
+    label: '',
+    type: 'text',
+    required: false,
+  })
+}
+
+async function saveReportFields(): Promise<void> {
+  reportFieldsSaving.value = true
+  reportFieldsError.value = ''
+  reportFieldsSaved.value = false
+  try {
+    await api.patch(`/api/events/${id}/report-fields`, {
+      report_fields: reportFieldDefs.value.map((f: UnitFieldDef, i: number) => ({
+        ...f,
+        key: f.key.trim() || `f${i + 1}`,
+        options:
+          f.type === 'radio' || f.type === 'checkbox'
+            ? (f.options ?? []).filter((o: string) => o.trim() !== '')
+            : undefined,
+      })),
+    })
+    reportFieldsSaved.value = true
+  } catch (cause) {
+    reportFieldsError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not save the report fields.'
+  } finally {
+    reportFieldsSaving.value = false
+  }
 }
 
 const summarySessions = computed(() =>
@@ -1531,15 +1754,13 @@ function barPct(part: number, whole: number): number {
   return Math.min(100, Math.round((part / whole) * 100))
 }
 
-const canTeams = computed(() => permissions.can(COLLECTIONS.events, 'update'))
-
 const shownTabs = computed<(typeof TABS)[number][]>(() =>
   TABS.filter(
     (entry) =>
       (entry.id !== 'expenses' || canExpenses.value) &&
       (entry.id !== 'speakers' || canSpeakers.value) &&
       (entry.id !== 'flyer' || canManageFlyer.value) &&
-      (entry.id !== 'teams' || canTeams.value) &&
+      (entry.id !== 'organisers' || canEdit.value) &&
       (entry.id !== 'accommodation' ||
         (event.value?.is_residential && event.value?.event_mode !== 'virtual')) &&
       (entry.id !== 'registrations' || event.value?.registration_mode !== 'none'),
@@ -1551,6 +1772,8 @@ const tab = computed<TabId>(() => {
   const value = Array.isArray(raw) ? raw[0] : raw
   // Legacy ?tab=devices links land on Check-in, where enrolment now lives.
   if (value === 'devices') return 'checkin'
+  // Teams merged into Registrations (Dec 2026).
+  if (value === 'teams') return 'registrations'
   return shownTabs.value.some((entry: (typeof TABS)[number]) => entry.id === value)
     ? (value as TabId)
     : 'overview'
@@ -2500,6 +2723,9 @@ watch(
       !unitLoaded.value
     )
       void loadUnitData()
+    if (nextTab === 'reports' && nextSub === 'Unit reports') {
+      void loadUnitReports()
+    }
     if (nextTab === 'reports' && nextSub === 'Summary') {
       void loadCheckinSessions()
       if (event.value?.is_series) void loadSeriesReport()
@@ -2895,7 +3121,7 @@ watch(
     }
     maybeStartDevicePolling()
     if (next === 'flyer' && !flyerLoaded.value) void loadFlyer()
-    if (next === 'teams') void loadTeams()
+    if (next === 'registrations') void loadTeams()
     if (next === 'planning') void loadMinutes()
   },
   { immediate: true },
@@ -5095,6 +5321,283 @@ watch(
         class="mt-4"
       >
         <EventAccommodationPanel :event-id="event.id" />
+        <!-- TEAMS: assign participants after registration, with named colours -->
+        <div class="mt-6">
+          <UCard>
+            <template #header>
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-semibold">Teams</h2>
+                  <p class="mt-1 text-sm text-gray-500">
+                    Create named teams with a colour, then auto-assign participants
+                    randomly and equally. Gender-based teams only receive that gender;
+                    mixed teams receive everyone.
+                  </p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <UButton
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-sparkles"
+                    label="Add suggested teams"
+                    :loading="teamSaving"
+                    @click="addSuggestedTeams()"
+                  />
+                  <UButton
+                    icon="i-lucide-shuffle"
+                    label="Auto-assign"
+                    :loading="teamAssigning"
+                    :disabled="teams.length === 0"
+                    @click="autoAssignTeams()"
+                  />
+                  <UButton
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-send"
+                    label="Notify teams"
+                    :loading="teamNotifying"
+                    :disabled="
+                      teamParticipants.every((row: TeamParticipant) => !row.team)
+                    "
+                    @click="emailTeams()"
+                  />
+                </div>
+              </div>
+            </template>
+
+            <UAlert
+              v-if="teamsError"
+              class="mb-3"
+              color="error"
+              variant="subtle"
+              :description="teamsError"
+            />
+            <UAlert
+              v-if="teamNotice"
+              class="mb-3"
+              color="success"
+              variant="subtle"
+              :description="teamNotice"
+            />
+
+            <div class="grid gap-3 sm:grid-cols-5">
+              <UFormField label="Team name">
+                <UInput
+                  v-model="teamForm.name"
+                  placeholder="e.g. Jasper"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Colour name">
+                <UInput
+                  v-model="teamForm.color_name"
+                  placeholder="e.g. Red"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Colour">
+                <input
+                  v-model="teamForm.color_hex"
+                  type="color"
+                  class="h-9 w-full cursor-pointer rounded border border-gray-200 bg-transparent dark:border-gray-700"
+                />
+              </UFormField>
+              <UFormField label="Scope">
+                <USelect
+                  v-model="teamForm.gender_scope"
+                  :items="[
+                    { label: 'Mixed', value: 'mixed' },
+                    { label: 'Male only', value: 'male' },
+                    { label: 'Female only', value: 'female' },
+                  ]"
+                  class="w-full"
+                />
+              </UFormField>
+              <div class="flex items-end">
+                <UButton
+                  block
+                  icon="i-lucide-plus"
+                  label="Create team"
+                  :loading="teamSaving"
+                  @click="createTeam()"
+                />
+              </div>
+            </div>
+
+            <div v-if="teamsLoading" class="mt-6 flex justify-center py-8">
+              <UIcon
+                name="i-lucide-loader-circle"
+                class="size-6 animate-spin text-gray-400"
+              />
+            </div>
+            <div v-else class="mt-6">
+              <p v-if="teams.length === 0" class="text-sm text-gray-500">
+                No teams yet. Create one, or add the suggested precious-stone teams.
+              </p>
+              <ul v-else class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                <li
+                  v-for="team in teams"
+                  :key="team.id"
+                  class="flex items-center gap-3 rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-800"
+                >
+                  <span
+                    class="inline-block size-4 shrink-0 rounded-full border border-black/10"
+                    :style="{ backgroundColor: team.color_hex || '#D1D5DB' }"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium">
+                      {{ team.name }}
+                      <span v-if="team.color_name" class="text-gray-500">
+                        — {{ team.color_name }}
+                      </span>
+                    </p>
+                    <p class="text-xs text-gray-500">
+                      {{ team.member_count }} member{{
+                        team.member_count === 1 ? '' : 's'
+                      }}
+                      ·
+                      {{ team.gender_scope }}
+                    </p>
+                  </div>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-pencil"
+                    aria-label="Edit team"
+                    @click="openTeamEdit(team)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    icon="i-lucide-trash-2"
+                    aria-label="Delete team"
+                    @click="deleteTeam(team)"
+                  />
+                </li>
+              </ul>
+
+              <div class="mt-6 overflow-x-auto">
+                <table class="min-w-full text-sm">
+                  <thead class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <tr>
+                      <th class="py-2 pr-3">Participant</th>
+                      <th class="py-2 pr-3">Gender</th>
+                      <th class="py-2 pr-3">Status</th>
+                      <th class="py-2 pr-3">Team</th>
+                      <th class="py-2">Role</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <tr v-for="participant in teamParticipants" :key="participant.id">
+                      <td class="py-2 pr-3 font-medium">
+                        {{ participant.name || 'Unnamed' }}
+                      </td>
+                      <td class="py-2 pr-3 capitalize text-gray-500">
+                        {{ participant.gender }}
+                      </td>
+                      <td class="py-2 pr-3 capitalize text-gray-500">
+                        {{ participant.registration_status }}
+                      </td>
+                      <td class="py-2 pr-3">
+                        <USelect
+                          :model-value="participant.team ?? ''"
+                          :items="teamOptions"
+                          class="w-48"
+                          @update:model-value="
+                            (value: string) => setParticipantTeam(participant, value)
+                          "
+                        />
+                      </td>
+                      <td class="py-2">
+                        <USelect
+                          :model-value="participant.team_role"
+                          :items="[
+                            { label: 'Member', value: 'member' },
+                            { label: 'Leader', value: 'leader' },
+                            { label: 'Assistant', value: 'assistant' },
+                          ]"
+                          class="w-36"
+                          :disabled="!participant.team"
+                          @update:model-value="
+                            (value: string) => setParticipantRole(participant, value)
+                          "
+                        />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p
+                  v-if="teamParticipants.length === 0"
+                  class="mt-3 text-sm text-gray-500"
+                >
+                  No participants registered yet.
+                </p>
+              </div>
+            </div>
+          </UCard>
+        </div>
+
+        <UModal
+          :open="editingTeam !== null"
+          title="Edit team"
+          @update:open="!$event && (editingTeam = null)"
+        >
+          <template #body>
+            <div class="space-y-3">
+              <UAlert
+                v-if="teamEditError"
+                color="error"
+                variant="subtle"
+                :description="teamEditError"
+              />
+              <UFormField label="Team name">
+                <UInput v-model="teamEditForm.name" class="w-full" />
+              </UFormField>
+              <UFormField label="Colour name">
+                <UInput v-model="teamEditForm.color_name" class="w-full" />
+              </UFormField>
+              <div class="grid grid-cols-2 gap-3">
+                <UFormField label="Colour">
+                  <input
+                    v-model="teamEditForm.color_hex"
+                    type="color"
+                    class="h-9 w-full cursor-pointer rounded border border-gray-200 bg-transparent dark:border-gray-700"
+                  />
+                </UFormField>
+                <UFormField label="Scope">
+                  <USelect
+                    v-model="teamEditForm.gender_scope"
+                    :items="[
+                      { label: 'Mixed', value: 'mixed' },
+                      { label: 'Male only', value: 'male' },
+                      { label: 'Female only', value: 'female' },
+                    ]"
+                    class="w-full"
+                  />
+                </UFormField>
+              </div>
+            </div>
+          </template>
+          <template #footer>
+            <div class="flex w-full justify-end gap-2">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                label="Cancel"
+                @click="editingTeam = null"
+              />
+              <UButton
+                label="Save team"
+                :loading="teamEditSaving"
+                @click="saveTeamEdit()"
+              />
+            </div>
+          </template>
+        </UModal>
+
+        <!-- FLYER (AFC-1345): admin-controlled template for the public flyer -->
       </section>
 
       <!-- CHECK-IN -->
@@ -6311,6 +6814,341 @@ watch(
               </div>
             </div>
           </template>
+          <template v-else-if="reportSubtab === 'Unit reports'">
+            <div class="flex flex-wrap items-end gap-3">
+              <UFormField label="Day">
+                <USelect
+                  v-model="unitReportDay"
+                  :items="
+                    eventDays.map((day: string) => ({
+                      label: formatDay(day),
+                      value: day,
+                    }))
+                  "
+                  class="w-48"
+                />
+              </UFormField>
+              <div
+                class="flex gap-1 rounded-lg border border-gray-200 p-1 dark:border-gray-800"
+                role="tablist"
+                aria-label="Report level"
+              >
+                <UButton
+                  v-for="level in ['area', 'zone', 'branch'] as const"
+                  :key="level"
+                  size="xs"
+                  :color="unitReportLevel === level ? 'primary' : 'neutral'"
+                  :variant="unitReportLevel === level ? 'solid' : 'ghost'"
+                  class="capitalize"
+                  @click="unitReportLevel = level"
+                >
+                  {{ level }}
+                </UButton>
+              </div>
+              <p v-if="unitReportNotice !== ''" class="text-sm text-green-700">
+                {{ unitReportNotice }}
+              </p>
+            </div>
+            <UAlert
+              v-if="unitReportError !== ''"
+              class="mt-3"
+              color="error"
+              variant="subtle"
+              :description="unitReportError"
+            />
+            <div class="mt-3 grid gap-3 sm:grid-cols-3">
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-xl font-bold tabular-nums">
+                  {{ unitCoverage.reported }} / {{ unitCoverage.total }}
+                </p>
+                <p class="text-xs text-gray-500">Reported ({{ unitReportLevel }})</p>
+              </div>
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-xl font-bold tabular-nums">
+                  {{ unitCoverage.attendance }}
+                </p>
+                <p class="text-xs text-gray-500">Total attendance</p>
+              </div>
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-xl font-bold tabular-nums">
+                  {{ unitCoverage.blessings }} · {{ unitCoverage.newcomers }} new
+                </p>
+                <p class="text-xs text-gray-500">Blessings · newcomers</p>
+              </div>
+            </div>
+            <div
+              class="mt-3 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
+            >
+              <table class="min-w-full text-sm">
+                <thead>
+                  <tr
+                    class="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
+                  >
+                    <th class="px-3 py-2 font-medium">{{ unitReportLevel }}</th>
+                    <th class="px-3 py-2 font-medium">Status</th>
+                    <th class="px-3 py-2 font-medium">Attendance</th>
+                    <th class="px-3 py-2 font-medium">Blessings</th>
+                    <th class="px-3 py-2 font-medium">Newcomers</th>
+                    <th class="px-3 py-2" />
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="unit in unitReportUnits" :key="unit.id ?? unitReportLevel">
+                    <td class="px-3 py-2 font-medium">{{ unit.label }}</td>
+                    <td class="px-3 py-2">
+                      <UBadge
+                        :color="
+                          unitReportByKey.has(unit.id ?? unitReportLevel)
+                            ? 'success'
+                            : 'warning'
+                        "
+                        variant="subtle"
+                      >
+                        {{
+                          unitReportByKey.has(unit.id ?? unitReportLevel)
+                            ? 'Reported'
+                            : 'Missing'
+                        }}
+                      </UBadge>
+                    </td>
+                    <td class="px-3 py-2 tabular-nums">
+                      {{
+                        unitReportByKey.get(unit.id ?? unitReportLevel)?.attendance ?? '—'
+                      }}
+                    </td>
+                    <td class="px-3 py-2 tabular-nums">
+                      {{
+                        unitReportByKey.get(unit.id ?? unitReportLevel)?.blessings ?? '—'
+                      }}
+                    </td>
+                    <td class="px-3 py-2 tabular-nums">
+                      {{
+                        unitReportByKey.get(unit.id ?? unitReportLevel)?.newcomers ?? '—'
+                      }}
+                    </td>
+                    <td class="px-3 py-2 text-right">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="outline"
+                        :label="
+                          unitReportByKey.has(unit.id ?? unitReportLevel)
+                            ? 'Edit report'
+                            : 'Enter report'
+                        "
+                        @click="openUnitReport(unit)"
+                      />
+                    </td>
+                  </tr>
+                  <tr v-if="unitReportUnits.length === 0">
+                    <td colspan="6" class="px-3 py-4 text-center text-gray-500">
+                      {{ unitReportPending ? 'Loading…' : 'No units at this level.' }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <UCard v-if="canEdit" class="mt-4">
+              <template #header>
+                <h3 class="text-sm font-semibold">Report questions</h3>
+              </template>
+              <p class="text-xs text-gray-500">
+                Extra questions on every unit report form — attendance, blessings and
+                newcomers are always asked.
+              </p>
+              <div class="mt-3 space-y-3">
+                <div
+                  v-for="(field, index) in reportFieldDefs"
+                  :key="index"
+                  class="grid gap-2 sm:grid-cols-[1fr_9rem_1fr_auto]"
+                >
+                  <UFormField label="Question">
+                    <UInput
+                      v-model="field.label"
+                      placeholder="e.g. How many feeding packs?"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Type">
+                    <USelect
+                      v-model="field.type"
+                      :items="[
+                        { label: 'Short text', value: 'text' },
+                        { label: 'Long text', value: 'textarea' },
+                        { label: 'One choice', value: 'radio' },
+                        { label: 'Checkboxes', value: 'checkbox' },
+                        { label: 'Stars 1–5', value: 'stars' },
+                      ]"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField
+                    v-if="field.type === 'radio' || field.type === 'checkbox'"
+                    label="Options (comma-separated)"
+                  >
+                    <UInput
+                      :model-value="(field.options ?? []).join(', ')"
+                      placeholder="Yes, No, Maybe"
+                      class="w-full"
+                      @update:model-value="
+                        field.options = String($event)
+                          .split(',')
+                          .map((o) => o.trim())
+                      "
+                    />
+                  </UFormField>
+                  <div v-else class="self-end pb-2 text-xs text-gray-400">—</div>
+                </div>
+                <p v-if="reportFieldsError !== ''" class="text-sm text-red-600">
+                  {{ reportFieldsError }}
+                </p>
+                <p v-else-if="reportFieldsSaved" class="text-sm text-green-700">
+                  Report questions saved.
+                </p>
+                <div class="flex gap-2">
+                  <UButton
+                    size="sm"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-plus"
+                    label="Add a question"
+                    @click="addReportField"
+                  />
+                  <UButton
+                    size="sm"
+                    icon="i-lucide-save"
+                    label="Save questions"
+                    :loading="reportFieldsSaving"
+                    @click="saveReportFields"
+                  />
+                </div>
+              </div>
+            </UCard>
+
+            <UModal v-model:open="showUnitReportForm" title="Unit report">
+              <template #body>
+                <p class="mb-3 text-sm text-gray-500">
+                  {{ unitReportLevel }}: <strong>{{ unitReportForm.unitLabel }}</strong> ·
+                  {{ formatDay(unitReportDay) }}
+                </p>
+                <div class="grid gap-3 sm:grid-cols-3">
+                  <UFormField label="Attendance">
+                    <UInput
+                      v-model="unitReportForm.attendance"
+                      type="number"
+                      min="0"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Blessings">
+                    <UInput
+                      v-model="unitReportForm.blessings"
+                      type="number"
+                      min="0"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Newcomers">
+                    <UInput
+                      v-model="unitReportForm.newcomers"
+                      type="number"
+                      min="0"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+                <div class="mt-3 space-y-3">
+                  <div v-for="field in reportFieldDefs" :key="field.key">
+                    <UFormField :label="field.label">
+                      <UInput
+                        v-if="field.type === 'text'"
+                        :model-value="String(unitReportForm.answers[field.key] ?? '')"
+                        class="w-full"
+                        @update:model-value="
+                          unitReportForm.answers[field.key] = String($event)
+                        "
+                      />
+                      <UTextarea
+                        v-else-if="field.type === 'textarea'"
+                        :model-value="String(unitReportForm.answers[field.key] ?? '')"
+                        class="w-full"
+                        @update:model-value="
+                          unitReportForm.answers[field.key] = String($event)
+                        "
+                      />
+                      <div v-else-if="field.type === 'stars'" class="flex gap-1">
+                        <button
+                          v-for="star in [1, 2, 3, 4, 5]"
+                          :key="star"
+                          type="button"
+                          class="text-2xl"
+                          :class="
+                            star <= Number(unitReportForm.answers[field.key] ?? 0)
+                              ? 'text-amber-500'
+                              : 'text-gray-300 dark:text-gray-600'
+                          "
+                          :aria-label="`Rate ${star} of 5`"
+                          @click="unitReportForm.answers[field.key] = star"
+                        >
+                          ★
+                        </button>
+                      </div>
+                      <div v-else-if="field.type === 'radio'" class="space-y-1">
+                        <label
+                          v-for="option in field.options ?? []"
+                          :key="option"
+                          class="flex items-center gap-2 text-sm"
+                        >
+                          <input
+                            type="radio"
+                            :name="`ur-${field.key}`"
+                            :checked="unitReportForm.answers[field.key] === option"
+                            @change="unitReportForm.answers[field.key] = option"
+                          />
+                          {{ option }}
+                        </label>
+                      </div>
+                      <div v-else-if="field.type === 'checkbox'" class="space-y-1">
+                        <label
+                          v-for="option in field.options ?? []"
+                          :key="option"
+                          class="flex items-center gap-2 text-sm"
+                        >
+                          <input
+                            type="checkbox"
+                            :checked="
+                              Array.isArray(unitReportForm.answers[field.key]) &&
+                              (unitReportForm.answers[field.key] as string[]).includes(
+                                option,
+                              )
+                            "
+                            @change="toggleUnitMulti(field.key, option)"
+                          />
+                          {{ option }}
+                        </label>
+                      </div>
+                    </UFormField>
+                  </div>
+                </div>
+                <div class="mt-4 flex justify-end gap-2">
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    label="Cancel"
+                    @click="showUnitReportForm = false"
+                  />
+                  <UButton
+                    icon="i-lucide-save"
+                    label="Save report"
+                    :loading="unitReportSaving"
+                    @click="submitUnitReport"
+                  />
+                </div>
+              </template>
+            </UModal>
+          </template>
+
           <template v-if="reportSubtab === 'Attendance'">
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -6863,7 +7701,7 @@ watch(
             </div>
           </template>
           <template v-else>
-            <TestimonyList :event-id="id" />
+            <TestimonyList :event-id="id" :can-manage="canEdit" />
           </template>
         </UCard>
       </section>
@@ -7146,6 +7984,7 @@ watch(
           description="Tasks filed under this programme's branch — one list, six views."
           template-id="event_programme"
           :related-id="String(event.id)"
+          related-type="event"
           :base-date="event.start_at.slice(0, 10)"
         />
       </section>
@@ -8165,6 +9004,10 @@ watch(
       <!-- SPEAKERS -->
       <!-- AFC-843: booked vs pending at a glance. SpeakerManager owns the
         list/book/move/withdraw cycle; scope is enforced server-side. -->
+      <section v-if="tab === 'organisers'" aria-label="Organisers" class="mt-4">
+        <OrganisersPanel :event-id="id" :can-manage="canEdit" />
+      </section>
+
       <section v-if="tab === 'speakers'" aria-label="Programme speakers" class="mt-4">
         <SpeakerManager
           :event-id="id"
@@ -8173,272 +9016,6 @@ watch(
         />
       </section>
 
-      <!-- TEAMS: assign participants after registration, with named colours -->
-      <section v-if="tab === 'teams'" aria-label="Teams" class="mt-4">
-        <UCard>
-          <template #header>
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 class="text-base font-semibold">Teams</h2>
-                <p class="mt-1 text-sm text-gray-500">
-                  Create named teams with a colour, then auto-assign participants randomly
-                  and equally. Gender-based teams only receive that gender; mixed teams
-                  receive everyone.
-                </p>
-              </div>
-              <div class="flex flex-wrap gap-2">
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-sparkles"
-                  label="Add suggested teams"
-                  :loading="teamSaving"
-                  @click="addSuggestedTeams()"
-                />
-                <UButton
-                  icon="i-lucide-shuffle"
-                  label="Auto-assign"
-                  :loading="teamAssigning"
-                  :disabled="teams.length === 0"
-                  @click="autoAssignTeams()"
-                />
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-send"
-                  label="Notify teams"
-                  :loading="teamNotifying"
-                  :disabled="teamParticipants.every((row: TeamParticipant) => !row.team)"
-                  @click="emailTeams()"
-                />
-              </div>
-            </div>
-          </template>
-
-          <UAlert
-            v-if="teamsError"
-            class="mb-3"
-            color="error"
-            variant="subtle"
-            :description="teamsError"
-          />
-          <UAlert
-            v-if="teamNotice"
-            class="mb-3"
-            color="success"
-            variant="subtle"
-            :description="teamNotice"
-          />
-
-          <div class="grid gap-3 sm:grid-cols-5">
-            <UFormField label="Team name">
-              <UInput v-model="teamForm.name" placeholder="e.g. Jasper" class="w-full" />
-            </UFormField>
-            <UFormField label="Colour name">
-              <UInput
-                v-model="teamForm.color_name"
-                placeholder="e.g. Red"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField label="Colour">
-              <input
-                v-model="teamForm.color_hex"
-                type="color"
-                class="h-9 w-full cursor-pointer rounded border border-gray-200 bg-transparent dark:border-gray-700"
-              />
-            </UFormField>
-            <UFormField label="Scope">
-              <USelect
-                v-model="teamForm.gender_scope"
-                :items="[
-                  { label: 'Mixed', value: 'mixed' },
-                  { label: 'Male only', value: 'male' },
-                  { label: 'Female only', value: 'female' },
-                ]"
-                class="w-full"
-              />
-            </UFormField>
-            <div class="flex items-end">
-              <UButton
-                block
-                icon="i-lucide-plus"
-                label="Create team"
-                :loading="teamSaving"
-                @click="createTeam()"
-              />
-            </div>
-          </div>
-
-          <div v-if="teamsLoading" class="mt-6 flex justify-center py-8">
-            <UIcon
-              name="i-lucide-loader-circle"
-              class="size-6 animate-spin text-gray-400"
-            />
-          </div>
-          <div v-else class="mt-6">
-            <p v-if="teams.length === 0" class="text-sm text-gray-500">
-              No teams yet. Create one, or add the suggested precious-stone teams.
-            </p>
-            <ul v-else class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              <li
-                v-for="team in teams"
-                :key="team.id"
-                class="flex items-center gap-3 rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-800"
-              >
-                <span
-                  class="inline-block size-4 shrink-0 rounded-full border border-black/10"
-                  :style="{ backgroundColor: team.color_hex || '#D1D5DB' }"
-                />
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm font-medium">
-                    {{ team.name }}
-                    <span v-if="team.color_name" class="text-gray-500">
-                      — {{ team.color_name }}
-                    </span>
-                  </p>
-                  <p class="text-xs text-gray-500">
-                    {{ team.member_count }} member{{ team.member_count === 1 ? '' : 's' }}
-                    ·
-                    {{ team.gender_scope }}
-                  </p>
-                </div>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-pencil"
-                  aria-label="Edit team"
-                  @click="openTeamEdit(team)"
-                />
-                <UButton
-                  size="xs"
-                  color="error"
-                  variant="ghost"
-                  icon="i-lucide-trash-2"
-                  aria-label="Delete team"
-                  @click="deleteTeam(team)"
-                />
-              </li>
-            </ul>
-
-            <div class="mt-6 overflow-x-auto">
-              <table class="min-w-full text-sm">
-                <thead class="text-left text-xs uppercase tracking-wide text-gray-500">
-                  <tr>
-                    <th class="py-2 pr-3">Participant</th>
-                    <th class="py-2 pr-3">Gender</th>
-                    <th class="py-2 pr-3">Status</th>
-                    <th class="py-2 pr-3">Team</th>
-                    <th class="py-2">Role</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr v-for="participant in teamParticipants" :key="participant.id">
-                    <td class="py-2 pr-3 font-medium">
-                      {{ participant.name || 'Unnamed' }}
-                    </td>
-                    <td class="py-2 pr-3 capitalize text-gray-500">
-                      {{ participant.gender }}
-                    </td>
-                    <td class="py-2 pr-3 capitalize text-gray-500">
-                      {{ participant.registration_status }}
-                    </td>
-                    <td class="py-2 pr-3">
-                      <USelect
-                        :model-value="participant.team ?? ''"
-                        :items="teamOptions"
-                        class="w-48"
-                        @update:model-value="
-                          (value: string) => setParticipantTeam(participant, value)
-                        "
-                      />
-                    </td>
-                    <td class="py-2">
-                      <USelect
-                        :model-value="participant.team_role"
-                        :items="[
-                          { label: 'Member', value: 'member' },
-                          { label: 'Leader', value: 'leader' },
-                          { label: 'Assistant', value: 'assistant' },
-                        ]"
-                        class="w-36"
-                        :disabled="!participant.team"
-                        @update:model-value="
-                          (value: string) => setParticipantRole(participant, value)
-                        "
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-              <p v-if="teamParticipants.length === 0" class="mt-3 text-sm text-gray-500">
-                No participants registered yet.
-              </p>
-            </div>
-          </div>
-        </UCard>
-      </section>
-
-      <UModal
-        :open="editingTeam !== null"
-        title="Edit team"
-        @update:open="!$event && (editingTeam = null)"
-      >
-        <template #body>
-          <div class="space-y-3">
-            <UAlert
-              v-if="teamEditError"
-              color="error"
-              variant="subtle"
-              :description="teamEditError"
-            />
-            <UFormField label="Team name">
-              <UInput v-model="teamEditForm.name" class="w-full" />
-            </UFormField>
-            <UFormField label="Colour name">
-              <UInput v-model="teamEditForm.color_name" class="w-full" />
-            </UFormField>
-            <div class="grid grid-cols-2 gap-3">
-              <UFormField label="Colour">
-                <input
-                  v-model="teamEditForm.color_hex"
-                  type="color"
-                  class="h-9 w-full cursor-pointer rounded border border-gray-200 bg-transparent dark:border-gray-700"
-                />
-              </UFormField>
-              <UFormField label="Scope">
-                <USelect
-                  v-model="teamEditForm.gender_scope"
-                  :items="[
-                    { label: 'Mixed', value: 'mixed' },
-                    { label: 'Male only', value: 'male' },
-                    { label: 'Female only', value: 'female' },
-                  ]"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
-          </div>
-        </template>
-        <template #footer>
-          <div class="flex w-full justify-end gap-2">
-            <UButton
-              color="neutral"
-              variant="ghost"
-              label="Cancel"
-              @click="editingTeam = null"
-            />
-            <UButton
-              label="Save team"
-              :loading="teamEditSaving"
-              @click="saveTeamEdit()"
-            />
-          </div>
-        </template>
-      </UModal>
-
-      <!-- FLYER (AFC-1345): admin-controlled template for the public flyer -->
       <section v-if="tab === 'flyer'" aria-label="Event flyer" class="mt-4">
         <UAlert
           v-if="!canManageFlyer"

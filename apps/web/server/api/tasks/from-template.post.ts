@@ -42,9 +42,10 @@ export default defineEventHandler(async (event) => {
   // template linked to an event (or vice versa) fails closed here instead
   // of scattering mislabelled tasks. Unlinked applies (no related_id)
   // behave as before.
+  let relatedBranch: string | null = null
   if (form.related_id) {
     if (template.relatedType === 'event') {
-      await findScopedItem<Record<string, unknown>>(
+      const relatedEvent = await findScopedItem<Record<string, unknown>>(
         event,
         scope,
         'events',
@@ -57,6 +58,10 @@ export default defineEventHandler(async (event) => {
         if (error && typeof error === 'object' && 'statusCode' in error) throw error
         throwStoreUnavailable(error, 'event store', '0021')
       })
+      relatedBranch =
+        typeof relatedEvent?.branch === 'string' && relatedEvent.branch !== ''
+          ? relatedEvent.branch
+          : null
     } else if (template.relatedType === 'marriage') {
       await findScopedItem<Record<string, unknown>>(
         event,
@@ -80,14 +85,13 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const branch = resolveBranch(scope, form.branch)
-  if (!branch) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: 'A branch is required',
-      data: { code: 'validation_error', fields: { branch: 'Choose a branch' } },
-    })
-  }
+  // Branch resolution (Dec 2026): explicit form branch wins, then the
+  // related event's branch, then the caller's default. Area-wide events
+  // legitimately resolve to null — their tasks are unbranched and the
+  // event Planning list scopes by related_id, not branch.
+  const branch = form.branch
+    ? resolveBranch(scope, form.branch)
+    : (relatedBranch ?? resolveBranch(scope, undefined))
 
   const zones = await scopeZoneIds(event, scope)
   const now = new Date().toISOString()
@@ -100,7 +104,7 @@ export default defineEventHandler(async (event) => {
       assignee_user: form.assignee_user ?? scope.session.user.id,
       assignee_person: form.assignee_person ?? null,
       branch,
-      zone: zones[0] ?? null,
+      zone: branch ? (zones[0] ?? null) : null,
       due_date: step.due_date,
       status: 'todo',
       priority: step.priority,

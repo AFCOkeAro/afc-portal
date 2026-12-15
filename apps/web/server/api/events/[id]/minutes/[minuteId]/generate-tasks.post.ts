@@ -74,11 +74,9 @@ export default defineEventHandler(async (event) => {
   }>(event, scope, 'event_minutes', minuteId, {
     fields: ['id', 'body_markdown', 'title'],
   })
-  if (!eventRow.branch)
-    throw createError({
-      statusCode: 400,
-      statusMessage: 'The event needs a branch before tasks can be assigned',
-    })
+  // Area-wide events have no branch (Dec 2026): tasks still generate,
+  // unbranched, and @Name resolution widens to the caller's scope. The
+  // old hard refusal is what surfaced as the generic generation error.
 
   const actions = minute.body_markdown
     .split('\n')
@@ -95,7 +93,9 @@ export default defineEventHandler(async (event) => {
     scope,
     'people',
     {
-      filter: { branch: { _eq: eventRow.branch }, status: { _eq: 'active' } },
+      filter: eventRow.branch
+        ? { branch: { _eq: eventRow.branch }, status: { _eq: 'active' } }
+        : { status: { _eq: 'active' } },
       fields: ['id', 'first_name', 'last_name'],
       limit: -1,
     },

@@ -426,6 +426,8 @@ ALTER TABLE event_fund_allocations DROP CONSTRAINT IF EXISTS event_fund_allocati
 -- 0172: feedback registration link references event_registrations;
 -- park it so the 0021 down can drop that register.
 ALTER TABLE event_feedback DROP CONSTRAINT IF EXISTS event_feedback_registration_fkey;
+-- 0174: unit reports link events too; park that FK for the rebuild.
+ALTER TABLE event_unit_reports DROP CONSTRAINT IF EXISTS event_unit_reports_event_fkey;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 
@@ -475,6 +477,9 @@ ALTER TABLE event_fund_allocations ADD CONSTRAINT event_fund_allocations_event_f
 -- 0172: restore the feedback registration link now registrations are back.
 ALTER TABLE event_feedback ADD CONSTRAINT event_feedback_registration_fkey
   FOREIGN KEY (registration) REFERENCES event_registrations(id) ON DELETE SET NULL;
+-- 0174: restore the unit-report event FK now events is back.
+ALTER TABLE event_unit_reports ADD CONSTRAINT event_unit_reports_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
 
 \i services/directus/schema/migrations/20261020_0023_attendance_sessions.sql
 
