@@ -31,6 +31,8 @@ const CHECKIN_FIELDS = [
   // They are returned only on that one row — never as a list — so the
   // no-roster guarantee below is unchanged.
   'age_group',
+  'branch',
+  'team',
   'date_of_birth',
   'guardian_consent',
   'checked_in_at',
@@ -370,12 +372,58 @@ export default defineEventHandler(async (event) => {
       },
     )
     if (station) await touchDevice(event, station.id)
+    // Badge facts (Dec 2026): branch + team names for the printed badge.
+    // Fail-soft — a name lookup must never fail a completed check-in.
+    let branchName: string | null = null
+    let teamName: string | null = null
+    try {
+      const adminToken = await directusAdminToken(event)
+      if (row.branch) {
+        const branches = await directusFetch<{ data: Array<{ name: string }> }>(
+          event,
+          '/items/branches',
+          {
+            accessToken: adminToken,
+            query: {
+              filter: { id: { _eq: String(row.branch) } },
+              fields: 'name',
+              limit: 1,
+            },
+          },
+        )
+        branchName = branches.data?.[0]?.name ?? null
+      }
+      if (row.team) {
+        const teams = await directusFetch<{ data: Array<{ name: string }> }>(
+          event,
+          '/items/event_teams',
+          {
+            accessToken: adminToken,
+            query: {
+              filter: { id: { _eq: String(row.team) } },
+              fields: 'name',
+              limit: 1,
+            },
+          },
+        )
+        teamName = teams.data?.[0]?.name ?? null
+      }
+    } catch {
+      branchName = null
+      teamName = null
+    }
     const session =
       sessionId !== ''
         ? { ...(await recordSession()), id: sessionId, name: sessionName }
         : null
     return {
-      data: { ...updated, id: String(updated.id), room },
+      data: {
+        ...updated,
+        id: String(updated.id),
+        room,
+        branch_name: branchName,
+        team_name: teamName,
+      },
       meta: {
         already: false,
         method: device ? 'kiosk' : 'staff',

@@ -239,6 +239,17 @@ export default defineNuxtConfig({
     cronSecret: '',
     /** Comma-separated recipients for today/weekly event reminder emails. */
     eventReminderEmails: '',
+    /**
+     * Telegram bot token (BotFather). Empty = Telegram transport off:
+     * the pastor report route answers telegram_not_configured instead of
+     * pretending to send. NUXT_TELEGRAM_BOT_TOKEN.
+     */
+    telegramBotToken: '',
+    /** Comma-separated Telegram chat ids for the pastor report (each pastor
+     *  messages the bot once; their chat id is the personal delivery key). */
+    telegramPastorChatIds: '',
+    /** Single fallback/reporting chat id (ops channel). */
+    telegramChatId: '',
     /** Signs the session cookie. Required in any environment but local dev. */
     sessionSecret: '',
     /**

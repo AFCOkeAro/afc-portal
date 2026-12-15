@@ -23,6 +23,23 @@ const ticketCode = computed(() => String(route.query.ticket ?? ''))
 const registrantName = computed(() => String(route.query.name ?? 'Guest'))
 const eventName = computed(() => String(route.query.event ?? 'Church event'))
 const category = computed(() => String(route.query.category ?? ''))
+const branch = computed(() => String(route.query.branch ?? ''))
+const team = computed(() => String(route.query.team ?? ''))
+
+/* Badge designer toggles (Dec 2026): printer desk chooses what prints.
+ * Defaults keep today's badge; ?qr=0&code=0&branch=0&team=0&category=0
+ * preset them, checkboxes below override for this print. */
+function flag(name: string, fallback: boolean): boolean {
+  const value = route.query[name]
+  if (value === '0' || value === 'false') return false
+  if (value === '1' || value === 'true') return true
+  return fallback
+}
+const showQr = ref(flag('qr', true))
+const showCode = ref(flag('code', true))
+const showBranch = ref(flag('branch', true))
+const showTeam = ref(flag('team', true))
+const showCategory = ref(flag('category', true))
 const checkedInAt = computed(() => {
   const value = route.query.at
   return typeof value === 'string' && value ? value : null
@@ -47,6 +64,14 @@ function printBadge(): void {
       <button type="button" class="badge-print__button" @click="printBadge">
         ⎙ Print badge
       </button>
+      <fieldset class="badge-print__designer">
+        <legend>Badge designer</legend>
+        <label><input v-model="showQr" type="checkbox" /> QR code</label>
+        <label><input v-model="showCode" type="checkbox" /> Ticket code text</label>
+        <label><input v-model="showBranch" type="checkbox" /> Branch</label>
+        <label><input v-model="showTeam" type="checkbox" /> Team</label>
+        <label><input v-model="showCategory" type="checkbox" /> Category</label>
+      </fieldset>
       <p class="badge-print__hint">
         One badge per page. If the printer jams, the check-in is already saved — reprint
         from the kiosk queue, never re-tap check-in.
@@ -59,6 +84,11 @@ function printBadge(): void {
         :category="category"
         :ticket-code="ticketCode"
         :checked-in-at="checkedInAt"
+        :branch="showBranch ? branch : null"
+        :team="showTeam ? team : null"
+        :show-qr="showQr"
+        :show-code="showCode"
+        :show-category="showCategory"
       />
     </div>
   </main>
@@ -103,6 +133,22 @@ function printBadge(): void {
   min-width: var(--afc-control-min, 44px);
   border: none;
   cursor: pointer;
+}
+.badge-print__designer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+}
+.badge-print__designer legend {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+@media print {
+  .badge-print__designer {
+    display: none;
+  }
 }
 .badge-print__hint {
   margin: 0;
