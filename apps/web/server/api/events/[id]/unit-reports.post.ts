@@ -2,7 +2,6 @@ import { z } from 'zod'
 import {
   can,
   createItem,
-  deleteItem,
   eventScopeFilter,
   findScopedItem,
   getPortalScope,
@@ -10,6 +9,7 @@ import {
   scopeZoneIds,
   throwStoreUnavailable,
   throwValidation,
+  updateItem,
 } from '../../../utils/portal'
 import { collaboratorHasArea } from '../../../utils/event-access'
 
@@ -123,7 +123,14 @@ export default defineEventHandler(async (event) => {
       submitted_by: scope.session.user.id,
     }
     if (existing.data[0]) {
-      await deleteItem(event, scope, 'event_unit_reports', String(existing.data[0].id))
+      const updated = await updateItem<Record<string, unknown>>(
+        event,
+        scope,
+        'event_unit_reports',
+        String(existing.data[0].id),
+        payload,
+      )
+      return { data: { ...updated, id: String(updated.id) } }
     }
     const created = await createItem<Record<string, unknown>>(
       event,
