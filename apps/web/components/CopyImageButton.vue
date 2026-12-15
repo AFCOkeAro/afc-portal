@@ -3,7 +3,14 @@
  * Copy-as-image button (Dec 2026): renders the section identified by
  * `targetId` to a PNG and copies it to the clipboard (paste straight into
  * WhatsApp/email), falling back to a download where the ClipboardItem
- * API is unavailable (older Safari, non-secure contexts).
+ * API is unavailable.
+ *
+ * Robustness (the "copies nothing" report): Tailwind v4 emits oklch()
+ * colours, which html-to-image cannot serialize in every browser — the
+ * capture throws and the old button swallowed it silently. Capture now
+ * tries (1) plain with skipFonts, then (2) a cloned subtree whose
+ * computed oklch/lab colours are rewritten to canvas-normalized rgb(),
+ * and surfaces failures on the button instead of failing quietly.
  */
 const props = withDefaults(
   defineProps<{
@@ -14,17 +21,73 @@ const props = withDefaults(
   { fileName: 'chart.png', label: 'Copy as image' },
 )
 
-const busy = ref(false)
-const copied = ref(false)
+const state = ref<'idle' | 'busy' | 'copied' | 'failed' | 'downloaded'>('idle')
 let resetTimer: ReturnType<typeof setTimeout> | undefined
+
+function flash(next: typeof state.value): void {
+  state.value = next
+  clearTimeout(resetTimer)
+  resetTimer = setTimeout(() => {
+    state.value = 'idle'
+  }, 3000)
+}
+
+function normalizeClone(node: HTMLElement): { clone: HTMLElement; cleanup: () => void } {
+  const clone = node.cloneNode(true) as HTMLElement
+  const originals: HTMLElement[] = [
+    node,
+    ...(Array.from(node.querySelectorAll('*')) as HTMLElement[]),
+  ]
+  const clones: HTMLElement[] = [
+    clone,
+    ...(Array.from(clone.querySelectorAll('*')) as HTMLElement[]),
+  ]
+  const probe = document.createElement('canvas').getContext('2d')
+  originals.forEach((orig, i) => {
+    const el = clones[i]
+    if (!el || !orig) return
+    const computed = getComputedStyle(orig)
+    let cssText = ''
+    for (const prop of Array.from(computed)) {
+      let value = computed.getPropertyValue(prop)
+      if (/oklch|oklab|lab\(|lch\(/.test(value) && probe) {
+        probe.fillStyle = value
+        value = probe.fillStyle
+      }
+      cssText += `${prop}:${value};`
+    }
+    el.setAttribute('style', cssText)
+  })
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;left:-9999px;top:0;z-index:-1;'
+  host.appendChild(clone)
+  document.body.appendChild(host)
+  return {
+    clone,
+    cleanup: () => host.remove(),
+  }
+}
+
+async function renderPng(node: HTMLElement): Promise<string> {
+  const { toPng } = await import('html-to-image')
+  try {
+    return await toPng(node, { cacheBust: false, pixelRatio: 2, skipFonts: true })
+  } catch {
+    const { clone, cleanup } = normalizeClone(node)
+    try {
+      return await toPng(clone, { cacheBust: false, pixelRatio: 2, skipFonts: true })
+    } finally {
+      cleanup()
+    }
+  }
+}
 
 async function copyAsImage(): Promise<void> {
   const node = document.getElementById(props.targetId)
-  if (!node || busy.value) return
-  busy.value = true
+  if (!node || state.value === 'busy') return
+  flash('busy')
   try {
-    const { toPng } = await import('html-to-image')
-    const dataUrl = await toPng(node, { cacheBust: true, pixelRatio: 2 })
+    const dataUrl = await renderPng(node)
     const blob = await (await fetch(dataUrl)).blob()
     let done = false
     try {
@@ -35,35 +98,49 @@ async function copyAsImage(): Promise<void> {
     } catch {
       done = false
     }
-    if (!done) {
-      const link = document.createElement('a')
-      link.href = dataUrl
-      link.download = props.fileName
-      link.click()
+    if (done) {
+      flash('copied')
+      return
     }
-    copied.value = true
-    clearTimeout(resetTimer)
-    resetTimer = setTimeout(() => {
-      copied.value = false
-    }, 2500)
+    const link = document.createElement('a')
+    link.href = dataUrl
+    link.download = props.fileName
+    link.click()
+    flash('downloaded')
   } catch {
-    // Rendering failed (tainted canvas etc.): leave the button unchanged;
-    // the section itself remains fully readable on screen.
-  } finally {
-    busy.value = false
+    flash('failed')
   }
 }
+
+const buttonLabel = computed(() => {
+  if (state.value === 'busy') return 'Copying…'
+  if (state.value === 'copied') return 'Copied!'
+  if (state.value === 'downloaded') return 'Downloaded'
+  if (state.value === 'failed') return 'Copy failed — retry'
+  return props.label
+})
 </script>
 
 <template>
   <UButton
     size="xs"
-    color="neutral"
+    :color="state === 'failed' ? 'error' : 'neutral'"
     variant="outline"
-    :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
-    :label="copied ? 'Copied!' : label"
-    :loading="busy"
+    :icon="
+      state === 'copied' || state === 'downloaded'
+        ? 'i-lucide-check'
+        : state === 'failed'
+          ? 'i-lucide-triangle-alert'
+          : 'i-lucide-copy'
+    "
+    :label="buttonLabel"
+    :loading="state === 'busy'"
     :aria-label="`Copy ${label} to clipboard as image`"
+    :title="
+      state === 'failed'
+        ? 'The image capture failed in this browser — tap again, or screenshot the section'
+        : undefined
+    "
     @click="copyAsImage"
   />
 </template>

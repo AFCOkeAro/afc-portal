@@ -992,8 +992,20 @@
 
     if (backgroundImage) {
       drawImageCover(ctx, backgroundImage, 0, 0, width, height)
-      ctx.fillStyle = palette.scrim
+      // Gradient scrim (Dec 2026): the flat 45% wash buried the event
+      // photo and read as a plain colour block. Light at the top keeps
+      // the image present; depth at the bottom grounds the text column.
+      var scrim = ctx.createLinearGradient(0, 0, 0, height)
+      scrim.addColorStop(0, 'rgba(0,0,0,0.22)')
+      scrim.addColorStop(0.45, 'rgba(0,0,0,0.18)')
+      scrim.addColorStop(1, 'rgba(0,0,0,0.62)')
+      ctx.fillStyle = scrim
       ctx.fillRect(0, 0, width, height)
+      var topScrim = ctx.createLinearGradient(0, 0, 0, 330)
+      topScrim.addColorStop(0, 'rgba(0,0,0,0.42)')
+      topScrim.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = topScrim
+      ctx.fillRect(0, 0, width, 330)
     } else {
       if (design !== 'light') {
         var gold = ctx.createRadialGradient(160, 950, 20, 160, 950, 600)
@@ -1055,6 +1067,8 @@
     }
     ctx.textAlign = layoutPreset === 'centred' ? 'center' : 'left'
     ctx.fillText(titleValue, layoutPreset === 'centred' ? width / 2 : 84, 246)
+    ctx.fillStyle = palette.accent
+    ctx.fillRect(layoutPreset === 'centred' ? width / 2 - 60 : 84, 262, 120, 6)
     ctx.textAlign = 'left'
 
     var subtitleText = flyerText.subtitle || eventTitle
@@ -1618,6 +1632,12 @@
   // Boot flag for the inline watchdog above: reaching here means the script
   // executed through the wire-up (context itself still loads async).
   window.afcConfirmationReady = true
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () {
+      drawFlyer()
+    })
+  }
 
   var copyCode = document.getElementById('afc-copy-code')
   if (copyCode) {
