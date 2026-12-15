@@ -77,11 +77,14 @@ export default defineEventHandler(async (event) => {
       event,
       scope,
       'event_income',
-      toIncomePayload(parsed.data, {
-        branch,
-        zone,
-        recordedBy: scope.session.user.id,
-      }),
+      {
+        event: id,
+        ...toIncomePayload(parsed.data, {
+          branch,
+          zone,
+          recordedBy: scope.session.user.id,
+        }),
+      },
     )
     return { data: { ...created, id: String(created.id) } }
   } catch (error) {
