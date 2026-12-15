@@ -32,6 +32,7 @@ export interface ResolvedTarget {
   /** Zone that proved scope membership (null for area-wide user targets). */
   targetZoneId: string | null
   targetIsAreaWide: boolean
+  targetLabel?: string
 }
 
 interface DirectusUserRow {
@@ -260,6 +261,7 @@ export async function resolveImpersonationTarget(
     return {
       kind: 'user',
       id: target.id,
+      targetLabel: target.email,
       user: {
         id: target.id,
         email: target.email,
@@ -303,9 +305,17 @@ export async function resolveImpersonationTarget(
       zoneId: zone,
       zoneIds: zone ? [zone] : [],
     }
+    const branchName = await directusFetch<{ data: { name: string } | null }>(
+      event,
+      `/items/branches/${input.branchId}`,
+      { accessToken: scope.token, query: { fields: 'name' } },
+    )
+      .then((r) => r.data?.name ?? null)
+      .catch(() => null)
     return {
       kind: 'branch',
       id: input.branchId,
+      targetLabel: branchName ?? undefined,
       user,
       targetZoneId: zone,
       targetIsAreaWide: false,
@@ -333,7 +343,21 @@ export async function resolveImpersonationTarget(
     zoneId,
     zoneIds: [zoneId],
   }
-  return { kind: 'zone', id: zoneId, user, targetZoneId: zoneId, targetIsAreaWide: false }
+  const zoneName = await directusFetch<{ data: { name: string } | null }>(
+    event,
+    `/items/zones/${zoneId}`,
+    { accessToken: scope.token, query: { fields: 'name' } },
+  )
+    .then((r) => r.data?.name ?? null)
+    .catch(() => null)
+  return {
+    kind: 'zone',
+    id: zoneId,
+    user,
+    targetZoneId: zoneId,
+    targetIsAreaWide: false,
+    targetLabel: zoneName ?? undefined,
+  }
 }
 
 function assertInScope(

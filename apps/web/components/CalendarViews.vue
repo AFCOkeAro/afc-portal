@@ -432,14 +432,19 @@ function isToday(iso: string): boolean {
               v-for="iso in week"
               :key="iso"
               class="min-h-20 bg-white p-1.5 dark:bg-gray-950"
-              :class="{ 'opacity-50': !isSameMonth(iso, focused) }"
+              :class="[
+                { 'opacity-50': !isSameMonth(iso, focused) },
+                isToday(iso) && isSameMonth(iso, focused)
+                  ? 'bg-primary-100 ring-2 ring-inset ring-primary-500 dark:bg-primary-900/40'
+                  : '',
+              ]"
             >
               <button
                 type="button"
-                class="text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary-500"
+                class="flex size-6 items-center justify-center rounded-full text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary-500"
                 :class="
-                  isToday(iso)
-                    ? 'text-primary-600 dark:text-primary-400'
+                  isToday(iso) && isSameMonth(iso, focused)
+                    ? 'bg-primary-600 font-bold text-white dark:bg-primary-500'
                     : 'text-gray-700 dark:text-gray-200'
                 "
                 :aria-label="`Open ${iso}`"

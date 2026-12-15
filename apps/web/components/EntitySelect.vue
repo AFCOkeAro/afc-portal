@@ -82,9 +82,16 @@ const safeItems = computed(() =>
 )
 const selected = computed({
   get: () => {
+    // Sentinel leak guard (Dec 2026): a caller may hand us the raw
+    // '__all__' sentinel (PageFilterBar ALL) on a select that has no
+    // ''-valued item — render the placeholder instead of the raw token.
+    const hasSentinelItem = props.items.some((item) => item.value === '')
     if (Array.isArray(props.modelValue)) {
-      return props.modelValue.map((value) => (value === '' ? ALL : value))
+      return props.modelValue
+        .map((value) => (value === '' ? ALL : value))
+        .filter((value) => value !== ALL || hasSentinelItem)
     }
+    if (props.modelValue === ALL && !hasSentinelItem) return ''
     return props.modelValue === '' ? ALL : props.modelValue
   },
   set: (value: string | string[] | undefined) => {

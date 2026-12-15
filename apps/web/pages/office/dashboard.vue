@@ -90,6 +90,20 @@ function taskTitle(row: Record<string, unknown>): string {
 function minutesTitle(row: Record<string, unknown>): string {
   return String(row.title ?? row.meeting_title ?? row.meeting_date ?? 'Meeting')
 }
+const OFFICE_BLOCKS = [
+  { key: 'scorecards', label: 'Headline figures' },
+  { key: 'minutes-pipeline', label: 'Minutes pipeline' },
+  { key: 'tasks-pipeline', label: 'Tasks pipeline' },
+  { key: 'transfers', label: 'Transfers path' },
+  { key: 'departments', label: 'Departments path' },
+  { key: 'tasks-due', label: 'Tasks due next' },
+  { key: 'recent-minutes', label: 'Recent minutes' },
+]
+const officeLayout = useDashboardLayout(
+  OFFICE_BLOCKS.map((b) => b.key),
+  'office',
+)
+const customizing = ref(false)
 </script>
 
 <template>
@@ -101,7 +115,28 @@ function minutesTitle(row: Record<string, unknown>): string {
     />
     <SectionHubTabs group="office" active="dashboard" />
 
-    <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <div class="mb-3 flex justify-end">
+      <UButton
+        size="sm"
+        :color="customizing ? 'primary' : 'neutral'"
+        variant="soft"
+        icon="i-lucide-layout-dashboard"
+        :label="customizing ? 'Done' : 'Customize'"
+        @click="customizing = !customizing"
+      />
+    </div>
+
+    <DashboardCustomizePanel
+      v-if="customizing"
+      dashboard-key="office"
+      :blocks="OFFICE_BLOCKS"
+    />
+
+    <div
+      v-show="!officeLayout.isHidden('scorecards')"
+      :style="{ order: officeLayout.rankOf('scorecards', 0) }"
+      class="grid grid-cols-2 gap-3 xl:grid-cols-4"
+    >
       <ScoreCard
         label="Meeting minutes"
         :value="counts?.minutes ?? '—'"
@@ -130,7 +165,10 @@ function minutesTitle(row: Record<string, unknown>): string {
     </div>
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
-      <UCard>
+      <UCard
+        v-show="!officeLayout.isHidden('minutes-pipeline')"
+        :style="{ order: officeLayout.rankOf('minutes-pipeline', 1) }"
+      >
         <template #header>
           <div class="flex items-baseline justify-between gap-2">
             <h2 class="text-sm font-semibold">Minutes pipeline</h2>
@@ -157,7 +195,10 @@ function minutesTitle(row: Record<string, unknown>): string {
           class="mt-3"
         />
       </UCard>
-      <UCard>
+      <UCard
+        v-show="!officeLayout.isHidden('tasks-pipeline')"
+        :style="{ order: officeLayout.rankOf('tasks-pipeline', 2) }"
+      >
         <template #header>
           <div class="flex items-baseline justify-between gap-2">
             <h2 class="text-sm font-semibold">Tasks pipeline</h2>
@@ -188,7 +229,10 @@ function minutesTitle(row: Record<string, unknown>): string {
     </div>
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
-      <UCard>
+      <UCard
+        v-show="!officeLayout.isHidden('transfers')"
+        :style="{ order: officeLayout.rankOf('transfers', 3) }"
+      >
         <template #header>
           <div class="flex items-baseline justify-between gap-2">
             <h2 class="text-sm font-semibold">Transfers path</h2>
@@ -220,7 +264,10 @@ function minutesTitle(row: Record<string, unknown>): string {
           class="mt-3"
         />
       </UCard>
-      <UCard>
+      <UCard
+        v-show="!officeLayout.isHidden('departments')"
+        :style="{ order: officeLayout.rankOf('departments', 4) }"
+      >
         <template #header>
           <div class="flex items-baseline justify-between gap-2">
             <h2 class="text-sm font-semibold">Departments path</h2>
@@ -256,7 +303,10 @@ function minutesTitle(row: Record<string, unknown>): string {
     </div>
 
     <div class="mt-4 grid gap-4 xl:grid-cols-2">
-      <UCard>
+      <UCard
+        v-show="!officeLayout.isHidden('tasks-due')"
+        :style="{ order: officeLayout.rankOf('tasks-due', 5) }"
+      >
         <template #header><h2 class="text-sm font-semibold">Tasks due next</h2></template>
         <ul
           v-if="recentTasks.length > 0"
@@ -282,7 +332,10 @@ function minutesTitle(row: Record<string, unknown>): string {
           class="mt-2"
         />
       </UCard>
-      <UCard>
+      <UCard
+        v-show="!officeLayout.isHidden('recent-minutes')"
+        :style="{ order: officeLayout.rankOf('recent-minutes', 6) }"
+      >
         <template #header><h2 class="text-sm font-semibold">Recent minutes</h2></template>
         <ul
           v-if="recentMinutes.length > 0"
