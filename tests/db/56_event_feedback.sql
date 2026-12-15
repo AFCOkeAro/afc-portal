@@ -126,3 +126,8 @@ BEGIN
     to_regclass('public.event_feedback') IS NOT NULL,
     'feedback', '56.4: re-apply restores the feedback table');
 END $$;
+
+-- 0172 columns (answers/ticket_code/registration) are dropped with the
+-- 0056 down above; re-applying 0172 restores them idempotently so later
+-- suites (86 parks the registration FK) see the migrated shape.
+\i services/directus/schema/migrations/20261215_0172_feedback_questions.sql

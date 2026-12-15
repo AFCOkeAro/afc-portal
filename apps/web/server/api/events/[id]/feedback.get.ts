@@ -8,7 +8,18 @@ import {
   throwStoreUnavailable,
 } from '../../../utils/portal'
 
-const FIELDS = ['id', 'event', 'name', 'message', 'rating', 'contact', 'created_at']
+const FIELDS = [
+  'id',
+  'event',
+  'name',
+  'message',
+  'rating',
+  'contact',
+  'answers',
+  'ticket_code',
+  'registration',
+  'created_at',
+]
 
 /**
  * GET /api/events/:id/feedback — scoped staff list of fan submissions

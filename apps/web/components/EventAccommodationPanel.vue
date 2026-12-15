@@ -328,6 +328,33 @@ async function saveAllocations(): Promise<void> {
   }
 }
 
+function roomMoveOptions(currentRoom: Room): Array<{ label: string; value: string }> {
+  return (data.value?.rooms ?? [])
+    .filter((r: Room) => r.id !== currentRoom.id)
+    .map((r: Room) => ({
+      label: `${r.name} (${Math.max(0, r.capacity - r.allocated_count)} free)`,
+      value: String(r.id),
+    }))
+}
+
+async function moveOccupant(allocationId: string, roomId: string): Promise<void> {
+  if (!roomId) return
+  busy.value = true
+  try {
+    await api.patch(`/api/events/${props.eventId}/allocations/${allocationId}`, {
+      room_id: roomId,
+    })
+    notice.value = 'Participant moved.'
+    await load()
+  } catch (cause) {
+    notice.value =
+      (cause as { message?: string }).message ?? 'Could not move that participant.'
+    await load()
+  } finally {
+    busy.value = false
+  }
+}
+
 async function removeAllocation(allocationId: string): Promise<void> {
   busy.value = true
   try {
@@ -532,13 +559,26 @@ async function notifyRooms(roomId?: string): Promise<void> {
                     </td>
                     <td class="px-3 py-2">{{ occupant.registration_status }}</td>
                     <td class="px-3 py-2 text-right">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        label="Remove"
-                        @click="removeAllocation(occupant.allocation_id)"
-                      />
+                      <div class="flex items-center justify-end gap-1">
+                        <USelect
+                          :model-value="''"
+                          :items="roomMoveOptions(room)"
+                          placeholder="Move to…"
+                          size="xs"
+                          class="w-36"
+                          :aria-label="`Move ${occupant.name} to another room`"
+                          @update:model-value="
+                            moveOccupant(occupant.allocation_id, String($event))
+                          "
+                        />
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          label="Remove"
+                          @click="removeAllocation(occupant.allocation_id)"
+                        />
+                      </div>
                     </td>
                   </tr>
                 </tbody>

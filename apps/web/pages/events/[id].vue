@@ -104,6 +104,8 @@ const showManageOpen = computed({
 const savingStatus = ref(false)
 const actionError = ref('')
 const checkinTicket = ref('')
+/** Operator confirms overnight need before any room is surfaced (Dec 2026). */
+const checkinAccommodation = ref(false)
 const checkinStation = ref('')
 const checkinName = ref('')
 const checkinMode = ref<'scan' | 'type'>('scan')
@@ -2101,10 +2103,12 @@ async function checkIn(): Promise<void> {
       ticket !== ''
         ? {
             ticket_code: ticket,
+            accommodation_needed: checkinAccommodation.value,
             ...(checkinStation.value ? { station: checkinStation.value } : {}),
           }
         : {
             name,
+            accommodation_needed: checkinAccommodation.value,
             ...(checkinStation.value ? { station: checkinStation.value } : {}),
           },
     )
@@ -5253,6 +5257,22 @@ watch(
                   />
                 </div>
               </div>
+              <div class="mt-3 flex flex-wrap items-center gap-3">
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-badge"
+                  label="Badge designer / test print"
+                  :to="`/events/${id}/badge-creator`"
+                />
+              </div>
+              <UCheckbox
+                v-model="checkinAccommodation"
+                label="Needs accommodation tonight"
+                hint="Only tick for overnight guests — day attendees stay unroomed."
+                class="mt-3"
+              />
               <UFormField
                 v-if="activeStations.length > 0"
                 label="Station"
@@ -6600,7 +6620,7 @@ watch(
           </template>
 
           <template v-else-if="reportSubtab === 'Feedback'">
-            <FeedbackList :event-id="id" />
+            <FeedbackList :event-id="id" :can-manage="canEdit" />
           </template>
           <template v-else-if="reportSubtab === 'Summary'">
             <div class="flex flex-wrap items-start justify-between gap-2">
@@ -6627,6 +6647,64 @@ watch(
                   @click="printSummary()"
                 />
               </div>
+            </div>
+            <div
+              v-if="dash"
+              id="event-summary-kpis"
+              class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6"
+            >
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-xl font-bold tabular-nums">
+                  {{ dash.registrations.total }}
+                </p>
+                <p class="text-xs text-gray-500">Registered</p>
+              </div>
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-xl font-bold tabular-nums">
+                  {{ dash.registrations.attended }}
+                  <span class="text-sm text-gray-500"
+                    >({{
+                      dash.registrations.total > 0
+                        ? Math.round(
+                            (dash.registrations.attended / dash.registrations.total) *
+                              100,
+                          )
+                        : 0
+                    }}%)</span
+                  >
+                </p>
+                <p class="text-xs text-gray-500">Checked in</p>
+              </div>
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-xl font-bold tabular-nums">
+                  {{ formatMoney(incomeTotal) }}
+                </p>
+                <p class="text-xs text-gray-500">Income received</p>
+              </div>
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-xl font-bold tabular-nums">
+                  {{ formatMoney(budgetTotals.planned) }}
+                </p>
+                <p class="text-xs text-gray-500">Budget planned</p>
+              </div>
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-xl font-bold tabular-nums">
+                  {{ formatMoney(spentTotal) }}
+                </p>
+                <p class="text-xs text-gray-500">Spent</p>
+              </div>
+              <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                <p class="text-xl font-bold tabular-nums">
+                  {{ formatMoney(financeBalance) }}
+                </p>
+                <p class="text-xs text-gray-500">Balance (in − out)</p>
+              </div>
+            </div>
+            <div v-if="dash" class="mt-2 flex justify-end">
+              <CopyImageButton
+                target-id="event-summary-kpis"
+                file-name="event-summary.png"
+              />
             </div>
             <p v-if="summarySessions.length === 0" class="mt-3 text-sm text-gray-500">
               No sessions yet.
@@ -7096,6 +7174,33 @@ watch(
               icon="i-lucide-plus"
               label="New expense"
               @click="showExpenseForm = true"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-file-spreadsheet"
+              label="XLSX"
+              :to="`/api/events/${id}/finance-report?format=xlsx`"
+              target="_blank"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-file-text"
+              label="DOC"
+              :to="`/api/events/${id}/finance-report?format=doc`"
+              target="_blank"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-file-down"
+              label="PDF"
+              :to="`/api/events/${id}/finance-report?format=pdf`"
+              target="_blank"
             />
           </span>
         </div>

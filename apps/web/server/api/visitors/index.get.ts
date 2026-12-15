@@ -110,7 +110,9 @@ export default defineEventHandler(async (event) => {
         filter,
         branches ? { branch: { _in: branches } } : undefined,
         pickBranchIds ? { branch: { _in: pickBranchIds } } : undefined,
-        eventId ? { event: { _eq: eventId } } : undefined,
+        // Event-sourced visitors belong to the event (board Dec 2026):
+        // excluded from the church list unless ?event= asks for them.
+        eventId ? { event: { _eq: eventId } } : { event: { _null: true } },
         scopeFilter(scope),
       ),
       fields: FIELDS,

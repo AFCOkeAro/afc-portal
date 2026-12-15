@@ -430,11 +430,42 @@ export type ResourceDecision = z.infer<typeof resourceDecisionSchema>
  * public proxy; the message floor is enforced here so the error points
  * at the form. Rating is 1-5; contact is for follow-up only.
  */
+/** Configurable per-event feedback questions (0172). Stored on
+ *  events.feedback_questions; the public page renders them by type. */
+export const FEEDBACK_QUESTION_TYPES = [
+  'text',
+  'textarea',
+  'radio',
+  'checkbox',
+  'stars',
+] as const
+
+export type FeedbackQuestionType = (typeof FEEDBACK_QUESTION_TYPES)[number]
+
+export const feedbackQuestionSchema = z.object({
+  key: z.string().trim().min(1).max(60),
+  label: z.string().trim().min(1).max(200),
+  type: z.enum(FEEDBACK_QUESTION_TYPES),
+  options: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+  required: z.boolean().default(false),
+})
+
+export type FeedbackQuestion = z.infer<typeof feedbackQuestionSchema>
+
 export const feedbackFormSchema = z.object({
   name: optionalText(200),
   message: z.string().trim().min(1, 'Tell us what stood out').max(2000),
   rating: z.coerce.number().int().min(1).max(5).optional(),
   contact: optionalText(200),
+  /** Optional ticket code linking this feedback to a registration (0172). */
+  ticket_code: optionalText(64),
+  /** Answers keyed by feedback_questions[].key (0172). */
+  answers: z
+    .record(
+      z.string(),
+      z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+    )
+    .optional(),
 })
 
 export type FeedbackForm = z.infer<typeof feedbackFormSchema>

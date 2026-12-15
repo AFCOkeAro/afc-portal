@@ -69,6 +69,9 @@ const id = String(route.params.id ?? '')
 const outbox = useKioskOutbox(id)
 
 const tab = ref<Tab>('ticket')
+/** Operator asks before any room is surfaced (Dec 2026): default off so
+ *  day attendees are never roomed by assumption. */
+const accommodationNeeded = ref(false)
 const ticketInput = ref('')
 const nameInput = ref('')
 const stage = ref<Stage>('idle')
@@ -721,7 +724,11 @@ async function postCheckIn(query: {
   const response = await fetch(`/api/events/${id}/check-in`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ ...query, mode: 'kiosk' }),
+    body: JSON.stringify({
+      ...query,
+      mode: 'kiosk',
+      accommodation_needed: accommodationNeeded.value,
+    }),
   })
   const body = (await response.json().catch(() => ({}))) as {
     data?: Record<string, unknown>
@@ -1188,6 +1195,10 @@ function handleOnline(): void {
             : 'Name to look up for this event'
         }}
       </p>
+      <label class="kiosk__confirm-row">
+        <input v-model="accommodationNeeded" type="checkbox" />
+        I need accommodation tonight (only if you are staying overnight)
+      </label>
       <button
         type="button"
         class="kiosk__btn kiosk__btn--primary"

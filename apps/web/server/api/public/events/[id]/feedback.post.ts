@@ -31,6 +31,9 @@ const SUBMISSION_KEYS = [
   'message',
   'rating',
   'contact',
+  'answers',
+  'ticket_code',
+  'registration',
 ] as const
 
 export default defineEventHandler(async (event) => {
@@ -70,7 +73,7 @@ export default defineEventHandler(async (event) => {
           visibility: { _eq: 'public' },
           is_series: { _eq: false },
         },
-        fields: 'id,status,branch',
+        fields: 'id,status,branch,feedback_questions',
         limit: 1,
       },
     },
@@ -102,14 +105,65 @@ export default defineEventHandler(async (event) => {
     zone = typeof raw === 'string' && raw.length > 0 ? raw : null
   }
 
+  // 0172: optional ticket linking + configured-question answers. The
+  // ticket lookup rides the same public token; a miss stores the code
+  // unlinked rather than refusing the feedback.
+  let registrationId: string | null = null
+  let linkedName: string | null = null
+  const ticketCode = form.ticket_code?.trim() || null
+  if (ticketCode) {
+    try {
+      const found = await directusFetch<{
+        data: Array<{
+          id: string
+          registrant_first_name: string | null
+          registrant_last_name: string | null
+        }>
+      }>(event, '/items/event_registrations', {
+        accessToken: publicToken,
+        query: {
+          filter: {
+            _and: [{ ticket_code: { _eq: ticketCode } }, { event: { _eq: id } }],
+          },
+          fields: 'id,registrant_first_name,registrant_last_name',
+          limit: 1,
+        },
+      })
+      const row = found.data?.[0]
+      if (row) {
+        registrationId = String(row.id)
+        linkedName =
+          `${row.registrant_first_name ?? ''} ${row.registrant_last_name ?? ''}`.trim() ||
+          null
+      }
+    } catch {
+      // Unlinked is fine — feedback still counts.
+    }
+  }
+  const questionKeys = new Set(
+    (Array.isArray(eventRow.feedback_questions)
+      ? (eventRow.feedback_questions as Array<Record<string, unknown>>)
+      : []
+    )
+      .map((q) => String(q?.key ?? ''))
+      .filter(Boolean),
+  )
+  const answers: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(form.answers ?? {})) {
+    if (questionKeys.has(key)) answers[key] = value
+  }
+
   const body: Record<string, unknown> = {
     event: id,
     branch,
     zone,
-    name: form.name?.trim() || null,
+    name: form.name?.trim() || linkedName,
     message: form.message.trim(),
     rating: form.rating ?? null,
     contact: form.contact?.trim() || null,
+    answers: Object.keys(answers).length > 0 ? answers : null,
+    ticket_code: ticketCode,
+    registration: registrationId,
   }
   for (const key of Object.keys(body)) {
     if (!(SUBMISSION_KEYS as readonly string[]).includes(key)) delete body[key]
