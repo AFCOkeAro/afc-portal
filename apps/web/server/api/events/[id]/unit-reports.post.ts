@@ -123,12 +123,21 @@ export default defineEventHandler(async (event) => {
       submitted_by: scope.session.user.id,
     }
     if (existing.data[0]) {
+      // Update only grant-writable columns (event/day/level/unit are the
+      // identity of the row and stay put on a resubmit).
       const updated = await updateItem<Record<string, unknown>>(
         event,
         scope,
         'event_unit_reports',
         String(existing.data[0].id),
-        payload,
+        {
+          unit_label: payload.unit_label,
+          attendance: payload.attendance,
+          blessings: payload.blessings,
+          newcomers: payload.newcomers,
+          answers: payload.answers,
+          submitted_by: payload.submitted_by,
+        },
       )
       return { data: { ...updated, id: String(updated.id) } }
     }
