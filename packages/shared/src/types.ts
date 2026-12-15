@@ -426,6 +426,8 @@ export interface EventRecord {
   recurrence_until?: string | null
   registration_mode?: 'list' | 'none'
   feedback_enabled?: boolean
+  feedback_questions?: Array<Record<string, unknown>>
+  report_fields?: Array<Record<string, unknown>>
 }
 
 export type RegistrationStatus =

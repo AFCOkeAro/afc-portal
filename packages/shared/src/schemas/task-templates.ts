@@ -178,7 +178,7 @@ const dateKey = z
 /** POST /api/tasks/from-template body (AFC-668). */
 export const taskFromTemplateSchema = z.object({
   template: z.string().trim().min(1, 'Template is required'),
-  branch: z.string().trim().min(1, 'A branch is required'),
+  branch: z.string().trim().min(1).max(36).nullable().optional(),
   base_date: dateKey.nullable().optional(),
   related_id: z.string().trim().min(1).max(36).nullable().optional(),
   assignee_user: z.string().trim().min(1).max(36).nullable().optional(),

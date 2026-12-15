@@ -32,6 +32,14 @@ export default defineEventHandler(async (event) => {
     : { page: 1, limit: 25 as number, sort: 'due_date' }
   const statuses = multiQueryValues(query.status)
   const mine = query.mine === '1'
+  const relatedType =
+    typeof query.related_type === 'string' && query.related_type !== ''
+      ? query.related_type
+      : undefined
+  const relatedId =
+    typeof query.related_id === 'string' && query.related_id !== ''
+      ? query.related_id
+      : undefined
   const branches = multiQueryValues(query.branch)
   // Zone/area picks (office dashboard filter bar): resolve to branch ids
   // and intersect with any explicit branch pick (board Dec 2026 audit).
@@ -58,6 +66,8 @@ export default defineEventHandler(async (event) => {
       ...(statuses ? { status: { _in: statuses } } : {}),
       ...(mine ? { assignee_user: { _eq: scope.session.user.id } } : {}),
       ...(effectiveBranches ? { branch: { _in: effectiveBranches } } : {}),
+      ...(relatedType ? { related_type: { _eq: relatedType } } : {}),
+      ...(relatedId ? { related_id: { _eq: relatedId } } : {}),
     },
     page: paging.page,
     limit: paging.limit,

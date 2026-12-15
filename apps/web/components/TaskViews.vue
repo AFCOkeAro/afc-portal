@@ -30,6 +30,9 @@ const props = defineProps<{
   templateId?: string | null
   /** tasks.related_id stamped on generated rows. */
   relatedId?: string | null
+  /** When set, the list is scoped to this related type (event planning
+   *  passes 'event' so church/marriage tasks never encroach). */
+  relatedType?: string | null
   /** Base date (YYYY-MM-DD) offsets count from. */
   baseDate?: string | null
 }>()
@@ -72,6 +75,12 @@ const statusFilter = ref('all')
 const query = computed<Record<string, string | number>>(() => ({
   limit: 100,
   ...(props.branchId ? { branch: props.branchId } : {}),
+  ...(props.relatedId
+    ? {
+        related_id: props.relatedId,
+        ...(props.relatedType ? { related_type: props.relatedType } : {}),
+      }
+    : {}),
 }))
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -108,6 +117,7 @@ async function applyChecklist() {
         ...(props.branchId ? { branch: props.branchId } : {}),
         base_date: props.baseDate ?? null,
         related_id: props.relatedId ?? null,
+        ...(props.relatedType ? { related_type: props.relatedType } : {}),
       },
     )
     appliedCount.value = res.data.created
