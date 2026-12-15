@@ -11,6 +11,7 @@ import { ApiRequestError } from '~/composables/useApi'
 import type {
   BranchSummary,
   BudgetRow,
+  EventAllocationRow,
   EventDetail,
   EventIncomeRow,
   EventSettlementRow,
@@ -3019,6 +3020,7 @@ const expenseForm = ref({
   amount: '',
   currency: 'NGN',
   funding_source: 'parent_church',
+  allocation_id: '',
   spent_on: new Date().toISOString().slice(0, 10),
   notes: '',
 })
@@ -3120,6 +3122,26 @@ const expenseTotal = computed(() =>
 )
 
 /* ---------- Income + excess retirement (0169) ---------- */
+const showIncomeForm = ref(false)
+const showSettlementForm = ref(false)
+const showBudgetForm = ref(false)
+const showCategoryForm = ref(false)
+const showAllocationForm = ref(false)
+const allocations = ref<EventAllocationRow[]>([])
+const allocationForm = ref({
+  holder_label: '',
+  source: 'parent_church',
+  source_other_label: '',
+  amount: '',
+  currency: 'NGN',
+  purpose: '',
+  allocated_on: new Date().toISOString().slice(0, 10),
+  reference: '',
+  notes: '',
+})
+const allocationFieldErrors = ref<Record<string, string>>({})
+const savingAllocation = ref(false)
+const allocationError = ref('')
 const incomes = ref<EventIncomeRow[]>([])
 const settlements = ref<EventSettlementRow[]>([])
 const financePending = ref(false)
@@ -3255,10 +3277,15 @@ async function loadFinances(): Promise<void> {
   financePending.value = true
   financeError.value = ''
   try {
-    const [incomeResult, settlementResult] = await Promise.all([
+    const [incomeResult, settlementResult, allocationResult] = await Promise.all([
       api.get<{ data: EventIncomeRow[] }>(`/api/events/${id}/income`),
       api.get<{ data: EventSettlementRow[] }>(`/api/events/${id}/settlements`),
+      api.get<{ data: EventAllocationRow[] }>(`/api/events/${id}/allocations`),
     ])
+    allocations.value = (allocationResult.data ?? []).map((row) => ({
+      ...row,
+      id: String(row.id),
+    }))
     incomes.value = (incomeResult.data ?? []).map((row) => ({
       ...row,
       id: String(row.id),
@@ -3270,6 +3297,7 @@ async function loadFinances(): Promise<void> {
   } catch (cause) {
     incomes.value = []
     settlements.value = []
+    allocations.value = []
     financeError.value =
       cause instanceof ApiRequestError ? cause.message : 'Could not load income.'
   } finally {
@@ -3298,6 +3326,7 @@ async function submitIncome(): Promise<void> {
       ...(incomeForm.value.reference ? { reference: incomeForm.value.reference } : {}),
       ...(incomeForm.value.notes ? { notes: incomeForm.value.notes } : {}),
     })
+    showIncomeForm.value = false
     incomeForm.value = {
       source: incomeForm.value.source,
       source_other_label: '',
@@ -3314,6 +3343,90 @@ async function submitIncome(): Promise<void> {
     incomeFieldErrors.value = error.fields ?? {}
   } finally {
     savingIncome.value = false
+  }
+}
+
+const allocationSpentById = computed(() => {
+  const spent = new Map<string, number>()
+  for (const row of expenses.value) {
+    if (!row.allocation_id) continue
+    spent.set(
+      String(row.allocation_id),
+      (spent.get(String(row.allocation_id)) ?? 0) + moneyOf(row),
+    )
+  }
+  return spent
+})
+
+const allocationRows = computed(() =>
+  allocations.value.map((row: EventAllocationRow) => {
+    const allocated = moneyOf(row)
+    const spent = allocationSpentById.value.get(String(row.id)) ?? 0
+    return {
+      ...row,
+      allocated,
+      spent,
+      remaining: allocated - spent,
+      pct: allocated > 0 ? Math.min(100, Math.round((spent / allocated) * 100)) : 0,
+    }
+  }),
+)
+
+const allocationOptions = computed(() => [
+  { label: 'General spend (no allocation)', value: '' },
+  ...allocationRows.value.map((row: (typeof allocationRows.value)[number]) => ({
+    label: `${row.holder_label} — ${row.purpose} (${formatMoney(row.remaining)} left)`,
+    value: String(row.id),
+  })),
+])
+
+async function submitAllocation(): Promise<void> {
+  allocationError.value = ''
+  allocationFieldErrors.value = {}
+  if (
+    allocationForm.value.amount === '' ||
+    allocationForm.value.holder_label.trim() === ''
+  ) {
+    allocationError.value = 'Name the leader and enter the amount released'
+    return
+  }
+  savingAllocation.value = true
+  const todayISO = new Date().toISOString().slice(0, 10)
+  try {
+    await api.post(`/api/events/${id}/allocations`, {
+      holder_label: allocationForm.value.holder_label,
+      source: allocationForm.value.source,
+      ...(allocationForm.value.source === 'other'
+        ? { source_other_label: allocationForm.value.source_other_label }
+        : {}),
+      amount: allocationForm.value.amount,
+      currency: allocationForm.value.currency,
+      purpose: allocationForm.value.purpose,
+      allocated_on: allocationForm.value.allocated_on || todayISO,
+      ...(allocationForm.value.reference
+        ? { reference: allocationForm.value.reference }
+        : {}),
+      ...(allocationForm.value.notes ? { notes: allocationForm.value.notes } : {}),
+    })
+    allocationForm.value = {
+      holder_label: '',
+      source: allocationForm.value.source,
+      source_other_label: '',
+      amount: '',
+      currency: allocationForm.value.currency,
+      purpose: '',
+      allocated_on: todayISO,
+      reference: '',
+      notes: '',
+    }
+    showAllocationForm.value = false
+    await loadFinances()
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    allocationError.value = error.message ?? 'Could not release those funds'
+    allocationFieldErrors.value = error.fields ?? {}
+  } finally {
+    savingAllocation.value = false
   }
 }
 
@@ -3338,6 +3451,7 @@ async function submitSettlement(): Promise<void> {
         : {}),
       ...(settlementForm.value.notes ? { notes: settlementForm.value.notes } : {}),
     })
+    showSettlementForm.value = false
     settlementForm.value = {
       retired_to: settlementForm.value.retired_to,
       retired_to_label: '',
@@ -3467,6 +3581,7 @@ async function submitBudget(): Promise<void> {
       amount: budgetForm.value.amount,
       ...(budgetForm.value.notes ? { notes: budgetForm.value.notes } : {}),
     })
+    showBudgetForm.value = false
     budgetForm.value = {
       category_key: budgetForm.value.category_key,
       amount: '',
@@ -3494,6 +3609,7 @@ async function submitCategory(): Promise<void> {
       key: newCategory.value.key.trim().toLowerCase(),
       label: newCategory.value.label.trim(),
     })
+    showCategoryForm.value = false
     newCategory.value = { key: '', label: '' }
     await loadExpenseCategories()
     await loadBudgets()
@@ -3587,6 +3703,7 @@ async function submitExpense(): Promise<void> {
     amount: expenseForm.value.amount,
     currency: expenseForm.value.currency,
     funding_source: expenseForm.value.funding_source,
+    allocation_id: expenseForm.value.allocation_id || undefined,
     spent_on: expenseForm.value.spent_on,
     notes: expenseForm.value.notes || undefined,
   })
@@ -3630,6 +3747,7 @@ async function submitExpense(): Promise<void> {
       amount: parsed.data.amount,
       currency: parsed.data.currency,
       funding_source: parsed.data.funding_source,
+      ...(parsed.data.allocation_id ? { allocation_id: parsed.data.allocation_id } : {}),
       spent_on: parsed.data.spent_on,
       ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
       ...(receipt ? { receipt } : {}),
@@ -3641,6 +3759,7 @@ async function submitExpense(): Promise<void> {
       amount: '',
       currency: 'NGN',
       funding_source: 'parent_church',
+      allocation_id: '',
       spent_on: new Date().toISOString().slice(0, 10),
       notes: '',
     }
@@ -6884,6 +7003,48 @@ watch(
           :description="financeError"
         />
 
+        <div v-if="canRecordExpenses" class="mb-3 flex flex-wrap gap-2">
+          <UButton
+            size="sm"
+            label="Record income"
+            icon="i-lucide-hand-coins"
+            @click="showIncomeForm = true"
+          />
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            label="Retire excess"
+            icon="i-lucide-undo-2"
+            @click="showSettlementForm = true"
+          />
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            label="Record budget"
+            icon="i-lucide-clipboard-list"
+            @click="showBudgetForm = true"
+          />
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            label="Release funds to a leader"
+            icon="i-lucide-hand"
+            @click="showAllocationForm = true"
+          />
+          <UButton
+            v-if="canManageCategories"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            label="Add category"
+            icon="i-lucide-tag"
+            @click="showCategoryForm = true"
+          />
+        </div>
+
         <!-- Finance overview (0169): money in by source, money out, and
              the excess still to retire back. Amounts fold client-side
              from the three ledgers; hidden for roles that cannot see
@@ -7034,207 +7195,281 @@ watch(
           </table>
         </UCard>
 
-        <!-- Record income (0169) -->
-        <UCard v-if="canRecordExpenses" class="mb-3">
-          <h3 class="text-sm font-semibold">Record income</h3>
-          <p v-if="incomeError" class="mt-1 text-xs text-red-600 dark:text-red-400">
-            {{ incomeError }}
-          </p>
-          <div class="mt-2 grid gap-3 sm:grid-cols-3">
-            <UFormField label="Source" :error="incomeFieldErrors.source">
-              <USelect
-                v-model="incomeForm.source"
-                :items="expenseFundingOptions"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField
-              v-if="incomeForm.source === 'other'"
-              label="Describe the source"
-              required
-              :error="incomeFieldErrors.source_other_label"
-            >
-              <UInput v-model="incomeForm.source_other_label" class="w-full" />
-            </UFormField>
-            <UFormField label="Amount received" :error="incomeFieldErrors.amount">
-              <UInput
-                v-model="incomeForm.amount"
-                inputmode="decimal"
-                placeholder="0.00"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField label="Currency" :error="incomeFieldErrors.currency">
-              <USelect
-                v-model="incomeForm.currency"
-                :items="currencyOptions"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField label="Date received" :error="incomeFieldErrors.received_on">
-              <UInput v-model="incomeForm.received_on" type="date" class="w-full" />
-            </UFormField>
-            <UFormField
-              label="Reference (narration / receipt no.)"
-              :error="incomeFieldErrors.reference"
-            >
-              <UInput v-model="incomeForm.reference" class="w-full" />
-            </UFormField>
-            <UFormField label="Notes" :error="incomeFieldErrors.notes">
-              <UInput v-model="incomeForm.notes" class="w-full" />
-            </UFormField>
-          </div>
-          <div class="mt-2 flex justify-end">
-            <UButton
-              size="sm"
-              label="Record income"
-              icon="i-lucide-plus"
-              :loading="savingIncome"
-              @click="submitIncome()"
+        <!-- Fund allocations (0170): blocks released to team leaders -->
+        <UCard v-if="allocationRows.length > 0" class="mb-3" id="fund-allocations">
+          <div class="flex items-start justify-between gap-2">
+            <h3 class="text-sm font-semibold">Funds released to team leaders</h3>
+            <CopyImageButton
+              target-id="fund-allocations"
+              file-name="fund-allocations.png"
             />
           </div>
-
-          <div
-            v-if="incomes.length > 0"
-            class="mt-3 overflow-x-auto border-t border-gray-200 pt-3 dark:border-gray-800"
-          >
+          <p class="mt-1 text-xs text-gray-500">
+            Each block is released by the youth group (or another source) to one leader,
+            who records spend against it in batches.
+          </p>
+          <div class="mt-3 overflow-x-auto">
             <table
               class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
             >
               <thead>
                 <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                  <th class="px-3 py-2 font-medium">Date</th>
+                  <th class="px-3 py-2 font-medium">Leader</th>
+                  <th class="px-3 py-2 font-medium">Purpose</th>
                   <th class="px-3 py-2 font-medium">Source</th>
-                  <th class="px-3 py-2 font-medium">Reference</th>
-                  <th class="px-3 py-2 font-medium">Amount</th>
+                  <th class="px-3 py-2 font-medium">Allocated</th>
+                  <th class="px-3 py-2 font-medium">Spent</th>
+                  <th class="px-3 py-2 font-medium">Left</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="row in incomes" :key="row.id">
+                <tr v-for="row in allocationRows" :key="row.id">
+                  <td class="px-3 py-2 font-medium">{{ row.holder_label }}</td>
                   <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                    {{ formatDay(row.received_on) }}
+                    {{ row.purpose }}
                   </td>
-                  <td class="px-3 py-2 font-medium">
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
                     {{
                       row.source === 'other' && row.source_other_label
                         ? row.source_other_label
                         : sourceLabelOf(String(row.source))
                     }}
                   </td>
-                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                    {{ row.reference || '—' }}
-                  </td>
-                  <td class="px-3 py-2 tabular-nums">
-                    {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                  <td class="px-3 py-2 tabular-nums">{{ formatMoney(row.allocated) }}</td>
+                  <td class="px-3 py-2 tabular-nums">{{ formatMoney(row.spent) }}</td>
+                  <td class="px-3 py-2">
+                    <span class="tabular-nums font-medium">{{
+                      formatMoney(row.remaining)
+                    }}</span>
+                    <span
+                      class="mt-1 block h-1.5 w-24 rounded bg-gray-100 dark:bg-gray-800"
+                    >
+                      <span
+                        class="block h-1.5 rounded bg-primary-900"
+                        :style="{ width: `${row.pct}%` }"
+                      />
+                    </span>
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
         </UCard>
+
+        <!-- Record income (0169) -->
+        <UModal
+          v-if="canRecordExpenses"
+          v-model:open="showIncomeForm"
+          title="Record income"
+        >
+          <template #body>
+            <p v-if="incomeError" class="mt-1 text-xs text-red-600 dark:text-red-400">
+              {{ incomeError }}
+            </p>
+            <div class="mt-2 grid gap-3 sm:grid-cols-3">
+              <UFormField label="Source" :error="incomeFieldErrors.source">
+                <USelect
+                  v-model="incomeForm.source"
+                  :items="expenseFundingOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                v-if="incomeForm.source === 'other'"
+                label="Describe the source"
+                required
+                :error="incomeFieldErrors.source_other_label"
+              >
+                <UInput v-model="incomeForm.source_other_label" class="w-full" />
+              </UFormField>
+              <UFormField label="Amount received" :error="incomeFieldErrors.amount">
+                <UInput
+                  v-model="incomeForm.amount"
+                  inputmode="decimal"
+                  placeholder="0.00"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Currency" :error="incomeFieldErrors.currency">
+                <USelect
+                  v-model="incomeForm.currency"
+                  :items="currencyOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Date received" :error="incomeFieldErrors.received_on">
+                <UInput v-model="incomeForm.received_on" type="date" class="w-full" />
+              </UFormField>
+              <UFormField
+                label="Reference (narration / receipt no.)"
+                :error="incomeFieldErrors.reference"
+              >
+                <UInput v-model="incomeForm.reference" class="w-full" />
+              </UFormField>
+              <UFormField label="Notes" :error="incomeFieldErrors.notes">
+                <UInput v-model="incomeForm.notes" class="w-full" />
+              </UFormField>
+            </div>
+            <div class="mt-2 flex justify-end">
+              <UButton
+                size="sm"
+                label="Record income"
+                icon="i-lucide-plus"
+                :loading="savingIncome"
+                @click="submitIncome()"
+              />
+            </div>
+
+            <div
+              v-if="incomes.length > 0"
+              class="mt-3 overflow-x-auto border-t border-gray-200 pt-3 dark:border-gray-800"
+            >
+              <table
+                class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+              >
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-3 py-2 font-medium">Date</th>
+                    <th class="px-3 py-2 font-medium">Source</th>
+                    <th class="px-3 py-2 font-medium">Reference</th>
+                    <th class="px-3 py-2 font-medium">Amount</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="row in incomes" :key="row.id">
+                    <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                      {{ formatDay(row.received_on) }}
+                    </td>
+                    <td class="px-3 py-2 font-medium">
+                      {{
+                        row.source === 'other' && row.source_other_label
+                          ? row.source_other_label
+                          : sourceLabelOf(String(row.source))
+                      }}
+                    </td>
+                    <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                      {{ row.reference || '—' }}
+                    </td>
+                    <td class="px-3 py-2 tabular-nums">
+                      {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </UModal>
 
         <!-- Retire excess (0169) -->
-        <UCard v-if="canRecordExpenses" class="mb-3">
-          <h3 class="text-sm font-semibold">Retire excess funds</h3>
-          <p class="mt-1 text-xs text-gray-500">
-            Send the unspent balance back and record where it went. Waiting to retire:
-            <strong class="tabular-nums">{{
-              expenseAmountVisible ? formatMoney(outstandingExcess) : '—'
-            }}</strong>
-          </p>
-          <p v-if="settlementError" class="mt-1 text-xs text-red-600 dark:text-red-400">
-            {{ settlementError }}
-          </p>
-          <div class="mt-2 grid gap-3 sm:grid-cols-3">
-            <UFormField label="Retired to" :error="settlementFieldErrors.retired_to">
-              <USelect
-                v-model="settlementForm.retired_to"
-                :items="settlementDestinationOptions"
-                class="w-full"
+        <UModal
+          v-if="canRecordExpenses"
+          v-model:open="showSettlementForm"
+          title="Retire excess funds"
+        >
+          <template #body>
+            <p class="mt-1 text-xs text-gray-500">
+              Send the unspent balance back and record where it went. Waiting to retire:
+              <strong class="tabular-nums">{{
+                expenseAmountVisible ? formatMoney(outstandingExcess) : '—'
+              }}</strong>
+            </p>
+            <p v-if="settlementError" class="mt-1 text-xs text-red-600 dark:text-red-400">
+              {{ settlementError }}
+            </p>
+            <div class="mt-2 grid gap-3 sm:grid-cols-3">
+              <UFormField label="Retired to" :error="settlementFieldErrors.retired_to">
+                <USelect
+                  v-model="settlementForm.retired_to"
+                  :items="settlementDestinationOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Destination (account / office)"
+                required
+                :error="settlementFieldErrors.retired_to_label"
+              >
+                <UInput
+                  v-model="settlementForm.retired_to_label"
+                  placeholder="e.g. Parent church account"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Amount retired" :error="settlementFieldErrors.amount">
+                <UInput
+                  v-model="settlementForm.amount"
+                  inputmode="decimal"
+                  placeholder="0.00"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Currency" :error="settlementFieldErrors.currency">
+                <USelect
+                  v-model="settlementForm.currency"
+                  :items="currencyOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Date retired" :error="settlementFieldErrors.retired_on">
+                <UInput v-model="settlementForm.retired_on" type="date" class="w-full" />
+              </UFormField>
+              <UFormField
+                label="Reference (receipt no.)"
+                :error="settlementFieldErrors.reference"
+              >
+                <UInput v-model="settlementForm.reference" class="w-full" />
+              </UFormField>
+            </div>
+            <div class="mt-2 flex justify-end">
+              <UButton
+                size="sm"
+                label="Record retirement"
+                icon="i-lucide-undo-2"
+                :loading="savingSettlement"
+                :disabled="outstandingExcess <= 0"
+                @click="submitSettlement()"
               />
-            </UFormField>
-            <UFormField
-              label="Destination (account / office)"
-              required
-              :error="settlementFieldErrors.retired_to_label"
+            </div>
+            <p
+              v-if="outstandingExcess <= 0"
+              class="mt-1 text-right text-xs text-gray-500"
             >
-              <UInput
-                v-model="settlementForm.retired_to_label"
-                placeholder="e.g. Parent church account"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField label="Amount retired" :error="settlementFieldErrors.amount">
-              <UInput
-                v-model="settlementForm.amount"
-                inputmode="decimal"
-                placeholder="0.00"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField label="Currency" :error="settlementFieldErrors.currency">
-              <USelect
-                v-model="settlementForm.currency"
-                :items="currencyOptions"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField label="Date retired" :error="settlementFieldErrors.retired_on">
-              <UInput v-model="settlementForm.retired_on" type="date" class="w-full" />
-            </UFormField>
-            <UFormField
-              label="Reference (receipt no.)"
-              :error="settlementFieldErrors.reference"
-            >
-              <UInput v-model="settlementForm.reference" class="w-full" />
-            </UFormField>
-          </div>
-          <div class="mt-2 flex justify-end">
-            <UButton
-              size="sm"
-              label="Record retirement"
-              icon="i-lucide-undo-2"
-              :loading="savingSettlement"
-              :disabled="outstandingExcess <= 0"
-              @click="submitSettlement()"
-            />
-          </div>
-          <p v-if="outstandingExcess <= 0" class="mt-1 text-right text-xs text-gray-500">
-            No excess is waiting — income must exceed spend first.
-          </p>
+              No excess is waiting — income must exceed spend first.
+            </p>
 
-          <div
-            v-if="settlements.length > 0"
-            class="mt-3 overflow-x-auto border-t border-gray-200 pt-3 dark:border-gray-800"
-          >
-            <table
-              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            <div
+              v-if="settlements.length > 0"
+              class="mt-3 overflow-x-auto border-t border-gray-200 pt-3 dark:border-gray-800"
             >
-              <thead>
-                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                  <th class="px-3 py-2 font-medium">Date</th>
-                  <th class="px-3 py-2 font-medium">Retired to</th>
-                  <th class="px-3 py-2 font-medium">Reference</th>
-                  <th class="px-3 py-2 font-medium">Amount</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="row in settlements" :key="row.id">
-                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                    {{ formatDay(row.retired_on) }}
-                  </td>
-                  <td class="px-3 py-2 font-medium">{{ row.retired_to_label }}</td>
-                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                    {{ row.reference || '—' }}
-                  </td>
-                  <td class="px-3 py-2 tabular-nums">
-                    {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </UCard>
+              <table
+                class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+              >
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-3 py-2 font-medium">Date</th>
+                    <th class="px-3 py-2 font-medium">Retired to</th>
+                    <th class="px-3 py-2 font-medium">Reference</th>
+                    <th class="px-3 py-2 font-medium">Amount</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="row in settlements" :key="row.id">
+                    <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                      {{ formatDay(row.retired_on) }}
+                    </td>
+                    <td class="px-3 py-2 font-medium">{{ row.retired_to_label }}</td>
+                    <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                      {{ row.reference || '—' }}
+                    </td>
+                    <td class="px-3 py-2 tabular-nums">
+                      {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </UModal>
 
         <!-- Budget vs actual (AFC-825): per-category plan against summed
           spend. Bars read actual/budget; revision = record again. -->
@@ -7422,11 +7657,14 @@ watch(
             Spending is over the planned total by
             {{ (budgetTotals.actual - budgetTotals.planned).toFixed(2) }}.
           </p>
-          <div
-            v-if="canRecordExpenses"
-            class="mt-3 border-t border-gray-200 pt-3 dark:border-gray-800"
-          >
-            <h4 class="text-sm font-semibold">Record a budget line</h4>
+        </UCard>
+
+        <UModal
+          v-if="canRecordExpenses"
+          v-model:open="showBudgetForm"
+          title="Record a budget line"
+        >
+          <template #body>
             <div class="mt-2 grid gap-2 sm:grid-cols-3">
               <UFormField label="Category" :error="budgetFieldErrors.category_key">
                 <USelect
@@ -7455,42 +7693,135 @@ watch(
                 @click="submitBudget()"
               />
             </div>
-            <div
-              v-if="canManageCategories"
-              class="mt-3 border-t border-gray-200 pt-3 dark:border-gray-800"
-            >
-              <h4 class="text-sm font-semibold">Add a spend category</h4>
-              <p v-if="categoryError" class="mt-1 text-xs text-red-600 dark:text-red-400">
-                {{ categoryError }}
-              </p>
-              <div class="mt-2 grid gap-2 sm:grid-cols-3">
-                <UFormField label="Key (lowercase, no spaces)">
-                  <UInput
-                    v-model="newCategory.key"
-                    placeholder="e.g. sound"
-                    class="w-full"
-                  />
-                </UFormField>
-                <UFormField label="Label">
-                  <UInput
-                    v-model="newCategory.label"
-                    placeholder="e.g. Sound"
-                    class="w-full"
-                  />
-                </UFormField>
-                <div class="flex items-end justify-end">
-                  <UButton
-                    size="sm"
-                    variant="outline"
-                    label="Add category"
-                    :loading="categorySaving"
-                    @click="submitCategory()"
-                  />
-                </div>
+          </template>
+        </UModal>
+
+        <UModal
+          v-if="canManageCategories"
+          v-model:open="showCategoryForm"
+          title="Add a spend category"
+        >
+          <template #body>
+            <p v-if="categoryError" class="mt-1 text-xs text-red-600 dark:text-red-400">
+              {{ categoryError }}
+            </p>
+            <div class="mt-2 grid gap-2 sm:grid-cols-3">
+              <UFormField label="Key (lowercase, no spaces)">
+                <UInput
+                  v-model="newCategory.key"
+                  placeholder="e.g. sound"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Label">
+                <UInput
+                  v-model="newCategory.label"
+                  placeholder="e.g. Sound"
+                  class="w-full"
+                />
+              </UFormField>
+              <div class="flex items-end justify-end">
+                <UButton
+                  size="sm"
+                  variant="outline"
+                  label="Add category"
+                  :loading="categorySaving"
+                  @click="submitCategory()"
+                />
               </div>
             </div>
-          </div>
-        </UCard>
+          </template>
+        </UModal>
+
+        <UModal
+          v-if="canRecordExpenses"
+          v-model:open="showAllocationForm"
+          title="Release funds to a team leader"
+        >
+          <template #body>
+            <p v-if="allocationError" class="text-xs text-red-600 dark:text-red-400">
+              {{ allocationError }}
+            </p>
+            <div class="mt-2 grid gap-3 sm:grid-cols-2">
+              <UFormField
+                label="Team leader name"
+                required
+                :error="allocationFieldErrors.holder_label"
+              >
+                <UInput
+                  v-model="allocationForm.holder_label"
+                  placeholder="e.g. Blessing E."
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Source" :error="allocationFieldErrors.source">
+                <USelect
+                  v-model="allocationForm.source"
+                  :items="expenseFundingOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                v-if="allocationForm.source === 'other'"
+                label="Describe the source"
+                required
+                :error="allocationFieldErrors.source_other_label"
+              >
+                <UInput v-model="allocationForm.source_other_label" class="w-full" />
+              </UFormField>
+              <UFormField label="Amount released" :error="allocationFieldErrors.amount">
+                <UInput
+                  v-model="allocationForm.amount"
+                  inputmode="decimal"
+                  placeholder="0.00"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Currency" :error="allocationFieldErrors.currency">
+                <USelect
+                  v-model="allocationForm.currency"
+                  :items="currencyOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Purpose" required :error="allocationFieldErrors.purpose">
+                <UInput
+                  v-model="allocationForm.purpose"
+                  placeholder="e.g. Feeding batch for teens"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Date released"
+                :error="allocationFieldErrors.allocated_on"
+              >
+                <UInput
+                  v-model="allocationForm.allocated_on"
+                  type="date"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Reference" :error="allocationFieldErrors.reference">
+                <UInput v-model="allocationForm.reference" class="w-full" />
+              </UFormField>
+            </div>
+            <div class="mt-3 flex justify-end gap-2">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                label="Cancel"
+                @click="showAllocationForm = false"
+              />
+              <UButton
+                size="sm"
+                label="Release funds"
+                icon="i-lucide-hand"
+                :loading="savingAllocation"
+                @click="submitAllocation()"
+              />
+            </div>
+          </template>
+        </UModal>
 
         <div v-if="expensesPending" class="flex justify-center py-10">
           <UIcon
@@ -7520,7 +7851,7 @@ watch(
                   <th class="px-3 py-2 font-medium">Date</th>
                   <th class="px-3 py-2 font-medium">Category</th>
                   <th class="px-3 py-2 font-medium">Amount</th>
-                  <th class="px-3 py-2 font-medium">Funded by</th>
+                  <th class="px-3 py-2 font-medium">Submitted by</th>
                   <th class="px-3 py-2 font-medium">Notes</th>
                   <th class="px-3 py-2 font-medium">Receipt</th>
                 </tr>
@@ -7537,7 +7868,7 @@ watch(
                     {{ formatExpenseAmount(row) }}
                   </td>
                   <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
-                    {{ expenseFundingLabel(row) }}
+                    {{ row.recorded_by_name || '—' }}
                   </td>
                   <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
                     {{ row.notes || '—' }}
@@ -8308,6 +8639,17 @@ watch(
               <USelect
                 v-model="expenseForm.funding_source"
                 :items="expenseFundingOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Drawn from allocation (optional)"
+              hint="Team-leader funds released below — the spend cannot exceed what is left."
+              :error="expenseFieldErrors.allocation_id"
+            >
+              <USelect
+                v-model="expenseForm.allocation_id"
+                :items="allocationOptions"
                 class="w-full"
               />
             </UFormField>

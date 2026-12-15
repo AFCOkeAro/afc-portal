@@ -1,4 +1,6 @@
 import type { ExpenseRow } from '../../../../types/portal'
+import { directusFetch } from '../../../utils/directus'
+import { directusAdminToken } from '../../../utils/directus-admin'
 import {
   eventScopeFilter,
   findScopedItem,
@@ -23,6 +25,7 @@ const EXPENSE_FIELDS = [
   'amount',
   'currency',
   'funding_source',
+  'allocation_id',
   'spent_on',
   'receipt',
   'notes',
@@ -80,6 +83,56 @@ export default defineEventHandler(async (event) => {
       ...row,
       id: String(row.id),
     }))
+
+    const typedRows = rows as unknown as Array<Record<string, unknown>>
+
+    // Submitter display names (Dec 2026): recorded_by is a Directus user
+    // id; resolve first/last name (email fallback) so the spend list can
+    // show who submitted each expense. Fail-soft: unresolved ids keep
+    // recorded_by_name null and the column renders an em dash.
+    const submitterIds = [
+      ...new Set(
+        typedRows
+          .map((row) => row.recorded_by as string | null | undefined)
+          .filter(
+            (value): value is string => typeof value === 'string' && value.length > 0,
+          ),
+      ),
+    ]
+    if (submitterIds.length > 0) {
+      try {
+        const adminToken = await directusAdminToken(event)
+        const users = await directusFetch<{
+          data: Array<{
+            id: string
+            first_name: string | null
+            last_name: string | null
+            email: string | null
+          }>
+        }>(event, '/users', {
+          accessToken: adminToken,
+          query: {
+            filter: { id: { _in: submitterIds } },
+            fields: 'id,first_name,last_name,email',
+            limit: submitterIds.length,
+          },
+        })
+        const names = new Map<string, string>()
+        for (const user of users.data ?? []) {
+          const full = `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim()
+          names.set(
+            String(user.id),
+            full || (user.email ? (user.email.split('@')[0] ?? '') : ''),
+          )
+        }
+        for (const row of typedRows) {
+          const key = row.recorded_by as string | null | undefined
+          row.recorded_by_name = key ? (names.get(key) ?? null) : null
+        }
+      } catch {
+        // Names are a readability aid; rows still return without them.
+      }
+    }
 
     return { data: rows }
   } catch (error) {

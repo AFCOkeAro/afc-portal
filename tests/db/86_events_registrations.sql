@@ -420,6 +420,9 @@ DROP TABLE IF EXISTS event_minutes CASCADE;
 -- Restored below after the 0096 re-apply.
 ALTER TABLE event_income DROP CONSTRAINT IF EXISTS event_income_event_fkey;
 ALTER TABLE event_settlements DROP CONSTRAINT IF EXISTS event_settlements_event_fkey;
+-- 0170: fund allocations also link events (RESTRICT); park that FK too.
+-- event_expenses.allocation_id drops with the 0044 register above.
+ALTER TABLE event_fund_allocations DROP CONSTRAINT IF EXISTS event_fund_allocations_event_fkey;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 
@@ -462,6 +465,9 @@ RESET ROLE;
 ALTER TABLE event_income ADD CONSTRAINT event_income_event_fkey
   FOREIGN KEY (event) REFERENCES events(id) ON DELETE RESTRICT;
 ALTER TABLE event_settlements ADD CONSTRAINT event_settlements_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE RESTRICT;
+-- 0170: restore the allocation event FK now events is back.
+ALTER TABLE event_fund_allocations ADD CONSTRAINT event_fund_allocations_event_fkey
   FOREIGN KEY (event) REFERENCES events(id) ON DELETE RESTRICT;
 
 \i services/directus/schema/migrations/20261020_0023_attendance_sessions.sql
