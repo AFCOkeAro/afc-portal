@@ -452,8 +452,18 @@ export const NAVIGATION: readonly NavigationItem[] = [
 
   // Events/Programs: invitations live inside each event now
   // (?tab=invitations on the programme page, Dec 2026) and Services +
-  // Worship templates moved to the Worship menu — no top-level entries
-  // remain here; the Programs section lands on /events.
+  // Worship templates moved to the Worship menu. This entry keeps the
+  // Programs section itself in the sidebar (sections render only when a
+  // permitted item exists) and in search; it lands on the merged
+  // dashboard+list page at /events.
+  {
+    label: 'Programmes',
+    to: '/events',
+    icon: 'i-lucide-calendar-days',
+    requires: ['events', 'read'],
+    group: 'events',
+    inSidebar: true,
+  },
 
   // Communications
   {
