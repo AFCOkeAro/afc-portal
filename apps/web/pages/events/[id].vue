@@ -47,6 +47,7 @@ interface RegistrationRollups {
 const TABS = [
   { id: 'overview', label: 'Overview', icon: 'i-lucide-layout-grid' },
   { id: 'registrations', label: 'Registrations', icon: 'i-lucide-users' },
+  { id: 'invitations', label: 'Invitations', icon: 'i-lucide-mail-plus' },
   { id: 'organisers', label: 'Organisers', icon: 'i-lucide-shield-check' },
   { id: 'accommodation', label: 'Accommodation', icon: 'i-lucide-bed-double' },
   { id: 'checkin', label: 'Check-in', icon: 'i-lucide-scan-line' },
@@ -1740,6 +1741,25 @@ const {
 
 const dash = computed(() => dashboard.value?.data ?? null)
 
+/* Registrations-by-branch columns with data only (Dec 2026): a segment
+   column (Teens/Youth/Adult/Children/N-A) shows only when some branch has
+   registrations in it — empty age bands never render as 0/0 columns. */
+type ByBranchSegment = 'teens' | 'youth' | 'adult' | 'children' | 'na'
+const BY_BRANCH_SEGMENTS: Array<{ key: ByBranchSegment; label: string }> = [
+  { key: 'teens', label: 'Teens M/F' },
+  { key: 'youth', label: 'Youth M/F' },
+  { key: 'adult', label: 'Adult M/F' },
+  { key: 'children', label: 'Children M/F' },
+  { key: 'na', label: 'N/A M/F' },
+]
+const byBranchVisibleSegments = computed(() =>
+  BY_BRANCH_SEGMENTS.filter((segment) =>
+    (dash.value?.byBranch ?? []).some(
+      (row: Record<ByBranchSegment, { total: number }>) => row[segment.key].total > 0,
+    ),
+  ),
+)
+
 const AGE_GROUP_LABELS: Record<string, string> = {
   adult: 'Adult',
   youth: 'Youth (18+)',
@@ -1774,6 +1794,7 @@ const tab = computed<TabId>(() => {
   if (value === 'devices') return 'checkin'
   // Teams merged into Registrations (Dec 2026).
   if (value === 'teams') return 'registrations'
+  if (value === 'invites') return 'invitations'
   return shownTabs.value.some((entry: (typeof TABS)[number]) => entry.id === value)
     ? (value as TabId)
     : 'overview'
@@ -4596,14 +4617,18 @@ watch(
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="[label, count] in byBranch" :key="label">
+                <tr
+                  v-for="([label, count], rowIndex) in byBranch"
+                  :key="label"
+                  :class="rowIndex % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
+                >
                   <td class="px-3 py-2 font-medium">{{ label }}</td>
                   <td class="px-3 py-2 tabular-nums">{{ count }}</td>
                   <td class="px-3 py-2 tabular-nums">
                     {{ byBranchCheckin.get(label) ?? 0 }}
                   </td>
                 </tr>
-                <tr class="font-medium">
+                <tr class="border-t-2 border-gray-200 font-medium dark:border-gray-700">
                   <td class="px-3 py-2">Total</td>
                   <td class="px-3 py-2 tabular-nums">{{ totalActive }}</td>
                   <td class="px-3 py-2 tabular-nums">{{ event.attended_count }}</td>
@@ -4698,7 +4723,7 @@ watch(
                   variant="ghost"
                   icon="i-lucide-send"
                   label="Sent invitations"
-                  :to="`/invites?event=${event.id}`"
+                  @click="goTab('invitations')"
                 />
               </div>
             </div>
@@ -4727,6 +4752,11 @@ watch(
             />
           </div>
         </UCard>
+      </section>
+
+      <!-- INVITATIONS (Dec 2026: All + My invitations live on the event) -->
+      <section v-if="tab === 'invitations'" aria-label="Invitations" class="mt-4">
+        <EventInvitationsPanel :event-id="id" />
       </section>
 
       <!-- REGISTRATIONS -->
@@ -6749,34 +6779,36 @@ watch(
                           class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
                         >
                           <th class="px-2 py-1 font-medium">Branch</th>
-                          <th class="px-2 py-1 font-medium">Teens M/F</th>
-                          <th class="px-2 py-1 font-medium">Youth M/F</th>
-                          <th class="px-2 py-1 font-medium">Adult M/F</th>
-                          <th class="px-2 py-1 font-medium">Children M/F</th>
-                          <th class="px-2 py-1 font-medium">N/A M/F</th>
+                          <th
+                            v-for="segment in byBranchVisibleSegments"
+                            :key="segment.key"
+                            class="px-2 py-1 font-medium"
+                          >
+                            {{ segment.label }}
+                          </th>
                           <th class="px-2 py-1 font-medium">Total</th>
                         </tr>
                       </thead>
                       <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                         <tr
-                          v-for="row in dash.byBranch"
+                          v-for="(row, rowIndex) in dash.byBranch"
                           :key="row.branchId ?? row.branchName"
+                          :class="
+                            rowIndex % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''
+                          "
                         >
                           <td class="px-2 py-1.5 font-medium">{{ row.branchName }}</td>
-                          <td class="px-2 py-1.5 tabular-nums">
-                            {{ row.teens.male }}/{{ row.teens.female }}
-                          </td>
-                          <td class="px-2 py-1.5 tabular-nums">
-                            {{ row.youth.male }}/{{ row.youth.female }}
-                          </td>
-                          <td class="px-2 py-1.5 tabular-nums">
-                            {{ row.adult.male }}/{{ row.adult.female }}
-                          </td>
-                          <td class="px-2 py-1.5 tabular-nums">
-                            {{ row.children.male }}/{{ row.children.female }}
-                          </td>
-                          <td class="px-2 py-1.5 tabular-nums">
-                            {{ row.na.male }}/{{ row.na.female }}
+                          <td
+                            v-for="segment in byBranchVisibleSegments"
+                            :key="segment.key"
+                            class="px-2 py-1.5 tabular-nums"
+                          >
+                            {{ row[segment.key].male }}/{{ row[segment.key].female }}
+                            <span
+                              v-if="row[segment.key].unspecified > 0"
+                              class="text-xs text-gray-400"
+                              >(+{{ row[segment.key].unspecified }} ?)</span
+                            >
                           </td>
                           <td class="px-2 py-1.5 font-semibold tabular-nums">
                             {{ row.total }}

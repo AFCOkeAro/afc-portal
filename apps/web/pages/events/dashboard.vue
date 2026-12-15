@@ -1,125 +1,20 @@
 <script setup lang="ts">
 /**
- * Programs dashboard (hub tab 1): events, invitations, services.
- * Routes stay /events/* (no URL churn); the hub groups them as Programs.
+ * Deep-link redirect (Dec 2026): the Programs dashboard merged into the
+ * programmes list — /events now opens with the dashboard strip on top and
+ * the click-through list below. The old /events/dashboard URL resolves
+ * here so bookmarks keep working.
  */
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
-
 definePageMeta({ middleware: 'staff' })
 
-const api = useApi()
+const route = useRoute()
 
-interface PaginatedResponse {
-  data: Record<string, unknown>[]
-  meta?: { total?: number }
-}
-async function countOf(url: string): Promise<number | null> {
-  try {
-    const res = await api.get<PaginatedResponse>(url, { query: { page: 1, limit: 1 } })
-    return typeof res.meta?.total === 'number' ? res.meta.total : null
-  } catch {
-    return null
-  }
-}
-
-const { data: counts } = await useAsyncData('programs-dashboard-counts', async () => ({
-  events: await countOf('/api/events'),
-  invites: await countOf('/api/invites'),
-  services: await countOf('/api/services'),
-}))
-
-const composition = computed(() => [
-  { label: 'Events', value: counts.value?.events ?? 0, accent: 'violet' as const },
-  { label: 'Invitations', value: counts.value?.invites ?? 0, accent: 'blue' as const },
-  { label: 'Services', value: counts.value?.services ?? 0, accent: 'green' as const },
-])
-
-const { data: upcomingEvents } = await useAsyncData(
-  'programs-dashboard-upcoming',
-  async () => {
-    try {
-      return await api.get<PaginatedResponse>('/api/events', {
-        query: { page: 1, limit: 5, sort: 'start_at' },
-      })
-    } catch {
-      return { data: [] as Record<string, unknown>[] }
-    }
-  },
+await navigateTo(
+  { path: '/events', query: { ...route.query } },
+  { replace: true, redirectCode: 301 },
 )
 </script>
 
 <template>
-  <div>
-    <PageHeader
-      title="Programs dashboard"
-      description="Events, invitations and worship services — the lists stay one tab away."
-    />
-    <SectionHubTabs group="events" active="dashboard" />
-
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <ScoreCard
-        label="Events"
-        :value="counts?.events ?? '—'"
-        accent="blue"
-        to="/events"
-      />
-      <ScoreCard
-        label="Invitations"
-        :value="counts?.invites ?? '—'"
-        accent="green"
-        to="/invites"
-      />
-      <ScoreCard
-        label="Sunday services"
-        :value="counts?.services ?? '—'"
-        accent="amber"
-        to="/services"
-      />
-      <UCard>
-        <p class="text-2xl font-bold tabular-nums">→</p>
-        <p class="text-xs text-gray-500">Plan from a template</p>
-        <UButton
-          to="/services/templates"
-          size="xs"
-          variant="ghost"
-          label="Open templates"
-          class="mt-2"
-        />
-      </UCard>
-    </div>
-
-    <UCard class="mt-4">
-      <template #header>
-        <h2 class="text-sm font-semibold">Programs composition</h2>
-      </template>
-      <DonutChart :segments="composition" />
-    </UCard>
-
-    <UCard class="mt-4">
-      <template #header><h2 class="text-sm font-semibold">Upcoming events</h2></template>
-      <ul
-        v-if="(upcomingEvents?.data ?? []).length > 0"
-        class="divide-y divide-gray-100 dark:divide-gray-800"
-      >
-        <li
-          v-for="row in upcomingEvents?.data ?? []"
-          :key="String(row.id)"
-          class="flex items-center justify-between gap-2 py-2 text-sm"
-        >
-          <span class="font-medium">{{ String(row.title ?? row.id) }}</span>
-          <span class="text-xs text-gray-500">{{
-            String(row.start_at ?? row.status ?? '')
-          }}</span>
-        </li>
-      </ul>
-      <p v-else class="py-2 text-sm text-gray-500">No upcoming events.</p>
-      <UButton
-        to="/events"
-        size="xs"
-        variant="ghost"
-        label="See all events"
-        class="mt-2"
-      />
-    </UCard>
-  </div>
+  <div />
 </template>

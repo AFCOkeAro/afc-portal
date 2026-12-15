@@ -1,0 +1,64 @@
+import { z } from 'zod'
+import {
+  getPortalScope,
+  listItems,
+  throwStoreUnavailable,
+  throwValidation,
+} from '../../utils/portal'
+import { directusFetch } from '../../utils/directus'
+
+const widget = z.object({
+  id: z.string().min(1).max(60),
+  queryId: z.string().min(1).max(80),
+  span: z.union([z.literal(1), z.literal(2)]),
+})
+const schema = z.object({
+  name: z.string().trim().min(1).max(120),
+  items: z.array(widget).max(24),
+})
+
+/** POST /api/custom-dashboards — create over the owner's saved queries only. */
+export default defineEventHandler(async (event) => {
+  const scope = await getPortalScope(event)
+  const parsed = schema.safeParse(await readBody(event))
+  if (!parsed.success) throwValidation(parsed.error)
+  const wanted = [...new Set(parsed.data.items.map((i) => i.queryId))]
+  if (wanted.length > 0) {
+    const owned = await listItems(event, scope, 'saved_queries', {
+      filter: {
+        _and: [{ user: { _eq: scope.session.user.id } }, { id: { _in: wanted } }],
+      },
+      fields: ['id'],
+      limit: -1,
+    })
+    if (owned.data.length !== wanted.length) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'A widget points at a saved query you do not own',
+        data: { code: 'widget_query_not_owned' },
+      })
+    }
+  }
+  const now = new Date().toISOString()
+  try {
+    const created = await directusFetch<{ data: Record<string, unknown> }>(
+      event,
+      '/items/custom_dashboards',
+      {
+        method: 'POST',
+        accessToken: scope.token,
+        body: {
+          user: scope.session.user.id,
+          name: parsed.data.name,
+          items: parsed.data.items,
+          created_at: now,
+          updated_at: now,
+        },
+      },
+    )
+    return { data: created.data }
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) throw error
+    throwStoreUnavailable(error, 'dashboard_store', '0176')
+  }
+})

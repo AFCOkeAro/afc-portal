@@ -45,6 +45,7 @@ const { data: counts } = await useAsyncData(
     classes: await countOf('/api/sunday-school'),
     churches: await countOf('/api/branches'),
     sessions: await countOf('/api/attendance', HISTORY),
+    services: await countOf('/api/services'),
     blessings: await countOf('/api/blessings', BLESSING_HISTORY),
   }),
   { watch: [scopeQuery] },
@@ -54,6 +55,11 @@ const composition = computed(() => [
   { label: 'Classes', value: counts.value?.classes ?? 0, accent: 'indigo' as const },
   { label: 'Services', value: counts.value?.sessions ?? 0, accent: 'green' as const },
   { label: 'Blessings', value: counts.value?.blessings ?? 0, accent: 'amber' as const },
+  {
+    label: 'Sunday services',
+    value: counts.value?.services ?? 0,
+    accent: 'violet' as const,
+  },
   { label: 'Churches', value: counts.value?.churches ?? 0, accent: 'teal' as const },
 ])
 
@@ -82,12 +88,12 @@ const { data: recentBlessings } = await useAsyncData(
   <div>
     <PageHeader
       title="Worship dashboard"
-      description="Classes, churches, attendance and blessings — the lists stay one tab away."
+      description="Classes, services, churches, attendance and blessings — the lists stay one tab away."
     />
     <SectionHubTabs group="worship" active="dashboard" />
     <PageFilterBar v-model:scope="pageScope" class="mb-3" />
 
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
       <ScoreCard
         label="Sunday school classes"
         :value="counts?.classes ?? '—'"
@@ -95,7 +101,13 @@ const { data: recentBlessings } = await useAsyncData(
         to="/sunday-school"
       />
       <ScoreCard
-        label="Services"
+        label="Sunday services"
+        :value="counts?.services ?? '—'"
+        accent="violet"
+        to="/services"
+      />
+      <ScoreCard
+        label="Attendance sessions"
         :value="counts?.sessions ?? '—'"
         accent="green"
         to="/attendance"
