@@ -57,6 +57,7 @@ const EVENT_FIELDS = [
   'recurrence_until',
   'registration_mode',
   'feedback_enabled',
+  'feedback_questions',
 ]
 
 const REGISTRATION_FIELDS = [
