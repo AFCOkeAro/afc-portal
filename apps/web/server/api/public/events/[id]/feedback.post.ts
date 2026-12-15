@@ -113,6 +113,10 @@ export default defineEventHandler(async (event) => {
   const ticketCode = form.ticket_code?.trim() || null
   if (ticketCode) {
     try {
+      // Narrow server-token read (id + names only, code+event filter):
+      // the public role cannot read registrations, and linking is the
+      // entire point of supplying the code. No other fields cross.
+      const serverToken = String(config.directusServerToken ?? '')
       const found = await directusFetch<{
         data: Array<{
           id: string
@@ -120,7 +124,7 @@ export default defineEventHandler(async (event) => {
           registrant_last_name: string | null
         }>
       }>(event, '/items/event_registrations', {
-        accessToken: publicToken,
+        accessToken: serverToken || publicToken,
         query: {
           filter: {
             _and: [{ ticket_code: { _eq: ticketCode } }, { event: { _eq: id } }],
@@ -177,5 +181,5 @@ export default defineEventHandler(async (event) => {
       body,
     },
   )
-  return { data: { id: String(created.data.id) } }
+  return { data: { id: created?.data?.id ? String(created.data.id) : null } }
 })

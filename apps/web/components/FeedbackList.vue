@@ -99,7 +99,7 @@ async function saveQuestions(): Promise<void> {
   questionsError.value = ''
   questionsSaved.value = false
   try {
-    await api.patch(`/api/events/${props.eventId}`, {
+    await api.patch(`/api/events/${props.eventId}/feedback-questions`, {
       feedback_questions: questions.value.map((q: FeedbackQuestion, i: number) => ({
         ...q,
         key: q.key.trim() || `q${i + 1}`,
