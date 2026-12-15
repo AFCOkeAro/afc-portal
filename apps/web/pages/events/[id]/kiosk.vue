@@ -1268,6 +1268,10 @@ function handleOnline(): void {
           ⎙ Print my badge
         </NuxtLink>
         <p class="kiosk__muted">
+          Badge designer opens on the badge page — choose QR, code, branch, team or
+          category before printing, then pick the badge printer in the print dialog.
+        </p>
+        <p class="kiosk__muted">
           This screen clears itself in a few seconds. Please keep your badge and take your
           seat.
         </p>
