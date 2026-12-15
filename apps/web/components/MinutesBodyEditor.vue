@@ -458,3 +458,71 @@ function applyList(kind: 'ul' | 'ol'): void {
     </p>
   </div>
 </template>
+
+<style scoped>
+/* Mirrors the minutes detail page: without these rules the rich editor
+ * painted headings/lists/tables unStyled (Dec 2026 report). */
+.markdown-body :deep(h1),
+.markdown-body :deep(h2),
+.markdown-body :deep(h3) {
+  font-weight: 700;
+  margin: 0.75rem 0 0.375rem;
+}
+.markdown-body :deep(h1) {
+  font-size: 1.25rem;
+}
+.markdown-body :deep(h2) {
+  font-size: 1.125rem;
+}
+.markdown-body :deep(h3) {
+  font-size: 1rem;
+}
+.markdown-body :deep(p) {
+  margin: 0.375rem 0;
+}
+.markdown-body :deep(ul),
+.markdown-body :deep(ol) {
+  margin: 0.375rem 0 0.375rem 1.25rem;
+}
+.markdown-body :deep(ul) {
+  list-style: disc;
+}
+.markdown-body :deep(ol) {
+  list-style: decimal;
+}
+.markdown-body :deep(blockquote) {
+  border-left: 3px solid var(--ui-border-accented);
+  padding-left: 0.75rem;
+  color: var(--ui-text-muted);
+  margin: 0.5rem 0;
+}
+.markdown-body :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+  font-size: 0.875rem;
+}
+.markdown-body :deep(th),
+.markdown-body :deep(td) {
+  border: 1px solid var(--ui-border);
+  padding: 0.375rem 0.625rem;
+  text-align: left;
+}
+.markdown-body :deep(th) {
+  font-weight: 600;
+}
+.markdown-body :deep(code) {
+  font-family: ui-monospace, monospace;
+  font-size: 0.875em;
+  background: var(--ui-bg-muted);
+  border-radius: 4px;
+  padding: 0.1em 0.3em;
+}
+.markdown-body :deep(pre) {
+  background: var(--ui-bg-muted);
+  border-radius: 6px;
+  padding: 0.75rem;
+  overflow-x: auto;
+  margin: 0.5rem 0;
+}
+</style>

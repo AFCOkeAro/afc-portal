@@ -145,6 +145,12 @@ function blankSession() {
   }
 }
 const newSession = ref(blankSession())
+const showSessionForm = ref(false)
+const sessionConcurrent = ref(false)
+function submitSessionModal(): void {
+  if (sessionConcurrent.value) void createConcurrentSessions()
+  else void createSession()
+}
 const sessionSaving = ref(false)
 const sessionError = ref('')
 /** Portal schedule views: table first, day-grouped cards, or a Kanban of venues. */
@@ -442,6 +448,7 @@ async function createConcurrentSessions(): Promise<void> {
     concurrentForm.session_date = ''
     concurrentForm.start_time = ''
     concurrentForm.end_time = ''
+    showSessionForm.value = false
     await loadSessions()
   } catch (cause) {
     concurrentError.value =
@@ -499,6 +506,7 @@ async function createSession(): Promise<void> {
       headcount_children: 0,
     })
     newSession.value = blankSession()
+    showSessionForm.value = false
     await loadSessions()
   } catch (cause) {
     sessionError.value =
@@ -974,7 +982,7 @@ onMounted(() => {
                       :items="speakerMultiOptions"
                       value-key="value"
                       multiple
-                      placeholder="No speaker"
+                      placeholder="Add a person…"
                       class="w-full"
                     />
                   </UFormField>
@@ -1181,7 +1189,7 @@ onMounted(() => {
                       :items="speakerMultiOptions"
                       value-key="value"
                       multiple
-                      placeholder="No speaker"
+                      placeholder="Add a person…"
                       class="w-full"
                     />
                   </UFormField>
@@ -1201,157 +1209,167 @@ onMounted(() => {
         </div>
       </template>
     </div>
-    <UCard v-if="props.canEdit" class="mt-4">
-      <template #header>
-        <h3 class="font-semibold">Add a session</h3>
-      </template>
-      <div class="flex flex-wrap items-end gap-2">
-        <UFormField label="Date" class="w-40">
-          <UInput v-model="newSession.session_date" type="date" class="w-full" />
-        </UFormField>
-        <UFormField label="Type" class="w-40">
-          <USelect
-            v-model="newSession.session_type"
-            :items="
-              SESSION_TYPE_OPTIONS.map((type: string) => ({
-                label: sessionTypeLabel(type),
-                value: type,
-              }))
-            "
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Name" class="min-w-48 flex-1">
-          <UInput
-            v-model="newSession.session_name"
-            placeholder="e.g. Day 2 — Morning"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Starts" class="w-32">
-          <UInput v-model="newSession.start_time" type="time" class="w-full" />
-        </UFormField>
-        <UFormField label="Ends" class="w-32">
-          <UInput v-model="newSession.end_time" type="time" class="w-full" />
-        </UFormField>
-        <UFormField label="Venue / room" class="w-48">
-          <UInput
-            v-model="newSession.venue"
-            list="schedule-venues"
-            placeholder="e.g. Main hall / Room 1"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField
-          label="Join link"
-          class="w-56"
-          hint="Hybrid breakout only; blank for a single hall."
-        >
-          <UInput v-model="newSession.join_url" type="url" class="w-full" />
-        </UFormField>
-        <UFormField label="Speakers" class="w-64">
-          <USelectMenu
-            v-model="newSession.speakers"
-            :items="speakerMultiOptions"
-            value-key="value"
-            multiple
-            placeholder="No speaker"
-            class="w-full"
-          />
-        </UFormField>
-        <UButton
-          label="Add session"
-          icon="i-lucide-plus"
-          :loading="sessionSaving"
-          @click="createSession"
-        />
-      </div>
-      <datalist id="schedule-venues">
-        <option v-for="venue in venueOptions" :key="venue" :value="venue" />
-      </datalist>
-      <p v-if="sessionError !== ''" class="mt-2 text-sm text-red-600">
-        {{ sessionError }}
-      </p>
-    </UCard>
+    <div v-if="props.canEdit" class="mt-4 flex justify-end">
+      <UButton
+        size="sm"
+        icon="i-lucide-plus"
+        label="Add session"
+        @click="showSessionForm = true"
+      />
+    </div>
 
-    <UCard v-if="props.canEdit" class="mt-4">
-      <template #header>
-        <h3 class="font-semibold">Add concurrent sessions</h3>
-        <p class="text-xs text-gray-500">
-          Same date and time; give each breakout its own name and venue.
-        </p>
-      </template>
-      <div class="grid gap-2 sm:grid-cols-4">
-        <UFormField label="Date">
-          <UInput v-model="concurrentForm.session_date" type="date" class="w-full" />
-        </UFormField>
-        <UFormField label="Starts">
-          <UInput v-model="concurrentForm.start_time" type="time" class="w-full" />
-        </UFormField>
-        <UFormField label="Ends">
-          <UInput v-model="concurrentForm.end_time" type="time" class="w-full" />
-        </UFormField>
-        <UFormField label="Type">
-          <USelect
-            v-model="concurrentForm.session_type"
-            :items="
-              SESSION_TYPE_OPTIONS.map((type: string) => ({
-                label: sessionTypeLabel(type),
-                value: type,
-              }))
-            "
-            class="w-full"
-          />
-        </UFormField>
-      </div>
-      <div class="mt-3 space-y-2">
-        <div
-          v-for="(row, index) in concurrentRows"
-          :key="index"
-          class="grid gap-2 sm:grid-cols-[1.2fr_1fr_1fr_auto]"
+    <UModal v-if="props.canEdit" v-model:open="showSessionForm" title="Add a session">
+      <template #body>
+        <UFormField
+          label="Concurrent sessions"
+          hint="On = several breakouts at the same date and time, each with its own venue."
+          class="mb-3"
         >
-          <UInput v-model="row.name" placeholder="Session name" class="w-full" />
-          <UInput
-            v-model="row.venue"
-            list="schedule-venues"
-            placeholder="Venue / room"
-            class="w-full"
-          />
-          <USelectMenu
-            v-model="row.speakers"
-            :items="speakerMultiOptions"
-            value-key="value"
-            multiple
-            placeholder="Speakers"
-            class="w-full"
-          />
-          <UButton
-            icon="i-lucide-trash-2"
-            color="neutral"
-            variant="ghost"
-            :disabled="concurrentRows.length <= 1"
-            @click="removeConcurrentRow(index)"
-          />
+          <USwitch v-model="sessionConcurrent" />
+        </UFormField>
+        <div v-if="!sessionConcurrent">
+          <div class="flex flex-wrap items-end gap-2">
+            <UFormField label="Date" class="w-40">
+              <UInput v-model="newSession.session_date" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Type" class="w-40">
+              <USelect
+                v-model="newSession.session_type"
+                :items="
+                  SESSION_TYPE_OPTIONS.map((type: string) => ({
+                    label: sessionTypeLabel(type),
+                    value: type,
+                  }))
+                "
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Name" class="min-w-48 flex-1">
+              <UInput
+                v-model="newSession.session_name"
+                placeholder="e.g. Day 2 — Morning"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Starts" class="w-32">
+              <UInput v-model="newSession.start_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Ends" class="w-32">
+              <UInput v-model="newSession.end_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Venue / room" class="w-48">
+              <UInput
+                v-model="newSession.venue"
+                list="schedule-venues"
+                placeholder="e.g. Main hall / Room 1"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Join link"
+              class="w-56"
+              hint="Hybrid breakout only; blank for a single hall."
+            >
+              <UInput v-model="newSession.join_url" type="url" class="w-full" />
+            </UFormField>
+            <UFormField label="Speakers" class="w-64">
+              <USelectMenu
+                v-model="newSession.speakers"
+                :items="speakerMultiOptions"
+                value-key="value"
+                multiple
+                placeholder="Add a person…"
+                class="w-full"
+              />
+            </UFormField>
+            <UButton
+              label="Add session"
+              icon="i-lucide-plus"
+              :loading="sessionSaving"
+              @click="submitSessionModal"
+            />
+          </div>
+          <datalist id="schedule-venues">
+            <option v-for="venue in venueOptions" :key="venue" :value="venue" />
+          </datalist>
+          <p v-if="sessionError !== ''" class="mt-2 text-sm text-red-600">
+            {{ sessionError }}
+          </p>
         </div>
-      </div>
-      <div class="mt-3 flex flex-wrap items-center gap-2">
-        <UButton
-          label="Add another row"
-          icon="i-lucide-plus"
-          color="neutral"
-          variant="outline"
-          @click="addConcurrentRow"
-        />
-        <UButton
-          label="Create sessions"
-          icon="i-lucide-calendar-plus"
-          :loading="concurrentSaving"
-          @click="createConcurrentSessions"
-        />
-      </div>
-      <p v-if="concurrentError !== ''" class="mt-2 text-sm text-red-600">
-        {{ concurrentError }}
-      </p>
-    </UCard>
+        <div v-else>
+          <div class="grid gap-2 sm:grid-cols-4">
+            <UFormField label="Date">
+              <UInput v-model="concurrentForm.session_date" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Starts">
+              <UInput v-model="concurrentForm.start_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Ends">
+              <UInput v-model="concurrentForm.end_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Type">
+              <USelect
+                v-model="concurrentForm.session_type"
+                :items="
+                  SESSION_TYPE_OPTIONS.map((type: string) => ({
+                    label: sessionTypeLabel(type),
+                    value: type,
+                  }))
+                "
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <div class="mt-3 space-y-2">
+            <div
+              v-for="(row, index) in concurrentRows"
+              :key="index"
+              class="grid gap-2 sm:grid-cols-[1.2fr_1fr_1fr_auto]"
+            >
+              <UInput v-model="row.name" placeholder="Session name" class="w-full" />
+              <UInput
+                v-model="row.venue"
+                list="schedule-venues"
+                placeholder="Venue / room"
+                class="w-full"
+              />
+              <USelectMenu
+                v-model="row.speakers"
+                :items="speakerMultiOptions"
+                value-key="value"
+                multiple
+                placeholder="Add a person…"
+                class="w-full"
+              />
+              <UButton
+                icon="i-lucide-trash-2"
+                color="neutral"
+                variant="ghost"
+                :disabled="concurrentRows.length <= 1"
+                @click="removeConcurrentRow(index)"
+              />
+            </div>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <UButton
+              label="Add another row"
+              icon="i-lucide-plus"
+              color="neutral"
+              variant="outline"
+              @click="addConcurrentRow"
+            />
+            <UButton
+              label="Create sessions"
+              icon="i-lucide-calendar-plus"
+              :loading="concurrentSaving"
+              @click="createConcurrentSessions"
+            />
+          </div>
+          <p v-if="concurrentError !== ''" class="mt-2 text-sm text-red-600">
+            {{ concurrentError }}
+          </p>
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
