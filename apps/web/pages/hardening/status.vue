@@ -41,6 +41,45 @@ const pauseResult = ref<{
   announcement: { title: string; body: string }
 } | null>(null)
 const reason = ref('suspected wrong template — pause-all single action (AFC-525)')
+
+/** Telegram pastor report status (Dec 2026): configured by env on the
+ *  server (NUXT_TELEGRAM_*), never entered here — this card only reports
+ *  readiness and can send a test message to every destination. */
+interface TelegramStatus {
+  configured: boolean
+  tokenSet: boolean
+  pastorCount: number
+  hasOpsChat: boolean
+  destinationCount: number
+  destinationHint: string | null
+}
+const { data: telegramStatus, refresh: refreshTelegram } = await useAsyncData(
+  'hardening-telegram-status',
+  () => api.get<{ data: TelegramStatus }>('/api/admin/telegram-status'),
+)
+const telegramSending = ref(false)
+const telegramTestResult = ref<string | null>(null)
+const telegramTestError = ref<string | null>(null)
+async function sendTelegramTest(): Promise<void> {
+  telegramSending.value = true
+  telegramTestResult.value = null
+  telegramTestError.value = null
+  try {
+    const res = await api.post<{ data: { sent: number; failed: number } }>(
+      '/api/admin/telegram-test',
+    )
+    telegramTestResult.value =
+      `Test sent to ${res.data.sent} chat(s)` +
+      (res.data.failed > 0 ? `, ${res.data.failed} failed` : '') +
+      '.'
+    await refreshTelegram()
+  } catch (err) {
+    telegramTestError.value =
+      err instanceof Error ? err.message : 'Could not send the Telegram test.'
+  } finally {
+    telegramSending.value = false
+  }
+}
 const disableChannels = ref(false)
 
 async function pauseAll(): Promise<void> {
@@ -205,6 +244,91 @@ async function pauseAll(): Promise<void> {
           />
         </UCard>
       </PermissionGate>
+
+      <UCard class="mt-4">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-semibold" tabindex="-1">Telegram pastor report</h2>
+            <UBadge
+              :color="telegramStatus?.configured ? 'success' : 'warning'"
+              variant="subtle"
+            >
+              {{ telegramStatus?.configured ? 'Configured' : 'Not configured' }}
+            </UBadge>
+          </div>
+        </template>
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          Daily 06:00 report to each pastor's personal Telegram chat (Sunday: the
+          next-7-days celebrations edition). The bot token and chat ids live in the server
+          environment only — never type them into this page.
+        </p>
+        <div v-if="telegramStatus" class="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+          <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+            <p class="font-bold">{{ telegramStatus.tokenSet ? 'Set' : 'Missing' }}</p>
+            <p class="text-xs text-gray-500">Bot token (NUXT_TELEGRAM_BOT_TOKEN)</p>
+          </div>
+          <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+            <p class="font-bold tabular-nums">{{ telegramStatus.pastorCount }}</p>
+            <p class="text-xs text-gray-500">Pastor chat ids configured</p>
+          </div>
+          <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+            <p class="font-bold">{{ telegramStatus.hasOpsChat ? 'Yes' : 'No' }}</p>
+            <p class="text-xs text-gray-500">Ops/reporting chat also receives it</p>
+          </div>
+        </div>
+        <p v-else-if="pending" class="mt-3 text-sm text-gray-500">Checking…</p>
+        <ol
+          class="mt-3 list-decimal space-y-1 pl-5 text-sm text-gray-600 dark:text-gray-300"
+        >
+          <li>
+            In Telegram, message <strong>@BotFather</strong> → <code>/newbot</code> → copy
+            the token.
+          </li>
+          <li>
+            Each pastor opens the bot and sends <code>/start</code>, then reads their chat
+            id from <code>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code>.
+          </li>
+          <li>
+            On the server add <code>NUXT_TELEGRAM_BOT_TOKEN</code> and
+            <code>NUXT_TELEGRAM_PASTOR_CHAT_IDS</code> (comma-separated ids) to the web
+            environment, create <code>/etc/afc-telegram.env</code> on CT106, and recreate
+            the web container.
+          </li>
+        </ol>
+        <UAlert
+          v-if="telegramTestError"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          title="Telegram test failed"
+          :description="telegramTestError"
+        />
+        <UAlert
+          v-if="telegramTestResult"
+          class="mt-3"
+          color="success"
+          variant="subtle"
+          :description="telegramTestResult"
+        />
+        <div class="mt-3 flex gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-send"
+            label="Send test message"
+            :loading="telegramSending"
+            :disabled="!telegramStatus?.configured"
+            @click="sendTelegramTest"
+          />
+          <UButton
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-refresh-cw"
+            label="Refresh status"
+            @click="refreshTelegram()"
+          />
+        </div>
+      </UCard>
     </div>
   </div>
 </template>

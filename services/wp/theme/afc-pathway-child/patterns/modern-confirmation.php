@@ -11,8 +11,13 @@ $afc_status = isset( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status
 $afc_ref    = isset( $_GET['ref'] ) ? (string) wp_unslash( $_GET['ref'] ) : '';
 // Server-render the ticket facts so the code (and QR) survive a blocked
 // confirmation script: same shape the JS sets on load, escaped the same way.
-$afc_has_code = in_array( $afc_status, array( 'success', 'waitlisted' ), true )
+$afc_has_code = in_array( $afc_status, array( 'success', 'waitlisted', 'confirmed' ), true )
 	&& 1 === preg_match( '/^[A-Za-z0-9._-]{1,64}$/', $afc_ref );
+// Successful registrations see Invite-a-friend + Flyer immediately, even
+// if the confirmation script or its context fetch fails (Dec 2026: the
+// hardcoded hidden attribute left them invisible whenever JS hiccuped).
+// The script still hides them again for genuinely unknown ticket codes.
+$afc_sections_hidden = $afc_has_code ? '' : ' hidden';
 $afc_ticket_code = $afc_has_code ? $afc_ref : '';
 $afc_qr_src = $afc_has_code
 	? $afc_api . '/api/tickets/qr/' . rawurlencode( $afc_ticket_code )
@@ -86,7 +91,7 @@ $afc_qr_src = $afc_has_code
           </div>
         </section>
 
-        <section class="confirm-card" id="afc-invite-card" data-requires-ticket hidden>
+        <section class="confirm-card" id="afc-invite-card" data-requires-ticket<?php echo $afc_sections_hidden; ?>>
           <div class="confirm-card__head">
             <div>
               <p class="afc-label afc-label--muted">Bring a friend</p>
@@ -154,7 +159,7 @@ $afc_qr_src = $afc_has_code
           <p class="afc-meta">Personal WhatsApp opens your app; Church WhatsApp sends from Apostolic Faith Church. Email invites are sent by the church.</p>
         </section>
 
-        <section class="confirm-card" id="afc-flyer-card" data-requires-ticket hidden>
+        <section class="confirm-card" id="afc-flyer-card" data-requires-ticket<?php echo $afc_sections_hidden; ?>>
           <div class="confirm-card__head">
             <div>
               <p class="afc-label afc-label--muted">Share the moment</p>

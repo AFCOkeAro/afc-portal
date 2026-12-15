@@ -2859,7 +2859,7 @@ async function loadTeams(): Promise<void> {
 watch(
   tab,
   (next: TabId) => {
-    if (next === 'checkin') void loadHandouts()
+    if (next === 'materials') void loadHandouts()
     if (next === 'checkin' && canDevices.value) {
       void loadDevices()
     }
@@ -4088,16 +4088,22 @@ watch(
         </UCard>
 
         <div v-if="canExpenses" class="mt-4 grid gap-4 xl:grid-cols-2">
-          <UCard>
+          <UCard id="expenses-by-category">
             <template #header>
               <div class="flex items-start justify-between gap-2">
                 <div>
                   <h2 class="text-sm font-semibold">Expenses by category</h2>
                   <p class="text-xs text-gray-500">Recorded spend for this programme.</p>
                 </div>
-                <UBadge color="neutral" variant="subtle">
-                  {{ formatMoney(expenseTotal) }} {{ event.currency ?? '' }}
-                </UBadge>
+                <div class="flex items-center gap-2">
+                  <CopyImageButton
+                    target-id="expenses-by-category"
+                    file-name="expenses-by-category.png"
+                  />
+                  <UBadge color="neutral" variant="subtle">
+                    {{ formatMoney(expenseTotal) }} {{ event.currency ?? '' }}
+                  </UBadge>
+                </div>
               </div>
             </template>
             <EmptyState
@@ -5227,58 +5233,6 @@ watch(
               </li>
             </ul>
           </UCard>
-          <UCard>
-            <template #header>
-              <div class="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 class="text-sm font-semibold">Session handouts</h2>
-                  <p class="text-xs text-gray-500">
-                    Resources linked to this event’s sessions. They are managed on the
-                    Resources tab and shown here for the check-in desk.
-                  </p>
-                </div>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  label="Open Resources"
-                  @click="goTab('materials')"
-                />
-              </div>
-            </template>
-            <p v-if="handoutsPending" class="py-4 text-center text-sm text-gray-500">
-              Loading handouts…
-            </p>
-            <EmptyState
-              v-else-if="handouts.length === 0"
-              title="No session handouts"
-              description="Link a resource to a session on the Resources tab and it appears here for handout."
-            />
-            <ul v-else class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
-              <li
-                v-for="item in handouts"
-                :key="item.id"
-                class="flex items-center gap-2 py-2"
-              >
-                <span class="min-w-0 flex-1 truncate font-medium" :title="item.title">{{
-                  item.title
-                }}</span>
-                <span class="hidden text-xs text-gray-500 sm:inline">{{
-                  item.session_name ?? 'Session'
-                }}</span>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-external-link"
-                  label="Open"
-                  :to="handoutHref(item)"
-                  target="_blank"
-                  rel="noopener"
-                />
-              </li>
-            </ul>
-          </UCard>
         </div>
 
         <!-- Devices registry merged into Check-in (owner request): the
@@ -6073,14 +6027,22 @@ watch(
                     Sex is known only where the registration links a membership record.
                   </p>
                 </UCard>
-                <UCard v-if="dash.byBranch?.length">
+                <UCard v-if="dash.byBranch?.length" id="reg-by-branch">
                   <template #header>
-                    <h4 class="text-sm font-semibold">Registrations by branch</h4>
-                    <p class="text-xs text-gray-500">
-                      Male / female per type. Sex is known only where the registration
-                      links a membership record; unlinked rows count in the segment total
-                      only.
-                    </p>
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 class="text-sm font-semibold">Registrations by branch</h4>
+                        <p class="text-xs text-gray-500">
+                          Male / female per type. Sex is known only where the registration
+                          links a membership record; unlinked rows count in the segment
+                          total only.
+                        </p>
+                      </div>
+                      <CopyImageButton
+                        target-id="reg-by-branch"
+                        file-name="registrations-by-branch.png"
+                      />
+                    </div>
                   </template>
                   <div class="overflow-x-auto">
                     <table class="min-w-full text-left text-sm">
@@ -6164,11 +6126,17 @@ watch(
                   Based on ticket check-ins. Session headcounts are recorded below.
                 </p>
               </div>
-              <UBadge color="neutral" variant="subtle">
-                {{ attendanceBreakdownTotals.total }} checked in
-              </UBadge>
+              <div class="flex items-center gap-2">
+                <UBadge color="neutral" variant="subtle">
+                  {{ attendanceBreakdownTotals.total }} checked in
+                </UBadge>
+                <CopyImageButton
+                  target-id="attendance-breakdown"
+                  file-name="attendance-breakdown.png"
+                />
+              </div>
             </div>
-            <div class="mt-3 overflow-x-auto">
+            <div id="attendance-breakdown" class="mt-3 overflow-x-auto">
               <table class="min-w-full text-left text-sm">
                 <thead>
                   <tr class="border-b border-gray-200 dark:border-gray-800">
@@ -6667,6 +6635,58 @@ watch(
             />
           </EmptyState>
         </UCard>
+        <UCard>
+          <template #header>
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">Session handouts</h2>
+                <p class="text-xs text-gray-500">
+                  Resources linked to this event’s sessions, for handout at check-in desk
+                  or in session.
+                </p>
+              </div>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                label="Open Resources"
+                @click="goTab('materials')"
+              />
+            </div>
+          </template>
+          <p v-if="handoutsPending" class="py-4 text-center text-sm text-gray-500">
+            Loading handouts…
+          </p>
+          <EmptyState
+            v-else-if="handouts.length === 0"
+            title="No session handouts"
+            description="Link a resource to a session on the Resources tab and it appears here for handout."
+          />
+          <ul v-else class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+            <li
+              v-for="item in handouts"
+              :key="item.id"
+              class="flex items-center gap-2 py-2"
+            >
+              <span class="min-w-0 flex-1 truncate font-medium" :title="item.title">{{
+                item.title
+              }}</span>
+              <span class="hidden text-xs text-gray-500 sm:inline">{{
+                item.session_name ?? 'Session'
+              }}</span>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-external-link"
+                label="Open"
+                :to="handoutHref(item)"
+                target="_blank"
+                rel="noopener"
+              />
+            </li>
+          </ul>
+        </UCard>
       </section>
 
       <!-- PLANNING: minutes (Markdown) and the task board -->
@@ -6868,8 +6888,14 @@ watch(
              the excess still to retire back. Amounts fold client-side
              from the three ledgers; hidden for roles that cannot see
              amounts, exactly like the expense totals. -->
-        <UCard v-if="expenseAmountVisible" class="mb-3">
-          <h3 class="text-sm font-semibold">Money overview</h3>
+        <UCard v-if="expenseAmountVisible" class="mb-3" id="finance-overview">
+          <div class="flex items-start justify-between gap-2">
+            <h3 class="text-sm font-semibold">Money overview</h3>
+            <CopyImageButton
+              target-id="finance-overview"
+              file-name="money-overview.png"
+            />
+          </div>
           <div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
             <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
               <p class="text-xl font-bold tabular-nums">{{ formatMoney(incomeTotal) }}</p>
@@ -7212,8 +7238,14 @@ watch(
 
         <!-- Budget vs actual (AFC-825): per-category plan against summed
           spend. Bars read actual/budget; revision = record again. -->
-        <UCard class="mb-3">
-          <h3 class="text-sm font-semibold">Budget vs actual</h3>
+        <UCard class="mb-3" id="budget-vs-actual">
+          <div class="flex items-start justify-between gap-2">
+            <h3 class="text-sm font-semibold">Budget vs actual</h3>
+            <CopyImageButton
+              target-id="budget-vs-actual"
+              file-name="budget-vs-actual.png"
+            />
+          </div>
           <p class="mt-1 text-xs text-gray-500">
             Feeding, Publicity and Transportation are the default lines. Pick another
             category in the form below to add it.

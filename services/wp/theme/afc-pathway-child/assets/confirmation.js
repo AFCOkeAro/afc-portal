@@ -78,6 +78,14 @@
   var ticketCard = document.getElementById('afc-ticket-card')
   var inviteCard = document.getElementById('afc-invite-card')
   var flyerCard = document.getElementById('afc-flyer-card')
+  // Fail-visible (Dec 2026): a valid ticket code shows Invite + Flyer from
+  // the first executable line, so no later hiccup can strand a successful
+  // registration without them. Genuinely unknown codes are hidden again
+  // by the context 404 path (showTicketNotFound).
+  if (hasCode) {
+    if (inviteCard) inviteCard.hidden = false
+    if (flyerCard) flyerCard.hidden = false
+  }
   var qrImg = document.getElementById('afc-confirm-qr')
   var qrPlaceholder = document.getElementById('afc-qr-placeholder')
   var calendarLink = document.getElementById('afc-calendar-link')
