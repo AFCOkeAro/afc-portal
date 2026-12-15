@@ -62,7 +62,9 @@ export default defineEventHandler(async (event) => {
 
   const { data, meta } = await listItems<Record<string, unknown>>(event, scope, 'tasks', {
     filter: {
-      ...officeBranchScope(scope),
+      // Related-scoped reads (event Planning) follow the related record,
+      // not the branch scope — area-wide event tasks are branchless.
+      ...(relatedId ? {} : officeBranchScope(scope)),
       ...(statuses ? { status: { _in: statuses } } : {}),
       ...(mine ? { assignee_user: { _eq: scope.session.user.id } } : {}),
       ...(effectiveBranches ? { branch: { _in: effectiveBranches } } : {}),
