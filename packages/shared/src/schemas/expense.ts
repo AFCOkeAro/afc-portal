@@ -262,40 +262,22 @@ export function toSettlementPayload(
  * from the people register); holder_person links the register row when
  * one was picked. Branch/zone/recorded_by are route-stamped.
  */
-export const allocationFormSchema = z
-  .object({
-    holder_person: uuidSchema.nullable().optional(),
-    holder_label: z
-      .string()
-      .trim()
-      .min(1, 'Name the team leader holding the funds')
-      .max(160),
-    source: z.enum(EXPENSE_FUNDING_SOURCES),
-    source_other_label: optionalText(120),
-    amount: positiveMoneySchema,
-    currency: z.enum(EXPENSE_CURRENCIES).default('NGN'),
-    purpose: z.string().trim().min(1, 'Say what the funds are for').max(200),
-    allocated_on: dateSchema,
-    reference: optionalText(120),
-    notes: optionalNote(),
-  })
-  .superRefine((form, ctx) => {
-    if (form.source === 'other') {
-      if (!form.source_other_label || form.source_other_label.trim() === '') {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['source_other_label'],
-          message: 'Describe the source when it is Other',
-        })
-      }
-    } else if (form.source_other_label !== undefined) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['source_other_label'],
-        message: 'Only Other allocations carry a description',
-      })
-    }
-  })
+export const allocationFormSchema = z.object({
+  holder_person: uuidSchema.nullable().optional(),
+  holder_label: z
+    .string()
+    .trim()
+    .min(1, 'Name the team leader holding the funds')
+    .max(160),
+  amount: positiveMoneySchema,
+  currency: z.enum(EXPENSE_CURRENCIES).default('NGN'),
+  purpose: z.string().trim().min(1, 'Say what the funds are for').max(200),
+  allocated_on: dateSchema,
+  /** Evidence file id (0171), uploaded before the create via the expense upload route. */
+  attachment_id: uuidSchema.nullable().optional(),
+  reference: optionalText(120),
+  notes: optionalNote(),
+})
 
 export type AllocationForm = z.infer<typeof allocationFormSchema>
 
@@ -306,8 +288,7 @@ export function toAllocationPayload(
   return {
     holder_person: form.holder_person ?? null,
     holder_label: form.holder_label,
-    source: form.source,
-    source_other_label: form.source_other_label ?? null,
+    attachment_id: form.attachment_id ?? null,
     amount: form.amount,
     currency: form.currency,
     purpose: form.purpose,

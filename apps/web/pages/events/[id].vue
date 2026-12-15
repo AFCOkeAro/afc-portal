@@ -3130,8 +3130,6 @@ const showAllocationForm = ref(false)
 const allocations = ref<EventAllocationRow[]>([])
 const allocationForm = ref({
   holder_label: '',
-  source: 'parent_church',
-  source_other_label: '',
   amount: '',
   currency: 'NGN',
   purpose: '',
@@ -3139,6 +3137,14 @@ const allocationForm = ref({
   reference: '',
   notes: '',
 })
+const allocationEvidenceFile = ref<File | null>(null)
+const allocationEvidenceName = ref('')
+function pickAllocationEvidence(target: EventTarget | null): void {
+  const files = (target as HTMLInputElement | null)?.files
+  const first = files && files.length > 0 ? files[0] : null
+  allocationEvidenceFile.value = first
+  allocationEvidenceName.value = first?.name ?? ''
+}
 const allocationFieldErrors = ref<Record<string, string>>({})
 const savingAllocation = ref(false)
 const allocationError = ref('')
@@ -3393,12 +3399,19 @@ async function submitAllocation(): Promise<void> {
   savingAllocation.value = true
   const todayISO = new Date().toISOString().slice(0, 10)
   try {
+    let attachmentId: string | undefined
+    if (allocationEvidenceFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', allocationEvidenceFile.value)
+      const uploaded = await api.post<{ data: { id: string } }>(
+        `/api/events/${id}/expenses/upload`,
+        uploadBody,
+      )
+      attachmentId = uploaded.data.id
+    }
     await api.post(`/api/events/${id}/allocations`, {
       holder_label: allocationForm.value.holder_label,
-      source: allocationForm.value.source,
-      ...(allocationForm.value.source === 'other'
-        ? { source_other_label: allocationForm.value.source_other_label }
-        : {}),
+      ...(attachmentId ? { attachment_id: attachmentId } : {}),
       amount: allocationForm.value.amount,
       currency: allocationForm.value.currency,
       purpose: allocationForm.value.purpose,
@@ -3408,10 +3421,10 @@ async function submitAllocation(): Promise<void> {
         : {}),
       ...(allocationForm.value.notes ? { notes: allocationForm.value.notes } : {}),
     })
+    allocationEvidenceFile.value = null
+    allocationEvidenceName.value = ''
     allocationForm.value = {
       holder_label: '',
-      source: allocationForm.value.source,
-      source_other_label: '',
       amount: '',
       currency: allocationForm.value.currency,
       purpose: '',
@@ -3548,6 +3561,7 @@ const budgetVariance = computed(() => {
       return {
         key: cat.key,
         label: cat.label,
+        lineId: planned ? String(planned.id) : null,
         budget,
         actual,
         left: budget === null ? null : budget - actual,
@@ -3566,6 +3580,25 @@ const budgetVariance = computed(() => {
         line.actual > 0,
     )
 })
+
+const budgetDeleting = ref<string | null>(null)
+/** Remove the latest budget line for a category (Dec 2026): the category
+ *  leaves the budget entirely; recorded spend against it stays. */
+async function removeBudgetLine(lineId: string): Promise<void> {
+  budgetDeleting.value = lineId
+  budgetError.value = ''
+  try {
+    await api.remove(`/api/events/${id}/budgets/${lineId}`)
+    await loadBudgets()
+  } catch (cause) {
+    budgetError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not remove that budget line.'
+  } finally {
+    budgetDeleting.value = null
+  }
+}
 
 async function submitBudget(): Promise<void> {
   budgetError.value = ''
@@ -3702,7 +3735,6 @@ async function submitExpense(): Promise<void> {
     category_other_label: expenseForm.value.category_other_label || undefined,
     amount: expenseForm.value.amount,
     currency: expenseForm.value.currency,
-    funding_source: expenseForm.value.funding_source,
     allocation_id: expenseForm.value.allocation_id || undefined,
     spent_on: expenseForm.value.spent_on,
     notes: expenseForm.value.notes || undefined,
@@ -3746,7 +3778,6 @@ async function submitExpense(): Promise<void> {
         : {}),
       amount: parsed.data.amount,
       currency: parsed.data.currency,
-      funding_source: parsed.data.funding_source,
       ...(parsed.data.allocation_id ? { allocation_id: parsed.data.allocation_id } : {}),
       spent_on: parsed.data.spent_on,
       ...(parsed.data.notes ? { notes: parsed.data.notes } : {}),
@@ -7057,10 +7088,16 @@ watch(
               file-name="money-overview.png"
             />
           </div>
-          <div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
             <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
               <p class="text-xl font-bold tabular-nums">{{ formatMoney(incomeTotal) }}</p>
               <p class="text-xs text-gray-500">Income received</p>
+            </div>
+            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <p class="text-xl font-bold tabular-nums">
+                {{ formatMoney(budgetTotals.planned) }}
+              </p>
+              <p class="text-xs text-gray-500">Total budget planned</p>
             </div>
             <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
               <p class="text-xl font-bold tabular-nums">{{ formatMoney(spentTotal) }}</p>
@@ -7167,8 +7204,7 @@ watch(
               >
                 <th class="py-1.5 pr-2 font-medium">Source</th>
                 <th class="py-1.5 pr-2 text-right font-medium">Received</th>
-                <th class="py-1.5 pr-2 text-right font-medium">Spent</th>
-                <th class="py-1.5 text-right font-medium">Balance</th>
+                <th class="py-1.5 text-right font-medium">Share</th>
               </tr>
             </thead>
             <tbody>
@@ -7181,14 +7217,10 @@ watch(
                 <td class="py-1.5 pr-2 text-right tabular-nums">
                   {{ formatMoney(row.received) }}
                 </td>
-                <td class="py-1.5 pr-2 text-right tabular-nums">
-                  {{ formatMoney(row.spent) }}
-                </td>
-                <td
-                  class="py-1.5 text-right tabular-nums"
-                  :class="row.balance < 0 ? 'text-red-600 dark:text-red-400' : ''"
-                >
-                  {{ formatMoney(row.balance) }}
+                <td class="py-1.5 text-right tabular-nums">
+                  {{
+                    incomeTotal > 0 ? Math.round((row.received / incomeTotal) * 100) : 0
+                  }}%
                 </td>
               </tr>
             </tbody>
@@ -7216,7 +7248,7 @@ watch(
                 <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
                   <th class="px-3 py-2 font-medium">Leader</th>
                   <th class="px-3 py-2 font-medium">Purpose</th>
-                  <th class="px-3 py-2 font-medium">Source</th>
+                  <th class="px-3 py-2 font-medium">Evidence</th>
                   <th class="px-3 py-2 font-medium">Allocated</th>
                   <th class="px-3 py-2 font-medium">Spent</th>
                   <th class="px-3 py-2 font-medium">Left</th>
@@ -7228,12 +7260,19 @@ watch(
                   <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
                     {{ row.purpose }}
                   </td>
-                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                    {{
-                      row.source === 'other' && row.source_other_label
-                        ? row.source_other_label
-                        : sourceLabelOf(String(row.source))
-                    }}
+                  <td class="px-3 py-2">
+                    <UButton
+                      v-if="row.attachment_id"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-paperclip"
+                      label="View"
+                      :to="`/api/events/${id}/allocations/attachment?file=${row.attachment_id}`"
+                      target="_blank"
+                      rel="noopener"
+                    />
+                    <span v-else class="text-gray-400">—</span>
                   </td>
                   <td class="px-3 py-2 tabular-nums">{{ formatMoney(row.allocated) }}</td>
                   <td class="px-3 py-2 tabular-nums">{{ formatMoney(row.spent) }}</td>
@@ -7601,17 +7640,30 @@ watch(
                   {{ line.left === null ? '—' : line.left.toFixed(2) }}
                 </td>
                 <td class="py-2">
-                  <div
-                    class="h-2 min-w-16 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
-                  >
+                  <div class="flex items-center gap-2">
                     <div
-                      class="h-full rounded-full"
-                      :class="
-                        line.left !== null && line.left < 0
-                          ? 'bg-red-500'
-                          : 'bg-primary-500'
-                      "
-                      :style="{ width: `${line.pct}%` }"
+                      class="h-2 min-w-16 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+                    >
+                      <div
+                        class="h-full rounded-full"
+                        :class="
+                          line.left !== null && line.left < 0
+                            ? 'bg-red-500'
+                            : 'bg-primary-500'
+                        "
+                        :style="{ width: `${line.pct}%` }"
+                      />
+                    </div>
+                    <UButton
+                      v-if="line.lineId"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-trash-2"
+                      :loading="budgetDeleting === line.lineId"
+                      :aria-label="`Remove budget line for ${line.label}`"
+                      title="Remove this budget line"
+                      @click="removeBudgetLine(line.lineId)"
                     />
                   </div>
                 </td>
@@ -7754,20 +7806,19 @@ watch(
                   class="w-full"
                 />
               </UFormField>
-              <UFormField label="Source" :error="allocationFieldErrors.source">
-                <USelect
-                  v-model="allocationForm.source"
-                  :items="expenseFundingOptions"
-                  class="w-full"
-                />
-              </UFormField>
               <UFormField
-                v-if="allocationForm.source === 'other'"
-                label="Describe the source"
-                required
-                :error="allocationFieldErrors.source_other_label"
+                label="Evidence (transfer receipt, optional)"
+                :error="allocationFieldErrors.attachment_id"
               >
-                <UInput v-model="allocationForm.source_other_label" class="w-full" />
+                <UInput
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  class="w-full"
+                  @change="pickAllocationEvidence($event.target)"
+                />
+                <p v-if="allocationEvidenceName" class="mt-1 text-xs text-gray-500">
+                  Attached: {{ allocationEvidenceName }}
+                </p>
               </UFormField>
               <UFormField label="Amount released" :error="allocationFieldErrors.amount">
                 <UInput
@@ -8630,17 +8681,6 @@ watch(
               :error="expenseFieldErrors.category_other_label"
             >
               <UInput v-model="expenseForm.category_other_label" class="w-full" />
-            </UFormField>
-            <UFormField
-              label="Funded by"
-              required
-              :error="expenseFieldErrors.funding_source"
-            >
-              <USelect
-                v-model="expenseForm.funding_source"
-                :items="expenseFundingOptions"
-                class="w-full"
-              />
             </UFormField>
             <UFormField
               label="Drawn from allocation (optional)"

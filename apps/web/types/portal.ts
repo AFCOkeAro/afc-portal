@@ -369,8 +369,8 @@ export interface EventAllocationRow {
   zone: string | null
   holder_person: string | null
   holder_label: string
-  source: string
-  source_other_label: string | null
+  /** Evidence file id (0171); null when no receipt was attached. */
+  attachment_id?: string | null
   amount?: string | number | null
   currency: string
   purpose: string
