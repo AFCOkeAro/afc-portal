@@ -12,6 +12,8 @@ import type {
   BranchSummary,
   BudgetRow,
   EventDetail,
+  EventIncomeRow,
+  EventSettlementRow,
   EventRow,
   ExpenseRow,
   RegistrationRow,
@@ -2554,6 +2556,7 @@ onMounted(() => {
   void loadCheckinSessions()
   if (canAttendance.value) void loadUnitData()
   if (canExpenses.value) void loadExpenses()
+  if (canExpenses.value) void loadFinances()
   maybeStartDevicePolling()
 })
 
@@ -3020,11 +3023,9 @@ const expenseForm = ref({
   notes: '',
 })
 
-const expenseFundingOptions = [
-  { label: 'Parent church', value: 'parent_church' },
-  { label: 'Youth group', value: 'youth_group' },
-  { label: 'Individual', value: 'individual' },
-]
+const expenseFundingOptions = Object.entries(EXPENSE_FUNDING_SOURCE_LABELS).map(
+  ([value, label]) => ({ label, value }),
+)
 
 function expenseFundingLabel(row: ExpenseRow): string {
   const key = String(row.funding_source ?? 'parent_church')
@@ -3117,6 +3118,244 @@ const expenseTotal = computed(() =>
     0,
   ),
 )
+
+/* ---------- Income + excess retirement (0169) ---------- */
+const incomes = ref<EventIncomeRow[]>([])
+const settlements = ref<EventSettlementRow[]>([])
+const financePending = ref(false)
+const financeError = ref('')
+const incomeForm = ref({
+  source: 'parent_church',
+  source_other_label: '',
+  amount: '',
+  currency: 'NGN',
+  received_on: new Date().toISOString().slice(0, 10),
+  reference: '',
+  notes: '',
+})
+const incomeFieldErrors = ref<Record<string, string>>({})
+const savingIncome = ref(false)
+const incomeError = ref('')
+const settlementForm = ref({
+  retired_to: 'parent_church',
+  retired_to_label: '',
+  amount: '',
+  currency: 'NGN',
+  retired_on: new Date().toISOString().slice(0, 10),
+  reference: '',
+  notes: '',
+})
+const settlementFieldErrors = ref<Record<string, string>>({})
+const savingSettlement = ref(false)
+const settlementError = ref('')
+const currencyOptions = [
+  { label: 'NGN', value: 'NGN' },
+  { label: 'USD', value: 'USD' },
+  { label: 'GBP', value: 'GBP' },
+]
+const settlementDestinationOptions = [
+  { label: 'Parent church', value: 'parent_church' },
+  { label: 'Youth group', value: 'youth_group' },
+  { label: 'Individual', value: 'individual' },
+  { label: 'Other', value: 'other' },
+]
+
+function moneyOf(row: { amount?: string | number | null }): number {
+  return Number(row.amount ?? 0)
+}
+
+const incomeTotal = computed(() =>
+  incomes.value.reduce((sum: number, row: EventIncomeRow) => sum + moneyOf(row), 0),
+)
+const spentTotal = computed(() =>
+  expenses.value.reduce((sum: number, row: ExpenseRow) => sum + moneyOf(row), 0),
+)
+const settledTotal = computed(() =>
+  settlements.value.reduce(
+    (sum: number, row: EventSettlementRow) => sum + moneyOf(row),
+    0,
+  ),
+)
+const financeBalance = computed(() => incomeTotal.value - spentTotal.value)
+const outstandingExcess = computed(() => financeBalance.value - settledTotal.value)
+
+function sourceLabelOf(key: string, otherLabel?: string | null): string {
+  if (key === 'other' && otherLabel) return otherLabel
+  return (
+    EXPENSE_FUNDING_SOURCE_LABELS[key as keyof typeof EXPENSE_FUNDING_SOURCE_LABELS] ??
+    key.replace(/_/g, ' ')
+  )
+}
+
+const incomeBySource = computed(() => {
+  const buckets = new Map<string, { label: string; amount: number; count: number }>()
+  for (const row of incomes.value) {
+    const label =
+      row.source === 'other'
+        ? sourceLabelOf('other', row.source_other_label)
+        : sourceLabelOf(String(row.source))
+    const entry = buckets.get(label) ?? { label, amount: 0, count: 0 }
+    entry.amount += moneyOf(row)
+    entry.count += 1
+    buckets.set(label, entry)
+  }
+  return [...buckets.values()].sort((a, b) => b.amount - a.amount)
+})
+
+const expenseBySource = computed(() => {
+  const buckets = new Map<string, { label: string; amount: number; count: number }>()
+  for (const row of expenses.value) {
+    const label = expenseFundingLabel(row)
+    const entry = buckets.get(label) ?? { label, amount: 0, count: 0 }
+    entry.amount += moneyOf(row)
+    entry.count += 1
+    buckets.set(label, entry)
+  }
+  return [...buckets.values()].sort((a, b) => b.amount - a.amount)
+})
+
+const sourceBalances = computed(() => {
+  const received = new Map<string, number>()
+  for (const row of incomes.value) {
+    received.set(
+      String(row.source),
+      (received.get(String(row.source)) ?? 0) + moneyOf(row),
+    )
+  }
+  const spent = new Map<string, number>()
+  for (const row of expenses.value) {
+    const key = String(row.funding_source ?? 'parent_church')
+    spent.set(key, (spent.get(key) ?? 0) + moneyOf(row))
+  }
+  const keys = new Set([...received.keys(), ...spent.keys()])
+  return [...keys]
+    .map((key) => ({
+      key,
+      label: sourceLabelOf(key),
+      received: received.get(key) ?? 0,
+      spent: spent.get(key) ?? 0,
+      balance: (received.get(key) ?? 0) - (spent.get(key) ?? 0),
+    }))
+    .sort((a, b) => b.balance - a.balance)
+})
+
+const incomeChartPeak = computed(() =>
+  Math.max(1, ...incomeBySource.value.map((row: { amount: number }) => row.amount)),
+)
+const expenseSourcePeak = computed(() =>
+  Math.max(1, ...expenseBySource.value.map((row: { amount: number }) => row.amount)),
+)
+
+async function loadFinances(): Promise<void> {
+  if (!canExpenses.value) {
+    incomes.value = []
+    settlements.value = []
+    return
+  }
+  financePending.value = true
+  financeError.value = ''
+  try {
+    const [incomeResult, settlementResult] = await Promise.all([
+      api.get<{ data: EventIncomeRow[] }>(`/api/events/${id}/income`),
+      api.get<{ data: EventSettlementRow[] }>(`/api/events/${id}/settlements`),
+    ])
+    incomes.value = (incomeResult.data ?? []).map((row) => ({
+      ...row,
+      id: String(row.id),
+    }))
+    settlements.value = (settlementResult.data ?? []).map((row) => ({
+      ...row,
+      id: String(row.id),
+    }))
+  } catch (cause) {
+    incomes.value = []
+    settlements.value = []
+    financeError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not load income.'
+  } finally {
+    financePending.value = false
+  }
+}
+
+async function submitIncome(): Promise<void> {
+  incomeError.value = ''
+  incomeFieldErrors.value = {}
+  if (incomeForm.value.amount === '') {
+    incomeError.value = 'Enter the amount received'
+    return
+  }
+  savingIncome.value = true
+  const todayISO = new Date().toISOString().slice(0, 10)
+  try {
+    await api.post(`/api/events/${id}/income`, {
+      source: incomeForm.value.source,
+      ...(incomeForm.value.source === 'other'
+        ? { source_other_label: incomeForm.value.source_other_label }
+        : {}),
+      amount: incomeForm.value.amount,
+      currency: incomeForm.value.currency,
+      received_on: incomeForm.value.received_on || todayISO,
+      ...(incomeForm.value.reference ? { reference: incomeForm.value.reference } : {}),
+      ...(incomeForm.value.notes ? { notes: incomeForm.value.notes } : {}),
+    })
+    incomeForm.value = {
+      source: incomeForm.value.source,
+      source_other_label: '',
+      amount: '',
+      currency: incomeForm.value.currency,
+      received_on: todayISO,
+      reference: '',
+      notes: '',
+    }
+    await loadFinances()
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    incomeError.value = error.message ?? 'Could not record that income'
+    incomeFieldErrors.value = error.fields ?? {}
+  } finally {
+    savingIncome.value = false
+  }
+}
+
+async function submitSettlement(): Promise<void> {
+  settlementError.value = ''
+  settlementFieldErrors.value = {}
+  if (settlementForm.value.amount === '') {
+    settlementError.value = 'Enter the amount being retired'
+    return
+  }
+  savingSettlement.value = true
+  const todayISO = new Date().toISOString().slice(0, 10)
+  try {
+    await api.post(`/api/events/${id}/settlements`, {
+      retired_to: settlementForm.value.retired_to,
+      retired_to_label: settlementForm.value.retired_to_label,
+      amount: settlementForm.value.amount,
+      currency: settlementForm.value.currency,
+      retired_on: settlementForm.value.retired_on || todayISO,
+      ...(settlementForm.value.reference
+        ? { reference: settlementForm.value.reference }
+        : {}),
+      ...(settlementForm.value.notes ? { notes: settlementForm.value.notes } : {}),
+    })
+    settlementForm.value = {
+      retired_to: settlementForm.value.retired_to,
+      retired_to_label: '',
+      amount: '',
+      currency: settlementForm.value.currency,
+      retired_on: todayISO,
+      reference: '',
+      notes: '',
+    }
+    await loadFinances()
+  } catch (cause) {
+    const error = cause as { message?: string; fields?: Record<string, string> }
+    settlementError.value = error.message ?? 'Could not record that retirement'
+    settlementFieldErrors.value = error.fields ?? {}
+  } finally {
+    savingSettlement.value = false
+  }
+}
 
 /* Budgets vs actual (AFC-825): latest planned line per category against
  * summed spend. Revision = new row; the route resolves latest-wins. */
@@ -3303,7 +3542,10 @@ async function replaceExpenseReceipt(
   }
 }
 
-function formatExpenseAmount(row: ExpenseRow): string {
+function formatExpenseAmount(row: {
+  amount?: string | number | null
+  currency?: string | null
+}): string {
   if (!expenseAmountVisible.value) return '—'
   const numeric = Number(row.amount ?? 0)
   const formatted = Number.isNaN(numeric) ? String(row.amount ?? 0) : formatMoney(numeric)
@@ -3405,6 +3647,7 @@ async function submitExpense(): Promise<void> {
     expenseReceiptFile.value = null
     expenseReceiptName.value = ''
     await loadExpenses()
+    void loadFinances()
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
     expenseError.value = error.message ?? 'Could not record that expense'
@@ -3421,6 +3664,7 @@ watch(
       void loadExpenses()
       void loadBudgets()
       void loadExpenseCategories()
+      void loadFinances()
     }
   },
   { immediate: true },
@@ -6610,6 +6854,361 @@ watch(
           title="Restricted on this account"
           :description="expenseRestrictedMessage"
         />
+
+        <UAlert
+          v-if="financeError"
+          class="mb-3"
+          color="error"
+          variant="subtle"
+          title="Could not load income"
+          :description="financeError"
+        />
+
+        <!-- Finance overview (0169): money in by source, money out, and
+             the excess still to retire back. Amounts fold client-side
+             from the three ledgers; hidden for roles that cannot see
+             amounts, exactly like the expense totals. -->
+        <UCard v-if="expenseAmountVisible" class="mb-3">
+          <h3 class="text-sm font-semibold">Money overview</h3>
+          <div class="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <p class="text-xl font-bold tabular-nums">{{ formatMoney(incomeTotal) }}</p>
+              <p class="text-xs text-gray-500">Income received</p>
+            </div>
+            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <p class="text-xl font-bold tabular-nums">{{ formatMoney(spentTotal) }}</p>
+              <p class="text-xs text-gray-500">Spent</p>
+            </div>
+            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <p
+                class="text-xl font-bold tabular-nums"
+                :class="financeBalance < 0 ? 'text-red-600 dark:text-red-400' : ''"
+              >
+                {{ formatMoney(financeBalance) }}
+              </p>
+              <p class="text-xs text-gray-500">Balance (in − out)</p>
+            </div>
+            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <p class="text-xl font-bold tabular-nums">
+                {{ formatMoney(settledTotal) }}
+              </p>
+              <p class="text-xs text-gray-500">Retired (returned)</p>
+            </div>
+            <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+              <p
+                class="text-xl font-bold tabular-nums"
+                :class="outstandingExcess < 0 ? 'text-red-600 dark:text-red-400' : ''"
+              >
+                {{ formatMoney(outstandingExcess) }}
+              </p>
+              <p class="text-xs text-gray-500">Excess still to retire</p>
+            </div>
+          </div>
+          <p
+            v-if="financeBalance < 0"
+            class="mt-2 text-xs font-medium text-red-600 dark:text-red-400"
+          >
+            Spend exceeds recorded income by {{ formatMoney(-financeBalance) }} — record
+            the missing income or note the deficit with the office.
+          </p>
+
+          <div class="mt-4 grid gap-4 lg:grid-cols-2">
+            <div>
+              <h4
+                class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500"
+              >
+                Income by source
+              </h4>
+              <div v-if="incomeBySource.length > 0" class="space-y-2">
+                <div v-for="row in incomeBySource" :key="row.label" class="text-xs">
+                  <div class="flex justify-between gap-2">
+                    <span class="truncate"
+                      >{{ row.label }}
+                      <span class="text-gray-400">({{ row.count }}x)</span></span
+                    >
+                    <span class="tabular-nums">{{ formatMoney(row.amount) }}</span>
+                  </div>
+                  <div class="mt-1 h-1.5 rounded bg-gray-100 dark:bg-gray-800">
+                    <div
+                      class="h-1.5 rounded bg-green-600"
+                      :style="{
+                        width: `${Math.max(4, (row.amount / incomeChartPeak) * 100)}%`,
+                      }"
+                    />
+                  </div>
+                </div>
+              </div>
+              <p v-if="incomeBySource.length === 0" class="text-sm text-gray-500">
+                No income recorded yet.
+              </p>
+            </div>
+            <div>
+              <h4
+                class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500"
+              >
+                Spend by source
+              </h4>
+              <div v-if="expenseBySource.length > 0" class="space-y-2">
+                <div v-for="row in expenseBySource" :key="row.label" class="text-xs">
+                  <div class="flex justify-between gap-2">
+                    <span class="truncate"
+                      >{{ row.label }}
+                      <span class="text-gray-400">({{ row.count }}x)</span></span
+                    >
+                    <span class="tabular-nums">{{ formatMoney(row.amount) }}</span>
+                  </div>
+                  <div class="mt-1 h-1.5 rounded bg-gray-100 dark:bg-gray-800">
+                    <div
+                      class="h-1.5 rounded bg-primary-900"
+                      :style="{
+                        width: `${Math.max(4, (row.amount / expenseSourcePeak) * 100)}%`,
+                      }"
+                    />
+                  </div>
+                </div>
+              </div>
+              <p v-if="expenseBySource.length === 0" class="text-sm text-gray-500">
+                No spend recorded yet.
+              </p>
+            </div>
+          </div>
+
+          <table v-if="sourceBalances.length > 0" class="mt-4 w-full text-left text-sm">
+            <thead>
+              <tr
+                class="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500 dark:border-gray-800"
+              >
+                <th class="py-1.5 pr-2 font-medium">Source</th>
+                <th class="py-1.5 pr-2 text-right font-medium">Received</th>
+                <th class="py-1.5 pr-2 text-right font-medium">Spent</th>
+                <th class="py-1.5 text-right font-medium">Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in sourceBalances"
+                :key="row.key"
+                class="border-b border-gray-100 dark:border-gray-800"
+              >
+                <td class="py-1.5 pr-2 font-medium">{{ row.label }}</td>
+                <td class="py-1.5 pr-2 text-right tabular-nums">
+                  {{ formatMoney(row.received) }}
+                </td>
+                <td class="py-1.5 pr-2 text-right tabular-nums">
+                  {{ formatMoney(row.spent) }}
+                </td>
+                <td
+                  class="py-1.5 text-right tabular-nums"
+                  :class="row.balance < 0 ? 'text-red-600 dark:text-red-400' : ''"
+                >
+                  {{ formatMoney(row.balance) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </UCard>
+
+        <!-- Record income (0169) -->
+        <UCard v-if="canRecordExpenses" class="mb-3">
+          <h3 class="text-sm font-semibold">Record income</h3>
+          <p v-if="incomeError" class="mt-1 text-xs text-red-600 dark:text-red-400">
+            {{ incomeError }}
+          </p>
+          <div class="mt-2 grid gap-3 sm:grid-cols-3">
+            <UFormField label="Source" :error="incomeFieldErrors.source">
+              <USelect
+                v-model="incomeForm.source"
+                :items="expenseFundingOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              v-if="incomeForm.source === 'other'"
+              label="Describe the source"
+              required
+              :error="incomeFieldErrors.source_other_label"
+            >
+              <UInput v-model="incomeForm.source_other_label" class="w-full" />
+            </UFormField>
+            <UFormField label="Amount received" :error="incomeFieldErrors.amount">
+              <UInput
+                v-model="incomeForm.amount"
+                inputmode="decimal"
+                placeholder="0.00"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency" :error="incomeFieldErrors.currency">
+              <USelect
+                v-model="incomeForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Date received" :error="incomeFieldErrors.received_on">
+              <UInput v-model="incomeForm.received_on" type="date" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Reference (narration / receipt no.)"
+              :error="incomeFieldErrors.reference"
+            >
+              <UInput v-model="incomeForm.reference" class="w-full" />
+            </UFormField>
+            <UFormField label="Notes" :error="incomeFieldErrors.notes">
+              <UInput v-model="incomeForm.notes" class="w-full" />
+            </UFormField>
+          </div>
+          <div class="mt-2 flex justify-end">
+            <UButton
+              size="sm"
+              label="Record income"
+              icon="i-lucide-plus"
+              :loading="savingIncome"
+              @click="submitIncome()"
+            />
+          </div>
+
+          <div
+            v-if="incomes.length > 0"
+            class="mt-3 overflow-x-auto border-t border-gray-200 pt-3 dark:border-gray-800"
+          >
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
+              <thead>
+                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                  <th class="px-3 py-2 font-medium">Date</th>
+                  <th class="px-3 py-2 font-medium">Source</th>
+                  <th class="px-3 py-2 font-medium">Reference</th>
+                  <th class="px-3 py-2 font-medium">Amount</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="row in incomes" :key="row.id">
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ formatDay(row.received_on) }}
+                  </td>
+                  <td class="px-3 py-2 font-medium">
+                    {{
+                      row.source === 'other' && row.source_other_label
+                        ? row.source_other_label
+                        : sourceLabelOf(String(row.source))
+                    }}
+                  </td>
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ row.reference || '—' }}
+                  </td>
+                  <td class="px-3 py-2 tabular-nums">
+                    {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </UCard>
+
+        <!-- Retire excess (0169) -->
+        <UCard v-if="canRecordExpenses" class="mb-3">
+          <h3 class="text-sm font-semibold">Retire excess funds</h3>
+          <p class="mt-1 text-xs text-gray-500">
+            Send the unspent balance back and record where it went. Waiting to retire:
+            <strong class="tabular-nums">{{
+              expenseAmountVisible ? formatMoney(outstandingExcess) : '—'
+            }}</strong>
+          </p>
+          <p v-if="settlementError" class="mt-1 text-xs text-red-600 dark:text-red-400">
+            {{ settlementError }}
+          </p>
+          <div class="mt-2 grid gap-3 sm:grid-cols-3">
+            <UFormField label="Retired to" :error="settlementFieldErrors.retired_to">
+              <USelect
+                v-model="settlementForm.retired_to"
+                :items="settlementDestinationOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Destination (account / office)"
+              required
+              :error="settlementFieldErrors.retired_to_label"
+            >
+              <UInput
+                v-model="settlementForm.retired_to_label"
+                placeholder="e.g. Parent church account"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Amount retired" :error="settlementFieldErrors.amount">
+              <UInput
+                v-model="settlementForm.amount"
+                inputmode="decimal"
+                placeholder="0.00"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency" :error="settlementFieldErrors.currency">
+              <USelect
+                v-model="settlementForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Date retired" :error="settlementFieldErrors.retired_on">
+              <UInput v-model="settlementForm.retired_on" type="date" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Reference (receipt no.)"
+              :error="settlementFieldErrors.reference"
+            >
+              <UInput v-model="settlementForm.reference" class="w-full" />
+            </UFormField>
+          </div>
+          <div class="mt-2 flex justify-end">
+            <UButton
+              size="sm"
+              label="Record retirement"
+              icon="i-lucide-undo-2"
+              :loading="savingSettlement"
+              :disabled="outstandingExcess <= 0"
+              @click="submitSettlement()"
+            />
+          </div>
+          <p v-if="outstandingExcess <= 0" class="mt-1 text-right text-xs text-gray-500">
+            No excess is waiting — income must exceed spend first.
+          </p>
+
+          <div
+            v-if="settlements.length > 0"
+            class="mt-3 overflow-x-auto border-t border-gray-200 pt-3 dark:border-gray-800"
+          >
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
+              <thead>
+                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                  <th class="px-3 py-2 font-medium">Date</th>
+                  <th class="px-3 py-2 font-medium">Retired to</th>
+                  <th class="px-3 py-2 font-medium">Reference</th>
+                  <th class="px-3 py-2 font-medium">Amount</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="row in settlements" :key="row.id">
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ formatDay(row.retired_on) }}
+                  </td>
+                  <td class="px-3 py-2 font-medium">{{ row.retired_to_label }}</td>
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ row.reference || '—' }}
+                  </td>
+                  <td class="px-3 py-2 tabular-nums">
+                    {{ expenseAmountVisible ? formatExpenseAmount(row) : '—' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </UCard>
 
         <!-- Budget vs actual (AFC-825): per-category plan against summed
           spend. Bars read actual/budget; revision = record again. -->

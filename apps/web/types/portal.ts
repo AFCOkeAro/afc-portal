@@ -340,10 +340,52 @@ export interface ExpenseRow {
   /** Decimal string (numeric(12,2) is not a float); absent for non-finance roles. */
   amount?: string | number | null
   currency: string
-  /** Where the spend came from (0138); older cached rows may omit it. */
-  funding_source?: 'parent_church' | 'youth_group' | 'individual' | null
+  /** Where the spend came from (0138, widened 0169); older cached rows may omit it. */
+  funding_source?:
+    | 'parent_church'
+    | 'youth_group'
+    | 'individual'
+    | 'offering'
+    | 'registration_fees'
+    | 'other'
+    | null
   spent_on: string
   receipt: string | null
+  notes?: string | null
+  recorded_by: string | null
+  created_at: string
+}
+
+/** Event income row (0169): money received, by source. */
+export interface EventIncomeRow {
+  id: string
+  event: string
+  branch: string | null
+  zone: string | null
+  source: string
+  source_other_label: string | null
+  /** Decimal string (numeric(12,2)); absent for non-finance roles. */
+  amount?: string | number | null
+  currency: string
+  received_on: string
+  reference?: string | null
+  notes?: string | null
+  recorded_by: string | null
+  created_at: string
+}
+
+/** Event settlement row (0169): excess funds retired back. */
+export interface EventSettlementRow {
+  id: string
+  event: string
+  branch: string | null
+  zone: string | null
+  retired_to: string
+  retired_to_label: string
+  amount?: string | number | null
+  currency: string
+  retired_on: string
+  reference?: string | null
   notes?: string | null
   recorded_by: string | null
   created_at: string

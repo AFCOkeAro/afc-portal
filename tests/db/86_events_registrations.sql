@@ -415,6 +415,11 @@ DELETE FROM expense_categories WHERE key IN ('resources', 'admin_secretariat');
 -- bare 0021 events table. Suite 114 re-applies 0115 later.
 DROP TABLE IF EXISTS event_teams CASCADE;
 DROP TABLE IF EXISTS event_minutes CASCADE;
+-- 0169: event_income/event_settlements link events (RESTRICT); park
+-- those FKs so the 0021 down/up cycle can rebuild the bare register.
+-- Restored below after the 0096 re-apply.
+ALTER TABLE event_income DROP CONSTRAINT IF EXISTS event_income_event_fkey;
+ALTER TABLE event_settlements DROP CONSTRAINT IF EXISTS event_settlements_event_fkey;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 
@@ -452,6 +457,12 @@ RESET ROLE;
 -- AFC-985 phase 2: restore the device registry's event link (and the
 -- check-in attribution columns on the fresh 0021 register).
 \i services/directus/schema/migrations/20261202_0096_event_devices.sql
+
+-- 0169: restore the income/settlement event FKs now events is back.
+ALTER TABLE event_income ADD CONSTRAINT event_income_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE RESTRICT;
+ALTER TABLE event_settlements ADD CONSTRAINT event_settlements_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE RESTRICT;
 
 \i services/directus/schema/migrations/20261020_0023_attendance_sessions.sql
 
