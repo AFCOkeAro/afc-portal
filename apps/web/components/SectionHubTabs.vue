@@ -41,6 +41,9 @@ const tabs = computed(() => {
   // resolve to /avs): one tab per route, first label wins, so keys stay
   // unique and capability-gating stays per item.
   const items = NAVIGATION.filter((item) => item.group === props.group)
+    // The group canonical IS the Dashboard tab — an item pointing there
+    // (Programmes -> /events) would render the same link twice.
+    .filter((item) => item.to !== SECTION_DASHBOARD_TO[props.group])
     .filter((item) => {
       if (seen.has(item.to)) return false
       seen.add(item.to)
