@@ -115,7 +115,15 @@ async function start(): Promise<void> {
       <div class="space-y-4">
         <div>
           <label class="mb-1 block text-sm font-medium">Preview kind</label>
-          <USelect v-model="kind" :options="['branch', 'zone', 'user']" class="w-full" />
+          <USelect
+            v-model="kind"
+            :items="[
+              { label: 'Branch (see through a branch lens)', value: 'branch' },
+              { label: 'Zone (see through a zone lens)', value: 'zone' },
+              { label: 'Person (preview as that user)', value: 'user' },
+            ]"
+            class="w-full"
+          />
         </div>
 
         <div>

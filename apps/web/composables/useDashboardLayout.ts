@@ -1,8 +1,14 @@
 /**
- * useDashboardLayout — per-user dashboard customization (board request Dec
- * 2026): reorder blocks, hide/show, and personal link cards. Persisted in
- * localStorage (per browser profile); cross-device sync arrives with the
- * per-user layout collection.
+ * useDashboardLayout — per-user, per-dashboard customization (board
+ * Dec 2026): reorder blocks, hide/show, and personal link cards.
+ *
+ * Every dashboard passes its own key ('main', 'people', 'office', …);
+ * layouts persist in localStorage per dashboard and sync to the single
+ * server document (dashboard_layouts, 0147) as a map
+ * `{ dashboards: { [key]: LayoutState } }`. The legacy flat document
+ * (pre-keying) is read as the 'main' dashboard for compatibility.
+ * State is shared through useState so the page and its
+ * DashboardCustomizePanel always agree.
  */
 export interface DashboardCustomCard {
   id: string
@@ -11,7 +17,10 @@ export interface DashboardCustomCard {
   accent: 'blue' | 'green' | 'amber' | 'violet' | 'rose' | 'teal' | 'indigo'
 }
 
-const KEY = 'afc-dashboard-layout-v1'
+export interface DashboardBlock {
+  key: string
+  label: string
+}
 
 interface LayoutState {
   order: Record<string, number>
@@ -19,11 +28,20 @@ interface LayoutState {
   customs: DashboardCustomCard[]
 }
 
-function load(): LayoutState {
-  if (import.meta.server) return { order: {}, hidden: [], customs: [] }
+const LEGACY_KEY = 'afc-dashboard-layout-v1'
+const emptyLayout = (): LayoutState => ({ order: {}, hidden: [], customs: [] })
+
+function storageKey(dashboardKey: string): string {
+  return `afc-dashboard-layout:${dashboardKey}`
+}
+
+function loadLocal(dashboardKey: string): LayoutState {
+  if (import.meta.server) return emptyLayout()
   try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return { order: {}, hidden: [], customs: [] }
+    const raw =
+      localStorage.getItem(storageKey(dashboardKey)) ??
+      (dashboardKey === 'main' ? localStorage.getItem(LEGACY_KEY) : null)
+    if (!raw) return emptyLayout()
     const parsed = JSON.parse(raw) as Partial<LayoutState>
     return {
       order: parsed.order ?? {},
@@ -31,26 +49,73 @@ function load(): LayoutState {
       customs: Array.isArray(parsed.customs) ? parsed.customs : [],
     }
   } catch {
-    return { order: {}, hidden: [], customs: [] }
+    return emptyLayout()
   }
 }
 
-export function useDashboardLayout(keys: string[]) {
-  const state = ref<LayoutState>(load())
+function normalizeServerDoc(doc: unknown): Record<string, LayoutState> {
+  if (!doc || typeof doc !== 'object') return {}
+  const record = doc as Record<string, unknown>
+  const dashboards = record.dashboards
+  if (dashboards && typeof dashboards === 'object' && !Array.isArray(dashboards)) {
+    const out: Record<string, LayoutState> = {}
+    for (const [key, value] of Object.entries(dashboards as Record<string, unknown>)) {
+      if (value && typeof value === 'object') {
+        const layout = value as Partial<LayoutState>
+        out[key] = {
+          order: layout.order ?? {},
+          hidden: Array.isArray(layout.hidden) ? layout.hidden : [],
+          customs: Array.isArray(layout.customs) ? layout.customs : [],
+        }
+      }
+    }
+    return out
+  }
+  // Legacy flat document = the main dashboard.
+  if ('order' in record || 'hidden' in record || 'customs' in record) {
+    return {
+      main: {
+        order: (record.order as Record<string, number> | undefined) ?? {},
+        hidden: Array.isArray(record.hidden) ? (record.hidden as string[]) : [],
+        customs: Array.isArray(record.customs)
+          ? (record.customs as DashboardCustomCard[])
+          : [],
+      },
+    }
+  }
+  return {}
+}
 
-  // Cross-device sync (0147): the server document wins when the local copy
-  // is the default; afterwards every write goes to both (localStorage for
-  // instant boot, the API for other devices).
-  if (!import.meta.server) {
+export function useDashboardLayout(keys: string[], dashboardKey = 'main') {
+  const all = useState<Record<string, LayoutState>>('afc-dashboard-layouts', () => ({}))
+  if (!all.value[dashboardKey]) {
+    all.value = { ...all.value, [dashboardKey]: loadLocal(dashboardKey) }
+  }
+  const state = computed<LayoutState>({
+    get: () => all.value[dashboardKey] ?? emptyLayout(),
+    set: (value: LayoutState) => {
+      all.value = { ...all.value, [dashboardKey]: value }
+    },
+  })
+
+  const synced = useState<boolean>('afc-dashboard-layout-synced', () => false)
+  if (!synced.value && !import.meta.server) {
+    synced.value = true
     void (async () => {
       try {
         const api = useApi()
-        const res = await api.get<{ data: LayoutState | null }>(
-          '/api/me/dashboard-layout',
-        )
-        const server = res.data
-        if (server && (server.order || server.hidden || server.customs)) {
-          state.value = server
+        const res = await api.get<{ data: unknown }>('/api/me/dashboard-layout')
+        const server = normalizeServerDoc(res.data)
+        for (const [key, layout] of Object.entries(server)) {
+          const local = all.value[key]
+          const localIsDefault =
+            !local ||
+            (Object.keys(local.order).length === 0 &&
+              local.hidden.length === 0 &&
+              local.customs.length === 0)
+          if (localIsDefault) {
+            all.value = { ...all.value, [key]: layout }
+          }
         }
       } catch {
         /* offline: localStorage remains the source */
@@ -63,14 +128,16 @@ export function useDashboardLayout(keys: string[]) {
     (value: LayoutState) => {
       if (import.meta.server) return
       try {
-        localStorage.setItem(KEY, JSON.stringify(value))
+        localStorage.setItem(storageKey(dashboardKey), JSON.stringify(value))
       } catch {
         /* private mode: customization stays session-only */
       }
       void (async () => {
         try {
           const api = useApi()
-          await api.put('/api/me/dashboard-layout', { layout: value })
+          await api.put('/api/me/dashboard-layout', {
+            layout: { dashboards: all.value },
+          })
         } catch {
           /* offline: the next change retries */
         }
@@ -90,7 +157,6 @@ export function useDashboardLayout(keys: string[]) {
   function move(key: string, dir: -1 | 1): void {
     const ranks = new Map(keys.map((k, i) => [k, rankOf(k, i)]))
     const current = ranks.get(key) ?? 0
-    // Swap with the nearest neighbour in the requested direction.
     let target: string | null = null
     let best: number | null = null
     for (const [k, r] of ranks as Map<string, number>) {
@@ -131,7 +197,7 @@ export function useDashboardLayout(keys: string[]) {
     }
   }
   function reset(): void {
-    state.value = { order: {}, hidden: [], customs: [] }
+    state.value = emptyLayout()
   }
 
   return {

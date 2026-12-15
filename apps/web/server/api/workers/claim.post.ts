@@ -10,9 +10,15 @@ import { isHoneypotFilled } from '../../utils/public-registration-guard'
 import {
   decideClaimReuse,
   findClaimCandidates,
+  normalizeSurname,
   WORKER_HEADSHOT_MAX_BYTES,
   WORKER_HEADSHOT_TYPES,
 } from '../../utils/worker-claims'
+import {
+  sendTelegramText,
+  telegramConfigured,
+  telegramConfigFromRuntime,
+} from '../../utils/telegram'
 import {
   fetchWorkerSheetRows,
   matchWorkerSheet,
@@ -292,6 +298,39 @@ export default defineEventHandler(async (event) => {
       }
     }
   }
+  // Generic same-person guard (Dec 2026 duplicate reports): a
+  // non-rejected claim with the same normalised surname + DOB is the
+  // same worker however they arrived (duplicate people rows, sheet
+  // miss, phone typed differently) — return it instead of queueing
+  // a third copy.
+  const sameDob = await directusFetch<{
+    data: Array<{ id: string; surname: string; status: string }>
+  }>(event, '/items/worker_claims', {
+    accessToken: serverToken,
+    query: {
+      filter: {
+        date_of_birth: { _eq: form.date_of_birth },
+        status: { _neq: 'rejected' },
+      },
+      fields: 'id,surname,status',
+      limit: 20,
+    },
+  }).catch(() => null)
+  const samePersonClaim = (sameDob?.data ?? []).find(
+    (row) => normalizeSurname(row.surname) === normalizeSurname(form.surname),
+  )
+  if (samePersonClaim) {
+    return {
+      data: {
+        id: String(samePersonClaim.id),
+        status: samePersonClaim.status,
+        matched: personId !== null || sheetRow !== null,
+        source,
+        duplicate: true as const,
+      },
+    }
+  }
+
   const idempotencyKey =
     form.idempotency_key?.trim() ||
     `claim:${form.surname.trim().toLowerCase()}:${form.date_of_birth}:${form.branch}:${(phone ?? '').replace(/\D/g, '')}`
@@ -342,6 +381,60 @@ export default defineEventHandler(async (event) => {
       },
     )
     const matched = personId !== null || sheetRow !== null
+    // Reviewer notification (Dec 2026): claims used to surface only when
+    // someone opened the queue. Email the configured reviewers and ping
+    // the Telegram ops/pastor chats when configured — best-effort only;
+    // a notify failure never blocks or loses the claim.
+    try {
+      const notifyText = [
+        '🙏 New worker claim to review',
+        `Surname: ${form.surname.trim()}`,
+        `Date of birth: ${form.date_of_birth}`,
+        `Phone: ${phone ?? '—'} · Email: ${email ?? '—'}`,
+        `Source: ${source}${sheetRow ? ` (sheet ${sheetRow.wid})` : ''}`,
+        `Review: ${String(config.publicSiteUrl ?? '').replace(/\/$/, '')}/workers/claims`,
+      ].join('\n')
+      const telegram = telegramConfigFromRuntime(config)
+      const telegramJobs = telegramConfigured(telegram)
+        ? sendTelegramText(telegram, notifyText).catch(() => [])
+        : Promise.resolve([])
+      const emails = String(
+        config.workerClaimNotifyEmails || config.eventReminderEmails || '',
+      )
+        .split(',')
+        .map((v: string) => v.trim())
+        .filter((v: string) => v.includes('@'))
+      const mailJobs =
+        emails.length > 0
+          ? (async () => {
+              const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
+              const smtpUser = String(process.env.NUXT_SMTP_USER ?? '')
+              const smtpPassword = String(process.env.NUXT_SMTP_PASSWORD ?? '')
+              if (!smtpHost || !smtpUser || !smtpPassword) return
+              const nodemailer = await import('nodemailer')
+              const transporter = nodemailer.default.createTransport({
+                host: smtpHost,
+                port: Number(process.env.NUXT_SMTP_PORT ?? 587),
+                secure:
+                  String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() ===
+                  'true',
+                auth: { user: smtpUser, pass: smtpPassword },
+              })
+              await transporter.sendMail({
+                from: String(
+                  process.env.NUXT_TICKET_FROM ??
+                    'YDD Lagos North <events@afcokearo.org>',
+                ),
+                to: emails.join(', '),
+                subject: `New worker claim to review — ${form.surname.trim()}`,
+                text: notifyText,
+              })
+            })().catch(() => undefined)
+          : Promise.resolve(undefined)
+      await Promise.allSettled([telegramJobs, mailJobs])
+    } catch {
+      // Notification is best-effort; the claim itself is already stored.
+    }
     return {
       data: {
         id: created.data.id,

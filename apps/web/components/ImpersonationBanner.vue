@@ -41,7 +41,7 @@ async function exit(): Promise<void> {
   >
     <p class="min-w-0">
       Previewing as
-      <strong>{{ claim.targetKind }} {{ claim.targetId }}</strong>
+      <strong>{{ claim.targetLabel ?? `${claim.targetKind} ${claim.targetId}` }}</strong>
       — started by {{ claim.actorEmail }} ({{ claim.reason }}). Ends
       {{ claim.expiresAt }}.
     </p>

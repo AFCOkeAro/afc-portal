@@ -239,6 +239,8 @@ export default defineNuxtConfig({
     cronSecret: '',
     /** Comma-separated recipients for today/weekly event reminder emails. */
     eventReminderEmails: '',
+    /** Worker-claim reviewer inbox(es) for new-claim notifications (comma-separated). */
+    workerClaimNotifyEmails: '',
     /**
      * Telegram bot token (BotFather). Empty = Telegram transport off:
      * the pastor report route answers telegram_not_configured instead of

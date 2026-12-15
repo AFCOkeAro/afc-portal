@@ -161,21 +161,12 @@ const BLOCK_LABELS: Record<string, string> = {
   families: 'Families',
   'sunday-school': 'Sunday school',
 }
-const layout = useDashboardLayout(BLOCK_KEYS)
+const layout = useDashboardLayout(BLOCK_KEYS, 'main')
+const mainBlocks = BLOCK_KEYS.map((k) => ({ key: k, label: BLOCK_LABELS[k] ?? k }))
 const customizing = ref(false)
 const blockStyle = (key: string, fallback: number) => ({
   order: layout.rankOf(key, fallback),
 })
-const newCard = ref({ label: '', to: '', accent: 'blue' as const })
-function addCustomCard(): void {
-  if (!newCard.value.label.trim() || !newCard.value.to.trim()) return
-  layout.addCustom({
-    label: newCard.value.label.trim(),
-    to: newCard.value.to.trim(),
-    accent: newCard.value.accent,
-  })
-  newCard.value = { label: '', to: '', accent: 'blue' as const }
-}
 
 const sections = computed(() => [
   { id: 'overview', label: 'Overview' },
@@ -337,88 +328,11 @@ function formatDate(value: string | null | undefined): string {
       :description="error.message"
     />
 
-    <div
+    <DashboardCustomizePanel
       v-if="customizing && data"
-      class="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm dark:border-gray-800 dark:bg-gray-900/60"
-    >
-      <div class="mb-2 flex items-center justify-between">
-        <h2 class="font-semibold">Customize dashboard</h2>
-        <UButton size="xs" variant="ghost" label="Reset layout" @click="layout.reset()" />
-      </div>
-      <p class="mb-3 text-xs text-gray-500">
-        Reorder, hide and show sections. Saved on this device.
-      </p>
-      <ul class="grid gap-2 sm:grid-cols-2">
-        <li
-          v-for="key in BLOCK_KEYS"
-          :key="key"
-          class="flex items-center justify-between gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-gray-800 dark:bg-gray-900"
-        >
-          <span :class="layout.isHidden(key) ? 'text-gray-400 line-through' : ''">
-            {{ BLOCK_LABELS[key] ?? key }}
-          </span>
-          <span class="flex items-center gap-1">
-            <UButton
-              size="xs"
-              variant="ghost"
-              icon="i-lucide-arrow-up"
-              aria-label="Move up"
-              @click="layout.move(key, -1)"
-            />
-            <UButton
-              size="xs"
-              variant="ghost"
-              icon="i-lucide-arrow-down"
-              aria-label="Move down"
-              @click="layout.move(key, 1)"
-            />
-            <UButton
-              size="xs"
-              variant="ghost"
-              :label="layout.isHidden(key) ? 'Show' : 'Hide'"
-              @click="layout.setHidden(key, !layout.isHidden(key))"
-            />
-          </span>
-        </li>
-      </ul>
-      <div class="mt-4 border-t border-gray-200 pt-3 dark:border-gray-800">
-        <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
-          My link cards
-        </h3>
-        <ul class="mb-2 flex flex-wrap gap-2">
-          <li
-            v-for="card in layout.state.value.customs"
-            :key="card.id"
-            class="flex items-center gap-2 rounded border border-gray-200 bg-white px-2 py-1 dark:border-gray-800 dark:bg-gray-900"
-          >
-            {{ card.label }}
-            <button
-              type="button"
-              class="text-xs text-red-600"
-              :aria-label="`Remove ${card.label}`"
-              @click="layout.removeCustom(card.id)"
-            >
-              remove
-            </button>
-          </li>
-          <li
-            v-if="layout.state.value.customs.length === 0"
-            class="text-xs text-gray-500"
-          >
-            No personal cards yet.
-          </li>
-        </ul>
-        <div class="flex flex-wrap items-end gap-2">
-          <UFormField label="Label" class="w-48">
-            <UInput v-model="newCard.label" placeholder="Give page" />
-          </UFormField>
-          <UFormField label="Path" class="w-56">
-            <UInput v-model="newCard.to" placeholder="/giving" />
-          </UFormField>
-          <UButton size="sm" label="Add card" @click="addCustomCard" />
-        </div>
-      </div>
-    </div>
+      dashboard-key="main"
+      :blocks="mainBlocks"
+    />
 
     <div v-else-if="pending" class="flex justify-center py-16">
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />

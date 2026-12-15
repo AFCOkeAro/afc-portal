@@ -415,14 +415,34 @@ const pins = computed<MapPin[]>(() =>
 </script>
 
 <template>
-  <div>
+  <div
+    v-show="!peopleLayout.isHidden('households-zone')"
+    :style="{ order: peopleLayout.rankOf('households-zone', 5) }"
+  >
     <PageHeader
       title="People dashboard"
       description="Headline figures and where everyone is. The lists stay one tab away."
-    />
+    >
+      <template #actions>
+        <UButton
+          size="sm"
+          :color="customizing ? 'primary' : 'neutral'"
+          variant="soft"
+          icon="i-lucide-layout-dashboard"
+          :label="customizing ? 'Done' : 'Customize'"
+          @click="customizing = !customizing"
+        />
+      </template>
+    </PageHeader>
     <PeopleHubTabs active="dashboard" />
 
     <ScopeFilter v-model="dashboardScope" class="mb-4" />
+
+    <DashboardCustomizePanel
+      v-if="customizing"
+      dashboard-key="people"
+      :blocks="PEOPLE_BLOCKS"
+    />
 
     <UCard class="mb-4">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -447,7 +467,11 @@ const pins = computed<MapPin[]>(() =>
       />
 
       <div v-else-if="summary" class="mt-4 space-y-6">
-        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div
+          v-show="!peopleLayout.isHidden('scorecards')"
+          :style="{ order: peopleLayout.rankOf('scorecards', 0) }"
+          class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+        >
           <ScoreCard
             label="Active members"
             :value="summary.active"
@@ -488,7 +512,10 @@ const pins = computed<MapPin[]>(() =>
         </div>
 
         <div class="grid gap-6 lg:grid-cols-2">
-          <UCard>
+          <UCard
+            v-show="!peopleLayout.isHidden('gender')"
+            :style="{ order: peopleLayout.rankOf('gender', 1) }"
+          >
             <template #header>
               <h3 class="text-sm font-semibold">Gender</h3>
             </template>
@@ -501,7 +528,10 @@ const pins = computed<MapPin[]>(() =>
               footnote — the form defaults to unspecified.
             </p>
           </UCard>
-          <UCard>
+          <UCard
+            v-show="!peopleLayout.isHidden('annual-check')"
+            :style="{ order: peopleLayout.rankOf('annual-check', 2) }"
+          >
             <template #header>
               <h3 class="text-sm font-semibold">Annual profile check</h3>
             </template>
@@ -519,7 +549,11 @@ const pins = computed<MapPin[]>(() =>
             />
           </UCard>
 
-          <UCard class="lg:col-span-2">
+          <UCard
+            class="lg:col-span-2"
+            v-show="!peopleLayout.isHidden('age')"
+            :style="{ order: peopleLayout.rankOf('age', 3) }"
+          >
             <template #header>
               <h3 class="text-sm font-semibold">Age distribution</h3>
             </template>
@@ -528,7 +562,10 @@ const pins = computed<MapPin[]>(() =>
         </div>
 
         <div class="grid gap-6 lg:grid-cols-2">
-          <div>
+          <div
+            v-show="!peopleLayout.isHidden('households-branch')"
+            :style="{ order: peopleLayout.rankOf('households-branch', 4) }"
+          >
             <div class="flex items-center justify-between gap-2">
               <h3 class="text-sm font-semibold">Households by branch</h3>
               <div
@@ -609,7 +646,10 @@ const pins = computed<MapPin[]>(() =>
     </UCard>
 
     <div class="mt-4 grid gap-4 lg:grid-cols-2">
-      <UCard>
+      <UCard
+        v-show="!peopleLayout.isHidden('recent-people')"
+        :style="{ order: peopleLayout.rankOf('recent-people', 6) }"
+      >
         <template #header>
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-sm font-semibold">Recent people</h2>
@@ -660,7 +700,10 @@ const pins = computed<MapPin[]>(() =>
         />
       </UCard>
 
-      <UCard>
+      <UCard
+        v-show="!peopleLayout.isHidden('recent-households')"
+        :style="{ order: peopleLayout.rankOf('recent-households', 7) }"
+      >
         <template #header>
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-sm font-semibold">Recent households</h2>
@@ -714,7 +757,11 @@ const pins = computed<MapPin[]>(() =>
       </UCard>
     </div>
 
-    <UCard class="mt-4">
+    <UCard
+      class="mt-4"
+      v-show="!peopleLayout.isHidden('map')"
+      :style="{ order: peopleLayout.rankOf('map', 8) }"
+    >
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold">People on the map</h2>
