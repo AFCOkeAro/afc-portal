@@ -132,17 +132,6 @@ const kioskScopeOptions = [
 const kioskScope = ref('today_or_upcoming')
 const kioskScopeSaving = ref(false)
 const kioskScopeError = ref('')
-watch(
-  () =>
-    (event.value as unknown as { kiosk_session_scope?: string } | null)
-      ?.kiosk_session_scope,
-  (value: string | undefined) => {
-    if (value === 'today' || value === 'today_or_upcoming' || value === 'all_upcoming') {
-      kioskScope.value = value
-    }
-  },
-  { immediate: true },
-)
 async function saveKioskScope(value: string): Promise<void> {
   kioskScopeError.value = ''
   if (value !== 'today' && value !== 'today_or_upcoming' && value !== 'all_upcoming')
@@ -1442,6 +1431,22 @@ const {
   error,
   refresh,
 } = await useAsyncData(`event-${id}`, () => api.get<EventDetail>(`/api/events/${id}`))
+
+/* Kiosk scope sync lives AFTER the `event` declaration on purpose: the
+ * watch source runs eagerly during setup, so referencing `event` above
+ * its declaration threw a TDZ ReferenceError that 500'd this page and
+ * its kiosk/badge children (Dec 2026). */
+watch(
+  () =>
+    (event.value as unknown as { kiosk_session_scope?: string } | null)
+      ?.kiosk_session_scope,
+  (value: string | undefined) => {
+    if (value === 'today' || value === 'today_or_upcoming' || value === 'all_upcoming') {
+      kioskScope.value = value
+    }
+  },
+  { immediate: true },
+)
 
 interface EventDashboardTeam {
   id: string
