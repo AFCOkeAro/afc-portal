@@ -42,6 +42,7 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 const bookings = ref<SpeakerBooking[]>([])
+const showBookingForm = ref(false)
 const bookingsPending = ref(false)
 const bookingsError = ref('')
 const openBooking = ref<string | null>(null)
@@ -131,6 +132,7 @@ async function createBooking(): Promise<void> {
         ? {}
         : { special_requests: newBooking.value.special_requests.trim() }),
     })
+    showBookingForm.value = false
     newBooking.value = {
       person: '',
       external_name: '',
@@ -195,6 +197,13 @@ onMounted(() => {
         @click="copySpeakerLink"
       />
       <span v-if="linkNotice" class="text-xs text-green-700">{{ linkNotice }}</span>
+      <UButton
+        v-if="props.canManage"
+        size="xs"
+        icon="i-lucide-plus"
+        label="Book a speaker"
+        @click="showBookingForm = true"
+      />
     </div>
     <p v-if="bookingsPending" class="text-sm text-gray-500">Loading speakers…</p>
     <p v-else-if="bookingsError !== ''" class="text-sm text-red-600">
@@ -274,59 +283,58 @@ onMounted(() => {
       </UCard>
     </div>
     <p v-if="actionError !== ''" class="mt-3 text-sm text-red-600">{{ actionError }}</p>
-    <UCard v-if="props.canManage" class="mt-4">
-      <template #header>
-        <h3 class="font-semibold">Book a speaker</h3>
+    <UModal v-if="props.canManage" v-model:open="showBookingForm" title="Book a speaker">
+      <template #body>
+        <div class="grid gap-2 sm:grid-cols-2">
+          <UFormField label="Add a person" class="sm:col-span-2">
+            <EntitySelect
+              v-model="newBooking.person"
+              :items="personOptions"
+              placeholder="Type a name to search…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UFormField label="Or external name">
+            <UInput
+              v-model="newBooking.external_name"
+              placeholder="e.g. Guest Minister"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Starting status">
+            <USelect
+              v-model="newBooking.status"
+              :items="
+                SPEAKER_STATUSES.map((status: string) => ({
+                  label: statusLabel(status),
+                  value: status,
+                }))
+              "
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Special requests" class="sm:col-span-2">
+            <UInput
+              v-model="newBooking.special_requests"
+              placeholder="e.g. Wheelchair access to the pulpit"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+        <UButton
+          class="mt-3"
+          label="Book speaker"
+          icon="i-lucide-plus"
+          :loading="bookingSaving"
+          @click="createBooking"
+        />
+        <p v-if="bookingError !== ''" class="mt-2 text-sm text-red-600">
+          {{ bookingError }}
+        </p>
       </template>
-      <div class="grid gap-2 sm:grid-cols-2">
-        <UFormField label="Directory person" class="sm:col-span-2">
-          <EntitySelect
-            v-model="newBooking.person"
-            :items="personOptions"
-            placeholder="Type a name to search…"
-            :loading="personPending"
-            server-search
-            class="w-full"
-            @update:search-term="onPersonSearch"
-          />
-        </UFormField>
-        <UFormField label="Or external name">
-          <UInput
-            v-model="newBooking.external_name"
-            placeholder="e.g. Guest Minister"
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Starting status">
-          <USelect
-            v-model="newBooking.status"
-            :items="
-              SPEAKER_STATUSES.map((status: string) => ({
-                label: statusLabel(status),
-                value: status,
-              }))
-            "
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Special requests" class="sm:col-span-2">
-          <UInput
-            v-model="newBooking.special_requests"
-            placeholder="e.g. Wheelchair access to the pulpit"
-            class="w-full"
-          />
-        </UFormField>
-      </div>
-      <UButton
-        class="mt-3"
-        label="Book speaker"
-        icon="i-lucide-plus"
-        :loading="bookingSaving"
-        @click="createBooking"
-      />
-      <p v-if="bookingError !== ''" class="mt-2 text-sm text-red-600">
-        {{ bookingError }}
-      </p>
-    </UCard>
+    </UModal>
   </div>
 </template>

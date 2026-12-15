@@ -2,6 +2,7 @@
 import {
   COLLECTIONS,
   EXPENSE_CATEGORIES,
+  renderMarkdownSafe,
   EXPENSE_FUNDING_SOURCE_LABELS,
   expenseFormSchema,
   PARTICIPANT_CATEGORIES,
@@ -2183,6 +2184,7 @@ const unitSplit = ref(true)
 const unitCounts = ref<Record<string, { male: number | null; female: number | null }>>({})
 const unitOtherLabel = ref('')
 const unitSaving = ref(false)
+const showHeadcountForm = ref(false)
 const unitMessage = ref('')
 const unitIsError = ref(false)
 /**
@@ -2469,6 +2471,7 @@ async function submitUnitCapture(): Promise<void> {
     })
     unitIsError.value = false
     unitMessage.value = 'Headcount recorded.'
+    showHeadcountForm.value = false
     unitCounts.value = {}
     await loadUnitData()
   } catch (cause) {
@@ -2660,6 +2663,26 @@ async function loadMinutes(): Promise<void> {
   }
 }
 
+const showMinuteForm = ref(false)
+const viewingMinute = ref<EventMinute | null>(null)
+const viewingMinuteHtml = computed(() =>
+  viewingMinute.value ? renderMarkdownSafe(viewingMinute.value.body_markdown ?? '') : '',
+)
+function openNewMinute(): void {
+  newMinute()
+  showMinuteForm.value = true
+}
+function viewMinute(minute: EventMinute): void {
+  viewingMinute.value = minute
+}
+
+function editViewingMinute(): void {
+  if (!viewingMinute.value) return
+  const minute = viewingMinute.value
+  viewingMinute.value = null
+  editMinute(minute)
+}
+
 function newMinute(): void {
   editingMinute.value = null
   minuteForm.title = ''
@@ -2669,6 +2692,7 @@ function newMinute(): void {
 }
 
 function editMinute(minute: EventMinute): void {
+  showMinuteForm.value = true
   editingMinute.value = minute.id
   minuteForm.title = minute.title
   minuteForm.meeting_date = minute.meeting_date
@@ -2701,6 +2725,7 @@ async function saveMinute(): Promise<void> {
       )
       editingMinute.value = response.data.id
     }
+    showMinuteForm.value = false
     minutesNotice.value = 'Minutes saved.'
     await loadMinutes()
   } catch (cause) {
@@ -6379,121 +6404,136 @@ watch(
                   v-if="canEdit"
                   class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"
                 >
-                  <h3 class="text-sm font-semibold">Record headcount</h3>
-                  <p v-if="unitSessions.length === 0" class="text-sm text-gray-500">
-                    No scheduled sessions yet. Create the session in the
-                    <NuxtLink to="/events" class="font-medium text-primary-600">
-                      Schedule tab</NuxtLink
-                    >
-                    first; attendance only records against existing sessions.
-                  </p>
-                  <UFormField v-else label="Session from the Schedule tab" required>
-                    <USelect
-                      :model-value="unitSessionId"
-                      :items="unitSessionItems"
-                      placeholder="Choose a session"
-                      class="w-full"
-                      @update:model-value="unitPickSession(String($event))"
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-sm font-semibold">Unit attendance</h3>
+                    <UButton
+                      size="sm"
+                      icon="i-lucide-plus"
+                      label="Record headcount"
+                      @click="showHeadcountForm = true"
                     />
-                  </UFormField>
-                  <div v-if="unitCats.length > 0" class="mt-2 grid gap-2 sm:grid-cols-2">
-                    <div v-for="category in unitCats" :key="category">
-                      <UFormField>
-                        <template #label>
-                          <span class="mr-auto">{{ unitCatLabel(category) }}</span>
-                          <UButton
-                            size="xs"
-                            color="neutral"
-                            variant="ghost"
-                            icon="i-lucide-x"
-                            :aria-label="`Remove ${unitCatLabel(category)} row`"
-                            @click="unitRemoveCategory(category)"
-                          />
-                        </template>
-                        <div class="flex gap-2">
-                          <UInput
-                            :model-value="unitCounts[category]?.male ?? null"
-                            type="number"
-                            min="0"
-                            :placeholder="unitSplit ? 'Male' : 'Count'"
-                            class="w-full"
-                            @update:model-value="
-                              unitCounts[category] = {
-                                male: $event === null ? null : Number($event),
-                                female: unitCounts[category]?.female ?? null,
-                              }
-                            "
-                          />
-                          <UInput
-                            v-if="unitSplit"
-                            :model-value="unitCounts[category]?.female ?? null"
-                            type="number"
-                            min="0"
-                            placeholder="Female"
-                            class="w-full"
-                            @update:model-value="
-                              unitCounts[category] = {
-                                male: unitCounts[category]?.male ?? null,
-                                female: $event === null ? null : Number($event),
-                              }
-                            "
-                          />
-                        </div>
+                  </div>
+                  <UModal v-model:open="showHeadcountForm" title="Record headcount">
+                    <template #body>
+                      <p v-if="unitSessions.length === 0" class="text-sm text-gray-500">
+                        No scheduled sessions yet. Create the session in the
+                        <NuxtLink to="/events" class="font-medium text-primary-600">
+                          Schedule tab</NuxtLink
+                        >
+                        first; attendance only records against existing sessions.
+                      </p>
+                      <UFormField v-else label="Session from the Schedule tab" required>
+                        <USelect
+                          :model-value="unitSessionId"
+                          :items="unitSessionItems"
+                          placeholder="Choose a session"
+                          class="w-full"
+                          @update:model-value="unitPickSession(String($event))"
+                        />
                       </UFormField>
-                    </div>
-                  </div>
-                  <p
-                    v-if="unitMessage !== ''"
-                    class="mt-2 text-sm"
-                    :class="unitIsError ? 'text-red-600' : 'text-green-700'"
-                  >
-                    {{ unitMessage }}
-                  </p>
-                  <div
-                    v-if="unitAddableCats.length > 0"
-                    class="mt-2 flex flex-wrap items-end gap-2"
-                  >
-                    <UFormField label="Add a row" class="min-w-48 flex-1">
-                      <USelect
-                        :model-value="''"
-                        :items="unitAddableItems"
-                        placeholder="Choose a category…"
-                        class="w-full"
-                        @update:model-value="unitAddCategory(String($event))"
+                      <div
+                        v-if="unitCats.length > 0"
+                        class="mt-2 grid gap-2 sm:grid-cols-2"
+                      >
+                        <div v-for="category in unitCats" :key="category">
+                          <UFormField>
+                            <template #label>
+                              <span class="mr-auto">{{ unitCatLabel(category) }}</span>
+                              <UButton
+                                size="xs"
+                                color="neutral"
+                                variant="ghost"
+                                icon="i-lucide-x"
+                                :aria-label="`Remove ${unitCatLabel(category)} row`"
+                                @click="unitRemoveCategory(category)"
+                              />
+                            </template>
+                            <div class="flex gap-2">
+                              <UInput
+                                :model-value="unitCounts[category]?.male ?? null"
+                                type="number"
+                                min="0"
+                                :placeholder="unitSplit ? 'Male' : 'Count'"
+                                class="w-full"
+                                @update:model-value="
+                                  unitCounts[category] = {
+                                    male: $event === null ? null : Number($event),
+                                    female: unitCounts[category]?.female ?? null,
+                                  }
+                                "
+                              />
+                              <UInput
+                                v-if="unitSplit"
+                                :model-value="unitCounts[category]?.female ?? null"
+                                type="number"
+                                min="0"
+                                placeholder="Female"
+                                class="w-full"
+                                @update:model-value="
+                                  unitCounts[category] = {
+                                    male: unitCounts[category]?.male ?? null,
+                                    female: $event === null ? null : Number($event),
+                                  }
+                                "
+                              />
+                            </div>
+                          </UFormField>
+                        </div>
+                      </div>
+                      <p
+                        v-if="unitMessage !== ''"
+                        class="mt-2 text-sm"
+                        :class="unitIsError ? 'text-red-600' : 'text-green-700'"
+                      >
+                        {{ unitMessage }}
+                      </p>
+                      <div
+                        v-if="unitAddableCats.length > 0"
+                        class="mt-2 flex flex-wrap items-end gap-2"
+                      >
+                        <UFormField label="Add a row" class="min-w-48 flex-1">
+                          <USelect
+                            :model-value="''"
+                            :items="unitAddableItems"
+                            placeholder="Choose a category…"
+                            class="w-full"
+                            @update:model-value="unitAddCategory(String($event))"
+                          />
+                        </UFormField>
+                        <UFormField
+                          v-if="unitCats.includes('other')"
+                          label="Describe Other"
+                          class="min-w-48 flex-1"
+                        >
+                          <UInput
+                            v-model="unitOtherLabel"
+                            placeholder="e.g. Ushers"
+                            class="w-full"
+                          />
+                        </UFormField>
+                      </div>
+                      <div
+                        v-else-if="unitCats.includes('other')"
+                        class="mt-2 grid gap-2 sm:grid-cols-2"
+                      >
+                        <UFormField label="Describe Other">
+                          <UInput
+                            v-model="unitOtherLabel"
+                            placeholder="e.g. Ushers"
+                            class="w-full"
+                          />
+                        </UFormField>
+                      </div>
+                      <UButton
+                        class="mt-2"
+                        label="Save headcount"
+                        icon="i-lucide-save"
+                        :loading="unitSaving"
+                        :disabled="unitSessionId === ''"
+                        @click="submitUnitCapture"
                       />
-                    </UFormField>
-                    <UFormField
-                      v-if="unitCats.includes('other')"
-                      label="Describe Other"
-                      class="min-w-48 flex-1"
-                    >
-                      <UInput
-                        v-model="unitOtherLabel"
-                        placeholder="e.g. Ushers"
-                        class="w-full"
-                      />
-                    </UFormField>
-                  </div>
-                  <div
-                    v-else-if="unitCats.includes('other')"
-                    class="mt-2 grid gap-2 sm:grid-cols-2"
-                  >
-                    <UFormField label="Describe Other">
-                      <UInput
-                        v-model="unitOtherLabel"
-                        placeholder="e.g. Ushers"
-                        class="w-full"
-                      />
-                    </UFormField>
-                  </div>
-                  <UButton
-                    class="mt-2"
-                    label="Save headcount"
-                    icon="i-lucide-save"
-                    :loading="unitSaving"
-                    :disabled="unitSessionId === ''"
-                    @click="submitUnitCapture"
-                  />
+                    </template>
+                  </UModal>
                 </div>
               </div>
             </div>
@@ -6886,22 +6926,20 @@ watch(
             :description="minutesNotice"
           />
 
-          <div class="grid gap-4">
-            <UCard>
-              <template #header>
-                <div class="flex items-center justify-between gap-2">
-                  <h2 class="text-base font-semibold">
-                    {{ editingMinute ? 'Edit minutes' : 'New minutes' }}
-                  </h2>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    label="Clear"
-                    @click="newMinute()"
-                  />
-                </div>
-              </template>
+          <div class="mb-3 flex justify-end">
+            <UButton
+              size="sm"
+              icon="i-lucide-plus"
+              label="New minutes"
+              @click="openNewMinute()"
+            />
+          </div>
+
+          <UModal
+            v-model:open="showMinuteForm"
+            :title="editingMinute ? 'Edit minutes' : 'New minutes'"
+          >
+            <template #body>
               <div class="space-y-3">
                 <UFormField label="Title">
                   <UInput
@@ -6926,14 +6964,23 @@ watch(
                   }}
                   detected.
                 </p>
-                <UButton
-                  :label="editingMinute ? 'Save changes' : 'Save minutes'"
-                  :loading="minutesSaving"
-                  @click="saveMinute()"
-                />
+                <div class="flex justify-end gap-2">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    label="Clear"
+                    @click="newMinute()"
+                  />
+                  <UButton
+                    :label="editingMinute ? 'Save changes' : 'Save minutes'"
+                    :loading="minutesSaving"
+                    @click="saveMinute()"
+                  />
+                </div>
               </div>
-            </UCard>
-          </div>
+            </template>
+          </UModal>
 
           <UCard class="mt-4">
             <template #header>
@@ -6962,6 +7009,14 @@ watch(
                   size="xs"
                   color="neutral"
                   variant="ghost"
+                  icon="i-lucide-eye"
+                  label="View"
+                  @click="viewMinute(minute)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
                   label="Edit"
                   @click="editMinute(minute)"
                 />
@@ -6975,6 +7030,36 @@ watch(
               </li>
             </ul>
           </UCard>
+
+          <UModal
+            :open="viewingMinute !== null"
+            :title="viewingMinute?.title ?? 'Minutes'"
+            @update:open="viewingMinute = $event ? viewingMinute : null"
+          >
+            <template #body>
+              <p class="mb-3 text-xs text-gray-500">
+                {{ viewingMinute ? formatDay(viewingMinute.meeting_date) : '' }} ·
+                {{ viewingMinute?.status }}
+              </p>
+              <div class="markdown-body" v-html="viewingMinuteHtml" />
+              <div v-if="viewingMinute" class="mt-4 flex justify-end gap-2">
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  label="Edit"
+                  @click="editViewingMinute()"
+                />
+                <UButton
+                  size="sm"
+                  icon="i-lucide-list-checks"
+                  label="Generate tasks"
+                  :loading="minutesSaving"
+                  @click="generateTasksFromMinute(viewingMinute)"
+                />
+              </div>
+            </template>
+          </UModal>
         </template>
 
         <TaskViews
@@ -8762,3 +8847,55 @@ watch(
     </template>
   </div>
 </template>
+
+<style scoped>
+.markdown-body :deep(h1),
+.markdown-body :deep(h2),
+.markdown-body :deep(h3) {
+  font-weight: 700;
+  margin: 0.75rem 0 0.375rem;
+}
+.markdown-body :deep(h1) {
+  font-size: 1.25rem;
+}
+.markdown-body :deep(h2) {
+  font-size: 1.125rem;
+}
+.markdown-body :deep(h3) {
+  font-size: 1rem;
+}
+.markdown-body :deep(p) {
+  margin: 0.375rem 0;
+}
+.markdown-body :deep(ul),
+.markdown-body :deep(ol) {
+  margin: 0.375rem 0 0.375rem 1.25rem;
+}
+.markdown-body :deep(ul) {
+  list-style: disc;
+}
+.markdown-body :deep(ol) {
+  list-style: decimal;
+}
+.markdown-body :deep(blockquote) {
+  border-left: 3px solid var(--ui-border-accented);
+  padding-left: 0.75rem;
+  color: var(--ui-text-muted);
+  margin: 0.5rem 0;
+}
+.markdown-body :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+  font-size: 0.875rem;
+}
+.markdown-body :deep(th),
+.markdown-body :deep(td) {
+  border: 1px solid var(--ui-border);
+  padding: 0.375rem 0.625rem;
+  text-align: left;
+}
+.markdown-body :deep(th) {
+  font-weight: 600;
+}
+</style>
