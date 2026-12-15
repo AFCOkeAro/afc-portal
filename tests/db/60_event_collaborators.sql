@@ -11,6 +11,11 @@
 -- ---------------------------------------------------------------------------
 \i services/directus/schema/migrations/20261029_0060_event_collaborators.sql
 
+-- 0177 converts areas text[] -> jsonb (Directus array inserts); the
+-- harness applies migrations before suites, but 60.4's rollback/re-apply
+-- below restores the 0060 text[] shape, so re-apply 0177 after it too.
+\i services/directus/schema/migrations/20261215_0177_collaborator_areas_jsonb.sql
+
 -- ---------------------------------------------------------------------------
 -- 60.1  RERUN. Re-applying 0060 changes nothing (IF NOT EXISTS).
 -- ---------------------------------------------------------------------------
@@ -37,7 +42,7 @@ BEGIN
   v_person := gen_random_uuid();
 
   INSERT INTO event_collaborators (event, person, areas)
-    VALUES (v_event, v_person, ARRAY['schedule', 'budget'])
+    VALUES (v_event, v_person, '["schedule", "budget"]'::jsonb)
     RETURNING id INTO v_id;
   PERFORM test_support.assert_true(
     (SELECT count(*) FROM event_collaborators WHERE id = v_id) = 1,
@@ -48,12 +53,12 @@ BEGIN
     '23505', 'collaborators', '60.2: a second row for the same pair is refused');
 
   PERFORM test_support.assert_raises(NULL,
-    'INSERT INTO event_collaborators (event, person, areas) VALUES (''' || v_event || ''', ''' || gen_random_uuid() || ''', ''{tasks}'')',
+    'INSERT INTO event_collaborators (event, person, areas) VALUES (''' || v_event || ''', ''' || gen_random_uuid() || ''', ''["tasks"]''::jsonb)',
     '23514', 'collaborators', '60.2: areas outside the v1 set are refused');
 
-  UPDATE event_collaborators SET areas = ARRAY['details'] WHERE id = v_id;
+  UPDATE event_collaborators SET areas = '["details"]'::jsonb WHERE id = v_id;
   PERFORM test_support.assert_true(
-    (SELECT areas FROM event_collaborators WHERE id = v_id) = ARRAY['details'],
+    (SELECT areas FROM event_collaborators WHERE id = v_id) = '["details"]'::jsonb,
     'collaborators', '60.2: areas update cleanly');
 
   DELETE FROM event_collaborators WHERE id = v_id;
@@ -96,7 +101,7 @@ BEGIN
     VALUES ('Collaborator rollback probe', TIMESTAMPTZ '2026-11-09 09:00:00+00', TIMESTAMPTZ '2026-11-09 12:00:00+00')
     RETURNING id INTO v_event;
   INSERT INTO event_collaborators (event, person, areas)
-    VALUES (v_event, gen_random_uuid(), ARRAY['details'])
+    VALUES (v_event, gen_random_uuid(), '["details"]'::jsonb)
     RETURNING id INTO v_id;
   BEGIN
 \i services/directus/schema/migrations/rollback/20261029_0060_event_collaborators.down.sql
@@ -120,10 +125,16 @@ BEGIN
 END $$;
 
 \i services/directus/schema/migrations/20261029_0060_event_collaborators.sql
+\i services/directus/schema/migrations/20261215_0177_collaborator_areas_jsonb.sql
 
 DO $$
 BEGIN
   PERFORM test_support.assert_true(
     to_regclass('public.event_collaborators') IS NOT NULL,
     'collaborators', '60.4: re-apply restores the collaborators table');
+  PERFORM test_support.assert_true(
+    (SELECT udt_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'event_collaborators'
+        AND column_name = 'areas') = 'jsonb',
+    'collaborators', '60.4: areas is jsonb after 0177 (Directus array inserts)');
 END $$;

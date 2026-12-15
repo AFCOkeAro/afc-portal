@@ -77,9 +77,48 @@ const emit = defineEmits<{
  * boundary — callers keep their '' semantics untouched.
  */
 const ALL = '__all__'
-const safeItems = computed(() =>
-  props.items.map((item) => (item.value === '' ? { ...item, value: ALL } : item)),
+
+/**
+ * Seen-item label cache (Dec 2026): with server-search the item list is
+ * replaced by every lookup, so after a pick the selected value's row can
+ * vanish from `items` (the search resets and refetches page 1) and the
+ * trigger falls back to showing the raw value (a UUID). Remember every
+ * option we have rendered and re-append the selected one when it is
+ * missing, so the trigger always shows its label.
+ */
+const seenItems = ref(new Map<string, EntityOption>())
+watch(
+  () => props.items,
+  (items: EntityOption[]) => {
+    if (items.length === 0) return
+    const next = new Map(seenItems.value)
+    for (const item of items) {
+      if (item.value !== '') next.set(item.value, item)
+    }
+    seenItems.value = next
+  },
+  { immediate: true },
 )
+
+const safeItems = computed<EntityOption[]>(() => {
+  const base = props.items.map((item) =>
+    item.value === '' ? { ...item, value: ALL } : item,
+  )
+  const have = new Set(base.map((item) => item.value))
+  const wanted: string[] = Array.isArray(props.modelValue)
+    ? props.modelValue
+    : props.modelValue
+      ? [props.modelValue]
+      : []
+  const missing: EntityOption[] = []
+  for (const raw of wanted) {
+    const display = raw === '' ? ALL : raw
+    if (have.has(display)) continue
+    const cached = seenItems.value.get(raw)
+    if (cached) missing.push({ ...cached })
+  }
+  return missing.length > 0 ? [...base, ...missing] : base
+})
 const selected = computed({
   get: () => {
     // Sentinel leak guard (Dec 2026): a caller may hand us the raw
@@ -91,8 +130,14 @@ const selected = computed({
         .map((value) => (value === '' ? ALL : value))
         .filter((value) => value !== ALL || hasSentinelItem)
     }
-    if (props.modelValue === ALL && !hasSentinelItem) return ''
-    return props.modelValue === '' ? ALL : props.modelValue
+    // Empty model only maps to the sentinel when an ''-valued item
+    // actually exists; otherwise '' is Reka's clear value and the
+    // placeholder must render (never the raw '__all__' token).
+    if (props.modelValue === '' || props.modelValue === undefined) {
+      return hasSentinelItem ? ALL : ''
+    }
+    if (props.modelValue === ALL) return hasSentinelItem ? ALL : ''
+    return props.modelValue
   },
   set: (value: string | string[] | undefined) => {
     if (Array.isArray(value)) {
@@ -115,12 +160,12 @@ const selected = computed({
       value-key="value"
       label-key="label"
       :multiple="multiple"
-      :placeholder="loading ? 'Loading…' : placeholder"
+      :placeholder="placeholder"
       :search-input="{ placeholder: searchPlaceholder }"
       :filter-fields="['label']"
       :ignore-filter="serverSearch"
       :loading="loading"
-      :disabled="disabled || loading"
+      :disabled="disabled"
       :size="size"
       :aria-label="ariaLabel"
       v-bind="$attrs"
