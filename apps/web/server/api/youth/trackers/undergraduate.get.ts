@@ -1,24 +1,40 @@
-import { AFCF_JAMBITES_URL } from '@afc/shared'
-import { branchNames, can, getPortalScope, requireCan } from '../../../utils/portal'
+import { AFCF_JAMBITES_URL, YOUTH_OFFICER_ROLE_LABELS } from '@afc/shared'
+import {
+  branchCollectionScope,
+  can,
+  createItem,
+  getPortalScope,
+  listItems,
+  requireCan,
+} from '../../../utils/portal'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import {
   campusTrackerRows,
   educationPeopleRows,
   personNameFromRow,
+  resolveZonesMap,
   undergradLevelFromProfile,
 } from '../../../utils/youth-trackers'
+import { enrichOfficers, fetchAllOfficers } from '../../../utils/youth-officers'
+
+interface BranchLite {
+  id: string
+  name: string
+  zone: string | null
+  area: string | null
+}
 
 /**
- * GET /api/youth/trackers/undergraduate?branch=&level=&afcf=&search=
+ * GET /api/youth/trackers/undergraduate?branch=&zone=&level=&afcf=&search=
  * Undergraduate tracker: institution, course, level, admission year,
  * expected graduation year, AFCF handshake, YDD check-in, home branch,
- * school branch church and campus coordinator/phone.
+ * school branch church, home youth officer and campus coordinator/phone.
  *
- * Rows come from campus_students plus church people whose education_level
- * is "undergraduate" (source=people, campus_student_id=null), so someone
- * marked undergraduate on their person profile is visible before a separate
- * campus-care record exists.
+ * People marked education_level=undergraduate are automatically enrolled as
+ * campus_students records on the first read when the caller can create
+ * (source=people fallback rows remain read-only if creation failed). Rows
+ * support zone filtering and carry the branch youth officer assignment.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -28,26 +44,122 @@ export default defineEventHandler(async (event) => {
     const value = query[name]
     return typeof value === 'string' && value.length > 0 ? value : null
   }
-  const campusRows = await campusTrackerRows(event, scope)
-  const names = await branchNames(event, scope)
+
+  const [branchesRes, zoneNames] = await Promise.all([
+    listItems<Record<string, unknown>>(event, scope, 'branches', {
+      filter: branchCollectionScope(scope),
+      fields: ['id', 'name', 'zone', 'area'],
+      limit: -1,
+    }).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: -1 } })),
+    resolveZonesMap(event, scope),
+  ])
+  const branchMap = new Map<string, BranchLite>()
+  for (const row of branchesRes.data) {
+    branchMap.set(String(row.id), {
+      id: String(row.id),
+      name: String(row.name ?? ''),
+      zone: row.zone ? String(row.zone) : null,
+      area: row.area ? String(row.area) : null,
+    })
+  }
+  const names = new Map<string, string>(
+    [...branchMap.values()].map((b) => [b.id, b.name]),
+  )
+
   const peopleRows = can(scope, 'people', 'read')
     ? await educationPeopleRows(event, scope, 'undergraduate').catch(() => [])
     : []
+  const peopleById = new Map(peopleRows.map((row) => [String(row.id), row] as const))
+  let campusRows = await campusTrackerRows(event, scope)
+
+  // Automatic campus-care record creation once a People record shows the
+  // person is on campus (education_level=undergraduate).
+  if (can(scope, 'campus_students', 'create') && peopleRows.length > 0) {
+    const existing = new Set(
+      campusRows.map((row) => (row.person ? String(row.person) : '')).filter(Boolean),
+    )
+    const missing = peopleRows.filter((person) => {
+      const pid = String(person.id ?? '')
+      if (!pid || existing.has(pid)) return false
+      const status = String(person.status ?? 'active')
+      return !['archived', 'deceased', 'left'].includes(status)
+    })
+    let createdAny = false
+    for (const person of missing) {
+      const pid = String(person.id)
+      const branchId = person.branch ? String(person.branch) : null
+      const branch = branchId ? branchMap.get(branchId) : undefined
+      const now = new Date().toISOString()
+      try {
+        await createItem(event, scope, 'campus_students', {
+          person: pid,
+          institution: null,
+          course:
+            typeof person.course_of_study === 'string' &&
+            person.course_of_study.trim().length > 0
+              ? person.course_of_study.trim()
+              : null,
+          level: undergradLevelFromProfile(person.undergraduate_level),
+          admission_year:
+            person.admission_year == null ? null : Number(person.admission_year),
+          graduation_year:
+            person.graduation_year == null ? null : Number(person.graduation_year),
+          coordinator: null,
+          home_officer: null,
+          afcf_handshake_status: 'not_contacted',
+          afcf_handshake_date: null,
+          afcmf_linked: false,
+          nysc_status: 'not_deployed',
+          nysc_deployment: null,
+          next_checkup_date: null,
+          school_branch: null,
+          checkin_date: null,
+          branch: branchId,
+          zone: branch?.zone ?? null,
+          status: String(person.status ?? 'active') === 'active' ? 'active' : 'inactive',
+          notes: null,
+          created_at: now,
+          updated_at: now,
+        })
+        createdAny = true
+      } catch {
+        // Leave the read-only people fallback row for this person.
+      }
+    }
+    if (createdAny) campusRows = await campusTrackerRows(event, scope)
+  }
+
   const campusPersonIds = new Set(
-    campusRows
-      .map((row) => (row.person ? String(row.person) : ''))
-      .filter((id) => id.length > 0),
+    campusRows.map((row) => (row.person ? String(row.person) : '')).filter(Boolean),
   )
-  const combined: Array<Record<string, unknown>> = campusRows.map((row) => ({
-    ...row,
-    source: 'campus',
-    campus_student_id: String(row.id),
-  }))
+  const combined: Array<Record<string, unknown>> = campusRows.map((row) => {
+    const person = row.person ? peopleById.get(String(row.person)) : undefined
+    return {
+      ...row,
+      source: 'campus',
+      campus_student_id: String(row.id),
+      institution_name:
+        row.institution_name ??
+        (person && typeof person.institution === 'string' && person.institution.trim()
+          ? person.institution.trim()
+          : null),
+      course:
+        row.course ??
+        (person && typeof person.course_of_study === 'string'
+          ? person.course_of_study
+          : null),
+      branch_name:
+        row.branch_name ?? (row.branch ? (names.get(String(row.branch)) ?? null) : null),
+    }
+  })
   for (const person of peopleRows) {
     const pid = String(person.id ?? '')
     if (!pid || campusPersonIds.has(pid)) continue
     const personStatus = String(person.status ?? 'active')
     if (['archived', 'deceased', 'left'].includes(personStatus)) continue
+    const branchId = person.branch ? String(person.branch) : null
+    const branch = branchId ? branchMap.get(branchId) : undefined
+    const zone = branch?.zone ?? null
     combined.push({
       id: `person:${pid}`,
       campus_student_id: null,
@@ -81,10 +193,11 @@ export default defineEventHandler(async (event) => {
       school_branch: null,
       checkin_date: null,
       next_checkup_date: null,
-      branch: person.branch ? String(person.branch) : null,
-      branch_name: person.branch ? (names.get(String(person.branch)) ?? null) : null,
-      zone: null,
-      zone_name: null,
+      home_officer: null,
+      branch: branchId,
+      branch_name: branch?.name ?? (branchId ? (names.get(branchId) ?? null) : null),
+      zone,
+      zone_name: zone ? (zoneNames.get(zone) ?? null) : null,
       coordinator_name: null,
       coordinator_phone: null,
       afcf_portal_url: AFCF_JAMBITES_URL,
@@ -96,18 +209,44 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Home branch youth officer enrichment.
+  const officerMap = new Map<string, Record<string, unknown>>()
+  if (can(scope, 'youth_officers', 'read')) {
+    try {
+      const officerRows = await enrichOfficers(
+        event,
+        await fetchAllOfficers(event, scope),
+      )
+      for (const officer of officerRows) officerMap.set(String(officer.id), officer)
+    } catch {
+      // Officer names stay null if the officer register read failed.
+    }
+  }
+  for (const row of combined) {
+    const officerId = row.home_officer ? String(row.home_officer) : ''
+    const officer = officerId ? officerMap.get(officerId) : undefined
+    row.home_officer_name = officer ? (officer.person_name ?? null) : null
+    row.home_officer_phone = officer ? (officer.person_phone ?? null) : null
+    row.home_officer_role = officer ? (officer.role ?? null) : null
+    row.home_officer_role_label = officer
+      ? (YOUTH_OFFICER_ROLE_LABELS[String(officer.role)] ?? officer.role ?? null)
+      : null
+  }
+
   const level = text('level')
   const branch = text('branch')
+  const zoneFilter = text('zone')
   const afcf = text('afcf')
   const search = text('search')?.toLowerCase() ?? ''
   const filtered = combined.filter((row) => {
     if (row.level === 'graduated' || row.status === 'graduated') return false
     if (level && row.level !== level) return false
     if (branch && row.branch !== branch) return false
+    if (zoneFilter && String(row.zone ?? '') !== zoneFilter) return false
     if (afcf && row.afcf_handshake_status !== afcf) return false
     if (search) {
       const hay =
-        `${row.person_name ?? ''} ${row.course ?? ''} ${row.institution_name ?? ''}`.toLowerCase()
+        `${row.person_name ?? ''} ${row.course ?? ''} ${row.institution_name ?? ''} ${row.branch_name ?? ''} ${row.zone_name ?? ''}`.toLowerCase()
       if (!hay.includes(search)) return false
     }
     return true

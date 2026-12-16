@@ -13,7 +13,6 @@ import { resolvePocPerson } from '../../../utils/youth-poc'
 const patchSchema = z.object({
   person: z.string().uuid().optional(),
   role: z.enum(YOUTH_POC_ROLES).optional(),
-  subjects: z.string().trim().max(300).nullish(),
   status: z.enum(['active', 'inactive']).optional(),
   notes: z.string().trim().max(1000).nullish(),
 })
@@ -42,7 +41,6 @@ export default defineEventHandler(async (event) => {
     body.zone = person.zone
   }
   if (form.role !== undefined) body.role = form.role
-  if (form.subjects !== undefined) body.subjects = form.subjects ?? null
   if (form.status !== undefined) body.status = form.status
   if (form.notes !== undefined) body.notes = form.notes ?? null
 

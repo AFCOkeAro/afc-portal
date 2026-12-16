@@ -93,6 +93,18 @@ function formatDate(value: string | null | undefined): string {
             <dd>{{ (profile.study_level || '—').replace(/_/g, ' ') }}</dd>
           </div>
           <div>
+            <dt class="text-gray-500">Secondary class</dt>
+            <dd>{{ profile.secondary_class || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-gray-500">Secondary department</dt>
+            <dd>{{ profile.secondary_department || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-gray-500">Candidate status</dt>
+            <dd>{{ profile.candidate_status || '—' }}</dd>
+          </div>
+          <div>
             <dt class="text-gray-500">Employment</dt>
             <dd>{{ (profile.employment_status || '—').replace(/_/g, ' ') }}</dd>
           </div>

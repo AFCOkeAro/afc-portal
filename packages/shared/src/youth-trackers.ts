@@ -103,12 +103,17 @@ export function schoolLeaverGrade(
   return 'F'
 }
 
+/**
+ * POCs are liaison officers (not tutors): they follow up students across the
+ * branches in a zone to complete the candidate checklist and assist with
+ * admission/registration. Tutors live in the coaching/facilitator surfaces.
+ */
 export const YOUTH_POC_ROLES = [
   'zonal_rep',
   'branch_youth_leader',
-  'tutor',
-  'mentor',
   'coordinator',
+  'admissions_officer',
+  'checklist_liaison',
   'tech_assistant',
   'other',
 ] as const
@@ -116,16 +121,55 @@ export const YOUTH_POC_ROLES = [
 export type YouthPocRole = (typeof YOUTH_POC_ROLES)[number]
 
 export const YOUTH_POC_ROLE_LABELS: Record<string, string> = {
-  zonal_rep: 'Zonal rep',
-  branch_youth_leader: 'Branch youth leader',
-  tutor: 'Tutor',
-  mentor: 'Mentor',
-  coordinator: 'Coordinator',
+  zonal_rep: 'Zonal representative (POC)',
+  branch_youth_leader: 'Branch youth leader (POC)',
+  coordinator: 'Zonal coordinator (POC)',
+  admissions_officer: 'Admissions & registration officer',
+  checklist_liaison: 'Checklist liaison officer',
   tech_assistant: 'Tech assistant',
   other: 'Other',
 }
 
 export const YOUTH_POC_STATUSES = ['active', 'inactive'] as const
+
+/** Youth officers: Area (5 roles), Zone/Branch (3 major roles). */
+export const YOUTH_OFFICER_ROLES = [
+  'youth_head',
+  'youth_leader',
+  'secretary',
+  'care_empowerment',
+  'outreach',
+] as const
+
+export type YouthOfficerRole = (typeof YOUTH_OFFICER_ROLES)[number]
+
+export const YOUTH_OFFICER_ROLE_LABELS: Record<string, string> = {
+  youth_head: 'Youth Head',
+  youth_leader: 'Youth Leader',
+  secretary: 'Secretary',
+  care_empowerment: 'Care and Empowerment',
+  outreach: 'Outreach',
+}
+
+export const YOUTH_OFFICER_SCOPES = ['area', 'zone', 'branch'] as const
+export type YouthOfficerScope = (typeof YOUTH_OFFICER_SCOPES)[number]
+export const YOUTH_OFFICER_SCOPE_LABELS: Record<string, string> = {
+  area: 'Area',
+  zone: 'Zone',
+  branch: 'Branch',
+}
+
+/** Branch and Zone share the three major officers; Area adds two. */
+export const YOUTH_OFFICER_SCOPE_ROLES: Record<
+  YouthOfficerScope,
+  readonly YouthOfficerRole[]
+> = {
+  branch: ['youth_leader', 'secretary', 'care_empowerment'],
+  zone: ['youth_leader', 'secretary', 'care_empowerment'],
+  area: ['youth_head', 'youth_leader', 'secretary', 'care_empowerment', 'outreach'],
+}
+
+export const YOUTH_OFFICER_STATUSES = ['active', 'inactive'] as const
 
 /** Official AFCF / YDD portal links (external, opened in a new tab). */
 export const AFCF_PORTAL_URL = 'https://afcf-portal.afmweca.org'

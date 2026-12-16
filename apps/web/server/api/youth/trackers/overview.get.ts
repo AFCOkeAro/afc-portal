@@ -14,6 +14,8 @@ import {
 } from '../../../utils/campus'
 import { youthScopeFilter } from '../../../utils/youth-feed'
 import { fetchAllScoped, YOUTH_TRACKER_FIELDS } from '../../../utils/youth-trackers'
+import { syncYouthProfilesFromPeople } from '../../../utils/youth-profile-sync'
+import { fetchAllOfficers } from '../../../utils/youth-officers'
 
 /**
  * GET /api/youth/trackers/overview — headline tracker counts across the
@@ -22,6 +24,7 @@ import { fetchAllScoped, YOUTH_TRACKER_FIELDS } from '../../../utils/youth-track
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'youth_profiles', 'read')
+  await syncYouthProfilesFromPeople(event, scope)
 
   const youth = await fetchAllScoped(
     event,
@@ -61,6 +64,15 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  let officersTotal = 0
+  if (can(scope, 'youth_officers', 'read')) {
+    try {
+      officersTotal = (await fetchAllOfficers(event, scope)).length
+    } catch {
+      officersTotal = 0
+    }
+  }
+
   let pocsTotal = 0
   if (can(scope, 'youth_pocs', 'read')) {
     try {
@@ -74,11 +86,18 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const currentSecondary = youth.filter((row) => {
+    const cls = typeof row.secondary_class === 'string' ? row.secondary_class : null
+    const education = typeof row.education_level === 'string' ? row.education_level : null
+    if (cls === 'completed') return false
+    if (education && ['undergraduate', 'postgraduate'].includes(education)) return false
+    return cls !== null || education === 'secondary'
+  })
   const classCounts: Record<string, number> = {}
   const deptCounts: Record<string, number> = {}
   let secondaryAssigned = 0
   let checklistTotal = 0
-  for (const row of youth) {
+  for (const row of currentSecondary) {
     const cls = typeof row.secondary_class === 'string' ? row.secondary_class : null
     const dept =
       typeof row.secondary_department === 'string' ? row.secondary_department : null
@@ -149,7 +168,7 @@ export default defineEventHandler(async (event) => {
   return {
     data: {
       secondary: {
-        total: youth.length,
+        total: currentSecondary.length,
         assigned: secondaryAssigned,
         classes: classCounts,
         departments: deptCounts,
@@ -191,6 +210,7 @@ export default defineEventHandler(async (event) => {
         totalItems: CANDIDATE_CHECKLIST_KEYS.length,
       },
       pocs: { total: pocsTotal },
+      officers: { total: officersTotal },
       links: { afcf: AFCF_PORTAL_URL, jambites: AFCF_JAMBITES_URL },
     },
   }

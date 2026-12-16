@@ -37,7 +37,6 @@ export default defineEventHandler(async (event) => {
       'person',
       'email',
       'phone',
-      'subjects',
       'zone',
       'branch',
       'status',
@@ -54,7 +53,7 @@ export default defineEventHandler(async (event) => {
     .filter((row) => {
       if (!search) return true
       const hay =
-        `${row.name ?? ''} ${row.email ?? ''} ${row.phone ?? ''} ${row.subjects ?? ''}`.toLowerCase()
+        `${row.name ?? ''} ${row.email ?? ''} ${row.phone ?? ''} ${row.role ?? ''} ${row.notes ?? ''}`.toLowerCase()
       return hay.includes(search)
     })
     .map((row) => ({

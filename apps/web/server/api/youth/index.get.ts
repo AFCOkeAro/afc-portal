@@ -1,5 +1,6 @@
 import { collectYouth, youthFilters, youthSortParam } from '../../utils/youth-feed'
 import { getPortalScope, requireCan } from '../../utils/portal'
+import { syncYouthProfilesFromPeople } from '../../utils/youth-profile-sync'
 
 /**
  * GET /api/youth?branch=&zone=&education_level=&employment_status=
@@ -13,6 +14,7 @@ import { getPortalScope, requireCan } from '../../utils/portal'
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'youth_profiles', 'read')
+  await syncYouthProfilesFromPeople(event, scope)
 
   const filters = youthFilters(event)
   const { rows, total } = await collectYouth(event, scope, filters)

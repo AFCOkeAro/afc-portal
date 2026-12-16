@@ -46,6 +46,7 @@ export const CAMPUS_STUDENT_FIELDS = [
   'next_checkup_date',
   'school_branch',
   'checkin_date',
+  'home_officer',
   'financial_support_total',
   'branch',
   'zone',

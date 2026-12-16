@@ -382,6 +382,8 @@ function typeLabel(value: string): string {
     </PageHeader>
     <SectionHubTabs group="worship" active="/attendance" />
 
+    <AttendanceAccessLinksPanel class="mt-4" />
+
     <DashboardStrip v-if="view === 'sessions'" :items="stripItems" />
 
     <div class="mb-3 flex gap-1" role="tablist" aria-label="Report or services list">

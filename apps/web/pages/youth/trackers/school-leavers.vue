@@ -61,6 +61,20 @@ interface ProgressRow {
   progress_date?: string | null
   remarks?: string | null
 }
+interface AttendanceRow {
+  id: string
+  class_date: string
+  timetable?: string | null
+  programme?: string | null
+  campus_student?: string | null
+  person?: string | null
+  present: boolean
+}
+interface CampusStudentLite {
+  id: string
+  person_name?: string | null
+  course?: string | null
+}
 interface SchoolLeaverRow {
   id: string
   person: string
@@ -85,7 +99,15 @@ interface SchoolLeaverRow {
 const { data, pending, error, refresh } = await useAsyncData(
   'youth-school-leavers',
   async () => {
-    const [programmes, facilitators, timetable, progress, students] = await Promise.all([
+    const [
+      programmes,
+      facilitators,
+      timetable,
+      progress,
+      students,
+      attendance,
+      campusStudents,
+    ] = await Promise.all([
       api.get<{ data: Programme[] }>('/api/campus/programmes', { query: { limit: 200 } }),
       api.get<{ data: Facilitator[] }>('/api/campus/facilitators', {
         query: { limit: 200 },
@@ -93,6 +115,12 @@ const { data, pending, error, refresh } = await useAsyncData(
       api.get<{ data: Slot[] }>('/api/campus/timetable', { query: { limit: 200 } }),
       api.get<{ data: ProgressRow[] }>('/api/campus/progress', { query: { limit: 200 } }),
       api.get<{ data: SchoolLeaverRow[] }>('/api/youth/trackers/school-leavers'),
+      api.get<{ data: AttendanceRow[] }>('/api/campus/attendance', {
+        query: { limit: 200 },
+      }),
+      api.get<{ data: CampusStudentLite[] }>('/api/campus/students', {
+        query: { limit: 200 },
+      }),
     ])
     return {
       programmes: programmes.data ?? [],
@@ -100,6 +128,8 @@ const { data, pending, error, refresh } = await useAsyncData(
       timetable: timetable.data ?? [],
       progress: progress.data ?? [],
       students: students.data ?? [],
+      attendance: attendance.data ?? [],
+      campusStudents: campusStudents.data ?? [],
     }
   },
 )
@@ -109,9 +139,14 @@ const facilitators = computed<Facilitator[]>(() => data.value?.facilitators ?? [
 const timetable = computed<Slot[]>(() => data.value?.timetable ?? [])
 const progress = computed<ProgressRow[]>(() => data.value?.progress ?? [])
 const students = computed<SchoolLeaverRow[]>(() => data.value?.students ?? [])
+const attendance = computed<AttendanceRow[]>(() => data.value?.attendance ?? [])
+const campusStudents = computed<CampusStudentLite[]>(
+  () => data.value?.campusStudents ?? [],
+)
 
 const programmeFilter = ref('all')
 const studentSearch = ref('')
+const attendanceSearch = ref('')
 const programmeFilterOptions = computed(() => [
   { label: 'All programmes', value: 'all' },
   ...programmes.value.map((p: Programme) => ({ label: p.name, value: p.id })),
@@ -148,6 +183,33 @@ const filteredProgress = computed(() =>
     ? progress.value
     : progress.value.filter((r: ProgressRow) => r.programme === programmeFilter.value),
 )
+const campusStudentById = computed(
+  () => new Map(campusStudents.value.map((row: CampusStudentLite) => [row.id, row])),
+)
+function attendanceStudentName(row: AttendanceRow): string {
+  if (row.campus_student) {
+    const hit = campusStudentById.value.get(row.campus_student)
+    if (hit?.person_name) return hit.person_name
+  }
+  if (row.person) {
+    const hit = students.value.find((s: SchoolLeaverRow) => s.person === row.person)
+    if (hit?.person_name) return hit.person_name
+  }
+  return row.campus_student ? `Student ${row.campus_student.slice(0, 8)}` : '—'
+}
+const filteredAttendance = computed(() => {
+  const q = attendanceSearch.value.trim().toLowerCase()
+  return attendance.value.filter((row: AttendanceRow) => {
+    if (programmeFilter.value !== 'all' && row.programme !== programmeFilter.value)
+      return false
+    if (!q) return true
+    const programme =
+      programmes.value.find((p: Programme) => p.id === row.programme)?.name ?? ''
+    return `${row.class_date} ${attendanceStudentName(row)} ${programme}`
+      .toLowerCase()
+      .includes(q)
+  })
+})
 
 function formatTime(value?: string | null): string {
   return value ? String(value).slice(0, 5) : '—'
@@ -656,6 +718,69 @@ const examOptions = [
                 </td>
                 <td class="px-2 py-2">{{ r.facilitator_name ?? '—' }}</td>
                 <td class="px-2 py-2">{{ r.location ?? '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </UCard>
+
+      <UCard class="lg:col-span-2">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold">
+              Coaching class attendance ({{ filteredAttendance.length }})
+            </h2>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              to="/campus/attendance"
+              icon="i-lucide-clipboard-check"
+              label="Mark coaching attendance"
+            />
+          </div>
+        </template>
+        <UInput
+          v-model="attendanceSearch"
+          icon="i-lucide-search"
+          placeholder="Filter attendance by student, programme or date…"
+          aria-label="Filter coaching attendance"
+          class="mb-3 max-w-md"
+        />
+        <p v-if="filteredAttendance.length === 0" class="text-sm text-gray-500">
+          No coaching class attendance matches. Mark attendance on the campus coaching
+          attendance page.
+        </p>
+        <div v-else class="overflow-x-auto">
+          <table class="min-w-full text-left text-sm">
+            <thead>
+              <tr class="text-xs uppercase tracking-wide text-gray-500">
+                <th class="px-2 py-1.5 font-medium">Date</th>
+                <th class="px-2 py-1.5 font-medium">Student</th>
+                <th class="px-2 py-1.5 font-medium">Programme</th>
+                <th class="px-2 py-1.5 font-medium">Present</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(r, i) in filteredAttendance"
+                :key="r.id"
+                :class="i % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
+              >
+                <td class="px-2 py-2">{{ r.class_date }}</td>
+                <td class="px-2 py-2 font-medium">{{ attendanceStudentName(r) }}</td>
+                <td class="px-2 py-2">
+                  {{
+                    programmes.find((p: Programme) => p.id === r.programme)?.name ??
+                    r.programme ??
+                    '—'
+                  }}
+                </td>
+                <td class="px-2 py-2">
+                  <UBadge :color="r.present ? 'success' : 'neutral'" variant="subtle">
+                    {{ r.present ? 'Present' : 'Absent' }}
+                  </UBadge>
+                </td>
               </tr>
             </tbody>
           </table>

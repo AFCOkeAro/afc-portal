@@ -10,20 +10,33 @@ import {
   throwValidation,
 } from '../../../../utils/portal'
 
-const contactSchema = z.object({
-  contact_date: z.string().date().optional(),
-  contact_mode: z.enum(UNDERGRADUATE_CONTACT_MODES).default('call'),
-  fellowship_attending: z.boolean().default(false),
-  church_attending: z.boolean().default(false),
-  spirituality_notes: z.string().trim().max(4000).nullish(),
-  welfare_food: z.boolean().default(false),
-  welfare_health: z.boolean().default(false),
-  welfare_finance: z.boolean().default(false),
-  welfare_notes: z.string().trim().max(4000).nullish(),
-  current_gp: z.number().min(0).nullish(),
-  cgpa: z.number().min(0).nullish(),
-  academics_notes: z.string().trim().max(4000).nullish(),
-})
+const contactSchema = z
+  .object({
+    contact_date: z.string().date().optional(),
+    contact_mode: z.enum(UNDERGRADUATE_CONTACT_MODES).default('call'),
+    summary_note: z.string().trim().min(1, 'Add a summary note').max(4000),
+    other_mode_detail: z.string().trim().max(4000).nullish(),
+    fellowship_attending: z.boolean().default(false),
+    church_attending: z.boolean().default(false),
+    spirituality_notes: z.string().trim().max(4000).nullish(),
+    welfare_food: z.boolean().default(false),
+    welfare_health: z.boolean().default(false),
+    welfare_finance: z.boolean().default(false),
+    welfare_notes: z.string().trim().max(4000).nullish(),
+    current_gp: z.number().min(0).nullish(),
+    cgpa: z.number().min(0).nullish(),
+    academics_notes: z.string().trim().max(4000).nullish(),
+  })
+  .refine(
+    (form) =>
+      form.contact_mode !== 'other' ||
+      (typeof form.other_mode_detail === 'string' &&
+        form.other_mode_detail.trim().length > 0),
+    {
+      message: "Describe what the 'Other' mode entails",
+      path: ['other_mode_detail'],
+    },
+  )
 
 /** POST /api/campus/students/:id/contacts — log a YDD call/chat record. */
 export default defineEventHandler(async (event) => {
@@ -58,6 +71,9 @@ export default defineEventHandler(async (event) => {
         campus_student: id,
         contact_date: form.contact_date ?? new Date().toISOString().slice(0, 10),
         contact_mode: form.contact_mode,
+        summary_note: form.summary_note,
+        other_mode_detail:
+          form.contact_mode === 'other' ? (form.other_mode_detail ?? null) : null,
         officer_name: officerName,
         created_by: scope.session.user.id,
         fellowship_attending: form.fellowship_attending,

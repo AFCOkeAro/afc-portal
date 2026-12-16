@@ -76,7 +76,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="relative h-48 w-full overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700"
+    class="relative h-44 w-44 overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700"
   >
     <div
       ref="mapEl"

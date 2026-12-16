@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLLECTIONS, POST_TERTIARY_STATUS_LABELS } from '@afc/shared'
+import { POST_TERTIARY_STATUS_LABELS } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 
@@ -26,6 +26,8 @@ interface GradRow {
   notes: string | null
   status: string
   branch?: string | null
+  zone?: string | null
+  zone_name?: string | null
   post_tertiary_status?: string | null
 }
 
@@ -66,6 +68,16 @@ function stageLabel(row: GradRow): string {
 const search = ref('')
 const nyscFilter = ref('all')
 const afcmfFilter = ref('all')
+const zoneFilter = ref('all')
+
+const zoneOptions = computed(() => {
+  const seen = new Map<string, string>()
+  for (const r of rows.value) if (r.zone) seen.set(r.zone, r.zone_name ?? r.zone)
+  return [
+    { label: 'All zones', value: 'all' },
+    ...[...seen.entries()].map(([value, label]) => ({ label, value })),
+  ]
+})
 
 const filtered = computed<GradRow[]>(() => {
   const q = search.value.trim().toLowerCase()
@@ -73,6 +85,7 @@ const filtered = computed<GradRow[]>(() => {
     if (nyscFilter.value !== 'all' && r.nysc_status !== nyscFilter.value) return false
     if (afcmfFilter.value === 'yes' && r.afcmf_linked !== true) return false
     if (afcmfFilter.value === 'no' && r.afcmf_linked === true) return false
+    if (zoneFilter.value !== 'all' && r.zone !== zoneFilter.value) return false
     if (q) {
       const hay =
         `${r.person_name ?? ''} ${r.institution_name ?? ''} ${r.course ?? ''} ${r.nysc_deployment ?? ''}`.toLowerCase()
@@ -107,6 +120,7 @@ const columns: TableColumnDef<GradRow>[] = [
     value: (r) => (r.afcmf_linked ? 'Yes' : 'No'),
   },
   { key: 'checkin', label: 'YDD check-in', value: (r) => r.checkin_date ?? '' },
+  { key: 'zone', label: 'Zone', value: (r) => r.zone_name ?? '' },
   { key: 'branch', label: 'Home branch', value: (r) => r.branch_name ?? '' },
 ]
 const { visibleKeys, orderedVisibleColumns, isVisible } = useColumnVisibility(
@@ -128,41 +142,6 @@ function exportCsv(): void {
 const notice = ref('')
 const actionError = ref('')
 const busyId = ref<string | null>(null)
-
-const showCreate = ref(false)
-const createInitial = ref<{
-  person?: string | null
-  person_name?: string | null
-  branch?: string | null
-  course?: string | null
-  level?: string | null
-  graduation_year?: number | null
-  status?: string | null
-  nysc_status?: string | null
-} | null>(null)
-
-function openCreate(): void {
-  createInitial.value = {
-    level: 'graduated',
-    status: 'graduated',
-    nysc_status: 'not_deployed',
-  }
-  showCreate.value = true
-}
-
-function openCreateFor(row: GradRow): void {
-  createInitial.value = {
-    person: row.person,
-    person_name: row.person_name,
-    branch: row.branch ?? null,
-    course: row.course ?? null,
-    level: 'graduated',
-    graduation_year: row.graduation_year,
-    status: 'graduated',
-    nysc_status: row.nysc_status ?? 'not_deployed',
-  }
-  showCreate.value = true
-}
 
 async function toggleAfcmf(row: GradRow): Promise<void> {
   if (!row.campus_student_id) return
@@ -244,17 +223,7 @@ async function saveEdit(): Promise<void> {
     <PageHeader
       title="Graduate tracker"
       description="Awaiting NYSC call-up, serving the nation, AFCMF handshake and completed one-year service. Includes people marked Post Tertiary on their church profile."
-    >
-      <template #actions>
-        <PermissionGate :collection="COLLECTIONS.campusStudents" action="create">
-          <UButton
-            icon="i-lucide-user-plus"
-            label="New graduate record"
-            @click="openCreate"
-          />
-        </PermissionGate>
-      </template>
-    </PageHeader>
+    />
     <SectionHubTabs group="youth" active="/youth/trackers" />
     <YouthTrackerTabs active="/youth/trackers/graduates" />
 
@@ -283,7 +252,7 @@ async function saveEdit(): Promise<void> {
     />
 
     <UCard v-if="!error">
-      <div class="mb-3 grid gap-2 sm:grid-cols-4">
+      <div class="mb-3 grid gap-2 sm:grid-cols-5">
         <UInput
           v-model="search"
           icon="i-lucide-search"
@@ -308,6 +277,7 @@ async function saveEdit(): Promise<void> {
           ]"
           aria-label="Filter by AFCMF handshake"
         />
+        <USelect v-model="zoneFilter" :items="zoneOptions" aria-label="Filter by zone" />
         <div class="flex items-center justify-end gap-2">
           <ColumnVisibilityMenu v-model="visibleKeys" :columns="columns" />
           <UButton
@@ -326,9 +296,8 @@ async function saveEdit(): Promise<void> {
       </div>
       <div v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
         <p>
-          No graduates yet. People with Education level = Post Tertiary in the church
-          database appear here automatically; you can also create a campus-care record and
-          mark the student Graduated or set their NYSC stage.
+          No graduates match these filters. People with Education level = Post Tertiary in
+          the church database appear here automatically.
         </p>
       </div>
       <div v-else class="overflow-x-auto">
@@ -353,6 +322,7 @@ async function saveEdit(): Promise<void> {
               <th v-if="isVisible('checkin')" class="px-3 py-2 font-medium">
                 YDD check-in
               </th>
+              <th v-if="isVisible('zone')" class="px-3 py-2 font-medium">Zone</th>
               <th v-if="isVisible('branch')" class="px-3 py-2 font-medium">
                 Home branch
               </th>
@@ -411,11 +381,14 @@ async function saveEdit(): Promise<void> {
                   :loading="busyId === r.id"
                   @click="toggleAfcmf(r)"
                 />
-                <span v-else class="text-xs text-gray-400">Create record</span>
+                <span v-else class="text-xs text-gray-400">
+                  {{ r.afcmf_linked ? 'Yes' : 'No' }}
+                </span>
               </td>
               <td v-if="isVisible('checkin')" class="px-3 py-2">
                 {{ r.checkin_date ?? '—' }}
               </td>
+              <td v-if="isVisible('zone')" class="px-3 py-2">{{ r.zone_name ?? '—' }}</td>
               <td v-if="isVisible('branch')" class="px-3 py-2">
                 {{ r.branch_name ?? '—' }}
               </td>
@@ -430,29 +403,15 @@ async function saveEdit(): Promise<void> {
                     label="Update progress"
                     @click="openEdit(r)"
                   />
-                  <template v-else>
-                    <PermissionGate
-                      :collection="COLLECTIONS.campusStudents"
-                      action="create"
-                    >
-                      <UButton
-                        size="xs"
-                        color="primary"
-                        variant="soft"
-                        icon="i-lucide-user-plus"
-                        label="Create campus record"
-                        @click="openCreateFor(r)"
-                      />
-                    </PermissionGate>
-                    <UButton
-                      :to="`/people/${r.person}`"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-lucide-external-link"
-                      label="Open person"
-                    />
-                  </template>
+                  <UButton
+                    v-if="!r.campus_student_id"
+                    :to="`/people/${r.person}`"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-external-link"
+                    label="Open person"
+                  />
                 </div>
               </td>
             </tr>
@@ -534,11 +493,5 @@ async function saveEdit(): Promise<void> {
         </div>
       </template>
     </UModal>
-
-    <CampusStudentCreateModal
-      v-model:open="showCreate"
-      :initial="createInitial"
-      @saved="refresh()"
-    />
   </div>
 </template>

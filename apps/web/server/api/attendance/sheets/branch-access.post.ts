@@ -54,13 +54,6 @@ export default defineEventHandler(async (event) => {
       data: { code: 'validation_error', fields: { branch: 'Required' } },
     })
   }
-  if (isZoneFlow && !form.record_branch) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: 'A zone code also needs the branch you will record for',
-      data: { code: 'validation_error', fields: { record_branch: 'Required' } },
-    })
-  }
 
   try {
     if (isZoneFlow) {
@@ -107,24 +100,46 @@ export default defineEventHandler(async (event) => {
           data: { code: 'invalid_zone_pin' },
         })
       }
-      const branchRow = await weeklyFetch<{ data: { zone: string | null } }>(
-        event,
-        token,
-        `/items/branches/${form.record_branch}`,
-        { query: { fields: 'zone' } },
-      )
-      if (!branchRow.data.zone || String(branchRow.data.zone) !== zoneId) {
-        throw createError({
-          statusCode: 422,
-          statusMessage: 'That branch is not in this zone',
-          data: { code: 'branch_not_in_zone' },
+      let recordBranchId = form.record_branch ?? ''
+      if (recordBranchId) {
+        const branchRow = await weeklyFetch<{ data: { zone: string | null } }>(
+          event,
+          token,
+          `/items/branches/${recordBranchId}`,
+          { query: { fields: 'zone' } },
+        )
+        if (!branchRow.data.zone || String(branchRow.data.zone) !== zoneId) {
+          throw createError({
+            statusCode: 422,
+            statusMessage: 'That branch is not in this zone',
+            data: { code: 'branch_not_in_zone' },
+          })
+        }
+      } else {
+        const firstBranch = await weeklyFetch<{
+          data: Array<{ id: string | number }>
+        }>(event, token, '/items/branches', {
+          query: {
+            filter: { zone: { _eq: zoneId }, status: { _eq: 'active' } },
+            fields: 'id',
+            sort: 'name',
+            limit: 1,
+          },
         })
+        if (!firstBranch.data[0]) {
+          throw createError({
+            statusCode: 422,
+            statusMessage: 'This zone has no active branches to open',
+            data: { code: 'zone_has_no_branches' },
+          })
+        }
+        recordBranchId = String(firstBranch.data[0].id)
       }
-      setZoneCookie(event, zoneId, String(form.record_branch))
+      setZoneCookie(event, zoneId, recordBranchId)
       return {
         data: {
           zone: zoneId,
-          record_branch: form.record_branch,
+          record_branch: recordBranchId,
           via: 'pin',
           pinKind: 'zone',
         },

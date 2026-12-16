@@ -6,6 +6,7 @@ import {
   isLevelProgression,
   stripStudent,
 } from '../../../utils/campus'
+import { assertOfficerHomeBranch } from '../../../utils/youth-officers'
 import {
   findScopedItem,
   getPortalScope,
@@ -30,6 +31,7 @@ const studentPatchSchema = z.object({
     .optional(),
   graduation_year: z.number().int().min(1900).max(2100).nullish(),
   coordinator: z.string().uuid().nullish(),
+  home_officer: z.string().uuid().nullish(),
   afcf_handshake_status: z
     .enum(['not_contacted', 'contacted', 'connected', 'active', 'declined'])
     .optional(),
@@ -110,6 +112,15 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  if (form.home_officer !== undefined && form.home_officer !== null) {
+    await assertOfficerHomeBranch(
+      event,
+      scope,
+      form.home_officer,
+      row.branch ? String(row.branch) : null,
+    )
+  }
+
   if (
     form.nysc_status &&
     typeof row.nysc_status === 'string' &&
@@ -127,6 +138,7 @@ export default defineEventHandler(async (event) => {
     'level',
     'graduation_year',
     'coordinator',
+    'home_officer',
     'afcf_handshake_status',
     'afcf_handshake_date',
     'afcmf_linked',

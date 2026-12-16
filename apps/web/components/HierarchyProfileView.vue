@@ -17,6 +17,36 @@ definePageMeta({ middleware: 'staff' })
 const route = useRoute()
 const api = useApi()
 const permissions = usePermissions()
+const runtimeConfig = useRuntimeConfig()
+
+const weeklyAttendanceBase = computed(() => {
+  const configured = String(runtimeConfig.public?.siteUrl ?? '')
+    .trim()
+    .replace(/\/+$/, '')
+  if (configured) return `${configured}/attendance/weekly`
+  if (import.meta.client) return `${window.location.origin}/attendance/weekly`
+  return '/attendance/weekly'
+})
+const branchWeeklyLink = computed(() =>
+  profile.value?.code
+    ? `${weeklyAttendanceBase.value}?branch_code=${encodeURIComponent(profile.value.code)}`
+    : weeklyAttendanceBase.value,
+)
+const zoneWeeklyLink = computed(() =>
+  profile.value?.code
+    ? `${weeklyAttendanceBase.value}?zone_code=${encodeURIComponent(profile.value.code)}`
+    : weeklyAttendanceBase.value,
+)
+const generatedAttendancePin = ref('')
+const generatedZonePin = ref('')
+async function copyAttendanceText(value: string, label: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(value)
+    pinMessage.value = `${label} copied.`
+  } catch {
+    pinMessage.value = `${label}: ${value}`
+  }
+}
 
 const kind = computed(() => {
   const path = route.path
@@ -130,6 +160,7 @@ async function saveAttendancePin(): Promise<void> {
       pin: attendancePin.value,
     })
     pinMessage.value = 'Branch attendance PIN updated.'
+    generatedAttendancePin.value = ''
     attendancePin.value = ''
   } catch (error) {
     pinError.value = (error as Error).message
@@ -147,8 +178,9 @@ async function generateAttendancePin(): Promise<void> {
       `/api/branches/${id.value}/attendance-pin`,
       {},
     )
+    generatedAttendancePin.value = res.data.pin ?? ''
     pinMessage.value = res.data.pin
-      ? `New branch code (copy it now, shown once): ${res.data.pin}`
+      ? 'New branch code generated below — copy it now, shown once.'
       : 'Branch attendance code generated.'
   } catch (error) {
     pinError.value = (error as Error).message
@@ -169,6 +201,7 @@ async function saveZonePin(): Promise<void> {
   try {
     await api.post(`/api/zones/${id.value}/attendance-pin`, { pin: zonePin.value })
     zonePinMessage.value = 'Zone attendance code updated.'
+    generatedZonePin.value = ''
     zonePin.value = ''
   } catch (error) {
     zonePinError.value = (error as Error).message
@@ -184,8 +217,9 @@ async function generateZonePin(): Promise<void> {
       `/api/zones/${id.value}/attendance-pin`,
       {},
     )
+    generatedZonePin.value = res.data.pin ?? ''
     zonePinMessage.value = res.data.pin
-      ? `New zone code (copy it now, shown once): ${res.data.pin}`
+      ? 'New zone code generated below — copy it now, shown once.'
       : 'Zone attendance code generated.'
   } catch (error) {
     zonePinError.value = (error as Error).message
@@ -346,9 +380,32 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           <h3 class="font-semibold">Branch attendance PIN</h3>
         </template>
         <p class="text-sm text-gray-500 dark:text-gray-400">
-          Ushers open the weekly attendance sheet with this standing PIN — no new code
-          each week. Share it only with branch ushers.
+          Ushers open the public weekly attendance page with this branch code and standing
+          PIN — no new code each week. They can submit this week or view past records.
+          Share only with branch ushers.
         </p>
+        <div
+          class="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 p-2 text-sm dark:bg-gray-900"
+        >
+          <span class="text-gray-500">Public link:</span>
+          <a
+            :href="branchWeeklyLink"
+            target="_blank"
+            rel="noopener"
+            class="text-primary-700 underline dark:text-afc-300"
+            >{{ branchWeeklyLink }}</a
+          >
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-copy"
+            label="Copy link"
+            @click="copyAttendanceText(branchWeeklyLink, 'Public link')"
+          />
+          <span class="text-gray-500">Branch code:</span>
+          <code class="font-mono text-xs font-semibold">{{ profile.code || '—' }}</code>
+        </div>
         <div class="mt-3 flex max-w-md flex-wrap items-end gap-2">
           <UFormField label="New PIN" class="flex-1">
             <UInput
@@ -375,6 +432,21 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
             @click="generateAttendancePin"
           />
         </div>
+        <div
+          v-if="generatedAttendancePin"
+          class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-green-300 bg-green-50 p-3 text-sm dark:border-green-800 dark:bg-green-950/40"
+        >
+          <span class="font-medium">Branch PIN (shown once):</span>
+          <code class="font-mono font-bold">{{ generatedAttendancePin }}</code>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-copy"
+            label="Copy PIN"
+            @click="copyAttendanceText(generatedAttendancePin, 'PIN')"
+          />
+        </div>
         <p v-if="pinMessage" class="mt-2 text-sm text-green-700 dark:text-green-300">
           {{ pinMessage }}
         </p>
@@ -391,9 +463,32 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           <h3 class="font-semibold">Zone attendance code</h3>
         </template>
         <p class="text-sm text-gray-500 dark:text-gray-400">
-          A zone code records attendance for one home branch in this zone and can view
-          (read-only) every branch the zone coordinates.
+          A zone code lets the zone team monitor every branch in the zone and view past
+          records, and it can submit weekly attendance for any branch in the zone if a
+          branch needs help. Share the public link, zone code and PIN with the zone team.
         </p>
+        <div
+          class="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 p-2 text-sm dark:bg-gray-900"
+        >
+          <span class="text-gray-500">Public link:</span>
+          <a
+            :href="zoneWeeklyLink"
+            target="_blank"
+            rel="noopener"
+            class="text-primary-700 underline dark:text-afc-300"
+            >{{ zoneWeeklyLink }}</a
+          >
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-copy"
+            label="Copy link"
+            @click="copyAttendanceText(zoneWeeklyLink, 'Public link')"
+          />
+          <span class="text-gray-500">Zone code:</span>
+          <code class="font-mono text-xs font-semibold">{{ profile.code || '—' }}</code>
+        </div>
         <div class="mt-3 flex max-w-md flex-wrap items-end gap-2">
           <UFormField label="New code" class="flex-1">
             <UInput
@@ -418,6 +513,21 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
             icon="i-lucide-dices"
             :loading="generatingZonePin"
             @click="generateZonePin"
+          />
+        </div>
+        <div
+          v-if="generatedZonePin"
+          class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-green-300 bg-green-50 p-3 text-sm dark:border-green-800 dark:bg-green-950/40"
+        >
+          <span class="font-medium">Zone PIN (shown once):</span>
+          <code class="font-mono font-bold">{{ generatedZonePin }}</code>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-copy"
+            label="Copy PIN"
+            @click="copyAttendanceText(generatedZonePin, 'PIN')"
           />
         </div>
         <p v-if="zonePinMessage" class="mt-2 text-sm text-green-700 dark:text-green-300">
