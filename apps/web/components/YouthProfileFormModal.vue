@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {
+  YOUTH_CANDIDATE_STATUSES,
+  YOUTH_CANDIDATE_STATUS_LABELS,
   YOUTH_EDUCATION_LEVELS,
   YOUTH_EMPLOYMENT_STATUSES,
   YOUTH_STUDY_LEVELS,
@@ -32,6 +34,7 @@ function defaults() {
     institution: existing?.institution ?? '',
     course: existing?.course ?? '',
     study_level: existing?.study_level ?? '',
+    candidate_status: existing?.candidate_status ?? '',
     employment_status: existing?.employment_status ?? '',
     professional_status: existing?.professional_status ?? '',
     is_entrepreneur: existing?.is_entrepreneur ?? false,
@@ -69,6 +72,13 @@ const statusOptions = [
   { label: 'Active', value: 'active' },
   { label: 'Inactive', value: 'inactive' },
 ]
+const candidateStatusOptions = [
+  { label: 'Not set', value: '' },
+  ...YOUTH_CANDIDATE_STATUSES.map((value) => ({
+    label: YOUTH_CANDIDATE_STATUS_LABELS[value] ?? value,
+    value,
+  })),
+]
 
 watch(
   () => props.open,
@@ -95,6 +105,7 @@ async function submit(): Promise<void> {
       institution: form.institution.trim() || undefined,
       course: form.course.trim() || undefined,
       study_level: form.study_level || undefined,
+      candidate_status: form.candidate_status || null,
       employment_status: form.employment_status || undefined,
       professional_status: form.professional_status.trim() || undefined,
       is_entrepreneur: form.is_entrepreneur,
@@ -183,6 +194,14 @@ async function submit(): Promise<void> {
             <USelect v-model="form.study_level" :items="studyOptions" class="w-full" />
           </UFormField>
         </div>
+
+        <UFormField label="Candidate status" :error="fieldErrors.candidate_status">
+          <USelect
+            v-model="form.candidate_status"
+            :items="candidateStatusOptions"
+            class="w-full"
+          />
+        </UFormField>
 
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField label="Institution" :error="fieldErrors.institution">

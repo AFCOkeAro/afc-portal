@@ -5,6 +5,8 @@ import {
   WAEC_GRADES,
   WAEC_SUBJECT_SUGGESTIONS,
   UTME_SUBJECT_SUGGESTIONS,
+  YOUTH_EXAM_BODIES,
+  YOUTH_EXAM_BODY_LABELS,
   examBreakdown,
 } from '@afc/shared'
 
@@ -28,11 +30,14 @@ interface ExamRow {
   campus_student: string | null
   person_name: string | null
   exam: string
+  exam_body: string | null
   exam_year: number | null
   scores: Record<string, unknown>
   aggregate: string | null
   status: string
   institution: string | null
+  course: string | null
+  candidate_number: string | null
   breakdown: Breakdown
 }
 
@@ -43,6 +48,7 @@ const rows = computed<ExamRow[]>(() => data.value?.data ?? [])
 
 const search = ref('')
 const examFilter = ref('all')
+const examBodyFilter = ref('all')
 const yearFilter = ref('all')
 
 const yearOptions = computed(() => {
@@ -55,6 +61,21 @@ const yearOptions = computed(() => {
       .map((y) => ({ label: String(y), value: String(y) })),
   ]
 })
+
+function examLabel(r: ExamRow): string {
+  if (r.exam === 'waec') {
+    return YOUTH_EXAM_BODY_LABELS[r.exam_body ?? 'waec'] ?? r.exam_body ?? 'WAEC'
+  }
+  if (r.exam === 'utme') return 'UTME'
+  return r.exam
+}
+const examBodyFilterOptions = [
+  { label: 'Any exam body', value: 'all' },
+  ...YOUTH_EXAM_BODIES.map((value: string) => ({
+    label: YOUTH_EXAM_BODY_LABELS[value] ?? value,
+    value,
+  })),
+]
 
 function subjectSummary(r: ExamRow): string {
   return (r.breakdown?.subjects ?? [])
@@ -70,10 +91,13 @@ const filtered = computed<ExamRow[]>(() => {
   const q = search.value.trim().toLowerCase()
   return rows.value.filter((r: ExamRow) => {
     if (examFilter.value !== 'all' && r.exam !== examFilter.value) return false
+    if (examBodyFilter.value !== 'all' && (r.exam_body ?? '') !== examBodyFilter.value)
+      return false
     if (yearFilter.value !== 'all' && String(r.exam_year ?? '') !== yearFilter.value)
       return false
     if (q) {
-      const hay = `${r.person_name ?? ''} ${subjectSummary(r)}`.toLowerCase()
+      const hay =
+        `${r.person_name ?? ''} ${subjectSummary(r)} ${r.institution ?? ''} ${r.candidate_number ?? ''} ${r.exam_body ?? ''}`.toLowerCase()
       if (!hay.includes(q)) return false
     }
     return true
@@ -82,9 +106,16 @@ const filtered = computed<ExamRow[]>(() => {
 
 const columns: TableColumnDef<ExamRow>[] = [
   { key: 'person', label: 'Candidate', value: (r) => r.person_name ?? '' },
-  { key: 'exam', label: 'Exam', value: (r) => r.exam },
+  { key: 'exam', label: 'Exam / body', value: (r) => examLabel(r) },
   { key: 'year', label: 'Year', value: (r) => r.exam_year ?? '' },
+  {
+    key: 'candidate_number',
+    label: 'Candidate exam no.',
+    value: (r) => r.candidate_number ?? '',
+  },
   { key: 'subjects', label: 'Subjects & grades/scores', value: (r) => subjectSummary(r) },
+  { key: 'institution', label: 'Institution chosen', value: (r) => r.institution ?? '' },
+  { key: 'course', label: 'Course', defaultVisible: false, value: (r) => r.course ?? '' },
   {
     key: 'credits',
     label: 'Credits',
@@ -131,9 +162,13 @@ const saving = ref(false)
 const formError = ref('')
 const formPerson = ref('')
 const formExam = ref<'waec' | 'utme'>('waec')
+const formExamBody = ref('waec')
 const formYear = ref(String(new Date().getFullYear()))
 const formStatus = ref('passed')
 const formAggregate = ref('')
+const formInstitution = ref('')
+const formCourse = ref('')
+const formCandidateNumber = ref('')
 const formSubjects = ref<Array<{ subject: string; grade: string; score: string }>>([
   { subject: 'English Language', grade: 'C6', score: '50' },
 ])
@@ -145,16 +180,31 @@ function resetSubjects(): void {
       : [{ subject: 'Use of English', grade: 'C6', score: '50' }]
 }
 
-watch(formExam, () => resetSubjects())
+function onExamChange(value: string): void {
+  formExam.value = value === 'utme' ? 'utme' : 'waec'
+  formExamBody.value = formExam.value === 'waec' ? 'waec' : 'jamb'
+  resetSubjects()
+}
+const examBodyFormOptions = computed(() =>
+  formExam.value === 'waec'
+    ? YOUTH_EXAM_BODIES.filter((body) =>
+        ['waec', 'neco', 'gce', 'nabteb', 'other'].includes(body),
+      ).map((body) => ({ label: YOUTH_EXAM_BODY_LABELS[body] ?? body, value: body }))
+    : [{ label: 'JAMB', value: 'jamb' }],
+)
 
 function openCreate(): void {
   editingId.value = null
   editingName.value = ''
   formPerson.value = ''
   formExam.value = 'waec'
+  formExamBody.value = 'waec'
   formYear.value = String(new Date().getFullYear())
   formStatus.value = 'passed'
   formAggregate.value = ''
+  formInstitution.value = ''
+  formCourse.value = ''
+  formCandidateNumber.value = ''
   resetSubjects()
   formError.value = ''
   showForm.value = true
@@ -164,9 +214,13 @@ function openEdit(row: ExamRow): void {
   editingId.value = row.id
   editingName.value = row.person_name ?? 'Candidate'
   formExam.value = row.exam === 'utme' ? 'utme' : 'waec'
+  formExamBody.value = row.exam_body ?? (row.exam === 'utme' ? 'jamb' : 'waec')
   formYear.value = String(row.exam_year ?? new Date().getFullYear())
   formStatus.value = row.status || 'passed'
   formAggregate.value = row.aggregate ?? ''
+  formInstitution.value = row.institution ?? ''
+  formCourse.value = row.course ?? ''
+  formCandidateNumber.value = row.candidate_number ?? ''
   formSubjects.value =
     row.breakdown?.subjects?.length > 0
       ? row.breakdown.subjects.map((s) => ({
@@ -236,19 +290,27 @@ async function saveResult(): Promise<void> {
   try {
     if (editingId.value) {
       await api.patch(`/api/campus/results/${editingId.value}`, {
+        exam_body: formExamBody.value,
         exam_year: Number(formYear.value),
         status: formStatus.value,
         aggregate,
         scores,
+        institution: formInstitution.value.trim() || null,
+        course: formCourse.value.trim() || null,
+        candidate_number: formCandidateNumber.value.trim() || null,
       })
     } else {
       await api.post('/api/campus/results', {
         person: formPerson.value,
         exam: formExam.value,
+        exam_body: formExamBody.value,
         exam_year: Number(formYear.value),
         status: formStatus.value,
         aggregate,
         scores,
+        institution: formInstitution.value.trim() || null,
+        course: formCourse.value.trim() || null,
+        candidate_number: formCandidateNumber.value.trim() || null,
       })
     }
     showForm.value = false
@@ -277,8 +339,8 @@ const suggestionHint = computed(() =>
 <template>
   <div>
     <PageHeader
-      title="Exam tracker (WAEC / UTME)"
-      description="WAEC subject grades, credit count (5 credits incl. English & Maths) and UTME subject scores with total."
+      title="Exam tracker (O'Level / UTME)"
+      description="WAEC, NECO, GCE and other O'Level subject grades (5 credits incl. English & Maths), UTME subject scores, candidate exam number and institution chosen. A candidate can have one or both exams in a year and add another O'Level body."
     >
       <template #actions>
         <UButton icon="i-lucide-plus" label="Record result" @click="openCreate" />
@@ -296,7 +358,7 @@ const suggestionHint = computed(() =>
     />
 
     <UCard v-else>
-      <div class="mb-3 grid gap-2 sm:grid-cols-4">
+      <div class="mb-3 grid gap-2 sm:grid-cols-5">
         <UInput
           v-model="search"
           icon="i-lucide-search"
@@ -307,10 +369,15 @@ const suggestionHint = computed(() =>
           v-model="examFilter"
           :items="[
             { label: 'Any exam', value: 'all' },
-            { label: 'WAEC', value: 'waec' },
+            { label: 'O\'Level (WAEC/NECO/GCE)', value: 'waec' },
             { label: 'UTME', value: 'utme' },
           ]"
           aria-label="Filter by exam"
+        />
+        <USelect
+          v-model="examBodyFilter"
+          :items="examBodyFilterOptions"
+          aria-label="Filter by exam body"
         />
         <USelect v-model="yearFilter" :items="yearOptions" aria-label="Filter by year" />
         <div class="flex items-center justify-end gap-2">
@@ -337,8 +404,11 @@ const suggestionHint = computed(() =>
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
               <th v-if="isVisible('person')" class="px-3 py-2 font-medium">Candidate</th>
-              <th v-if="isVisible('exam')" class="px-3 py-2 font-medium">Exam</th>
+              <th v-if="isVisible('exam')" class="px-3 py-2 font-medium">Exam / body</th>
               <th v-if="isVisible('year')" class="px-3 py-2 font-medium">Year</th>
+              <th v-if="isVisible('candidate_number')" class="px-3 py-2 font-medium">
+                Candidate exam no.
+              </th>
               <th v-if="isVisible('subjects')" class="px-3 py-2 font-medium">
                 Subjects & grades/scores
               </th>
@@ -364,10 +434,16 @@ const suggestionHint = computed(() =>
               </td>
               <td v-if="isVisible('exam')" class="px-3 py-2">
                 <UBadge :color="r.exam === 'waec' ? 'info' : 'warning'" variant="subtle">
-                  {{ r.exam.toUpperCase() }}
+                  {{ examLabel(r) }}
                 </UBadge>
               </td>
               <td v-if="isVisible('year')" class="px-3 py-2">{{ r.exam_year ?? '—' }}</td>
+              <td
+                v-if="isVisible('candidate_number')"
+                class="px-3 py-2 font-mono text-xs"
+              >
+                {{ r.candidate_number ?? '—' }}
+              </td>
               <td v-if="isVisible('subjects')" class="max-w-md px-3 py-2 text-xs">
                 <span
                   v-for="(s, si) in r.breakdown?.subjects ?? []"
@@ -422,6 +498,13 @@ const suggestionHint = computed(() =>
                   {{ r.breakdown?.totalScore ?? 0 }}
                 </span>
               </td>
+              <td v-if="isVisible('institution')" class="px-3 py-2 text-xs">
+                <span class="block">{{ r.institution ?? '—' }}</span>
+                <span v-if="r.course" class="text-gray-500">{{ r.course }}</span>
+              </td>
+              <td v-if="isVisible('course')" class="px-3 py-2 text-xs">
+                {{ r.course ?? '—' }}
+              </td>
               <td v-if="isVisible('aggregate')" class="px-3 py-2 text-xs">
                 {{ r.aggregate ?? '—' }}
               </td>
@@ -467,14 +550,18 @@ const suggestionHint = computed(() =>
           </UFormField>
           <UFormField label="Exam">
             <USelect
-              v-model="formExam"
+              :model-value="formExam"
               :items="[
-                { label: 'WAEC', value: 'waec' },
+                { label: 'O\'Level (WAEC/NECO/GCE)', value: 'waec' },
                 { label: 'UTME', value: 'utme' },
               ]"
               :disabled="Boolean(editingId)"
               class="w-full"
+              @update:model-value="(value: string) => onExamChange(String(value))"
             />
+          </UFormField>
+          <UFormField label="Exam body">
+            <USelect v-model="formExamBody" :items="examBodyFormOptions" class="w-full" />
           </UFormField>
           <UFormField label="Exam year">
             <UInput
@@ -487,6 +574,15 @@ const suggestionHint = computed(() =>
           </UFormField>
           <UFormField label="Status">
             <USelect v-model="formStatus" :items="statusOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Candidate exam number">
+            <UInput v-model="formCandidateNumber" class="w-full" />
+          </UFormField>
+          <UFormField label="Institution chosen">
+            <UInput v-model="formInstitution" class="w-full" />
+          </UFormField>
+          <UFormField label="Course (optional)">
+            <UInput v-model="formCourse" class="w-full" />
           </UFormField>
         </div>
 

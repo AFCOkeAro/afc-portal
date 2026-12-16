@@ -4,6 +4,7 @@ import {
   stripStudents,
 } from '../../../utils/campus'
 import {
+  can,
   getPortalScope,
   listItems,
   mergeFilters,
@@ -57,8 +58,33 @@ export default defineEventHandler(async (event) => {
     },
   )
 
+  const stripped = stripStudents(scope, result.data)
+  const personIds = [
+    ...new Set(
+      stripped
+        .map((row: Record<string, unknown>) => row.person)
+        .filter((v): v is string => typeof v === 'string' && v.length > 0),
+    ),
+  ]
+  const personNames = new Map<string, string>()
+  if (personIds.length > 0 && can(scope, 'people', 'read')) {
+    const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
+      filter: { id: { _in: personIds } },
+      fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+      limit: personIds.length,
+    }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+    for (const person of people.data) {
+      const name =
+        String(person.preferred_name ?? '').trim() ||
+        [person.first_name, person.last_name].filter(Boolean).join(' ').trim()
+      personNames.set(String(person.id), name || 'Unnamed')
+    }
+  }
   return {
-    data: stripStudents(scope, result.data),
+    data: stripped.map((row: Record<string, unknown>) => ({
+      ...row,
+      person_name: row.person ? (personNames.get(String(row.person)) ?? null) : null,
+    })),
     meta: { total: result.meta.total, page, limit },
   }
 })

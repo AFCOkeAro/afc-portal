@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { YOUTH_EXAM_BODIES } from '@afc/shared'
 import {
   campusOutcomeScopeFilter,
   EXAM_RESULT_FIELDS,
@@ -13,12 +14,14 @@ import {
 } from '../../../utils/portal'
 
 const schema = z.object({
+  exam_body: z.enum(YOUTH_EXAM_BODIES).nullish(),
   exam_year: z.number().int().min(1900).max(2100).nullish(),
   scores: z.record(z.unknown()).optional(),
   aggregate: z.string().max(50).nullish(),
   status: z.enum(['pending', 'passed', 'failed', 'admitted', 'not_admitted']).optional(),
   institution: z.string().max(300).nullish(),
   course: z.string().max(200).nullish(),
+  candidate_number: z.string().trim().max(80).nullish(),
 })
 
 /** PATCH /api/campus/results/:id — correct a WAEC/UTME/admission result. */
@@ -61,12 +64,14 @@ export default defineEventHandler(async (event) => {
   }
   const body: Record<string, unknown> = { updated_at: new Date().toISOString() }
   for (const key of [
+    'exam_body',
     'exam_year',
     'scores',
     'aggregate',
     'status',
     'institution',
     'course',
+    'candidate_number',
   ] as const) {
     if (form[key] !== undefined) body[key] = form[key]
   }

@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
+import {
+  UNDERGRADUATE_CONTACT_MODE_LABELS,
+  UNDERGRADUATE_CONTACT_MODES,
+} from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -28,6 +32,9 @@ interface UnderRow {
   afcf_portal_url: string
   status: string
   notes: string | null
+  contact_count?: number
+  last_contact_date?: string | null
+  last_contact_mode?: string | null
 }
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -131,6 +138,14 @@ const columns: TableColumnDef<UnderRow>[] = [
     label: 'Campus coordinator',
     value: (r) => [r.coordinator_name, r.coordinator_phone].filter(Boolean).join(' · '),
   },
+  {
+    key: 'contact',
+    label: 'YDD contact log',
+    value: (r) =>
+      r.last_contact_date
+        ? `${r.contact_count ?? 0} · last ${r.last_contact_date}`
+        : 'No contact yet',
+  },
 ]
 const { visibleKeys, orderedVisibleColumns, isVisible } = useColumnVisibility(
   'youth-trackers-undergraduate',
@@ -201,6 +216,105 @@ function openEdit(row: UnderRow): void {
   }
   formError.value = ''
   showEdit.value = true
+}
+
+/* YDD call/chat records */
+const showContact = ref(false)
+const contactStudent = ref<UnderRow | null>(null)
+const contactLogs = ref<Array<Record<string, unknown>>>([])
+const contactPending = ref(false)
+const contactSaving = ref(false)
+const contactError = ref('')
+const contactNotice = ref('')
+const contactForm = ref({
+  contact_date: todayIso(),
+  contact_mode: 'call',
+  fellowship_attending: false,
+  church_attending: false,
+  spirituality_notes: '',
+  welfare_food: false,
+  welfare_health: false,
+  welfare_finance: false,
+  welfare_notes: '',
+  current_gp: '',
+  cgpa: '',
+  academics_notes: '',
+})
+const contactModeOptions = UNDERGRADUATE_CONTACT_MODES.map((value: string) => ({
+  label: UNDERGRADUATE_CONTACT_MODE_LABELS[value] ?? value,
+  value,
+}))
+
+async function loadContacts(): Promise<void> {
+  if (!contactStudent.value) return
+  contactPending.value = true
+  contactError.value = ''
+  try {
+    const res = await api.get<{
+      data: { logs: Array<Record<string, unknown>> }
+    }>(`/api/campus/students/${contactStudent.value.id}/contacts`)
+    contactLogs.value = res.data.logs ?? []
+  } catch (cause) {
+    contactError.value =
+      cause instanceof Error ? cause.message : 'Could not load contact logs'
+  } finally {
+    contactPending.value = false
+  }
+}
+
+async function openContact(row: UnderRow): Promise<void> {
+  contactStudent.value = row
+  contactNotice.value = ''
+  contactError.value = ''
+  contactForm.value = {
+    contact_date: todayIso(),
+    contact_mode: 'call',
+    fellowship_attending: false,
+    church_attending: false,
+    spirituality_notes: '',
+    welfare_food: false,
+    welfare_health: false,
+    welfare_finance: false,
+    welfare_notes: '',
+    current_gp: '',
+    cgpa: '',
+    academics_notes: '',
+  }
+  showContact.value = true
+  await loadContacts()
+}
+
+async function saveContact(): Promise<void> {
+  if (!contactStudent.value) return
+  contactSaving.value = true
+  contactError.value = ''
+  contactNotice.value = ''
+  try {
+    await api.post(`/api/campus/students/${contactStudent.value.id}/contacts`, {
+      contact_date: contactForm.value.contact_date,
+      contact_mode: contactForm.value.contact_mode,
+      fellowship_attending: contactForm.value.fellowship_attending,
+      church_attending: contactForm.value.church_attending,
+      spirituality_notes: contactForm.value.spirituality_notes.trim() || null,
+      welfare_food: contactForm.value.welfare_food,
+      welfare_health: contactForm.value.welfare_health,
+      welfare_finance: contactForm.value.welfare_finance,
+      welfare_notes: contactForm.value.welfare_notes.trim() || null,
+      current_gp:
+        contactForm.value.current_gp.trim() === ''
+          ? null
+          : Number(contactForm.value.current_gp),
+      cgpa: contactForm.value.cgpa.trim() === '' ? null : Number(contactForm.value.cgpa),
+      academics_notes: contactForm.value.academics_notes.trim() || null,
+    })
+    contactNotice.value = 'Call/chat record saved.'
+    await Promise.all([loadContacts(), refresh()])
+  } catch (cause) {
+    contactError.value =
+      cause instanceof Error ? cause.message : 'Could not save contact record'
+  } finally {
+    contactSaving.value = false
+  }
 }
 
 async function saveEdit(): Promise<void> {
@@ -337,6 +451,9 @@ async function saveEdit(): Promise<void> {
               <th v-if="isVisible('coordinator')" class="px-3 py-2 font-medium">
                 Campus coordinator
               </th>
+              <th v-if="isVisible('contact')" class="px-3 py-2 font-medium">
+                YDD contact log
+              </th>
               <th class="px-3 py-2 font-medium">Actions</th>
             </tr>
           </thead>
@@ -404,8 +521,33 @@ async function saveEdit(): Promise<void> {
                 </template>
                 <span v-else class="text-gray-400">—</span>
               </td>
+              <td v-if="isVisible('contact')" class="px-3 py-2 text-xs">
+                <template v-if="r.last_contact_date">
+                  <span class="block">{{ r.last_contact_date }}</span>
+                  <span class="text-gray-500">
+                    {{ r.contact_count ?? 0 }} record{{
+                      (r.contact_count ?? 0) === 1 ? '' : 's'
+                    }}
+                    ·
+                    {{
+                      UNDERGRADUATE_CONTACT_MODE_LABELS[r.last_contact_mode ?? ''] ??
+                      r.last_contact_mode ??
+                      ''
+                    }}
+                  </span>
+                </template>
+                <span v-else class="text-gray-400">No contact yet</span>
+              </td>
               <td class="px-3 py-2">
                 <div class="flex flex-wrap gap-1">
+                  <UButton
+                    size="xs"
+                    color="primary"
+                    variant="soft"
+                    icon="i-lucide-phone-call"
+                    label="Log call/chat"
+                    @click="openContact(r)"
+                  />
                   <UButton
                     size="xs"
                     color="neutral"
@@ -526,6 +668,165 @@ async function saveEdit(): Promise<void> {
             label="Save"
             :loading="saving"
             @click="saveEdit"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="showContact"
+      :title="`YDD contact record — ${contactStudent?.person_name ?? 'Undergraduate'}`"
+      :dismissible="false"
+    >
+      <template #body>
+        <UAlert
+          v-if="contactNotice"
+          class="mb-3"
+          color="success"
+          variant="subtle"
+          :title="contactNotice"
+        />
+        <UAlert
+          v-if="contactError"
+          class="mb-3"
+          color="error"
+          variant="subtle"
+          title="Contact log error"
+          :description="contactError"
+        />
+        <div class="grid gap-3 sm:grid-cols-3">
+          <UFormField label="Date">
+            <UInput v-model="contactForm.contact_date" type="date" class="w-full" />
+          </UFormField>
+          <UFormField label="Mode">
+            <USelect
+              v-model="contactForm.contact_mode"
+              :items="contactModeOptions"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+        <div class="mt-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+          <h3 class="text-sm font-semibold">Spirituality</h3>
+          <div class="mt-2 flex flex-wrap gap-4">
+            <UCheckbox
+              v-model="contactForm.fellowship_attending"
+              label="Attends fellowship"
+            />
+            <UCheckbox v-model="contactForm.church_attending" label="Attends church" />
+          </div>
+          <UTextarea
+            v-model="contactForm.spirituality_notes"
+            class="mt-2 w-full"
+            :rows="2"
+            placeholder="Fellowship / church notes"
+          />
+        </div>
+        <div class="mt-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+          <h3 class="text-sm font-semibold">Welfare</h3>
+          <div class="mt-2 flex flex-wrap gap-4">
+            <UCheckbox v-model="contactForm.welfare_food" label="Food need" />
+            <UCheckbox v-model="contactForm.welfare_health" label="Health need" />
+            <UCheckbox v-model="contactForm.welfare_finance" label="Finance need" />
+          </div>
+          <UTextarea
+            v-model="contactForm.welfare_notes"
+            class="mt-2 w-full"
+            :rows="2"
+            placeholder="Welfare notes"
+          />
+        </div>
+        <div class="mt-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+          <h3 class="text-sm font-semibold">Academics</h3>
+          <div class="mt-2 grid gap-3 sm:grid-cols-2">
+            <UFormField label="Current / last GP">
+              <UInput
+                v-model="contactForm.current_gp"
+                type="number"
+                step="0.01"
+                min="0"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="CGPA">
+              <UInput
+                v-model="contactForm.cgpa"
+                type="number"
+                step="0.01"
+                min="0"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <UTextarea
+            v-model="contactForm.academics_notes"
+            class="mt-2 w-full"
+            :rows="2"
+            placeholder="Academic notes"
+          />
+        </div>
+
+        <div class="mt-4">
+          <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Previous contact records
+          </h3>
+          <p v-if="contactPending" class="mt-2 text-sm text-gray-500">Loading…</p>
+          <p v-else-if="contactLogs.length === 0" class="mt-2 text-sm text-gray-500">
+            No call/chat records yet.
+          </p>
+          <ul v-else class="mt-2 max-h-56 space-y-2 overflow-y-auto text-xs">
+            <li
+              v-for="log in contactLogs"
+              :key="String(log.id)"
+              class="rounded-lg border border-gray-200 p-2 dark:border-gray-800"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2 font-medium">
+                <span>
+                  {{ String(log.contact_date ?? '') }} ·
+                  {{
+                    UNDERGRADUATE_CONTACT_MODE_LABELS[String(log.contact_mode ?? '')] ??
+                    String(log.contact_mode ?? '')
+                  }}
+                </span>
+                <span class="text-gray-500">{{ String(log.officer_name ?? '') }}</span>
+              </div>
+              <p class="mt-1 text-gray-600 dark:text-gray-300">
+                Fellowship: {{ log.fellowship_attending ? 'yes' : 'no' }} · Church:
+                {{ log.church_attending ? 'yes' : 'no' }} ·
+                <span v-if="log.spirituality_notes">
+                  {{ String(log.spirituality_notes) }}
+                </span>
+              </p>
+              <p class="text-gray-600 dark:text-gray-300">
+                Welfare: food {{ log.welfare_food ? 'yes' : 'no' }}, health
+                {{ log.welfare_health ? 'yes' : 'no' }}, finance
+                {{ log.welfare_finance ? 'yes' : 'no' }}
+                <span v-if="log.welfare_notes"> · {{ String(log.welfare_notes) }}</span>
+              </p>
+              <p class="text-gray-600 dark:text-gray-300">
+                Academics: GP {{ log.current_gp ?? '—' }} · CGPA
+                {{ log.cgpa ?? '—' }}
+                <span v-if="log.academics_notes">
+                  · {{ String(log.academics_notes) }}</span
+                >
+              </p>
+            </li>
+          </ul>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Close"
+            @click="showContact = false"
+          />
+          <UButton
+            icon="i-lucide-save"
+            label="Save contact record"
+            :loading="contactSaving"
+            @click="saveContact"
           />
         </div>
       </template>

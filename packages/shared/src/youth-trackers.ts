@@ -45,6 +45,64 @@ export const YOUTH_SECONDARY_DEPARTMENT_LABELS: Record<string, string> = {
   general: 'General',
 }
 
+export const YOUTH_CANDIDATE_STATUSES = [
+  'no_admission',
+  'awaiting',
+  'deferred',
+  'undergraduate',
+] as const
+
+export type YouthCandidateStatus = (typeof YOUTH_CANDIDATE_STATUSES)[number]
+
+export const YOUTH_CANDIDATE_STATUS_LABELS: Record<string, string> = {
+  no_admission: 'No Admission',
+  awaiting: 'Awaiting',
+  deferred: 'Deferred',
+  undergraduate: 'Undergraduate',
+}
+
+export const YOUTH_EXAM_BODIES = [
+  'waec',
+  'neco',
+  'gce',
+  'nabteb',
+  'jamb',
+  'other',
+] as const
+
+export const YOUTH_EXAM_BODY_LABELS: Record<string, string> = {
+  waec: 'WAEC',
+  neco: 'NECO',
+  gce: 'GCE',
+  nabteb: 'NABTEB',
+  jamb: 'JAMB',
+  other: 'Other',
+}
+
+export const UNDERGRADUATE_CONTACT_MODES = ['call', 'chat', 'visit', 'other'] as const
+
+export const UNDERGRADUATE_CONTACT_MODE_LABELS: Record<string, string> = {
+  call: 'Call',
+  chat: 'Chat',
+  visit: 'Visit',
+  other: 'Other',
+}
+
+/** Simple school-leaver assessment grade helper (score/max -> letter). */
+export function schoolLeaverGrade(
+  score: number | null | undefined,
+  maxScore: number | null | undefined,
+): string {
+  if (score == null || maxScore == null || maxScore <= 0) return ''
+  const pct = (Number(score) / Number(maxScore)) * 100
+  if (pct >= 80) return 'A'
+  if (pct >= 70) return 'B'
+  if (pct >= 60) return 'C'
+  if (pct >= 50) return 'D'
+  if (pct >= 45) return 'E'
+  return 'F'
+}
+
 export const YOUTH_POC_ROLES = [
   'zonal_rep',
   'branch_youth_leader',

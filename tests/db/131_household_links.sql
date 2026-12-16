@@ -5,6 +5,7 @@
 -- Does not test HTTP rules (those live in the route contract tests).
 
 \i services/directus/schema/migrations/20261216_0181_household_links_marriage_household.sql
+\i services/directus/schema/migrations/20261216_0184_youth_tracker_enhancements.sql
 \i services/directus/schema/migrations/20261216_0183_event_invite_toggle_private.sql
 \i services/directus/schema/migrations/20261216_0182_household_single_parent.sql
 
@@ -39,6 +40,16 @@ BEGIN
                AND column_name = 'private_roles')
     AND has_column_privilege('directus_app', 'public.events', 'is_private', 'UPDATE'),
     'households', 'events.is_private/private_roles exist and are updatable by directus_app (0183)');
+  PERFORM test_support.assert_true(
+    EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'youth_profiles'
+               AND column_name = 'candidate_status')
+    AND EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'exam_results'
+               AND column_name = 'exam_body')
+    AND to_regclass('public.undergraduate_contact_logs') IS NOT NULL
+    AND has_column_privilege('directus_app', 'public.undergraduate_contact_logs', 'campus_student', 'INSERT'),
+    'households', 'youth candidate_status, exam_body/candidate_number and undergraduate_contact_logs exist (0184)');
   PERFORM test_support.assert_true(
     EXISTS (SELECT 1 FROM information_schema.columns
              WHERE table_schema = 'public' AND table_name = 'households'
