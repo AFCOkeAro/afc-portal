@@ -397,6 +397,14 @@ function formatDate(value: string | null | undefined): string {
                       >
                         Different surname
                       </UBadge>
+                      <UBadge
+                        v-if="household.single_parent"
+                        color="info"
+                        variant="subtle"
+                        class="text-[10px]"
+                      >
+                        Single parent
+                      </UBadge>
                     </span>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
                       {{ household.head_name || 'No head set' }} ·

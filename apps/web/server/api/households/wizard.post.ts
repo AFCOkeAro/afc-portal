@@ -142,6 +142,7 @@ export default defineEventHandler(async (event) => {
         longitude: structured ? (form.longitude ?? null) : null,
         phone: firstPhone(form.members) ?? null,
         wedding_date: form.wedding_date ?? null,
+        single_parent: form.single_parent === true,
         household_head: null,
         primary_contact: null,
         notes: null,

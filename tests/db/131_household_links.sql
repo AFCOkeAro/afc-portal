@@ -5,6 +5,7 @@
 -- Does not test HTTP rules (those live in the route contract tests).
 
 \i services/directus/schema/migrations/20261216_0181_household_links_marriage_household.sql
+\i services/directus/schema/migrations/20261216_0182_household_single_parent.sql
 
 DO $$
 DECLARE
@@ -28,6 +29,12 @@ BEGIN
              WHERE table_schema = 'public' AND table_name = 'marriage_cases'
                AND column_name = 'household'), 'households',
     'marriage_cases.household exists (0181)');
+  PERFORM test_support.assert_true(
+    EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'households'
+               AND column_name = 'single_parent')
+    AND has_column_privilege('directus_app', 'public.households', 'single_parent', 'UPDATE'),
+    'households', 'households.single_parent exists and is updatable by directus_app (0182)');
   PERFORM test_support.assert_true(
     has_table_privilege('directus_app', 'public.household_links', 'SELECT'),
     'households', 'directus_app reads household_links');

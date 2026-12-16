@@ -29,6 +29,8 @@
  * The full policy, by source of truth in the code:
  *   - script/frame/fetch to https://challenges.cloudflare.com — Turnstile
  *     (register.vue injects the api.js tag; the widget runs in an iframe).
+ *   - frame-src https://www.openstreetmap.org — the person profile mini map
+ *     (people/[id].vue embeds the OSM export map iframe).
  *   - img https://*.tile.openstreetmap.org — ChurchMap.vue's Leaflet tile
  *     layer ('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').
  *   - connect https://api.iconify.design — @nuxt/icon client fetches.
@@ -55,7 +57,7 @@ const CSP = [
   "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://tile.openstreetmap.org",
   "connect-src 'self' https://challenges.cloudflare.com https://api.iconify.design",
   "font-src 'self' data:",
-  'frame-src https://challenges.cloudflare.com',
+  'frame-src https://challenges.cloudflare.com https://www.openstreetmap.org https://openstreetmap.org',
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

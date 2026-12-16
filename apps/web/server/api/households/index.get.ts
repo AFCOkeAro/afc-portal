@@ -18,6 +18,7 @@ const HOUSEHOLD_FIELDS = [
   'address',
   'phone',
   'wedding_date',
+  'single_parent',
   'household_head',
   'primary_contact',
   'notes',

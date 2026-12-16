@@ -35,6 +35,8 @@ export const householdFormSchema = z.object({
     (value) => (value === '' ? undefined : value),
     uuidSchema.optional(),
   ),
+  /** Single-parent household tag (board Dec 2026). */
+  single_parent: z.boolean().optional(),
 })
 
 export type HouseholdForm = z.infer<typeof householdFormSchema>
@@ -70,6 +72,7 @@ export function toHouseholdPayload(form: HouseholdForm): Record<string, unknown>
     phone: form.phone ?? null,
     wedding_date: form.wedding_date ?? null,
     household_head: form.household_head ?? null,
+    single_parent: form.single_parent === true,
     status: 'active',
   }
 }

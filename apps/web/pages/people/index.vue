@@ -123,6 +123,7 @@ const bulkNotice = ref('')
 const bulkError = ref('')
 const showBulkArchive = ref(false)
 const canBulkEdit = computed(() => permissions.can(COLLECTIONS.people, 'update'))
+const canReadHouseholds = computed(() => permissions.can(COLLECTIONS.households, 'read'))
 const canBulkHousehold = computed(
   () => canBulkEdit.value && permissions.can(COLLECTIONS.households, 'create'),
 )
@@ -1699,14 +1700,35 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                     size="sm"
                   />
                   <div class="min-w-0">
-                    <NuxtLink
-                      :to="`/people/${person.id}`"
-                      class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
-                    >
-                      {{ fullName(person) }}
-                    </NuxtLink>
+                    <span class="flex flex-wrap items-center gap-1.5">
+                      <NuxtLink
+                        :to="`/people/${person.id}`"
+                        class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                      >
+                        {{ fullName(person) }}
+                      </NuxtLink>
+                      <NuxtLink
+                        v-if="person.household && canReadHouseholds"
+                        :to="`/households/${person.household}`"
+                        class="inline-flex text-primary-600 hover:text-primary-700"
+                        title="Listed in a household"
+                        aria-label="Listed in a household — open household"
+                        @click.stop
+                      >
+                        <UIcon name="i-lucide-house" class="size-3.5" />
+                      </NuxtLink>
+                      <span
+                        v-else-if="person.household"
+                        class="inline-flex text-primary-600"
+                        title="Listed in a household"
+                        aria-label="Listed in a household"
+                      >
+                        <UIcon name="i-lucide-house" class="size-3.5" />
+                      </span>
+                    </span>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
-                      {{ person.gender }}<span v-if="person.is_minor"> · minor</span>
+                      {{ person.gender }} · {{ person.branch_name || 'No branch'
+                      }}<span v-if="person.is_minor"> · minor</span>
                     </p>
                     <p
                       v-if="personTags(person).length > 0"

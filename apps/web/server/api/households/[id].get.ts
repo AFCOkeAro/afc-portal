@@ -32,6 +32,7 @@ const HOUSEHOLD_FIELDS = [
   'longitude',
   'phone',
   'wedding_date',
+  'single_parent',
   'household_head',
   'primary_contact',
   'notes',
