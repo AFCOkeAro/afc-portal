@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
   try {
     const rows = await listItems(event, scope, 'custom_dashboards', {
       filter: { _and: [{ id: { _eq: id } }, { user: { _eq: scope.session.user.id } }] },
-      fields: ['id', 'name', 'items', 'updated_at'],
+      fields: ['id', 'name', 'items', 'config', 'updated_at'],
       limit: 1,
     })
     if (!rows.data[0]) {

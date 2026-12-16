@@ -6,18 +6,15 @@ import {
   throwValidation,
   updateItem,
 } from '../../utils/portal'
+import { dashboardConfigSchema, dashboardWidgetSchema } from '../../utils/query-builder'
 
-const widget = z.object({
-  id: z.string().min(1).max(60),
-  queryId: z.string().min(1).max(80),
-  span: z.union([z.literal(1), z.literal(2)]),
-})
 const schema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
-  items: z.array(widget).max(24).optional(),
+  items: z.array(dashboardWidgetSchema).max(24).optional(),
+  config: dashboardConfigSchema.optional(),
 })
 
-/** PATCH /api/custom-dashboards/:id — rename/reorder widgets (owner-checked). */
+/** PATCH /api/custom-dashboards/:id — rename/reorder widgets/config (owner-checked). */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   const id = getRouterParam(event, 'id') ?? ''
@@ -55,6 +52,7 @@ export default defineEventHandler(async (event) => {
   const body: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (parsed.data.name !== undefined) body.name = parsed.data.name
   if (parsed.data.items !== undefined) body.items = parsed.data.items
+  if (parsed.data.config !== undefined) body.config = parsed.data.config
   try {
     const updated = await updateItem(event, scope, 'custom_dashboards', id, body)
     return { data: updated }

@@ -3,7 +3,8 @@
  * QueryChart — renders a query-run result ({label, value} rows) in the
  * chosen chart kind. Shared by the builder preview and custom dashboards.
  */
-export type QueryChartKind = 'scorecard' | 'bar' | 'donut' | 'table' | 'trend'
+export type QueryChartKind =
+  'scorecard' | 'bar' | 'donut' | 'table' | 'trend' | 'progress'
 export interface QueryChartRow {
   label: string
   value: number
@@ -14,16 +15,32 @@ const props = withDefaults(
     rows: QueryChartRow[]
     kind: QueryChartKind
     title?: string
+    /** Optional target for the progress chart. */
+    goal?: number | null
   }>(),
-  { title: '' },
+  { title: '', goal: null },
 )
 
 const total = computed(() => props.rows.reduce((acc, r) => acc + r.value, 0))
+
+/**
+ * Readability cap (Dec 2026): a pie/bar with dozens of groups is
+ * unreadable — keep the top groups and fold the tail into "Other".
+ * Tables always show every row.
+ */
+const visibleRows = computed<QueryChartRow[]>(() => {
+  const cap = props.kind === 'bar' ? 12 : props.kind === 'donut' ? 10 : 0
+  if (cap <= 0 || props.rows.length <= cap) return props.rows
+  const head = props.rows.slice(0, cap - 1)
+  const rest = props.rows.slice(cap - 1)
+  const other = Math.round(rest.reduce((acc, r) => acc + r.value, 0) * 100) / 100
+  return [...head, { label: 'Other', value: other }]
+})
 const barItems = computed(() =>
-  props.rows.map((r) => ({ label: r.label, value: r.value })),
+  visibleRows.value.map((r: QueryChartRow) => ({ label: r.label, value: r.value })),
 )
 const donutSegments = computed(() =>
-  props.rows.map((r, i) => ({
+  visibleRows.value.map((r: QueryChartRow, i: number) => ({
     label: r.label,
     value: r.value,
     accent: (['blue', 'green', 'amber', 'rose', 'violet', 'teal'] as const)[i % 6]!,
@@ -33,6 +50,11 @@ const trendSeries = computed(() => [
   { label: props.title || 'Value', values: props.rows.map((r) => r.value) },
 ])
 const trendLabels = computed(() => props.rows.map((r) => r.label))
+
+const progressPct = computed(() => {
+  if (!props.goal || props.goal <= 0) return 0
+  return Math.min(100, Math.round((total.value / props.goal) * 100))
+})
 
 function fmt(value: number): string {
   return Number.isInteger(value)
@@ -47,14 +69,59 @@ function fmt(value: number): string {
       No rows match this query in your scope.
     </p>
     <template v-else>
-      <ScoreCard
-        v-if="kind === 'scorecard'"
-        :label="title || 'Total'"
-        :value="rows.length === 1 ? fmt(rows[0]!.value) : fmt(total)"
-        :hint="rows.length === 1 ? rows[0]!.label : `${rows.length} groups`"
-        accent="blue"
+      <template v-if="kind === 'scorecard'">
+        <div>
+          <p
+            class="text-3xl font-bold tracking-tight tabular-nums text-gray-900 dark:text-white"
+          >
+            {{ fmt(rows.length === 1 ? rows[0]!.value : total) }}
+          </p>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            {{ rows.length === 1 ? rows[0]!.label : `${rows.length} groups` }}
+          </p>
+        </div>
+      </template>
+
+      <div v-else-if="kind === 'progress'" class="space-y-3">
+        <div>
+          <p
+            class="text-3xl font-bold tracking-tight tabular-nums text-gray-900 dark:text-white"
+          >
+            {{ fmt(total) }}
+          </p>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            <template v-if="goal && goal > 0">
+              of {{ fmt(goal) }} goal · {{ progressPct }}%
+            </template>
+            <template v-else> No goal set — edit the question to add one </template>
+          </p>
+        </div>
+        <div
+          v-if="goal && goal > 0"
+          class="h-4 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+          role="progressbar"
+          :aria-valuenow="progressPct"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-label="`${title || 'Value'} towards goal`"
+        >
+          <div
+            class="h-4 rounded-full bg-emerald-500 transition-all dark:bg-emerald-400"
+            :style="{ width: `${progressPct}%` }"
+          />
+        </div>
+        <div v-if="goal && goal > 0" class="flex justify-between text-xs text-gray-500">
+          <span>0</span>
+          <span>Goal {{ fmt(goal) }}</span>
+        </div>
+      </div>
+
+      <BarChart
+        v-else-if="kind === 'bar'"
+        :items="barItems"
+        :format="fmt"
+        :height="200"
       />
-      <BarChart v-else-if="kind === 'bar'" :items="barItems" :format="fmt" />
       <DonutChart
         v-else-if="kind === 'donut'"
         :segments="donutSegments"
@@ -92,6 +159,12 @@ function fmt(value: number): string {
           </tbody>
         </table>
       </div>
+      <p v-if="visibleRows.length < rows.length" class="mt-2 text-xs text-gray-400">
+        Showing the top {{ visibleRows.length - 1 }} groups plus “Other” ({{
+          rows.length
+        }}
+        groups in scope)
+      </p>
     </template>
   </div>
 </template>

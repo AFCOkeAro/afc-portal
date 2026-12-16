@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import type { QueryChartKind, QueryChartRow } from '~/components/QueryChart.vue'
+import type { QueryChartRow } from '~/components/QueryChart.vue'
 
 /**
- * Custom dashboard composer (Dec 2026): pick saved questions, order them,
- * choose narrow/wide spans, save — each widget runs its question live in
- * the caller's scope.
+ * Custom dashboard (Dec 2026, v2 — Metabase-style view + edit).
+ *
+ * View mode: title/description, a filter bar (date range + universal
+ * dimension filters), section headings and clean widget cards that run
+ * their saved questions live inside the caller's scope.
+ * Edit mode: rename/describe, add/remove/reorder/section/width widgets,
+ * configure dashboard filters, manage sections — saved in one PATCH.
  */
 definePageMeta({ middleware: 'staff' })
 
@@ -16,87 +20,431 @@ interface Widget {
   id: string
   queryId: string
   span: 1 | 2
+  section?: string | null
 }
-interface SavedQuery {
+interface SectionDef {
   id: string
-  name: string
-  chart_type: string
-  spec: Record<string, unknown>
+  title: string
+  description?: string
+}
+interface FilterDef {
+  id: string
+  key: string
+  label: string
+}
+interface DashboardConfig {
+  description?: string
+  filters?: FilterDef[]
+  sections?: SectionDef[]
 }
 interface DashboardDoc {
   id: string
   name: string
   items: Widget[]
+  config?: DashboardConfig | null
+  updated_at?: string
+}
+interface SavedQuery {
+  id: string
+  name: string
+  description: string | null
+  chart_type: string
+  spec: Record<string, unknown>
+}
+interface FilterMeta {
+  key: string
+  label: string
+  kind: 'date' | 'dimension'
+  options: Array<{ label: string; value: string }> | null
+}
+interface WidgetState {
+  loading: boolean
+  error: string | null
+  rows: QueryChartRow[]
+  rowCount: number
+  truncated: boolean
+  appliedFilters: string[]
+}
+interface RunData {
+  rows: QueryChartRow[]
+  rowCount: number
+  truncated: boolean
+  appliedFilters?: string[]
+}
+interface WidgetGroup {
+  id: string
+  title: string
+  description: string
+  widgets: Widget[]
 }
 
 const {
-  data: dashboardData,
+  data: dashData,
   pending,
   error,
+  refresh,
 } = await useAsyncData(`custom-dashboard-${id}`, () =>
   api.get<{ data: DashboardDoc }>(`/api/custom-dashboards/${id}`),
 )
-const { data: queriesData } = await useAsyncData('composer-queries', () =>
-  api.get<{ data: SavedQuery[] }>('/api/queries'),
+const { data: queriesData, refresh: refreshQueries } = await useAsyncData(
+  'composer-queries',
+  () => api.get<{ data: SavedQuery[] }>('/api/queries'),
 )
+const { data: filterMetaData } = await useAsyncData('dashboard-filter-options', () =>
+  api.get<{ data: FilterMeta[] }>('/api/queries/filter-options'),
+)
+
 const savedQueries = computed(() => queriesData.value?.data ?? [])
 const queryById = computed(() => {
   const map = new Map<string, SavedQuery>()
   for (const q of savedQueries.value) map.set(q.id, q)
   return map
 })
+const filterMeta = computed(() => filterMetaData.value?.data ?? [])
+
+/* ---------------- dashboard document state ---------------- */
 
 const name = ref('')
+const description = ref('')
 const items = ref<Widget[]>([])
+const filtersCfg = ref<FilterDef[]>([])
+const sections = ref<SectionDef[]>([])
+const editing = ref(false)
+const saving = ref(false)
+const saveError = ref('')
+
+function hydrate(d: DashboardDoc): void {
+  name.value = d.name
+  const cfg = d.config ?? {}
+  description.value = cfg.description ?? ''
+  items.value = (d.items ?? []).map((w: Widget) => ({
+    id: w.id,
+    queryId: w.queryId,
+    span: w.span === 2 ? 2 : 1,
+    section: w.section ?? null,
+  }))
+  filtersCfg.value = (cfg.filters ?? []).map((f: FilterDef) => ({
+    id: f.id,
+    key: f.key,
+    label: f.label,
+  }))
+  sections.value = (cfg.sections ?? []).map((s: SectionDef) => ({
+    id: s.id,
+    title: s.title,
+    description: s.description ?? '',
+  }))
+}
+
 watch(
-  dashboardData,
+  dashData,
   (value: { data: DashboardDoc } | null) => {
-    if (!value) return
-    name.value = value.data.name
-    items.value = (value.data.items ?? []).map((w) => ({ ...w }))
+    if (value) hydrate(value.data)
   },
   { immediate: true },
 )
 
-const newQueryId = ref('')
-const newSpan = ref<1 | 2>(1)
+/* ---------------- dashboard filters (view state) ---------------- */
 
-function addWidget(): void {
-  if (!newQueryId.value) return
-  items.value.push({
-    id: `w-${Date.now().toString(36)}`,
-    queryId: newQueryId.value,
-    span: newSpan.value,
-  })
-  newQueryId.value = ''
-}
-function removeWidget(widgetId: string): void {
-  items.value = items.value.filter((w: Widget) => w.id !== widgetId)
-}
-function moveWidget(widgetId: string, dir: -1 | 1): void {
-  const index = items.value.findIndex((w: Widget) => w.id === widgetId)
-  const target = index + dir
-  if (index < 0 || target < 0 || target >= items.value.length) return
-  const next = [...items.value]
-  const [entry] = next.splice(index, 1)
-  next.splice(target, 0, entry!)
-  items.value = next
+type DatePreset =
+  | 'all'
+  | 'last7'
+  | 'last30'
+  | 'this_month'
+  | 'last_month'
+  | 'this_quarter'
+  | 'this_year'
+  | 'custom'
+
+const datePresets: Array<{ label: string; value: DatePreset }> = [
+  { label: 'Any date', value: 'all' },
+  { label: 'Last 7 days', value: 'last7' },
+  { label: 'Last 30 days', value: 'last30' },
+  { label: 'This month', value: 'this_month' },
+  { label: 'Last month', value: 'last_month' },
+  { label: 'This quarter', value: 'this_quarter' },
+  { label: 'This year', value: 'this_year' },
+  { label: 'Custom range…', value: 'custom' },
+]
+const datePreset = ref<DatePreset>('all')
+const customFrom = ref('')
+const customTo = ref('')
+const dimValues = ref<Record<string, string[]>>({})
+
+function isoLocal(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
 }
 
-const saving = ref(false)
-const saveError = ref('')
-const saveDone = ref('')
+const dateRange = computed<{ from?: string; to?: string }>(() => {
+  if (datePreset.value === 'all') return {}
+  if (datePreset.value === 'custom') {
+    return {
+      ...(customFrom.value ? { from: customFrom.value } : {}),
+      ...(customTo.value ? { to: customTo.value } : {}),
+    }
+  }
+  const now = new Date()
+  const t = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  switch (datePreset.value) {
+    case 'last7': {
+      const f = new Date(t)
+      f.setDate(f.getDate() - 6)
+      return { from: isoLocal(f), to: isoLocal(t) }
+    }
+    case 'last30': {
+      const f = new Date(t)
+      f.setDate(f.getDate() - 29)
+      return { from: isoLocal(f), to: isoLocal(t) }
+    }
+    case 'this_month':
+      return {
+        from: isoLocal(new Date(t.getFullYear(), t.getMonth(), 1)),
+        to: isoLocal(t),
+      }
+    case 'last_month':
+      return {
+        from: isoLocal(new Date(t.getFullYear(), t.getMonth() - 1, 1)),
+        to: isoLocal(new Date(t.getFullYear(), t.getMonth(), 0)),
+      }
+    case 'this_quarter': {
+      const q = Math.floor(t.getMonth() / 3)
+      return { from: isoLocal(new Date(t.getFullYear(), q * 3, 1)), to: isoLocal(t) }
+    }
+    case 'this_year':
+      return { from: isoLocal(new Date(t.getFullYear(), 0, 1)), to: isoLocal(t) }
+    default:
+      return {}
+  }
+})
+
+const overrides = computed<Record<string, unknown>>(() => {
+  const out: Record<string, unknown> = {}
+  const range = dateRange.value
+  if (range.from) out.date_from = range.from
+  if (range.to) out.date_to = range.to
+  const list: Array<{ field: string; values: string[] }> = []
+  for (const f of filtersCfg.value) {
+    if (f.key === 'date') continue
+    const values = dimValues.value[f.key] ?? []
+    if (values.length > 0) list.push({ field: f.key, values })
+  }
+  if (list.length > 0) out.filters = list
+  return out
+})
+
+const filtersActive = computed(() => {
+  if (datePreset.value !== 'all') return true
+  return Object.keys(dimValues.value).some(
+    (k: string) => (dimValues.value[k]?.length ?? 0) > 0,
+  )
+})
+
+function optionsFor(key: string): Array<{ label: string; value: string }> {
+  return filterMeta.value.find((d: FilterMeta) => d.key === key)?.options ?? []
+}
+function setDim(key: string, values: string[] | string | undefined): void {
+  const list = Array.isArray(values) ? values : values ? [values] : []
+  dimValues.value = { ...dimValues.value, [key]: list }
+}
+function omitDim(
+  source: Record<string, string[]>,
+  key: string,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  for (const k of Object.keys(source)) {
+    const value = source[k]
+    if (k !== key && value) out[k] = value
+  }
+  return out
+}
+function resetFilters(): void {
+  datePreset.value = 'all'
+  customFrom.value = ''
+  customTo.value = ''
+  dimValues.value = {}
+}
+
+/* ---------------- widget runs ---------------- */
+
+const states = ref<Record<string, WidgetState>>({})
+const refreshing = ref(false)
+let runSeq = 0
+
+function emptyState(): WidgetState {
+  return {
+    loading: false,
+    error: null,
+    rows: [],
+    rowCount: 0,
+    truncated: false,
+    appliedFilters: [],
+  }
+}
+
+async function refreshAll(): Promise<void> {
+  const seq = ++runSeq
+  refreshing.value = true
+  const current = items.value.map((w: Widget) => ({ ...w }))
+  const next: Record<string, WidgetState> = { ...states.value }
+  for (const w of current) {
+    next[w.id] = { ...emptyState(), loading: true }
+  }
+  states.value = next
+  await Promise.all(
+    current.map(async (w: Widget) => {
+      const q = queryById.value.get(w.queryId)
+      if (!q) {
+        if (seq !== runSeq) return
+        states.value = {
+          ...states.value,
+          [w.id]: {
+            ...emptyState(),
+            error: 'This saved question no longer exists (deleted?).',
+          },
+        }
+        return
+      }
+      try {
+        const ov = overrides.value
+        const body: Record<string, unknown> = { spec: q.spec }
+        if (Object.keys(ov).length > 0) body.overrides = ov
+        const res = await api.post<{ data: RunData }>('/api/queries/run', body)
+        if (seq !== runSeq) return
+        states.value = {
+          ...states.value,
+          [w.id]: {
+            loading: false,
+            error: null,
+            rows: res.data.rows ?? [],
+            rowCount: res.data.rowCount ?? 0,
+            truncated: Boolean(res.data.truncated),
+            appliedFilters: res.data.appliedFilters ?? [],
+          },
+        }
+      } catch (cause) {
+        if (seq !== runSeq) return
+        states.value = {
+          ...states.value,
+          [w.id]: {
+            ...emptyState(),
+            error: cause instanceof Error ? cause.message : 'This widget could not run.',
+          },
+        }
+      }
+    }),
+  )
+  if (seq === runSeq) refreshing.value = false
+}
+
+let filterTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  [
+    datePreset,
+    customFrom,
+    customTo,
+    () => JSON.stringify(dimValues.value),
+    () => JSON.stringify(filtersCfg.value),
+  ],
+  () => {
+    if (import.meta.server) return
+    clearTimeout(filterTimer)
+    filterTimer = setTimeout(() => {
+      void refreshAll()
+    }, 250)
+  },
+)
+
+watch(
+  () => queriesData.value?.data,
+  (list: SavedQuery[] | undefined) => {
+    if (list) void refreshAll()
+  },
+)
+
+onMounted(() => {
+  void refreshAll()
+})
+
+/* ---------------- view grouping ---------------- */
+
+const orderedGroups = computed<WidgetGroup[]>(() => {
+  const secs = sections.value.filter((s: SectionDef) => s.title.trim() !== '')
+  const all = items.value
+  if (secs.length === 0) {
+    return all.length > 0
+      ? [{ id: '__all__', title: '', description: '', widgets: all }]
+      : []
+  }
+  const groups: WidgetGroup[] = []
+  for (const s of secs) {
+    const ws = all.filter((w: Widget) => w.section === s.id)
+    if (ws.length > 0) {
+      groups.push({
+        id: s.id,
+        title: s.title,
+        description: s.description ?? '',
+        widgets: ws,
+      })
+    }
+  }
+  const ungrouped = all.filter(
+    (w: Widget) => !w.section || !secs.some((s: SectionDef) => s.id === w.section),
+  )
+  if (ungrouped.length > 0) {
+    groups.push({
+      id: '__none__',
+      title: secs.length > 0 ? 'Other' : '',
+      description: '',
+      widgets: ungrouped,
+    })
+  }
+  return groups
+})
+
+/* ---------------- edit mode ---------------- */
+
+function startEdit(): void {
+  saveError.value = ''
+  editing.value = true
+}
+function cancelEdit(): void {
+  editing.value = false
+  saveError.value = ''
+  if (dashData.value?.data) hydrate(dashData.value.data)
+  void refreshAll()
+}
+
 async function save(): Promise<void> {
   saving.value = true
   saveError.value = ''
-  saveDone.value = ''
   try {
-    await api.patch(`/api/custom-dashboards/${id}`, {
+    const payload = {
       name: name.value.trim() || 'Untitled dashboard',
-      items: items.value,
-    })
-    saveDone.value = 'Dashboard layout saved.'
-    void loadPreviews()
+      items: items.value.map((w: Widget) => ({
+        id: w.id,
+        queryId: w.queryId,
+        span: w.span,
+        section: w.section ?? null,
+      })),
+      config: {
+        description: description.value.trim(),
+        filters: filtersCfg.value,
+        sections: sections.value
+          .filter((s: SectionDef) => s.title.trim() !== '')
+          .map((s: SectionDef) => ({
+            id: s.id,
+            title: s.title.trim(),
+            description: (s.description ?? '').trim() || undefined,
+          })),
+      },
+    }
+    await api.patch(`/api/custom-dashboards/${id}`, payload)
+    editing.value = false
+    await refresh()
+    await refreshQueries()
+    await refreshAll()
   } catch (cause) {
     saveError.value =
       cause instanceof Error ? cause.message : 'Could not save the dashboard'
@@ -105,249 +453,472 @@ async function save(): Promise<void> {
   }
 }
 
-interface WidgetResult {
-  rows: QueryChartRow[]
-  error: string | null
+/* add widget */
+const newQueryId = ref('')
+const newSpan = ref<'1' | '2'>('1')
+const newSection = ref('__none__')
+const queryOptions = computed(() =>
+  savedQueries.value.map((q: SavedQuery) => ({ label: q.name, value: q.id })),
+)
+const newSpanOptions = [
+  { label: 'Half width', value: '1' },
+  { label: 'Full width', value: '2' },
+]
+const sectionOptions = computed(() => [
+  { label: 'No section', value: '__none__' },
+  ...sections.value
+    .filter((s: SectionDef) => s.title.trim() !== '')
+    .map((s: SectionDef) => ({ label: s.title, value: s.id })),
+])
+
+function addWidget(): void {
+  if (!newQueryId.value) return
+  items.value.push({
+    id: `w-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+    queryId: newQueryId.value,
+    span: newSpan.value === '2' ? 2 : 1,
+    section: newSection.value === '__none__' ? null : newSection.value,
+  })
+  newQueryId.value = ''
+  void refreshAll()
 }
-const previews = ref<Record<string, WidgetResult>>({})
-const previewsLoading = ref(false)
-
-async function loadPreviews(): Promise<void> {
-  previewsLoading.value = true
-  const next: Record<string, WidgetResult> = {}
-  await Promise.all(
-    items.value.map(async (widget: Widget) => {
-      const query = queryById.value.get(widget.queryId)
-      if (!query) {
-        next[widget.id] = { rows: [], error: 'Saved query unavailable (deleted?).' }
-        return
-      }
-      try {
-        const res = await api.post<{ data: { rows: QueryChartRow[] } }>(
-          '/api/queries/run',
-          { spec: query.spec },
-        )
-        next[widget.id] = { rows: res.data.rows, error: null }
-      } catch (cause) {
-        next[widget.id] = {
-          rows: [],
-          error: cause instanceof Error ? cause.message : 'This widget could not run.',
-        }
-      }
-    }),
-  )
-  previews.value = next
-  previewsLoading.value = false
+function removeWidget(widgetId: string): void {
+  items.value = items.value.filter((w: Widget) => w.id !== widgetId)
+  void refreshAll()
+}
+function moveWidget(widgetId: string, dir: -1 | 1): void {
+  const index = items.value.findIndex((w: Widget) => w.id === widgetId)
+  const target = index + dir
+  if (index < 0 || target < 0 || target >= items.value.length) return
+  const next = [...items.value]
+  const [entry] = next.splice(index, 1)
+  if (entry) next.splice(target, 0, entry)
+  items.value = next
+}
+function toggleSpan(w: Widget): void {
+  w.span = w.span === 2 ? 1 : 2
+}
+function setWidgetSection(w: Widget, value: string): void {
+  w.section = value === '__none__' ? null : value
 }
 
-watch(dashboardData, (value: { data: DashboardDoc } | null) => {
-  if (value && savedQueries.value.length >= 0) void loadPreviews()
-})
-watch(savedQueries, () => {
-  if (dashboardData.value) void loadPreviews()
-})
+/* sections editor */
+const newSectionTitle = ref('')
+function addSection(): void {
+  const title = newSectionTitle.value.trim()
+  if (!title) return
+  sections.value.push({ id: `s-${Date.now().toString(36)}`, title, description: '' })
+  newSectionTitle.value = ''
+}
+function removeSection(sectionId: string): void {
+  sections.value = sections.value.filter((s: SectionDef) => s.id !== sectionId)
+  for (const w of items.value) {
+    if (w.section === sectionId) w.section = null
+  }
+  if (newSection.value === sectionId) newSection.value = '__none__'
+}
 
-function chartKindFor(widget: Widget): QueryChartKind {
-  const kind = queryById.value.get(widget.queryId)?.chart_type
-  return (
-    ['scorecard', 'bar', 'donut', 'table', 'trend'].includes(kind ?? '') ? kind : 'bar'
-  ) as QueryChartKind
+/* filters editor */
+const newFilterKey = ref('')
+const availableFilterDefs = computed(() =>
+  filterMeta.value.filter(
+    (d: FilterMeta) => !filtersCfg.value.some((f: FilterDef) => f.key === d.key),
+  ),
+)
+const filterKeyOptions = computed(() =>
+  availableFilterDefs.value.map((d: FilterMeta) => ({ label: d.label, value: d.key })),
+)
+function addFilter(): void {
+  const def = filterMeta.value.find((d: FilterMeta) => d.key === newFilterKey.value)
+  if (!def || filtersCfg.value.some((f: FilterDef) => f.key === def.key)) return
+  filtersCfg.value.push({
+    id: `f-${Date.now().toString(36)}`,
+    key: def.key,
+    label: def.label,
+  })
+  newFilterKey.value = ''
+}
+function removeFilter(filterId: string): void {
+  const removed = filtersCfg.value.find((f: FilterDef) => f.id === filterId)
+  filtersCfg.value = filtersCfg.value.filter((f: FilterDef) => f.id !== filterId)
+  if (removed && removed.key !== 'date') {
+    dimValues.value = omitDim(dimValues.value, removed.key)
+  }
 }
 </script>
 
 <template>
   <div>
-    <PageHeader
-      :title="name || 'Custom dashboard'"
-      description="Compose from your saved questions. Widgets run live inside your scope."
-    >
-      <template #actions>
-        <UButton
-          to="/builder/dashboards"
-          color="neutral"
-          variant="ghost"
-          icon="i-lucide-arrow-left"
-          label="All dashboards"
-        />
-        <UButton
-          to="/builder"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-chart-column"
-          label="Query builder"
-        />
-      </template>
-    </PageHeader>
-
+    <div v-if="pending" class="flex justify-center py-16">
+      <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+    </div>
     <UAlert
-      v-if="error"
+      v-else-if="error"
       color="error"
       variant="subtle"
       title="Could not load this dashboard"
       :description="error.message"
     />
-    <div v-else-if="pending" class="flex justify-center py-16">
-      <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
-    </div>
 
-    <template v-else>
-      <UCard class="mb-4">
-        <template #header><h2 class="text-sm font-semibold">Compose</h2></template>
-        <div class="flex flex-wrap items-end gap-2">
-          <UFormField label="Dashboard name" class="min-w-48 flex-1">
-            <UInput v-model="name" />
-          </UFormField>
-          <UFormField label="Saved question" class="min-w-56 flex-1">
-            <USelect
-              v-model="newQueryId"
-              :items="[
-                { label: 'Choose a saved question…', value: '' },
-                ...savedQueries.map((q: SavedQuery) => ({ label: q.name, value: q.id })),
-              ]"
-              class="w-full"
+    <template v-else-if="dashData">
+      <PageHeader
+        :title="name || 'Untitled dashboard'"
+        :description="
+          editing
+            ? 'Editing — tune widgets, filters and sections, then press Done.'
+            : description || 'A custom dashboard built from your saved questions.'
+        "
+      >
+        <template #actions>
+          <UButton
+            to="/builder/dashboards"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-arrow-left"
+            label="Dashboards"
+          />
+          <UButton
+            to="/builder"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-chart-column"
+            label="Query builder"
+          />
+          <UButton
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-refresh-cw"
+            label="Refresh"
+            :loading="refreshing"
+            @click="refreshAll()"
+          />
+          <UButton
+            v-if="!editing"
+            icon="i-lucide-pencil"
+            label="Edit"
+            @click="startEdit"
+          />
+          <template v-else>
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Discard"
+              @click="cancelEdit"
             />
+            <UButton icon="i-lucide-save" label="Done" :loading="saving" @click="save" />
+          </template>
+        </template>
+      </PageHeader>
+
+      <!-- Edit panel -->
+      <UCard v-if="editing" class="mb-4">
+        <template #header>
+          <h2 class="text-sm font-semibold">Edit dashboard</h2>
+        </template>
+
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Dashboard name">
+            <UInput v-model="name" class="w-full" />
           </UFormField>
-          <UFormField label="Width">
-            <div class="flex gap-1">
-              <UButton
-                size="xs"
-                :color="newSpan === 1 ? 'primary' : 'neutral'"
-                :variant="newSpan === 1 ? 'solid' : 'outline'"
-                label="Half"
-                @click="newSpan = 1"
+          <UFormField label="Description (shown under the title)">
+            <UInput v-model="description" class="w-full" />
+          </UFormField>
+        </div>
+
+        <div class="mt-5">
+          <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Add a widget
+          </h3>
+          <div v-if="savedQueries.length === 0" class="text-sm text-gray-500">
+            No saved questions yet —
+            <NuxtLink to="/builder" class="text-primary-600 hover:underline">
+              build and save one first
+            </NuxtLink>
+            .
+          </div>
+          <div v-else class="flex flex-wrap items-end gap-2">
+            <UFormField label="Saved question" class="min-w-56 flex-1">
+              <USelect
+                v-model="newQueryId"
+                :items="queryOptions"
+                placeholder="Choose a saved question…"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Section">
+              <USelect v-model="newSection" :items="sectionOptions" class="w-44" />
+            </UFormField>
+            <UFormField label="Width">
+              <USelect v-model="newSpan" :items="newSpanOptions" class="w-36" />
+            </UFormField>
+            <UButton
+              label="Add widget"
+              icon="i-lucide-plus"
+              :disabled="!newQueryId"
+              @click="addWidget"
+            />
+          </div>
+        </div>
+
+        <div class="mt-5 grid gap-4 lg:grid-cols-2">
+          <div>
+            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Dashboard filters
+            </h3>
+            <ul v-if="filtersCfg.length > 0" class="space-y-2">
+              <li v-for="f in filtersCfg" :key="f.id" class="flex items-center gap-2">
+                <UInput v-model="f.label" aria-label="Filter label" class="flex-1" />
+                <UBadge color="neutral" variant="subtle">{{ f.key }}</UBadge>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-x"
+                  aria-label="Remove filter"
+                  @click="removeFilter(f.id)"
+                />
+              </li>
+            </ul>
+            <p v-else class="text-xs text-gray-500">
+              No dashboard filters yet — add a date range, branch, zone, gender or age
+              group filter.
+            </p>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <USelect
+                v-model="newFilterKey"
+                :items="filterKeyOptions"
+                placeholder="Add a filter…"
+                class="w-52"
               />
               <UButton
-                size="xs"
-                :color="newSpan === 2 ? 'primary' : 'neutral'"
-                :variant="newSpan === 2 ? 'solid' : 'outline'"
-                label="Full"
-                @click="newSpan = 2"
+                size="sm"
+                variant="outline"
+                label="Add filter"
+                :disabled="!newFilterKey"
+                @click="addFilter"
               />
             </div>
-          </UFormField>
-          <UButton
-            label="Add widget"
-            icon="i-lucide-plus"
-            :disabled="!newQueryId"
-            @click="addWidget"
-          />
-          <UButton
-            label="Save layout"
-            icon="i-lucide-save"
-            :loading="saving"
-            @click="save"
-          />
+            <p class="mt-1 text-xs text-gray-500">
+              A filter applies only to widgets whose data has that field; other widgets
+              ignore it.
+            </p>
+          </div>
+
+          <div>
+            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Sections
+            </h3>
+            <ul v-if="sections.length > 0" class="space-y-2">
+              <li
+                v-for="s in sections"
+                :key="s.id"
+                class="flex flex-wrap items-center gap-2"
+              >
+                <UInput
+                  v-model="s.title"
+                  aria-label="Section title"
+                  placeholder="Section heading"
+                  class="min-w-40 flex-1"
+                />
+                <UInput
+                  v-model="s.description"
+                  aria-label="Section description"
+                  placeholder="Description (optional)"
+                  class="min-w-40 flex-1"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-x"
+                  aria-label="Remove section"
+                  @click="removeSection(s.id)"
+                />
+              </li>
+            </ul>
+            <p v-else class="text-xs text-gray-500">
+              Sections group widgets under headings (e.g. “Overall health”, “Deeper
+              dive”).
+            </p>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <UInput
+                v-model="newSectionTitle"
+                placeholder="New section heading"
+                class="w-52"
+              />
+              <UButton
+                size="sm"
+                variant="outline"
+                label="Add section"
+                :disabled="newSectionTitle.trim() === ''"
+                @click="addSection"
+              />
+            </div>
+          </div>
         </div>
-        <p v-if="savedQueries.length === 0" class="mt-2 text-xs text-gray-500">
-          No saved questions yet —
-          <NuxtLink to="/builder" class="text-primary-600 hover:underline">
-            build and save one first
-          </NuxtLink>
-          .
-        </p>
-        <ul
-          v-if="items.length > 0"
-          class="mt-3 divide-y divide-gray-100 dark:divide-gray-800"
-        >
-          <li
-            v-for="widget in items"
-            :key="widget.id"
-            class="flex flex-wrap items-center gap-1 py-1.5 text-sm"
-          >
-            <span class="min-w-0 flex-1 truncate font-medium">
-              {{ queryById.get(widget.queryId)?.name ?? 'Missing saved query' }}
-            </span>
-            <UBadge color="neutral" variant="subtle">
-              {{ widget.span === 2 ? 'Full width' : 'Half' }}
-            </UBadge>
-            <UButton
-              size="xs"
-              variant="ghost"
-              label="↑"
-              aria-label="Move up"
-              @click="moveWidget(widget.id, -1)"
-            />
-            <UButton
-              size="xs"
-              variant="ghost"
-              label="↓"
-              aria-label="Move down"
-              @click="moveWidget(widget.id, 1)"
-            />
-            <UButton
-              size="xs"
-              variant="ghost"
-              :label="widget.span === 2 ? 'Half' : 'Full'"
-              @click="widget.span = widget.span === 2 ? 1 : 2"
-            />
-            <UButton
-              size="xs"
-              color="error"
-              variant="ghost"
-              label="Remove"
-              @click="removeWidget(widget.id)"
-            />
-          </li>
-        </ul>
+
         <UAlert
           v-if="saveError"
-          class="mt-3"
+          class="mt-4"
           color="error"
           variant="subtle"
-          title="Save failed"
+          title="Could not save"
           :description="saveError"
-        />
-        <UAlert
-          v-if="saveDone"
-          class="mt-3"
-          color="success"
-          variant="subtle"
-          title="Done"
-          :description="saveDone"
         />
       </UCard>
 
-      <div v-if="previewsLoading" class="flex justify-center py-8">
-        <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+      <!-- Filter bar -->
+      <div
+        v-if="filtersCfg.length > 0"
+        class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5 shadow-xs dark:border-gray-800 dark:bg-gray-900"
+      >
+        <template v-for="f in filtersCfg" :key="f.id">
+          <div v-if="f.key === 'date'" class="flex flex-wrap items-center gap-2">
+            <USelect
+              v-model="datePreset"
+              :items="datePresets"
+              icon="i-lucide-calendar"
+              class="w-44"
+            />
+            <template v-if="datePreset === 'custom'">
+              <UInput v-model="customFrom" type="date" aria-label="From date" />
+              <span class="text-xs text-gray-500">to</span>
+              <UInput v-model="customTo" type="date" aria-label="To date" />
+            </template>
+          </div>
+          <div v-else class="w-56 max-w-full shrink-0">
+            <EntitySelect
+              :model-value="dimValues[f.key] ?? []"
+              :items="optionsFor(f.key)"
+              multiple
+              :placeholder="f.label"
+              class="w-full"
+              @update:model-value="setDim(f.key, $event)"
+            />
+          </div>
+        </template>
+        <UButton
+          v-if="filtersActive"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-x"
+          label="Reset filters"
+          @click="resetFilters"
+        />
+        <span class="ml-auto hidden text-xs text-gray-400 sm:inline">
+          Filters apply to widgets that contain that field
+        </span>
       </div>
-      <p v-else-if="items.length === 0" class="text-sm text-gray-500">
-        Add a saved question above to start this dashboard.
-      </p>
+
+      <!-- Empty -->
+      <UCard v-if="items.length === 0">
+        <div class="py-6 text-center">
+          <p class="text-sm font-medium text-gray-700 dark:text-gray-200">
+            This dashboard has no widgets yet
+          </p>
+          <p class="mt-1 text-sm text-gray-500">
+            {{
+              editing
+                ? 'Add a saved question above to get started.'
+                : 'Press Edit to add saved questions as widgets.'
+            }}
+          </p>
+        </div>
+      </UCard>
+
+      <!-- View mode: grouped by sections -->
+      <template v-else-if="!editing">
+        <section v-for="group in orderedGroups" :key="group.id" class="mb-6">
+          <div v-if="group.title" class="mb-3">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ group.title }}
+            </h2>
+            <p
+              v-if="group.description"
+              class="mt-0.5 text-sm text-gray-500 dark:text-gray-400"
+            >
+              {{ group.description }}
+            </p>
+          </div>
+          <div class="grid gap-4 lg:grid-cols-2">
+            <DashboardWidgetCard
+              v-for="w in group.widgets"
+              :key="w.id"
+              :query="queryById.get(w.queryId) ?? null"
+              :state="states[w.id] ?? null"
+              :class="w.span === 2 ? 'lg:col-span-2' : ''"
+            />
+          </div>
+        </section>
+      </template>
+
+      <!-- Edit mode: flat widget grid with per-widget controls -->
       <div v-else class="grid gap-4 lg:grid-cols-2">
-        <UCard
-          v-for="widget in items"
-          :key="widget.id"
-          :class="widget.span === 2 ? 'lg:col-span-2' : ''"
+        <DashboardWidgetCard
+          v-for="(w, index) in items"
+          :key="w.id"
+          :query="queryById.get(w.queryId) ?? null"
+          :state="states[w.id] ?? null"
+          editable
+          :class="w.span === 2 ? 'lg:col-span-2' : ''"
         >
-          <template #header>
-            <h3 class="text-sm font-semibold">
-              {{ queryById.get(widget.queryId)?.name ?? 'Widget' }}
-            </h3>
+          <template #footer>
+            <div class="flex flex-wrap items-center gap-2">
+              <USelect
+                :model-value="w.section ?? '__none__'"
+                :items="sectionOptions"
+                aria-label="Widget section"
+                class="w-40"
+                @update:model-value="setWidgetSection(w, String($event))"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-columns-3"
+                :label="w.span === 2 ? 'Make half width' : 'Make full width'"
+                @click="toggleSpan(w)"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-arrow-up"
+                aria-label="Move widget up"
+                :disabled="index === 0"
+                @click="moveWidget(w.id, -1)"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-arrow-down"
+                aria-label="Move widget down"
+                :disabled="index === items.length - 1"
+                @click="moveWidget(w.id, 1)"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-pencil"
+                label="Edit question"
+                :to="`/builder?edit=${w.queryId}`"
+              />
+              <UButton
+                class="ml-auto"
+                size="xs"
+                color="error"
+                variant="ghost"
+                icon="i-lucide-trash-2"
+                label="Remove"
+                @click="removeWidget(w.id)"
+              />
+            </div>
           </template>
-          <UAlert
-            v-if="previews[widget.id]?.error"
-            color="error"
-            variant="subtle"
-            title="Widget could not run"
-            :description="previews[widget.id]!.error!"
-          />
-          <QueryChart
-            v-else-if="previews[widget.id]"
-            :rows="previews[widget.id]!.rows"
-            :kind="chartKindFor(widget)"
-            :title="queryById.get(widget.queryId)?.name ?? ''"
-          />
-        </UCard>
+        </DashboardWidgetCard>
       </div>
-      <UButton
-        class="mt-3"
-        color="neutral"
-        variant="outline"
-        icon="i-lucide-refresh-cw"
-        label="Refresh widgets"
-        :loading="previewsLoading"
-        @click="loadPreviews"
-      />
     </template>
   </div>
 </template>

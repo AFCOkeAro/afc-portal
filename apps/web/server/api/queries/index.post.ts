@@ -10,7 +10,7 @@ import { parseQuerySpec } from '../../utils/query-builder'
 const schema = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().max(500).optional(),
-  chart_type: z.enum(['scorecard', 'bar', 'donut', 'table', 'trend']),
+  chart_type: z.enum(['scorecard', 'bar', 'donut', 'table', 'trend', 'progress']),
   spec: z.unknown(),
 })
 

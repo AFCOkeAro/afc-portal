@@ -22,7 +22,7 @@ const props = withDefaults(
 
 const W = 600
 const H = 200
-const PAD = { left: 8, right: 8, top: 12, bottom: 26 }
+const PAD = { left: 26, right: 26, top: 12, bottom: 26 }
 
 const max = computed(() => {
   let peak = 0
