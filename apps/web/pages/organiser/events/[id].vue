@@ -125,6 +125,7 @@ interface Payload {
   data: {
     event: OrgEvent
     areas: string[]
+    read_only_areas?: string[]
     registrations: OrgRegistration[] | null
     speakers: OrgSpeaker[] | null
     resources: OrgResource[] | null
@@ -140,6 +141,7 @@ const { data, pending, error, refresh } = await useAsyncData(
 const payload = computed(() => data.value?.data ?? null)
 const event = computed<OrgEvent | null>(() => payload.value?.event ?? null)
 const areas = computed<string[]>(() => payload.value?.areas ?? [])
+const readOnlyAreas = computed<string[]>(() => payload.value?.read_only_areas ?? [])
 
 const AREA_LABELS: Record<string, string> = {
   details: 'Programme details',
@@ -165,7 +167,9 @@ const tabs = computed<TrackerTab[]>(() => [
   ...TAB_DEFS.filter((t: (typeof TAB_DEFS)[number]) => areas.value.includes(t.area)).map(
     (t: (typeof TAB_DEFS)[number]) => ({
       id: t.id as string,
-      label: t.label as string,
+      label: readOnlyAreas.value.includes(t.area)
+        ? `${t.label} · read only`
+        : (t.label as string),
     }),
   ),
 ])
@@ -176,6 +180,9 @@ watch(tabs, (list: TrackerTab[]) => {
 })
 function canArea(area: string): boolean {
   return areas.value.includes(area)
+}
+function canWrite(area: string): boolean {
+  return areas.value.includes(area) && !readOnlyAreas.value.includes(area)
 }
 function areaLabel(area: string): string {
   return AREA_LABELS[area] ?? area
@@ -696,8 +703,14 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
           </p>
         </div>
         <div class="flex flex-wrap gap-1">
-          <UBadge v-for="area in areas" :key="area" color="primary" variant="subtle">
+          <UBadge
+            v-for="area in areas"
+            :key="area"
+            :color="readOnlyAreas.includes(area) ? 'neutral' : 'primary'"
+            variant="subtle"
+          >
             {{ areaLabel(area) }}
+            <span v-if="readOnlyAreas.includes(area)"> · read only</span>
           </UBadge>
         </div>
       </div>
@@ -767,7 +780,7 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
           </p>
         </UCard>
 
-        <UCard v-if="canArea('details')" class="mt-4">
+        <UCard v-if="canWrite('details')" class="mt-4">
           <template #header>
             <h2 class="text-sm font-semibold">Edit programme details</h2>
           </template>
@@ -820,6 +833,14 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
           />
         </UCard>
         <UAlert
+          v-else-if="canArea('details')"
+          class="mt-4"
+          color="info"
+          variant="subtle"
+          title="Read-only details"
+          description="You can view the programme details, but your organiser access for this area is read-only. Ask the programme editor if you need to make changes."
+        />
+        <UAlert
           v-else
           class="mt-4"
           color="info"
@@ -836,12 +857,15 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-sm font-semibold">Schedule & sessions</h2>
               <UButton
-                v-if="canArea('schedule')"
+                v-if="canWrite('schedule')"
                 size="sm"
                 icon="i-lucide-plus"
                 label="Add session"
                 @click="openSessionModal"
               />
+              <UBadge v-else-if="canArea('schedule')" color="neutral" variant="subtle">
+                Read only
+              </UBadge>
             </div>
           </template>
           <p v-if="!(payload.sessions ?? []).length" class="py-4 text-sm text-gray-500">
@@ -906,12 +930,15 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-sm font-semibold">Speakers</h2>
               <UButton
-                v-if="canArea('speakers')"
+                v-if="canWrite('speakers')"
                 size="sm"
                 icon="i-lucide-plus"
                 label="Add speaker"
                 @click="openSpeakerModal"
               />
+              <UBadge v-else-if="canArea('speakers')" color="neutral" variant="subtle">
+                Read only
+              </UBadge>
             </div>
           </template>
           <p v-if="!(payload.speakers ?? []).length" class="py-4 text-sm text-gray-500">
@@ -957,12 +984,15 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-sm font-semibold">Resources</h2>
               <UButton
-                v-if="canArea('resources')"
+                v-if="canWrite('resources')"
                 size="sm"
                 icon="i-lucide-plus"
                 label="Add resource"
                 @click="openResourceModal"
               />
+              <UBadge v-else-if="canArea('resources')" color="neutral" variant="subtle">
+                Read only
+              </UBadge>
             </div>
           </template>
           <p v-if="!(payload.resources ?? []).length" class="py-4 text-sm text-gray-500">
@@ -1012,7 +1042,7 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
               </tbody>
             </table>
           </div>
-          <p class="mt-2 text-xs text-gray-500">
+          <p v-if="canWrite('resources')" class="mt-2 text-xs text-gray-500">
             New resources are queued for approval before they appear publicly.
           </p>
         </UCard>
@@ -1048,7 +1078,7 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             </UCard>
           </div>
 
-          <UCard v-if="canArea('budget')" class="mt-4">
+          <UCard v-if="canWrite('budget')" class="mt-4">
             <template #header>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-sm font-semibold">Record money</h2>
@@ -1075,6 +1105,14 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
               can reconcile the programme books.
             </p>
           </UCard>
+          <UAlert
+            v-else-if="canArea('budget')"
+            class="mt-4"
+            color="info"
+            variant="subtle"
+            title="Read-only budget"
+            description="You can view the budget, spending and income for this programme, but recording money is not allowed with read-only access."
+          />
 
           <div class="mt-4 grid gap-4 xl:grid-cols-2">
             <UCard>
@@ -1198,6 +1236,14 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             </div>
           </template>
           <UAlert
+            v-if="canArea('registration') && !canWrite('registration')"
+            class="mb-3"
+            color="info"
+            variant="subtle"
+            title="Read-only registrations"
+            description="You can view, search and export registrations, but checking people in is not allowed with read-only access."
+          />
+          <UAlert
             v-if="regNotice"
             class="mb-3"
             color="success"
@@ -1226,7 +1272,9 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                   <th class="px-2 py-2 font-medium">Age group</th>
                   <th class="px-2 py-2 font-medium">Branch</th>
                   <th class="px-2 py-2 font-medium">Status</th>
-                  <th class="px-2 py-2 font-medium">Actions</th>
+                  <th v-if="canWrite('registration')" class="px-2 py-2 font-medium">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -1258,7 +1306,7 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                       {{ r.registration_status.replace(/_/g, ' ') }}
                     </UBadge>
                   </td>
-                  <td class="px-2 py-2">
+                  <td v-if="canWrite('registration')" class="px-2 py-2">
                     <UButton
                       size="xs"
                       :color="

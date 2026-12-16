@@ -56,18 +56,30 @@ export function areasForEventPatch(body: Record<string, unknown>): CollaboratorA
   return [...needed]
 }
 
-/** Collaborator areas the session user holds on one event (empty = none). */
-export async function collaboratorAreas(
-  event: H3Event,
-  scope: PortalScope,
-  eventId: string,
-): Promise<string[]> {
+export interface CollaboratorAccess {
+  /** Tabs the organiser can open (read access). */
+  areas: string[]
+  /** Subset of areas that are view-only. */
+  readOnly: string[]
+}
+
+function collaboratorIdentityIds(scope: PortalScope): string[] {
   const ids = new Set<string>()
   const personId: unknown = scope.session.user.personId
   if (typeof personId === 'string' && personId !== '') ids.add(personId)
   const userId: unknown = scope.session.user.id
   if (typeof userId === 'string' && userId !== '') ids.add(userId)
-  if (ids.size === 0) return []
+  return [...ids]
+}
+
+/** Areas + read-only subset the session user holds on one event. */
+export async function collaboratorAccess(
+  event: H3Event,
+  scope: PortalScope,
+  eventId: string,
+): Promise<CollaboratorAccess> {
+  const ids = collaboratorIdentityIds(scope)
+  if (ids.length === 0) return { areas: [], readOnly: [] }
   try {
     // event_collaborators.person stores the PEOPLE id (Organisers picker),
     // while older code compared it to the Directus user id — which meant
@@ -75,34 +87,53 @@ export async function collaboratorAreas(
     // token (the collaborator row is the authority; its row-level policy
     // is branch-scoped and hides area-wide events from branch staff).
     const token = String(useRuntimeConfig(event).directusServerToken ?? '') || scope.token
-    const rows = await directusFetch<{ data: Array<{ areas: unknown }> }>(
-      event,
-      '/items/event_collaborators',
-      {
-        accessToken: token,
-        query: {
-          filter: { event: { _eq: eventId }, person: { _in: [...ids] } },
-          fields: 'areas',
-          limit: 10,
-        },
+    const rows = await directusFetch<{
+      data: Array<{ areas: unknown; read_only_areas?: unknown }>
+    }>(event, '/items/event_collaborators', {
+      accessToken: token,
+      query: {
+        filter: { event: { _eq: eventId }, person: { _in: ids } },
+        fields: 'areas,read_only_areas',
+        limit: 10,
       },
-    )
+    })
     const merged = new Set<string>()
+    const readOnly = new Set<string>()
     for (const row of rows.data ?? []) {
-      if (!Array.isArray(row.areas)) continue
-      for (const area of row.areas) {
-        if (typeof area === 'string') merged.add(area)
+      if (Array.isArray(row.areas)) {
+        for (const area of row.areas) {
+          if (typeof area === 'string') merged.add(area)
+        }
+      }
+      if (Array.isArray(row.read_only_areas)) {
+        for (const area of row.read_only_areas) {
+          if (typeof area === 'string') readOnly.add(area)
+        }
       }
     }
-    return [...merged]
+    return {
+      areas: [...merged],
+      readOnly: [...readOnly].filter((area) => merged.has(area)),
+    }
   } catch {
-    return []
+    return { areas: [], readOnly: [] }
   }
 }
 
+/** Collaborator areas the session user holds on one event (empty = none). */
+export async function collaboratorAreas(
+  event: H3Event,
+  scope: PortalScope,
+  eventId: string,
+): Promise<string[]> {
+  if (collaboratorIdentityIds(scope).length === 0) return []
+  const access = await collaboratorAccess(event, scope, eventId)
+  return access.areas
+}
+
 /**
- * Whether the session user is a collaborator holding an area on an event.
- * Fail-closed: anything unreadable means no.
+ * Whether the session user is a collaborator holding a WRITABLE area on an
+ * event (read-only areas return false for write checks). Fail-closed.
  */
 export async function collaboratorHasArea(
   event: H3Event,
@@ -110,13 +141,14 @@ export async function collaboratorHasArea(
   eventId: string,
   area: CollaboratorArea,
 ): Promise<boolean> {
-  const areas = await collaboratorAreas(event, scope, eventId)
-  return areas.includes(area)
+  const access = await collaboratorAccess(event, scope, eventId)
+  return access.areas.includes(area) && !access.readOnly.includes(area)
 }
 
 /**
- * Require one collaborator area on an event, unless the caller's role
- * already grants the fallback action. Throws 403 naming the missing area.
+ * Require one collaborator area WITABLE on an event, unless the caller's
+ * role already grants the fallback action. Read-only collaborators are
+ * refused with organiser_area_read_only.
  */
 export async function requireEventArea(
   event: H3Event,
@@ -135,12 +167,19 @@ export async function requireEventArea(
       data: { code: 'forbidden', area },
     })
   }
-  const areas = await collaboratorAreas(event, scope, eventId)
-  if (!areas.includes(area)) {
+  const access = await collaboratorAccess(event, scope, eventId)
+  if (!access.areas.includes(area)) {
     throw createError({
       statusCode: 403,
       statusMessage: `Your role cannot change ${area} on this event`,
       data: { code: 'forbidden', area },
+    })
+  }
+  if (access.readOnly.includes(area)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: `Your organiser access to ${area} on this event is read-only`,
+      data: { code: 'organiser_area_read_only', area },
     })
   }
 }

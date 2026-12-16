@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
   }
   const access = await getOrganiserEventAccess(event, id)
-  const { areas, event: eventRow, branch } = access
+  const { areas, readOnly, event: eventRow, branch } = access
   const branches = await fetchBranchNames(event)
 
   let registrations: Array<Record<string, unknown>> | null = null
@@ -235,6 +235,7 @@ export default defineEventHandler(async (event) => {
         branch_name: branch ? (branches.get(branch) ?? null) : null,
       },
       areas,
+      read_only_areas: readOnly,
       registrations,
       speakers,
       resources,

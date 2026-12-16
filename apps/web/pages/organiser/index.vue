@@ -18,6 +18,7 @@ interface OrganiserEvent {
   status: string | null
   branch_name: string | null
   areas: string[]
+  read_only_areas?: string[]
 }
 
 const { data, pending, error } = await useAsyncData('organiser-me', () =>
@@ -111,8 +112,14 @@ function formatDates(row: OrganiserEvent): string {
           <span v-if="row.branch_name"> · {{ row.branch_name }}</span>
         </p>
         <div class="mt-3 flex flex-wrap gap-1">
-          <UBadge v-for="area in row.areas" :key="area" color="primary" variant="subtle">
+          <UBadge
+            v-for="area in row.areas"
+            :key="area"
+            :color="(row.read_only_areas ?? []).includes(area) ? 'neutral' : 'primary'"
+            variant="subtle"
+          >
             {{ AREA_LABELS[area] ?? area }}
+            <span v-if="(row.read_only_areas ?? []).includes(area)"> · read only </span>
           </UBadge>
         </div>
         <span

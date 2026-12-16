@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
   }
   const access = await getOrganiserEventAccess(event, id)
-  requireOrganiserArea(access.areas, 'schedule')
+  requireOrganiserArea(access.areas, 'schedule', access.readOnly)
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data

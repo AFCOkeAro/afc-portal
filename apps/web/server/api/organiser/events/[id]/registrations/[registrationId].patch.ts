@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
     })
   }
   const access = await getOrganiserEventAccess(event, id)
-  requireOrganiserArea(access.areas, 'registration')
+  requireOrganiserArea(access.areas, 'registration', access.readOnly)
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
 
