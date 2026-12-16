@@ -50,6 +50,7 @@ export default defineEventHandler(async (event) => {
           'zone',
           'service_date',
           'teacher_person',
+          'teacher_assistant_person',
           'notes',
           'created_at',
         ],
@@ -80,7 +81,7 @@ export default defineEventHandler(async (event) => {
       const teacherIds = [
         ...new Set(
           result.data
-            .map((r) => r.teacher_person)
+            .flatMap((r) => [r.teacher_person, r.teacher_assistant_person])
             .filter((v): v is string => typeof v === 'string' && v.length > 0),
         ),
       ]
@@ -138,6 +139,9 @@ export default defineEventHandler(async (event) => {
         class_name: classNames.get(String(row.class)) ?? null,
         teacher_name: row.teacher_person
           ? (teacherNames.get(String(row.teacher_person)) ?? null)
+          : null,
+        assistant_name: row.teacher_assistant_person
+          ? (teacherNames.get(String(row.teacher_assistant_person)) ?? null)
           : null,
       })),
       meta: result.meta,

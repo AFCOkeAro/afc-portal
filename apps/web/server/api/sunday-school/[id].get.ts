@@ -39,12 +39,29 @@ const SESSION_FIELDS = [
 export interface SundaySchoolClassDetail extends SundaySchoolClass {
   branch_name: string | null
   teacher_name: string | null
+  current_year: number
+  total_teachers_year: number
+  classes_held_year: number
+  attendanceHistory: Array<{
+    id: string
+    service_date: string
+    teacher_name: string | null
+    assistant_name: string | null
+    present_count: number
+    absent_count: number
+    total_count: number
+  }>
+  anniversariesByMonth: number[]
   enrolled: Array<{
     id: string
     display_name: string
     age: number | null
     gender: string | null
     branch_name: string | null
+    guardian: string | null
+    guardian_name: string | null
+    guardian_phone: string | null
+    has_parent_in_church: boolean
   }>
   /** Five most recent sunday_school sessions for the class branch (events rail). */
   sessions: Array<{
@@ -153,28 +170,10 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
   }
 
   const birthdaysByMonth = new Array<number>(12).fill(0)
-  if (can(scope, 'people', 'read') && row.branch) {
-    const people = await listItems<{ date_of_birth: string | null }>(
-      event,
-      scope,
-      'people',
-      {
-        filter: mergeFilters(
-          { branch: { _eq: String(row.branch) } },
-          { date_of_birth: { _nnull: true } },
-          scopeFilter(scope),
-        ),
-        fields: ['date_of_birth'],
-        limit: 500,
-      },
-    )
-    for (const person of people.data) {
-      const index = monthIndex(person.date_of_birth)
-      if (index !== null) birthdaysByMonth[index] = (birthdaysByMonth[index] ?? 0) + 1
-    }
-  }
+  const anniversariesByMonth = new Array<number>(12).fill(0)
 
-  // Enrolled students via the join table (0151), best-effort names/ages.
+  // Enrolled students via the join table (0151), best-effort names/ages,
+  // guardian links (elementary parent visibility) and class month counts.
   const enrolled: SundaySchoolClassDetail['enrolled'] = []
   try {
     const enrolments = await listItems<{ person: string | null }>(
@@ -199,13 +198,71 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
           'last_name',
           'preferred_name',
           'date_of_birth',
+          'marriage_date',
           'gender',
           'branch',
+          'guardian',
         ],
         sort: 'last_name,first_name',
         limit: -1,
       })
+      const guardianIds = [
+        ...new Set(
+          people.data
+            .map((person) => person.guardian)
+            .filter((v): v is string => typeof v === 'string' && v.length > 0),
+        ),
+      ]
+      const guardians = new Map<
+        string,
+        {
+          name: string
+          phone: string | null
+          attending: boolean
+        }
+      >()
+      if (guardianIds.length > 0) {
+        const guardianRows = await listItems<Record<string, unknown>>(
+          event,
+          scope,
+          'people',
+          {
+            filter: mergeFilters({ id: { _in: guardianIds } }, scopeFilter(scope)),
+            fields: [
+              'id',
+              'first_name',
+              'last_name',
+              'preferred_name',
+              'phone',
+              'membership_status',
+              'status',
+            ],
+            limit: guardianIds.length,
+          },
+        ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+        for (const g of guardianRows.data) {
+          const name =
+            String(g.preferred_name ?? '').trim() ||
+            [g.first_name, g.last_name].filter(Boolean).join(' ').trim() ||
+            'Parent / guardian'
+          guardians.set(String(g.id), {
+            name,
+            phone: typeof g.phone === 'string' ? g.phone : null,
+            attending:
+              g.status === 'active' && String(g.membership_status ?? '') !== 'inactive',
+          })
+        }
+      }
       for (const person of people.data) {
+        const guardianId = person.guardian ? String(person.guardian) : null
+        const guardian = guardianId ? guardians.get(guardianId) : undefined
+        const dobMonth = monthIndex(person.date_of_birth)
+        if (dobMonth !== null)
+          birthdaysByMonth[dobMonth] = (birthdaysByMonth[dobMonth] ?? 0) + 1
+        const annivMonth = monthIndex(person.marriage_date)
+        if (annivMonth !== null) {
+          anniversariesByMonth[annivMonth] = (anniversariesByMonth[annivMonth] ?? 0) + 1
+        }
         enrolled.push({
           id: String(person.id),
           display_name:
@@ -215,8 +272,106 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
           age: ageFromDob((person.date_of_birth as string | null) ?? null),
           gender: (person.gender as string | null) ?? null,
           branch_name: person.branch ? (names.get(String(person.branch)) ?? null) : null,
+          guardian: guardianId,
+          guardian_name: guardian?.name ?? null,
+          guardian_phone: guardian?.phone ?? null,
+          has_parent_in_church: guardian?.attending === true,
         })
       }
+    }
+  } catch {
+    // Enrichment only.
+  }
+
+  const currentYear = new Date().getFullYear()
+  let classesHeldYear = 0
+  let totalTeachersYear = 0
+  const attendanceHistory: SundaySchoolClassDetail['attendanceHistory'] = []
+  try {
+    const registers = await listItems<Record<string, unknown>>(
+      event,
+      scope,
+      'sunday_school_registers',
+      {
+        filter: mergeFilters({ class: { _eq: id } }, scopeFilter(scope)),
+        fields: [
+          'id',
+          'service_date',
+          'teacher_person',
+          'teacher_assistant_person',
+          'notes',
+        ],
+        sort: '-service_date',
+        limit: -1,
+      },
+    )
+    const yearRegisters = registers.data.filter((reg) =>
+      String(reg.service_date ?? '').startsWith(`${currentYear}-`),
+    )
+    classesHeldYear = yearRegisters.length
+    const staffIds = [
+      ...new Set(
+        yearRegisters
+          .flatMap((reg) => [reg.teacher_person, reg.teacher_assistant_person])
+          .filter((v): v is string => typeof v === 'string' && v.length > 0),
+      ),
+    ]
+    const staffNames = new Map<string, string>()
+    if (staffIds.length > 0 && can(scope, 'people', 'read')) {
+      const staff = await listItems<Record<string, unknown>>(event, scope, 'people', {
+        filter: mergeFilters({ id: { _in: staffIds } }, scopeFilter(scope)),
+        fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+        limit: staffIds.length,
+      }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+      for (const row of staff.data) {
+        staffNames.set(
+          String(row.id),
+          String(row.preferred_name ?? '').trim() ||
+            [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
+            String(row.id),
+        )
+      }
+    }
+    totalTeachersYear = staffIds.length
+    const registerIds = yearRegisters.map((reg) => String(reg.id))
+    const presentByRegister = new Map<string, number>()
+    if (registerIds.length > 0) {
+      const marks = await listItems<{ register: string | null; present: boolean | null }>(
+        event,
+        scope,
+        'sunday_school_attendance',
+        {
+          filter: { register: { _in: registerIds } },
+          fields: ['id', 'register', 'present'],
+          limit: -1,
+        },
+      ).catch(() => ({
+        data: [] as Array<{ register: string | null; present: boolean | null }>,
+      }))
+      for (const mark of marks.data) {
+        if (mark.present === false || !mark.register) continue
+        presentByRegister.set(
+          String(mark.register),
+          (presentByRegister.get(String(mark.register)) ?? 0) + 1,
+        )
+      }
+    }
+    for (const reg of yearRegisters) {
+      const regId = String(reg.id)
+      const presentCount = presentByRegister.get(regId) ?? 0
+      attendanceHistory.push({
+        id: regId,
+        service_date: String(reg.service_date ?? ''),
+        teacher_name: reg.teacher_person
+          ? (staffNames.get(String(reg.teacher_person)) ?? null)
+          : null,
+        assistant_name: reg.teacher_assistant_person
+          ? (staffNames.get(String(reg.teacher_assistant_person)) ?? null)
+          : null,
+        present_count: presentCount,
+        absent_count: Math.max(0, enrolled.length - presentCount),
+        total_count: enrolled.length,
+      })
     }
   } catch {
     // Enrichment only.
@@ -230,5 +385,10 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
     teacher_name: teacherName,
     sessions,
     birthdaysByMonth,
+    anniversariesByMonth,
+    current_year: currentYear,
+    total_teachers_year: totalTeachersYear,
+    classes_held_year: classesHeldYear,
+    attendanceHistory,
   }
 })

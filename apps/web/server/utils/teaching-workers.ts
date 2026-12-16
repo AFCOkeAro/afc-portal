@@ -1,0 +1,112 @@
+import type { H3Event } from 'h3'
+import { directusAdminToken } from './directus-admin'
+import {
+  findScopedItem,
+  listItems,
+  mergeFilters,
+  scopeFilter,
+  type PortalScope,
+} from './portal'
+
+/**
+ * Teaching workers (Sunday School, Dec 2026): only workers carrying a
+ * Teacher or Minister label in people.worker_roles may be mapped as a
+ * class teacher/assistant or marked at a Teacher's Conference.
+ */
+export function isTeachingWorker(row: Record<string, unknown>): boolean {
+  const raw = row.worker_roles
+  const roles = Array.isArray(raw)
+    ? raw.map((entry) => String(entry ?? ''))
+    : typeof raw === 'string' && raw.trim() !== ''
+      ? [raw]
+      : []
+  return roles.some((label) => /teacher|minister/i.test(label))
+}
+
+export interface TeachingWorker {
+  id: string
+  name: string
+  phone: string | null
+  branch: string | null
+  worker_roles: string[]
+}
+
+export async function fetchTeachingWorkers(
+  event: H3Event,
+  scope: PortalScope,
+  branchId?: string | null,
+): Promise<TeachingWorker[]> {
+  if (branchId && !scope.isArea && !scope.branchIds.includes(branchId)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That branch is outside your scope',
+      data: { code: 'branch_out_of_scope' },
+    })
+  }
+  const rows = await listItems<Record<string, unknown>>(event, scope, 'people', {
+    filter: mergeFilters(
+      branchId ? { branch: { _eq: branchId } } : undefined,
+      scopeFilter(scope),
+    ),
+    fields: [
+      'id',
+      'first_name',
+      'last_name',
+      'preferred_name',
+      'phone',
+      'branch',
+      'worker_roles',
+      'status',
+    ],
+    limit: -1,
+  }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+  return rows.data
+    .filter((row) => row.status !== 'archived' && isTeachingWorker(row))
+    .map((row) => ({
+      id: String(row.id),
+      name:
+        String(row.preferred_name ?? '').trim() ||
+        [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
+        'Unnamed worker',
+      phone: typeof row.phone === 'string' ? row.phone : null,
+      branch: row.branch ? String(row.branch) : null,
+      worker_roles: Array.isArray(row.worker_roles)
+        ? row.worker_roles.map((role) => String(role))
+        : [],
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export async function assertTeachingWorker(
+  event: H3Event,
+  scope: PortalScope,
+  personId: string,
+): Promise<Record<string, unknown>> {
+  const person = await findScopedItem<Record<string, unknown>>(
+    event,
+    scope,
+    'people',
+    personId,
+    { fields: ['id', 'worker_roles', 'first_name', 'last_name'] },
+  )
+  if (!isTeachingWorker(person)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage:
+        'Only workers labelled Teacher or Minister can teach a Sunday School class',
+      data: {
+        code: 'not_teaching_worker',
+        fields: {
+          teacher_person: 'Choose a worker labelled Teacher or Minister',
+        },
+      },
+    })
+  }
+  return person
+}
+
+export async function sundaySchoolServerToken(event: H3Event): Promise<string> {
+  const serverToken = String(useRuntimeConfig(event).directusServerToken ?? '')
+  if (serverToken) return serverToken
+  return directusAdminToken(event)
+}

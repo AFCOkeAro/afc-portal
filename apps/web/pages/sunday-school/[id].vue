@@ -8,6 +8,54 @@ definePageMeta({ middleware: 'staff' })
 const api = useApi()
 const route = useRoute()
 const id = String(route.params.id)
+const permissions = usePermissions()
+const canLinkGuardian = computed(
+  () =>
+    permissions.can(COLLECTIONS.people, 'update') &&
+    permissions.can(COLLECTIONS.sundaySchoolClasses, 'update'),
+)
+const showParent = ref(false)
+const parentStudent = ref<{
+  id: string
+  display_name: string
+  guardian: string | null
+} | null>(null)
+const parentPick = ref('')
+const linkingParent = ref(false)
+const parentError = ref('')
+const {
+  personOptions: parentPersonOptions,
+  personPending: parentPersonPending,
+  onPersonSearch: onParentSearch,
+} = usePersonSearch()
+function openParent(student: {
+  id: string
+  display_name: string
+  guardian: string | null
+}): void {
+  parentStudent.value = student
+  parentPick.value = student.guardian ?? ''
+  parentError.value = ''
+  showParent.value = true
+}
+async function linkParent(): Promise<void> {
+  if (!parentStudent.value || !parentPick.value) return
+  linkingParent.value = true
+  parentError.value = ''
+  try {
+    await api.post(`/api/sunday-school/${id}/guardian`, {
+      person: parentStudent.value.id,
+      guardian: parentPick.value,
+    })
+    showParent.value = false
+    await refresh()
+  } catch (cause) {
+    parentError.value =
+      cause instanceof Error ? cause.message : 'Could not link that parent'
+  } finally {
+    linkingParent.value = false
+  }
+}
 
 /**
  * Sunday School class page (AFC-870, ChurchCRM English-Adult shape).
@@ -225,6 +273,9 @@ const MONTHS = [
 const maxBirthdays = computed(() =>
   Math.max(1, ...(classRow.value?.birthdaysByMonth ?? []).map(Number)),
 )
+const maxAnniversaries = computed(() =>
+  Math.max(1, ...(classRow.value?.anniversariesByMonth ?? []).map(Number)),
+)
 
 function personName(row: PersonRow): string {
   return (
@@ -277,30 +328,40 @@ function formatDate(value: string | null | undefined): string {
         <div class="space-y-4 lg:col-span-2">
           <UCard>
             <template #header>
-              <h2 class="font-semibold">Class at a glance</h2>
+              <h2 class="font-semibold">Class dashboard</h2>
             </template>
             <dl class="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
               <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
-                <dt class="text-xs text-gray-500 dark:text-gray-400">Enrolled</dt>
+                <dt class="text-xs text-gray-500 dark:text-gray-400">Total class</dt>
                 <dd class="text-xl font-semibold tabular-nums">
-                  {{ classRow.students_count ?? '—' }}
+                  {{ classRow.enrolled.length }}
                 </dd>
               </div>
               <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
-                <dt class="text-xs text-gray-500 dark:text-gray-400">Branch</dt>
-                <dd class="text-sm font-semibold">
-                  {{ classRow.branch_name || 'Area class' }}
+                <dt class="text-xs text-gray-500 dark:text-gray-400">Total teachers</dt>
+                <dd class="text-xl font-semibold tabular-nums">
+                  {{ classRow.total_teachers_year ?? 0 }}
                 </dd>
               </div>
               <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
-                <dt class="text-xs text-gray-500 dark:text-gray-400">Teacher</dt>
-                <dd class="text-sm font-semibold">{{ classRow.teacher_name || '—' }}</dd>
+                <dt class="text-xs text-gray-500 dark:text-gray-400">
+                  Classes held in {{ classRow.current_year ?? new Date().getFullYear() }}
+                </dt>
+                <dd class="text-xl font-semibold tabular-nums">
+                  {{ classRow.classes_held_year ?? 0 }}
+                </dd>
               </div>
               <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
-                <dt class="text-xs text-gray-500 dark:text-gray-400">Status</dt>
-                <dd class="text-sm font-semibold capitalize">{{ classRow.status }}</dd>
+                <dt class="text-xs text-gray-500 dark:text-gray-400">Section</dt>
+                <dd class="text-sm font-semibold capitalize">
+                  {{ classRow.level || '—' }}
+                </dd>
               </div>
             </dl>
+            <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              {{ classRow.branch_name || 'Area class' }} · status
+              {{ classRow.status }}
+            </p>
           </UCard>
 
           <UCard>
@@ -332,16 +393,48 @@ function formatDate(value: string | null | undefined): string {
                 :key="student.id"
                 class="flex items-center justify-between gap-3 py-2"
               >
-                <NuxtLink
-                  :to="`/people/${student.id}`"
-                  class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
-                >
-                  {{ personName(student) }}
-                </NuxtLink>
+                <div class="min-w-0">
+                  <NuxtLink
+                    :to="`/people/${student.id}`"
+                    class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                  >
+                    {{ personName(student) }}
+                  </NuxtLink>
+                  <p
+                    v-if="classRow.level === 'elementary'"
+                    class="mt-0.5 text-xs text-gray-500 dark:text-gray-400"
+                  >
+                    <template v-if="student.guardian_name">
+                      Parent: {{ student.guardian_name }}
+                      <span v-if="student.guardian_phone"
+                        >· {{ student.guardian_phone }}</span
+                      >
+                      <UBadge
+                        v-if="!student.has_parent_in_church"
+                        color="warning"
+                        variant="subtle"
+                        class="ml-1"
+                      >
+                        No parent attending church
+                      </UBadge>
+                    </template>
+                    <UBadge v-else color="warning" variant="subtle">
+                      No parent linked
+                    </UBadge>
+                  </p>
+                </div>
                 <span
-                  class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"
+                  class="flex shrink-0 items-center gap-2 text-xs text-gray-500 dark:text-gray-400"
                 >
                   {{ student.age != null ? `Age ${student.age}` : '' }}
+                  <UButton
+                    v-if="classRow.level === 'elementary' && canLinkGuardian"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    label="Link parent"
+                    @click="openParent(student)"
+                  />
                   <UButton
                     size="xs"
                     color="neutral"
@@ -436,34 +529,116 @@ function formatDate(value: string | null | undefined): string {
 
           <UCard>
             <template #header>
-              <h2 class="font-semibold">Birthdays by month</h2>
+              <h2 class="font-semibold">Attendance history</h2>
+            </template>
+            <p
+              v-if="(classRow.attendanceHistory ?? []).length === 0"
+              class="text-sm text-gray-500"
+            >
+              No Sunday School registers in {{ classRow.current_year }} yet.
+            </p>
+            <div v-else class="overflow-x-auto">
+              <table class="min-w-full text-left text-sm">
+                <thead>
+                  <tr class="text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-2 py-1.5 font-medium">Date</th>
+                    <th class="px-2 py-1.5 font-medium">Teacher</th>
+                    <th class="px-2 py-1.5 font-medium">Assistant</th>
+                    <th class="px-2 py-1.5 font-medium">Present</th>
+                    <th class="px-2 py-1.5 font-medium">Absent</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="row in classRow.attendanceHistory ?? []" :key="row.id">
+                    <td class="px-2 py-2">
+                      <NuxtLink
+                        :to="`/sunday-school/registers/${row.id}`"
+                        class="text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                      >
+                        {{ formatDate(row.service_date) }}
+                      </NuxtLink>
+                    </td>
+                    <td class="px-2 py-2">{{ row.teacher_name || '—' }}</td>
+                    <td class="px-2 py-2">{{ row.assistant_name || '—' }}</td>
+                    <td class="px-2 py-2 tabular-nums">{{ row.present_count }}</td>
+                    <td class="px-2 py-2 tabular-nums">{{ row.absent_count }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </UCard>
+
+          <UCard>
+            <template #header>
+              <h2 class="font-semibold">Birthdays &amp; anniversaries by month</h2>
             </template>
             <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
-              Month counts for this branch — no dates, years, or ages.
+              Month counts for this class — no dates, years, or ages.
             </p>
-            <div
-              class="flex items-end gap-1"
-              role="img"
-              aria-label="Birthdays by month bar chart"
-            >
-              <div
-                v-for="(count, index) in classRow.birthdaysByMonth ?? []"
-                :key="index"
-                class="flex-1 text-center"
-              >
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div>
+                <h3
+                  class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                >
+                  Birthdays
+                </h3>
                 <div
-                  class="mx-auto w-full max-w-6 rounded-t bg-primary-400"
-                  :style="{
-                    height: `${Math.max(4, Math.round((Number(count) / maxBirthdays) * 72))}px`,
-                  }"
-                  :title="`${MONTHS[index]}: ${count}`"
-                />
-                <p class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
-                  {{ MONTHS[index] }}
-                </p>
-                <p class="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">
-                  {{ count }}
-                </p>
+                  class="flex items-end gap-1"
+                  role="img"
+                  aria-label="Birthdays by month bar chart"
+                >
+                  <div
+                    v-for="(count, index) in classRow.birthdaysByMonth ?? []"
+                    :key="index"
+                    class="flex-1 text-center"
+                  >
+                    <div
+                      class="mx-auto w-full max-w-6 rounded-t bg-primary-400"
+                      :style="{
+                        height: `${Math.max(4, Math.round((Number(count) / maxBirthdays) * 72))}px`,
+                      }"
+                      :title="`${MONTHS[index]}: ${count}`"
+                    />
+                    <p class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
+                      {{ MONTHS[index] }}
+                    </p>
+                    <p class="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">
+                      {{ count }}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <h3
+                  class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                >
+                  Anniversaries
+                </h3>
+                <div
+                  class="flex items-end gap-1"
+                  role="img"
+                  aria-label="Wedding anniversaries by month bar chart"
+                >
+                  <div
+                    v-for="(count, index) in classRow.anniversariesByMonth ?? []"
+                    :key="index"
+                    class="flex-1 text-center"
+                  >
+                    <div
+                      class="mx-auto w-full max-w-6 rounded-t bg-emerald-400"
+                      :style="{
+                        height: `${Math.max(4, Math.round((Number(count) / maxAnniversaries) * 72))}px`,
+                      }"
+                      :title="`${MONTHS[index]}: ${count}`"
+                    />
+                    <p class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
+                      {{ MONTHS[index] }}
+                    </p>
+                    <p class="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">
+                      {{ count }}
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           </UCard>
@@ -684,6 +859,53 @@ function formatDate(value: string | null | undefined): string {
           </UCard>
         </div>
       </div>
+
+      <UModal
+        v-model:open="showParent"
+        :title="`Link parent — ${parentStudent?.display_name ?? 'Student'}`"
+        :dismissible="false"
+      >
+        <template #body>
+          <UAlert
+            v-if="parentError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not link parent"
+            :description="parentError"
+          />
+          <UFormField label="Parent / guardian (person)">
+            <EntitySelect
+              v-model="parentPick"
+              :items="parentPersonOptions"
+              server-search
+              :loading="parentPersonPending"
+              placeholder="Type a name to search…"
+              class="w-full"
+              @update:search-term="onParentSearch"
+            />
+          </UFormField>
+          <p class="mt-2 text-xs text-gray-500">
+            Links the parent/guardian on the student's people record.
+          </p>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showParent = false"
+            />
+            <UButton
+              icon="i-lucide-link"
+              label="Link parent"
+              :loading="linkingParent"
+              @click="linkParent"
+            />
+          </div>
+        </template>
+      </UModal>
     </PermissionGate>
   </div>
 </template>

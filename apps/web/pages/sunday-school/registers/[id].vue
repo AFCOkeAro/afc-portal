@@ -23,6 +23,8 @@ interface RegisterDetail {
   service_date: string
   teacher_person: string | null
   teacher_name: string | null
+  teacher_assistant_person: string | null
+  assistant_name: string | null
   notes: string | null
   students: RegisterStudent[]
   present_count: number
@@ -55,29 +57,48 @@ const checkedCount = computed(
   () => Object.values(presentMap.value).filter(Boolean).length,
 )
 
-const { personOptions, personPending, onPersonSearch } = usePersonSearch()
+const { data: teachersData } = await useAsyncData('sunday-register-teachers', () =>
+  api.get<{ data: Array<{ id: string; name: string }> }>('/api/sunday-school/teachers'),
+)
+const baseTeacherItems = computed(() =>
+  (teachersData.value?.data ?? []).map((t) => ({ label: t.name, value: t.id })),
+)
 const teacherValue = ref<string>('')
+const assistantValue = ref<string>('')
 let teacherSeeded = false
 watch(detail, (value: RegisterDetail | null) => {
   if (value && !teacherSeeded) {
     teacherSeeded = true
     teacherValue.value = value.teacher_person ?? ''
+    assistantValue.value = value.teacher_assistant_person ?? ''
   }
 })
 const teacherSelectItems = computed(() => {
-  const base = personOptions.value
+  const base = baseTeacherItems.value
+  const extra: Array<{ label: string; value: string }> = []
   if (detail.value?.teacher_person && detail.value.teacher_name) {
-    const exists = base.some(
-      (o: { value: string }) => o.value === detail.value?.teacher_person,
-    )
-    if (!exists) {
-      return [
-        { label: detail.value.teacher_name, value: detail.value.teacher_person },
-        ...base,
-      ]
+    if (!base.some((o: { value: string }) => o.value === detail.value?.teacher_person)) {
+      extra.push({ label: detail.value.teacher_name, value: detail.value.teacher_person })
     }
   }
-  return base
+  return [...extra, ...base]
+})
+const assistantSelectItems = computed(() => {
+  const base = baseTeacherItems.value
+  const extra: Array<{ label: string; value: string }> = []
+  if (
+    detail.value?.teacher_assistant_person &&
+    detail.value.assistant_name &&
+    !base.some(
+      (o: { value: string }) => o.value === detail.value?.teacher_assistant_person,
+    )
+  ) {
+    extra.push({
+      label: detail.value.assistant_name,
+      value: detail.value.teacher_assistant_person,
+    })
+  }
+  return [...extra, ...base]
 })
 
 const savingTeacher = ref(false)
@@ -92,8 +113,9 @@ async function saveTeacher(): Promise<void> {
   try {
     await api.patch(`/api/sunday-school/registers/${id}`, {
       teacher_person: teacherValue.value || null,
+      teacher_assistant_person: assistantValue.value || null,
     })
-    saveMessage.value = 'Teacher of the day saved.'
+    saveMessage.value = 'Teacher and assistant saved.'
     await refresh()
   } catch (error) {
     saveError.value = (error as Error).message
@@ -187,18 +209,24 @@ function formatDate(value: string | null | undefined): string {
             <EntitySelect
               v-model="teacherValue"
               :items="teacherSelectItems"
-              server-search
-              placeholder="Search a teacher…"
-              :loading="personPending"
+              placeholder="Choose a Teacher or Minister…"
               class="w-full"
               aria-label="Teacher of the day"
-              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UFormField label="Assistant teacher" class="min-w-64 flex-1">
+            <EntitySelect
+              v-model="assistantValue"
+              :items="assistantSelectItems"
+              placeholder="Choose a Teacher or Minister…"
+              class="w-full"
+              aria-label="Assistant teacher"
             />
           </UFormField>
           <PermissionGate :collection="COLLECTIONS.sundaySchoolRegisters" action="update">
             <UButton
               icon="i-lucide-check"
-              label="Save teacher"
+              label="Save teachers"
               :loading="savingTeacher"
               @click="saveTeacher"
             />
