@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
-import { can, findScopedItem, listItems, type PortalScope } from './portal'
+import { directusFetch } from './directus'
+import { can, findScopedItem, type PortalScope } from './portal'
 
 /**
  * Event collaborators (AFC-880): per-event delegation with per-area grants.
@@ -61,22 +62,39 @@ export async function collaboratorAreas(
   scope: PortalScope,
   eventId: string,
 ): Promise<string[]> {
+  const ids = new Set<string>()
+  const personId: unknown = scope.session.user.personId
+  if (typeof personId === 'string' && personId !== '') ids.add(personId)
   const userId: unknown = scope.session.user.id
-  if (typeof userId !== 'string' || userId === '') return []
+  if (typeof userId === 'string' && userId !== '') ids.add(userId)
+  if (ids.size === 0) return []
   try {
-    const rows = await listItems<{ areas: unknown }>(
+    // event_collaborators.person stores the PEOPLE id (Organisers picker),
+    // while older code compared it to the Directus user id — which meant
+    // real organisers never matched. Match both and read with the server
+    // token (the collaborator row is the authority; its row-level policy
+    // is branch-scoped and hides area-wide events from branch staff).
+    const token = String(useRuntimeConfig(event).directusServerToken ?? '') || scope.token
+    const rows = await directusFetch<{ data: Array<{ areas: unknown }> }>(
       event,
-      scope,
-      'event_collaborators',
+      '/items/event_collaborators',
       {
-        filter: { event: { _eq: eventId }, person: { _eq: userId } },
-        fields: ['areas'],
-        limit: 1,
+        accessToken: token,
+        query: {
+          filter: { event: { _eq: eventId }, person: { _in: [...ids] } },
+          fields: 'areas',
+          limit: 10,
+        },
       },
     )
-    const areas = rows.data[0]?.areas
-    if (!Array.isArray(areas)) return []
-    return areas.filter((area): area is string => typeof area === 'string')
+    const merged = new Set<string>()
+    for (const row of rows.data ?? []) {
+      if (!Array.isArray(row.areas)) continue
+      for (const area of row.areas) {
+        if (typeof area === 'string') merged.add(area)
+      }
+    }
+    return [...merged]
   } catch {
     return []
   }

@@ -151,6 +151,7 @@ interface DirectusUserResponse {
     branch_ids: string[] | null
     department_ids: string[] | null
     person: string | null
+    member_person: string | null
     area: string | null
     zone: string | null
     zone_ids: string[] | null
@@ -192,6 +193,7 @@ async function directusSession(
         'branch_ids',
         'department_ids',
         'person',
+        'member_person',
         'area',
         'zone',
         'zone_ids',
@@ -213,7 +215,7 @@ async function directusSession(
       branchId: me.data.branch,
       branchIds: me.data.branch_ids ?? [],
       departmentIds: me.data.department_ids ?? [],
-      personId: me.data.person,
+      personId: me.data.person ?? me.data.member_person ?? null,
       areaId: me.data.area,
       zoneId: me.data.zone,
       zoneIds: me.data.zone_ids ?? [],

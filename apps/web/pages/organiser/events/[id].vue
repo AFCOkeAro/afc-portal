@@ -1,0 +1,1589 @@
+<script setup lang="ts">
+import { EXPENSE_FUNDING_SOURCES, EXPENSE_FUNDING_SOURCE_LABELS } from '@afc/shared'
+
+/**
+ * Organiser event workspace: the programme's details plus only the areas
+ * granted to the signed-in organiser (details/schedule/speakers/resources/
+ * budget/registration). Every read/write goes through /api/organiser/*
+ * where the server verifies the collaborator row and its areas.
+ */
+definePageMeta({ layout: 'organiser' })
+
+const api = useApi()
+const route = useRoute()
+const id = String(route.params.id)
+
+interface OrgEvent {
+  id: string
+  title: string
+  slug?: string | null
+  summary?: string | null
+  event_type?: string | null
+  event_mode?: string | null
+  start_at: string
+  end_at?: string | null
+  location?: string | null
+  address?: string | null
+  status?: string | null
+  branch_name?: string | null
+  currency?: string | null
+  fee_amount?: string | number | null
+  registration_open?: boolean | null
+  registration_mode?: string | null
+  capacity?: number | null
+  is_residential?: boolean | null
+  visibility?: string | null
+}
+interface OrgRegistration {
+  id: string
+  registrant_first_name?: string | null
+  registrant_last_name?: string | null
+  email?: string | null
+  phone?: string | null
+  age_group?: string | null
+  branch_name?: string | null
+  registration_status: string
+  ticket_code?: string | null
+  participant_category?: string | null
+  checked_in_at?: string | null
+  created_at?: string | null
+}
+interface OrgSpeaker {
+  id: string
+  person_name?: string | null
+  external_name?: string | null
+  status: string
+  special_requests?: string | null
+  bio?: string | null
+  email?: string | null
+  phone?: string | null
+  sex?: string | null
+}
+interface OrgResource {
+  id: string
+  title: string
+  source_type: string
+  kind: string
+  url?: string | null
+  status: string
+  visibility?: string | null
+  created_at?: string | null
+}
+interface OrgActivity {
+  id: string
+  activity_type?: string | null
+  title?: string | null
+  position?: number | null
+  duration_minutes?: number | null
+  notes?: string | null
+}
+interface OrgSession {
+  id: string
+  session_name?: string | null
+  session_date: string
+  session_type: string
+  start_time?: string | null
+  end_time?: string | null
+  venue?: string | null
+  summary?: string | null
+  public_visible?: boolean | null
+  headcount_total?: number | null
+  activities?: OrgActivity[]
+}
+interface OrgBudget {
+  id: string
+  category_key: string
+  amount?: string | number | null
+  notes?: string | null
+}
+interface OrgExpense {
+  id: string
+  category: string
+  category_other_label?: string | null
+  amount?: string | number | null
+  currency: string
+  spent_on: string
+  notes?: string | null
+}
+interface OrgIncome {
+  id: string
+  source: string
+  source_other_label?: string | null
+  amount?: string | number | null
+  currency: string
+  received_on: string
+  reference?: string | null
+  notes?: string | null
+}
+interface OrgFinance {
+  budgets: OrgBudget[]
+  expenses: OrgExpense[]
+  income: OrgIncome[]
+  categories: Array<{ key: string; label: string }>
+}
+interface Payload {
+  data: {
+    event: OrgEvent
+    areas: string[]
+    registrations: OrgRegistration[] | null
+    speakers: OrgSpeaker[] | null
+    resources: OrgResource[] | null
+    sessions: OrgSession[] | null
+    finance: OrgFinance | null
+  }
+}
+
+const { data, pending, error, refresh } = await useAsyncData(
+  `organiser-event-${id}`,
+  () => api.get<Payload>(`/api/organiser/events/${id}`),
+)
+const payload = computed(() => data.value?.data ?? null)
+const event = computed<OrgEvent | null>(() => payload.value?.event ?? null)
+const areas = computed<string[]>(() => payload.value?.areas ?? [])
+
+const AREA_LABELS: Record<string, string> = {
+  details: 'Programme details',
+  schedule: 'Schedule & sessions',
+  speakers: 'Speakers',
+  resources: 'Resources',
+  budget: 'Budget & expenses',
+  registration: 'Registrations & check-in',
+}
+const TAB_DEFS = [
+  { id: 'schedule', area: 'schedule', label: 'Schedule' },
+  { id: 'speakers', area: 'speakers', label: 'Speakers' },
+  { id: 'resources', area: 'resources', label: 'Resources' },
+  { id: 'budget', area: 'budget', label: 'Budget & expenses' },
+  { id: 'registration', area: 'registration', label: 'Registrations' },
+]
+interface TrackerTab {
+  id: string
+  label: string
+}
+const tabs = computed<TrackerTab[]>(() => [
+  { id: 'overview', label: 'Overview' },
+  ...TAB_DEFS.filter((t: (typeof TAB_DEFS)[number]) => areas.value.includes(t.area)).map(
+    (t: (typeof TAB_DEFS)[number]) => ({
+      id: t.id as string,
+      label: t.label as string,
+    }),
+  ),
+])
+const activeTab = ref('overview')
+watch(tabs, (list: TrackerTab[]) => {
+  if (!list.some((t: TrackerTab) => t.id === activeTab.value))
+    activeTab.value = list[0]?.id ?? 'overview'
+})
+function canArea(area: string): boolean {
+  return areas.value.includes(area)
+}
+function areaLabel(area: string): string {
+  return AREA_LABELS[area] ?? area
+}
+
+/* ---------------- formatting ---------------- */
+function formatDateTime(value?: string | null): string {
+  if (!value) return '—'
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleString()
+}
+function formatDay(value?: string | null): string {
+  if (!value) return '—'
+  const d = new Date(`${String(value).slice(0, 10)}T00:00:00`)
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString()
+}
+function formatMoney(value: unknown, currency?: string | null): string {
+  const n = Number(value ?? 0)
+  const shown = Number.isFinite(n)
+    ? n.toLocaleString(undefined, { maximumFractionDigits: 2 })
+    : String(value ?? '')
+  return `${currency ?? ''} ${shown}`.trim()
+}
+function todayIso(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate(),
+  ).padStart(2, '0')}`
+}
+function toLocalInput(value?: string | null): string {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours(),
+  )}:${pad(d.getMinutes())}`
+}
+function fromLocalInput(value: string): string | null {
+  if (!value) return null
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? null : d.toISOString()
+}
+function fullName(first?: string | null, last?: string | null): string {
+  return [first, last].filter(Boolean).join(' ').trim() || 'Unnamed'
+}
+
+/* ---------------- details ---------------- */
+const detailsForm = ref({
+  title: '',
+  summary: '',
+  start_local: '',
+  end_local: '',
+  location: '',
+  address: '',
+})
+watch(
+  event,
+  (ev: OrgEvent | null) => {
+    if (!ev) return
+    detailsForm.value = {
+      title: ev.title ?? '',
+      summary: ev.summary ?? '',
+      start_local: toLocalInput(ev.start_at),
+      end_local: toLocalInput(ev.end_at),
+      location: ev.location ?? '',
+      address: ev.address ?? '',
+    }
+  },
+  { immediate: true },
+)
+const savingDetails = ref(false)
+const detailsMessage = ref('')
+const detailsError = ref('')
+async function saveDetails(): Promise<void> {
+  detailsMessage.value = ''
+  detailsError.value = ''
+  if (detailsForm.value.title.trim() === '') {
+    detailsError.value = 'Title is required.'
+    return
+  }
+  savingDetails.value = true
+  try {
+    const body: Record<string, unknown> = {
+      title: detailsForm.value.title.trim(),
+      summary: detailsForm.value.summary.trim() || null,
+      location: detailsForm.value.location.trim() || null,
+      address: detailsForm.value.address.trim() || null,
+    }
+    const start = fromLocalInput(detailsForm.value.start_local)
+    const end = fromLocalInput(detailsForm.value.end_local)
+    if (start) body.start_at = start
+    if (end) body.end_at = end
+    await api.patch(`/api/organiser/events/${id}`, body)
+    detailsMessage.value = 'Programme details saved.'
+    await refresh()
+  } catch (cause) {
+    detailsError.value = cause instanceof Error ? cause.message : 'Could not save details'
+  } finally {
+    savingDetails.value = false
+  }
+}
+
+/* ---------------- schedule ---------------- */
+const showSessionModal = ref(false)
+const sessionSaving = ref(false)
+const sessionError = ref('')
+const sessionForm = ref({
+  session_name: '',
+  session_date: todayIso(),
+  session_type: 'event',
+  start_time: '',
+  end_time: '',
+  venue: '',
+  summary: '',
+})
+const SESSION_TYPE_OPTIONS = [
+  'event',
+  'breakout',
+  'panel',
+  'talk',
+  'q_and_a',
+  'workshop',
+  'worship',
+  'article_review',
+  'interactive',
+  'prayer_session',
+  'keynote',
+  'movie',
+  'other',
+].map((value) => ({ label: value.replace(/_/g, ' '), value }))
+
+function openSessionModal(): void {
+  sessionForm.value = {
+    session_name: '',
+    session_date: todayIso(),
+    session_type: 'event',
+    start_time: '',
+    end_time: '',
+    venue: '',
+    summary: '',
+  }
+  sessionError.value = ''
+  showSessionModal.value = true
+}
+async function saveSession(): Promise<void> {
+  sessionError.value = ''
+  if (sessionForm.value.session_name.trim() === '') {
+    sessionError.value = 'Give the session a name.'
+    return
+  }
+  sessionSaving.value = true
+  try {
+    await api.post(`/api/organiser/events/${id}/sessions`, {
+      session_name: sessionForm.value.session_name.trim(),
+      session_date: sessionForm.value.session_date,
+      session_type: sessionForm.value.session_type,
+      start_time: sessionForm.value.start_time || null,
+      end_time: sessionForm.value.end_time || null,
+      venue: sessionForm.value.venue.trim() || null,
+      summary: sessionForm.value.summary.trim() || null,
+      public_visible: true,
+    })
+    showSessionModal.value = false
+    await refresh()
+  } catch (cause) {
+    sessionError.value =
+      cause instanceof Error ? cause.message : 'Could not add that session'
+  } finally {
+    sessionSaving.value = false
+  }
+}
+
+/* ---------------- speakers ---------------- */
+const showSpeakerModal = ref(false)
+const speakerSaving = ref(false)
+const speakerError = ref('')
+const speakerForm = ref({
+  external_name: '',
+  email: '',
+  phone: '',
+  status: 'pending',
+  bio: '',
+})
+function openSpeakerModal(): void {
+  speakerForm.value = {
+    external_name: '',
+    email: '',
+    phone: '',
+    status: 'pending',
+    bio: '',
+  }
+  speakerError.value = ''
+  showSpeakerModal.value = true
+}
+async function saveSpeaker(): Promise<void> {
+  speakerError.value = ''
+  if (speakerForm.value.external_name.trim() === '') {
+    speakerError.value = 'Speaker name is required.'
+    return
+  }
+  speakerSaving.value = true
+  try {
+    await api.post(`/api/organiser/events/${id}/speakers`, {
+      external_name: speakerForm.value.external_name.trim(),
+      email: speakerForm.value.email.trim() || undefined,
+      phone: speakerForm.value.phone.trim() || undefined,
+      status: speakerForm.value.status,
+      bio: speakerForm.value.bio.trim() || undefined,
+    })
+    showSpeakerModal.value = false
+    await refresh()
+  } catch (cause) {
+    speakerError.value =
+      cause instanceof Error ? cause.message : 'Could not add that speaker'
+  } finally {
+    speakerSaving.value = false
+  }
+}
+
+/* ---------------- resources ---------------- */
+const showResourceModal = ref(false)
+const resourceSaving = ref(false)
+const resourceError = ref('')
+const resourceForm = ref({
+  title: '',
+  url: '',
+  kind: 'document',
+  visibility: 'public',
+})
+const RESOURCE_KIND_OPTIONS = [
+  'document',
+  'spreadsheet',
+  'pdf',
+  'image',
+  'video',
+  'archive',
+  'other',
+].map((value) => ({ label: value.replace(/_/g, ' '), value }))
+function openResourceModal(): void {
+  resourceForm.value = { title: '', url: '', kind: 'document', visibility: 'public' }
+  resourceError.value = ''
+  showResourceModal.value = true
+}
+async function saveResource(): Promise<void> {
+  resourceError.value = ''
+  if (resourceForm.value.title.trim() === '' || resourceForm.value.url.trim() === '') {
+    resourceError.value = 'Title and link URL are required.'
+    return
+  }
+  resourceSaving.value = true
+  try {
+    await api.post(`/api/organiser/events/${id}/resources`, {
+      title: resourceForm.value.title.trim(),
+      source_type: 'link',
+      kind: resourceForm.value.kind,
+      url: resourceForm.value.url.trim(),
+      visibility: resourceForm.value.visibility,
+      allowed_roles: [],
+    })
+    showResourceModal.value = false
+    await refresh()
+  } catch (cause) {
+    resourceError.value =
+      cause instanceof Error ? cause.message : 'Could not share that resource'
+  } finally {
+    resourceSaving.value = false
+  }
+}
+
+/* ---------------- finance ---------------- */
+const finance = computed<OrgFinance | null>(() => payload.value?.finance ?? null)
+const budgetTotal = computed(() =>
+  (finance.value?.budgets ?? []).reduce(
+    (sum: number, row: OrgBudget) => sum + Number(row.amount ?? 0),
+    0,
+  ),
+)
+const expenseTotal = computed(() =>
+  (finance.value?.expenses ?? []).reduce(
+    (sum: number, row: OrgExpense) => sum + Number(row.amount ?? 0),
+    0,
+  ),
+)
+const incomeTotal = computed(() =>
+  (finance.value?.income ?? []).reduce(
+    (sum: number, row: OrgIncome) => sum + Number(row.amount ?? 0),
+    0,
+  ),
+)
+const categoryOptions = computed(() =>
+  (finance.value?.categories ?? []).map((c: { key: string; label: string }) => ({
+    label: c.label,
+    value: c.key,
+  })),
+)
+const sourceOptions = EXPENSE_FUNDING_SOURCES.map((value: string) => ({
+  label:
+    EXPENSE_FUNDING_SOURCE_LABELS[value as keyof typeof EXPENSE_FUNDING_SOURCE_LABELS] ??
+    value,
+  value,
+}))
+const currencyOptions = [
+  { label: 'NGN', value: 'NGN' },
+  { label: 'USD', value: 'USD' },
+  { label: 'GBP', value: 'GBP' },
+]
+
+const showExpenseModal = ref(false)
+const expenseSaving = ref(false)
+const expenseError = ref('')
+const expenseForm = ref({
+  category: '',
+  category_other_label: '',
+  amount: '',
+  currency: 'NGN',
+  spent_on: todayIso(),
+  notes: '',
+})
+function openExpenseModal(): void {
+  expenseForm.value = {
+    category: finance.value?.categories?.[0]?.key ?? '',
+    category_other_label: '',
+    amount: '',
+    currency: 'NGN',
+    spent_on: todayIso(),
+    notes: '',
+  }
+  expenseError.value = ''
+  showExpenseModal.value = true
+}
+async function saveExpense(): Promise<void> {
+  expenseError.value = ''
+  if (expenseForm.value.category === '' || Number(expenseForm.value.amount) <= 0) {
+    expenseError.value = 'Choose a category and enter a positive amount.'
+    return
+  }
+  expenseSaving.value = true
+  try {
+    await api.post(`/api/organiser/events/${id}/expenses`, {
+      category: expenseForm.value.category,
+      ...(expenseForm.value.category === 'other'
+        ? { category_other_label: expenseForm.value.category_other_label.trim() }
+        : {}),
+      amount: expenseForm.value.amount,
+      currency: expenseForm.value.currency,
+      spent_on: expenseForm.value.spent_on,
+      notes: expenseForm.value.notes.trim() || undefined,
+    })
+    showExpenseModal.value = false
+    await refresh()
+  } catch (cause) {
+    expenseError.value =
+      cause instanceof Error ? cause.message : 'Could not record the expense'
+  } finally {
+    expenseSaving.value = false
+  }
+}
+
+const showIncomeModal = ref(false)
+const incomeSaving = ref(false)
+const incomeError = ref('')
+const incomeForm = ref({
+  source: 'parent_church',
+  source_other_label: '',
+  amount: '',
+  currency: 'NGN',
+  received_on: todayIso(),
+  reference: '',
+  notes: '',
+})
+function openIncomeModal(): void {
+  incomeForm.value = {
+    source: 'parent_church',
+    source_other_label: '',
+    amount: '',
+    currency: 'NGN',
+    received_on: todayIso(),
+    reference: '',
+    notes: '',
+  }
+  incomeError.value = ''
+  showIncomeModal.value = true
+}
+async function saveIncome(): Promise<void> {
+  incomeError.value = ''
+  if (Number(incomeForm.value.amount) <= 0) {
+    incomeError.value = 'Enter a positive amount.'
+    return
+  }
+  incomeSaving.value = true
+  try {
+    await api.post(`/api/organiser/events/${id}/income`, {
+      source: incomeForm.value.source,
+      ...(incomeForm.value.source === 'other'
+        ? { source_other_label: incomeForm.value.source_other_label.trim() }
+        : {}),
+      amount: incomeForm.value.amount,
+      currency: incomeForm.value.currency,
+      received_on: incomeForm.value.received_on,
+      reference: incomeForm.value.reference.trim() || undefined,
+      notes: incomeForm.value.notes.trim() || undefined,
+    })
+    showIncomeModal.value = false
+    await refresh()
+  } catch (cause) {
+    incomeError.value =
+      cause instanceof Error ? cause.message : 'Could not record the income'
+  } finally {
+    incomeSaving.value = false
+  }
+}
+
+/* ---------------- registrations ---------------- */
+const regSearch = ref('')
+const regBusy = ref<string | null>(null)
+const regNotice = ref('')
+const regError = ref('')
+const registrations = computed<OrgRegistration[]>(
+  () => payload.value?.registrations ?? [],
+)
+const filteredRegs = computed<OrgRegistration[]>(() => {
+  const q = regSearch.value.trim().toLowerCase()
+  if (!q) return registrations.value
+  return registrations.value.filter((r: OrgRegistration) => {
+    const hay =
+      `${r.registrant_first_name ?? ''} ${r.registrant_last_name ?? ''} ${r.email ?? ''} ${r.phone ?? ''} ${r.ticket_code ?? ''} ${r.branch_name ?? ''}`.toLowerCase()
+    return hay.includes(q)
+  })
+})
+const REG_COLUMNS: Array<{ label: string; value: (r: OrgRegistration) => string }> = [
+  {
+    label: 'Name',
+    value: (r) => fullName(r.registrant_first_name, r.registrant_last_name),
+  },
+  { label: 'Ticket', value: (r) => r.ticket_code ?? '' },
+  { label: 'Email', value: (r) => r.email ?? '' },
+  { label: 'Phone', value: (r) => r.phone ?? '' },
+  { label: 'Age group', value: (r) => r.age_group ?? '' },
+  { label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { label: 'Status', value: (r) => r.registration_status },
+  { label: 'Checked in', value: (r) => r.checked_in_at ?? '' },
+]
+function exportRegistrations(): void {
+  downloadCsv(
+    `organiser-registrations-${id.slice(0, 8)}-${todayIso()}.csv`,
+    REG_COLUMNS.map((c) => c.label),
+    filteredRegs.value.map((r: OrgRegistration) => REG_COLUMNS.map((c) => c.value(r))),
+  )
+}
+async function toggleCheckIn(row: OrgRegistration): Promise<void> {
+  regBusy.value = row.id
+  regNotice.value = ''
+  regError.value = ''
+  try {
+    const next = row.registration_status === 'attended' ? 'confirmed' : 'attended'
+    await api.patch(`/api/organiser/events/${id}/registrations/${row.id}`, {
+      registration_status: next,
+    })
+    regNotice.value =
+      next === 'attended'
+        ? `${fullName(row.registrant_first_name, row.registrant_last_name)} checked in.`
+        : `Check-in undone for ${fullName(row.registrant_first_name, row.registrant_last_name)}.`
+    await refresh()
+  } catch (cause) {
+    regError.value = cause instanceof Error ? cause.message : 'Could not update check-in'
+  } finally {
+    regBusy.value = null
+  }
+}
+</script>
+
+<template>
+  <div>
+    <div class="mb-3 flex items-center justify-between gap-2">
+      <UButton
+        to="/organiser"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        icon="i-lucide-arrow-left"
+        label="All my events"
+      />
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-refresh-cw"
+        label="Refresh"
+        :loading="pending"
+        @click="refresh()"
+      />
+    </div>
+
+    <div v-if="pending" class="flex justify-center py-12">
+      <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+    </div>
+    <UAlert
+      v-else-if="error"
+      color="error"
+      variant="subtle"
+      title="Could not open this event"
+      :description="error.message"
+    />
+    <template v-else-if="payload && event">
+      <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">
+            {{ event.title }}
+          </h1>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            <UIcon name="i-lucide-calendar" class="mr-1 inline size-3" />{{
+              formatDateTime(event.start_at)
+            }}
+            <span v-if="event.end_at"> – {{ formatDateTime(event.end_at) }}</span>
+            <span v-if="event.location"> · {{ event.location }}</span>
+            <span v-if="event.branch_name"> · {{ event.branch_name }}</span>
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-1">
+          <UBadge v-for="area in areas" :key="area" color="primary" variant="subtle">
+            {{ areaLabel(area) }}
+          </UBadge>
+        </div>
+      </div>
+
+      <nav
+        aria-label="Organiser event sections"
+        class="mb-4 flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+      >
+        <UButton
+          v-for="t in tabs"
+          :key="t.id"
+          size="sm"
+          :variant="activeTab === t.id ? 'soft' : 'ghost'"
+          :color="activeTab === t.id ? 'primary' : 'neutral'"
+          :label="t.label"
+          @click="activeTab = t.id"
+        />
+      </nav>
+
+      <!-- OVERVIEW / DETAILS -->
+      <template v-if="activeTab === 'overview'">
+        <UCard>
+          <template #header
+            ><h2 class="text-sm font-semibold">Programme overview</h2></template
+          >
+          <dl class="grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt class="text-xs uppercase tracking-wide text-gray-500">Status</dt>
+              <dd class="mt-0.5 capitalize">{{ event.status ?? '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs uppercase tracking-wide text-gray-500">Type / mode</dt>
+              <dd class="mt-0.5">
+                {{ event.event_type ?? '—' }} · {{ event.event_mode ?? '—' }}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-xs uppercase tracking-wide text-gray-500">Starts</dt>
+              <dd class="mt-0.5">{{ formatDateTime(event.start_at) }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs uppercase tracking-wide text-gray-500">Ends</dt>
+              <dd class="mt-0.5">{{ formatDateTime(event.end_at) }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs uppercase tracking-wide text-gray-500">Location</dt>
+              <dd class="mt-0.5">{{ event.location || '—' }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs uppercase tracking-wide text-gray-500">Address</dt>
+              <dd class="mt-0.5">{{ event.address || '—' }}</dd>
+            </div>
+            <div class="sm:col-span-2">
+              <dt class="text-xs uppercase tracking-wide text-gray-500">Summary</dt>
+              <dd class="mt-0.5 whitespace-pre-line">{{ event.summary || '—' }}</dd>
+            </div>
+          </dl>
+          <p v-if="event.slug" class="mt-4 text-xs">
+            <NuxtLink
+              :to="`/p/${event.slug}`"
+              target="_blank"
+              rel="noopener"
+              class="text-primary-600 hover:underline"
+            >
+              Open public page
+            </NuxtLink>
+          </p>
+        </UCard>
+
+        <UCard v-if="canArea('details')" class="mt-4">
+          <template #header>
+            <h2 class="text-sm font-semibold">Edit programme details</h2>
+          </template>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Title" class="sm:col-span-2">
+              <UInput v-model="detailsForm.title" class="w-full" />
+            </UFormField>
+            <UFormField label="Starts">
+              <UInput
+                v-model="detailsForm.start_local"
+                type="datetime-local"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Ends">
+              <UInput
+                v-model="detailsForm.end_local"
+                type="datetime-local"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Location">
+              <UInput v-model="detailsForm.location" class="w-full" />
+            </UFormField>
+            <UFormField label="Address">
+              <UInput v-model="detailsForm.address" class="w-full" />
+            </UFormField>
+            <UFormField label="Summary" class="sm:col-span-2">
+              <UInput v-model="detailsForm.summary" class="w-full" />
+            </UFormField>
+          </div>
+          <div class="mt-4 flex items-center gap-2">
+            <UButton
+              icon="i-lucide-save"
+              label="Save details"
+              :loading="savingDetails"
+              @click="saveDetails"
+            />
+            <span v-if="detailsMessage" class="text-sm text-green-700">{{
+              detailsMessage
+            }}</span>
+          </div>
+          <UAlert
+            v-if="detailsError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not save"
+            :description="detailsError"
+          />
+        </UCard>
+        <UAlert
+          v-else
+          class="mt-4"
+          color="info"
+          variant="subtle"
+          title="Read-only overview"
+          description="Programme details editing is not part of your organiser areas. Ask the programme editor to tick Programme details if you need it."
+        />
+      </template>
+
+      <!-- SCHEDULE -->
+      <template v-else-if="activeTab === 'schedule'">
+        <UCard>
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold">Schedule & sessions</h2>
+              <UButton
+                v-if="canArea('schedule')"
+                size="sm"
+                icon="i-lucide-plus"
+                label="Add session"
+                @click="openSessionModal"
+              />
+            </div>
+          </template>
+          <p v-if="!(payload.sessions ?? []).length" class="py-4 text-sm text-gray-500">
+            No sessions scheduled for this programme yet.
+          </p>
+          <div v-else class="overflow-x-auto">
+            <table class="min-w-full text-left text-sm">
+              <thead>
+                <tr class="text-xs uppercase tracking-wide text-gray-500">
+                  <th class="px-2 py-2 font-medium">Date</th>
+                  <th class="px-2 py-2 font-medium">Session</th>
+                  <th class="px-2 py-2 font-medium">Type</th>
+                  <th class="px-2 py-2 font-medium">Time</th>
+                  <th class="px-2 py-2 font-medium">Venue</th>
+                  <th class="px-2 py-2 font-medium">Programme items</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr
+                  v-for="(s, index) in payload.sessions ?? []"
+                  :key="s.id"
+                  :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
+                >
+                  <td class="px-2 py-2">{{ formatDay(s.session_date) }}</td>
+                  <td class="px-2 py-2 font-medium">
+                    {{ s.session_name || 'Untitled session' }}
+                  </td>
+                  <td class="px-2 py-2 capitalize">
+                    {{ s.session_type.replace(/_/g, ' ') }}
+                  </td>
+                  <td class="px-2 py-2 text-xs">
+                    {{ s.start_time || '—'
+                    }}<span v-if="s.end_time"> – {{ s.end_time }}</span>
+                  </td>
+                  <td class="px-2 py-2">{{ s.venue || '—' }}</td>
+                  <td class="px-2 py-2 text-xs">
+                    <template v-if="(s.activities ?? []).length">
+                      <span
+                        v-for="a in s.activities ?? []"
+                        :key="a.id"
+                        class="mr-2 inline-block"
+                      >
+                        {{ a.title || a.activity_type }}
+                        <span v-if="a.duration_minutes" class="text-gray-400">
+                          ({{ a.duration_minutes }}m)
+                        </span>
+                      </span>
+                    </template>
+                    <span v-else class="text-gray-400">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </UCard>
+      </template>
+
+      <!-- SPEAKERS -->
+      <template v-else-if="activeTab === 'speakers'">
+        <UCard>
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold">Speakers</h2>
+              <UButton
+                v-if="canArea('speakers')"
+                size="sm"
+                icon="i-lucide-plus"
+                label="Add speaker"
+                @click="openSpeakerModal"
+              />
+            </div>
+          </template>
+          <p v-if="!(payload.speakers ?? []).length" class="py-4 text-sm text-gray-500">
+            No speakers booked yet.
+          </p>
+          <div v-else class="overflow-x-auto">
+            <table class="min-w-full text-left text-sm">
+              <thead>
+                <tr class="text-xs uppercase tracking-wide text-gray-500">
+                  <th class="px-2 py-2 font-medium">Speaker</th>
+                  <th class="px-2 py-2 font-medium">Status</th>
+                  <th class="px-2 py-2 font-medium">Contact</th>
+                  <th class="px-2 py-2 font-medium">Requests / bio</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr
+                  v-for="(s, index) in payload.speakers ?? []"
+                  :key="s.id"
+                  :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
+                >
+                  <td class="px-2 py-2 font-medium">
+                    {{ s.person_name || s.external_name || '—' }}
+                  </td>
+                  <td class="px-2 py-2 capitalize">{{ s.status }}</td>
+                  <td class="px-2 py-2 text-xs">
+                    {{ s.email || '—' }}<span v-if="s.phone"> · {{ s.phone }}</span>
+                  </td>
+                  <td class="px-2 py-2 text-xs">
+                    {{ s.special_requests || s.bio || '—' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </UCard>
+      </template>
+
+      <!-- RESOURCES -->
+      <template v-else-if="activeTab === 'resources'">
+        <UCard>
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold">Resources</h2>
+              <UButton
+                v-if="canArea('resources')"
+                size="sm"
+                icon="i-lucide-plus"
+                label="Add resource"
+                @click="openResourceModal"
+              />
+            </div>
+          </template>
+          <p v-if="!(payload.resources ?? []).length" class="py-4 text-sm text-gray-500">
+            No resources shared for this programme yet.
+          </p>
+          <div v-else class="overflow-x-auto">
+            <table class="min-w-full text-left text-sm">
+              <thead>
+                <tr class="text-xs uppercase tracking-wide text-gray-500">
+                  <th class="px-2 py-2 font-medium">Title</th>
+                  <th class="px-2 py-2 font-medium">Kind</th>
+                  <th class="px-2 py-2 font-medium">Status</th>
+                  <th class="px-2 py-2 font-medium">Visibility</th>
+                  <th class="px-2 py-2 font-medium">Link</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr
+                  v-for="(r, index) in payload.resources ?? []"
+                  :key="r.id"
+                  :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
+                >
+                  <td class="px-2 py-2 font-medium">{{ r.title }}</td>
+                  <td class="px-2 py-2">{{ r.kind }}</td>
+                  <td class="px-2 py-2">
+                    <UBadge
+                      :color="r.status === 'approved' ? 'success' : 'warning'"
+                      variant="subtle"
+                    >
+                      {{ r.status }}
+                    </UBadge>
+                  </td>
+                  <td class="px-2 py-2">{{ r.visibility ?? '—' }}</td>
+                  <td class="px-2 py-2 text-xs">
+                    <a
+                      v-if="r.url"
+                      :href="r.url"
+                      target="_blank"
+                      rel="noopener"
+                      class="text-primary-600 hover:underline"
+                    >
+                      Open link
+                    </a>
+                    <span v-else class="text-gray-400">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mt-2 text-xs text-gray-500">
+            New resources are queued for approval before they appear publicly.
+          </p>
+        </UCard>
+      </template>
+
+      <!-- BUDGET / FINANCE -->
+      <template v-else-if="activeTab === 'budget'">
+        <div v-if="finance">
+          <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <UCard>
+              <p class="text-xs uppercase tracking-wide text-gray-500">Total budget</p>
+              <p class="mt-1 text-xl font-bold tabular-nums">
+                {{ formatMoney(budgetTotal, event.currency) }}
+              </p>
+            </UCard>
+            <UCard>
+              <p class="text-xs uppercase tracking-wide text-gray-500">Spent</p>
+              <p class="mt-1 text-xl font-bold tabular-nums">
+                {{ formatMoney(expenseTotal, event.currency) }}
+              </p>
+            </UCard>
+            <UCard>
+              <p class="text-xs uppercase tracking-wide text-gray-500">Income received</p>
+              <p class="mt-1 text-xl font-bold tabular-nums">
+                {{ formatMoney(incomeTotal, event.currency) }}
+              </p>
+            </UCard>
+            <UCard>
+              <p class="text-xs uppercase tracking-wide text-gray-500">Balance</p>
+              <p class="mt-1 text-xl font-bold tabular-nums">
+                {{ formatMoney(incomeTotal - expenseTotal, event.currency) }}
+              </p>
+            </UCard>
+          </div>
+
+          <UCard v-if="canArea('budget')" class="mt-4">
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold">Record money</h2>
+                <div class="flex gap-2">
+                  <UButton
+                    size="sm"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-plus"
+                    label="Record expense"
+                    @click="openExpenseModal"
+                  />
+                  <UButton
+                    size="sm"
+                    icon="i-lucide-plus"
+                    label="Record income"
+                    @click="openIncomeModal"
+                  />
+                </div>
+              </div>
+            </template>
+            <p class="text-xs text-gray-500">
+              Please keep receipts and record every amount promptly so the finance team
+              can reconcile the programme books.
+            </p>
+          </UCard>
+
+          <div class="mt-4 grid gap-4 xl:grid-cols-2">
+            <UCard>
+              <template #header
+                ><h3 class="text-sm font-semibold">Budget lines</h3></template
+              >
+              <p v-if="finance.budgets.length === 0" class="py-3 text-sm text-gray-500">
+                No budget lines yet.
+              </p>
+              <table v-else class="min-w-full text-left text-sm">
+                <thead>
+                  <tr class="text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-2 py-1 font-medium">Category</th>
+                    <th class="px-2 py-1 text-right font-medium">Amount</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="b in finance.budgets" :key="b.id">
+                    <td class="px-2 py-1.5">{{ b.category_key }}</td>
+                    <td class="px-2 py-1.5 text-right tabular-nums">
+                      {{ formatMoney(b.amount, event.currency) }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </UCard>
+            <UCard>
+              <template #header><h3 class="text-sm font-semibold">Income</h3></template>
+              <p v-if="finance.income.length === 0" class="py-3 text-sm text-gray-500">
+                No income recorded yet.
+              </p>
+              <div v-else class="overflow-x-auto">
+                <table class="min-w-full text-left text-sm">
+                  <thead>
+                    <tr class="text-xs uppercase tracking-wide text-gray-500">
+                      <th class="px-2 py-1 font-medium">Date</th>
+                      <th class="px-2 py-1 font-medium">Source</th>
+                      <th class="px-2 py-1 text-right font-medium">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <tr v-for="row in finance.income" :key="row.id">
+                      <td class="px-2 py-1.5">{{ formatDay(row.received_on) }}</td>
+                      <td class="px-2 py-1.5 capitalize">
+                        {{ row.source.replace(/_/g, ' ') }}
+                        <span v-if="row.source_other_label">
+                          — {{ row.source_other_label }}</span
+                        >
+                      </td>
+                      <td class="px-2 py-1.5 text-right tabular-nums">
+                        {{ formatMoney(row.amount, row.currency) }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </UCard>
+          </div>
+
+          <UCard class="mt-4">
+            <template #header><h3 class="text-sm font-semibold">Expenses</h3></template>
+            <p v-if="finance.expenses.length === 0" class="py-3 text-sm text-gray-500">
+              No expenses recorded yet.
+            </p>
+            <div v-else class="overflow-x-auto">
+              <table class="min-w-full text-left text-sm">
+                <thead>
+                  <tr class="text-xs uppercase tracking-wide text-gray-500">
+                    <th class="px-2 py-1 font-medium">Date</th>
+                    <th class="px-2 py-1 font-medium">Category</th>
+                    <th class="px-2 py-1 font-medium">Notes</th>
+                    <th class="px-2 py-1 text-right font-medium">Amount</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="row in finance.expenses" :key="row.id">
+                    <td class="px-2 py-1.5">{{ formatDay(row.spent_on) }}</td>
+                    <td class="px-2 py-1.5 capitalize">
+                      {{ row.category.replace(/_/g, ' ') }}
+                      <span v-if="row.category_other_label">
+                        — {{ row.category_other_label }}</span
+                      >
+                    </td>
+                    <td class="px-2 py-1.5 text-xs">{{ row.notes ?? '—' }}</td>
+                    <td class="px-2 py-1.5 text-right tabular-nums">
+                      {{ formatMoney(row.amount, row.currency) }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </UCard>
+        </div>
+      </template>
+
+      <!-- REGISTRATIONS -->
+      <template v-else-if="activeTab === 'registration'">
+        <UCard>
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold">
+                Registrations ({{ filteredRegs.length }})
+              </h2>
+              <div class="flex flex-wrap items-center gap-2">
+                <UInput
+                  v-model="regSearch"
+                  icon="i-lucide-search"
+                  placeholder="Search name, ticket, phone…"
+                  aria-label="Search registrations"
+                  class="w-56"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-download"
+                  label="Export CSV"
+                  @click="exportRegistrations"
+                />
+              </div>
+            </div>
+          </template>
+          <UAlert
+            v-if="regNotice"
+            class="mb-3"
+            color="success"
+            variant="subtle"
+            title="Done"
+            :description="regNotice"
+          />
+          <UAlert
+            v-if="regError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not update"
+            :description="regError"
+          />
+          <p v-if="filteredRegs.length === 0" class="py-4 text-sm text-gray-500">
+            No registrations match.
+          </p>
+          <div v-else class="overflow-x-auto">
+            <table class="min-w-full text-left text-sm">
+              <thead>
+                <tr class="text-xs uppercase tracking-wide text-gray-500">
+                  <th class="px-2 py-2 font-medium">Name</th>
+                  <th class="px-2 py-2 font-medium">Ticket</th>
+                  <th class="px-2 py-2 font-medium">Contact</th>
+                  <th class="px-2 py-2 font-medium">Age group</th>
+                  <th class="px-2 py-2 font-medium">Branch</th>
+                  <th class="px-2 py-2 font-medium">Status</th>
+                  <th class="px-2 py-2 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr
+                  v-for="(r, index) in filteredRegs"
+                  :key="r.id"
+                  :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
+                >
+                  <td class="px-2 py-2 font-medium">
+                    {{ fullName(r.registrant_first_name, r.registrant_last_name) }}
+                  </td>
+                  <td class="px-2 py-2 font-mono text-xs">{{ r.ticket_code ?? '—' }}</td>
+                  <td class="px-2 py-2 text-xs">
+                    {{ r.email || '—' }}<span v-if="r.phone"> · {{ r.phone }}</span>
+                  </td>
+                  <td class="px-2 py-2">{{ r.age_group ?? '—' }}</td>
+                  <td class="px-2 py-2">{{ r.branch_name ?? '—' }}</td>
+                  <td class="px-2 py-2">
+                    <UBadge
+                      :color="
+                        r.registration_status === 'attended'
+                          ? 'success'
+                          : r.registration_status === 'cancelled'
+                            ? 'error'
+                            : 'neutral'
+                      "
+                      variant="subtle"
+                    >
+                      {{ r.registration_status.replace(/_/g, ' ') }}
+                    </UBadge>
+                  </td>
+                  <td class="px-2 py-2">
+                    <UButton
+                      size="xs"
+                      :color="
+                        r.registration_status === 'attended' ? 'neutral' : 'primary'
+                      "
+                      variant="outline"
+                      :icon="
+                        r.registration_status === 'attended'
+                          ? 'i-lucide-undo-2'
+                          : 'i-lucide-check'
+                      "
+                      :label="
+                        r.registration_status === 'attended'
+                          ? 'Undo check-in'
+                          : 'Check in'
+                      "
+                      :loading="regBusy === r.id"
+                      @click="toggleCheckIn(r)"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </UCard>
+      </template>
+
+      <!-- SESSION MODAL -->
+      <UModal v-model:open="showSessionModal" title="Add session" :dismissible="false">
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Session name" class="sm:col-span-2">
+              <UInput v-model="sessionForm.session_name" class="w-full" />
+            </UFormField>
+            <UFormField label="Date">
+              <UInput v-model="sessionForm.session_date" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Type">
+              <USelect
+                v-model="sessionForm.session_type"
+                :items="SESSION_TYPE_OPTIONS"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Start time">
+              <UInput v-model="sessionForm.start_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="End time">
+              <UInput v-model="sessionForm.end_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Venue" class="sm:col-span-2">
+              <UInput v-model="sessionForm.venue" class="w-full" />
+            </UFormField>
+            <UFormField label="Summary" class="sm:col-span-2">
+              <UInput v-model="sessionForm.summary" class="w-full" />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="sessionError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not add session"
+            :description="sessionError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showSessionModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save session"
+              :loading="sessionSaving"
+              @click="saveSession"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- SPEAKER MODAL -->
+      <UModal v-model:open="showSpeakerModal" title="Add speaker" :dismissible="false">
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Speaker name" class="sm:col-span-2">
+              <UInput v-model="speakerForm.external_name" class="w-full" />
+            </UFormField>
+            <UFormField label="Email">
+              <UInput v-model="speakerForm.email" type="email" class="w-full" />
+            </UFormField>
+            <UFormField label="Phone">
+              <UInput v-model="speakerForm.phone" class="w-full" />
+            </UFormField>
+            <UFormField label="Status">
+              <USelect
+                v-model="speakerForm.status"
+                :items="[
+                  { label: 'Pending', value: 'pending' },
+                  { label: 'Confirmed', value: 'confirmed' },
+                  { label: 'Declined', value: 'declined' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Bio / requests" class="sm:col-span-2">
+              <UInput v-model="speakerForm.bio" class="w-full" />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="speakerError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not add speaker"
+            :description="speakerError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showSpeakerModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save speaker"
+              :loading="speakerSaving"
+              @click="saveSpeaker"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- RESOURCE MODAL -->
+      <UModal v-model:open="showResourceModal" title="Add resource" :dismissible="false">
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Title" class="sm:col-span-2">
+              <UInput v-model="resourceForm.title" class="w-full" />
+            </UFormField>
+            <UFormField label="Link URL" class="sm:col-span-2">
+              <UInput v-model="resourceForm.url" placeholder="https://…" class="w-full" />
+            </UFormField>
+            <UFormField label="Kind">
+              <USelect
+                v-model="resourceForm.kind"
+                :items="RESOURCE_KIND_OPTIONS"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Visibility">
+              <USelect
+                v-model="resourceForm.visibility"
+                :items="[
+                  { label: 'Public', value: 'public' },
+                  { label: 'Staff', value: 'staff' },
+                  { label: 'Managers', value: 'managers' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="resourceError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not add resource"
+            :description="resourceError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showResourceModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save resource"
+              :loading="resourceSaving"
+              @click="saveResource"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- EXPENSE MODAL -->
+      <UModal v-model:open="showExpenseModal" title="Record expense" :dismissible="false">
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Category">
+              <USelect
+                v-model="expenseForm.category"
+                :items="categoryOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField v-if="expenseForm.category === 'other'" label="Describe category">
+              <UInput v-model="expenseForm.category_other_label" class="w-full" />
+            </UFormField>
+            <UFormField label="Amount">
+              <UInput
+                v-model="expenseForm.amount"
+                type="number"
+                min="0"
+                step="0.01"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency">
+              <USelect
+                v-model="expenseForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Spent on">
+              <UInput v-model="expenseForm.spent_on" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Notes" class="sm:col-span-2">
+              <UInput v-model="expenseForm.notes" class="w-full" />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="expenseError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not record expense"
+            :description="expenseError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showExpenseModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save expense"
+              :loading="expenseSaving"
+              @click="saveExpense"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- INCOME MODAL -->
+      <UModal v-model:open="showIncomeModal" title="Record income" :dismissible="false">
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Source">
+              <USelect
+                v-model="incomeForm.source"
+                :items="sourceOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField v-if="incomeForm.source === 'other'" label="Describe source">
+              <UInput v-model="incomeForm.source_other_label" class="w-full" />
+            </UFormField>
+            <UFormField label="Amount">
+              <UInput
+                v-model="incomeForm.amount"
+                type="number"
+                min="0"
+                step="0.01"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Currency">
+              <USelect
+                v-model="incomeForm.currency"
+                :items="currencyOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Received on">
+              <UInput v-model="incomeForm.received_on" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Reference">
+              <UInput v-model="incomeForm.reference" class="w-full" />
+            </UFormField>
+            <UFormField label="Notes" class="sm:col-span-2">
+              <UInput v-model="incomeForm.notes" class="w-full" />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="incomeError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not record income"
+            :description="incomeError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showIncomeModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save income"
+              :loading="incomeSaving"
+              @click="saveIncome"
+            />
+          </div>
+        </template>
+      </UModal>
+    </template>
+  </div>
+</template>

@@ -96,8 +96,15 @@ export default defineNuxtRouteMiddleware(async (to) => {
     }
 
     // Members have a people link but no staff role. They use the member shell
-    // and never load the staff capability matrix.
-    const isMember = session.user.staffRole === 'none' && Boolean(session.user.personId)
+    // and never load the staff capability matrix. Event organisers are member
+    // accounts listed on event_collaborators: they get the dedicated
+    // /organiser workspace (the API verifies the assignment per request), not
+    // the staff shell and not a forced redirect away from their events.
+    const staffRoleValue = session.user.staffRole as string
+    const isMember =
+      (staffRoleValue === 'none' || staffRoleValue === 'member') &&
+      Boolean(session.user.personId)
+    const isOrganiserRoute = to.path === '/organiser' || to.path.startsWith('/organiser/')
 
     // A signed-in user has no business on the sign-in page. Sending them to the
     // dashboard rather than to `redirect` avoids a loop when `redirect` is
@@ -128,7 +135,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     }
 
     if (isMember) {
-      if (isMemberRoute) return
+      if (isMemberRoute || isOrganiserRoute) return
       return navigateTo('/member', { replace: true })
     }
 

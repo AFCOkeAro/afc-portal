@@ -11,10 +11,24 @@ const error = ref<Error | null>(null)
 const registering = ref<string | null>(null)
 const actionError = ref('')
 
+const organiserEvents = ref(0)
+
+async function loadOrganiserFlag(): Promise<void> {
+  try {
+    const res = await api.get<{
+      data: { is_organiser: boolean; events: unknown[] }
+    }>('/api/organiser/me')
+    organiserEvents.value = res.data?.events?.length ?? 0
+  } catch {
+    organiserEvents.value = 0
+  }
+}
+
 async function load(): Promise<void> {
   pending.value = true
   error.value = null
   try {
+    void loadOrganiserFlag()
     const headers: Record<string, string> = {}
     if (import.meta.server) {
       const cookie = useRequestHeaders(['cookie']).cookie
@@ -114,7 +128,14 @@ function statusLabel(value: string | null): string {
               <span v-if="data.profile.phone"> · {{ data.profile.phone }}</span>
             </p>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <UButton
+              v-if="organiserEvents > 0"
+              size="sm"
+              label="Event organiser workspace"
+              icon="i-lucide-calendar-cog"
+              to="/organiser"
+            />
             <UButton
               size="sm"
               variant="outline"
