@@ -6,6 +6,7 @@
 
 \i services/directus/schema/migrations/20261216_0181_household_links_marriage_household.sql
 \i services/directus/schema/migrations/20261216_0184_youth_tracker_enhancements.sql
+\i services/directus/schema/migrations/20261216_0186_auto_leave_settings.sql
 \i services/directus/schema/migrations/20261216_0185_sunday_school_teachers_conference.sql
 \i services/directus/schema/migrations/20261216_0183_event_invite_toggle_private.sql
 \i services/directus/schema/migrations/20261216_0182_household_single_parent.sql
@@ -59,6 +60,12 @@ BEGIN
     AND to_regclass('public.teacher_conference_attendance') IS NOT NULL
     AND has_column_privilege('directus_app', 'public.sunday_school_registers', 'teacher_assistant_person', 'UPDATE'),
     'households', 'teacher assistant + teacher conference tables exist (0185)');
+  PERFORM test_support.assert_true(
+    to_regclass('public.leave_settings') IS NOT NULL
+    AND to_regclass('public.leave_group_rules') IS NOT NULL
+    AND has_column_privilege('directus_app', 'public.leave_settings', 'default_days', 'UPDATE')
+    AND has_column_privilege('directus_app', 'public.leave_group_rules', 'allowance_days', 'INSERT'),
+    'households', 'leave settings + group rule tables exist (0186)');
   PERFORM test_support.assert_true(
     EXISTS (SELECT 1 FROM information_schema.columns
              WHERE table_schema = 'public' AND table_name = 'households'

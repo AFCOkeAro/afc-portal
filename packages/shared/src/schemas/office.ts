@@ -327,6 +327,21 @@ export type LeaveEdit = z.infer<typeof leaveEditSchema>
 export const leaveDecisionSchema = z.object({ status: z.enum(LEAVE_DECISIONS) })
 export type LeaveDecisionChange = z.infer<typeof leaveDecisionSchema>
 
+/** Global leave duration + year to auto-create/update balances (0186). */
+export const leaveSettingsFormSchema = z.object({
+  default_days: z.coerce.number().int().min(0).max(365),
+  year: z.coerce.number().int().min(2000).max(2100),
+})
+export type LeaveSettingsForm = z.infer<typeof leaveSettingsFormSchema>
+
+/** Department group leave duration + year to auto-apply (0186). */
+export const leaveGroupRuleFormSchema = z.object({
+  department: z.string().uuid('Choose a department'),
+  allowance_days: z.coerce.number().int().min(0).max(365),
+  year: z.coerce.number().int().min(2000).max(2100),
+})
+export type LeaveGroupRuleForm = z.infer<typeof leaveGroupRuleFormSchema>
+
 export const marriageFormSchema = z.object({
   person: z.string().uuid('Choose the person'),
   partner_person: z.string().uuid().optional(),

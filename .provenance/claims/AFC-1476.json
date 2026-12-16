@@ -45,6 +45,7 @@
     "services/directus/schema/migrations/20261216_0183_event_invite_toggle_private.sql",
     "services/directus/schema/migrations/20261216_0184_youth_tracker_enhancements.sql",
     "services/directus/schema/migrations/20261216_0185_sunday_school_teachers_conference.sql",
+    "services/directus/schema/migrations/20261216_0186_auto_leave_settings.sql",
     "tests/db/131_household_links.sql",
     "tests/db/60_event_collaborators.sql"
   ],

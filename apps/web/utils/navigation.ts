@@ -167,12 +167,10 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    // AFC-896: Time Off + Annual Leave merged — one section with
-    // balances/requests/approvals tabs (AFC-854 allowances + AFC-842
-    // requests, no new registers). The old /annual-leave route redirects
-    // to /time-off?tab=requests so bookmarks keep working.
-    label: 'Time Off',
-    to: '/time-off',
+    // Dec 2026: menu link renamed Leave; requests/approvals stay merged
+    // with automatic global/group leave duration balances.
+    label: 'Leave',
+    to: '/leave',
     icon: 'i-lucide-calendar-range',
     requires: ['leave_balances', 'read'],
     group: 'office',
