@@ -131,6 +131,8 @@ export const householdWizardSchema = z
     country: optionalText(120),
     latitude: z.number().min(-90).max(90).optional(),
     longitude: z.number().min(-180).max(180).optional(),
+    /** Single-parent household tag (Dec 2026). */
+    single_parent: z.boolean().optional(),
     /** Optional wedding date; stored on households.wedding_date (AFC-771). */
     wedding_date: z.preprocess(
       (value) => (value === '' ? undefined : value),

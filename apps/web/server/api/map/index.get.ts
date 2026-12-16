@@ -236,6 +236,17 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Board Dec 2026: stray geocodes (someone appearing in another country)
+  // must not plot on the dashboard map. Keep only Nigerian-plausible pins;
+  // the record still appears in the list/filters with no map pin.
+  const plausibleNigeria = (lat: number | null, lng: number | null): boolean =>
+    lat !== null && lng !== null && lat >= 4 && lat <= 14 && lng >= 2.5 && lng <= 15.5
+  for (const node of nodes) {
+    if (!plausibleNigeria(node.lat, node.lng)) {
+      node.lat = null
+      node.lng = null
+    }
+  }
   return {
     data: {
       areas: areas.data.map((row) => ({ id: String(row.id), name: row.name })),

@@ -360,6 +360,8 @@ export interface Household {
   notes: string | null
   /** Couples' wedding date (data-model-expansion §4.1). */
   wedding_date: string | null
+  /** Single-parent household tag (0182). */
+  single_parent?: boolean | null
   status: 'active' | 'archived'
   /** Portrait slot (AFC-864): Directus file id, served proxied. Null when unset. */
   photo_file: string | null

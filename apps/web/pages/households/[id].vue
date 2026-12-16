@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
-import type { BranchSummary, HouseholdDetail, Paginated, PersonRow } from '~/types/portal'
+import type {
+  BranchSummary,
+  HouseholdDetail,
+  HouseholdMemberRow,
+  Paginated,
+  PersonRow,
+} from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -84,6 +90,9 @@ const linkRoleOptions = [
   { label: 'Child', value: 'child' },
   { label: 'Relative', value: 'relative' },
 ]
+const ADDITIONAL_ROLE_OPTIONS = linkRoleOptions.filter(
+  (option) => option.value === 'child' || option.value === 'relative',
+)
 const linkRole = ref<string | undefined>(undefined)
 let linkTimer: ReturnType<typeof setTimeout> | undefined
 const selectedLinkPerson = computed(
@@ -229,6 +238,28 @@ async function deleteHousehold(): Promise<void> {
   }
 }
 
+function memberRoleValue(member: HouseholdMemberRow): string {
+  if (member.is_head) return 'head_of_household'
+  return member.household_role ?? ''
+}
+async function changeMemberRole(member: HouseholdMemberRow, role: string): Promise<void> {
+  if (!role) return
+  saving.value = true
+  actionError.value = ''
+  try {
+    await api.post(`/api/households/${householdId}/members`, {
+      person: member.id,
+      role,
+    })
+    await refresh()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not update that role'
+  } finally {
+    saving.value = false
+  }
+}
+
 async function makeHead(personId: string): Promise<void> {
   saving.value = true
   actionError.value = ''
@@ -343,15 +374,19 @@ const sections = computed(() => [
             <h2 class="truncate text-xl font-semibold">
               {{ household.name || 'Unnamed household' }}
             </h2>
-            <UBadge
-              v-if="household.surname_mismatch"
-              color="warning"
-              variant="subtle"
-              class="mt-1"
-              title="Head and spouse have different surnames"
-            >
-              Head &amp; spouse surnames differ
-            </UBadge>
+            <div class="mt-1 flex flex-wrap gap-1">
+              <UBadge
+                v-if="household.surname_mismatch"
+                color="warning"
+                variant="subtle"
+                title="Head and spouse have different surnames"
+              >
+                Head &amp; spouse surnames differ
+              </UBadge>
+              <UBadge v-if="household.single_parent" color="info" variant="subtle">
+                Single parent household
+              </UBadge>
+            </div>
             <p class="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
               {{ household.member_count }} member{{
                 household.member_count === 1 ? '' : 's'
@@ -505,6 +540,19 @@ const sections = computed(() => [
                     </div>
                   </div>
                   <div v-if="canEdit" class="flex shrink-0 items-center gap-1">
+                    <USelect
+                      :model-value="memberRoleValue(member)"
+                      :items="
+                        member.is_additional ? ADDITIONAL_ROLE_OPTIONS : linkRoleOptions
+                      "
+                      size="xs"
+                      class="w-32"
+                      :aria-label="`Role for ${member.display_name}`"
+                      :disabled="saving"
+                      @update:model-value="
+                        (value: string) => changeMemberRole(member, String(value))
+                      "
+                    />
                     <UButton
                       v-if="!member.is_head && !member.is_additional"
                       color="neutral"

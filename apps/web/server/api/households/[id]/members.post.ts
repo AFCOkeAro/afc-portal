@@ -3,6 +3,7 @@ import { upsertHouseholdLink } from '../../../utils/household-links'
 import {
   findScopedItem,
   getPortalScope,
+  listItems,
   requireCan,
   throwStoreUnavailable,
   throwValidation,
@@ -33,7 +34,10 @@ export default defineEventHandler(async (event) => {
   // to the named error, never a bare 500 — the 409 conflict and scope 404s
   // are deliberate 4xx and pass through untouched.
   try {
-    await findScopedItem(event, scope, 'households', id, { fields: ['id'] })
+    const household = await findScopedItem<{
+      id: string
+      household_head?: string | null
+    }>(event, scope, 'households', id, { fields: ['id', 'household_head'] })
 
     const parsed = householdMemberLinkSchema.safeParse(await readBody(event))
     if (!parsed.success) throwValidation(parsed.error)
@@ -97,6 +101,30 @@ export default defineEventHandler(async (event) => {
       return { data: { id: String(person.id), household: id } }
     }
 
+    if (role === 'head_of_household' && current === id) {
+      const activeMembers = await listItems<{
+        id: string | number
+        household_role: string | null
+      }>(event, scope, 'people', {
+        filter: { household: { _eq: id } },
+        fields: ['id', 'household_role'],
+        limit: -1,
+      })
+      const hasOtherSpouse = activeMembers.data.some(
+        (member) =>
+          String(member.id) !== String(person.id) && member.household_role === 'spouse',
+      )
+      for (const member of activeMembers.data) {
+        if (
+          String(member.id) !== String(person.id) &&
+          member.household_role === 'head_of_household'
+        ) {
+          await updateItem(event, scope, 'people', String(member.id), {
+            household_role: hasOtherSpouse ? 'relative' : 'spouse',
+          })
+        }
+      }
+    }
     const personBody: Record<string, unknown> = { household: id }
     if (role !== null) personBody.household_role = role
     const updated = await updateItem<Record<string, unknown>>(
@@ -110,6 +138,12 @@ export default defineEventHandler(async (event) => {
       await updateItem(event, scope, 'households', id, {
         household_head: String(person.id),
       })
+    } else if (
+      role !== null &&
+      household.household_head &&
+      String(household.household_head) === String(person.id)
+    ) {
+      await updateItem(event, scope, 'households', id, { household_head: null })
     }
     return { data: { id: String(updated.id), household: id } }
   } catch (error) {

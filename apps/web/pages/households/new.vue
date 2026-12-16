@@ -108,6 +108,7 @@ const blankMember = (role = '', expanded = true): WizardMember => ({
 
 const householdName = ref('')
 const branch = ref<string | undefined>(undefined)
+const singleParent = ref(false)
 const weddingDate = ref('')
 const address = ref('')
 const address1 = ref('')
@@ -185,6 +186,7 @@ function payload(): HouseholdWizardInput {
     branch: branch.value || undefined,
     name: householdName.value.trim() || undefined,
     wedding_date: weddingDate.value || undefined,
+    single_parent: singleParent.value || undefined,
     address: address.value.trim() || undefined,
     address_1: address1.value.trim() || undefined,
     address_2: address2.value.trim() || undefined,
@@ -217,6 +219,7 @@ function payload(): HouseholdWizardInput {
 function resetWizard(): void {
   householdName.value = ''
   branch.value = undefined
+  singleParent.value = false
   weddingDate.value = ''
   address.value = ''
   address1.value = ''
@@ -329,6 +332,9 @@ async function submit(saveAndNew = false): Promise<void> {
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
           <UFormField label="Wedding date (optional)" :error="fieldErrors.wedding_date">
             <UInput v-model="weddingDate" type="date" class="w-full" />
+          </UFormField>
+          <UFormField label="Household tags">
+            <UCheckbox v-model="singleParent" label="Single parent household" />
           </UFormField>
           <UFormField
             label="Old address line (kept readable)"
