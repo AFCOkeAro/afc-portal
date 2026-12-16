@@ -408,9 +408,7 @@ const examOptions = [
           </h2>
           <div class="flex flex-wrap items-center gap-2">
             <UBadge v-if="missingResultCount > 0" color="warning" variant="subtle">
-              {{ missingResultCount }} result{{
-                missingResultCount === 1 ? '' : 's'
-              }}
+              {{ missingResultCount }} result{{ missingResultCount === 1 ? '' : 's' }}
               missing
             </UBadge>
             <UButton
