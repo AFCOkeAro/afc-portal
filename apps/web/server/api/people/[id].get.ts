@@ -1,4 +1,5 @@
 import type { PersonDetail, PersonTimelineItem } from '../../../types/portal'
+import { listHouseholdLinks } from '../../utils/household-links'
 import {
   ageFromDob,
   branchNames,
@@ -27,6 +28,7 @@ const PERSON_FIELDS = [
   'email',
   'address',
   'household',
+  'household_role',
   'branch',
   'membership_status',
   'member_since',
@@ -166,6 +168,34 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
         })
       : Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 1 } }),
   ])
+  const householdLinks = await listHouseholdLinks(event, {
+    personIds: [id],
+    activeOnly: true,
+  })
+  let householdLinkRows: Array<{ id: string; name: string | null; role: string }> = []
+  if (householdLinks.length > 0 && can(scope, 'households', 'read')) {
+    const linkHouseholdIds = [...new Set(householdLinks.map((link) => link.household))]
+    const linkHouseholds = await listItems<{ id: string | number; name: string | null }>(
+      event,
+      scope,
+      'households',
+      {
+        filter: mergeFilters({ id: { _in: linkHouseholdIds } }, scopeFilter(scope)),
+        fields: ['id', 'name'],
+        limit: linkHouseholdIds.length,
+      },
+    ).catch(() => ({ data: [] as Array<{ id: string | number; name: string | null }> }))
+    const linkNames = new Map(
+      linkHouseholds.data.map((row) => [String(row.id), row.name ?? null]),
+    )
+    householdLinkRows = householdLinks
+      .filter((link) => linkNames.has(link.household))
+      .map((link) => ({
+        id: link.household,
+        name: linkNames.get(link.household) ?? null,
+        role: link.role,
+      }))
+  }
   const membershipDepartmentIds = [
     ...new Set(
       memberships.data
@@ -495,6 +525,7 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
     timeline,
     household: householdId,
     household_name: householdRows.data[0]?.name ?? null,
+    household_links: householdLinkRows,
     sundaySchoolAttendance,
     departments: memberships.data.flatMap((link) => {
       if (!link.departments) return []

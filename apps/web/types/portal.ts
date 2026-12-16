@@ -126,6 +126,7 @@ export interface PersonDetail extends PersonRow {
   } | null
   timeline: PersonTimelineItem[]
   household_name: string | null
+  household_links?: Array<{ id: string; name: string | null; role: string }>
   departments: PersonDepartmentMembership[]
 }
 
@@ -182,6 +183,9 @@ export interface HouseholdRow extends Household {
   created_at?: string | null
   head_name?: string | null
   surnames?: string[]
+  head_surname?: string | null
+  spouse_surname?: string | null
+  surname_mismatch?: boolean
 }
 
 export interface HouseholdMemberRow {
@@ -197,10 +201,15 @@ export interface HouseholdMemberRow {
   status: string
   age: number | null
   is_head: boolean
+  is_additional?: boolean
 }
 
 export interface HouseholdDetail extends HouseholdRow {
   head_name: string | null
+  head_surname?: string | null
+  spouse_name?: string | null
+  spouse_surname?: string | null
+  surname_mismatch?: boolean
   members: HouseholdMemberRow[]
 }
 

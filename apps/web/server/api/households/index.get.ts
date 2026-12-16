@@ -1,4 +1,5 @@
 import type { Household } from '@afc/shared'
+import { listHouseholdLinks } from '../../utils/household-links'
 import {
   branchNames,
   getPortalScope,
@@ -32,6 +33,10 @@ export interface HouseholdRow extends Household {
   /** Distinct member surnames (upper-cased, sorted): how multi-surname
    * families are told apart when the household name only carries the head's. */
   surnames: string[]
+  head_surname: string | null
+  spouse_surname: string | null
+  /** True when the head and spouse carry different surnames. */
+  surname_mismatch: boolean
 }
 
 export default defineEventHandler(async (event) => {
@@ -66,6 +71,11 @@ export default defineEventHandler(async (event) => {
   const counts = new Map<string, number>()
   const surnames = new Map<string, Set<string>>()
   const peopleById = new Map<string, { first: string; last: string }>()
+  const membersByHousehold = new Map<
+    string,
+    Array<{ id: string; last: string; role: string }>
+  >()
+  const countedPairs = new Set<string>()
   try {
     result = await listItems<Record<string, unknown>>(event, scope, 'households', {
       filter: mergeFilters(
@@ -87,28 +97,76 @@ export default defineEventHandler(async (event) => {
         household: string | null
         first_name: string | null
         last_name: string | null
+        household_role: string | null
       }>(event, scope, 'people', {
         filter: mergeFilters(
           { household: { _in: ids } },
           { status: { _eq: 'active' } },
           scopeFilter(scope),
         ),
-        fields: ['id', 'household', 'first_name', 'last_name'],
+        fields: ['id', 'household', 'first_name', 'last_name', 'household_role'],
         limit: -1,
       })
       for (const member of members.data) {
         if (!member.household) continue
         const key = String(member.household)
+        const personId = String(member.id)
+        countedPairs.add(`${key}|${personId}`)
         counts.set(key, (counts.get(key) ?? 0) + 1)
         const last = String(member.last_name ?? '').trim()
         if (last) {
           if (!surnames.has(key)) surnames.set(key, new Set())
           surnames.get(key)?.add(last)
         }
-        peopleById.set(String(member.id), {
+        peopleById.set(personId, {
           first: String(member.first_name ?? '').trim(),
           last,
         })
+        const list = membersByHousehold.get(key) ?? []
+        list.push({ id: personId, last, role: String(member.household_role ?? '') })
+        membersByHousehold.set(key, list)
+      }
+      const links = await listHouseholdLinks(event, {
+        householdIds: ids,
+        activeOnly: true,
+      })
+      const linkPeopleIds = [...new Set(links.map((link) => link.person))]
+      if (linkPeopleIds.length > 0) {
+        const linkPeople = await listItems<{
+          id: string | number
+          first_name: string | null
+          last_name: string | null
+        }>(event, scope, 'people', {
+          filter: mergeFilters(
+            { id: { _in: linkPeopleIds } },
+            { status: { _eq: 'active' } },
+            scopeFilter(scope),
+          ),
+          fields: ['id', 'first_name', 'last_name'],
+          limit: -1,
+        })
+        const linkPeopleById = new Map(
+          linkPeople.data.map((person) => [
+            String(person.id),
+            {
+              first: String(person.first_name ?? '').trim(),
+              last: String(person.last_name ?? '').trim(),
+            },
+          ]),
+        )
+        for (const link of links) {
+          const pair = `${link.household}|${link.person}`
+          const person = linkPeopleById.get(link.person)
+          if (!person || countedPairs.has(pair)) continue
+          countedPairs.add(pair)
+          const key = link.household
+          counts.set(key, (counts.get(key) ?? 0) + 1)
+          if (person.last) {
+            if (!surnames.has(key)) surnames.set(key, new Set())
+            surnames.get(key)?.add(person.last)
+          }
+          peopleById.set(link.person, person)
+        }
       }
     }
   } catch (error) {
@@ -124,6 +182,17 @@ export default defineEventHandler(async (event) => {
     const headName = head
       ? [head.first, head.last].filter(Boolean).join(' ') || null
       : null
+    const headSurname = head?.last ? head.last : null
+    const householdMembers = membersByHousehold.get(key) ?? []
+    const spouse = householdMembers.find(
+      (member) => member.role === 'spouse' && member.id !== headId && member.last !== '',
+    )
+    const spouseSurname = spouse?.last ?? null
+    const surnameMismatch = Boolean(
+      headSurname &&
+      spouseSurname &&
+      headSurname.toLowerCase() !== spouseSurname.toLowerCase(),
+    )
     return {
       ...(row as unknown as Household),
       id: key,
@@ -131,6 +200,9 @@ export default defineEventHandler(async (event) => {
       member_count: counts.get(key) ?? 0,
       head_name: headName,
       surnames: [...(surnames.get(key) ?? [])].sort((a, b) => a.localeCompare(b)),
+      head_surname: headSurname,
+      spouse_surname: spouseSurname,
+      surname_mismatch: surnameMismatch,
     }
   })
 
