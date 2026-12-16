@@ -71,6 +71,14 @@ const emit = defineEmits<{
 }>()
 
 /**
+ * Bind the select menu's search box locally and forward every change. Using
+ * v-model:search-term guarantees server-search callers receive the typed term
+ * (the inner plain listener could be missed by some menu builds).
+ */
+const searchTerm = ref('')
+watch(searchTerm, (value: string) => emit('update:searchTerm', value))
+
+/**
  * Reka UI rejects a SelectItem whose value is '' (the empty string is the
  * "clear selection" value), so "All …" entries carrying '' are rewritten to
  * a non-empty sentinel for rendering and translated back at the model
@@ -156,6 +164,7 @@ const selected = computed({
   <div class="w-full">
     <USelectMenu
       v-model="selected"
+      v-model:search-term="searchTerm"
       :items="safeItems"
       value-key="value"
       label-key="label"
@@ -170,12 +179,11 @@ const selected = computed({
       :aria-label="ariaLabel"
       v-bind="$attrs"
       class="w-full"
-      @update:search-term="emit('update:searchTerm', $event)"
     >
-      <template #empty="{ searchTerm }">
+      <template #empty="{ searchTerm: emptySearchTerm }">
         <slot name="empty">
           <span class="text-sm text-gray-500 dark:text-gray-400">
-            {{ searchTerm ? `${emptyText} (“${searchTerm}”)` : emptyText }}
+            {{ emptySearchTerm ? `${emptyText} (“${emptySearchTerm}”)` : emptyText }}
           </span>
         </slot>
       </template>

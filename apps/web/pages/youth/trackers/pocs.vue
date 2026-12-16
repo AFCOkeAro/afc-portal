@@ -4,14 +4,16 @@ import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
   YOUTH_POC_ROLES,
   YOUTH_POC_ROLE_LABELS,
+  YOUTH_SUBJECTS,
   AFCF_PORTAL_URL,
   AFCF_JAMBITES_URL,
 } from '@afc/shared'
-import type { BranchSummary } from '~/types/portal'
+import type { BranchSummary, PersonDetail, ZoneSummary } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 
 interface PocRow {
   id: string
@@ -34,13 +36,20 @@ const { data, pending, error, refresh } = await useAsyncData('youth-pocs', () =>
 )
 const rows = computed<PocRow[]>(() => data.value?.data ?? [])
 
-const branches = await useAsyncData('youth-pocs-branches', () =>
-  api.get<BranchSummary[]>('/api/branches'),
-)
-const branchOptions = computed(() => [
-  { label: 'No branch (zone/area level)', value: '__none__' },
-  ...(branches.data.value ?? []).map((b) => ({ label: b.name, value: b.id })),
-])
+const branches = await useAsyncData('youth-pocs-branches', async () => {
+  try {
+    return await api.get<BranchSummary[]>('/api/branches')
+  } catch {
+    return [] as BranchSummary[]
+  }
+})
+const zones = await useAsyncData('youth-pocs-zones', async () => {
+  try {
+    return await api.get<ZoneSummary[]>('/api/zones')
+  } catch {
+    return [] as ZoneSummary[]
+  }
+})
 
 const search = ref('')
 const roleFilter = ref('all')
@@ -112,29 +121,95 @@ function exportCsv(): void {
 
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
+const editingRow = ref<PocRow | null>(null)
 const form = ref({
-  name: '',
+  person: '',
   role: 'tutor',
-  phone: '',
-  email: '',
-  subjects: '',
-  branch: '__none__',
+  subjects: [] as string[],
   status: 'active',
   notes: '',
 })
+const personDetail = ref<PersonDetail | null>(null)
+const personLoading = ref(false)
+const personError = ref('')
 const saving = ref(false)
 const formError = ref('')
 const notice = ref('')
 
+const subjectOptions = computed(() => {
+  const names = new Set<string>([...YOUTH_SUBJECTS, ...form.value.subjects])
+  return [...names].map((subject) => ({ label: subject, value: subject }))
+})
+
+const selectedBranchRow = computed(
+  () =>
+    (branches.data.value ?? []).find(
+      (b: BranchSummary) => b.id === personDetail.value?.branch,
+    ) ?? null,
+)
+const displayName = computed(() =>
+  personDetail.value
+    ? personDetail.value.preferred_name ||
+      [personDetail.value.first_name, personDetail.value.last_name]
+        .filter(Boolean)
+        .join(' ')
+    : (editingRow.value?.name ?? ''),
+)
+const displayPhone = computed(
+  () => personDetail.value?.phone ?? editingRow.value?.phone ?? null,
+)
+const displayEmail = computed(
+  () => personDetail.value?.email ?? editingRow.value?.email ?? null,
+)
+const displayBranch = computed(
+  () =>
+    selectedBranchRow.value?.name ??
+    personDetail.value?.branch_name ??
+    editingRow.value?.branch_name ??
+    null,
+)
+const displayZone = computed(() => {
+  const zoneId = selectedBranchRow.value?.zone
+  if (zoneId) {
+    const hit = (zones.data.value ?? []).find((z: ZoneSummary) => z.id === zoneId)
+    if (hit) return hit.name
+  }
+  return editingRow.value?.zone_name ?? null
+})
+
+async function loadPerson(personId: string): Promise<void> {
+  personDetail.value = null
+  personError.value = ''
+  if (!personId) return
+  personLoading.value = true
+  try {
+    personDetail.value = await api.get<PersonDetail>(`/api/people/${personId}`)
+  } catch (cause) {
+    personError.value =
+      cause instanceof Error ? cause.message : 'Could not load that person'
+  } finally {
+    personLoading.value = false
+  }
+}
+
+watch(
+  () => form.value.person,
+  (personId: string, previous: string) => {
+    if (personId === previous) return
+    editingRow.value = editingId.value ? null : editingRow.value
+    void loadPerson(personId)
+  },
+)
+
 function openCreate(): void {
   editingId.value = null
+  editingRow.value = null
+  personDetail.value = null
+  personError.value = ''
   form.value = {
-    name: '',
+    person: '',
     role: 'tutor',
-    phone: '',
-    email: '',
-    subjects: '',
-    branch: '__none__',
+    subjects: [],
     status: 'active',
     notes: '',
   }
@@ -144,33 +219,38 @@ function openCreate(): void {
 
 function openEdit(row: PocRow): void {
   editingId.value = row.id
+  editingRow.value = row
   form.value = {
-    name: row.name,
+    person: row.person ?? '',
     role: row.role,
-    phone: row.phone ?? '',
-    email: row.email ?? '',
-    subjects: row.subjects ?? '',
-    branch: row.branch ?? '__none__',
+    subjects: (row.subjects ?? '')
+      .split(',')
+      .map((s: string) => s.trim())
+      .filter(Boolean),
     status: row.status,
     notes: row.notes ?? '',
   }
+  personDetail.value = null
+  personError.value = ''
+  if (row.person) void loadPerson(row.person)
   formError.value = ''
   showForm.value = true
 }
 
 async function savePoc(): Promise<void> {
   formError.value = ''
-  if (form.value.name.trim() === '') {
-    formError.value = 'Name is required.'
+  if (!form.value.person) {
+    formError.value = 'Choose a person from the church database.'
+    return
+  }
+  if (personLoading.value) {
+    formError.value = 'Wait for the selected person to finish loading.'
     return
   }
   const payload = {
-    name: form.value.name.trim(),
+    person: form.value.person,
     role: form.value.role,
-    phone: form.value.phone.trim() || null,
-    email: form.value.email.trim() || null,
-    subjects: form.value.subjects.trim() || null,
-    branch: form.value.branch === '__none__' ? null : form.value.branch,
+    subjects: form.value.subjects.length > 0 ? form.value.subjects.join(', ') : null,
     status: form.value.status,
     notes: form.value.notes.trim() || null,
   }
@@ -207,7 +287,7 @@ async function removePoc(row: PocRow): Promise<void> {
   <div>
     <PageHeader
       title="Youth POCs portal"
-      description="Points of contact for the youth education trackers: zonal reps, branch youth leaders, tutors, mentors, coordinators and tech assistants."
+      description="Points of contact for the youth education trackers: zonal reps, branch youth leaders, tutors, mentors, coordinators and tech assistants. Add POCs from the church database — phone, email, branch and zone fill automatically."
     >
       <template #actions>
         <UButton icon="i-lucide-plus" label="Add POC" @click="openCreate" />
@@ -274,7 +354,7 @@ async function removePoc(row: PocRow): Promise<void> {
       </div>
       <p v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
         No POCs recorded yet. Add the zonal reps, branch youth leaders, tutors and mentors
-        here.
+        from the church database.
       </p>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
@@ -402,31 +482,80 @@ async function removePoc(row: PocRow): Promise<void> {
     <UModal
       v-model:open="showForm"
       :title="editingId ? 'Edit POC' : 'Add POC'"
+      description="Select a person from the church database. Phone, email, branch and zone are pulled from their record and cannot be typed here."
       :dismissible="false"
     >
       <template #body>
         <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField label="Name">
-            <UInput v-model="form.name" class="w-full" placeholder="Full name" />
+          <UFormField label="Person (church database)" class="sm:col-span-2" required>
+            <EntitySelect
+              v-model="form.person"
+              :items="personOptions"
+              placeholder="Type a name to search…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
           </UFormField>
+
+          <div
+            class="rounded-lg border border-gray-200 p-3 sm:col-span-2 dark:border-gray-800"
+          >
+            <div
+              v-if="personLoading"
+              class="flex items-center gap-2 text-sm text-gray-500"
+            >
+              <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />
+              Loading person record…
+            </div>
+            <UAlert
+              v-else-if="personError"
+              color="error"
+              variant="subtle"
+              title="Could not load person"
+              :description="personError"
+            />
+            <p v-else-if="!form.person" class="text-sm text-gray-500 dark:text-gray-400">
+              Choose a person to auto-fill their name, phone, email, branch and zone.
+            </p>
+            <dl v-else class="grid gap-2 text-sm sm:grid-cols-2">
+              <div>
+                <dt class="text-xs text-gray-500">Name</dt>
+                <dd class="font-medium">{{ displayName || '—' }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-gray-500">Phone</dt>
+                <dd>{{ displayPhone || 'Not on record' }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-gray-500">Email</dt>
+                <dd class="break-all">{{ displayEmail || 'Not on record' }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-gray-500">Branch</dt>
+                <dd>{{ displayBranch || 'No branch on record' }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-gray-500">Zone</dt>
+                <dd>{{ displayZone || 'Not on record' }}</dd>
+              </div>
+            </dl>
+          </div>
+
           <UFormField label="Role">
             <USelect v-model="form.role" :items="pocRoleOptions" class="w-full" />
           </UFormField>
-          <UFormField label="Phone">
-            <UInput v-model="form.phone" class="w-full" placeholder="080…" />
-          </UFormField>
-          <UFormField label="Email">
-            <UInput v-model="form.email" type="email" class="w-full" />
-          </UFormField>
           <UFormField label="Subjects / focus">
-            <UInput
+            <USelectMenu
               v-model="form.subjects"
+              :items="subjectOptions"
+              multiple
+              value-key="value"
+              label-key="label"
+              placeholder="Choose subjects…"
               class="w-full"
-              placeholder="e.g. Mathematics, Physics"
             />
-          </UFormField>
-          <UFormField label="Branch">
-            <USelect v-model="form.branch" :items="branchOptions" class="w-full" />
           </UFormField>
           <UFormField label="Status">
             <USelect
@@ -463,6 +592,7 @@ async function removePoc(row: PocRow): Promise<void> {
             icon="i-lucide-save"
             label="Save POC"
             :loading="saving"
+            :disabled="!form.person || personLoading"
             @click="savePoc"
           />
         </div>

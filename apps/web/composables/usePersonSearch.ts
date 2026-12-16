@@ -25,7 +25,11 @@ export function usePersonSearch() {
   const api = useApi()
   const term = ref('')
 
+  // One async-data key per caller instance: the composable is used on many
+  // pages; a shared cache key made a newly opened modal show stale rows.
+  const key = `person-search-${useId()}`
   const { data, pending } = useAsyncData(
+    key,
     () =>
       api.get<Paginated<PersonRow>>('/api/people', {
         query: {

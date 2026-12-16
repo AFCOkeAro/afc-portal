@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { COLLECTIONS, POST_TERTIARY_STATUS_LABELS } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 
@@ -8,6 +9,8 @@ const api = useApi()
 
 interface GradRow {
   id: string
+  source?: 'campus' | 'people' | null
+  campus_student_id?: string | null
   person: string
   person_name: string | null
   institution_name: string | null
@@ -22,6 +25,8 @@ interface GradRow {
   branch_name: string | null
   notes: string | null
   status: string
+  branch?: string | null
+  post_tertiary_status?: string | null
 }
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -37,6 +42,7 @@ const NYSC_LABELS: Record<string, string> = {
   serving: 'Serving the nation',
   completed: 'Completed one-year service',
   exempt: 'Exempt',
+  postgraduate: 'Post-graduate study',
 }
 const NYSC_OPTIONS = [
   { label: 'Not deployed', value: 'not_deployed' },
@@ -46,6 +52,16 @@ const NYSC_OPTIONS = [
   { label: 'Completed one-year service', value: 'completed' },
   { label: 'Exempt', value: 'exempt' },
 ]
+
+function stageLabel(row: GradRow): string {
+  if (row.source === 'people' && row.post_tertiary_status) {
+    return (
+      (POST_TERTIARY_STATUS_LABELS as Record<string, string>)[row.post_tertiary_status] ??
+      row.post_tertiary_status.replace(/_/g, ' ')
+    )
+  }
+  return NYSC_LABELS[row.nysc_status ?? ''] ?? row.nysc_status ?? '—'
+}
 
 const search = ref('')
 const nyscFilter = ref('all')
@@ -77,8 +93,8 @@ const columns: TableColumnDef<GradRow>[] = [
   },
   {
     key: 'nysc',
-    label: 'NYSC stage',
-    value: (r) => NYSC_LABELS[r.nysc_status ?? ''] ?? r.nysc_status ?? '',
+    label: 'NYSC / graduate stage',
+    value: (r) => stageLabel(r),
   },
   {
     key: 'deployment',
@@ -113,12 +129,48 @@ const notice = ref('')
 const actionError = ref('')
 const busyId = ref<string | null>(null)
 
+const showCreate = ref(false)
+const createInitial = ref<{
+  person?: string | null
+  person_name?: string | null
+  branch?: string | null
+  course?: string | null
+  level?: string | null
+  graduation_year?: number | null
+  status?: string | null
+  nysc_status?: string | null
+} | null>(null)
+
+function openCreate(): void {
+  createInitial.value = {
+    level: 'graduated',
+    status: 'graduated',
+    nysc_status: 'not_deployed',
+  }
+  showCreate.value = true
+}
+
+function openCreateFor(row: GradRow): void {
+  createInitial.value = {
+    person: row.person,
+    person_name: row.person_name,
+    branch: row.branch ?? null,
+    course: row.course ?? null,
+    level: 'graduated',
+    graduation_year: row.graduation_year,
+    status: 'graduated',
+    nysc_status: row.nysc_status ?? 'not_deployed',
+  }
+  showCreate.value = true
+}
+
 async function toggleAfcmf(row: GradRow): Promise<void> {
+  if (!row.campus_student_id) return
   busyId.value = row.id
   actionError.value = ''
   notice.value = ''
   try {
-    await api.patch(`/api/campus/students/${row.id}`, {
+    await api.patch(`/api/campus/students/${row.campus_student_id}`, {
       afcmf_linked: row.afcmf_linked !== true,
     })
     notice.value = `AFCMF handshake updated for ${row.person_name ?? 'graduate'}.`
@@ -191,8 +243,18 @@ async function saveEdit(): Promise<void> {
   <div>
     <PageHeader
       title="Graduate tracker"
-      description="Awaiting NYSC call-up, serving the nation, AFCMF handshake and completed one-year service."
-    />
+      description="Awaiting NYSC call-up, serving the nation, AFCMF handshake and completed one-year service. Includes people marked Post Tertiary on their church profile."
+    >
+      <template #actions>
+        <PermissionGate :collection="COLLECTIONS.campusStudents" action="create">
+          <UButton
+            icon="i-lucide-user-plus"
+            label="New graduate record"
+            @click="openCreate"
+          />
+        </PermissionGate>
+      </template>
+    </PageHeader>
     <SectionHubTabs group="youth" active="/youth/trackers" />
     <YouthTrackerTabs active="/youth/trackers/graduates" />
 
@@ -230,7 +292,11 @@ async function saveEdit(): Promise<void> {
         />
         <USelect
           v-model="nyscFilter"
-          :items="[{ label: 'Any NYSC stage', value: 'all' }, ...NYSC_OPTIONS]"
+          :items="[
+            { label: 'Any NYSC stage', value: 'all' },
+            ...NYSC_OPTIONS,
+            { label: 'Post-graduate study', value: 'postgraduate' },
+          ]"
           aria-label="Filter by NYSC stage"
         />
         <USelect
@@ -258,10 +324,13 @@ async function saveEdit(): Promise<void> {
       <div v-if="pending" class="flex justify-center py-10">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
-      <p v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
-        No graduates in the trackers yet. Mark a campus student as graduated (or set their
-        NYSC status) to add them here.
-      </p>
+      <div v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
+        <p>
+          No graduates yet. People with Education level = Post Tertiary in the church
+          database appear here automatically; you can also create a campus-care record and
+          mark the student Graduated or set their NYSC stage.
+        </p>
+      </div>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
           <thead>
@@ -297,7 +366,15 @@ async function saveEdit(): Promise<void> {
               :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
             >
               <td v-if="isVisible('person')" class="px-3 py-2 font-medium">
-                {{ r.person_name ?? '—' }}
+                <span>{{ r.person_name ?? '—' }}</span>
+                <UBadge
+                  v-if="r.source === 'people'"
+                  color="info"
+                  variant="subtle"
+                  class="ml-1"
+                >
+                  People profile
+                </UBadge>
               </td>
               <td v-if="isVisible('institution')" class="px-3 py-2">
                 {{ r.institution_name ?? '—' }}
@@ -317,7 +394,7 @@ async function saveEdit(): Promise<void> {
                   "
                   variant="subtle"
                 >
-                  {{ NYSC_LABELS[r.nysc_status ?? ''] ?? r.nysc_status ?? '—' }}
+                  {{ stageLabel(r) }}
                 </UBadge>
               </td>
               <td v-if="isVisible('deployment')" class="px-3 py-2">
@@ -325,6 +402,7 @@ async function saveEdit(): Promise<void> {
               </td>
               <td v-if="isVisible('afcmf')" class="px-3 py-2">
                 <UButton
+                  v-if="r.campus_student_id"
                   size="xs"
                   :color="r.afcmf_linked ? 'success' : 'neutral'"
                   variant="subtle"
@@ -333,6 +411,7 @@ async function saveEdit(): Promise<void> {
                   :loading="busyId === r.id"
                   @click="toggleAfcmf(r)"
                 />
+                <span v-else class="text-xs text-gray-400">Create record</span>
               </td>
               <td v-if="isVisible('checkin')" class="px-3 py-2">
                 {{ r.checkin_date ?? '—' }}
@@ -341,14 +420,40 @@ async function saveEdit(): Promise<void> {
                 {{ r.branch_name ?? '—' }}
               </td>
               <td class="px-3 py-2">
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-pencil"
-                  label="Update progress"
-                  @click="openEdit(r)"
-                />
+                <div class="flex flex-wrap gap-1">
+                  <UButton
+                    v-if="r.campus_student_id"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-pencil"
+                    label="Update progress"
+                    @click="openEdit(r)"
+                  />
+                  <template v-else>
+                    <PermissionGate
+                      :collection="COLLECTIONS.campusStudents"
+                      action="create"
+                    >
+                      <UButton
+                        size="xs"
+                        color="primary"
+                        variant="soft"
+                        icon="i-lucide-user-plus"
+                        label="Create campus record"
+                        @click="openCreateFor(r)"
+                      />
+                    </PermissionGate>
+                    <UButton
+                      :to="`/people/${r.person}`"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-external-link"
+                      label="Open person"
+                    />
+                  </template>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -429,5 +534,11 @@ async function saveEdit(): Promise<void> {
         </div>
       </template>
     </UModal>
+
+    <CampusStudentCreateModal
+      v-model:open="showCreate"
+      :initial="createInitial"
+      @saved="refresh()"
+    />
   </div>
 </template>

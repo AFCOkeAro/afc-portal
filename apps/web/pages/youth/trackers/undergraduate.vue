@@ -2,6 +2,7 @@
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
+  COLLECTIONS,
   UNDERGRADUATE_CONTACT_MODE_LABELS,
   UNDERGRADUATE_CONTACT_MODES,
 } from '@afc/shared'
@@ -12,6 +13,8 @@ const api = useApi()
 
 interface UnderRow {
   id: string
+  source?: 'campus' | 'people' | null
+  campus_student_id?: string | null
   person: string
   person_name: string | null
   institution: string | null
@@ -31,6 +34,8 @@ interface UnderRow {
   coordinator_phone: string | null
   afcf_portal_url: string
   status: string
+  branch?: string | null
+  undergraduate_level?: string | null
   notes: string | null
   contact_count?: number
   last_contact_date?: string | null
@@ -166,13 +171,48 @@ function exportCsv(): void {
 const notice = ref('')
 const actionError = ref('')
 const busyId = ref<string | null>(null)
+const showCreate = ref(false)
+const createInitial = ref<{
+  person: string
+  person_name: string | null
+  branch: string | null
+  course: string | null
+  level: string | null
+  admission_year: number | null
+  graduation_year: number | null
+  status: string
+  nysc_status: string
+} | null>(null)
+
+function openCreate(): void {
+  createInitial.value = null
+  showCreate.value = true
+}
+
+function openCreateFor(row: UnderRow): void {
+  createInitial.value = {
+    person: row.person,
+    person_name: row.person_name,
+    branch: row.branch ?? null,
+    course: row.course ?? null,
+    level: row.level ?? 'freshman',
+    admission_year: row.admission_year,
+    graduation_year: row.graduation_year,
+    status: row.status === 'active' ? 'active' : 'inactive',
+    nysc_status: 'not_deployed',
+  }
+  showCreate.value = true
+}
 
 async function checkInToday(row: UnderRow): Promise<void> {
+  if (!row.campus_student_id) return
   busyId.value = row.id
   actionError.value = ''
   notice.value = ''
   try {
-    await api.patch(`/api/campus/students/${row.id}`, { checkin_date: todayIso() })
+    await api.patch(`/api/campus/students/${row.campus_student_id}`, {
+      checkin_date: todayIso(),
+    })
     notice.value = `YDD check-in recorded for ${row.person_name ?? 'student'}.`
     await refresh()
   } catch (cause) {
@@ -353,8 +393,18 @@ async function saveEdit(): Promise<void> {
   <div>
     <PageHeader
       title="Undergraduate tracker"
-      description="Institution, course, level, admission year, expected graduation, AFCF handshake, YDD check-in, home & school branch churches and campus coordinator."
-    />
+      description="Institution, course, level, admission year, expected graduation, AFCF handshake, YDD check-in, home & school branch churches and campus coordinator. Includes people marked Undergraduate on their church profile."
+    >
+      <template #actions>
+        <PermissionGate :collection="COLLECTIONS.campusStudents" action="create">
+          <UButton
+            icon="i-lucide-user-plus"
+            label="Enrol campus student"
+            @click="openCreate"
+          />
+        </PermissionGate>
+      </template>
+    </PageHeader>
     <SectionHubTabs group="youth" active="/youth/trackers" />
     <YouthTrackerTabs active="/youth/trackers/undergraduate" />
 
@@ -416,10 +466,13 @@ async function saveEdit(): Promise<void> {
       <div v-if="pending" class="flex justify-center py-10">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
-      <p v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
-        No undergraduate campus-care records yet. Enrol students on the Campus students
-        page first.
-      </p>
+      <div v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
+        <p>
+          No undergraduates yet. A person appears here automatically when their church
+          profile has Education level = Undergraduate; otherwise update their People
+          profile or use Enrol campus student to create a campus-care record.
+        </p>
+      </div>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
           <thead>
@@ -464,7 +517,15 @@ async function saveEdit(): Promise<void> {
               :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
             >
               <td v-if="isVisible('person')" class="px-3 py-2 font-medium">
-                {{ r.person_name ?? '—' }}
+                <span>{{ r.person_name ?? '—' }}</span>
+                <UBadge
+                  v-if="r.source === 'people'"
+                  color="info"
+                  variant="subtle"
+                  class="ml-1"
+                >
+                  People profile
+                </UBadge>
               </td>
               <td v-if="isVisible('institution')" class="px-3 py-2">
                 {{ r.institution_name ?? '—' }}
@@ -540,31 +601,56 @@ async function saveEdit(): Promise<void> {
               </td>
               <td class="px-3 py-2">
                 <div class="flex flex-wrap gap-1">
-                  <UButton
-                    size="xs"
-                    color="primary"
-                    variant="soft"
-                    icon="i-lucide-phone-call"
-                    label="Log call/chat"
-                    @click="openContact(r)"
-                  />
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    icon="i-lucide-check"
-                    label="Check in today"
-                    :loading="busyId === r.id"
-                    @click="checkInToday(r)"
-                  />
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-pencil"
-                    label="Edit"
-                    @click="openEdit(r)"
-                  />
+                  <template v-if="r.campus_student_id">
+                    <UButton
+                      size="xs"
+                      color="primary"
+                      variant="soft"
+                      icon="i-lucide-phone-call"
+                      label="Log call/chat"
+                      @click="openContact(r)"
+                    />
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-lucide-check"
+                      label="Check in today"
+                      :loading="busyId === r.id"
+                      @click="checkInToday(r)"
+                    />
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-pencil"
+                      label="Edit"
+                      @click="openEdit(r)"
+                    />
+                  </template>
+                  <template v-else>
+                    <PermissionGate
+                      :collection="COLLECTIONS.campusStudents"
+                      action="create"
+                    >
+                      <UButton
+                        size="xs"
+                        color="primary"
+                        variant="soft"
+                        icon="i-lucide-user-plus"
+                        label="Create campus record"
+                        @click="openCreateFor(r)"
+                      />
+                    </PermissionGate>
+                    <UButton
+                      :to="`/people/${r.person}`"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-external-link"
+                      label="Open person"
+                    />
+                  </template>
                   <UButton
                     :to="r.afcf_portal_url"
                     target="_blank"
@@ -831,5 +917,11 @@ async function saveEdit(): Promise<void> {
         </div>
       </template>
     </UModal>
+
+    <CampusStudentCreateModal
+      v-model:open="showCreate"
+      :initial="createInitial"
+      @saved="refresh()"
+    />
   </div>
 </template>

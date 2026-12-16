@@ -8,6 +8,7 @@ const api = useApi()
 
 interface StudentRow {
   id: string
+  person_name?: string | null
   course?: string | null
   level?: string | null
   afcf_handshake_status?: string | null
@@ -33,7 +34,7 @@ const query = computed(() => ({
   limit: 50,
 }))
 
-const { data, pending, error } = await useAsyncData(
+const { data, pending, error, refresh } = await useAsyncData(
   'campus-students',
   () =>
     api.get<{ data: StudentRow[]; meta: { total: number } }>('/api/campus/students', {
@@ -46,6 +47,7 @@ const rows = computed(() => data.value?.data ?? [])
 
 /** Table columns (board Dec 2026): toggleable + exported with the filters. */
 const campusStudentColumns: TableColumnDef<StudentRow>[] = [
+  { key: 'person', label: 'Person', value: (r) => r.person_name ?? '' },
   { key: 'course', label: 'Course', value: (r) => r.course ?? '' },
   { key: 'level', label: 'Level', value: (r) => r.level ?? '' },
   { key: 'afcf', label: 'AFCF', value: (r) => r.afcf_handshake_status ?? '' },
@@ -90,14 +92,25 @@ async function exportCampusStudentsCsv(): Promise<void> {
   }
 }
 const total = computed(() => data.value?.meta.total ?? 0)
+const showCreate = ref(false)
 </script>
 
 <template>
   <div>
     <PageHeader
       title="Campus students"
-      description="Campus-care records: AFCF handshake, AFCMF link, level progression, check-ups and NYSC deployment (US-C4, US-C5). Scores and support amounts stay hidden outside the coordinator read set."
-    />
+      description="Campus-care records: AFCF handshake, AFCMF link, level progression, check-ups and NYSC deployment (US-C4, US-C5). Create a record from a person in the church database; scores and support amounts stay hidden outside the coordinator read set."
+    >
+      <template #actions>
+        <PermissionGate :collection="COLLECTIONS.campusStudents" action="create">
+          <UButton
+            icon="i-lucide-user-plus"
+            label="Enrol campus student"
+            @click="showCreate = true"
+          />
+        </PermissionGate>
+      </template>
+    </PageHeader>
 
     <UCard class="mt-4">
       <div class="grid gap-3 sm:grid-cols-3">
@@ -176,7 +189,7 @@ const total = computed(() => data.value?.meta.total ?? 0)
       <EmptyState
         v-else-if="rows.length === 0"
         title="No students match these filters"
-        description="Enrol the first campus student from the coordinator workflow."
+        description="Enrol a campus student with the button above — pick a person from the church database, set their branch and course, and choose the level. Undergraduate and graduate trackers also show people from their education profile before a record is created here."
       />
 
       <div v-else class="mt-4 overflow-x-auto">
@@ -185,6 +198,12 @@ const total = computed(() => data.value?.meta.total ?? 0)
             <tr
               class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
             >
+              <th
+                v-if="campusStudentColumnVisible('person')"
+                class="px-3 py-2 font-medium"
+              >
+                Person
+              </th>
               <th
                 v-if="campusStudentColumnVisible('course')"
                 class="px-3 py-2 font-medium"
@@ -224,6 +243,9 @@ const total = computed(() => data.value?.meta.total ?? 0)
               :key="row.id"
               class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
             >
+              <td v-if="campusStudentColumnVisible('person')" class="px-3 py-3">
+                {{ row.person_name ?? '—' }}
+              </td>
               <td v-if="campusStudentColumnVisible('course')" class="px-3 py-3">
                 {{ row.course ?? '—' }}
               </td>
@@ -258,5 +280,7 @@ const total = computed(() => data.value?.meta.total ?? 0)
         </table>
       </div>
     </UCard>
+
+    <CampusStudentCreateModal v-model:open="showCreate" @saved="refresh()" />
   </div>
 </template>
