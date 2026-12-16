@@ -2,6 +2,8 @@
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
+  YOUTH_CANDIDATE_STATUSES,
+  YOUTH_CANDIDATE_STATUS_LABELS,
   YOUTH_SECONDARY_CLASSES,
   YOUTH_SECONDARY_CLASS_LABELS,
   YOUTH_SECONDARY_DEPARTMENTS,
@@ -22,6 +24,7 @@ interface SecondaryRow {
   zone_name: string | null
   secondary_class: string | null
   secondary_department: string | null
+  candidate_status: string | null
   education_level: string | null
   institution: string | null
   status: string
@@ -36,6 +39,7 @@ const rows = computed<SecondaryRow[]>(() => data.value?.data ?? [])
 const search = ref('')
 const classFilter = ref('all')
 const deptFilter = ref('all')
+const statusFilter = ref('all')
 const branchFilter = ref('all')
 const zoneFilter = ref('all')
 const onlyAssigned = ref(false)
@@ -51,6 +55,20 @@ const editDeptOptions = [
   { label: 'Not set', value: '__none__' },
   ...YOUTH_SECONDARY_DEPARTMENTS.map((value: string) => ({
     label: YOUTH_SECONDARY_DEPARTMENT_LABELS[value] ?? value,
+    value,
+  })),
+]
+const editStatusOptions = [
+  { label: 'Not set', value: '__none__' },
+  ...YOUTH_CANDIDATE_STATUSES.map((value: string) => ({
+    label: YOUTH_CANDIDATE_STATUS_LABELS[value] ?? value,
+    value,
+  })),
+]
+const candidateStatusOptions = [
+  { label: 'Any candidate status', value: 'all' },
+  ...YOUTH_CANDIDATE_STATUSES.map((value) => ({
+    label: YOUTH_CANDIDATE_STATUS_LABELS[value] ?? value,
     value,
   })),
 ]
@@ -96,6 +114,8 @@ const filtered = computed<SecondaryRow[]>(() => {
       return false
     if (deptFilter.value !== 'all' && r.secondary_department !== deptFilter.value)
       return false
+    if (statusFilter.value !== 'all' && r.candidate_status !== statusFilter.value)
+      return false
     if (branchFilter.value !== 'all' && r.branch !== branchFilter.value) return false
     if (zoneFilter.value !== 'all' && r.zone !== zoneFilter.value) return false
     if (onlyAssigned.value && !r.secondary_class && !r.secondary_department) return false
@@ -125,6 +145,14 @@ const columns: TableColumnDef<SecondaryRow>[] = [
       r.secondary_department
         ? (YOUTH_SECONDARY_DEPARTMENT_LABELS[r.secondary_department] ??
           r.secondary_department)
+        : '',
+  },
+  {
+    key: 'candidate_status',
+    label: 'Candidate status',
+    value: (r) =>
+      r.candidate_status
+        ? (YOUTH_CANDIDATE_STATUS_LABELS[r.candidate_status] ?? r.candidate_status)
         : '',
   },
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
@@ -162,6 +190,7 @@ const showEdit = ref(false)
 const editing = ref<SecondaryRow | null>(null)
 const editClass = ref('__none__')
 const editDept = ref('__none__')
+const editStatus = ref('__none__')
 const saving = ref(false)
 const formError = ref('')
 
@@ -169,6 +198,7 @@ function openEdit(row: SecondaryRow): void {
   editing.value = row
   editClass.value = row.secondary_class ?? '__none__'
   editDept.value = row.secondary_department ?? '__none__'
+  editStatus.value = row.candidate_status ?? '__none__'
   formError.value = ''
   showEdit.value = true
 }
@@ -181,6 +211,7 @@ async function saveEdit(): Promise<void> {
     await api.patch(`/api/youth/${editing.value.id}`, {
       secondary_class: editClass.value === '__none__' ? null : editClass.value,
       secondary_department: editDept.value === '__none__' ? null : editDept.value,
+      candidate_status: editStatus.value === '__none__' ? null : editStatus.value,
     })
     showEdit.value = false
     await refresh()
@@ -210,7 +241,7 @@ async function saveEdit(): Promise<void> {
     />
 
     <UCard v-else>
-      <div class="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
+      <div class="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-7">
         <UInput
           v-model="search"
           icon="i-lucide-search"
@@ -229,6 +260,12 @@ async function saveEdit(): Promise<void> {
           :items="deptOptions"
           class="w-full"
           aria-label="Filter by department"
+        />
+        <USelect
+          v-model="statusFilter"
+          :items="candidateStatusOptions"
+          class="w-full"
+          aria-label="Filter by candidate status"
         />
         <USelect
           v-model="branchFilter"
@@ -280,6 +317,9 @@ async function saveEdit(): Promise<void> {
               <th v-if="isVisible('department')" class="px-3 py-2 font-medium">
                 Department
               </th>
+              <th v-if="isVisible('candidate_status')" class="px-3 py-2 font-medium">
+                Candidate status
+              </th>
               <th v-if="isVisible('branch')" class="px-3 py-2 font-medium">Branch</th>
               <th v-if="isVisible('zone')" class="px-3 py-2 font-medium">Zone</th>
               <th v-if="isVisible('education')" class="px-3 py-2 font-medium">
@@ -313,6 +353,15 @@ async function saveEdit(): Promise<void> {
                   {{
                     YOUTH_SECONDARY_DEPARTMENT_LABELS[r.secondary_department] ??
                     r.secondary_department
+                  }}
+                </UBadge>
+                <span v-else class="text-gray-400">Not set</span>
+              </td>
+              <td v-if="isVisible('candidate_status')" class="px-3 py-2">
+                <UBadge v-if="r.candidate_status" color="primary" variant="subtle">
+                  {{
+                    YOUTH_CANDIDATE_STATUS_LABELS[r.candidate_status] ??
+                    r.candidate_status
                   }}
                 </UBadge>
                 <span v-else class="text-gray-400">Not set</span>
@@ -358,6 +407,9 @@ async function saveEdit(): Promise<void> {
           </UFormField>
           <UFormField label="Department">
             <USelect v-model="editDept" :items="editDeptOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Candidate status">
+            <USelect v-model="editStatus" :items="editStatusOptions" class="w-full" />
           </UFormField>
         </div>
         <UAlert

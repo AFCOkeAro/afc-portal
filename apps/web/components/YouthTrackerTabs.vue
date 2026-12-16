@@ -6,6 +6,7 @@ const tabs = [
   { label: 'Overview', to: '/youth/trackers' },
   { label: 'Secondary', to: '/youth/trackers/secondary' },
   { label: 'Exams (WAEC/UTME)', to: '/youth/trackers/exams' },
+  { label: 'School Leavers', to: '/youth/trackers/school-leavers' },
   { label: 'Admissions', to: '/youth/trackers/admissions' },
   { label: 'Undergraduates', to: '/youth/trackers/undergraduate' },
   { label: 'Graduates', to: '/youth/trackers/graduates' },

@@ -43,6 +43,7 @@
     "services/directus/schema/migrations/20261216_0181_household_links_marriage_household.sql",
     "services/directus/schema/migrations/20261216_0182_household_single_parent.sql",
     "services/directus/schema/migrations/20261216_0183_event_invite_toggle_private.sql",
+    "services/directus/schema/migrations/20261216_0184_youth_tracker_enhancements.sql",
     "tests/db/131_household_links.sql",
     "tests/db/60_event_collaborators.sql"
   ],
