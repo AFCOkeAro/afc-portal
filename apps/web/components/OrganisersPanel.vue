@@ -143,9 +143,9 @@ onMounted(() => {
 <template>
   <div>
     <p class="mb-3 text-sm text-gray-500">
-      Organisers get scoped access to this programme only — their branch/zone limits still
-      apply, so a branch organiser sees their branch's registrations and can record
-      expenses, while full-access organisers can do everything.
+      Organisers get scoped access to this programme only, through the areas ticked below.
+      They sign in with their existing portal account (staff or member) and land on the
+      Event organiser workspace at /organiser — no staff role is needed.
     </p>
     <p v-if="error !== ''" class="mb-3 text-sm text-red-600">{{ error }}</p>
     <p v-else-if="notice !== ''" class="mb-3 text-sm text-green-700">{{ notice }}</p>

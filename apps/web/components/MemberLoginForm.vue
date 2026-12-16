@@ -14,6 +14,7 @@ const props = defineProps<{ staffLink?: boolean }>()
 
 const route = useRoute()
 const auth = useAuth()
+const api = useApi()
 const email = ref('')
 const password = ref('')
 const submitting = ref(false)
@@ -31,7 +32,16 @@ async function submit() {
   errorMessage.value = null
   try {
     await auth.login({ email: email.value, password: password.value })
-    await navigateTo('/member', { replace: true })
+    let target = '/member'
+    try {
+      const organiser = await api.get<{
+        data: { is_organiser: boolean }
+      }>('/api/organiser/me')
+      if (organiser.data?.is_organiser) target = '/organiser'
+    } catch {
+      // Not an organiser endpoint failure should never block member sign-in.
+    }
+    await navigateTo(target, { replace: true })
   } catch (cause) {
     errorMessage.value =
       cause instanceof ApiRequestError
