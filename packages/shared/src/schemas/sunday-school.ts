@@ -70,6 +70,7 @@ export const sundaySchoolRegisterCreateSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'service_date must be YYYY-MM-DD'),
   teacher_person: uuidSchema.nullable().optional(),
+  teacher_assistant_person: uuidSchema.nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
 })
 
@@ -77,6 +78,7 @@ export type SundaySchoolRegisterCreate = z.infer<typeof sundaySchoolRegisterCrea
 
 export const sundaySchoolRegisterPatchSchema = z.object({
   teacher_person: uuidSchema.nullable().optional(),
+  teacher_assistant_person: uuidSchema.nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
 })
 

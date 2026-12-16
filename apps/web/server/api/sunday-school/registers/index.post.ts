@@ -1,8 +1,8 @@
 import { branchPlacement, findSundayClass } from '../../../utils/sunday-school'
+import { assertTeachingWorker } from '../../../utils/teaching-workers'
 import { sundaySchoolRegisterCreateSchema } from '@afc/shared'
 import {
   createItem,
-  findScopedItem,
   getPortalScope,
   listItems,
   mergeFilters,
@@ -19,6 +19,7 @@ const REGISTER_FIELDS = [
   'zone',
   'service_date',
   'teacher_person',
+  'teacher_assistant_person',
   'notes',
   'created_at',
   'updated_at',
@@ -51,9 +52,15 @@ export default defineEventHandler(async (event) => {
     const classRow = await findSundayClass(event, scope, form.class)
     let teacherPerson: string | null = form.teacher_person ?? null
     if (teacherPerson) {
-      await findScopedItem(event, scope, 'people', teacherPerson, { fields: ['id'] })
+      await assertTeachingWorker(event, scope, teacherPerson)
     } else {
       teacherPerson = null
+    }
+    let assistantPerson: string | null = form.teacher_assistant_person ?? null
+    if (assistantPerson) {
+      await assertTeachingWorker(event, scope, assistantPerson)
+    } else {
+      assistantPerson = null
     }
 
     const existing = await listItems<Record<string, unknown>>(
@@ -86,6 +93,7 @@ export default defineEventHandler(async (event) => {
         zone: classRow.zone ?? placed.zone,
         service_date: form.service_date,
         teacher_person: teacherPerson,
+        teacher_assistant_person: assistantPerson,
         notes: form.notes ?? null,
         created_by: scope.session.user.id,
       },

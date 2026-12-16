@@ -1,4 +1,5 @@
 import { sundaySchoolRegisterPatchSchema } from '@afc/shared'
+import { assertTeachingWorker } from '../../../utils/teaching-workers'
 import {
   findScopedItem,
   getPortalScope,
@@ -31,12 +32,16 @@ export default defineEventHandler(async (event) => {
       scope: scopeFilter(scope),
     })
     if (form.teacher_person) {
-      await findScopedItem(event, scope, 'people', form.teacher_person, {
-        fields: ['id'],
-      })
+      await assertTeachingWorker(event, scope, form.teacher_person)
+    }
+    if (form.teacher_assistant_person) {
+      await assertTeachingWorker(event, scope, form.teacher_assistant_person)
     }
     const patch: Record<string, unknown> = {}
     if (form.teacher_person !== undefined) patch.teacher_person = form.teacher_person
+    if (form.teacher_assistant_person !== undefined) {
+      patch.teacher_assistant_person = form.teacher_assistant_person
+    }
     if (form.notes !== undefined) patch.notes = form.notes
     patch.updated_at = new Date().toISOString()
     const updated = await updateItem<Record<string, unknown>>(

@@ -48,6 +48,7 @@ export default defineEventHandler(async (event) => {
           'zone',
           'service_date',
           'teacher_person',
+          'teacher_assistant_person',
           'notes',
           'created_at',
         ],
@@ -77,27 +78,36 @@ export default defineEventHandler(async (event) => {
     const names = await branchNames(event, scope).catch(() => new Map<string, string>())
 
     let teacherName: string | null = null
-    if (register.teacher_person && can(scope, 'people', 'read')) {
-      const teachers = await listItems<{
+    let assistantName: string | null = null
+    const staffIds = [register.teacher_person, register.teacher_assistant_person].filter(
+      (v): v is string => typeof v === 'string' && v.length > 0,
+    )
+    const staffNames = new Map<string, string>()
+    if (staffIds.length > 0 && can(scope, 'people', 'read')) {
+      const staff = await listItems<{
         id: string | number
         first_name: string
         last_name: string
         preferred_name: string | null
       }>(event, scope, 'people', {
-        filter: mergeFilters(
-          { id: { _eq: String(register.teacher_person) } },
-          scopeFilter(scope),
-        ),
+        filter: mergeFilters({ id: { _in: staffIds } }, scopeFilter(scope)),
         fields: ['id', 'first_name', 'last_name', 'preferred_name'],
-        limit: 1,
+        limit: staffIds.length,
       }).catch(() => ({ data: [] as never[] }))
-      const t = (teachers.data as Array<Record<string, unknown>>)[0]
-      if (t) {
-        teacherName =
-          String(t.preferred_name ?? '') ||
-          [t.first_name, t.last_name].filter(Boolean).join(' ') ||
-          null
+      for (const row of staff.data as Array<Record<string, unknown>>) {
+        staffNames.set(
+          String(row.id),
+          String(row.preferred_name ?? '') ||
+            [row.first_name, row.last_name].filter(Boolean).join(' ') ||
+            String(row.id),
+        )
       }
+    }
+    if (register.teacher_person) {
+      teacherName = staffNames.get(String(register.teacher_person)) ?? null
+    }
+    if (register.teacher_assistant_person) {
+      assistantName = staffNames.get(String(register.teacher_assistant_person)) ?? null
     }
 
     const enrolmentRows = await listItems<{ person: string | null }>(
@@ -172,6 +182,7 @@ export default defineEventHandler(async (event) => {
         class_name: classRow ? String(classRow.class_name ?? '') : null,
         class_level: classRow ? ((classRow.level as string | null) ?? null) : null,
         teacher_name: teacherName,
+        assistant_name: assistantName,
         students,
         present_count: students.filter((s) => s.present).length,
         enrolled_count: students.length,

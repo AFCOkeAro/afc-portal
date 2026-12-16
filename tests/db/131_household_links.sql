@@ -6,6 +6,7 @@
 
 \i services/directus/schema/migrations/20261216_0181_household_links_marriage_household.sql
 \i services/directus/schema/migrations/20261216_0184_youth_tracker_enhancements.sql
+\i services/directus/schema/migrations/20261216_0185_sunday_school_teachers_conference.sql
 \i services/directus/schema/migrations/20261216_0183_event_invite_toggle_private.sql
 \i services/directus/schema/migrations/20261216_0182_household_single_parent.sql
 
@@ -50,6 +51,14 @@ BEGIN
     AND to_regclass('public.undergraduate_contact_logs') IS NOT NULL
     AND has_column_privilege('directus_app', 'public.undergraduate_contact_logs', 'campus_student', 'INSERT'),
     'households', 'youth candidate_status, exam_body/candidate_number and undergraduate_contact_logs exist (0184)');
+  PERFORM test_support.assert_true(
+    EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'sunday_school_registers'
+               AND column_name = 'teacher_assistant_person')
+    AND to_regclass('public.teacher_conferences') IS NOT NULL
+    AND to_regclass('public.teacher_conference_attendance') IS NOT NULL
+    AND has_column_privilege('directus_app', 'public.sunday_school_registers', 'teacher_assistant_person', 'UPDATE'),
+    'households', 'teacher assistant + teacher conference tables exist (0185)');
   PERFORM test_support.assert_true(
     EXISTS (SELECT 1 FROM information_schema.columns
              WHERE table_schema = 'public' AND table_name = 'households'

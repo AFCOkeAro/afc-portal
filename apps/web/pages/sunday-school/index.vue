@@ -203,11 +203,17 @@ function lastSundayIso(): string {
   return today.toISOString().slice(0, 10)
 }
 const registerDate = ref(lastSundayIso())
-const {
-  personOptions: teacherOptions,
-  personPending: teacherPending,
-  onPersonSearch,
-} = usePersonSearch()
+const { data: teachersData, pending: teachersPending } = await useAsyncData(
+  'sunday-school-teacher-options',
+  () =>
+    api.get<{ data: Array<{ id: string; name: string }> }>('/api/sunday-school/teachers'),
+)
+const teacherOptions = computed(() =>
+  (teachersData.value?.data ?? []).map((t: { id: string; name: string }) => ({
+    label: t.name,
+    value: t.id,
+  })),
+)
 const teacherByClass = ref<Record<string, string>>({})
 const openingRegister = ref('')
 const registerError = ref('')
@@ -287,6 +293,13 @@ async function openRegister(classId: string): Promise<void> {
       description="Branch classes by section, age, language and audience. Enrolment is strictly by age; teachers are mapped per Sunday on the register."
     >
       <template #actions>
+        <UButton
+          to="/sunday-school/teachers-conference"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-users"
+          label="Teacher's Conference"
+        />
         <PermissionGate :collection="COLLECTIONS.sundaySchoolClasses" action="create">
           <UButton
             label="New class"
@@ -649,13 +662,11 @@ async function openRegister(classId: string): Promise<void> {
               <EntitySelect
                 :model-value="teacherByClass[cls.id] ?? ''"
                 :items="teacherOptions"
-                server-search
                 placeholder="Teacher of the day…"
-                :loading="teacherPending"
+                :loading="teachersPending"
                 class="w-56"
                 :aria-label="`Teacher for ${cls.class_name}`"
                 @update:model-value="(v: string) => (teacherByClass[cls.id] = v)"
-                @update:search-term="onPersonSearch"
               />
               <UButton
                 size="xs"
