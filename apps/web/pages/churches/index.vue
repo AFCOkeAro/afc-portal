@@ -70,15 +70,13 @@ const kind = ref<Kind>(
 const search = ref(typeof route.query.search === 'string' ? route.query.search : '')
 /** Shared page scope (area > zone > branch); the server narrows each list. */
 const pageScope = ref({ area: '', zone: '', branch: '' })
-const view = ref<'list' | 'map'>(route.query.view === 'map' ? 'map' : 'list')
 const selectedId = ref<string | null>(null)
 
-watch([kind, search, view], () => {
+watch([kind, search], () => {
   router.replace({
     query: {
       ...(kind.value !== 'all' ? { kind: kind.value } : {}),
       ...(search.value ? { search: search.value } : {}),
-      ...(view.value === 'map' ? { view: 'map' } : {}),
     },
   })
 })
@@ -395,7 +393,7 @@ function clearFilters(): void {
   <div>
     <PageHeader
       title="Churches"
-      description="Zones, branches, Bible Study Centres and Conference Centres in one place. Oke Aro is the Area and zonal headquarters; zonal HQ branches are marked on the map. Rows without coordinates are listed below — never plotted at 0,0."
+      description="Zones, branches, Bible Study Centres and Conference Centres in one place. Oke Aro is the Area and zonal headquarters; zonal HQ branches are marked on the map. Rows without coordinates are listed in the table below — never plotted at 0,0."
     />
     <SectionHubTabs group="worship" active="/churches" />
 
@@ -449,31 +447,6 @@ function clearFilters(): void {
             @click="clearFilters"
           />
         </div>
-        <div>
-          <span class="mb-1 block text-sm font-medium">View</span>
-          <div class="flex gap-1" role="tablist" aria-label="List or map view">
-            <UButton
-              size="sm"
-              :color="view === 'list' ? 'primary' : 'neutral'"
-              :variant="view === 'list' ? 'solid' : 'ghost'"
-              icon="i-lucide-list"
-              label="List"
-              role="tab"
-              :aria-selected="view === 'list'"
-              @click="view = 'list'"
-            />
-            <UButton
-              size="sm"
-              :color="view === 'map' ? 'primary' : 'neutral'"
-              :variant="view === 'map' ? 'solid' : 'ghost'"
-              icon="i-lucide-map-pin"
-              label="Map"
-              role="tab"
-              :aria-selected="view === 'map'"
-              @click="view = 'map'"
-            />
-          </div>
-        </div>
       </div>
 
       <div v-if="pending" class="mt-8 flex justify-center py-10">
@@ -497,41 +470,9 @@ function clearFilters(): void {
       </EmptyState>
 
       <template v-else>
-        <!-- List view -->
-        <div v-if="view === 'list'" class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <NuxtLink
-            v-for="pin in filtered"
-            :key="pin.id"
-            :to="pin.href"
-            class="rounded-lg border border-gray-200 p-4 transition hover:border-primary-300 hover:bg-gray-50 dark:border-gray-800 dark:hover:border-primary-700 dark:hover:bg-gray-900/60"
-          >
-            <div class="flex items-start justify-between gap-3">
-              <div>
-                <p class="font-medium text-gray-900 dark:text-white">{{ pin.name }}</p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
-                  {{ pin.code }} · {{ pin.kindLabel }}
-                </p>
-              </div>
-              <span
-                class="inline-block size-3 rounded-full"
-                :style="{ backgroundColor: pinColor(pin) }"
-                :aria-label="`${pin.kindLabel} marker`"
-              />
-            </div>
-            <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">
-              {{ pin.address ?? 'No address on file' }}
-            </p>
-            <p v-if="pin.contact" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {{ pin.contact }}
-            </p>
-            <p v-else class="mt-1 text-xs italic text-gray-400">No contact on file</p>
-          </NuxtLink>
-        </div>
-
-        <!-- Map view: schematic SVG, keyboard-reachable pins -->
-        <div v-else class="mt-4">
+        <div class="mt-4">
           <div
-            class="flex flex-wrap gap-4 text-xs text-gray-600 dark:text-gray-300"
+            class="mb-2 flex flex-wrap gap-4 text-xs text-gray-600 dark:text-gray-300"
             aria-label="Map legend"
           >
             <span class="inline-flex items-center gap-1"
@@ -570,10 +511,24 @@ function clearFilters(): void {
               Conference</span
             >
           </div>
+          <UAlert
+            v-if="missingGeo.length > 0"
+            class="mb-3"
+            color="neutral"
+            variant="subtle"
+            :title="`${missingGeo.length} ${missingGeo.length === 1 ? 'row has' : 'rows have'} no coordinates`"
+            description="These rows are listed in the table below but are not plotted at 0,0. Zones without coordinates have no HQ designated — coordinates are not invented."
+          />
           <ChurchMap
+            v-if="plottable.length > 0"
             :pins="plottable"
             :selected-id="selectedId"
             @select="selectedId = selectedId === $event ? null : $event"
+          />
+          <EmptyState
+            v-else
+            title="No plottable churches match this filter"
+            description="Rows without coordinates are shown in the table below."
           />
           <UCard v-if="selected" class="mt-3">
             <template #header>
@@ -613,42 +568,81 @@ function clearFilters(): void {
             </NuxtLink>
           </UCard>
         </div>
+      </template>
+    </UCard>
 
-        <!-- Data-quality strip: never plotted at 0,0, always listed -->
-        <div
-          v-if="missingGeo.length > 0"
-          class="mt-6 rounded-lg border border-dashed border-gray-300 p-4 dark:border-gray-700"
-        >
-          <h2 class="text-sm font-semibold text-gray-900 dark:text-white">
-            {{ missingGeo.length }} {{ missingGeo.length === 1 ? 'row' : 'rows' }} without
-            coordinates
-          </h2>
-          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            These rows are listed, never plotted at 0,0. Zones without coordinates have no
-            HQ designated — coordinates are not invented. An admin can add geo data on the
-            record.
-          </p>
-          <ul class="mt-2 grid gap-1 text-sm sm:grid-cols-2">
-            <li
-              v-for="pin in missingGeo"
-              :key="pin.id"
-              class="flex items-center justify-between gap-2"
-            >
-              <span
-                >{{ pin.name }}
-                <span class="text-xs text-gray-500"
-                  >({{ pin.code }} · {{ pin.kindLabel }})</span
-                ></span
-              >
-              <NuxtLink
-                :to="pin.href"
-                class="text-xs text-primary-600 underline hover:text-primary-700"
-                >Open</NuxtLink
-              >
-            </li>
-          </ul>
+    <UCard v-if="!pending && !error && filtered.length > 0" class="mt-4">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-semibold">Churches list</h2>
+          <span class="text-xs text-gray-500 dark:text-gray-400">
+            {{ filtered.length }} {{ filtered.length === 1 ? 'row' : 'rows' }}
+          </span>
         </div>
       </template>
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+          <thead>
+            <tr
+              class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+            >
+              <th class="px-3 py-2 font-medium">Name</th>
+              <th class="px-3 py-2 font-medium">Kind</th>
+              <th class="px-3 py-2 font-medium">Code</th>
+              <th class="px-3 py-2 font-medium">Address</th>
+              <th class="px-3 py-2 font-medium">Contact</th>
+              <th class="px-3 py-2 font-medium">Leader</th>
+              <th class="px-3 py-2 font-medium"><span class="sr-only">Open</span></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+            <tr
+              v-for="pin in filtered"
+              :key="pin.id"
+              class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
+            >
+              <td class="px-3 py-2">
+                <NuxtLink
+                  :to="pin.href"
+                  class="inline-flex items-center gap-2 font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                >
+                  <span
+                    class="inline-block size-2.5 shrink-0 rounded-full"
+                    :style="{ backgroundColor: pinColor(pin) }"
+                    aria-hidden="true"
+                  />
+                  {{ pin.name }}
+                </NuxtLink>
+              </td>
+              <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                {{ pin.kindLabel }}
+              </td>
+              <td class="px-3 py-2 font-mono text-xs text-gray-600 dark:text-gray-300">
+                {{ pin.code }}
+              </td>
+              <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                {{ pin.address ?? '—' }}
+              </td>
+              <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                {{ pin.contact ?? '—' }}
+              </td>
+              <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                {{ pin.leader ?? '—' }}
+              </td>
+              <td class="px-3 py-2 text-right">
+                <UButton
+                  :to="pin.href"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-arrow-right"
+                  aria-label="Open church record"
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </UCard>
   </div>
 </template>

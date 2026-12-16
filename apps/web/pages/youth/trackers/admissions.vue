@@ -6,7 +6,6 @@ import { AFCF_JAMBITES_URL } from '@afc/shared'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
-const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 
 interface AdmissionRow {
   id: string
@@ -25,11 +24,26 @@ interface AdmissionRow {
   afcf_url: string
 }
 
+interface CandidateOption {
+  id: string
+  name: string
+}
+
 const { data, pending, error, refresh } = await useAsyncData(
   'youth-trackers-admissions',
-  () => api.get<{ data: AdmissionRow[] }>('/api/youth/trackers/admissions'),
+  () =>
+    api.get<{ data: AdmissionRow[]; candidates: CandidateOption[] }>(
+      '/api/youth/trackers/admissions',
+    ),
 )
 const rows = computed<AdmissionRow[]>(() => data.value?.data ?? [])
+const candidates = computed<CandidateOption[]>(() => data.value?.candidates ?? [])
+const candidateOptions = computed(() =>
+  candidates.value.map((candidate: CandidateOption) => ({
+    label: candidate.name,
+    value: candidate.id,
+  })),
+)
 
 const search = ref('')
 const statusFilter = ref('all')
@@ -144,7 +158,7 @@ async function saveAdmission(): Promise<void> {
   <div>
     <PageHeader
       title="Admission tracker"
-      description="WAEC credit mapping against institution/course choices and the AFCF Jambites handshake."
+      description="WAEC credit mapping against institution/course choices and the AFCF Jambites handshake. Only candidates with WAEC/UTME results are shown."
     >
       <template #actions>
         <UButton
@@ -206,9 +220,9 @@ async function saveAdmission(): Promise<void> {
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <p v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
-        No admission records yet. Record an admission with the institution and course to
-        map the candidate’s WAEC credits; continue the handshake at the AFCF Jambites
-        portal.
+        No admission records yet for WAEC/UTME candidates. Record an admission with the
+        institution and course to map the candidate’s WAEC credits; continue the handshake
+        at the AFCF Jambites portal.
       </p>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
@@ -309,12 +323,10 @@ async function saveAdmission(): Promise<void> {
           <UFormField label="Candidate (person)" class="sm:col-span-2">
             <EntitySelect
               v-model="formPerson"
-              :items="personOptions"
-              placeholder="Type a name to search…"
-              :loading="personPending"
-              server-search
+              :items="candidateOptions"
+              placeholder="Search a WAEC/UTME candidate…"
               class="w-full"
-              @update:search-term="onPersonSearch"
+              empty-text="No WAEC/UTME candidates found."
             />
           </UFormField>
           <UFormField label="Institution">

@@ -165,7 +165,7 @@ onMounted(() => {
   <div>
     <PageHeader
       title="Teacher's Conference"
-      description="Weekly branch Teacher's Conference — usually Saturday, occasionally Friday. Mark attendance for all Teachers and Ministers present."
+      description="Weekly branch Teacher's Conference — usually Saturday, occasionally Friday. Mark attendance for all Teachers, Ministers and Pastors present."
     >
       <template #actions>
         <UButton

@@ -577,12 +577,6 @@ const addressPinPlausible = computed(() => {
   if (!c) return false
   return c.lat >= 4 && c.lat <= 14 && c.lng >= 2.5 && c.lng <= 15.5
 })
-const addressMapEmbed = computed(() => {
-  const c = addressCoords.value
-  if (!c || !addressPinPlausible.value) return null
-  const d = 0.01
-  return `https://www.openstreetmap.org/export/embed.html?bbox=${c.lng - d},${c.lat - d},${c.lng + d},${c.lat + d}&layer=mapnik&marker=${c.lat},${c.lng}`
-})
 const addressMapsLink = computed(() => {
   const c = addressCoords.value
   const query =
@@ -911,12 +905,11 @@ async function toggleStatus(): Promise<void> {
                   />
                   <span class="min-w-0 whitespace-pre-line"
                     ><span class="sr-only">Address: </span>{{ person.address || '—' }}
-                    <span v-if="addressMapEmbed" class="mt-2 block">
-                      <iframe
-                        :src="addressMapEmbed"
-                        class="h-40 w-full rounded-lg border border-gray-200 dark:border-gray-700"
-                        loading="lazy"
-                        title="Map of this person's address"
+                    <span v-if="addressCoords && addressPinPlausible" class="mt-2 block">
+                      <MiniMap
+                        :lat="addressCoords.lat"
+                        :lng="addressCoords.lng"
+                        :label="person.address || 'Address'"
                       />
                     </span>
                     <a

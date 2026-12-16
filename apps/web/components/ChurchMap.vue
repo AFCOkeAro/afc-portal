@@ -207,6 +207,15 @@ watch(
 .afc-map-popup .leaflet-popup-content {
   margin: 12px 14px;
 }
+.leaflet-control-attribution {
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 0 4px;
+  max-width: 65vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .afc-church-pin {
   background: transparent;
   border: 0;

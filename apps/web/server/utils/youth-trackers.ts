@@ -4,6 +4,7 @@ import {
   branchNames,
   listItems,
   mergeFilters,
+  scopeFilter,
   stripHiddenMany,
   visibleFields,
   type PortalScope,
@@ -306,4 +307,77 @@ export async function resultPersonMap(
     }
   }
   return map
+}
+
+/**
+ * People whose church profile carries an education level (undergraduate or
+ * post_tertiary). The trackers merge these rows with campus_students so a
+ * person marked as an undergraduate/graduate in the church database shows
+ * up even before a separate campus-care record is created.
+ */
+export async function educationPeopleRows(
+  event: H3Event,
+  scope: PortalScope,
+  educationLevel: 'undergraduate' | 'post_tertiary',
+): Promise<Array<Record<string, unknown>>> {
+  const fields = [
+    'id',
+    'first_name',
+    'last_name',
+    'preferred_name',
+    'branch',
+    'status',
+    'education_level',
+    'institution',
+    'course_of_study',
+    'undergraduate_level',
+    'admission_year',
+    'graduation_year',
+    'post_tertiary_status',
+  ]
+  const rows = await fetchAllScoped(
+    event,
+    scope,
+    'people',
+    mergeFilters(scopeFilter(scope), { education_level: { _eq: educationLevel } }),
+    fields,
+  )
+  return stripHiddenMany(scope, 'people', rows)
+}
+
+export function personNameFromRow(row: Record<string, unknown>): string | null {
+  const preferred =
+    typeof row.preferred_name === 'string' ? row.preferred_name.trim() : ''
+  const first = typeof row.first_name === 'string' ? row.first_name.trim() : ''
+  const last = typeof row.last_name === 'string' ? row.last_name.trim() : ''
+  return preferred || [first, last].filter(Boolean).join(' ').trim() || null
+}
+
+/** Map people.undergraduate_level (100/200/...) to campus_students.level. */
+export function undergradLevelFromProfile(value: unknown): string {
+  const raw = String(value ?? '')
+    .trim()
+    .toLowerCase()
+  if (raw === '100' || raw === 'freshman') return 'freshman'
+  if (raw === '200' || raw === 'sophomore') return 'sophomore'
+  if (raw === '300' || raw === 'junior') return 'junior'
+  if (raw === '400' || raw === 'senior') return 'senior'
+  if (raw === '500' || raw === '600' || raw === 'final_year' || raw === 'final year')
+    return 'final_year'
+  return 'other'
+}
+
+/** Map people.post_tertiary_status to the campus_students.nysc_status stage. */
+export function nyscFromPostTertiaryStatus(value: unknown): string {
+  switch (String(value ?? '').trim()) {
+    case 'nysc_awaiting':
+      return 'waiting_callup'
+    case 'nysc_serving':
+      return 'serving'
+    case 'postgraduate':
+      return 'postgraduate'
+    case 'graduated':
+    default:
+      return 'not_deployed'
+  }
 }

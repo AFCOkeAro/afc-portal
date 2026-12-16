@@ -294,6 +294,13 @@ async function openRegister(classId: string): Promise<void> {
     >
       <template #actions>
         <UButton
+          to="/sunday-school/kiosk"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-clipboard-check"
+          label="Attendance kiosk"
+        />
+        <UButton
           to="/sunday-school/teachers-conference"
           color="neutral"
           variant="outline"

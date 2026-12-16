@@ -10,8 +10,8 @@ import {
 
 /**
  * Teaching workers (Sunday School, Dec 2026): only workers carrying a
- * Teacher or Minister label in people.worker_roles may be mapped as a
- * class teacher/assistant or marked at a Teacher's Conference.
+ * Teacher, Minister or Pastor label in people.worker_roles may be mapped
+ * as a class teacher/assistant or marked at a Teacher's Conference.
  */
 export function isTeachingWorker(row: Record<string, unknown>): boolean {
   const raw = row.worker_roles
@@ -20,7 +20,7 @@ export function isTeachingWorker(row: Record<string, unknown>): boolean {
     : typeof raw === 'string' && raw.trim() !== ''
       ? [raw]
       : []
-  return roles.some((label) => /teacher|minister/i.test(label))
+  return roles.some((label) => /teacher|minister|pastor/i.test(label))
 }
 
 export interface TeachingWorker {
@@ -93,11 +93,11 @@ export async function assertTeachingWorker(
     throw createError({
       statusCode: 400,
       statusMessage:
-        'Only workers labelled Teacher or Minister can teach a Sunday School class',
+        'Only workers labelled Teacher, Minister or Pastor can teach a Sunday School class',
       data: {
         code: 'not_teaching_worker',
         fields: {
-          teacher_person: 'Choose a worker labelled Teacher or Minister',
+          teacher_person: 'Choose a worker labelled Teacher, Minister or Pastor',
         },
       },
     })

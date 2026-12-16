@@ -139,8 +139,14 @@ export const WAEC_GRADES = ['A1', 'B2', 'B3', 'C4', 'C5', 'C6', 'D7', 'E8', 'F9'
 /** WAEC credit grades: A1–C6. */
 export const WAEC_CREDIT_GRADES = ['A1', 'B2', 'B3', 'C4', 'C5', 'C6'] as const
 
-export const WAEC_SUBJECT_SUGGESTIONS = [
+/**
+ * Uniform subject vocabulary shared by WAEC/UTME entry, tutors/POCs,
+ * school-leaver facilitators, timetable slots and assessments. Keep one
+ * list so every dropdown in the youth trackers offers the same subjects.
+ */
+export const YOUTH_SUBJECTS = [
   'English Language',
+  'Use of English',
   'Mathematics',
   'Biology',
   'Chemistry',
@@ -150,35 +156,63 @@ export const WAEC_SUBJECT_SUGGESTIONS = [
   'Government',
   'Literature-in-English',
   'Christian Religious Studies',
+  'Islamic Studies',
   'Civic Education',
   'Geography',
   'Commerce',
   'Financial Accounting',
   'Further Mathematics',
   'Yoruba Language',
+  'Igbo Language',
+  'French',
   'Marketing',
   'Technical Drawing',
   'Food and Nutrition',
   'Computer Studies',
-]
+  'Data Processing',
+  'Visual Art',
+  'Music',
+  'Physical and Health Education',
+  'Home Economics',
+  'Basic Electricity',
+  'Book Keeping',
+  'Office Practice',
+] as const
 
-export const UTME_SUBJECT_SUGGESTIONS = [
-  'Use of English',
-  'Mathematics',
-  'Physics',
-  'Chemistry',
-  'Biology',
-  'Economics',
-  'Government',
-  'Literature-in-English',
-  'Christian Religious Studies',
-  'Geography',
-  'Agricultural Science',
-  'Commerce',
-  'Financial Accounting',
-  'Civic Education',
-  'Yoruba',
-]
+export type YouthSubject = (typeof YOUTH_SUBJECTS)[number]
+
+/** Backwards-compatible aliases: all surfaces draw from the same list. */
+export const WAEC_SUBJECT_SUGGESTIONS: readonly string[] = YOUTH_SUBJECTS
+export const UTME_SUBJECT_SUGGESTIONS: readonly string[] = YOUTH_SUBJECTS
+
+/** Maximum subject entries allowed per exam result. */
+export const YOUTH_EXAM_MAX_SUBJECTS = {
+  waec: 9,
+  utme: 4,
+} as const
+
+/** Compulsory subject names enforced on save. */
+export const YOUTH_EXAM_COMPULSORY_SUBJECTS = {
+  waec: ['English Language', 'Mathematics'],
+  utme: ['Use of English'],
+} as const
+
+export function examMaxSubjects(exam: string): number {
+  return exam === 'utme' ? YOUTH_EXAM_MAX_SUBJECTS.utme : YOUTH_EXAM_MAX_SUBJECTS.waec
+}
+
+export function examCompulsorySubjects(exam: string): readonly string[] {
+  return exam === 'utme'
+    ? YOUTH_EXAM_COMPULSORY_SUBJECTS.utme
+    : YOUTH_EXAM_COMPULSORY_SUBJECTS.waec
+}
+
+export function isCompulsoryExamSubject(exam: string, subject: string): boolean {
+  const needle = subject.trim().toLowerCase()
+  return examCompulsorySubjects(exam).some(
+    (required) => required.toLowerCase() === needle,
+  )
+}
 
 export interface ExamSubjectRow {
   subject: string

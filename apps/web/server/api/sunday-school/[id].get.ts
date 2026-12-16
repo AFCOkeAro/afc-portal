@@ -52,6 +52,10 @@ export interface SundaySchoolClassDetail extends SundaySchoolClass {
     total_count: number
   }>
   anniversariesByMonth: number[]
+  /** Named birthday list (month/day + name only — never year or age). */
+  birthdays: Array<{ id: string; name: string; month: number; day: number }>
+  /** Named wedding-anniversary list (month/day + name only). */
+  anniversaries: Array<{ id: string; name: string; month: number; day: number }>
   enrolled: Array<{
     id: string
     display_name: string
@@ -79,12 +83,14 @@ export interface SundaySchoolClassDetail extends SundaySchoolClass {
   birthdaysByMonth: number[]
 }
 
-function monthIndex(value: unknown): number | null {
+function monthDay(value: unknown): { month: number; day: number } | null {
   if (typeof value !== 'string') return null
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
   if (!match) return null
   const month = Number(match[2])
-  return month >= 1 && month <= 12 ? month - 1 : null
+  const day = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  return { month, day }
 }
 
 /**
@@ -171,6 +177,8 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
 
   const birthdaysByMonth = new Array<number>(12).fill(0)
   const anniversariesByMonth = new Array<number>(12).fill(0)
+  const birthdays: SundaySchoolClassDetail['birthdays'] = []
+  const anniversaries: SundaySchoolClassDetail['anniversaries'] = []
 
   // Enrolled students via the join table (0151), best-effort names/ages,
   // guardian links (elementary parent visibility) and class month counts.
@@ -256,19 +264,35 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
       for (const person of people.data) {
         const guardianId = person.guardian ? String(person.guardian) : null
         const guardian = guardianId ? guardians.get(guardianId) : undefined
-        const dobMonth = monthIndex(person.date_of_birth)
-        if (dobMonth !== null)
-          birthdaysByMonth[dobMonth] = (birthdaysByMonth[dobMonth] ?? 0) + 1
-        const annivMonth = monthIndex(person.marriage_date)
-        if (annivMonth !== null) {
-          anniversariesByMonth[annivMonth] = (anniversariesByMonth[annivMonth] ?? 0) + 1
+        const personId = String(person.id)
+        const displayName =
+          String(person.preferred_name ?? '') ||
+          [person.first_name, person.last_name].filter(Boolean).join(' ') ||
+          'Unnamed'
+        const dob = monthDay(person.date_of_birth)
+        if (dob !== null) {
+          birthdaysByMonth[dob.month - 1] = (birthdaysByMonth[dob.month - 1] ?? 0) + 1
+          birthdays.push({
+            id: personId,
+            name: displayName,
+            month: dob.month,
+            day: dob.day,
+          })
+        }
+        const anniv = monthDay(person.marriage_date)
+        if (anniv !== null) {
+          anniversariesByMonth[anniv.month - 1] =
+            (anniversariesByMonth[anniv.month - 1] ?? 0) + 1
+          anniversaries.push({
+            id: personId,
+            name: displayName,
+            month: anniv.month,
+            day: anniv.day,
+          })
         }
         enrolled.push({
-          id: String(person.id),
-          display_name:
-            String(person.preferred_name ?? '') ||
-            [person.first_name, person.last_name].filter(Boolean).join(' ') ||
-            'Unnamed',
+          id: personId,
+          display_name: displayName,
           age: ageFromDob((person.date_of_birth as string | null) ?? null),
           gender: (person.gender as string | null) ?? null,
           branch_name: person.branch ? (names.get(String(person.branch)) ?? null) : null,
@@ -377,6 +401,9 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
     // Enrichment only.
   }
 
+  birthdays.sort((a, b) => a.month - b.month || a.day - b.day)
+  anniversaries.sort((a, b) => a.month - b.month || a.day - b.day)
+
   return {
     ...(row as unknown as SundaySchoolClass),
     id: String(row.id),
@@ -386,6 +413,8 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
     sessions,
     birthdaysByMonth,
     anniversariesByMonth,
+    birthdays,
+    anniversaries,
     current_year: currentYear,
     total_teachers_year: totalTeachersYear,
     classes_held_year: classesHeldYear,

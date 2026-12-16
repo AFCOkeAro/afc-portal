@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
-import { YOUTH_EXAM_BODY_LABELS, schoolLeaverGrade } from '@afc/shared'
+import {
+  COLLECTIONS,
+  YOUTH_EXAM_BODY_LABELS,
+  YOUTH_SUBJECTS,
+  schoolLeaverGrade,
+} from '@afc/shared'
+import type { ExamResultRow } from '~/types/exam'
 
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const permissions = usePermissions()
 const { personOptions, personPending, onPersonSearch } = usePersonSearch()
+
+const canCreateResult = computed(() => permissions.can(COLLECTIONS.examResults, 'create'))
+const canUpdateResult = computed(() => permissions.can(COLLECTIONS.examResults, 'update'))
 
 interface Programme {
   id: string
@@ -51,12 +61,25 @@ interface ProgressRow {
   progress_date?: string | null
   remarks?: string | null
 }
-interface Student {
+interface SchoolLeaverRow {
   id: string
-  person?: string | null
-  person_name?: string | null
-  course?: string | null
-  level?: string | null
+  person: string
+  person_name: string | null
+  branch: string | null
+  branch_name: string | null
+  education_level: string | null
+  post_secondary_status: string | null
+  post_secondary_level: string | null
+  candidate_status: string | null
+  secondary_class: string | null
+  school_status: string
+  school_status_label: string
+  institution: string | null
+  course_of_study: string | null
+  results: ExamResultRow[]
+  result_count: number
+  result_status: 'recorded' | 'missing'
+  has_result: boolean
 }
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -69,7 +92,7 @@ const { data, pending, error, refresh } = await useAsyncData(
       }),
       api.get<{ data: Slot[] }>('/api/campus/timetable', { query: { limit: 200 } }),
       api.get<{ data: ProgressRow[] }>('/api/campus/progress', { query: { limit: 200 } }),
-      api.get<{ data: Student[] }>('/api/campus/students', { query: { limit: 200 } }),
+      api.get<{ data: SchoolLeaverRow[] }>('/api/youth/trackers/school-leavers'),
     ])
     return {
       programmes: programmes.data ?? [],
@@ -85,9 +108,10 @@ const programmes = computed<Programme[]>(() => data.value?.programmes ?? [])
 const facilitators = computed<Facilitator[]>(() => data.value?.facilitators ?? [])
 const timetable = computed<Slot[]>(() => data.value?.timetable ?? [])
 const progress = computed<ProgressRow[]>(() => data.value?.progress ?? [])
-const students = computed<Student[]>(() => data.value?.students ?? [])
+const students = computed<SchoolLeaverRow[]>(() => data.value?.students ?? [])
 
 const programmeFilter = ref('all')
+const studentSearch = ref('')
 const programmeFilterOptions = computed(() => [
   { label: 'All programmes', value: 'all' },
   ...programmes.value.map((p: Programme) => ({ label: p.name, value: p.id })),
@@ -95,11 +119,17 @@ const programmeFilterOptions = computed(() => [
 const programmeOptions = computed(() =>
   programmes.value.map((p: Programme) => ({ label: p.name, value: p.id })),
 )
-const studentOptions = computed(() =>
-  students.value.map((s: Student) => ({
-    label: `${s.person_name ?? 'Student'} · ${s.course ?? 'course n/a'} · ${(s.level ?? '').replace(/_/g, ' ')}`,
-    value: s.id,
-  })),
+const filteredStudents = computed(() => {
+  const q = studentSearch.value.trim().toLowerCase()
+  return students.value.filter((row: SchoolLeaverRow) => {
+    if (!q) return true
+    const hay =
+      `${row.person_name ?? ''} ${row.branch_name ?? ''} ${row.school_status_label} ${row.institution ?? ''} ${row.course_of_study ?? ''}`.toLowerCase()
+    return hay.includes(q)
+  })
+})
+const missingResultCount = computed(
+  () => students.value.filter((row: SchoolLeaverRow) => !row.has_result).length,
 )
 const filteredFacilitators = computed(() =>
   programmeFilter.value === 'all'
@@ -119,10 +149,6 @@ const filteredProgress = computed(() =>
     : progress.value.filter((r: ProgressRow) => r.programme === programmeFilter.value),
 )
 
-function todayIso(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 function formatTime(value?: string | null): string {
   return value ? String(value).slice(0, 5) : '—'
 }
@@ -135,9 +161,35 @@ function progressGrade(row: ProgressRow): string {
 function programmeExamLabel(p: Programme): string {
   return `${YOUTH_EXAM_BODY_LABELS[p.exam] ?? p.exam}${p.year ? ` · ${p.year}` : ''}`
 }
+function examResultLabel(result: ExamResultRow): string {
+  const exam =
+    result.exam === 'utme'
+      ? 'UTME'
+      : (YOUTH_EXAM_BODY_LABELS[result.exam_body ?? 'waec'] ??
+        result.exam_body ??
+        'O’Level')
+  return `${exam}${result.exam_year ? ` · ${result.exam_year}` : ''} · ${result.status}`
+}
 
 const notice = ref('')
 const actionError = ref('')
+
+/* ---------------- result modal (WAEC/UTME, prefilled candidate) ---------------- */
+const resultModalOpen = ref(false)
+const resultEditing = ref<ExamResultRow | null>(null)
+const resultLockedPerson = ref<{ id: string; name?: string | null } | null>(null)
+
+function openRecordResult(row: SchoolLeaverRow): void {
+  resultEditing.value = null
+  resultLockedPerson.value = { id: row.person, name: row.person_name }
+  resultModalOpen.value = true
+}
+
+function openEditResult(result: ExamResultRow): void {
+  resultEditing.value = result
+  resultLockedPerson.value = null
+  resultModalOpen.value = true
+}
 
 /* ---------------- create programme ---------------- */
 const showProgramme = ref(false)
@@ -177,12 +229,25 @@ async function saveProgramme(): Promise<void> {
 }
 
 /* ---------------- add facilitator ---------------- */
+const subjectOptions = YOUTH_SUBJECTS.map((subject: string) => ({
+  label: subject,
+  value: subject,
+}))
+const optionalSubjectOptions = computed(() => [
+  { label: 'Not set', value: '__none__' },
+  ...subjectOptions,
+])
+const requiredSubjectOptions = computed(() => [
+  { label: 'Select subject…', value: '__none__' },
+  ...subjectOptions,
+])
+
 const showFacilitator = ref(false)
 const facilitatorSaving = ref(false)
 const facilitatorForm = ref({
   person: '',
   programme: '',
-  subject: '',
+  subject: '__none__',
   call_status: 'registered',
 })
 async function saveFacilitator(): Promise<void> {
@@ -196,14 +261,17 @@ async function saveFacilitator(): Promise<void> {
     await api.post('/api/campus/facilitators', {
       person: facilitatorForm.value.person,
       programme: facilitatorForm.value.programme,
-      subject: facilitatorForm.value.subject.trim() || null,
+      subject:
+        facilitatorForm.value.subject === '__none__'
+          ? null
+          : facilitatorForm.value.subject,
       call_status: facilitatorForm.value.call_status,
     })
     showFacilitator.value = false
     facilitatorForm.value = {
       person: '',
       programme: '',
-      subject: '',
+      subject: '__none__',
       call_status: 'registered',
     }
     notice.value = 'Facilitator added.'
@@ -221,7 +289,7 @@ const showSlot = ref(false)
 const slotSaving = ref(false)
 const slotForm = ref({
   programme: '',
-  subject: '',
+  subject: '__none__',
   facilitator: '',
   day_of_week: 'saturday',
   start_time: '',
@@ -230,15 +298,15 @@ const slotForm = ref({
 })
 async function saveSlot(): Promise<void> {
   actionError.value = ''
-  if (!slotForm.value.programme || !slotForm.value.subject.trim()) {
-    actionError.value = 'Choose a programme and enter a subject.'
+  if (!slotForm.value.programme || slotForm.value.subject === '__none__') {
+    actionError.value = 'Choose a programme and a subject from the list.'
     return
   }
   slotSaving.value = true
   try {
     await api.post('/api/campus/timetable', {
       programme: slotForm.value.programme,
-      subject: slotForm.value.subject.trim(),
+      subject: slotForm.value.subject,
       facilitator: slotForm.value.facilitator || null,
       day_of_week: slotForm.value.day_of_week,
       start_time: slotForm.value.start_time || null,
@@ -248,7 +316,7 @@ async function saveSlot(): Promise<void> {
     showSlot.value = false
     slotForm.value = {
       programme: '',
-      subject: '',
+      subject: '__none__',
       facilitator: '',
       day_of_week: 'saturday',
       start_time: '',
@@ -261,56 +329,6 @@ async function saveSlot(): Promise<void> {
     actionError.value = cause instanceof Error ? cause.message : 'Could not add slot'
   } finally {
     slotSaving.value = false
-  }
-}
-
-/* ---------------- record school-leaver result ---------------- */
-const showResult = ref(false)
-const resultSaving = ref(false)
-const resultForm = ref({
-  campus_student: '',
-  programme: '',
-  assessment: '',
-  score: '',
-  max_score: '100',
-  progress_date: todayIso(),
-  remarks: '',
-})
-async function saveResult(): Promise<void> {
-  actionError.value = ''
-  if (!resultForm.value.campus_student || !resultForm.value.programme) {
-    actionError.value = 'Choose the student and the coaching programme.'
-    return
-  }
-  resultSaving.value = true
-  try {
-    await api.post('/api/campus/progress', {
-      campus_student: resultForm.value.campus_student,
-      person: null,
-      programme: resultForm.value.programme,
-      assessment: resultForm.value.assessment.trim() || null,
-      score: resultForm.value.score === '' ? null : Number(resultForm.value.score),
-      max_score:
-        resultForm.value.max_score === '' ? null : Number(resultForm.value.max_score),
-      progress_date: resultForm.value.progress_date || null,
-      remarks: resultForm.value.remarks.trim() || null,
-    })
-    showResult.value = false
-    resultForm.value = {
-      campus_student: '',
-      programme: '',
-      assessment: '',
-      score: '',
-      max_score: '100',
-      progress_date: todayIso(),
-      remarks: '',
-    }
-    notice.value = 'Result recorded.'
-    await refresh()
-  } catch (cause) {
-    actionError.value = cause instanceof Error ? cause.message : 'Could not save result'
-  } finally {
-    resultSaving.value = false
   }
 }
 
@@ -334,7 +352,7 @@ const examOptions = [
   <div>
     <PageHeader
       title="School Leavers"
-      description="Facilitators, coaching programmes, timetable and results tracker (subject + score/grade) for school leavers waiting on admission or preparing for WAEC/UTME."
+      description="School-leaver candidates from the church database (post-secondary awaiting result / processing admission), their WAEC/UTME result status, plus coaching programmes, facilitators, timetable and assessments."
     >
       <template #actions>
         <UButton
@@ -359,13 +377,6 @@ const examOptions = [
           label="Timetable slot"
           @click="showSlot = true"
         />
-        <UButton
-          size="sm"
-          color="primary"
-          icon="i-lucide-clipboard-plus"
-          label="Record result"
-          @click="showResult = true"
-        />
       </template>
     </PageHeader>
     <SectionHubTabs group="youth" active="/youth/trackers" />
@@ -388,6 +399,133 @@ const examOptions = [
       title="Could not save"
       :description="actionError"
     />
+
+    <UCard class="mb-4">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold">
+            School-leaver candidates ({{ students.length }})
+          </h2>
+          <div class="flex flex-wrap items-center gap-2">
+            <UBadge v-if="missingResultCount > 0" color="warning" variant="subtle">
+              {{ missingResultCount }} result{{ missingResultCount === 1 ? '' : 's' }}
+              missing
+            </UBadge>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              to="/youth/trackers/exams"
+              icon="i-lucide-award"
+              label="Open exams tracker"
+            />
+          </div>
+        </div>
+      </template>
+      <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
+        Source: church People profiles with Education level = Post Secondary or
+        post-secondary status Awaiting result / Processing admission (plus completed
+        secondary youth profiles). This is a filtered school-leaver list, not the entire
+        church directory. Each row shows whether a WAEC/UTME result exists; Record result
+        opens the exam form already tied to that candidate.
+      </p>
+      <UInput
+        v-model="studentSearch"
+        icon="i-lucide-search"
+        placeholder="Search school leaver, branch, status, school…"
+        aria-label="Search school-leaver candidates"
+        class="mb-3 max-w-md"
+      />
+      <div v-if="pending" class="flex justify-center py-6">
+        <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-gray-400" />
+      </div>
+      <p v-else-if="filteredStudents.length === 0" class="py-3 text-sm text-gray-500">
+        No school-leaver candidates match. Candidates appear from People profiles where
+        Education level is Post Secondary, or from youth profiles with a secondary
+        candidate status / completed secondary class.
+      </p>
+      <div v-else class="overflow-x-auto">
+        <table class="min-w-full text-left text-sm">
+          <thead>
+            <tr class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
+              <th class="px-2 py-1.5 font-medium">Candidate</th>
+              <th class="px-2 py-1.5 font-medium">Branch</th>
+              <th class="px-2 py-1.5 font-medium">School status</th>
+              <th class="px-2 py-1.5 font-medium">Result status</th>
+              <th class="px-2 py-1.5 font-medium">Action</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+            <tr
+              v-for="(r, i) in filteredStudents"
+              :key="r.person"
+              :class="i % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
+            >
+              <td class="px-2 py-2 font-medium">
+                <NuxtLink
+                  :to="`/people/${r.person}`"
+                  class="text-gray-900 hover:text-primary-600 dark:text-white"
+                >
+                  {{ r.person_name ?? 'Unnamed' }}
+                </NuxtLink>
+                <p
+                  v-if="r.institution || r.course_of_study"
+                  class="text-xs text-gray-500"
+                >
+                  {{ [r.institution, r.course_of_study].filter(Boolean).join(' · ') }}
+                </p>
+              </td>
+              <td class="px-2 py-2 text-gray-600 dark:text-gray-300">
+                {{ r.branch_name ?? '—' }}
+              </td>
+              <td class="px-2 py-2">
+                <UBadge color="neutral" variant="subtle">
+                  {{ r.school_status_label }}
+                </UBadge>
+              </td>
+              <td class="px-2 py-2">
+                <div class="flex flex-wrap items-center gap-1">
+                  <UBadge :color="r.has_result ? 'success' : 'warning'" variant="subtle">
+                    {{ r.has_result ? 'Result recorded' : 'Result missing' }}
+                  </UBadge>
+                  <UBadge
+                    v-for="result in r.results"
+                    :key="result.id"
+                    color="info"
+                    variant="subtle"
+                  >
+                    {{ examResultLabel(result) }}
+                  </UBadge>
+                </div>
+              </td>
+              <td class="px-2 py-2">
+                <div class="flex flex-wrap gap-1">
+                  <UButton
+                    v-if="!r.has_result && canCreateResult"
+                    size="xs"
+                    color="primary"
+                    variant="soft"
+                    icon="i-lucide-clipboard-plus"
+                    label="Record result"
+                    @click="openRecordResult(r)"
+                  />
+                  <UButton
+                    v-else-if="r.has_result && canUpdateResult"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-pencil"
+                    label="Edit result"
+                    @click="openEditResult(r.results[0]!)"
+                  />
+                  <span v-else class="text-xs text-gray-400">View only</span>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </UCard>
 
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <USelect
@@ -428,7 +566,8 @@ const examOptions = [
           </div>
         </template>
         <p v-if="programmes.length === 0" class="text-sm text-gray-500">
-          No coaching programmes yet. Add one above.
+          No coaching programmes yet. This list comes from the campus coaching_programmes
+          register (not the general church list) — add one with the Programme button.
         </p>
         <ul v-else class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
           <li
@@ -451,7 +590,8 @@ const examOptions = [
           </h2>
         </template>
         <p v-if="filteredFacilitators.length === 0" class="text-sm text-gray-500">
-          No facilitators registered.
+          No facilitators registered for this programme yet. Choose a person from the
+          church database and link them to a coaching programme.
         </p>
         <div v-else class="overflow-x-auto">
           <table class="min-w-full text-left text-sm">
@@ -524,18 +664,21 @@ const examOptions = [
 
       <UCard class="lg:col-span-2">
         <template #header>
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold">Results tracker — subject + score/grade</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold">
+              Coaching assessment tracker — subject + score/grade
+            </h2>
             <span class="text-xs text-gray-500"
-              >{{ filteredProgress.length }} result{{
+              >{{ filteredProgress.length }} assessment{{
                 filteredProgress.length === 1 ? '' : 's'
               }}</span
             >
           </div>
         </template>
         <p v-if="filteredProgress.length === 0" class="text-sm text-gray-500">
-          No results recorded yet. Use “Record result” to capture a subject score and
-          grade.
+          No coaching assessments recorded yet. Use “Progress & reports” to record subject
+          scores/grades; WAEC/UTME results live on each candidate row above and in the
+          exams tracker.
         </p>
         <div v-else class="overflow-x-auto">
           <table class="min-w-full text-left text-sm">
@@ -642,7 +785,11 @@ const examOptions = [
             />
           </UFormField>
           <UFormField label="Subject">
-            <UInput v-model="facilitatorForm.subject" class="w-full" />
+            <USelect
+              v-model="facilitatorForm.subject"
+              :items="optionalSubjectOptions"
+              class="w-full"
+            />
           </UFormField>
           <UFormField label="Call status">
             <USelect
@@ -688,7 +835,11 @@ const examOptions = [
             />
           </UFormField>
           <UFormField label="Subject">
-            <UInput v-model="slotForm.subject" class="w-full" />
+            <USelect
+              v-model="slotForm.subject"
+              :items="requiredSubjectOptions"
+              class="w-full"
+            />
           </UFormField>
           <UFormField label="Facilitator (optional)" class="sm:col-span-2">
             <EntitySelect
@@ -733,90 +884,11 @@ const examOptions = [
       </template>
     </UModal>
 
-    <!-- RESULT MODAL -->
-    <UModal
-      v-model:open="showResult"
-      title="Record school-leaver result"
-      :dismissible="false"
-    >
-      <template #body>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField label="Student" class="sm:col-span-2">
-            <USelect
-              v-model="resultForm.campus_student"
-              :items="studentOptions"
-              placeholder="Choose a student"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Programme">
-            <USelect
-              v-model="resultForm.programme"
-              :items="programmeOptions"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Subject / assessment">
-            <UInput
-              v-model="resultForm.assessment"
-              class="w-full"
-              placeholder="Mathematics"
-            />
-          </UFormField>
-          <UFormField label="Score">
-            <UInput
-              v-model="resultForm.score"
-              type="number"
-              min="0"
-              step="0.01"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Max score">
-            <UInput
-              v-model="resultForm.max_score"
-              type="number"
-              min="1"
-              step="0.01"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Grade">
-            <UInput
-              :model-value="
-                schoolLeaverGrade(
-                  resultForm.score === '' ? null : Number(resultForm.score),
-                  resultForm.max_score === '' ? null : Number(resultForm.max_score),
-                ) || '—'
-              "
-              disabled
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Date">
-            <UInput v-model="resultForm.progress_date" type="date" class="w-full" />
-          </UFormField>
-          <UFormField label="Remarks" class="sm:col-span-2">
-            <UInput v-model="resultForm.remarks" class="w-full" />
-          </UFormField>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            label="Cancel"
-            @click="showResult = false"
-          />
-          <UButton
-            icon="i-lucide-save"
-            label="Save result"
-            :loading="resultSaving"
-            @click="saveResult"
-          />
-        </div>
-      </template>
-    </UModal>
+    <ExamResultModal
+      v-model:open="resultModalOpen"
+      :result="resultEditing"
+      :locked-person="resultLockedPerson"
+      @saved="refresh()"
+    />
   </div>
 </template>

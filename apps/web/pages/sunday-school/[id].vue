@@ -233,6 +233,28 @@ const genderOptions = [
 ]
 const savingClass = ref(false)
 const editError = ref('')
+const showEditClass = ref(false)
+
+function loadEditForm(): void {
+  const value = classRow.value
+  if (!value) return
+  editLoaded.value = true
+  editForm.value = {
+    class_name: value.class_name,
+    level: value.level ?? 'elementary',
+    age_min: value.age_min != null ? String(value.age_min) : '',
+    age_max: value.age_max != null ? String(value.age_max) : '',
+    language: value.language ?? 'english',
+    gender: value.gender ?? 'all',
+    status: value.status ?? 'active',
+  }
+}
+
+function openEditClass(): void {
+  loadEditForm()
+  editError.value = ''
+  showEditClass.value = true
+}
 async function saveClass(): Promise<void> {
   savingClass.value = true
   editError.value = ''
@@ -248,6 +270,7 @@ async function saveClass(): Promise<void> {
       status: editForm.value.status,
     })
     await refresh()
+    showEditClass.value = false
   } catch (error) {
     editError.value = (error as Error).message
   } finally {
@@ -270,12 +293,44 @@ const MONTHS = [
   'Nov',
   'Dec',
 ]
-const maxBirthdays = computed(() =>
-  Math.max(1, ...(classRow.value?.birthdaysByMonth ?? []).map(Number)),
+const attendanceTrend = computed<SundaySchoolClassDetail['attendanceHistory']>(() =>
+  [...(classRow.value?.attendanceHistory ?? [])].reverse(),
 )
-const maxAnniversaries = computed(() =>
-  Math.max(1, ...(classRow.value?.anniversariesByMonth ?? []).map(Number)),
+const trendLabels = computed(() =>
+  attendanceTrend.value.map((row: SundaySchoolClassDetail['attendanceHistory'][number]) =>
+    formatShortDate(row.service_date),
+  ),
 )
+const trendSeries = computed(() => [
+  {
+    label: 'Present',
+    values: attendanceTrend.value.map(
+      (row: SundaySchoolClassDetail['attendanceHistory'][number]) =>
+        Number(row.present_count ?? 0),
+    ),
+    accent: 'blue' as const,
+  },
+  {
+    label: 'Enrolled',
+    values: attendanceTrend.value.map(
+      (row: SundaySchoolClassDetail['attendanceHistory'][number]) =>
+        Number(row.total_count ?? 0),
+    ),
+    accent: 'slate' as const,
+    dashed: true,
+  },
+])
+
+function formatShortDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+function formatMonthDay(month: number, day: number): string {
+  return `${day} ${MONTHS[month - 1] ?? month}`
+}
 
 function personName(row: PersonRow): string {
   return (
@@ -296,9 +351,27 @@ function formatDate(value: string | null | undefined): string {
   <div>
     <PageHeader
       :title="classRow?.class_name || 'Sunday School class'"
-      description="Scoped class: stats, students from the branch people pool, birthdays by month, and recent Sunday School sessions."
+      description="Scoped class: stats, enrolled students, attendance trend over time, birthdays/anniversaries and recent Sunday School sessions."
     >
       <template #actions>
+        <UButton
+          to="/sunday-school"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-arrow-left"
+          label="All classes"
+        />
+        <PermissionGate :collection="COLLECTIONS.sundaySchoolClasses" action="update">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            icon="i-lucide-pencil"
+            label="Edit class"
+            @click="openEditClass"
+          />
+        </PermissionGate>
         <UButton
           color="neutral"
           variant="ghost"
@@ -529,8 +602,16 @@ function formatDate(value: string | null | undefined): string {
 
           <UCard>
             <template #header>
-              <h2 class="font-semibold">Attendance history</h2>
+              <h2 class="font-semibold">Attendance trend &amp; history</h2>
             </template>
+            <div v-if="attendanceTrend.length > 0" class="mb-5">
+              <h3
+                class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
+              >
+                Attendance over time — present vs enrolled
+              </h3>
+              <TrendChart :labels="trendLabels" :series="trendSeries" :height="190" />
+            </div>
             <p
               v-if="(classRow.attendanceHistory ?? []).length === 0"
               class="text-sm text-gray-500"
@@ -570,75 +651,68 @@ function formatDate(value: string | null | undefined): string {
 
           <UCard>
             <template #header>
-              <h2 class="font-semibold">Birthdays &amp; anniversaries by month</h2>
+              <h2 class="font-semibold">Birthdays &amp; anniversaries</h2>
             </template>
             <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
-              Month counts for this class — no dates, years, or ages.
+              Enrolled class members, sorted by day and month. Only the day and month are
+              shown — never birth year or age.
             </p>
             <div class="grid gap-4 sm:grid-cols-2">
               <div>
                 <h3
-                  class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                  class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500"
                 >
-                  Birthdays
+                  Birthdays ({{ classRow.birthdays?.length ?? 0 }})
                 </h3>
-                <div
-                  class="flex items-end gap-1"
-                  role="img"
-                  aria-label="Birthdays by month bar chart"
+                <ul
+                  v-if="(classRow.birthdays ?? []).length > 0"
+                  class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
                 >
-                  <div
-                    v-for="(count, index) in classRow.birthdaysByMonth ?? []"
-                    :key="index"
-                    class="flex-1 text-center"
+                  <li
+                    v-for="item in classRow.birthdays"
+                    :key="`birthday-${item.id}`"
+                    class="flex items-center justify-between gap-2 py-1.5"
                   >
-                    <div
-                      class="mx-auto w-full max-w-6 rounded-t bg-primary-400"
-                      :style="{
-                        height: `${Math.max(4, Math.round((Number(count) / maxBirthdays) * 72))}px`,
-                      }"
-                      :title="`${MONTHS[index]}: ${count}`"
-                    />
-                    <p class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
-                      {{ MONTHS[index] }}
-                    </p>
-                    <p class="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">
-                      {{ count }}
-                    </p>
-                  </div>
-                </div>
+                    <NuxtLink
+                      :to="`/people/${item.id}`"
+                      class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                    >
+                      {{ item.name }}
+                    </NuxtLink>
+                    <span class="text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                      {{ formatMonthDay(item.month, item.day) }}
+                    </span>
+                  </li>
+                </ul>
+                <p v-else class="text-sm text-gray-500">No birthdays on record.</p>
               </div>
               <div>
                 <h3
-                  class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                  class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500"
                 >
-                  Anniversaries
+                  Anniversaries ({{ classRow.anniversaries?.length ?? 0 }})
                 </h3>
-                <div
-                  class="flex items-end gap-1"
-                  role="img"
-                  aria-label="Wedding anniversaries by month bar chart"
+                <ul
+                  v-if="(classRow.anniversaries ?? []).length > 0"
+                  class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
                 >
-                  <div
-                    v-for="(count, index) in classRow.anniversariesByMonth ?? []"
-                    :key="index"
-                    class="flex-1 text-center"
+                  <li
+                    v-for="item in classRow.anniversaries"
+                    :key="`anniversary-${item.id}`"
+                    class="flex items-center justify-between gap-2 py-1.5"
                   >
-                    <div
-                      class="mx-auto w-full max-w-6 rounded-t bg-emerald-400"
-                      :style="{
-                        height: `${Math.max(4, Math.round((Number(count) / maxAnniversaries) * 72))}px`,
-                      }"
-                      :title="`${MONTHS[index]}: ${count}`"
-                    />
-                    <p class="mt-1 text-[10px] text-gray-500 dark:text-gray-400">
-                      {{ MONTHS[index] }}
-                    </p>
-                    <p class="text-[10px] tabular-nums text-gray-500 dark:text-gray-400">
-                      {{ count }}
-                    </p>
-                  </div>
-                </div>
+                    <NuxtLink
+                      :to="`/people/${item.id}`"
+                      class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                    >
+                      {{ item.name }}
+                    </NuxtLink>
+                    <span class="text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                      {{ formatMonthDay(item.month, item.day) }}
+                    </span>
+                  </li>
+                </ul>
+                <p v-else class="text-sm text-gray-500">No anniversaries on record.</p>
               </div>
             </div>
           </UCard>
@@ -705,98 +779,6 @@ function formatDate(value: string | null | undefined): string {
 
           <UCard>
             <template #header>
-              <h2 class="font-semibold">Edit class</h2>
-            </template>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <UFormField label="Class name">
-                <UInput
-                  v-model="editForm.class_name"
-                  class="w-full"
-                  aria-label="Class name"
-                />
-              </UFormField>
-              <UFormField label="Section">
-                <USelect
-                  v-model="editForm.level"
-                  :items="levelOptions"
-                  class="w-full"
-                  aria-label="Class section"
-                />
-              </UFormField>
-              <UFormField label="Age from">
-                <UInput
-                  v-model="editForm.age_min"
-                  type="number"
-                  min="0"
-                  max="120"
-                  class="w-full"
-                  aria-label="Minimum age"
-                />
-              </UFormField>
-              <UFormField label="Age to">
-                <UInput
-                  v-model="editForm.age_max"
-                  type="number"
-                  min="0"
-                  max="120"
-                  class="w-full"
-                  aria-label="Maximum age"
-                />
-              </UFormField>
-              <UFormField label="Language">
-                <USelect
-                  v-model="editForm.language"
-                  :items="languageOptions"
-                  class="w-full"
-                  aria-label="Teaching language"
-                />
-              </UFormField>
-              <UFormField label="Audience">
-                <USelect
-                  v-model="editForm.gender"
-                  :items="genderOptions"
-                  class="w-full"
-                  aria-label="Class audience"
-                />
-              </UFormField>
-              <UFormField label="Status">
-                <USelect
-                  v-model="editForm.status"
-                  :items="[
-                    { label: 'Active', value: 'active' },
-                    { label: 'Inactive', value: 'inactive' },
-                  ]"
-                  class="w-full"
-                  aria-label="Class status"
-                />
-              </UFormField>
-            </div>
-            <UAlert
-              v-if="editError"
-              class="mt-3"
-              color="error"
-              variant="subtle"
-              title="Could not save the class"
-              :description="editError"
-            />
-            <div class="mt-3">
-              <PermissionGate
-                :collection="COLLECTIONS.sundaySchoolClasses"
-                action="update"
-              >
-                <UButton
-                  label="Save class"
-                  icon="i-lucide-save"
-                  :loading="savingClass"
-                  :disabled="!editLoaded"
-                  @click="saveClass"
-                />
-              </PermissionGate>
-            </div>
-          </UCard>
-
-          <UCard>
-            <template #header>
               <h2 class="font-semibold">Sunday registers</h2>
             </template>
             <ul v-if="classRegisters.length > 0" class="space-y-2 text-sm">
@@ -859,6 +841,105 @@ function formatDate(value: string | null | undefined): string {
           </UCard>
         </div>
       </div>
+
+      <UModal
+        v-model:open="showEditClass"
+        title="Edit class"
+        description="Placement (branch/zone/area) is immutable here; name, section, age band, language, audience and status are editable."
+        :dismissible="false"
+      >
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Class name">
+              <UInput
+                v-model="editForm.class_name"
+                class="w-full"
+                aria-label="Class name"
+              />
+            </UFormField>
+            <UFormField label="Section">
+              <USelect
+                v-model="editForm.level"
+                :items="levelOptions"
+                class="w-full"
+                aria-label="Class section"
+              />
+            </UFormField>
+            <UFormField label="Age from">
+              <UInput
+                v-model="editForm.age_min"
+                type="number"
+                min="0"
+                max="120"
+                class="w-full"
+                aria-label="Minimum age"
+              />
+            </UFormField>
+            <UFormField label="Age to">
+              <UInput
+                v-model="editForm.age_max"
+                type="number"
+                min="0"
+                max="120"
+                class="w-full"
+                aria-label="Maximum age"
+              />
+            </UFormField>
+            <UFormField label="Language">
+              <USelect
+                v-model="editForm.language"
+                :items="languageOptions"
+                class="w-full"
+                aria-label="Teaching language"
+              />
+            </UFormField>
+            <UFormField label="Audience">
+              <USelect
+                v-model="editForm.gender"
+                :items="genderOptions"
+                class="w-full"
+                aria-label="Class audience"
+              />
+            </UFormField>
+            <UFormField label="Status">
+              <USelect
+                v-model="editForm.status"
+                :items="[
+                  { label: 'Active', value: 'active' },
+                  { label: 'Inactive', value: 'inactive' },
+                ]"
+                class="w-full"
+                aria-label="Class status"
+              />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="editError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not save the class"
+            :description="editError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showEditClass = false"
+            />
+            <UButton
+              label="Save class"
+              icon="i-lucide-save"
+              :loading="savingClass"
+              :disabled="!editLoaded"
+              @click="saveClass"
+            />
+          </div>
+        </template>
+      </UModal>
 
       <UModal
         v-model:open="showParent"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
+import { COLLECTIONS, YOUTH_SUBJECTS } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -36,7 +36,7 @@ const formError = ref<string | null>(null)
 const clashWarning = ref<string | null>(null)
 
 const form = reactive({
-  subject: '',
+  subject: '__none__',
   day_of_week: 'saturday',
   start_time: '',
   end_time: '',
@@ -59,6 +59,10 @@ const dayOptions = [
 ]
 
 const formDayOptions = dayOptions.filter((option) => option.value !== 'all')
+const subjectOptions = [
+  { label: 'Select subject…', value: '__none__' },
+  ...YOUTH_SUBJECTS.map((subject: string) => ({ label: subject, value: subject })),
+]
 
 const query = computed(() => ({
   ...(programmeId.value ? { programme: programmeId.value } : {}),
@@ -114,6 +118,10 @@ function exportSlotsCsv(): void {
 
 async function saveSlot() {
   if (!programmeId.value) return
+  if (!form.subject || form.subject === '__none__') {
+    formError.value = 'Choose a subject from the list.'
+    return
+  }
   saving.value = true
   formError.value = null
   clashWarning.value = null
@@ -132,7 +140,7 @@ async function saveSlot() {
     if (response.meta.clash_count > 0) {
       clashWarning.value = `Saved with ${response.meta.clash_count} clash${response.meta.clash_count === 1 ? '' : 'es'} flagged — same facilitator or location, overlapping times. The coordinator decides.`
     }
-    form.subject = ''
+    form.subject = '__none__'
     form.start_time = ''
     form.end_time = ''
     form.location = ''
@@ -177,12 +185,7 @@ async function saveSlot() {
       <template #body>
         <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveSlot">
           <UFormField label="Subject" required>
-            <UInput
-              v-model="form.subject"
-              placeholder="Mathematics"
-              required
-              class="w-full"
-            />
+            <USelect v-model="form.subject" :items="subjectOptions" class="w-full" />
           </UFormField>
           <UFormField label="Day">
             <USelect v-model="form.day_of_week" :items="formDayOptions" class="w-full" />
