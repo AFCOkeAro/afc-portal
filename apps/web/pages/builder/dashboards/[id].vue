@@ -22,6 +22,16 @@ interface Widget {
   span: 1 | 2
   section?: string | null
   tab?: string | null
+  x?: number | null
+  y?: number | null
+  w?: number | null
+  h?: number | null
+}
+interface CellLayout {
+  x: number
+  y: number
+  w: number
+  h: number
 }
 interface TabDef {
   id: string
@@ -133,7 +143,20 @@ function hydrate(d: DashboardDoc): void {
     span: w.span === 2 ? 2 : 1,
     section: w.section ?? null,
     tab: w.tab ?? null,
+    x: typeof w.x === 'number' ? w.x : null,
+    y: typeof w.y === 'number' ? w.y : null,
+    w: typeof w.w === 'number' ? w.w : null,
+    h: typeof w.h === 'number' ? w.h : null,
   }))
+  if (
+    items.value.some(
+      (w: Widget) => w.x == null || w.y == null || w.w == null || w.h == null,
+    )
+  ) {
+    autoPackLayout(items.value)
+  } else {
+    settleLayout(items.value)
+  }
   filtersCfg.value = (cfg.filters ?? []).map((f: FilterDef) => ({
     id: f.id,
     key: f.key,
@@ -152,6 +175,171 @@ function hydrate(d: DashboardDoc): void {
     activeTab.value = tabs.value[0]?.id ?? ''
   }
 }
+
+/* ---------------- 12-column grid layout (drag & resize) ---------------- */
+
+const GRID_COLS = 12
+const ROW_UNIT_PX = 64
+const GAP_PX = 16
+const gridRef = ref<HTMLElement | null>(null)
+
+function layoutOf(w: Widget): CellLayout {
+  const width = Math.min(
+    GRID_COLS,
+    Math.max(2, Math.round(w.w ?? (w.span === 2 ? 12 : 6))),
+  )
+  const height = Math.min(8, Math.max(2, Math.round(w.h ?? 4)))
+  const x = Math.min(Math.max(0, Math.round(w.x ?? 0)), GRID_COLS - width)
+  const y = Math.max(0, Math.round(w.y ?? 0))
+  return { x, y, w: width, h: height }
+}
+
+function applyLayout(w: Widget, l: CellLayout): void {
+  w.x = l.x
+  w.y = l.y
+  w.w = l.w
+  w.h = l.h
+  w.span = l.w >= 7 ? 2 : 1
+}
+
+function overlaps(a: CellLayout, b: CellLayout): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+}
+
+/** Resolve overlaps by pushing colliding widgets down (moved stays put). */
+function settleLayout(list: Widget[], movedId?: string): void {
+  const placed: CellLayout[] = []
+  const moved = movedId ? list.find((w: Widget) => w.id === movedId) : null
+  const ordered = [...list].sort((a: Widget, b: Widget) => {
+    const la = layoutOf(a)
+    const lb = layoutOf(b)
+    return la.y - lb.y || la.x - lb.x
+  })
+  const order = moved
+    ? [moved, ...ordered.filter((w: Widget) => w.id !== moved.id)]
+    : ordered
+  for (const w of order) {
+    const base = layoutOf(w)
+    let y = base.y
+    let guard = 0
+    while (placed.some((p: CellLayout) => overlaps(p, { ...base, y })) && guard < 400) {
+      const hit = [...placed]
+        .filter((p: CellLayout) => overlaps(p, { ...base, y }))
+        .sort((a: CellLayout, b: CellLayout) => b.y - a.y)[0]
+      y = hit ? hit.y + hit.h : y + 1
+      guard += 1
+    }
+    const settled = { ...base, y }
+    applyLayout(w, settled)
+    placed.push(settled)
+  }
+}
+
+/** Shelf-pack every widget from scratch (used for new/migrated dashboards). */
+function autoPackLayout(list: Widget[]): void {
+  let x = 0
+  let y = 0
+  let rowH = 0
+  for (const w of list) {
+    const l = layoutOf(w)
+    if (x + l.w > GRID_COLS) {
+      x = 0
+      y += rowH
+      rowH = 0
+    }
+    applyLayout(w, { x, y, w: l.w, h: l.h })
+    x += l.w
+    rowH = Math.max(rowH, l.h)
+    if (x >= GRID_COLS) {
+      x = 0
+      y += rowH
+      rowH = 0
+    }
+  }
+}
+
+function cellStyle(l: CellLayout): Record<string, string> {
+  return {
+    gridColumn: `${l.x + 1} / span ${l.w}`,
+    gridRow: `${l.y + 1} / span ${l.h}`,
+    minHeight: `${l.h * ROW_UNIT_PX + (l.h - 1) * GAP_PX}px`,
+  }
+}
+
+interface DragState {
+  id: string
+  mode: 'move' | 'resize'
+  startX: number
+  startY: number
+  orig: CellLayout
+  snapshot: Array<{ id: string; layout: CellLayout }>
+}
+let dragState: DragState | null = null
+
+function snapshotLayouts(): Array<{ id: string; layout: CellLayout }> {
+  return items.value.map((w: Widget) => ({ id: w.id, layout: layoutOf(w) }))
+}
+
+function onGridPointerMove(ev: PointerEvent): void {
+  if (!dragState || !gridRef.value) return
+  const rect = gridRef.value.getBoundingClientRect()
+  const colWidth = (rect.width + GAP_PX) / GRID_COLS
+  const rowHeight = ROW_UNIT_PX + GAP_PX
+  const dx = ev.clientX - dragState.startX
+  const dy = ev.clientY - dragState.startY
+  for (const snap of dragState.snapshot) {
+    const w = items.value.find((x: Widget) => x.id === snap.id)
+    if (w) applyLayout(w, snap.layout)
+  }
+  const target = items.value.find((w: Widget) => w.id === dragState!.id)
+  if (!target) return
+  const orig = dragState.orig
+  if (dragState.mode === 'move') {
+    const nx = Math.min(
+      Math.max(0, orig.x + Math.round(dx / colWidth)),
+      GRID_COLS - orig.w,
+    )
+    const ny = Math.max(0, orig.y + Math.round(dy / rowHeight))
+    applyLayout(target, { ...orig, x: nx, y: ny })
+  } else {
+    const nw = Math.min(
+      Math.max(2, orig.w + Math.round(dx / colWidth)),
+      GRID_COLS - orig.x,
+    )
+    const nh = Math.min(Math.max(2, orig.h + Math.round(dy / rowHeight)), 8)
+    applyLayout(target, { ...orig, w: nw, h: nh })
+  }
+  settleLayout(items.value, dragState.id)
+}
+
+function endGridDrag(): void {
+  dragState = null
+  if (import.meta.client) {
+    window.removeEventListener('pointermove', onGridPointerMove)
+    window.removeEventListener('pointerup', endGridDrag)
+  }
+}
+
+function startGridDrag(ev: PointerEvent, w: Widget, mode: 'move' | 'resize'): void {
+  if (!editing.value || ev.button !== 0) return
+  ev.preventDefault()
+  dragState = {
+    id: w.id,
+    mode,
+    startX: ev.clientX,
+    startY: ev.clientY,
+    orig: layoutOf(w),
+    snapshot: snapshotLayouts(),
+  }
+  window.addEventListener('pointermove', onGridPointerMove)
+  window.addEventListener('pointerup', endGridDrag)
+}
+
+function tidyLayout(): void {
+  autoPackLayout(items.value)
+}
+
+onBeforeUnmount(() => endGridDrag())
 
 watch(
   dashData,
@@ -444,6 +632,37 @@ const orderedGroups = computed<WidgetGroup[]>(() => {
   return groups
 })
 
+/** Compact layout per rendered group (sections/tabs) so there are no
+ *  empty rows left by widgets sitting on other tabs. */
+const viewLayouts = computed<Map<string, CellLayout>>(() => {
+  const map = new Map<string, CellLayout>()
+  for (const group of orderedGroups.value) {
+    const placed: CellLayout[] = []
+    const sorted = [...group.widgets].sort((a: Widget, b: Widget) => {
+      const la = layoutOf(a)
+      const lb = layoutOf(b)
+      return la.y - lb.y || la.x - lb.x
+    })
+    for (const w of sorted) {
+      const base = layoutOf(w)
+      let y = 0
+      let candidate: CellLayout = { ...base, y }
+      let guard = 0
+      while (placed.some((p: CellLayout) => overlaps(p, candidate)) && guard < 400) {
+        const hit = [...placed]
+          .filter((p: CellLayout) => overlaps(p, candidate))
+          .sort((a: CellLayout, b: CellLayout) => b.y - a.y)[0]
+        y = hit ? hit.y + hit.h : y + 1
+        candidate = { ...base, y }
+        guard += 1
+      }
+      placed.push(candidate)
+      map.set(w.id, candidate)
+    }
+  }
+  return map
+})
+
 /* ---------------- edit mode ---------------- */
 
 function startEdit(): void {
@@ -463,13 +682,20 @@ async function save(): Promise<void> {
   try {
     const payload = {
       name: name.value.trim() || 'Untitled dashboard',
-      items: items.value.map((w: Widget) => ({
-        id: w.id,
-        queryId: w.queryId,
-        span: w.span,
-        section: w.section ?? null,
-        tab: w.tab ?? null,
-      })),
+      items: items.value.map((w: Widget) => {
+        const l = layoutOf(w)
+        return {
+          id: w.id,
+          queryId: w.queryId,
+          span: l.w >= 7 ? (2 as const) : (1 as const),
+          section: w.section ?? null,
+          tab: w.tab ?? null,
+          x: l.x,
+          y: l.y,
+          w: l.w,
+          h: l.h,
+        }
+      }),
       config: {
         description: description.value.trim(),
         filters: filtersCfg.value,
@@ -525,13 +751,24 @@ const tabOptions = computed(() => [
 
 function addWidget(): void {
   if (!newQueryId.value) return
-  items.value.push({
+  const width = newSpan.value === '2' ? 12 : 6
+  const bottom = items.value.reduce((max: number, w: Widget) => {
+    const l = layoutOf(w)
+    return Math.max(max, l.y + l.h)
+  }, 0)
+  const added: Widget = {
     id: `w-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
     queryId: newQueryId.value,
-    span: newSpan.value === '2' ? 2 : 1,
+    span: width >= 7 ? 2 : 1,
     section: newSection.value === '__none__' ? null : newSection.value,
     tab: newTab.value === '__none__' ? null : newTab.value,
-  })
+    x: 0,
+    y: bottom,
+    w: width,
+    h: 4,
+  }
+  items.value.push(added)
+  settleLayout(items.value, added.id)
   newQueryId.value = ''
   void refreshAll()
 }
@@ -543,13 +780,20 @@ function moveWidget(widgetId: string, dir: -1 | 1): void {
   const index = items.value.findIndex((w: Widget) => w.id === widgetId)
   const target = index + dir
   if (index < 0 || target < 0 || target >= items.value.length) return
-  const next = [...items.value]
-  const [entry] = next.splice(index, 1)
-  if (entry) next.splice(target, 0, entry)
-  items.value = next
+  const a = items.value[index]
+  const b = items.value[target]
+  if (!a || !b) return
+  const la = layoutOf(a)
+  const lb = layoutOf(b)
+  applyLayout(a, lb)
+  applyLayout(b, la)
+  settleLayout(items.value, a.id)
 }
 function toggleSpan(w: Widget): void {
-  w.span = w.span === 2 ? 1 : 2
+  const l = layoutOf(w)
+  const nextW = l.w >= 12 ? 6 : 12
+  applyLayout(w, { ...l, w: nextW, x: Math.min(l.x, GRID_COLS - nextW) })
+  settleLayout(items.value, w.id)
 }
 function setWidgetSection(w: Widget, value: string): void {
   w.section = value === '__none__' ? null : value
@@ -688,7 +932,17 @@ function removeFilter(filterId: string): void {
       <!-- Edit panel -->
       <UCard v-if="editing" class="mb-4">
         <template #header>
-          <h2 class="text-sm font-semibold">Edit dashboard</h2>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold">Edit dashboard</h2>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-layout-grid"
+              label="Tidy grid"
+              @click="tidyLayout"
+            />
+          </div>
         </template>
 
         <div class="grid gap-3 sm:grid-cols-2">
@@ -988,92 +1242,151 @@ function removeFilter(filterId: string): void {
                 {{ group.description }}
               </p>
             </div>
-            <div class="grid gap-4 lg:grid-cols-2">
-              <DashboardWidgetCard
+            <div class="dash-grid">
+              <div
                 v-for="w in group.widgets"
                 :key="w.id"
-                :query="queryById.get(w.queryId) ?? null"
-                :state="states[w.id] ?? null"
-                :class="w.span === 2 ? 'lg:col-span-2' : ''"
-              />
+                class="dash-cell"
+                :style="cellStyle(viewLayouts.get(w.id) ?? layoutOf(w))"
+              >
+                <DashboardWidgetCard
+                  :query="queryById.get(w.queryId) ?? null"
+                  :state="states[w.id] ?? null"
+                />
+              </div>
             </div>
           </section>
         </template>
       </template>
 
-      <!-- Edit mode: flat widget grid with per-widget controls -->
-      <div v-else class="grid gap-4 lg:grid-cols-2">
-        <DashboardWidgetCard
+      <!-- Edit mode: 12-column draggable/resizable grid with widget controls -->
+      <div v-else ref="gridRef" class="dash-grid">
+        <div
           v-for="(w, index) in items"
           :key="w.id"
-          :query="queryById.get(w.queryId) ?? null"
-          :state="states[w.id] ?? null"
-          editable
-          :class="w.span === 2 ? 'lg:col-span-2' : ''"
+          class="dash-cell relative"
+          :style="cellStyle(layoutOf(w))"
         >
-          <template #footer>
-            <div class="flex flex-wrap items-center gap-2">
-              <USelect
-                :model-value="w.tab ?? '__none__'"
-                :items="tabOptions"
-                aria-label="Widget tab"
-                class="w-36"
-                @update:model-value="setWidgetTab(w, String($event))"
-              />
-              <USelect
-                :model-value="w.section ?? '__none__'"
-                :items="sectionOptions"
-                aria-label="Widget section"
-                class="w-40"
-                @update:model-value="setWidgetSection(w, String($event))"
-              />
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-columns-3"
-                :label="w.span === 2 ? 'Make half width' : 'Make full width'"
-                @click="toggleSpan(w)"
-              />
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                icon="i-lucide-arrow-up"
-                aria-label="Move widget up"
-                :disabled="index === 0"
-                @click="moveWidget(w.id, -1)"
-              />
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                icon="i-lucide-arrow-down"
-                aria-label="Move widget down"
-                :disabled="index === items.length - 1"
-                @click="moveWidget(w.id, 1)"
-              />
-              <UButton
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                icon="i-lucide-pencil"
-                label="Edit question"
-                :to="`/builder?edit=${w.queryId}`"
-              />
-              <UButton
-                class="ml-auto"
-                size="xs"
-                color="error"
-                variant="ghost"
-                icon="i-lucide-trash-2"
-                label="Remove"
-                @click="removeWidget(w.id)"
-              />
-            </div>
-          </template>
-        </DashboardWidgetCard>
+          <button
+            type="button"
+            class="drag-handle absolute right-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 shadow-sm hover:bg-gray-50 hover:text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+            title="Drag to move"
+            aria-label="Drag widget to move"
+            @pointerdown="startGridDrag($event, w, 'move')"
+          >
+            <UIcon name="i-lucide-grip-vertical" class="size-4" />
+          </button>
+          <div
+            class="drag-handle absolute bottom-1 right-1 z-10 hidden size-5 cursor-nwse-resize items-center justify-center rounded text-gray-400 hover:text-gray-700 lg:flex dark:hover:text-gray-200"
+            title="Drag to resize"
+            @pointerdown.stop="startGridDrag($event, w, 'resize')"
+          >
+            <UIcon name="i-lucide-scaling" class="size-4" />
+          </div>
+          <DashboardWidgetCard
+            :query="queryById.get(w.queryId) ?? null"
+            :state="states[w.id] ?? null"
+            editable
+          >
+            <template #footer>
+              <div class="flex flex-wrap items-center gap-2">
+                <USelect
+                  :model-value="w.tab ?? '__none__'"
+                  :items="tabOptions"
+                  aria-label="Widget tab"
+                  class="w-36"
+                  @update:model-value="setWidgetTab(w, String($event))"
+                />
+                <USelect
+                  :model-value="w.section ?? '__none__'"
+                  :items="sectionOptions"
+                  aria-label="Widget section"
+                  class="w-40"
+                  @update:model-value="setWidgetSection(w, String($event))"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-columns-3"
+                  :label="w.span === 2 ? 'Make half width' : 'Make full width'"
+                  @click="toggleSpan(w)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-arrow-up"
+                  aria-label="Move widget up"
+                  :disabled="index === 0"
+                  @click="moveWidget(w.id, -1)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-arrow-down"
+                  aria-label="Move widget down"
+                  :disabled="index === items.length - 1"
+                  @click="moveWidget(w.id, 1)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-pencil"
+                  label="Edit question"
+                  :to="`/builder?edit=${w.queryId}`"
+                />
+                <UButton
+                  class="ml-auto"
+                  size="xs"
+                  color="error"
+                  variant="ghost"
+                  icon="i-lucide-trash-2"
+                  label="Remove"
+                  @click="removeWidget(w.id)"
+                />
+              </div>
+            </template>
+          </DashboardWidgetCard>
+        </div>
       </div>
     </template>
   </div>
 </template>
+
+<style scoped>
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: minmax(64px, auto);
+  gap: 1rem;
+  align-items: stretch;
+}
+.dash-cell {
+  min-width: 0;
+  min-height: 0;
+}
+.dash-cell > article {
+  height: 100%;
+}
+.drag-handle {
+  touch-action: none;
+  user-select: none;
+}
+@media (max-width: 1023px) {
+  .dash-grid {
+    grid-template-columns: 1fr;
+    grid-auto-rows: auto;
+  }
+  .dash-cell {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+    min-height: 19rem !important;
+  }
+  .drag-handle {
+    display: none;
+  }
+}
+</style>

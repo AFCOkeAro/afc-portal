@@ -39,10 +39,13 @@ export const CAMPUS_STUDENT_FIELDS = [
   'graduation_year',
   'coordinator',
   'afcf_handshake_status',
+  'afcf_handshake_date',
   'afcmf_linked',
   'nysc_status',
   'nysc_deployment',
   'next_checkup_date',
+  'school_branch',
+  'checkin_date',
   'financial_support_total',
   'branch',
   'zone',
@@ -131,6 +134,7 @@ export const EXAM_RESULT_FIELDS = [
   'aggregate',
   'status',
   'institution',
+  'course',
   'recorded_by',
   'created_at',
   'updated_at',
@@ -409,9 +413,7 @@ export async function assertStudentInScope(
       accessToken: scope.token,
       query: {
         fields:
-          collection === '/items/campus_students'
-            ? 'id,branch,zone,person'
-            : 'id,branch,zone',
+          collection === '/items/campus_students' ? 'id,branch,zone,person' : 'id,branch',
         limit: 1,
         filter: { id: { _eq: id } },
       },
@@ -440,9 +442,7 @@ export async function assertStudentInScope(
     accessToken: scope.token,
     query: {
       fields:
-        collection === '/items/campus_students'
-          ? 'id,branch,zone,person'
-          : 'id,branch,zone',
+        collection === '/items/campus_students' ? 'id,branch,zone,person' : 'id,branch',
       limit: 1,
       filter: { id: { _eq: id } },
     },

@@ -79,7 +79,7 @@ const menuItems = computed(() => [
 
 <template>
   <article
-    class="flex min-h-56 flex-col rounded-xl border border-gray-200 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-gray-900"
+    class="flex h-full min-h-0 flex-col rounded-xl border border-gray-200 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-gray-900"
   >
     <header class="mb-3 flex items-start justify-between gap-2">
       <div class="min-w-0">
@@ -108,7 +108,7 @@ const menuItems = computed(() => [
       </UDropdownMenu>
     </header>
 
-    <div class="min-h-0 flex-1">
+    <div class="min-h-0 flex-1 overflow-auto">
       <div v-if="!query" class="py-6 text-sm text-gray-500 dark:text-gray-400">
         This widget points at a saved question that no longer exists. Edit the dashboard
         to replace it.

@@ -16,6 +16,7 @@ import {
 
 const studentPatchSchema = z.object({
   course: z.string().max(200).nullish(),
+  admission_year: z.number().int().min(1900).max(2100).nullish(),
   level: z
     .enum([
       'freshman',
@@ -33,6 +34,9 @@ const studentPatchSchema = z.object({
     .enum(['not_contacted', 'contacted', 'connected', 'active', 'declined'])
     .optional(),
   afcmf_linked: z.boolean().optional(),
+  afcf_handshake_date: z.string().date().nullish(),
+  school_branch: z.string().max(200).nullish(),
+  checkin_date: z.string().date().nullish(),
   nysc_status: z
     .enum([
       'not_deployed',
@@ -119,11 +123,15 @@ export default defineEventHandler(async (event) => {
   }
   for (const key of [
     'course',
+    'admission_year',
     'level',
     'graduation_year',
     'coordinator',
     'afcf_handshake_status',
+    'afcf_handshake_date',
     'afcmf_linked',
+    'school_branch',
+    'checkin_date',
     'nysc_status',
     'nysc_deployment',
     'next_checkup_date',

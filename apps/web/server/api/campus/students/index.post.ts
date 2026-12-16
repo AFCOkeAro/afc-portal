@@ -32,6 +32,7 @@ const studentFormSchema = z.object({
     .enum(['not_contacted', 'contacted', 'connected', 'active', 'declined'])
     .default('not_contacted'),
   afcmf_linked: z.boolean().default(false),
+  afcf_handshake_date: z.string().date().nullish(),
   nysc_status: z
     .enum([
       'not_deployed',
@@ -44,6 +45,8 @@ const studentFormSchema = z.object({
     .default('not_deployed'),
   nysc_deployment: z.string().max(300).nullish(),
   next_checkup_date: z.string().date().nullish(),
+  school_branch: z.string().max(200).nullish(),
+  checkin_date: z.string().date().nullish(),
   branch: z.string().uuid().nullish(),
   zone: z.string().uuid().nullish(),
   status: z.enum(['active', 'inactive', 'graduated']).default('active'),
@@ -117,10 +120,13 @@ export default defineEventHandler(async (event) => {
       graduation_year: form.graduation_year ?? null,
       coordinator: form.coordinator ?? null,
       afcf_handshake_status: form.afcf_handshake_status,
+      afcf_handshake_date: form.afcf_handshake_date ?? null,
       afcmf_linked: form.afcmf_linked,
       nysc_status: form.nysc_status,
       nysc_deployment: form.nysc_deployment ?? null,
       next_checkup_date: form.next_checkup_date ?? null,
+      school_branch: form.school_branch ?? null,
+      checkin_date: form.checkin_date ?? null,
       branch,
       zone: form.zone ?? null,
       status: form.status,

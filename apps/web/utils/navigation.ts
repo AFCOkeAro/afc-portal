@@ -449,6 +449,16 @@ export const NAVIGATION: readonly NavigationItem[] = [
     group: 'youth',
     inSidebar: true,
   },
+  {
+    // Youth education trackers (0179): secondary, WAEC/UTME, admissions,
+    // undergraduate, graduates/NYSC, checklist, POCs and reporting.
+    label: 'Youth trackers',
+    to: '/youth/trackers',
+    icon: 'i-lucide-graduation-cap',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
 
   // Events/Programs: invitations live inside each event now
   // (?tab=invitations on the programme page, Dec 2026) and Services +

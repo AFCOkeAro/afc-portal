@@ -1252,6 +1252,11 @@ export const dashboardWidgetSchema = z.object({
   section: z.string().min(1).max(60).nullable().optional(),
   /** Tab id inside config.tabs; null/absent = first tab / ungrouped. */
   tab: z.string().min(1).max(60).nullable().optional(),
+  /** 12-column grid placement (Dec 2026): x/y zero-based, w 1-12, h 1-8. */
+  x: z.number().int().min(0).max(11).optional(),
+  y: z.number().int().min(0).max(500).optional(),
+  w: z.number().int().min(1).max(12).optional(),
+  h: z.number().int().min(1).max(8).optional(),
 })
 
 export const dashboardConfigSchema = z.object({
