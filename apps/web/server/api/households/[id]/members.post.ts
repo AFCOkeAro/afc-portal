@@ -1,4 +1,5 @@
 import { householdMemberLinkSchema } from '@afc/shared'
+import { upsertHouseholdLink } from '../../../utils/household-links'
 import {
   findScopedItem,
   getPortalScope,
@@ -42,20 +43,56 @@ export default defineEventHandler(async (event) => {
       scope,
       'people',
       parsed.data.person,
-      { fields: ['id', 'household'] },
+      { fields: ['id', 'household', 'household_role'] },
     )
     const current = person.household ? String(person.household) : null
-    if (current !== null && current !== id) {
-      throw createError({
-        statusCode: 409,
-        statusMessage: 'That person already belongs to another household',
-        data: {
-          code: 'household_conflict',
-          fields: { person: 'Unlink from the current household first' },
-        },
-      })
-    }
     const role = parsed.data.role ?? null
+    if (current !== null && current !== id) {
+      const currentRole = person.household_role ? String(person.household_role) : ''
+      const canAlsoBelong =
+        currentRole === 'head_of_household' || currentRole === 'spouse'
+      if (!canAlsoBelong) {
+        throw createError({
+          statusCode: 409,
+          statusMessage:
+            'A child or relative can only belong to one household — unlink them from their current household first',
+          data: {
+            code: 'household_conflict',
+            fields: {
+              person:
+                'A child or relative can only maintain one household at a time. Unlink from the current household first.',
+            },
+          },
+        })
+      }
+      if (role !== 'child' && role !== 'relative') {
+        throw createError({
+          statusCode: 400,
+          statusMessage:
+            'When the person already belongs to another household, choose Child or Relative for this additional link',
+          data: {
+            code: 'validation_error',
+            fields: {
+              role: 'Choose Child or Relative — only head/spouse members can keep an additional household link',
+            },
+          },
+        })
+      }
+      await upsertHouseholdLink(event, {
+        person: parsed.data.person,
+        household: id,
+        role,
+        createdBy: scope.session.user.id,
+      })
+      return {
+        data: {
+          id: parsed.data.person,
+          household: id,
+          role,
+          additional: true,
+        },
+      }
+    }
     if (current === id && role === null) {
       return { data: { id: String(person.id), household: id } }
     }

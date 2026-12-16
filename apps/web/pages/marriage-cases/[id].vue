@@ -180,6 +180,15 @@ onMounted(async () => {
     >
       <template #actions>
         <UButton
+          v-if="data?.data?.household"
+          color="primary"
+          variant="soft"
+          size="sm"
+          icon="i-lucide-house"
+          label="Open household"
+          :to="`/households/${data.data.household}`"
+        />
+        <UButton
           color="neutral"
           variant="ghost"
           size="sm"
@@ -219,6 +228,15 @@ onMounted(async () => {
         </template>
         <p class="text-sm text-gray-500">
           Checklist {{ data.meta.tasksDone }} of {{ data.meta.tasksTotal }} done.
+        </p>
+        <p v-if="data.data.household" class="mt-2 text-sm">
+          Household created:
+          <NuxtLink
+            :to="`/households/${data.data.household}`"
+            class="font-medium text-primary-600 hover:underline dark:text-primary-400"
+          >
+            open household
+          </NuxtLink>
         </p>
       </UCard>
 

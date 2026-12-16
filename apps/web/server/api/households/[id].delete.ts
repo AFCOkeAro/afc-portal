@@ -1,5 +1,6 @@
 import { directusFetch } from '../../utils/directus'
 import { directusAdminToken } from '../../utils/directus-admin'
+import { listHouseholdLinks } from '../../utils/household-links'
 import {
   deleteItem,
   findScopedItem,
@@ -51,10 +52,15 @@ export default defineEventHandler(async (event) => {
     ).catch(() => null)
     const activeCount =
       typeof active?.meta?.filter_count === 'number' ? active.meta.filter_count : 1
-    if (activeCount > 0) {
+    const activeLinks = await listHouseholdLinks(event, {
+      householdIds: [id],
+      activeOnly: true,
+    })
+    const totalActive = activeCount + activeLinks.length
+    if (totalActive > 0) {
       throw createError({
         statusCode: 409,
-        statusMessage: `This household still has ${activeCount} active member${activeCount === 1 ? '' : 's'} — unlink them first`,
+        statusMessage: `This household still has ${totalActive} active member${totalActive === 1 ? '' : 's'} — unlink them first`,
         data: { code: 'household_not_empty', fields: {} },
       })
     }

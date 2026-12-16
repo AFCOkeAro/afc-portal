@@ -103,6 +103,7 @@ interface OrgExpense {
   amount?: string | number | null
   currency: string
   spent_on: string
+  receipt?: string | null
   notes?: string | null
 }
 interface OrgIncome {
@@ -494,6 +495,8 @@ const currencyOptions = [
 const showExpenseModal = ref(false)
 const expenseSaving = ref(false)
 const expenseError = ref('')
+const expenseReceiptFile = ref<File | null>(null)
+const expenseReceiptName = ref('')
 const expenseForm = ref({
   category: '',
   category_other_label: '',
@@ -502,6 +505,22 @@ const expenseForm = ref({
   spent_on: todayIso(),
   notes: '',
 })
+function pickExpenseReceipt(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const picked = input.files?.[0] ?? null
+  if (!picked) return
+  if (picked.size > 10 * 1024 * 1024) {
+    expenseError.value = 'That file is larger than 10 MB.'
+    input.value = ''
+    return
+  }
+  expenseReceiptFile.value = picked
+  expenseReceiptName.value = picked.name
+}
+function clearExpenseReceipt(): void {
+  expenseReceiptFile.value = null
+  expenseReceiptName.value = ''
+}
 function openExpenseModal(): void {
   expenseForm.value = {
     category: finance.value?.categories?.[0]?.key ?? '',
@@ -511,6 +530,7 @@ function openExpenseModal(): void {
     spent_on: todayIso(),
     notes: '',
   }
+  clearExpenseReceipt()
   expenseError.value = ''
   showExpenseModal.value = true
 }
@@ -522,6 +542,22 @@ async function saveExpense(): Promise<void> {
   }
   expenseSaving.value = true
   try {
+    let receipt: string | undefined
+    if (expenseReceiptFile.value) {
+      const uploadBody = new FormData()
+      uploadBody.append('file', expenseReceiptFile.value)
+      try {
+        const uploaded = await api.post<{ data: { id: string } }>(
+          `/api/organiser/events/${id}/expenses/upload`,
+          uploadBody,
+        )
+        receipt = uploaded.data.id
+      } catch (cause) {
+        expenseError.value =
+          cause instanceof Error ? cause.message : 'Could not upload that receipt'
+        return
+      }
+    }
     await api.post(`/api/organiser/events/${id}/expenses`, {
       category: expenseForm.value.category,
       ...(expenseForm.value.category === 'other'
@@ -530,9 +566,11 @@ async function saveExpense(): Promise<void> {
       amount: expenseForm.value.amount,
       currency: expenseForm.value.currency,
       spent_on: expenseForm.value.spent_on,
+      ...(receipt ? { receipt } : {}),
       notes: expenseForm.value.notes.trim() || undefined,
     })
     showExpenseModal.value = false
+    clearExpenseReceipt()
     await refresh()
   } catch (cause) {
     expenseError.value =
@@ -1184,6 +1222,7 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                     <th class="px-2 py-1 font-medium">Date</th>
                     <th class="px-2 py-1 font-medium">Category</th>
                     <th class="px-2 py-1 font-medium">Notes</th>
+                    <th class="px-2 py-1 font-medium">Receipt</th>
                     <th class="px-2 py-1 text-right font-medium">Amount</th>
                   </tr>
                 </thead>
@@ -1197,6 +1236,20 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                       >
                     </td>
                     <td class="px-2 py-1.5 text-xs">{{ row.notes ?? '—' }}</td>
+                    <td class="px-2 py-1.5">
+                      <UButton
+                        v-if="row.receipt"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-receipt"
+                        label="View"
+                        :to="`/api/organiser/events/${id}/expenses/receipt?file=${row.receipt}`"
+                        target="_blank"
+                        rel="noopener"
+                      />
+                      <span v-else class="text-xs text-gray-400">—</span>
+                    </td>
                     <td class="px-2 py-1.5 text-right tabular-nums">
                       {{ formatMoney(row.amount, row.currency) }}
                     </td>
@@ -1534,6 +1587,31 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             </UFormField>
             <UFormField label="Spent on">
               <UInput v-model="expenseForm.spent_on" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Receipt (optional)" class="sm:col-span-2">
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                class="w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-700 dark:file:bg-gray-800 dark:file:text-gray-200"
+                aria-label="Attach receipt"
+                @change="pickExpenseReceipt"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                PDF, JPG, PNG or WebP, up to 10 MB.
+              </p>
+              <p
+                v-if="expenseReceiptName"
+                class="mt-1 flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+              >
+                Attached: {{ expenseReceiptName }}
+                <button
+                  type="button"
+                  class="text-red-600 hover:underline"
+                  @click="clearExpenseReceipt"
+                >
+                  Remove
+                </button>
+              </p>
             </UFormField>
             <UFormField label="Notes" class="sm:col-span-2">
               <UInput v-model="expenseForm.notes" class="w-full" />

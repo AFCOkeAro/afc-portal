@@ -41,7 +41,8 @@ const memberIds = computed(
 /** The rows the Key people card actually renders: head and spouse. */
 const keyPeople = computed(() =>
   (household.value?.members ?? []).filter(
-    (member) => member.is_head || member.household_role === 'spouse',
+    (member) =>
+      !member.is_additional && (member.is_head || member.household_role === 'spouse'),
   ),
 )
 
@@ -85,6 +86,24 @@ const linkRoleOptions = [
 ]
 const linkRole = ref<string | undefined>(undefined)
 let linkTimer: ReturnType<typeof setTimeout> | undefined
+const selectedLinkPerson = computed(
+  () =>
+    linkResults.value.find((person: PersonRow) => person.id === linkSelected.value) ??
+    null,
+)
+const selectedHasOtherHousehold = computed(() =>
+  Boolean(
+    selectedLinkPerson.value?.household &&
+    selectedLinkPerson.value.household !== householdId,
+  ),
+)
+watch(linkSelected, (personId: string | undefined) => {
+  if (!personId) return
+  const found = linkResults.value.find((person: PersonRow) => person.id === personId)
+  if (found?.household && found.household !== householdId && !linkRole.value) {
+    linkRole.value = 'child'
+  }
+})
 
 const linkOptions = computed(() =>
   linkResults.value.map((person: PersonRow) => ({
@@ -324,6 +343,15 @@ const sections = computed(() => [
             <h2 class="truncate text-xl font-semibold">
               {{ household.name || 'Unnamed household' }}
             </h2>
+            <UBadge
+              v-if="household.surname_mismatch"
+              color="warning"
+              variant="subtle"
+              class="mt-1"
+              title="Head and spouse have different surnames"
+            >
+              Head &amp; spouse surnames differ
+            </UBadge>
             <p class="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
               {{ household.member_count }} member{{
                 household.member_count === 1 ? '' : 's'
@@ -470,12 +498,15 @@ const sections = computed(() => [
                         {{ member.membership_status.replace(/_/g, ' ') }}
                         <span v-if="member.is_head"> · household head</span>
                         <span v-if="member.is_minor"> · minor</span>
+                        <span v-if="member.is_additional">
+                          · linked from another household</span
+                        >
                       </p>
                     </div>
                   </div>
                   <div v-if="canEdit" class="flex shrink-0 items-center gap-1">
                     <UButton
-                      v-if="!member.is_head"
+                      v-if="!member.is_head && !member.is_additional"
                       color="neutral"
                       variant="ghost"
                       size="xs"
@@ -691,6 +722,15 @@ const sections = computed(() => [
               class="w-full"
             />
           </UFormField>
+          <p
+            v-if="linkSelected && selectedHasOtherHousehold"
+            class="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+          >
+            This person already belongs to another household. If they are head or spouse
+            there, linking them here as <strong>Child</strong> or
+            <strong>Relative</strong> adds this as an additional household link and keeps
+            both. A child or relative can only belong to one household at a time.
+          </p>
           <p
             v-else-if="
               linkSearch.trim().length >= 2 && linkResults.length === 0 && !linkPending

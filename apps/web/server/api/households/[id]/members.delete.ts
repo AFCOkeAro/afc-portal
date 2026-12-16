@@ -1,4 +1,5 @@
 import { householdMemberLinkSchema } from '@afc/shared'
+import { deactivateHouseholdLink } from '../../../utils/household-links'
 import {
   findScopedItem,
   getPortalScope,
@@ -48,9 +49,15 @@ export default defineEventHandler(async (event) => {
       scope,
       'people',
       parsed.data.person,
-      { fields: ['id', 'household'] },
+      { fields: ['id', 'household', 'household_role'] },
     )
     if (!person.household || String(person.household) !== id) {
+      const removed = await deactivateHouseholdLink(event, parsed.data.person, id)
+      if (removed) {
+        return {
+          data: { id: parsed.data.person, household: null, additional: true },
+        }
+      }
       throw createError({
         statusCode: 404,
         statusMessage: 'That person is not a member of this household',
@@ -58,7 +65,10 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    await updateItem(event, scope, 'people', parsed.data.person, { household: null })
+    await updateItem(event, scope, 'people', parsed.data.person, {
+      household: null,
+      household_role: null,
+    })
     if (
       household.household_head &&
       String(household.household_head) === parsed.data.person

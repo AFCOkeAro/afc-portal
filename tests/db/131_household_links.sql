@@ -1,0 +1,72 @@
+-- tests/db/131_household_links.sql
+--
+-- Migration 0181: additional household links + marriage case household.
+-- Verifies shape, role/status checks, unique pair and app grants.
+-- Does not test HTTP rules (those live in the route contract tests).
+
+\i services/directus/schema/migrations/20261216_0181_household_links_marriage_household.sql
+
+DO $$
+DECLARE
+  v_person uuid;
+  v_house uuid;
+  v_id uuid;
+BEGIN
+  PERFORM test_support.assert_true(
+    to_regclass('public.household_links') IS NOT NULL, 'households',
+    'household_links table exists');
+  PERFORM test_support.assert_true(
+    EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'household_links'
+               AND column_name = 'role')
+    AND EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'household_links'
+                   AND column_name = 'status'), 'households',
+    'household_links carries role and status');
+  PERFORM test_support.assert_true(
+    EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'marriage_cases'
+               AND column_name = 'household'), 'households',
+    'marriage_cases.household exists (0181)');
+  PERFORM test_support.assert_true(
+    has_table_privilege('directus_app', 'public.household_links', 'SELECT'),
+    'households', 'directus_app reads household_links');
+  PERFORM test_support.assert_true(
+    has_column_privilege('directus_app', 'public.household_links', 'person', 'INSERT')
+    AND has_column_privilege('directus_app', 'public.household_links', 'household', 'INSERT'),
+    'households', 'directus_app inserts household_links');
+  PERFORM test_support.assert_true(
+    has_column_privilege('directus_app', 'public.household_links', 'status', 'UPDATE'),
+    'households', 'directus_app updates household_links');
+  PERFORM test_support.assert_true(
+    has_column_privilege('directus_app', 'public.marriage_cases', 'household', 'UPDATE'),
+    'households', 'directus_app updates marriage_cases.household');
+  PERFORM test_support.assert_true(
+    (SELECT count(*) FROM information_schema.role_table_grants
+      WHERE table_schema = 'public' AND table_name = 'household_links'
+        AND grantee = 'PUBLIC') = 0, 'households',
+    'PUBLIC holds nothing on household_links');
+
+  INSERT INTO households DEFAULT VALUES RETURNING id INTO v_house;
+  INSERT INTO people DEFAULT VALUES RETURNING id INTO v_person;
+
+  INSERT INTO household_links (person, household, role)
+    VALUES (v_person, v_house, 'child') RETURNING id INTO v_id;
+  PERFORM test_support.assert_true(
+    (SELECT role FROM household_links WHERE id = v_id) = 'child', 'households',
+    'a child link writes');
+  PERFORM test_support.assert_raises(NULL,
+    'INSERT INTO household_links (person, household, role) VALUES (''' ||
+      v_person || ''', ''' || v_house || ''', ''spouse'')',
+    '23514', 'households', 'additional links are limited to child/relative');
+  PERFORM test_support.assert_raises(NULL,
+    'INSERT INTO household_links (person, household, role) VALUES (''' ||
+      v_person || ''', ''' || v_house || ''', ''child'')',
+    '23505', 'households', 'one link row per (person, household) pair');
+  UPDATE household_links SET status = 'inactive' WHERE id = v_id;
+  PERFORM test_support.assert_true(
+    (SELECT status FROM household_links WHERE id = v_id) = 'inactive', 'households',
+    'unlink deactivates the link');
+  DELETE FROM household_links WHERE id = v_id;
+  DELETE FROM households WHERE id = v_house;
+END $$;

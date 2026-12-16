@@ -1107,6 +1107,36 @@ async function toggleStatus(): Promise<void> {
                   {{ person.household_name || 'Open household' }}
                 </NuxtLink>
               </p>
+              <div
+                v-if="(person.household_links ?? []).length > 0"
+                class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
+              >
+                <p
+                  class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                >
+                  Also linked to
+                </p>
+                <ul class="mt-1.5 space-y-1 text-sm">
+                  <li
+                    v-for="link in person.household_links ?? []"
+                    :key="`link-${link.id}`"
+                  >
+                    <NuxtLink
+                      :to="`/households/${link.id}`"
+                      class="font-medium text-primary-600 hover:underline dark:text-primary-400"
+                    >
+                      {{ link.name || 'Household' }}
+                    </NuxtLink>
+                    <span class="text-xs capitalize text-gray-500 dark:text-gray-400">
+                      as {{ link.role.replace(/_/g, ' ') }}
+                    </span>
+                  </li>
+                </ul>
+                <p class="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                  A head or spouse may also remain a child or relative of another
+                  household.
+                </p>
+              </div>
             </CollapsibleCard>
           </aside>
 

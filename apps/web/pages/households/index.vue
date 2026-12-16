@@ -153,6 +153,11 @@ const activeFilterCount = computed(
 /** Table columns (board Dec 2026): toggleable + exported with the filters. */
 const householdColumns: TableColumnDef<HouseholdRow>[] = [
   { key: 'household', label: 'Household', value: (r) => r.name ?? '' },
+  {
+    key: 'surname_mismatch',
+    label: 'Surname flag',
+    value: (r) => (r.surname_mismatch ? 'Head & spouse surnames differ' : ''),
+  },
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
   { key: 'members', label: 'Members', value: (r) => r.member_count },
   { key: 'wedding_date', label: 'Wedding date', value: (r) => r.wedding_date ?? '' },
@@ -317,6 +322,12 @@ function formatDate(value: string | null | undefined): string {
                 :direction="sortDir"
                 @sort="toggleSort"
               />
+              <th
+                v-if="householdColumnVisible('surname_mismatch')"
+                class="px-3 py-2 font-medium"
+              >
+                Surname flag
+              </th>
               <SortableTh
                 v-if="householdColumnVisible('branch')"
                 label="Branch"
@@ -370,12 +381,23 @@ function formatDate(value: string | null | undefined): string {
                     size="sm"
                   />
                   <div class="min-w-0">
-                    <NuxtLink
-                      :to="`/households/${household.id}`"
-                      class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
-                    >
-                      {{ household.name || 'Unnamed household' }}
-                    </NuxtLink>
+                    <span class="flex flex-wrap items-center gap-1.5">
+                      <NuxtLink
+                        :to="`/households/${household.id}`"
+                        class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                      >
+                        {{ household.name || 'Unnamed household' }}
+                      </NuxtLink>
+                      <UBadge
+                        v-if="household.surname_mismatch"
+                        color="warning"
+                        variant="subtle"
+                        class="text-[10px]"
+                        title="Head and spouse have different surnames"
+                      >
+                        Different surname
+                      </UBadge>
+                    </span>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
                       {{ household.head_name || 'No head set' }} ·
                       {{ household.phone || 'No phone' }}
@@ -388,6 +410,19 @@ function formatDate(value: string | null | undefined): string {
                     </p>
                   </div>
                 </div>
+              </td>
+              <td
+                v-if="householdColumnVisible('surname_mismatch')"
+                class="px-3 py-3 text-xs"
+              >
+                <UBadge
+                  v-if="household.surname_mismatch"
+                  color="warning"
+                  variant="subtle"
+                >
+                  Different surname
+                </UBadge>
+                <span v-else class="text-gray-400">—</span>
               </td>
               <td
                 v-if="householdColumnVisible('branch')"

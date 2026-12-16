@@ -1,4 +1,5 @@
 import type { Household } from '@afc/shared'
+import { listHouseholdLinks } from '../../utils/household-links'
 import {
   ageFromDob,
   assertUuidParam,
@@ -66,11 +67,17 @@ export interface HouseholdMemberRow {
   status: string
   age: number | null
   is_head: boolean
+  /** True when this member is linked from another household (0181). */
+  is_additional?: boolean
 }
 
 export interface HouseholdDetail extends Household {
   branch_name: string | null
   head_name: string | null
+  head_surname: string | null
+  spouse_name: string | null
+  spouse_surname: string | null
+  surname_mismatch: boolean
   member_count: number
   members: HouseholdMemberRow[]
 }
@@ -97,6 +104,8 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
   // named error, never a bare 500; deliberate 4xx pass through untouched.
   let household: Record<string, unknown>
   let members: { data: Record<string, unknown>[] }
+  const linkRoleByPerson = new Map<string, string>()
+  const primaryIds = new Set<string>()
   try {
     household = await findScopedItem<Record<string, unknown>>(
       event,
@@ -112,6 +121,30 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
       sort: 'last_name,first_name',
       limit: -1,
     })
+    for (const row of members.data) primaryIds.add(String(row.id))
+    const links = await listHouseholdLinks(event, {
+      householdIds: [id],
+      activeOnly: true,
+    })
+    const linkRows = links.filter((link) => !primaryIds.has(link.person))
+    for (const link of linkRows) linkRoleByPerson.set(link.person, link.role)
+    if (linkRows.length > 0) {
+      const linkedPeople = await listItems<Record<string, unknown>>(
+        event,
+        scope,
+        'people',
+        {
+          filter: mergeFilters(
+            { id: { _in: [...new Set(linkRows.map((link) => link.person))] } },
+            scopeFilter(scope),
+          ),
+          fields: visibleFields(scope, 'people', MEMBER_FIELDS),
+          sort: 'last_name,first_name',
+          limit: -1,
+        },
+      )
+      members.data.push(...linkedPeople.data)
+    }
   } catch (error) {
     // AFC-654: deliberate 4xx (scope 404s, validation) pass through; any
     // 5xx — including an upstream SQL-syntax failure the boundary guard
@@ -125,6 +158,7 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
   const names = await branchNames(event, scope)
   const headId = household.household_head ? String(household.household_head) : null
   let headName: string | null = null
+  let headSurname: string | null = null
   if (headId) {
     const head = members.data.find((row) => String(row.id) === headId) as
       Record<string, unknown> | undefined
@@ -134,6 +168,7 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
         head.last_name as string | null,
         head.preferred_name as string | null | undefined,
       )
+      headSurname = String(head.last_name ?? '').trim() || null
     } else {
       const headRow = await listItems<Record<string, unknown>>(event, scope, 'people', {
         filter: mergeFilters({ id: { _eq: headId } }, scopeFilter(scope)),
@@ -147,6 +182,7 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
           found.last_name as string | null,
           found.preferred_name as string | null | undefined,
         )
+        headSurname = String(found.last_name ?? '').trim() || null
       }
     }
   }
@@ -159,7 +195,9 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
       row.preferred_name as string | null | undefined,
     ),
     gender: String(row.gender ?? 'unspecified'),
-    household_role: (row.household_role as string | null) ?? null,
+    household_role: linkRoleByPerson.has(String(row.id))
+      ? (linkRoleByPerson.get(String(row.id)) ?? null)
+      : ((row.household_role as string | null) ?? null),
     is_minor: (row.is_minor as boolean | null) ?? null,
     phone: (row.phone as string | null) ?? null,
     branch: (row.branch as string | null) ?? null,
@@ -170,13 +208,39 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
       ? null
       : ageFromDob(row.date_of_birth as string | null | undefined),
     is_head: headId !== null && String(row.id) === headId,
+    is_additional: linkRoleByPerson.has(String(row.id)),
   }))
+  const spouseRow = members.data.find(
+    (row) =>
+      primaryIds.has(String(row.id)) &&
+      !linkRoleByPerson.has(String(row.id)) &&
+      String(row.household_role ?? '') === 'spouse',
+  ) as Record<string, unknown> | undefined
+  const spouseName = spouseRow
+    ? fullName(
+        spouseRow.first_name as string | null,
+        spouseRow.last_name as string | null,
+        spouseRow.preferred_name as string | null | undefined,
+      )
+    : null
+  const spouseSurname = spouseRow
+    ? String(spouseRow.last_name ?? '').trim() || null
+    : null
+  const surnameMismatch = Boolean(
+    headSurname &&
+    spouseSurname &&
+    headSurname.toLowerCase() !== spouseSurname.toLowerCase(),
+  )
 
   return {
     ...(household as unknown as Household),
     id: String(household.id),
     branch_name: household.branch ? (names.get(String(household.branch)) ?? null) : null,
     head_name: headName,
+    head_surname: headSurname,
+    spouse_name: spouseName,
+    spouse_surname: spouseSurname,
+    surname_mismatch: surnameMismatch,
     member_count: rows.length,
     members: rows,
   }

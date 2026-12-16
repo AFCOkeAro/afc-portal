@@ -40,6 +40,8 @@
     "services/directus/schema/migrations/20261216_0178_dashboard_config.sql",
     "services/directus/schema/migrations/20261216_0179_youth_trackers.sql",
     "services/directus/schema/migrations/20261216_0180_collaborator_read_only_areas.sql",
+    "services/directus/schema/migrations/20261216_0181_household_links_marriage_household.sql",
+    "tests/db/131_household_links.sql",
     "tests/db/60_event_collaborators.sql"
   ],
   "scopeOfTheClaim": "R1 only: authorship of the compliance-path migration below (0148 widens the people_departments role check to the shared enum member/leader/assistant/treasurer/secretary). Correctness is for CI (R4) and the board review named in the commit trailer (R2). A companion code change in the same commit fixes the profile filter intersection, conference/AVS table scoping, compare-year windows and the people-summary households BSC-filter 403; those paths are not compliance paths and are not claimed here. Also covers 0149 (Sunday School class placement fields + weekly registers/attendance collections with scoped policy rows).",
