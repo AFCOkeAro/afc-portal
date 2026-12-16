@@ -1,5 +1,6 @@
 import type { BlessingRow, EventDetail, RegistrationRow } from '../../../types/portal'
 import { directusFetch } from '../../utils/directus'
+import { canAccessPrivateEvent } from '../../utils/event-access'
 import {
   branchNames,
   can,
@@ -42,6 +43,9 @@ const EVENT_FIELDS = [
   'age_min',
   'age_max',
   'visibility',
+  'invite_a_friend_enabled',
+  'is_private',
+  'private_roles',
   'status',
   'registration_visibility',
   'speakers_visibility',
@@ -128,6 +132,13 @@ export default defineEventHandler(async (event): Promise<EventDetail> => {
       fields: EVENT_FIELDS,
       scope: eventScopeFilter(scope),
     })
+    if (!canAccessPrivateEvent(scope.role, row)) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'This private event is restricted to selected roles',
+        data: { code: 'event_private_forbidden' },
+      })
+    }
 
     if (can(scope, 'event_registrations', 'read')) {
       const result = await listItems<RegistrationRow>(

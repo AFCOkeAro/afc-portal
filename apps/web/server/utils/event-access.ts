@@ -27,6 +27,24 @@ export const COLLABORATOR_AREAS = [
 
 export type CollaboratorArea = (typeof COLLABORATOR_AREAS)[number]
 
+/**
+ * Private events (0183): when is_private is true, only the selected staff
+ * roles (plus super_admin) may access the event. Fail-closed: a missing or
+ * malformed role list means only super_admin. Non-private events are open
+ * to the normal role/scope gates.
+ */
+export function canAccessPrivateEvent(
+  role: string,
+  row: { is_private?: unknown; private_roles?: unknown },
+): boolean {
+  if (row?.is_private !== true) return true
+  if (role === 'super_admin') return true
+  const allowed = Array.isArray(row.private_roles)
+    ? row.private_roles.map((entry) => String(entry))
+    : []
+  return allowed.includes(role)
+}
+
 export function isCollaboratorArea(value: unknown): value is CollaboratorArea {
   return (
     typeof value === 'string' && (COLLABORATOR_AREAS as readonly string[]).includes(value)

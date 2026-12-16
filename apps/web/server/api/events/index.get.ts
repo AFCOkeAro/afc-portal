@@ -8,6 +8,7 @@ import {
   requireCan,
   throwStoreUnavailable,
 } from '../../utils/portal'
+import { canAccessPrivateEvent } from '../../utils/event-access'
 
 const EVENT_FIELDS = [
   'id',
@@ -36,6 +37,9 @@ const EVENT_FIELDS = [
   'age_min',
   'age_max',
   'visibility',
+  'invite_a_friend_enabled',
+  'is_private',
+  'private_roles',
   'status',
   'series_id',
   'is_series',
@@ -75,7 +79,7 @@ export default defineEventHandler(async (event) => {
     { registered: number; confirmed: number; attended: number }
   >()
   try {
-    result = await listItems<EventRow>(event, scope, 'events', {
+    const allResult = await listItems<EventRow>(event, scope, 'events', {
       filter: mergeFilters(
         when === 'upcoming' ? { start_at: { _gte: now } } : undefined,
         when === 'past' ? { start_at: { _lt: now } } : undefined,
@@ -87,10 +91,17 @@ export default defineEventHandler(async (event) => {
       ),
       fields: EVENT_FIELDS,
       sort: when === 'past' ? '-start_at' : 'start_at',
-      page,
-      limit,
+      limit: -1,
       search: search || undefined,
     })
+    const visibleRows = allResult.data.filter((row) =>
+      canAccessPrivateEvent(scope.role, row as unknown as Record<string, unknown>),
+    )
+    const start = (page - 1) * limit
+    result = {
+      data: visibleRows.slice(start, start + limit),
+      meta: { total: visibleRows.length, page, limit },
+    }
 
     const ids = result.data.map((row) => String(row.id))
     if (ids.length > 0) {
