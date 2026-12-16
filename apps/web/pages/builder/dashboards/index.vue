@@ -13,6 +13,7 @@ interface DashboardConfig {
   description?: string
   filters?: unknown[]
   sections?: unknown[]
+  tabs?: unknown[]
 }
 interface CustomDashboard {
   id: string
@@ -70,6 +71,9 @@ function widgetCount(d: CustomDashboard): number {
 }
 function filterCount(d: CustomDashboard): number {
   return Array.isArray(d.config?.filters) ? d.config.filters.length : 0
+}
+function tabCount(d: CustomDashboard): number {
+  return Array.isArray(d.config?.tabs) ? d.config.tabs.length : 0
 }
 </script>
 
@@ -171,6 +175,9 @@ function filterCount(d: CustomDashboard): number {
           </UBadge>
           <UBadge v-if="filterCount(d) > 0" color="neutral" variant="subtle">
             {{ filterCount(d) }} filter{{ filterCount(d) === 1 ? '' : 's' }}
+          </UBadge>
+          <UBadge v-if="tabCount(d) > 0" color="neutral" variant="subtle">
+            {{ tabCount(d) }} tab{{ tabCount(d) === 1 ? '' : 's' }}
           </UBadge>
         </div>
         <div

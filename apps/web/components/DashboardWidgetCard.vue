@@ -21,6 +21,7 @@ interface StateLite {
   rowCount: number
   truncated: boolean
   appliedFilters?: string[]
+  baseHref?: string | null
 }
 
 const props = withDefaults(
@@ -53,6 +54,15 @@ function exportCsv(): void {
 
 const menuItems = computed(() => [
   [
+    ...(props.state?.baseHref
+      ? [
+          {
+            label: 'Open source list',
+            icon: 'i-lucide-external-link',
+            to: props.state.baseHref,
+          },
+        ]
+      : []),
     {
       label: 'Export CSV',
       icon: 'i-lucide-download',
@@ -119,6 +129,7 @@ const menuItems = computed(() => [
         :kind="kind"
         :title="query?.name ?? ''"
         :goal="query?.spec?.goal ?? null"
+        :base-href="state.baseHref ?? null"
       />
     </div>
 

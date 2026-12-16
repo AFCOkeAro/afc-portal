@@ -8,6 +8,9 @@ export type QueryChartKind =
 export interface QueryChartRow {
   label: string
   value: number
+  /** Raw bucket value (pre-label) and drill-through list URL. */
+  key?: string
+  href?: string
 }
 
 const props = withDefaults(
@@ -17,9 +20,20 @@ const props = withDefaults(
     title?: string
     /** Optional target for the progress chart. */
     goal?: number | null
+    /** Drill-through URL for the whole result (cards / totals). */
+    baseHref?: string | null
+    /** Set false in the builder preview so clicks don't navigate away. */
+    clickable?: boolean
   }>(),
-  { title: '', goal: null },
+  { title: '', goal: null, baseHref: null, clickable: true },
 )
+
+const totalHref = computed<string | null>(() => {
+  if (!props.clickable) return null
+  if (props.baseHref) return props.baseHref
+  if (props.rows.length === 1) return props.rows[0]?.href ?? null
+  return null
+})
 
 const total = computed(() => props.rows.reduce((acc, r) => acc + r.value, 0))
 
@@ -37,13 +51,18 @@ const visibleRows = computed<QueryChartRow[]>(() => {
   return [...head, { label: 'Other', value: other }]
 })
 const barItems = computed(() =>
-  visibleRows.value.map((r: QueryChartRow) => ({ label: r.label, value: r.value })),
+  visibleRows.value.map((r: QueryChartRow) => ({
+    label: r.label,
+    value: r.value,
+    ...(props.clickable && r.href ? { to: r.href } : {}),
+  })),
 )
 const donutSegments = computed(() =>
   visibleRows.value.map((r: QueryChartRow, i: number) => ({
     label: r.label,
     value: r.value,
     accent: (['blue', 'green', 'amber', 'rose', 'violet', 'teal'] as const)[i % 6]!,
+    ...(props.clickable && r.href ? { to: r.href } : {}),
   })),
 )
 const trendSeries = computed(() => [
@@ -74,11 +93,27 @@ function fmt(value: number): string {
           <p
             class="text-3xl font-bold tracking-tight tabular-nums text-gray-900 dark:text-white"
           >
-            {{ fmt(rows.length === 1 ? rows[0]!.value : total) }}
+            <NuxtLink
+              v-if="totalHref"
+              :to="totalHref"
+              class="hover:text-primary-600 hover:underline dark:hover:text-primary-400"
+            >
+              {{ fmt(rows.length === 1 ? rows[0]!.value : total) }}
+            </NuxtLink>
+            <template v-else>
+              {{ fmt(rows.length === 1 ? rows[0]!.value : total) }}
+            </template>
           </p>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
             {{ rows.length === 1 ? rows[0]!.label : `${rows.length} groups` }}
           </p>
+          <NuxtLink
+            v-if="totalHref"
+            :to="totalHref"
+            class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400"
+          >
+            Open list <UIcon name="i-lucide-arrow-up-right" class="size-3" />
+          </NuxtLink>
         </div>
       </template>
 
@@ -87,7 +122,14 @@ function fmt(value: number): string {
           <p
             class="text-3xl font-bold tracking-tight tabular-nums text-gray-900 dark:text-white"
           >
-            {{ fmt(total) }}
+            <NuxtLink
+              v-if="totalHref"
+              :to="totalHref"
+              class="hover:text-primary-600 hover:underline dark:hover:text-primary-400"
+            >
+              {{ fmt(total) }}
+            </NuxtLink>
+            <template v-else>{{ fmt(total) }}</template>
           </p>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
             <template v-if="goal && goal > 0">
@@ -114,6 +156,13 @@ function fmt(value: number): string {
           <span>0</span>
           <span>Goal {{ fmt(goal) }}</span>
         </div>
+        <NuxtLink
+          v-if="totalHref"
+          :to="totalHref"
+          class="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline dark:text-primary-400"
+        >
+          Open list <UIcon name="i-lucide-arrow-up-right" class="size-3" />
+        </NuxtLink>
       </div>
 
       <BarChart
@@ -146,7 +195,16 @@ function fmt(value: number): string {
               :key="row.label"
               :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
             >
-              <td class="px-2 py-1.5 font-medium">{{ row.label }}</td>
+              <td class="px-2 py-1.5 font-medium">
+                <NuxtLink
+                  v-if="clickable && row.href"
+                  :to="row.href"
+                  class="hover:text-primary-600 hover:underline"
+                >
+                  {{ row.label }}
+                </NuxtLink>
+                <template v-else>{{ row.label }}</template>
+              </td>
               <td class="px-2 py-1.5 text-right tabular-nums">{{ fmt(row.value) }}</td>
             </tr>
             <tr
