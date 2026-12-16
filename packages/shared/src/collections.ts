@@ -194,6 +194,8 @@ export const COLLECTIONS = {
    */
   youthProfiles: 'youth_profiles',
   youthProfileEvents: 'youth_profile_events',
+  /** Youth education POCs (trackers, 0179): zone/branch contacts. */
+  youthPocs: 'youth_pocs',
   celebrations: 'celebrations',
   celebrationEvents: 'celebration_events',
   /**

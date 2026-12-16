@@ -14,6 +14,7 @@
  */
 import { z } from 'zod'
 import { dateSchema, optionalNote, optionalText } from './common'
+import { YOUTH_SECONDARY_CLASSES, YOUTH_SECONDARY_DEPARTMENTS } from '../youth-trackers'
 
 /** §6.1 education levels, in document order. */
 export const YOUTH_EDUCATION_LEVELS = [
@@ -69,6 +70,11 @@ export interface YouthProfile {
   professional_status: string | null
   is_entrepreneur: boolean
   youth_leadership_role: string | null
+  /** Secondary tracker (0179): current class/department for senior class. */
+  secondary_class: string | null
+  secondary_department: string | null
+  /** Candidate checklist map (keys -> true), 0179. */
+  checklist: Record<string, boolean> | null
   /** Denorm via branch (Flow-maintained). */
   branch: string | null
   zone: string | null
@@ -187,6 +193,8 @@ const youthProfileBaseSchema = z.object({
   professional_status: optionalText(255),
   is_entrepreneur: z.boolean().default(false),
   youth_leadership_role: optionalText(255),
+  secondary_class: z.enum(YOUTH_SECONDARY_CLASSES).nullish(),
+  secondary_department: z.enum(YOUTH_SECONDARY_DEPARTMENTS).nullish(),
   branch: optionalText(36),
   zone: optionalText(36),
   status: z.enum(YOUTH_PROFILE_STATUSES).default('active'),

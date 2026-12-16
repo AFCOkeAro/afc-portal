@@ -23,6 +23,7 @@ const resultFormSchema = z
       .enum(['pending', 'passed', 'failed', 'admitted', 'not_admitted'])
       .default('pending'),
     institution: z.string().max(300).nullish(),
+    course: z.string().max(200).nullish(),
   })
   .refine((form) => (form.campus_student ? 1 : 0) + (form.person ? 1 : 0) === 1, {
     message: 'Link one campus student or one person',
@@ -94,6 +95,7 @@ export default defineEventHandler(async (event) => {
         aggregate: form.aggregate ?? null,
         status: form.status,
         institution: form.institution ?? null,
+        course: form.course ?? null,
         recorded_by: scope.session.user.id,
         created_at: now,
         updated_at: now,

@@ -1094,6 +1094,15 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [ALL, 'own_zone'],
   },
+  [COLLECTIONS.youthPocs]: {
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [ALL, 'own_branch', 'CRUD (own)'],
+    department_leader: [R, 'assigned_branches'],
+    volunteer: [R, 'own_branch'],
+    none: [NONE, 'none'],
+    zone_admin: [ALL, 'own_zone'],
+  },
   [COLLECTIONS.youthProfileEvents]: {
     super_admin: [ALL, 'all'],
     area_admin: [R, 'all'],

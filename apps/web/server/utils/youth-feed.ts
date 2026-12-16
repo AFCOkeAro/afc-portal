@@ -26,6 +26,9 @@ const YOUTH_FIELDS = [
   'professional_status',
   'is_entrepreneur',
   'youth_leadership_role',
+  'secondary_class',
+  'secondary_department',
+  'checklist',
   'branch',
   'zone',
   'status',
@@ -40,6 +43,8 @@ export interface YouthFilters {
   employment_status: string | null
   is_entrepreneur: boolean | null
   status: string | null
+  secondary_class: string | null
+  secondary_department: string | null
   page: number
   limit: number
   sort: string | null
@@ -60,6 +65,8 @@ export function youthFilters(event: H3Event): YouthFilters {
     is_entrepreneur:
       entrepreneur === 'true' ? true : entrepreneur === 'false' ? false : null,
     status: text('status'),
+    secondary_class: text('secondary_class'),
+    secondary_department: text('secondary_department'),
     page: Math.max(1, Number(query.page) || 1),
     limit: Math.min(200, Math.max(1, Number(query.limit) || 25)),
     sort: text('sort'),
@@ -137,6 +144,12 @@ export async function collectYouth(
       ? { is_entrepreneur: { _eq: filters.is_entrepreneur } }
       : undefined,
     filters.status ? { status: { _eq: filters.status } } : undefined,
+    filters.secondary_class
+      ? { secondary_class: { _eq: filters.secondary_class } }
+      : undefined,
+    filters.secondary_department
+      ? { secondary_department: { _eq: filters.secondary_department } }
+      : undefined,
   )
 
   // Chunked (200 per page) so memory grows with the filtered set, not with
