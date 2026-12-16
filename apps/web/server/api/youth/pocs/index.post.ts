@@ -11,7 +11,6 @@ import { resolvePocPerson } from '../../../utils/youth-poc'
 const pocSchema = z.object({
   person: z.string().uuid('Choose a person from the church database'),
   role: z.enum(YOUTH_POC_ROLES).default('other'),
-  subjects: z.string().trim().max(300).nullish(),
   status: z.enum(['active', 'inactive']).default('active'),
   notes: z.string().trim().max(1000).nullish(),
 })
@@ -32,7 +31,6 @@ export default defineEventHandler(async (event) => {
     person: form.person,
     email: person.email,
     phone: person.phone,
-    subjects: form.subjects ?? null,
     branch: person.branch,
     zone: person.zone,
     status: form.status,

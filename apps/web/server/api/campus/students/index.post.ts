@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { assertPersonGuardian, campusStudentScopeFilter } from '../../../utils/campus'
+import { assertOfficerHomeBranch } from '../../../utils/youth-officers'
 import {
   createItem,
   getPortalScope,
@@ -28,6 +29,7 @@ const studentFormSchema = z.object({
   admission_year: z.number().int().min(1900).max(2100).nullish(),
   graduation_year: z.number().int().min(1900).max(2100).nullish(),
   coordinator: z.string().uuid().nullish(),
+  home_officer: z.string().uuid().nullish(),
   afcf_handshake_status: z
     .enum(['not_contacted', 'contacted', 'connected', 'active', 'declined'])
     .default('not_contacted'),
@@ -105,6 +107,9 @@ export default defineEventHandler(async (event) => {
   // F2: enrol must not accept a bare minor person id — the linked person
   // must exist and carry a guardian when under 18 (same 400 as people POST).
   await assertPersonGuardian(event, scope, form.person)
+  if (form.home_officer) {
+    await assertOfficerHomeBranch(event, scope, form.home_officer, branch)
+  }
 
   const now = new Date().toISOString()
   const created = await createItem<Record<string, unknown>>(
@@ -119,6 +124,7 @@ export default defineEventHandler(async (event) => {
       admission_year: form.admission_year ?? null,
       graduation_year: form.graduation_year ?? null,
       coordinator: form.coordinator ?? null,
+      home_officer: form.home_officer ?? null,
       afcf_handshake_status: form.afcf_handshake_status,
       afcf_handshake_date: form.afcf_handshake_date ?? null,
       afcmf_linked: form.afcmf_linked,

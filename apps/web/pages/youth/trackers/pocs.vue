@@ -4,7 +4,6 @@ import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
   YOUTH_POC_ROLES,
   YOUTH_POC_ROLE_LABELS,
-  YOUTH_SUBJECTS,
   AFCF_PORTAL_URL,
   AFCF_JAMBITES_URL,
 } from '@afc/shared'
@@ -22,7 +21,6 @@ interface PocRow {
   person: string | null
   email: string | null
   phone: string | null
-  subjects: string | null
   branch: string | null
   branch_name: string | null
   zone: string | null
@@ -55,6 +53,7 @@ const search = ref('')
 const roleFilter = ref('all')
 const statusFilter = ref('all')
 const branchFilter = ref('all')
+const zoneFilter = ref('all')
 
 const pocRoleOptions = YOUTH_POC_ROLES.map((r: string) => ({
   label: YOUTH_POC_ROLE_LABELS[r] ?? r,
@@ -77,15 +76,25 @@ const branchFilterOptions = computed(() => {
   ]
 })
 
+const zoneFilterOptions = computed(() => {
+  const seen = new Map<string, string>()
+  for (const r of rows.value) if (r.zone && r.zone_name) seen.set(r.zone, r.zone_name)
+  return [
+    { label: 'All zones', value: 'all' },
+    ...[...seen.entries()].map(([value, label]) => ({ label, value })),
+  ]
+})
+
 const filtered = computed<PocRow[]>(() => {
   const q = search.value.trim().toLowerCase()
   return rows.value.filter((r: PocRow) => {
     if (roleFilter.value !== 'all' && r.role !== roleFilter.value) return false
     if (statusFilter.value !== 'all' && r.status !== statusFilter.value) return false
     if (branchFilter.value !== 'all' && r.branch !== branchFilter.value) return false
+    if (zoneFilter.value !== 'all' && r.zone !== zoneFilter.value) return false
     if (q) {
       const hay =
-        `${r.name} ${r.email ?? ''} ${r.phone ?? ''} ${r.subjects ?? ''}`.toLowerCase()
+        `${r.name} ${r.email ?? ''} ${r.phone ?? ''} ${r.branch_name ?? ''} ${r.zone_name ?? ''} ${r.notes ?? ''}`.toLowerCase()
       if (!hay.includes(q)) return false
     }
     return true
@@ -97,7 +106,6 @@ const columns: TableColumnDef<PocRow>[] = [
   { key: 'role', label: 'Role', value: (r) => YOUTH_POC_ROLE_LABELS[r.role] ?? r.role },
   { key: 'phone', label: 'Phone', value: (r) => r.phone ?? '' },
   { key: 'email', label: 'Email', value: (r) => r.email ?? '' },
-  { key: 'subjects', label: 'Subjects', value: (r) => r.subjects ?? '' },
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
   { key: 'zone', label: 'Zone', value: (r) => r.zone_name ?? '' },
   { key: 'status', label: 'Status', value: (r) => r.status },
@@ -124,8 +132,7 @@ const editingId = ref<string | null>(null)
 const editingRow = ref<PocRow | null>(null)
 const form = ref({
   person: '',
-  role: 'tutor',
-  subjects: [] as string[],
+  role: 'zonal_rep',
   status: 'active',
   notes: '',
 })
@@ -135,11 +142,6 @@ const personError = ref('')
 const saving = ref(false)
 const formError = ref('')
 const notice = ref('')
-
-const subjectOptions = computed(() => {
-  const names = new Set<string>([...YOUTH_SUBJECTS, ...form.value.subjects])
-  return [...names].map((subject) => ({ label: subject, value: subject }))
-})
 
 const selectedBranchRow = computed(
   () =>
@@ -208,8 +210,7 @@ function openCreate(): void {
   personError.value = ''
   form.value = {
     person: '',
-    role: 'tutor',
-    subjects: [],
+    role: 'zonal_rep',
     status: 'active',
     notes: '',
   }
@@ -223,10 +224,6 @@ function openEdit(row: PocRow): void {
   form.value = {
     person: row.person ?? '',
     role: row.role,
-    subjects: (row.subjects ?? '')
-      .split(',')
-      .map((s: string) => s.trim())
-      .filter(Boolean),
     status: row.status,
     notes: row.notes ?? '',
   }
@@ -250,7 +247,6 @@ async function savePoc(): Promise<void> {
   const payload = {
     person: form.value.person,
     role: form.value.role,
-    subjects: form.value.subjects.length > 0 ? form.value.subjects.join(', ') : null,
     status: form.value.status,
     notes: form.value.notes.trim() || null,
   }
@@ -287,7 +283,7 @@ async function removePoc(row: PocRow): Promise<void> {
   <div>
     <PageHeader
       title="Youth POCs portal"
-      description="Points of contact for the youth education trackers: zonal reps, branch youth leaders, tutors, mentors, coordinators and tech assistants. Add POCs from the church database — phone, email, branch and zone fill automatically."
+      description="POCs are liaison officers, not tutors: they follow up students across all branches under their zone so every candidate completes the checklist, and assist with admission and registration. Phone, email, branch and zone fill automatically from the church database."
     >
       <template #actions>
         <UButton icon="i-lucide-plus" label="Add POC" @click="openCreate" />
@@ -313,11 +309,11 @@ async function removePoc(row: PocRow): Promise<void> {
     />
 
     <UCard v-if="!error">
-      <div class="mb-3 grid gap-2 sm:grid-cols-4">
+      <div class="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
         <UInput
           v-model="search"
           icon="i-lucide-search"
-          placeholder="Search name, phone, subject…"
+          placeholder="Search POC, phone, role, zone…"
           aria-label="Search POCs"
         />
         <USelect v-model="roleFilter" :items="roleOptions" aria-label="Filter by role" />
@@ -325,6 +321,11 @@ async function removePoc(row: PocRow): Promise<void> {
           v-model="branchFilter"
           :items="branchFilterOptions"
           aria-label="Filter by branch"
+        />
+        <USelect
+          v-model="zoneFilter"
+          :items="zoneFilterOptions"
+          aria-label="Filter by zone"
         />
         <div class="flex items-center justify-end gap-2">
           <USelect
@@ -353,8 +354,8 @@ async function removePoc(row: PocRow): Promise<void> {
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <p v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
-        No POCs recorded yet. Add the zonal reps, branch youth leaders, tutors and mentors
-        from the church database.
+        No POCs recorded yet. Add zonal representatives, branch youth leaders and
+        admissions/checklist liaison POCs from the church database.
       </p>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
@@ -364,7 +365,6 @@ async function removePoc(row: PocRow): Promise<void> {
               <th v-if="isVisible('role')" class="px-3 py-2 font-medium">Role</th>
               <th v-if="isVisible('phone')" class="px-3 py-2 font-medium">Phone</th>
               <th v-if="isVisible('email')" class="px-3 py-2 font-medium">Email</th>
-              <th v-if="isVisible('subjects')" class="px-3 py-2 font-medium">Subjects</th>
               <th v-if="isVisible('branch')" class="px-3 py-2 font-medium">Branch</th>
               <th v-if="isVisible('zone')" class="px-3 py-2 font-medium">Zone</th>
               <th v-if="isVisible('status')" class="px-3 py-2 font-medium">Status</th>
@@ -403,9 +403,6 @@ async function removePoc(row: PocRow): Promise<void> {
                   {{ r.email }}
                 </a>
                 <span v-else class="text-gray-400">—</span>
-              </td>
-              <td v-if="isVisible('subjects')" class="px-3 py-2">
-                {{ r.subjects ?? '—' }}
               </td>
               <td v-if="isVisible('branch')" class="px-3 py-2">
                 {{ r.branch_name ?? '—' }}
@@ -482,7 +479,7 @@ async function removePoc(row: PocRow): Promise<void> {
     <UModal
       v-model:open="showForm"
       :title="editingId ? 'Edit POC' : 'Add POC'"
-      description="Select a person from the church database. Phone, email, branch and zone are pulled from their record and cannot be typed here."
+      description="Select a person from the church database. Phone, email, branch and zone are pulled from their record and cannot be typed here. POCs are liaison officers for checklist follow-up and admission/registration support, not tutors."
       :dismissible="false"
     >
       <template #body>
@@ -545,17 +542,6 @@ async function removePoc(row: PocRow): Promise<void> {
 
           <UFormField label="Role">
             <USelect v-model="form.role" :items="pocRoleOptions" class="w-full" />
-          </UFormField>
-          <UFormField label="Subjects / focus">
-            <USelectMenu
-              v-model="form.subjects"
-              :items="subjectOptions"
-              multiple
-              value-key="value"
-              label-key="label"
-              placeholder="Choose subjects…"
-              class="w-full"
-            />
           </UFormField>
           <UFormField label="Status">
             <USelect

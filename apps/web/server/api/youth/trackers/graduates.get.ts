@@ -1,9 +1,17 @@
-import { branchNames, can, getPortalScope, requireCan } from '../../../utils/portal'
+import {
+  branchCollectionScope,
+  branchNames,
+  can,
+  getPortalScope,
+  listItems,
+  requireCan,
+} from '../../../utils/portal'
 import {
   campusTrackerRows,
   educationPeopleRows,
   nyscFromPostTertiaryStatus,
   personNameFromRow,
+  resolveZonesMap,
 } from '../../../utils/youth-trackers'
 
 /**
@@ -23,8 +31,18 @@ export default defineEventHandler(async (event) => {
   }
   const nysc = text('nysc')
   const afcmf = text('afcmf')
+  const zoneFilter = text('zone')
   const campusRows = await campusTrackerRows(event, scope)
   const names = await branchNames(event, scope)
+  const zoneNames = await resolveZonesMap(event, scope)
+  const branchesRes = await listItems<Record<string, unknown>>(event, scope, 'branches', {
+    filter: branchCollectionScope(scope),
+    fields: ['id', 'zone'],
+    limit: -1,
+  }).catch(() => ({ data: [], meta: { total: 0, page: 1, limit: -1 } }))
+  const branchZone = new Map(
+    branchesRes.data.map((row) => [String(row.id), row.zone ? String(row.zone) : null]),
+  )
   const peopleRows = can(scope, 'people', 'read')
     ? await educationPeopleRows(event, scope, 'post_tertiary').catch(() => [])
     : []
@@ -46,6 +64,8 @@ export default defineEventHandler(async (event) => {
     if (['archived', 'deceased', 'left'].includes(personStatus)) continue
     const postTertiary =
       typeof person.post_tertiary_status === 'string' ? person.post_tertiary_status : null
+    const branchId = person.branch ? String(person.branch) : null
+    const zone = branchId ? (branchZone.get(branchId) ?? null) : null
     combined.push({
       id: `person:${pid}`,
       campus_student_id: null,
@@ -75,10 +95,10 @@ export default defineEventHandler(async (event) => {
       afcf_handshake_date: null,
       checkin_date: null,
       next_checkup_date: null,
-      branch: person.branch ? String(person.branch) : null,
-      branch_name: person.branch ? (names.get(String(person.branch)) ?? null) : null,
-      zone: null,
-      zone_name: null,
+      branch: branchId,
+      branch_name: branchId ? (names.get(branchId) ?? null) : null,
+      zone,
+      zone_name: zone ? (zoneNames.get(zone) ?? null) : null,
       coordinator_name: null,
       coordinator_phone: null,
       status: 'graduated',
@@ -97,6 +117,7 @@ export default defineEventHandler(async (event) => {
     if (nysc && row.nysc_status !== nysc) return false
     if (afcmf === 'yes' && row.afcmf_linked !== true) return false
     if (afcmf === 'no' && row.afcmf_linked === true) return false
+    if (zoneFilter && String(row.zone ?? '') !== zoneFilter) return false
     return true
   })
   data.sort((a, b) =>

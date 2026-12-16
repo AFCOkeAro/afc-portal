@@ -117,12 +117,9 @@ const selectedIsConferenceBranch = computed(
     accessBranches.value.find((b: AccessBranch) => b.id === branchId.value)
       ?.isConferenceCentre === true || sheetIsConferenceBranch.value,
 )
-const canEditSheet = computed(() => {
-  if (accessVia.value === 'staff' || accessPinKind.value === 'branch') return true
-  if (accessPinKind.value === 'zone')
-    return Boolean(recordBranchId.value && branchId.value === recordBranchId.value)
-  return false
-})
+const canEditSheet = computed(
+  () => accessVia.value === 'staff' || accessVia.value === 'pin',
+)
 const serviceDate = ref(defaultDateFor(kind.value))
 const specialProgram = ref('wedding')
 const specialNote = ref('')
@@ -662,7 +659,6 @@ const pinMode = ref<'branch' | 'zone'>('branch')
 const pinBranch = ref('')
 const pinBranchCode = ref('')
 const pinZoneCode = ref('')
-const pinRecordBranch = ref('')
 const pinValue = ref('')
 const pinError = ref('')
 const pinBusy = ref(false)
@@ -676,7 +672,6 @@ async function unlockWithPin(): Promise<void> {
       ...(pinMode.value === 'zone'
         ? {
             zone_code: pinZoneCode.value.trim(),
-            record_branch: pinRecordBranch.value,
           }
         : {
             ...(pinBranch.value ? { branch: pinBranch.value } : {}),
@@ -696,10 +691,17 @@ async function unlockWithPin(): Promise<void> {
 async function probeAccess(): Promise<void> {
   probing.value = true
   try {
-    const res = await api.get<{ data: { via: string | null; branches: AccessBranch[] } }>(
-      '/api/attendance/sheets/access',
-    )
+    const res = await api.get<{
+      data: {
+        via: string | null
+        pinKind?: string | null
+        recordBranchId?: string | null
+        branches: AccessBranch[]
+      }
+    }>('/api/attendance/sheets/access')
     accessVia.value = res.data.via
+    accessPinKind.value = res.data.pinKind ?? null
+    recordBranchId.value = res.data.recordBranchId ?? null
     accessBranches.value = res.data.branches
     const wanted = typeof route.query.branch === 'string' ? route.query.branch : ''
     const preferred = accessBranches.value.find((b: AccessBranch) => b.id === wanted)
@@ -713,6 +715,16 @@ async function probeAccess(): Promise<void> {
 }
 
 onMounted(async () => {
+  if (typeof route.query.zone_code === 'string' && route.query.zone_code.trim()) {
+    pinMode.value = 'zone'
+    pinZoneCode.value = route.query.zone_code.trim().toUpperCase()
+  } else if (
+    typeof route.query.branch_code === 'string' &&
+    route.query.branch_code.trim()
+  ) {
+    pinMode.value = 'branch'
+    pinBranchCode.value = route.query.branch_code.trim().toUpperCase()
+  }
   try {
     const rows =
       await api.get<Array<{ id: string; name: string }>>('/api/public/branches')
@@ -762,8 +774,9 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
         <h2 class="font-semibold">Branch attendance</h2>
       </template>
       <p class="text-sm text-gray-500 dark:text-gray-400">
-        Enter your branch unique code and PIN to open the attendance sheet — no new code
-        each week. Zone codes record for one home branch and can view the zone’s branches.
+        Enter your branch/zone unique code and PIN to open the weekly attendance sheet —
+        no new code each week. You can submit this week or view past records. A zone code
+        can view and submit attendance for any branch in its zone.
       </p>
       <div class="mt-3 space-y-3">
         <div class="flex gap-2" role="tablist" aria-label="Code type">
@@ -810,17 +823,10 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
               class="w-full uppercase"
               aria-label="Zone unique code"
             />
-          </UFormField>
-          <UFormField label="Branch you will record for">
-            <EntitySelect
-              v-model="pinRecordBranch"
-              :items="
-                publicBranches.map((b: AccessBranch) => ({ label: b.name, value: b.id }))
-              "
-              placeholder="Select your branch…"
-              class="w-full"
-              aria-label="Branch you will record for"
-            />
+            <p class="mt-1 text-xs text-gray-500">
+              After unlocking, choose any branch in the zone and any Sunday/past date to
+              view or submit attendance.
+            </p>
           </UFormField>
         </template>
         <UFormField :label="pinMode === 'zone' ? 'Zone PIN' : 'Branch PIN'">
@@ -846,7 +852,7 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
           :loading="pinBusy"
           :disabled="
             (!pinBranch && !pinBranchCode.trim() && pinMode === 'branch') ||
-            (pinMode === 'zone' && (!pinZoneCode.trim() || !pinRecordBranch)) ||
+            (pinMode === 'zone' && !pinZoneCode.trim()) ||
             !pinValue
           "
           @click="unlockWithPin"
@@ -1397,14 +1403,6 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
           </div>
         </UCard>
 
-        <UAlert
-          v-if="accessPinKind === 'zone' && !canEditSheet"
-          class="mb-3"
-          color="warning"
-          variant="subtle"
-          title="View only for this branch"
-          description="A zone code records only for its own branch; coordinated branches are read-only."
-        />
         <div class="flex flex-wrap items-center gap-2">
           <UButton
             icon="i-lucide-save"

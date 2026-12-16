@@ -433,9 +433,9 @@ export const NAVIGATION: readonly NavigationItem[] = [
   // Youth
   {
     label: 'Teenagers',
-    to: '/campus',
-    icon: 'i-lucide-graduation-cap',
-    requires: ['coaching_programmes', 'read'],
+    to: '/youth/trackers/secondary',
+    icon: 'i-lucide-school',
+    requires: ['youth_profiles', 'read'],
     group: 'youth',
     inSidebar: true,
   },
@@ -449,11 +449,19 @@ export const NAVIGATION: readonly NavigationItem[] = [
   },
   {
     // Youth education trackers (0179): secondary, WAEC/UTME, admissions,
-    // undergraduate, graduates/NYSC, checklist, POCs and reporting.
+    // undergraduate, graduates/NYSC, checklist, POCs, youth officers and reporting.
     label: 'Youth trackers',
     to: '/youth/trackers',
     icon: 'i-lucide-graduation-cap',
     requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
+    label: 'Campus care & coaching',
+    to: '/campus',
+    icon: 'i-lucide-clipboard-check',
+    requires: ['coaching_programmes', 'read'],
     group: 'youth',
     inSidebar: true,
   },

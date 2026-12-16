@@ -2,9 +2,9 @@
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
-  COLLECTIONS,
   UNDERGRADUATE_CONTACT_MODE_LABELS,
   UNDERGRADUATE_CONTACT_MODES,
+  YOUTH_OFFICER_ROLE_LABELS,
 } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
@@ -29,17 +29,35 @@ interface UnderRow {
   school_branch: string | null
   checkin_date: string | null
   next_checkup_date: string | null
+  branch: string | null
   branch_name: string | null
+  zone: string | null
+  zone_name: string | null
+  home_officer: string | null
+  home_officer_name: string | null
+  home_officer_phone: string | null
+  home_officer_role: string | null
+  home_officer_role_label: string | null
   coordinator_name: string | null
   coordinator_phone: string | null
   afcf_portal_url: string
   status: string
-  branch?: string | null
   undergraduate_level?: string | null
   notes: string | null
   contact_count?: number
   last_contact_date?: string | null
   last_contact_mode?: string | null
+}
+
+interface OfficerLite {
+  id: string
+  person_name: string | null
+  person_phone: string | null
+  role: string
+  scope_level: string
+  branch: string | null
+  branch_name: string | null
+  status: string
 }
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -48,9 +66,24 @@ const { data, pending, error, refresh } = await useAsyncData(
 )
 const rows = computed<UnderRow[]>(() => data.value?.data ?? [])
 
+const officersData = await useAsyncData('youth-undergraduate-officers', async () => {
+  try {
+    return await api.get<{ data: OfficerLite[] }>('/api/youth/officers', {
+      query: { status: 'active' },
+    })
+  } catch {
+    return { data: [] as OfficerLite[] }
+  }
+})
+const officers = computed<OfficerLite[]>(() => officersData.data.value?.data ?? [])
+
 const search = ref('')
 const levelFilter = ref('all')
 const afcfFilter = ref('all')
+const zoneFilter = ref('all')
+const branchFilter = ref('all')
+const sortKey = ref<string | null>('person')
+const sortDir = ref<'asc' | 'desc'>('asc')
 
 const LEVEL_LABELS: Record<string, string> = {
   freshman: 'Freshman (100L)',
@@ -85,6 +118,22 @@ const afcfOptions = computed(() => {
     ...[...set].map((value) => ({ label: AFCF_LABELS[value] ?? value, value })),
   ]
 })
+const zoneOptions = computed(() => {
+  const seen = new Map<string, string>()
+  for (const r of rows.value) if (r.zone) seen.set(r.zone, r.zone_name ?? r.zone)
+  return [
+    { label: 'All zones', value: 'all' },
+    ...[...seen.entries()].map(([value, label]) => ({ label, value })),
+  ]
+})
+const branchOptions = computed(() => {
+  const seen = new Map<string, string>()
+  for (const r of rows.value) if (r.branch) seen.set(r.branch, r.branch_name ?? r.branch)
+  return [
+    { label: 'All branches', value: 'all' },
+    ...[...seen.entries()].map(([value, label]) => ({ label, value })),
+  ]
+})
 
 const filtered = computed<UnderRow[]>(() => {
   const q = search.value.trim().toLowerCase()
@@ -92,18 +141,71 @@ const filtered = computed<UnderRow[]>(() => {
     if (levelFilter.value !== 'all' && r.level !== levelFilter.value) return false
     if (afcfFilter.value !== 'all' && r.afcf_handshake_status !== afcfFilter.value)
       return false
+    if (zoneFilter.value !== 'all' && r.zone !== zoneFilter.value) return false
+    if (branchFilter.value !== 'all' && r.branch !== branchFilter.value) return false
     if (q) {
       const hay =
-        `${r.person_name ?? ''} ${r.institution_name ?? ''} ${r.course ?? ''} ${r.school_branch ?? ''}`.toLowerCase()
+        `${r.person_name ?? ''} ${r.institution_name ?? ''} ${r.course ?? ''} ${r.school_branch ?? ''} ${r.branch_name ?? ''} ${r.zone_name ?? ''} ${r.home_officer_name ?? ''}`.toLowerCase()
       if (!hay.includes(q)) return false
     }
     return true
   })
 })
 
-function todayIso(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+function sortValue(row: UnderRow, key: string): string | number {
+  switch (key) {
+    case 'person':
+      return row.person_name ?? ''
+    case 'institution':
+      return row.institution_name ?? ''
+    case 'course':
+      return row.course ?? ''
+    case 'level':
+      return LEVEL_LABELS[row.level ?? ''] ?? row.level ?? ''
+    case 'admission_year':
+      return row.admission_year ?? 0
+    case 'graduation_year':
+      return row.graduation_year ?? 0
+    case 'afcf':
+      return (
+        AFCF_LABELS[row.afcf_handshake_status ?? ''] ?? row.afcf_handshake_status ?? ''
+      )
+    case 'checkin':
+      return row.checkin_date ?? ''
+    case 'zone':
+      return row.zone_name ?? ''
+    case 'home_branch':
+      return row.branch_name ?? ''
+    case 'home_officer':
+      return row.home_officer_name ?? ''
+    case 'school_branch':
+      return row.school_branch ?? ''
+    case 'coordinator':
+      return row.coordinator_name ?? ''
+    case 'contact':
+      return row.last_contact_date ?? ''
+    default:
+      return ''
+  }
+}
+const sortedRows = computed(() => {
+  if (!sortKey.value) return filtered.value
+  const key = sortKey.value
+  const dir = sortDir.value === 'asc' ? 1 : -1
+  return [...filtered.value].sort((a, b) => {
+    const av = sortValue(a, key)
+    const bv = sortValue(b, key)
+    if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir
+    return String(av).localeCompare(String(bv)) * dir
+  })
+})
+function toggleSort(key: string): void {
+  if (sortKey.value === key) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortKey.value = key
+    sortDir.value = 'asc'
+  }
 }
 
 const columns: TableColumnDef<UnderRow>[] = [
@@ -132,7 +234,16 @@ const columns: TableColumnDef<UnderRow>[] = [
       AFCF_LABELS[r.afcf_handshake_status ?? ''] ?? r.afcf_handshake_status ?? '',
   },
   { key: 'checkin', label: 'YDD check-in', value: (r) => r.checkin_date ?? '' },
+  { key: 'zone', label: 'Zone', value: (r) => r.zone_name ?? '' },
   { key: 'home_branch', label: 'Home branch church', value: (r) => r.branch_name ?? '' },
+  {
+    key: 'home_officer',
+    label: 'Home youth officer',
+    value: (r) =>
+      r.home_officer_name
+        ? `${r.home_officer_name}${r.home_officer_role_label ? ` · ${r.home_officer_role_label}` : ''}`
+        : '',
+  },
   {
     key: 'school_branch',
     label: 'School branch church',
@@ -162,7 +273,7 @@ function exportCsv(): void {
   downloadCsv(
     `youth-undergraduates-${new Date().toISOString().slice(0, 10)}.csv`,
     cols.map((c) => c.label),
-    filtered.value.map((r: UnderRow) =>
+    sortedRows.value.map((r: UnderRow) =>
       cols.map((c: TableColumnDef<UnderRow>) => c.value?.(r) ?? ''),
     ),
   )
@@ -171,37 +282,88 @@ function exportCsv(): void {
 const notice = ref('')
 const actionError = ref('')
 const busyId = ref<string | null>(null)
-const showCreate = ref(false)
-const createInitial = ref<{
-  person: string
-  person_name: string | null
-  branch: string | null
-  course: string | null
-  level: string | null
-  admission_year: number | null
-  graduation_year: number | null
-  status: string
-  nysc_status: string
-} | null>(null)
-
-function openCreate(): void {
-  createInitial.value = null
-  showCreate.value = true
+const selectedIds = ref<string[]>([])
+const bulkOfficer = ref('__none__')
+const bulkAssigning = ref(false)
+const allSelected = computed(
+  () =>
+    sortedRows.value.length > 0 &&
+    sortedRows.value.every((row: UnderRow) => selectedIds.value.includes(row.id)),
+)
+function toggleAllSelected(checked: boolean | 'indeterminate'): void {
+  if (checked === true)
+    selectedIds.value = sortedRows.value.map((row: UnderRow) => row.id)
+  else selectedIds.value = []
+}
+function toggleSelected(id: string, checked: boolean | 'indeterminate'): void {
+  if (checked === true) {
+    if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id]
+  } else {
+    selectedIds.value = selectedIds.value.filter((value: string) => value !== id)
+  }
 }
 
-function openCreateFor(row: UnderRow): void {
-  createInitial.value = {
-    person: row.person,
-    person_name: row.person_name,
-    branch: row.branch ?? null,
-    course: row.course ?? null,
-    level: row.level ?? 'freshman',
-    admission_year: row.admission_year,
-    graduation_year: row.graduation_year,
-    status: row.status === 'active' ? 'active' : 'inactive',
-    nysc_status: 'not_deployed',
+const bulkOfficerOptions = computed(() => {
+  const selectedRows = rows.value.filter((row: UnderRow) =>
+    selectedIds.value.includes(row.id),
+  )
+  const branches = new Set(
+    selectedRows.map((row: UnderRow) => row.branch).filter(Boolean),
+  )
+  const eligible = officers.value.filter((officer: OfficerLite) => {
+    if (officer.scope_level !== 'branch' || officer.status !== 'active') return false
+    if (branches.size > 0) return Boolean(officer.branch && branches.has(officer.branch))
+    return true
+  })
+  return [
+    { label: 'Choose home youth officer…', value: '__none__' },
+    ...eligible.map((officer: OfficerLite) => ({
+      label: `${officer.person_name ?? 'Officer'} · ${officer.branch_name ?? 'Branch'} · ${YOUTH_OFFICER_ROLE_LABELS[officer.role] ?? officer.role}`,
+      value: officer.id,
+    })),
+  ]
+})
+
+async function assignBulkOfficer(): Promise<void> {
+  if (bulkOfficer.value === '__none__' || selectedIds.value.length === 0) return
+  bulkAssigning.value = true
+  actionError.value = ''
+  notice.value = ''
+  try {
+    const selected = rows.value.filter((row: UnderRow) =>
+      selectedIds.value.includes(row.id),
+    )
+    const officer = officers.value.find(
+      (row: OfficerLite) => row.id === bulkOfficer.value,
+    )
+    const matching = officer?.branch
+      ? selected.filter((row: UnderRow) => row.branch === officer.branch)
+      : selected
+    if (matching.length === 0) {
+      actionError.value = "Choose an officer from one of the selected students' branches."
+      return
+    }
+    let assigned = 0
+    for (const row of matching) {
+      if (!row.campus_student_id) continue
+      await api.patch(`/api/campus/students/${row.campus_student_id}`, {
+        home_officer: bulkOfficer.value,
+      })
+      assigned += 1
+    }
+    const skipped = selected.length - matching.length
+    notice.value = `Home youth officer assigned to ${assigned} student${assigned === 1 ? '' : 's'}.${skipped > 0 ? ` ${skipped} selected student${skipped === 1 ? ' was' : 's were'} from another branch and remain selected.` : ''}`
+    selectedIds.value = selected
+      .filter((row: UnderRow) => !matching.includes(row))
+      .map((row: UnderRow) => row.id)
+    bulkOfficer.value = '__none__'
+    await refresh()
+  } catch (cause) {
+    actionError.value =
+      cause instanceof Error ? cause.message : 'Could not assign the home officer'
+  } finally {
+    bulkAssigning.value = false
   }
-  showCreate.value = true
 }
 
 async function checkInToday(row: UnderRow): Promise<void> {
@@ -235,12 +397,31 @@ const editForm = ref({
   school_branch: '',
   checkin_date: '',
   next_checkup_date: '',
+  home_officer: '__none__',
   notes: '',
 })
 const saving = ref(false)
 const formError = ref('')
 
+const editOfficerOptions = computed(() => {
+  const branch = editing.value?.branch ?? null
+  const list = officers.value.filter(
+    (officer: OfficerLite) =>
+      officer.scope_level === 'branch' &&
+      officer.status === 'active' &&
+      (!branch || officer.branch === branch),
+  )
+  return [
+    { label: 'Unassigned', value: '__none__' },
+    ...list.map((officer: OfficerLite) => ({
+      label: `${officer.person_name ?? 'Officer'} · ${YOUTH_OFFICER_ROLE_LABELS[officer.role] ?? officer.role}`,
+      value: officer.id,
+    })),
+  ]
+})
+
 function openEdit(row: UnderRow): void {
+  if (!row.campus_student_id) return
   editing.value = row
   editForm.value = {
     course: row.course ?? '',
@@ -252,6 +433,7 @@ function openEdit(row: UnderRow): void {
     school_branch: row.school_branch ?? '',
     checkin_date: row.checkin_date ?? '',
     next_checkup_date: row.next_checkup_date ?? '',
+    home_officer: row.home_officer ?? '__none__',
     notes: row.notes ?? '',
   }
   formError.value = ''
@@ -269,6 +451,8 @@ const contactNotice = ref('')
 const contactForm = ref({
   contact_date: todayIso(),
   contact_mode: 'call',
+  summary_note: '',
+  other_mode_detail: '',
   fellowship_attending: false,
   church_attending: false,
   spirituality_notes: '',
@@ -285,14 +469,19 @@ const contactModeOptions = UNDERGRADUATE_CONTACT_MODES.map((value: string) => ({
   value,
 }))
 
+function todayIso(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 async function loadContacts(): Promise<void> {
-  if (!contactStudent.value) return
+  if (!contactStudent.value?.campus_student_id) return
   contactPending.value = true
   contactError.value = ''
   try {
     const res = await api.get<{
       data: { logs: Array<Record<string, unknown>> }
-    }>(`/api/campus/students/${contactStudent.value.id}/contacts`)
+    }>(`/api/campus/students/${contactStudent.value.campus_student_id}/contacts`)
     contactLogs.value = res.data.logs ?? []
   } catch (cause) {
     contactError.value =
@@ -303,12 +492,15 @@ async function loadContacts(): Promise<void> {
 }
 
 async function openContact(row: UnderRow): Promise<void> {
+  if (!row.campus_student_id) return
   contactStudent.value = row
   contactNotice.value = ''
   contactError.value = ''
   contactForm.value = {
     contact_date: todayIso(),
     contact_mode: 'call',
+    summary_note: '',
+    other_mode_detail: '',
     fellowship_attending: false,
     church_attending: false,
     spirituality_notes: '',
@@ -325,29 +517,51 @@ async function openContact(row: UnderRow): Promise<void> {
 }
 
 async function saveContact(): Promise<void> {
-  if (!contactStudent.value) return
-  contactSaving.value = true
+  if (!contactStudent.value?.campus_student_id) return
   contactError.value = ''
   contactNotice.value = ''
+  if (!contactForm.value.summary_note.trim()) {
+    contactError.value = 'Add a summary note for this call/chat record.'
+    return
+  }
+  if (
+    contactForm.value.contact_mode === 'other' &&
+    !contactForm.value.other_mode_detail.trim()
+  ) {
+    contactError.value = "Describe what the 'Other' mode entails."
+    return
+  }
+  contactSaving.value = true
   try {
-    await api.post(`/api/campus/students/${contactStudent.value.id}/contacts`, {
-      contact_date: contactForm.value.contact_date,
-      contact_mode: contactForm.value.contact_mode,
-      fellowship_attending: contactForm.value.fellowship_attending,
-      church_attending: contactForm.value.church_attending,
-      spirituality_notes: contactForm.value.spirituality_notes.trim() || null,
-      welfare_food: contactForm.value.welfare_food,
-      welfare_health: contactForm.value.welfare_health,
-      welfare_finance: contactForm.value.welfare_finance,
-      welfare_notes: contactForm.value.welfare_notes.trim() || null,
-      current_gp:
-        contactForm.value.current_gp.trim() === ''
-          ? null
-          : Number(contactForm.value.current_gp),
-      cgpa: contactForm.value.cgpa.trim() === '' ? null : Number(contactForm.value.cgpa),
-      academics_notes: contactForm.value.academics_notes.trim() || null,
-    })
+    await api.post(
+      `/api/campus/students/${contactStudent.value.campus_student_id}/contacts`,
+      {
+        contact_date: contactForm.value.contact_date,
+        contact_mode: contactForm.value.contact_mode,
+        summary_note: contactForm.value.summary_note.trim(),
+        other_mode_detail:
+          contactForm.value.contact_mode === 'other'
+            ? contactForm.value.other_mode_detail.trim() || null
+            : null,
+        fellowship_attending: contactForm.value.fellowship_attending,
+        church_attending: contactForm.value.church_attending,
+        spirituality_notes: contactForm.value.spirituality_notes.trim() || null,
+        welfare_food: contactForm.value.welfare_food,
+        welfare_health: contactForm.value.welfare_health,
+        welfare_finance: contactForm.value.welfare_finance,
+        welfare_notes: contactForm.value.welfare_notes.trim() || null,
+        current_gp:
+          contactForm.value.current_gp.trim() === ''
+            ? null
+            : Number(contactForm.value.current_gp),
+        cgpa:
+          contactForm.value.cgpa.trim() === '' ? null : Number(contactForm.value.cgpa),
+        academics_notes: contactForm.value.academics_notes.trim() || null,
+      },
+    )
     contactNotice.value = 'Call/chat record saved.'
+    contactForm.value.summary_note = ''
+    contactForm.value.other_mode_detail = ''
     await Promise.all([loadContacts(), refresh()])
   } catch (cause) {
     contactError.value =
@@ -358,11 +572,11 @@ async function saveContact(): Promise<void> {
 }
 
 async function saveEdit(): Promise<void> {
-  if (!editing.value) return
+  if (!editing.value?.campus_student_id) return
   saving.value = true
   formError.value = ''
   try {
-    await api.patch(`/api/campus/students/${editing.value.id}`, {
+    await api.patch(`/api/campus/students/${editing.value.campus_student_id}`, {
       course: editForm.value.course.trim() || null,
       level: editForm.value.level,
       admission_year: editForm.value.admission_year
@@ -376,6 +590,8 @@ async function saveEdit(): Promise<void> {
       school_branch: editForm.value.school_branch.trim() || null,
       checkin_date: editForm.value.checkin_date || null,
       next_checkup_date: editForm.value.next_checkup_date || null,
+      home_officer:
+        editForm.value.home_officer === '__none__' ? null : editForm.value.home_officer,
       notes: editForm.value.notes.trim() || null,
     })
     showEdit.value = false
@@ -393,18 +609,8 @@ async function saveEdit(): Promise<void> {
   <div>
     <PageHeader
       title="Undergraduate tracker"
-      description="Institution, course, level, admission year, expected graduation, AFCF handshake, YDD check-in, home & school branch churches and campus coordinator. Includes people marked Undergraduate on their church profile."
-    >
-      <template #actions>
-        <PermissionGate :collection="COLLECTIONS.campusStudents" action="create">
-          <UButton
-            icon="i-lucide-user-plus"
-            label="Enrol campus student"
-            @click="openCreate"
-          />
-        </PermissionGate>
-      </template>
-    </PageHeader>
+      description="Institution, course, level, admission year, expected graduation, AFCF handshake, YDD check-in, home & school branch churches, home youth officer and campus coordinator. People marked Undergraduate on their church profile are automatically enrolled as campus students on read."
+    />
     <SectionHubTabs group="youth" active="/youth/trackers" />
     <YouthTrackerTabs active="/youth/trackers/undergraduate" />
 
@@ -433,12 +639,19 @@ async function saveEdit(): Promise<void> {
     />
 
     <UCard v-if="!error">
-      <div class="mb-3 grid gap-2 sm:grid-cols-4">
+      <div class="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
         <UInput
           v-model="search"
           icon="i-lucide-search"
-          placeholder="Search student, institution, course…"
+          placeholder="Search student, institution, officer…"
           aria-label="Search undergraduates"
+          class="lg:col-span-2"
+        />
+        <USelect v-model="zoneFilter" :items="zoneOptions" aria-label="Filter by zone" />
+        <USelect
+          v-model="branchFilter"
+          :items="branchOptions"
+          aria-label="Filter by branch"
         />
         <USelect
           v-model="levelFilter"
@@ -450,81 +663,207 @@ async function saveEdit(): Promise<void> {
           :items="afcfOptions"
           aria-label="Filter by AFCF handshake"
         />
-        <div class="flex items-center justify-end gap-2">
-          <ColumnVisibilityMenu v-model="visibleKeys" :columns="columns" />
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="sm"
-            icon="i-lucide-download"
-            label="Export CSV"
-            @click="exportCsv"
-          />
-        </div>
+      </div>
+      <div class="mb-3 flex flex-wrap justify-end gap-2">
+        <ColumnVisibilityMenu v-model="visibleKeys" :columns="columns" />
+        <UButton
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-download"
+          label="Export CSV"
+          @click="exportCsv"
+        />
+      </div>
+
+      <div
+        v-if="selectedIds.length > 0"
+        class="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm dark:border-primary-800 dark:bg-primary-950/40"
+      >
+        <span class="font-medium">{{ selectedIds.length }} selected</span>
+        <USelect
+          v-model="bulkOfficer"
+          :items="bulkOfficerOptions"
+          class="min-w-72"
+          aria-label="Assign home youth officer"
+        />
+        <UButton
+          size="sm"
+          icon="i-lucide-user-check"
+          label="Assign home youth officer"
+          :loading="bulkAssigning"
+          :disabled="bulkOfficer === '__none__'"
+          @click="assignBulkOfficer"
+        />
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          label="Clear selection"
+          @click="selectedIds = []"
+        />
       </div>
 
       <div v-if="pending" class="flex justify-center py-10">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
-      <div v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
+      <div v-else-if="sortedRows.length === 0" class="py-6 text-sm text-gray-500">
         <p>
-          No undergraduates yet. A person appears here automatically when their church
-          profile has Education level = Undergraduate; otherwise update their People
-          profile or use Enrol campus student to create a campus-care record.
+          No undergraduates match these filters. A person appears automatically when their
+          church profile has Education level = Undergraduate, and their campus student
+          record is created automatically once they show as on campus.
         </p>
       </div>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
-              <th v-if="isVisible('person')" class="px-3 py-2 font-medium">Student</th>
-              <th v-if="isVisible('institution')" class="px-3 py-2 font-medium">
-                Institution
+              <th class="w-9 px-2 py-2">
+                <UCheckbox
+                  :model-value="allSelected"
+                  aria-label="Select all undergraduate rows"
+                  @update:model-value="toggleAllSelected"
+                />
               </th>
-              <th v-if="isVisible('course')" class="px-3 py-2 font-medium">Course</th>
-              <th v-if="isVisible('level')" class="px-3 py-2 font-medium">Level</th>
-              <th v-if="isVisible('admission_year')" class="px-3 py-2 font-medium">
-                Adm. year
-              </th>
-              <th v-if="isVisible('graduation_year')" class="px-3 py-2 font-medium">
-                Exp. graduation
-              </th>
-              <th v-if="isVisible('afcf')" class="px-3 py-2 font-medium">
-                AFCF handshake
-              </th>
-              <th v-if="isVisible('checkin')" class="px-3 py-2 font-medium">
-                YDD check-in
-              </th>
-              <th v-if="isVisible('home_branch')" class="px-3 py-2 font-medium">
-                Home branch
-              </th>
-              <th v-if="isVisible('school_branch')" class="px-3 py-2 font-medium">
-                School branch church
-              </th>
-              <th v-if="isVisible('coordinator')" class="px-3 py-2 font-medium">
-                Campus coordinator
-              </th>
-              <th v-if="isVisible('contact')" class="px-3 py-2 font-medium">
-                YDD contact log
-              </th>
+              <SortableTh
+                v-if="isVisible('person')"
+                label="Student"
+                column-key="person"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('institution')"
+                label="Institution"
+                column-key="institution"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('course')"
+                label="Course"
+                column-key="course"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('level')"
+                label="Level"
+                column-key="level"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('admission_year')"
+                label="Adm. year"
+                column-key="admission_year"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('graduation_year')"
+                label="Exp. graduation"
+                column-key="graduation_year"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('afcf')"
+                label="AFCF handshake"
+                column-key="afcf"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('checkin')"
+                label="YDD check-in"
+                column-key="checkin"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('zone')"
+                label="Zone"
+                column-key="zone"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('home_branch')"
+                label="Home branch"
+                column-key="home_branch"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('home_officer')"
+                label="Home youth officer"
+                column-key="home_officer"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('school_branch')"
+                label="School branch church"
+                column-key="school_branch"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('coordinator')"
+                label="Campus coordinator"
+                column-key="coordinator"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('contact')"
+                label="YDD contact log"
+                column-key="contact"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
               <th class="px-3 py-2 font-medium">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
             <tr
-              v-for="(r, index) in filtered"
+              v-for="(r, index) in sortedRows"
               :key="r.id"
               :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
             >
+              <td class="px-2 py-2">
+                <UCheckbox
+                  :model-value="selectedIds.includes(r.id)"
+                  :aria-label="`Select ${r.person_name ?? 'student'}`"
+                  @update:model-value="
+                    (value: boolean | 'indeterminate') => toggleSelected(r.id, value)
+                  "
+                />
+              </td>
               <td v-if="isVisible('person')" class="px-3 py-2 font-medium">
                 <span>{{ r.person_name ?? '—' }}</span>
                 <UBadge
                   v-if="r.source === 'people'"
-                  color="info"
+                  color="warning"
                   variant="subtle"
                   class="ml-1"
                 >
-                  People profile
+                  Sync pending
                 </UBadge>
               </td>
               <td v-if="isVisible('institution')" class="px-3 py-2">
@@ -563,8 +902,21 @@ async function saveEdit(): Promise<void> {
                   next {{ r.next_checkup_date }}
                 </div>
               </td>
+              <td v-if="isVisible('zone')" class="px-3 py-2">{{ r.zone_name ?? '—' }}</td>
               <td v-if="isVisible('home_branch')" class="px-3 py-2">
                 {{ r.branch_name ?? '—' }}
+              </td>
+              <td v-if="isVisible('home_officer')" class="px-3 py-2 text-xs">
+                <template v-if="r.home_officer_name">
+                  <span class="block font-medium text-gray-800 dark:text-gray-100">
+                    {{ r.home_officer_name }}
+                  </span>
+                  <span class="text-gray-500">
+                    {{ r.home_officer_role_label ?? r.home_officer_role ?? '' }}
+                    <span v-if="r.home_officer_phone"> · {{ r.home_officer_phone }}</span>
+                  </span>
+                </template>
+                <span v-else class="text-gray-400">Unassigned</span>
               </td>
               <td v-if="isVisible('school_branch')" class="px-3 py-2">
                 {{ r.school_branch ?? '—' }}
@@ -628,29 +980,14 @@ async function saveEdit(): Promise<void> {
                       @click="openEdit(r)"
                     />
                   </template>
-                  <template v-else>
-                    <PermissionGate
-                      :collection="COLLECTIONS.campusStudents"
-                      action="create"
-                    >
-                      <UButton
-                        size="xs"
-                        color="primary"
-                        variant="soft"
-                        icon="i-lucide-user-plus"
-                        label="Create campus record"
-                        @click="openCreateFor(r)"
-                      />
-                    </PermissionGate>
-                    <UButton
-                      :to="`/people/${r.person}`"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-lucide-external-link"
-                      label="Open person"
-                    />
-                  </template>
+                  <UButton
+                    :to="`/people/${r.person}`"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-external-link"
+                    label="Open person"
+                  />
                   <UButton
                     :to="r.afcf_portal_url"
                     target="_blank"
@@ -698,6 +1035,17 @@ async function saveEdit(): Promise<void> {
           </UFormField>
           <UFormField label="Expected graduation year">
             <UInput v-model="editForm.graduation_year" type="number" class="w-full" />
+          </UFormField>
+          <UFormField label="Home youth officer" class="sm:col-span-2">
+            <USelect
+              v-model="editForm.home_officer"
+              :items="editOfficerOptions"
+              class="w-full"
+            />
+            <p class="mt-1 text-xs text-gray-500">
+              Branch youth officers for this student's home branch. Manage them under
+              Youth officers.
+            </p>
           </UFormField>
           <UFormField label="AFCF handshake">
             <USelect
@@ -791,7 +1139,26 @@ async function saveEdit(): Promise<void> {
               class="w-full"
             />
           </UFormField>
+          <UFormField
+            v-if="contactForm.contact_mode === 'other'"
+            label="What does 'Other' entail?"
+            required
+          >
+            <UInput
+              v-model="contactForm.other_mode_detail"
+              placeholder="e.g. WhatsApp voice note, home visit by officer"
+              class="w-full"
+            />
+          </UFormField>
         </div>
+        <UFormField label="Summary note" class="mt-3" required>
+          <UTextarea
+            v-model="contactForm.summary_note"
+            class="w-full"
+            :rows="2"
+            placeholder="Brief summary of this call/chat/contact"
+          />
+        </UFormField>
         <div class="mt-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
           <h3 class="text-sm font-semibold">Spirituality</h3>
           <div class="mt-2 flex flex-wrap gap-4">
@@ -873,9 +1240,18 @@ async function saveEdit(): Promise<void> {
                     UNDERGRADUATE_CONTACT_MODE_LABELS[String(log.contact_mode ?? '')] ??
                     String(log.contact_mode ?? '')
                   }}
+                  <span v-if="log.contact_mode === 'other' && log.other_mode_detail">
+                    ({{ String(log.other_mode_detail) }})
+                  </span>
                 </span>
                 <span class="text-gray-500">{{ String(log.officer_name ?? '') }}</span>
               </div>
+              <p
+                v-if="log.summary_note"
+                class="mt-1 font-medium text-gray-800 dark:text-gray-100"
+              >
+                Summary: {{ String(log.summary_note) }}
+              </p>
               <p class="mt-1 text-gray-600 dark:text-gray-300">
                 Fellowship: {{ log.fellowship_attending ? 'yes' : 'no' }} · Church:
                 {{ log.church_attending ? 'yes' : 'no' }} ·
@@ -917,11 +1293,5 @@ async function saveEdit(): Promise<void> {
         </div>
       </template>
     </UModal>
-
-    <CampusStudentCreateModal
-      v-model:open="showCreate"
-      :initial="createInitial"
-      @saved="refresh()"
-    />
   </div>
 </template>

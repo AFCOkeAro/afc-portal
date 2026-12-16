@@ -34,7 +34,7 @@ export default defineEventHandler(async (event) => {
       query: {
         filter: { campus_student: { _eq: id } },
         fields:
-          'id,campus_student,contact_date,contact_mode,officer_name,created_by,fellowship_attending,church_attending,spirituality_notes,welfare_food,welfare_health,welfare_finance,welfare_notes,current_gp,cgpa,academics_notes,created_at',
+          'id,campus_student,contact_date,contact_mode,summary_note,other_mode_detail,officer_name,created_by,fellowship_attending,church_attending,spirituality_notes,welfare_food,welfare_health,welfare_finance,welfare_notes,current_gp,cgpa,academics_notes,created_at',
         sort: '-contact_date,-created_at',
         limit: 200,
       },

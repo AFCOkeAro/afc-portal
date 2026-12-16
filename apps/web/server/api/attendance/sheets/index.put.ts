@@ -1,6 +1,6 @@
 import { attendanceSheetPutSchema } from '@afc/shared'
 import {
-  assertWeeklyBranchAccess,
+  assertWeeklyViewAccess,
   legacyHeadcounts,
   resolveWeeklyAccess,
   WEEKLY_SERVICES,
@@ -35,7 +35,7 @@ export default defineEventHandler(async (event) => {
   const parsed = attendanceSheetPutSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
-  assertWeeklyBranchAccess(access, form.branch)
+  await assertWeeklyViewAccess(event, access, form.branch)
 
   // Sunday School must carry at least one class row with figures beside
   // Teachers (board Dec 2026) — a header-only sheet is a mistake, not data.

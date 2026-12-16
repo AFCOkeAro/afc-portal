@@ -18,6 +18,7 @@ interface Overview {
   graduates: { total: number; afcmfLinked: number }
   checklists: { candidates: number; avgPercent: number }
   pocs: { total: number }
+  officers?: { total: number }
   links: { afcf: string; jambites: string }
 }
 
@@ -76,8 +77,15 @@ const cards = computed(() => {
       to: '/youth/trackers/pocs',
       title: 'POCs Portal',
       value: v.pocs.total,
-      hint: 'Zonal reps, branch youth leaders, tutors and mentors',
+      hint: 'Liaison POCs for checklist follow-up, admission and registration',
       icon: 'i-lucide-contact',
+    },
+    {
+      to: '/youth/trackers/officers',
+      title: 'Youth officers',
+      value: v.officers?.total ?? 0,
+      hint: 'Area, Zone and Branch youth officers',
+      icon: 'i-lucide-user-cog',
     },
     {
       to: '/youth/trackers/reports',

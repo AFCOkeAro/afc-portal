@@ -227,7 +227,7 @@ async function saveEdit(): Promise<void> {
   <div>
     <PageHeader
       title="Secondary tracker"
-      description="Current class and department for senior-class students (and every secondary candidate in the youth register)."
+      description="Teenagers currently in JSS/SSS (current secondary class and department). Completed secondary, undergraduate and post-graduate profiles are excluded from this teenage tracker."
     />
     <SectionHubTabs group="youth" active="/youth/trackers" />
     <YouthTrackerTabs active="/youth/trackers/secondary" />
@@ -306,7 +306,8 @@ async function saveEdit(): Promise<void> {
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <p v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
-        No candidates match these filters.
+        No current JSS/SSS teenagers match these filters. Completed-secondary and
+        undergraduate profiles are excluded.
       </p>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">

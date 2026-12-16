@@ -4,6 +4,10 @@ import {
   YOUTH_CANDIDATE_STATUS_LABELS,
   YOUTH_EDUCATION_LEVELS,
   YOUTH_EMPLOYMENT_STATUSES,
+  YOUTH_SECONDARY_CLASSES,
+  YOUTH_SECONDARY_CLASS_LABELS,
+  YOUTH_SECONDARY_DEPARTMENTS,
+  YOUTH_SECONDARY_DEPARTMENT_LABELS,
   YOUTH_STUDY_LEVELS,
 } from '@afc/shared'
 import type { BranchSummary, YouthDetail } from '~/types/portal'
@@ -35,6 +39,8 @@ function defaults() {
     course: existing?.course ?? '',
     study_level: existing?.study_level ?? '',
     candidate_status: existing?.candidate_status ?? '',
+    secondary_class: existing?.secondary_class ?? '',
+    secondary_department: existing?.secondary_department ?? '',
     employment_status: existing?.employment_status ?? '',
     professional_status: existing?.professional_status ?? '',
     is_entrepreneur: existing?.is_entrepreneur ?? false,
@@ -79,6 +85,20 @@ const candidateStatusOptions = [
     value,
   })),
 ]
+const secondaryClassOptions = [
+  { label: 'Not set', value: '' },
+  ...YOUTH_SECONDARY_CLASSES.map((value) => ({
+    label: YOUTH_SECONDARY_CLASS_LABELS[value] ?? value,
+    value,
+  })),
+]
+const secondaryDepartmentOptions = [
+  { label: 'Not set', value: '' },
+  ...YOUTH_SECONDARY_DEPARTMENTS.map((value) => ({
+    label: YOUTH_SECONDARY_DEPARTMENT_LABELS[value] ?? value,
+    value,
+  })),
+]
 
 watch(
   () => props.open,
@@ -106,6 +126,8 @@ async function submit(): Promise<void> {
       course: form.course.trim() || undefined,
       study_level: form.study_level || undefined,
       candidate_status: form.candidate_status || null,
+      secondary_class: form.secondary_class || null,
+      secondary_department: form.secondary_department || null,
       employment_status: form.employment_status || undefined,
       professional_status: form.professional_status.trim() || undefined,
       is_entrepreneur: form.is_entrepreneur,
@@ -195,13 +217,32 @@ async function submit(): Promise<void> {
           </UFormField>
         </div>
 
-        <UFormField label="Candidate status" :error="fieldErrors.candidate_status">
-          <USelect
-            v-model="form.candidate_status"
-            :items="candidateStatusOptions"
-            class="w-full"
-          />
-        </UFormField>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Candidate status" :error="fieldErrors.candidate_status">
+            <USelect
+              v-model="form.candidate_status"
+              :items="candidateStatusOptions"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Secondary class" :error="fieldErrors.secondary_class">
+            <USelect
+              v-model="form.secondary_class"
+              :items="secondaryClassOptions"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            label="Secondary department"
+            :error="fieldErrors.secondary_department"
+          >
+            <USelect
+              v-model="form.secondary_department"
+              :items="secondaryDepartmentOptions"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
 
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField label="Institution" :error="fieldErrors.institution">

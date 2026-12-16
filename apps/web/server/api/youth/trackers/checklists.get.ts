@@ -1,6 +1,7 @@
 import { checklistProgress } from '@afc/shared'
 import { getPortalScope, requireCan } from '../../../utils/portal'
 import { youthTrackerRows } from '../../../utils/youth-trackers'
+import { syncYouthProfilesFromPeople } from '../../../utils/youth-profile-sync'
 
 /**
  * GET /api/youth/trackers/checklists?branch=&zone=&secondary_class=
@@ -10,6 +11,7 @@ import { youthTrackerRows } from '../../../utils/youth-trackers'
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'youth_profiles', 'read')
+  await syncYouthProfilesFromPeople(event, scope)
   const query = getQuery(event)
   const text = (name: string): string | null => {
     const value = query[name]
