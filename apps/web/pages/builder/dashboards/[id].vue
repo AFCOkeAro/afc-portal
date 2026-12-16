@@ -21,6 +21,11 @@ interface Widget {
   queryId: string
   span: 1 | 2
   section?: string | null
+  tab?: string | null
+}
+interface TabDef {
+  id: string
+  title: string
 }
 interface SectionDef {
   id: string
@@ -36,6 +41,7 @@ interface DashboardConfig {
   description?: string
   filters?: FilterDef[]
   sections?: SectionDef[]
+  tabs?: TabDef[]
 }
 interface DashboardDoc {
   id: string
@@ -64,12 +70,14 @@ interface WidgetState {
   rowCount: number
   truncated: boolean
   appliedFilters: string[]
+  baseHref: string | null
 }
 interface RunData {
   rows: QueryChartRow[]
   rowCount: number
   truncated: boolean
   appliedFilters?: string[]
+  baseHref?: string | null
 }
 interface WidgetGroup {
   id: string
@@ -109,6 +117,8 @@ const description = ref('')
 const items = ref<Widget[]>([])
 const filtersCfg = ref<FilterDef[]>([])
 const sections = ref<SectionDef[]>([])
+const tabs = ref<TabDef[]>([])
+const activeTab = ref('')
 const editing = ref(false)
 const saving = ref(false)
 const saveError = ref('')
@@ -122,6 +132,7 @@ function hydrate(d: DashboardDoc): void {
     queryId: w.queryId,
     span: w.span === 2 ? 2 : 1,
     section: w.section ?? null,
+    tab: w.tab ?? null,
   }))
   filtersCfg.value = (cfg.filters ?? []).map((f: FilterDef) => ({
     id: f.id,
@@ -133,6 +144,13 @@ function hydrate(d: DashboardDoc): void {
     title: s.title,
     description: s.description ?? '',
   }))
+  tabs.value = (cfg.tabs ?? []).map((t: TabDef) => ({
+    id: t.id,
+    title: t.title,
+  }))
+  if (!tabs.value.some((t: TabDef) => t.id === activeTab.value)) {
+    activeTab.value = tabs.value[0]?.id ?? ''
+  }
 }
 
 watch(
@@ -280,6 +298,7 @@ function emptyState(): WidgetState {
     rowCount: 0,
     truncated: false,
     appliedFilters: [],
+    baseHref: null,
   }
 }
 
@@ -321,6 +340,7 @@ async function refreshAll(): Promise<void> {
             rowCount: res.data.rowCount ?? 0,
             truncated: Boolean(res.data.truncated),
             appliedFilters: res.data.appliedFilters ?? [],
+            baseHref: res.data.baseHref ?? null,
           },
         }
       } catch (cause) {
@@ -367,11 +387,32 @@ onMounted(() => {
   void refreshAll()
 })
 
+/* ---------------- tabs (Metabase-style dashboard tabs) ---------------- */
+
+const currentTabId = computed<string>(() => {
+  if (tabs.value.length === 0) return '__all__'
+  return tabs.value.some((t: TabDef) => t.id === activeTab.value)
+    ? activeTab.value
+    : (tabs.value[0]?.id ?? '__all__')
+})
+
+function tabOf(w: Widget): string | null {
+  if (tabs.value.length === 0) return null
+  if (w.tab && tabs.value.some((t: TabDef) => t.id === w.tab)) return w.tab
+  return tabs.value[0]?.id ?? null
+}
+
+const visibleItems = computed<Widget[]>(() =>
+  tabs.value.length === 0
+    ? items.value
+    : items.value.filter((w: Widget) => tabOf(w) === currentTabId.value),
+)
+
 /* ---------------- view grouping ---------------- */
 
 const orderedGroups = computed<WidgetGroup[]>(() => {
   const secs = sections.value.filter((s: SectionDef) => s.title.trim() !== '')
-  const all = items.value
+  const all = visibleItems.value
   if (secs.length === 0) {
     return all.length > 0
       ? [{ id: '__all__', title: '', description: '', widgets: all }]
@@ -427,6 +468,7 @@ async function save(): Promise<void> {
         queryId: w.queryId,
         span: w.span,
         section: w.section ?? null,
+        tab: w.tab ?? null,
       })),
       config: {
         description: description.value.trim(),
@@ -438,6 +480,9 @@ async function save(): Promise<void> {
             title: s.title.trim(),
             description: (s.description ?? '').trim() || undefined,
           })),
+        tabs: tabs.value
+          .filter((t: TabDef) => t.title.trim() !== '')
+          .map((t: TabDef) => ({ id: t.id, title: t.title.trim() })),
       },
     }
     await api.patch(`/api/custom-dashboards/${id}`, payload)
@@ -457,6 +502,7 @@ async function save(): Promise<void> {
 const newQueryId = ref('')
 const newSpan = ref<'1' | '2'>('1')
 const newSection = ref('__none__')
+const newTab = ref('__none__')
 const queryOptions = computed(() =>
   savedQueries.value.map((q: SavedQuery) => ({ label: q.name, value: q.id })),
 )
@@ -470,6 +516,12 @@ const sectionOptions = computed(() => [
     .filter((s: SectionDef) => s.title.trim() !== '')
     .map((s: SectionDef) => ({ label: s.title, value: s.id })),
 ])
+const tabOptions = computed(() => [
+  { label: 'No tab (first tab)', value: '__none__' },
+  ...tabs.value
+    .filter((t: TabDef) => t.title.trim() !== '')
+    .map((t: TabDef) => ({ label: t.title, value: t.id })),
+])
 
 function addWidget(): void {
   if (!newQueryId.value) return
@@ -478,6 +530,7 @@ function addWidget(): void {
     queryId: newQueryId.value,
     span: newSpan.value === '2' ? 2 : 1,
     section: newSection.value === '__none__' ? null : newSection.value,
+    tab: newTab.value === '__none__' ? null : newTab.value,
   })
   newQueryId.value = ''
   void refreshAll()
@@ -500,6 +553,28 @@ function toggleSpan(w: Widget): void {
 }
 function setWidgetSection(w: Widget, value: string): void {
   w.section = value === '__none__' ? null : value
+}
+function setWidgetTab(w: Widget, value: string): void {
+  w.tab = value === '__none__' ? null : value
+}
+
+/* tabs editor */
+const newTabTitle = ref('')
+function addTab(): void {
+  const title = newTabTitle.value.trim()
+  if (!title) return
+  const nextId = `t-${Date.now().toString(36)}`
+  tabs.value.push({ id: nextId, title })
+  if (tabs.value.length === 1) activeTab.value = nextId
+  newTabTitle.value = ''
+}
+function removeTab(tabId: string): void {
+  tabs.value = tabs.value.filter((t: TabDef) => t.id !== tabId)
+  for (const w of items.value) {
+    if (w.tab === tabId) w.tab = null
+  }
+  if (newTab.value === tabId) newTab.value = '__none__'
+  if (activeTab.value === tabId) activeTab.value = tabs.value[0]?.id ?? ''
 }
 
 /* sections editor */
@@ -645,6 +720,9 @@ function removeFilter(filterId: string): void {
                 class="w-full"
               />
             </UFormField>
+            <UFormField label="Tab">
+              <USelect v-model="newTab" :items="tabOptions" class="w-40" />
+            </UFormField>
             <UFormField label="Section">
               <USelect v-model="newSection" :items="sectionOptions" class="w-44" />
             </UFormField>
@@ -660,7 +738,45 @@ function removeFilter(filterId: string): void {
           </div>
         </div>
 
-        <div class="mt-5 grid gap-4 lg:grid-cols-2">
+        <div class="mt-5 grid gap-4 lg:grid-cols-3">
+          <div>
+            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Tabs
+            </h3>
+            <ul v-if="tabs.length > 0" class="space-y-2">
+              <li v-for="t in tabs" :key="t.id" class="flex items-center gap-2">
+                <UInput
+                  v-model="t.title"
+                  aria-label="Tab title"
+                  placeholder="Tab title"
+                  class="flex-1"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-x"
+                  aria-label="Remove tab"
+                  @click="removeTab(t.id)"
+                />
+              </li>
+            </ul>
+            <p v-else class="text-xs text-gray-500">
+              Tabs split one dashboard into pages (e.g. Overview, Finance) like Metabase.
+              Each widget is assigned to one tab.
+            </p>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <UInput v-model="newTabTitle" placeholder="New tab title" class="w-40" />
+              <UButton
+                size="sm"
+                variant="outline"
+                label="Add tab"
+                :disabled="newTabTitle.trim() === ''"
+                @click="addTab"
+              />
+            </div>
+          </div>
+
           <div>
             <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
               Dashboard filters
@@ -680,8 +796,8 @@ function removeFilter(filterId: string): void {
               </li>
             </ul>
             <p v-else class="text-xs text-gray-500">
-              No dashboard filters yet — add a date range, branch, zone, gender or age
-              group filter.
+              No dashboard filters yet — add a date range, branch, zone, area, gender or
+              age group filter.
             </p>
             <div class="mt-2 flex flex-wrap items-center gap-2">
               <USelect
@@ -767,6 +883,31 @@ function removeFilter(filterId: string): void {
         />
       </UCard>
 
+      <!-- Dashboard tabs (Metabase-style: one dashboard, several tab pages) -->
+      <nav
+        v-if="!editing && tabs.length > 0"
+        class="mb-3 flex gap-1 overflow-x-auto border-b border-gray-200 dark:border-gray-800"
+        role="tablist"
+        aria-label="Dashboard tabs"
+      >
+        <button
+          v-for="t in tabs"
+          :key="t.id"
+          type="button"
+          role="tab"
+          :aria-selected="currentTabId === t.id"
+          class="-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors"
+          :class="
+            currentTabId === t.id
+              ? 'border-primary-600 font-medium text-primary-700 dark:border-primary-400 dark:text-primary-300'
+              : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+          "
+          @click="activeTab = t.id"
+        >
+          {{ t.title }}
+        </button>
+      </nav>
+
       <!-- Filter bar -->
       <div
         v-if="filtersCfg.length > 0"
@@ -827,30 +968,37 @@ function removeFilter(filterId: string): void {
         </div>
       </UCard>
 
-      <!-- View mode: grouped by sections -->
+      <!-- View mode: grouped by sections within the active tab -->
       <template v-else-if="!editing">
-        <section v-for="group in orderedGroups" :key="group.id" class="mb-6">
-          <div v-if="group.title" class="mb-3">
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-              {{ group.title }}
-            </h2>
-            <p
-              v-if="group.description"
-              class="mt-0.5 text-sm text-gray-500 dark:text-gray-400"
-            >
-              {{ group.description }}
-            </p>
-          </div>
-          <div class="grid gap-4 lg:grid-cols-2">
-            <DashboardWidgetCard
-              v-for="w in group.widgets"
-              :key="w.id"
-              :query="queryById.get(w.queryId) ?? null"
-              :state="states[w.id] ?? null"
-              :class="w.span === 2 ? 'lg:col-span-2' : ''"
-            />
-          </div>
-        </section>
+        <UCard v-if="visibleItems.length === 0" class="mb-4">
+          <p class="py-4 text-center text-sm text-gray-500">
+            No widgets on this tab yet — press Edit to add widgets or move one here.
+          </p>
+        </UCard>
+        <template v-else>
+          <section v-for="group in orderedGroups" :key="group.id" class="mb-6">
+            <div v-if="group.title" class="mb-3">
+              <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+                {{ group.title }}
+              </h2>
+              <p
+                v-if="group.description"
+                class="mt-0.5 text-sm text-gray-500 dark:text-gray-400"
+              >
+                {{ group.description }}
+              </p>
+            </div>
+            <div class="grid gap-4 lg:grid-cols-2">
+              <DashboardWidgetCard
+                v-for="w in group.widgets"
+                :key="w.id"
+                :query="queryById.get(w.queryId) ?? null"
+                :state="states[w.id] ?? null"
+                :class="w.span === 2 ? 'lg:col-span-2' : ''"
+              />
+            </div>
+          </section>
+        </template>
       </template>
 
       <!-- Edit mode: flat widget grid with per-widget controls -->
@@ -865,6 +1013,13 @@ function removeFilter(filterId: string): void {
         >
           <template #footer>
             <div class="flex flex-wrap items-center gap-2">
+              <USelect
+                :model-value="w.tab ?? '__none__'"
+                :items="tabOptions"
+                aria-label="Widget tab"
+                class="w-36"
+                @update:model-value="setWidgetTab(w, String($event))"
+              />
               <USelect
                 :model-value="w.section ?? '__none__'"
                 :items="sectionOptions"

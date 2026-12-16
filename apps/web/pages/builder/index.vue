@@ -536,6 +536,7 @@ watch(
             :kind="chartType"
             :title="result.sourceLabel"
             :goal="previewGoal"
+            :clickable="false"
           />
           <p v-if="result.truncated" class="mt-2 text-xs text-amber-600">
             Showing the top groups plus “Other” — add a filter to narrow it.

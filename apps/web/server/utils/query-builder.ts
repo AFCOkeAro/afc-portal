@@ -94,12 +94,14 @@ export interface QueryOption {
   value: string
 }
 
-export type OptionSource = 'branches' | 'zones' | QueryOption[]
+export type OptionSource = 'branches' | 'zones' | 'areas' | QueryOption[]
 
 export interface QueryDimension {
   key: string
   label: string
   options?: OptionSource
+  /** Query param on the source's list page for drill-through links. */
+  drillParam?: string
 }
 
 interface SourceDef {
@@ -118,6 +120,10 @@ interface SourceDef {
   /** Date column used by dashboard date-range overrides. */
   dateField?: string
   dateKind?: 'date' | 'timestamp' | 'month'
+  /** List page the data lives on (drill-through target). */
+  listPath?: string
+  /** Query params carrying a date range on the list page. */
+  drillDateParams?: { from: string; to: string }
 }
 
 function opt(pairs: Array<[string, string]>): QueryOption[] {
@@ -158,8 +164,10 @@ export const QUERY_SOURCES: SourceDef[] = [
       'created_at',
     ],
     dimensions: [
-      { key: 'branch', label: 'Branch', options: 'branches' },
-      { key: 'gender', label: 'Gender', options: GENDER_OPTIONS },
+      { key: 'branch', label: 'Branch', options: 'branches', drillParam: 'branch' },
+      { key: 'zone', label: 'Zone', options: 'zones', drillParam: 'zone' },
+      { key: 'area', label: 'Area', options: 'areas', drillParam: 'area' },
+      { key: 'gender', label: 'Gender', options: GENDER_OPTIONS, drillParam: 'gender' },
       {
         key: 'status',
         label: 'Status',
@@ -167,6 +175,7 @@ export const QUERY_SOURCES: SourceDef[] = [
           ['active', 'Active'],
           ['archived', 'Archived'],
         ]),
+        drillParam: 'status',
       },
       {
         key: 'membership_status',
@@ -176,6 +185,7 @@ export const QUERY_SOURCES: SourceDef[] = [
           ['child', 'Child'],
           ['visitor', 'Visitor'],
         ]),
+        drillParam: 'membership_status',
       },
       {
         key: 'marital_status',
@@ -190,6 +200,7 @@ export const QUERY_SOURCES: SourceDef[] = [
     measures: [],
     dateField: 'created_at',
     dateKind: 'timestamp',
+    listPath: '/people',
   },
   {
     id: 'attendance',
@@ -209,8 +220,9 @@ export const QUERY_SOURCES: SourceDef[] = [
       'event',
     ],
     dimensions: [
-      { key: 'branch', label: 'Branch', options: 'branches' },
-      { key: 'zone', label: 'Zone', options: 'zones' },
+      { key: 'branch', label: 'Branch', options: 'branches', drillParam: 'branch' },
+      { key: 'zone', label: 'Zone', options: 'zones', drillParam: 'zone' },
+      { key: 'area', label: 'Area', options: 'areas', drillParam: 'area' },
       {
         key: 'session_type',
         label: 'Service type',
@@ -236,6 +248,8 @@ export const QUERY_SOURCES: SourceDef[] = [
     churchOnly: true,
     dateField: 'session_date',
     dateKind: 'date',
+    listPath: '/attendance',
+    drillDateParams: { from: 'date_from', to: 'date_to' },
   },
   {
     id: 'blessings',
@@ -255,8 +269,9 @@ export const QUERY_SOURCES: SourceDef[] = [
       'event',
     ],
     dimensions: [
-      { key: 'branch', label: 'Branch', options: 'branches' },
-      { key: 'zone', label: 'Zone', options: 'zones' },
+      { key: 'branch', label: 'Branch', options: 'branches', drillParam: 'branch' },
+      { key: 'zone', label: 'Zone', options: 'zones', drillParam: 'zone' },
+      { key: 'area', label: 'Area', options: 'areas' },
       {
         key: 'blessing_type',
         label: 'Blessing type',
@@ -268,6 +283,7 @@ export const QUERY_SOURCES: SourceDef[] = [
           ['reanointing', 'Reanointing'],
           ['other', 'Other'],
         ]),
+        drillParam: 'blessing_type',
       },
       ...dateDims('service_date', 'Service date'),
     ],
@@ -275,6 +291,8 @@ export const QUERY_SOURCES: SourceDef[] = [
     churchOnly: true,
     dateField: 'service_date',
     dateKind: 'date',
+    listPath: '/blessings',
+    drillDateParams: { from: 'date_from', to: 'date_to' },
   },
   {
     id: 'finance',
@@ -292,7 +310,9 @@ export const QUERY_SOURCES: SourceDef[] = [
       'faith_city',
     ],
     dimensions: [
-      { key: 'branch', label: 'Branch', options: 'branches' },
+      { key: 'branch', label: 'Branch', options: 'branches', drillParam: 'branch' },
+      { key: 'zone', label: 'Zone', options: 'zones', drillParam: 'zone' },
+      { key: 'area', label: 'Area', options: 'areas', drillParam: 'area' },
       {
         key: 'status',
         label: 'Status',
@@ -300,13 +320,15 @@ export const QUERY_SOURCES: SourceDef[] = [
           ['submitted', 'Submitted'],
           ['confirmed', 'Confirmed'],
         ]),
+        drillParam: 'status',
       },
       { key: 'currency', label: 'Currency', options: opt([['NGN', 'NGN']]) },
-      { key: 'month', label: 'Month' },
+      { key: 'month', label: 'Month', drillParam: 'month' },
     ],
     measures: ['income', 'intervention', 'faith_city'],
     dateField: 'month',
     dateKind: 'month',
+    listPath: '/finance?tab=records',
   },
   {
     id: 'events',
@@ -315,7 +337,9 @@ export const QUERY_SOURCES: SourceDef[] = [
     capability: 'events',
     fields: ['id', 'branch', 'status', 'event_type', 'event_mode', 'start_at'],
     dimensions: [
-      { key: 'branch', label: 'Branch', options: 'branches' },
+      { key: 'branch', label: 'Branch', options: 'branches', drillParam: 'branch' },
+      { key: 'zone', label: 'Zone', options: 'zones' },
+      { key: 'area', label: 'Area', options: 'areas' },
       {
         key: 'status',
         label: 'Status',
@@ -344,6 +368,7 @@ export const QUERY_SOURCES: SourceDef[] = [
     measures: [],
     dateField: 'start_at',
     dateKind: 'timestamp',
+    listPath: '/events',
   },
   {
     id: 'registrations',
@@ -365,6 +390,8 @@ export const QUERY_SOURCES: SourceDef[] = [
     ],
     dimensions: [
       { key: 'branch', label: 'Branch', options: 'branches' },
+      { key: 'zone', label: 'Zone', options: 'zones' },
+      { key: 'area', label: 'Area', options: 'areas' },
       {
         key: 'registration_status',
         label: 'Registration status',
@@ -392,6 +419,7 @@ export const QUERY_SOURCES: SourceDef[] = [
     requiresEvent: true,
     dateField: 'created_at',
     dateKind: 'timestamp',
+    listPath: '/events',
   },
   {
     id: 'households',
@@ -400,8 +428,9 @@ export const QUERY_SOURCES: SourceDef[] = [
     capability: 'households',
     fields: ['id', 'branch', 'zone', 'status', 'created_at'],
     dimensions: [
-      { key: 'branch', label: 'Branch', options: 'branches' },
-      { key: 'zone', label: 'Zone', options: 'zones' },
+      { key: 'branch', label: 'Branch', options: 'branches', drillParam: 'branch' },
+      { key: 'zone', label: 'Zone', options: 'zones', drillParam: 'zone' },
+      { key: 'area', label: 'Area', options: 'areas', drillParam: 'area' },
       {
         key: 'status',
         label: 'Status',
@@ -415,6 +444,7 @@ export const QUERY_SOURCES: SourceDef[] = [
     measures: [],
     dateField: 'created_at',
     dateKind: 'timestamp',
+    listPath: '/households',
   },
   {
     id: 'visitors',
@@ -423,7 +453,9 @@ export const QUERY_SOURCES: SourceDef[] = [
     capability: 'visitors',
     fields: ['id', 'branch', 'status', 'age_group', 'visit_date', 'created_at', 'event'],
     dimensions: [
-      { key: 'branch', label: 'Branch', options: 'branches' },
+      { key: 'branch', label: 'Branch', options: 'branches', drillParam: 'branch' },
+      { key: 'zone', label: 'Zone', options: 'zones', drillParam: 'zone' },
+      { key: 'area', label: 'Area', options: 'areas', drillParam: 'area' },
       {
         key: 'status',
         label: 'Status',
@@ -432,6 +464,7 @@ export const QUERY_SOURCES: SourceDef[] = [
           ['follow_up', 'Follow-up'],
           ['converted', 'Converted'],
         ]),
+        drillParam: 'status',
       },
       { key: 'age_group', label: 'Age group', options: AGE_GROUP_OPTIONS },
       ...dateDims('visit_date', 'Visit date'),
@@ -440,6 +473,7 @@ export const QUERY_SOURCES: SourceDef[] = [
     churchOnly: true,
     dateField: 'visit_date',
     dateKind: 'date',
+    listPath: '/visitors',
   },
   {
     id: 'welfare',
@@ -458,7 +492,9 @@ export const QUERY_SOURCES: SourceDef[] = [
       'opened_at',
     ],
     dimensions: [
-      { key: 'branch', label: 'Branch', options: 'branches' },
+      { key: 'branch', label: 'Branch', options: 'branches', drillParam: 'branch' },
+      { key: 'zone', label: 'Zone', options: 'zones' },
+      { key: 'area', label: 'Area', options: 'areas' },
       {
         key: 'status',
         label: 'Status',
@@ -466,6 +502,7 @@ export const QUERY_SOURCES: SourceDef[] = [
           ['open', 'Open'],
           ['closed', 'Closed'],
         ]),
+        drillParam: 'status',
       },
       {
         key: 'category',
@@ -490,6 +527,7 @@ export const QUERY_SOURCES: SourceDef[] = [
     measures: ['amount_requested', 'amount_approved', 'amount_assisted'],
     dateField: 'opened_at',
     dateKind: 'date',
+    listPath: '/welfare',
   },
   {
     id: 'sunday_school',
@@ -507,8 +545,9 @@ export const QUERY_SOURCES: SourceDef[] = [
       'students_count',
     ],
     dimensions: [
-      { key: 'branch', label: 'Branch', options: 'branches' },
+      { key: 'branch', label: 'Branch', options: 'branches', drillParam: 'branch' },
       { key: 'zone', label: 'Zone', options: 'zones' },
+      { key: 'area', label: 'Area', options: 'areas' },
       {
         key: 'status',
         label: 'Status',
@@ -516,6 +555,7 @@ export const QUERY_SOURCES: SourceDef[] = [
           ['active', 'Active'],
           ['inactive', 'Inactive'],
         ]),
+        drillParam: 'status',
       },
       {
         key: 'level',
@@ -537,6 +577,7 @@ export const QUERY_SOURCES: SourceDef[] = [
       },
     ],
     measures: ['students_count'],
+    listPath: '/sunday-school',
   },
 ]
 
@@ -548,7 +589,7 @@ async function resolveOptionSource(
   event: H3Event,
   scope: PortalScope,
   source: OptionSource | undefined,
-  cache: { branches?: QueryOption[]; zones?: QueryOption[] },
+  cache: { branches?: QueryOption[]; zones?: QueryOption[]; areas?: QueryOption[] },
 ): Promise<QueryOption[] | null> {
   if (!source) return null
   if (Array.isArray(source)) return source
@@ -571,27 +612,50 @@ async function resolveOptionSource(
     }
     return cache.branches
   }
-  if (!cache.zones) {
+  if (source === 'zones') {
+    if (!cache.zones) {
+      try {
+        const rows = await listItems<{ id: string; name: string }>(
+          event,
+          scope,
+          'zones',
+          { fields: ['id', 'name'], sort: 'name', limit: -1 },
+        )
+        cache.zones = rows.data.map((r) => ({
+          label: r.name,
+          value: String(r.id),
+        }))
+      } catch {
+        cache.zones = []
+      }
+    }
+    return cache.zones
+  }
+  if (!cache.areas) {
     try {
-      const rows = await listItems<{ id: string; name: string }>(event, scope, 'zones', {
+      const rows = await listItems<{ id: string; name: string }>(event, scope, 'areas', {
         fields: ['id', 'name'],
         sort: 'name',
         limit: -1,
       })
-      cache.zones = rows.data.map((r) => ({
+      cache.areas = rows.data.map((r) => ({
         label: r.name,
         value: String(r.id),
       }))
     } catch {
-      cache.zones = []
+      cache.areas = []
     }
   }
-  return cache.zones
+  return cache.areas
 }
 
 /** Client-safe metadata (labels + option lists only — no collection internals). */
 export async function querySourceMetadata(event: H3Event, scope: PortalScope) {
-  const cache: { branches?: QueryOption[]; zones?: QueryOption[] } = {}
+  const cache: {
+    branches?: QueryOption[]
+    zones?: QueryOption[]
+    areas?: QueryOption[]
+  } = {}
   return Promise.all(
     QUERY_SOURCES.map(async (s) => ({
       id: s.id,
@@ -638,6 +702,13 @@ const DASHBOARD_FILTER_DEFS: Array<{
     options: 'zones',
   },
   {
+    key: 'area',
+    label: 'Area',
+    kind: 'dimension',
+    dimensionKey: 'area',
+    options: 'areas',
+  },
+  {
     key: 'gender',
     label: 'Gender',
     kind: 'dimension',
@@ -659,7 +730,11 @@ export const DASHBOARD_FILTER_KEYS = DASHBOARD_FILTER_DEFS.map((d) => d.key) as 
 ]
 
 export async function dashboardFilterMetadata(event: H3Event, scope: PortalScope) {
-  const cache: { branches?: QueryOption[]; zones?: QueryOption[] } = {}
+  const cache: {
+    branches?: QueryOption[]
+    zones?: QueryOption[]
+    areas?: QueryOption[]
+  } = {}
   return Promise.all(
     DASHBOARD_FILTER_DEFS.map(async (d) => ({
       key: d.key,
@@ -678,6 +753,16 @@ function baseField(dimKey: string): string {
 }
 
 function dimValue(row: Record<string, unknown>, dimKey: string): string {
+  // Derived geography (Dec 2026): branch-only registers resolve zone/area
+  // through branches/zones maps annotated on each row.
+  if (dimKey === 'zone') {
+    const v = row.__zone ?? row.zone
+    return v == null || v === '' ? '(none)' : String(v)
+  }
+  if (dimKey === 'area') {
+    const v = row.__area ?? row.area
+    return v == null || v === '' ? '(none)' : String(v)
+  }
   const raw = row[baseField(dimKey)]
   if (dimKey.startsWith('month:'))
     return raw == null || raw === '' ? '(none)' : String(raw).slice(0, 7)
@@ -792,14 +877,122 @@ async function fetchAllRows(
   }
 }
 
+interface GeoMaps {
+  branchZone: Map<string, string>
+  branchArea: Map<string, string>
+  zoneArea: Map<string, string>
+}
+
+async function geographyMaps(event: H3Event, scope: PortalScope): Promise<GeoMaps> {
+  const branchZone = new Map<string, string>()
+  const branchArea = new Map<string, string>()
+  const zoneArea = new Map<string, string>()
+  try {
+    const branches = await listItems<{
+      id: string
+      zone: string | null
+      area: string | null
+    }>(event, scope, 'branches', { fields: ['id', 'zone', 'area'], limit: -1 })
+    for (const b of branches.data) {
+      if (b.zone) branchZone.set(String(b.id), String(b.zone))
+      if (b.area) branchArea.set(String(b.id), String(b.area))
+    }
+  } catch {
+    // Geo stays unknown; grouping falls back to Not recorded.
+  }
+  try {
+    const zones = await listItems<{ id: string; area: string | null }>(
+      event,
+      scope,
+      'zones',
+      { fields: ['id', 'area'], limit: -1 },
+    )
+    for (const z of zones.data) {
+      if (z.area) zoneArea.set(String(z.id), String(z.area))
+    }
+  } catch {
+    // Zone -> area map unavailable; branch area still works.
+  }
+  return { branchZone, branchArea, zoneArea }
+}
+
+/** Annotate rows with derived zone/area when the source supports those dimensions. */
+async function enrichGeography(
+  event: H3Event,
+  scope: PortalScope,
+  source: SourceDef,
+  rows: Array<Record<string, unknown>>,
+): Promise<void> {
+  const needsZone = source.dimensions.some((d) => d.key === 'zone')
+  const needsArea = source.dimensions.some((d) => d.key === 'area')
+  if (!needsZone && !needsArea) return
+  const geo = await geographyMaps(event, scope)
+  for (const row of rows) {
+    const branch = typeof row.branch === 'string' && row.branch ? row.branch : ''
+    const nativeZone = typeof row.zone === 'string' && row.zone ? row.zone : ''
+    const zone = nativeZone || (branch ? (geo.branchZone.get(branch) ?? '') : '')
+    const nativeArea = typeof row.area === 'string' && row.area ? row.area : ''
+    const area =
+      nativeArea ||
+      (zone ? (geo.zoneArea.get(zone) ?? '') : '') ||
+      (branch ? (geo.branchArea.get(branch) ?? '') : '')
+    row.__zone = zone
+    row.__area = area
+  }
+}
+
+/** Build a list-page URL for drill-through (bucket click or base filters). */
+function buildDrillHref(
+  source: SourceDef,
+  spec: QuerySpec,
+  overrides: QueryOverrides | undefined,
+  bucket?: { dimKey: string; rawKey: string },
+): string | undefined {
+  let path = source.listPath
+  if (source.id === 'registrations' && spec.eventId) {
+    path = `/events/${encodeURIComponent(spec.eventId)}?tab=registrations`
+  }
+  if (!path) return undefined
+  const params = new URLSearchParams()
+  const add = (key: string, value: string): void => {
+    if (value !== '') params.set(key, value)
+  }
+  const dimFor = (key: string) => source.dimensions.find((d) => d.key === key)
+  for (const f of spec.filters) {
+    const dim = dimFor(f.field)
+    if (dim?.drillParam && (f.op === 'eq' || f.op === 'in')) add(dim.drillParam, f.value)
+  }
+  if (overrides?.filters) {
+    for (const f of overrides.filters) {
+      const dim = dimFor(f.field)
+      if (dim?.drillParam && f.values.length > 0) add(dim.drillParam, f.values.join(','))
+    }
+  }
+  if (source.drillDateParams) {
+    if (overrides?.date_from) add(source.drillDateParams.from, overrides.date_from)
+    if (overrides?.date_to) add(source.drillDateParams.to, overrides.date_to)
+  }
+  if (bucket) {
+    const dim = dimFor(bucket.dimKey)
+    if (dim?.drillParam && bucket.rawKey && bucket.rawKey !== '(none)') {
+      params.set(dim.drillParam, bucket.rawKey)
+    }
+  }
+  const qs = params.toString()
+  if (!qs) return path
+  return path + (path.includes('?') ? '&' : '?') + qs
+}
+
 export interface QueryRunResult {
-  rows: Array<{ label: string; value: number }>
+  rows: Array<{ label: string; value: number; key?: string; href?: string }>
   total: number
   rowCount: number
   truncated: boolean
   sourceLabel: string
   /** Dimensions from spec/overrides that apply to this source (for UI hints). */
   appliedFilters: string[]
+  /** List page URL for the whole result (filters + dashboard overrides). */
+  baseHref?: string
 }
 
 export async function runQuerySpec(
@@ -866,6 +1059,7 @@ export async function runQuerySpec(
 
   const { filter, serverToken } = scopePredicate(scope, source, spec)
   let all = await fetchAllRows(event, scope, source, filter, serverToken)
+  await enrichGeography(event, scope, source, all)
   if (spec.filters.length > 0) {
     all = all.filter((row) => spec.filters.every((f) => matches(row, f)))
   }
@@ -913,30 +1107,15 @@ export async function runQuerySpec(
     appliedFilters.push('date')
   }
 
-  const labelFor = async (dimKey: string | null, raw: string): Promise<string> => {
+  // One label lookup per query run (Dec 2026): fetching branch/zone/area
+  // names per bucket tripped Directus rate limits on dashboards with many
+  // widgets and fell back to raw UUID labels.
+  const labelMap = new Map<string, string>()
+  const labelFor = (dimKey: string | null, raw: string): string => {
     if (!dimKey || raw === '(none)') return raw === '(none)' ? 'Not recorded' : raw
     const field = baseField(dimKey)
-    if (field === 'branch') {
-      try {
-        const names = await branchNames(event, scope)
-        return names.get(raw) ?? raw
-      } catch {
-        return raw
-      }
-    }
-    if (field === 'zone') {
-      try {
-        const zones = await listItems<{ id: string; name: string }>(
-          event,
-          scope,
-          'zones',
-          { fields: ['id', 'name'], limit: -1 },
-        )
-        const name = zones.data.find((z) => String(z.id) === raw)?.name
-        return name ?? raw
-      } catch {
-        return raw
-      }
+    if (field === 'branch' || field === 'zone' || field === 'area') {
+      return labelMap.get(raw) ?? raw
     }
     // Coded dimensions render their human label ("sunday_school" ->
     // "Sunday school", "married" -> "Married"); raw values stay the filter
@@ -992,8 +1171,47 @@ export async function runQuerySpec(
     entries = kept
   }
 
-  const labels = await Promise.all(entries.map((e) => labelFor(spec.groupBy, e.label)))
-  const rows = entries.map((e, i) => ({ label: labels[i] ?? e.label, value: e.value }))
+  if (spec.groupBy && entries.length > 0) {
+    const groupedField = baseField(spec.groupBy)
+    try {
+      if (groupedField === 'branch') {
+        for (const [k, v] of await branchNames(event, scope)) labelMap.set(k, v)
+      } else if (groupedField === 'zone') {
+        const zones = await listItems<{ id: string; name: string }>(
+          event,
+          scope,
+          'zones',
+          { fields: ['id', 'name'], limit: -1 },
+        )
+        for (const z of zones.data) labelMap.set(String(z.id), z.name)
+      } else if (groupedField === 'area') {
+        const areas = await listItems<{ id: string; name: string }>(
+          event,
+          scope,
+          'areas',
+          { fields: ['id', 'name'], limit: -1 },
+        )
+        for (const a of areas.data) labelMap.set(String(a.id), a.name)
+      }
+    } catch {
+      // Labels fall back to raw ids; numbers stay correct.
+    }
+  }
+  const labels = entries.map((e) => labelFor(spec.groupBy, e.label))
+  const baseHref = buildDrillHref(source, spec, overrides)
+  const rows = entries.map((e, i) => ({
+    label: labels[i] ?? e.label,
+    key: e.label,
+    value: e.value,
+    href: buildDrillHref(
+      source,
+      spec,
+      overrides,
+      spec.groupBy && e.label !== 'Other'
+        ? { dimKey: spec.groupBy, rawKey: e.label }
+        : undefined,
+    ),
+  }))
   return {
     rows,
     total: Math.round(rows.reduce((acc, r) => acc + r.value, 0) * 100) / 100,
@@ -1001,6 +1219,7 @@ export async function runQuerySpec(
     truncated,
     sourceLabel: source.label,
     appliedFilters,
+    baseHref,
   }
 }
 
@@ -1031,6 +1250,8 @@ export const dashboardWidgetSchema = z.object({
   span: z.union([z.literal(1), z.literal(2)]),
   /** Section id inside config.sections; null/absent = ungrouped. */
   section: z.string().min(1).max(60).nullable().optional(),
+  /** Tab id inside config.tabs; null/absent = first tab / ungrouped. */
+  tab: z.string().min(1).max(60).nullable().optional(),
 })
 
 export const dashboardConfigSchema = z.object({
@@ -1054,6 +1275,15 @@ export const dashboardConfigSchema = z.object({
       }),
     )
     .max(12)
+    .optional(),
+  tabs: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(40),
+        title: z.string().trim().min(1).max(80),
+      }),
+    )
+    .max(8)
     .optional(),
 })
 
