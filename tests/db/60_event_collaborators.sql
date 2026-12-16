@@ -15,6 +15,7 @@
 -- harness applies migrations before suites, but 60.4's rollback/re-apply
 -- below restores the 0060 text[] shape, so re-apply 0177 after it too.
 \i services/directus/schema/migrations/20261215_0177_collaborator_areas_jsonb.sql
+\i services/directus/schema/migrations/20261216_0180_collaborator_read_only_areas.sql
 
 -- ---------------------------------------------------------------------------
 -- 60.1  RERUN. Re-applying 0060 changes nothing (IF NOT EXISTS).
@@ -60,6 +61,15 @@ BEGIN
   PERFORM test_support.assert_true(
     (SELECT areas FROM event_collaborators WHERE id = v_id) = '["details"]'::jsonb,
     'collaborators', '60.2: areas update cleanly');
+
+  PERFORM test_support.assert_raises(NULL,
+    'UPDATE event_collaborators SET read_only_areas = ''["budget"]''::jsonb WHERE id = ''' || v_id || '''',
+    '23514', 'collaborators', '60.2: read-only areas must be within granted areas');
+
+  UPDATE event_collaborators SET read_only_areas = '["details"]'::jsonb WHERE id = v_id;
+  PERFORM test_support.assert_true(
+    (SELECT read_only_areas FROM event_collaborators WHERE id = v_id) = '["details"]'::jsonb,
+    'collaborators', '60.2: read-only subset updates cleanly');
 
   DELETE FROM event_collaborators WHERE id = v_id;
   DELETE FROM events WHERE id = v_event;
@@ -126,6 +136,7 @@ END $$;
 
 \i services/directus/schema/migrations/20261029_0060_event_collaborators.sql
 \i services/directus/schema/migrations/20261215_0177_collaborator_areas_jsonb.sql
+\i services/directus/schema/migrations/20261216_0180_collaborator_read_only_areas.sql
 
 DO $$
 BEGIN

@@ -21,6 +21,7 @@ interface CollaboratorRow {
   person: string
   person_name: string | null
   areas: string[]
+  read_only_areas?: string[]
 }
 
 const AREAS = [
@@ -40,6 +41,7 @@ const searchResults = ref<Array<{ id: string; label: string }>>([])
 const searchPending = ref(false)
 const picked = ref<{ id: string; label: string } | null>(null)
 const pickedAreas = ref<string[]>(['details'])
+const pickedReadOnly = ref<string[]>([])
 const saving = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -92,6 +94,15 @@ function toggleArea(area: string): void {
   pickedAreas.value = pickedAreas.value.includes(area)
     ? pickedAreas.value.filter((entry: string) => entry !== area)
     : [...pickedAreas.value, area]
+  if (!pickedAreas.value.includes(area)) {
+    pickedReadOnly.value = pickedReadOnly.value.filter((entry: string) => entry !== area)
+  }
+}
+function toggleReadOnly(area: string): void {
+  if (!pickedAreas.value.includes(area)) return
+  pickedReadOnly.value = pickedReadOnly.value.includes(area)
+    ? pickedReadOnly.value.filter((entry: string) => entry !== area)
+    : [...pickedReadOnly.value, area]
 }
 
 async function addCollaborator(): Promise<void> {
@@ -102,11 +113,13 @@ async function addCollaborator(): Promise<void> {
     await api.post(`/api/events/${props.eventId}/collaborators`, {
       person: picked.value.id,
       areas: pickedAreas.value,
+      read_only_areas: pickedReadOnly.value,
     })
     search.value = ''
     searchResults.value = []
     picked.value = null
     pickedAreas.value = ['details']
+    pickedReadOnly.value = []
     await loadCollaborators()
   } catch (cause) {
     error.value = (cause as { message?: string }).message ?? 'Could not add collaborator'
@@ -144,8 +157,9 @@ onMounted(() => {
         </span>
       </div>
       <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        People who can change parts of this programme without full edit rights. Tick only
-        the areas each person may change.
+        People who can work on parts of this programme without full edit rights. Tick the
+        areas each person may open; mark an area read-only if they may view it but not
+        change it.
       </p>
     </template>
 
@@ -175,6 +189,7 @@ onMounted(() => {
             class="capitalize"
           >
             {{ area }}
+            <span v-if="(row.read_only_areas ?? []).includes(area)"> · read only </span>
           </UBadge>
         </span>
         <UButton
@@ -220,19 +235,34 @@ onMounted(() => {
           Adding <strong>{{ picked.label }}</strong> — tick what they may change:
         </p>
         <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-          <label
+          <span
             v-for="area in AREAS"
             :key="area.value"
-            class="inline-flex cursor-pointer items-center gap-1.5 text-sm"
+            class="inline-flex items-center gap-1.5 text-sm"
           >
-            <input
-              type="checkbox"
-              :checked="pickedAreas.includes(area.value)"
-              class="size-3.5 accent-primary-600"
-              @change="toggleArea(area.value)"
-            />
-            {{ area.label }}
-          </label>
+            <label class="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                :checked="pickedAreas.includes(area.value)"
+                class="size-3.5 accent-primary-600"
+                @change="toggleArea(area.value)"
+              />
+              {{ area.label }}
+            </label>
+            <label
+              v-if="pickedAreas.includes(area.value)"
+              class="inline-flex cursor-pointer items-center gap-1 text-xs text-gray-500"
+              title="Can view this area but not change it"
+            >
+              <input
+                type="checkbox"
+                :checked="pickedReadOnly.includes(area.value)"
+                class="size-3 accent-primary-600"
+                @change="toggleReadOnly(area.value)"
+              />
+              read only
+            </label>
+          </span>
         </div>
         <UButton
           class="mt-3"

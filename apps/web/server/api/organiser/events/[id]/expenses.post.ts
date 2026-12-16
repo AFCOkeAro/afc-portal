@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'An event id is required' })
   }
   const access = await getOrganiserEventAccess(event, id)
-  requireOrganiserArea(access.areas, 'budget')
+  requireOrganiserArea(access.areas, 'budget', access.readOnly)
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
   if (body.allocation_id) {
     throw createError({

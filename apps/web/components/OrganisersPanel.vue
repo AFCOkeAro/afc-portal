@@ -21,7 +21,14 @@ interface CollaboratorRow {
   person: string
   person_name: string
   areas: string[]
+  read_only_areas: string[]
 }
+type AreaMode = 'none' | 'read' | 'write'
+const MODE_OPTIONS = [
+  { label: 'No access', value: 'none' },
+  { label: 'Read only', value: 'read' },
+  { label: 'Read & write', value: 'write' },
+]
 
 const AREA_LABELS: Record<string, string> = {
   details: 'Programme details',
@@ -32,8 +39,17 @@ const AREA_LABELS: Record<string, string> = {
   registration: 'Registrations & check-in',
 }
 const AREA_KEYS = Object.keys(AREA_LABELS)
-const PRESETS: Array<{ label: string; areas: string[]; hint: string }> = [
-  { label: 'Full access', areas: [...AREA_KEYS], hint: 'Everything on this programme' },
+const PRESETS: Array<{
+  label: string
+  areas: string[]
+  readOnly?: string[]
+  hint: string
+}> = [
+  {
+    label: 'Full access',
+    areas: [...AREA_KEYS],
+    hint: 'Everything on this programme',
+  },
   { label: 'Finance', areas: ['budget'], hint: 'Record expenses and income' },
   {
     label: 'Registration desk',
@@ -46,6 +62,12 @@ const PRESETS: Array<{ label: string; areas: string[]; hint: string }> = [
     hint: 'Schedule, speakers, resources',
   },
   { label: 'Details only', areas: ['details'], hint: 'Programme details and reports' },
+  {
+    label: 'Read-only viewer',
+    areas: [...AREA_KEYS],
+    readOnly: [...AREA_KEYS],
+    hint: 'Can open every area but change nothing',
+  },
 ]
 
 const rows = ref<CollaboratorRow[]>([])
@@ -54,6 +76,7 @@ const error = ref('')
 const notice = ref('')
 const newPerson = ref('')
 const newAreas = ref<string[]>(['registration'])
+const newReadOnly = ref<string[]>([])
 const preset = ref('Registration desk')
 const saving = ref(false)
 const busyId = ref<string | null>(null)
@@ -66,7 +89,43 @@ const presetOptions = PRESETS.map((p: (typeof PRESETS)[number]) => ({
 function applyPreset(label: string): void {
   preset.value = label
   const found = PRESETS.find((p: (typeof PRESETS)[number]) => p.label === label)
-  if (found) newAreas.value = [...found.areas]
+  if (found) {
+    newAreas.value = [...found.areas]
+    newReadOnly.value = [...(found.readOnly ?? [])]
+  }
+}
+
+function modeFor(areas: string[], readOnly: string[], key: string): AreaMode {
+  if (!areas.includes(key)) return 'none'
+  return readOnly.includes(key) ? 'read' : 'write'
+}
+function setMode(
+  areas: string[],
+  readOnly: string[],
+  key: string,
+  mode: AreaMode,
+): { areas: string[]; readOnly: string[] } {
+  const nextAreas = areas.filter((entry: string) => entry !== key)
+  const nextReadOnly = readOnly.filter((entry: string) => entry !== key)
+  if (mode !== 'none') nextAreas.push(key)
+  if (mode === 'read') nextReadOnly.push(key)
+  return { areas: nextAreas, readOnly: nextReadOnly }
+}
+function newMode(key: string): AreaMode {
+  return modeFor(newAreas.value, newReadOnly.value, key)
+}
+function setNewMode(key: string, mode: string): void {
+  const next = setMode(newAreas.value, newReadOnly.value, key, mode as AreaMode)
+  newAreas.value = next.areas
+  newReadOnly.value = next.readOnly
+}
+function rowMode(row: CollaboratorRow, key: string): AreaMode {
+  return modeFor(row.areas, row.read_only_areas, key)
+}
+function setRowMode(row: CollaboratorRow, key: string, mode: string): void {
+  const next = setMode(row.areas, row.read_only_areas, key, mode as AreaMode)
+  row.areas = next.areas
+  row.read_only_areas = next.readOnly
 }
 
 async function load(): Promise<void> {
@@ -76,7 +135,11 @@ async function load(): Promise<void> {
     const res = await api.get<{ data: CollaboratorRow[] }>(
       `/api/events/${props.eventId}/collaborators`,
     )
-    rows.value = res.data ?? []
+    rows.value = (res.data ?? []).map((row: CollaboratorRow) => ({
+      ...row,
+      areas: Array.isArray(row.areas) ? row.areas : [],
+      read_only_areas: Array.isArray(row.read_only_areas) ? row.read_only_areas : [],
+    }))
   } catch (cause) {
     error.value = (cause as { message?: string }).message ?? 'Could not load organisers'
   } finally {
@@ -92,8 +155,10 @@ async function addOrganiser(): Promise<void> {
     await api.post(`/api/events/${props.eventId}/collaborators`, {
       person: newPerson.value,
       areas: newAreas.value,
+      read_only_areas: newReadOnly.value,
     })
     newPerson.value = ''
+    newReadOnly.value = []
     notice.value = 'Organiser added.'
     await load()
   } catch (cause) {
@@ -110,6 +175,7 @@ async function saveAreas(row: CollaboratorRow): Promise<void> {
   try {
     await api.patch(`/api/events/${props.eventId}/collaborators/${row.id}`, {
       areas: row.areas,
+      read_only_areas: row.read_only_areas,
     })
     notice.value = `Access updated for ${row.person_name}.`
   } catch (cause) {
@@ -143,9 +209,11 @@ onMounted(() => {
 <template>
   <div>
     <p class="mb-3 text-sm text-gray-500">
-      Organisers get scoped access to this programme only, through the areas ticked below.
-      They sign in with their existing portal account (staff or member) and land on the
-      Event organiser workspace at /organiser — no staff role is needed.
+      Organisers get scoped access to this programme only, through the areas below. Each
+      area can be <strong>Read only</strong> (they see it but cannot change anything) or
+      <strong>Read &amp; write</strong>. They sign in with their existing portal account
+      (staff or member) and land on the Event organiser workspace at /organiser — no staff
+      role is needed.
     </p>
     <p v-if="error !== ''" class="mb-3 text-sm text-red-600">{{ error }}</p>
     <p v-else-if="notice !== ''" class="mb-3 text-sm text-green-700">{{ notice }}</p>
@@ -175,15 +243,22 @@ onMounted(() => {
           />
         </UFormField>
       </div>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <label
+      <div class="mt-3 grid gap-2 sm:grid-cols-2">
+        <div
           v-for="key in AREA_KEYS"
           :key="key"
-          class="flex items-center gap-1.5 text-sm"
+          class="flex items-center justify-between gap-2 rounded-lg border border-gray-200 px-2 py-1 text-sm dark:border-gray-800"
         >
-          <input v-model="newAreas" type="checkbox" :value="key" />
-          {{ AREA_LABELS[key] }}
-        </label>
+          <span>{{ AREA_LABELS[key] }}</span>
+          <USelect
+            :model-value="newMode(key)"
+            :items="MODE_OPTIONS"
+            size="xs"
+            class="w-32"
+            :aria-label="`${AREA_LABELS[key]} access`"
+            @update:model-value="setNewMode(key, String($event))"
+          />
+        </div>
       </div>
       <UButton
         class="mt-3"
@@ -232,20 +307,34 @@ onMounted(() => {
             />
           </span>
         </div>
-        <div class="mt-2 flex flex-wrap gap-2">
-          <label
+        <div v-if="canManage" class="mt-2 grid gap-2 sm:grid-cols-2">
+          <div
             v-for="key in AREA_KEYS"
             :key="key"
-            class="flex items-center gap-1.5 text-xs"
+            class="flex items-center justify-between gap-2 rounded-lg border border-gray-200 px-2 py-1 text-xs dark:border-gray-800"
           >
-            <input
-              v-model="row.areas"
-              type="checkbox"
-              :value="key"
-              :disabled="!canManage"
+            <span>{{ AREA_LABELS[key] }}</span>
+            <USelect
+              :model-value="rowMode(row, key)"
+              :items="MODE_OPTIONS"
+              size="xs"
+              class="w-32"
+              :aria-label="`${row.person_name} — ${AREA_LABELS[key]} access`"
+              @update:model-value="setRowMode(row, key, String($event))"
             />
+          </div>
+        </div>
+        <div v-else class="mt-2 flex flex-wrap gap-1">
+          <UBadge
+            v-for="key in row.areas"
+            :key="key"
+            :color="row.read_only_areas.includes(key) ? 'neutral' : 'primary'"
+            variant="subtle"
+            class="text-xs"
+          >
             {{ AREA_LABELS[key] }}
-          </label>
+            <span v-if="row.read_only_areas.includes(key)"> · read only</span>
+          </UBadge>
         </div>
       </li>
     </ul>

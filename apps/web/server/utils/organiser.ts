@@ -29,7 +29,10 @@ export interface OrganiserContext {
   session: PortalSessionData
   userId: string
   personIds: string[]
+  /** All granted tabs per event (read access). */
   assignments: Map<string, CollaboratorArea[]>
+  /** Subset of tabs that are view-only per event. */
+  readOnly: Map<string, CollaboratorArea[]>
 }
 
 export async function organiserToken(event: H3Event): Promise<string> {
@@ -77,15 +80,21 @@ export async function loadOrganiserContext(event: H3Event): Promise<OrganiserCon
   ids.add(userId)
 
   const merged = new Map<string, Set<CollaboratorArea>>()
+  const readOnlySets = new Map<string, Set<CollaboratorArea>>()
   if (ids.size > 0) {
     try {
       const rows = await directusFetch<{
-        data: Array<{ event?: string | null; person?: string | null; areas?: unknown }>
+        data: Array<{
+          event?: string | null
+          person?: string | null
+          areas?: unknown
+          read_only_areas?: unknown
+        }>
       }>(event, '/items/event_collaborators', {
         accessToken: token,
         query: {
           filter: { person: { _in: [...ids] } },
-          fields: 'event,person,areas',
+          fields: 'event,person,areas,read_only_areas',
           limit: -1,
         },
       })
@@ -99,16 +108,27 @@ export async function loadOrganiserContext(event: H3Event): Promise<OrganiserCon
           }
         }
         merged.set(key, current)
+        const currentReadOnly = readOnlySets.get(key) ?? new Set<CollaboratorArea>()
+        if (Array.isArray(row.read_only_areas)) {
+          for (const area of row.read_only_areas) {
+            if (isCollaboratorArea(area)) currentReadOnly.add(area)
+          }
+        }
+        readOnlySets.set(key, currentReadOnly)
       }
     } catch {
       // No readable collaborator rows → no organiser access.
     }
   }
   const assignments = new Map<string, CollaboratorArea[]>()
+  const readOnly = new Map<string, CollaboratorArea[]>()
   for (const [key, areas] of merged) {
-    if (areas.size > 0) assignments.set(key, [...areas])
+    if (areas.size === 0) continue
+    assignments.set(key, [...areas])
+    const ro = [...(readOnlySets.get(key) ?? [])].filter((area) => areas.has(area))
+    if (ro.length > 0) readOnly.set(key, ro)
   }
-  return { session, userId, personIds: [...ids], assignments }
+  return { session, userId, personIds: [...ids], assignments, readOnly }
 }
 
 export async function fetchBranchNames(event: H3Event): Promise<Map<string, string>> {
@@ -151,6 +171,7 @@ export async function listOrganiserEvents(
       ...row,
       id: String(row.id),
       areas: context.assignments.get(String(row.id)) ?? [],
+      read_only_areas: context.readOnly.get(String(row.id)) ?? [],
       branch_name:
         typeof row.branch === 'string' && row.branch
           ? (branches.get(row.branch) ?? null)
@@ -164,6 +185,7 @@ export async function listOrganiserEvents(
 export interface OrganiserEventAccess {
   context: OrganiserContext
   areas: CollaboratorArea[]
+  readOnly: CollaboratorArea[]
   event: Record<string, unknown>
   branch: string | null
   zone: string | null
@@ -224,18 +246,33 @@ export async function getOrganiserEventAccess(
       zone = null
     }
   }
-  return { context, areas, event: { ...row, id: String(row.id) }, branch, zone }
+  return {
+    context,
+    areas,
+    readOnly: context.readOnly.get(eventId) ?? [],
+    event: { ...row, id: String(row.id) },
+    branch,
+    zone,
+  }
 }
 
 export function requireOrganiserArea(
   areas: readonly string[],
   area: CollaboratorArea,
+  readOnly: readonly string[] = [],
 ): void {
   if (!areas.includes(area)) {
     throw createError({
       statusCode: 403,
       statusMessage: `Your organiser access does not include ${ORGANISER_AREA_LABELS[area]} on this programme`,
       data: { code: 'organiser_area_forbidden', area },
+    })
+  }
+  if (readOnly.includes(area)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: `${ORGANISER_AREA_LABELS[area]} access is read-only on this programme`,
+      data: { code: 'organiser_area_read_only', area },
     })
   }
 }
