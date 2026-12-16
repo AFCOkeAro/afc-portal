@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLLECTIONS, eventFormSchema } from '@afc/shared'
+import { COLLECTIONS, EVENT_PRIVATE_ROLE_OPTIONS, eventFormSchema } from '@afc/shared'
 import type { BranchSummary, EventRow } from '~/types/portal'
 
 const props = defineProps<{
@@ -50,6 +50,9 @@ function empty() {
     age_min: '' as string | number,
     age_max: '' as string | number,
     visibility: 'branch',
+    invite_a_friend_enabled: true,
+    is_private: false,
+    private_roles: [] as string[],
     status: 'draft',
     description: '',
     registration_visibility: 'private',
@@ -158,6 +161,9 @@ watch(
         age_min: row.age_min ?? '',
         age_max: row.age_max ?? '',
         visibility: row.visibility,
+        invite_a_friend_enabled: row.invite_a_friend_enabled !== false,
+        is_private: row.is_private === true,
+        private_roles: Array.isArray(row.private_roles) ? row.private_roles : [],
         status: row.status,
         description: row.description ?? '',
         registration_visibility: row.registration_visibility ?? 'private',
@@ -172,6 +178,15 @@ watch(
     }
   },
   { immediate: true },
+)
+
+watch(
+  () => form.is_private,
+  (value: boolean) => {
+    if (value && form.private_roles.length === 0) {
+      form.private_roles = ['super_admin']
+    }
+  },
 )
 
 function close(): void {
@@ -422,6 +437,7 @@ async function submit(): Promise<void> {
                   v-model="form.visibility"
                   :items="visibilityOptions"
                   class="w-full"
+                  :disabled="form.is_private"
                 />
               </UFormField>
             </div>
@@ -480,6 +496,45 @@ async function submit(): Promise<void> {
               >
                 Creates one event per occurrence. The series container stays staff-only;
                 each occurrence can collect feedback, attendance and minutes.
+              </p>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <UCheckbox
+                v-model="form.invite_a_friend_enabled"
+                label="Invite a Friend (allow invitations for this event)"
+              />
+              <UCheckbox
+                v-model="form.is_private"
+                label="Private event (only selected roles can access)"
+              />
+            </div>
+            <div
+              v-if="form.is_private"
+              class="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30"
+            >
+              <p class="text-sm font-medium text-amber-900 dark:text-amber-100">
+                Who can access this private event?
+              </p>
+              <p class="mt-0.5 text-xs text-amber-800 dark:text-amber-200">
+                Private events are never public. Super admins always have access.
+              </p>
+              <div class="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                <label
+                  v-for="role in EVENT_PRIVATE_ROLE_OPTIONS"
+                  :key="role.value"
+                  class="inline-flex cursor-pointer items-center gap-1.5 text-sm"
+                >
+                  <input
+                    v-model="form.private_roles"
+                    type="checkbox"
+                    :value="role.value"
+                    class="size-3.5 accent-primary-600"
+                  />
+                  {{ role.label }}
+                </label>
+              </div>
+              <p v-if="fieldErrors.private_roles" class="mt-2 text-xs text-red-600">
+                {{ fieldErrors.private_roles }}
               </p>
             </div>
             <div class="grid gap-3 sm:grid-cols-2">

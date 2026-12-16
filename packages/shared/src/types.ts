@@ -402,6 +402,9 @@ export interface EventRecord {
   age_min: number | null
   age_max: number | null
   visibility: 'public' | 'branch' | 'internal'
+  invite_a_friend_enabled?: boolean
+  is_private?: boolean
+  private_roles?: string[]
   status: 'draft' | 'published' | 'closed' | 'cancelled'
   /**
    * AFC-871 per-section marks (migration 0045). Fail-closed default

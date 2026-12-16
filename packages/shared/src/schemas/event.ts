@@ -42,6 +42,17 @@ export const SECTION_VISIBILITIES = [
 
 export type SectionVisibility = (typeof SECTION_VISIBILITIES)[number]
 
+export const EVENT_PRIVATE_ROLE_OPTIONS = [
+  { value: 'super_admin', label: 'Super admin' },
+  { value: 'area_admin', label: 'Area admin' },
+  { value: 'zone_admin', label: 'Zone admin' },
+  { value: 'branch_admin', label: 'Branch admin' },
+  { value: 'registration_assistant', label: 'Registration assistant' },
+  { value: 'registration_desk', label: 'Registration desk' },
+  { value: 'department_leader', label: 'Department leader' },
+  { value: 'volunteer', label: 'Volunteer' },
+] as const
+
 export const eventFormSchema = z
   .object({
     title: z.string().trim().min(1, 'Title is required').max(200),
@@ -83,6 +94,11 @@ export const eventFormSchema = z
     age_min: z.coerce.number().int().min(0).optional(),
     age_max: z.coerce.number().int().min(0).optional(),
     visibility: z.enum(['public', 'branch', 'internal']).default('branch'),
+    /** Invite-a-Friend switch for this event (0183; default on). */
+    invite_a_friend_enabled: z.boolean().default(true),
+    /** Private event: only selected staff roles (plus super_admin) can access it. */
+    is_private: z.boolean().default(false),
+    private_roles: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
     status: z.enum(['draft', 'published', 'closed', 'cancelled']).default('draft'),
     /**
      * AFC-871: per-section marks. Fail-closed default `private`; the 0045
@@ -171,6 +187,13 @@ export const eventFormSchema = z
         message: 'Add the meeting link for a virtual event',
       })
     }
+    if (form.is_private && form.private_roles.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['private_roles'],
+        message: 'Pick at least one role that can access this private event',
+      })
+    }
   })
 
 export type EventForm = z.infer<typeof eventFormSchema>
@@ -244,7 +267,10 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     is_residential: form.event_mode === 'virtual' ? false : form.is_residential,
     age_min: form.age_min ?? null,
     age_max: form.age_max ?? null,
-    visibility: form.visibility,
+    visibility: form.is_private ? 'internal' : form.visibility,
+    invite_a_friend_enabled: form.invite_a_friend_enabled,
+    is_private: form.is_private,
+    private_roles: form.is_private ? form.private_roles : [],
     status: form.status,
     registration_visibility: form.registration_visibility,
     speakers_visibility: form.speakers_visibility,

@@ -77,6 +77,13 @@ export default defineEventHandler(async (event) => {
       data: { code: 'event_not_invite_eligible' },
     })
   }
+  if (!brief.invite_a_friend_enabled) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Invite a Friend is turned off for this event',
+      data: { code: 'event_invites_disabled' },
+    })
+  }
   if (brief.visibility === 'branch' && !scope.isArea) {
     const sameBranch = brief.branch !== null && scope.branchIds.includes(brief.branch)
     if (!sameBranch) {

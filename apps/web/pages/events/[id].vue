@@ -4702,6 +4702,7 @@ watch(
               </div>
               <div class="flex flex-wrap gap-2">
                 <UButton
+                  v-if="event.invite_a_friend_enabled !== false"
                   size="sm"
                   color="neutral"
                   variant="outline"
@@ -4709,6 +4710,15 @@ watch(
                   label="Invite someone"
                   :to="`/events/${event.id}/invite`"
                 />
+                <UBadge
+                  v-else
+                  color="neutral"
+                  variant="subtle"
+                  class="self-center"
+                  title="Turn Invite a Friend on in the event settings to enable invitations"
+                >
+                  Invite a Friend off
+                </UBadge>
                 <UButton
                   size="sm"
                   color="neutral"
