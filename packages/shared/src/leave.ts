@@ -1,16 +1,9 @@
 /**
- * Time-off working-day helpers (AFC-1058 cutover 0067 over AFC-854).
+ * Leave-day helper (Dec 2026 update of AFC-854/AFC-1058).
  *
- * Pure, no I/O: a leave day counts when it falls Monday–Friday. Public
- * holidays are not subtracted here (no holiday register yet — recorded as
- * the phase-2 gap on AFC-854); the count is labelled working days, not
- * net days.
- *
- * SEMANTIC FLAG (D7): this replaces the 0052 7-day count (start..end
- * inclusive over all 7 days, 2adbdbf). Historic stored `days` values and
- * Mon–Fri recomputes differ on any request touching a weekend; used and
- * remaining days compute server-side with this function from the cutover
- * on, and allowances planned against the old counts must be re-checked.
+ * Pure, no I/O: leave days count every calendar day from start through end
+ * inclusive — weekends and public holidays are included, matching the board
+ * direction that leave days include holidays and weekends, calculated.
  */
 
 function isoToDayNumber(iso: string): number | null {
@@ -21,19 +14,15 @@ function isoToDayNumber(iso: string): number | null {
 }
 
 /**
- * Inclusive working-day count between two ISO dates (start..end, weekends
- * skipped). Returns null when either date is invalid or end precedes start.
+ * Inclusive calendar-day count between two ISO dates (start..end, including
+ * weekends and public holidays — calculated as end - start + 1). Returns
+ * null when either date is invalid or end precedes start.
  */
 export function workingDaysBetween(startISO: string, endISO: string): number | null {
   const start = isoToDayNumber(startISO)
   const end = isoToDayNumber(endISO)
   if (start === null || end === null || end < start) return null
-  let days = 0
-  for (let day = start; day <= end; day += 1) {
-    const weekday = new Date(day * 86400000).getUTCDay()
-    if (weekday !== 0 && weekday !== 6) days += 1
-  }
-  return days
+  return end - start + 1
 }
 
 /**
