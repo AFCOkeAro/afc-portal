@@ -219,7 +219,11 @@ export async function assembleWeeklySheet(
           },
         })
         const branchName = namesForSheet.get(branchId) ?? ''
-        isConferenceCentreBranch = centres.data.some((c) => c.name === branchName)
+        isConferenceCentreBranch = centres.data.some(
+          (c) =>
+            branchName.trim() !== '' &&
+            c.name.trim().toLowerCase() === branchName.trim().toLowerCase(),
+        )
       } catch {
         // Flag is a form aid only.
       }

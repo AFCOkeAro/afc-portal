@@ -86,7 +86,9 @@ export default defineEventHandler(async (event) => {
         ssClasses: cls.data.map((c) => ({ id: String(c.id), class_name: c.class_name })),
         bibleStudyCentres: bscs.data.map((b) => ({ id: String(b.id), name: b.name })),
         isConferenceCentreBranch: centres.data.some(
-          (c) => !c.name || c.name === branchName || c.branch === branch,
+          (c) =>
+            branchName.trim() !== '' &&
+            c.name.trim().toLowerCase() === branchName.trim().toLowerCase(),
         ),
       },
     }

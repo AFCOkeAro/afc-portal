@@ -142,6 +142,15 @@ function usbCommand(token: string): string {
   return `node scripts/print-agent.mjs --server ${origin} --event ${id} --token ${token} --printer usb --device /dev/usb/lp0`
 }
 
+function badgeQrUrl(job: PrintJob): string {
+  const params = new URLSearchParams({
+    ticket: job.ticket_code,
+    name: job.participant_name,
+    event: job.event_name ?? '',
+  })
+  return `/events/${id}/badge?${params.toString()}`
+}
+
 function formatTime(value: string | null): string {
   if (!value) return '—'
   const date = new Date(value)
@@ -468,14 +477,26 @@ onBeforeUnmount(() => {
               </td>
               <td class="px-2 py-2 tabular-nums">{{ job.attempts }}</td>
               <td class="px-2 py-2 text-right">
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  label="Reprint"
-                  :loading="reprintingId === job.id"
-                  @click="reprint(job)"
-                />
+                <div class="flex justify-end gap-1">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-qr-code"
+                    label="QR"
+                    :to="badgeQrUrl(job)"
+                    target="_blank"
+                    rel="noopener"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    label="Reprint"
+                    :loading="reprintingId === job.id"
+                    @click="reprint(job)"
+                  />
+                </div>
               </td>
             </tr>
           </tbody>

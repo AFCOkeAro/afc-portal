@@ -128,6 +128,19 @@ const selectedIsConferenceBranch = computed(
     accessBranches.value.find((b: AccessBranch) => b.id === branchId.value)
       ?.isConferenceCentre === true || sheetIsConferenceBranch.value,
 )
+const sheetKindOptions = computed(() => [
+  { label: 'Sunday services', value: 'sunday' },
+  { label: 'Bible Study (Wednesday)', value: 'bible_study' },
+  { label: 'Special program', value: 'special' },
+  ...(selectedIsConferenceBranch.value
+    ? [
+        {
+          label: 'Conference centre (Prayer / AVS / Conference)',
+          value: 'conference_centre',
+        },
+      ]
+    : []),
+])
 const canEditSheet = computed(
   () => accessVia.value === 'staff' || accessVia.value === 'pin',
 )
@@ -679,6 +692,7 @@ async function loadSheet(): Promise<void> {
 
 async function refreshCataloguesAndLoad(): Promise<void> {
   if (!branchId.value) return
+  sheetIsConferenceBranch.value = false
   try {
     const cat = await api.get<{
       data: {
@@ -694,6 +708,13 @@ async function refreshCataloguesAndLoad(): Promise<void> {
     if (cat.data?.isConferenceCentreBranch) sheetIsConferenceBranch.value = true
   } catch {
     // Catalogues are aids; the form still works with typed labels.
+  }
+  if (kind.value === 'conference_centre' && !selectedIsConferenceBranch.value) {
+    skipKindReset.value = true
+    kind.value = 'sunday'
+    serviceDate.value = lastSundayIso()
+    await nextTick()
+    skipKindReset.value = false
   }
   await loadSheet()
   await loadHistory()
@@ -994,15 +1015,7 @@ watch(kind, async (next: SheetKind) => {
           <UFormField label="Sheet">
             <USelect
               v-model="kind"
-              :items="[
-                { label: 'Sunday services', value: 'sunday' },
-                { label: 'Bible Study (Wednesday)', value: 'bible_study' },
-                { label: 'Special program', value: 'special' },
-                {
-                  label: 'Conference centre (Prayer / AVS / Conference)',
-                  value: 'conference_centre',
-                },
-              ]"
+              :items="sheetKindOptions"
               class="w-80"
               aria-label="Sheet type"
             />
