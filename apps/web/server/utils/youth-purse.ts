@@ -120,3 +120,13 @@ export function purseAccountInScope(
   if (row.scope_level === 'area') return sets.allowedAreaIds.has(String(row.area ?? ''))
   return false
 }
+
+/** Youth Purse approval workflow defaults (board Dec 2026). */
+export const PURSE_APPROVER_NAME = 'Benjamin Ahmed'
+export const PURSE_DISBURSER_NAME = 'Hannah Akoki'
+export const PURSE_APPROVAL_STATUSES = [
+  'pending',
+  'approved',
+  'disbursed',
+  'rejected',
+] as const

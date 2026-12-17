@@ -27,6 +27,7 @@ interface PocRow {
   zone_name: string | null
   status: string
   notes: string | null
+  source?: string | null
 }
 
 const { data, pending, error, refresh } = await useAsyncData('youth-pocs', () =>
@@ -109,6 +110,12 @@ const columns: TableColumnDef<PocRow>[] = [
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
   { key: 'zone', label: 'Zone', value: (r) => r.zone_name ?? '' },
   { key: 'status', label: 'Status', value: (r) => r.status },
+  {
+    key: 'source',
+    label: 'Source',
+    defaultVisible: false,
+    value: (r) => (r.source === 'youth_officer' ? 'Youth officer (auto)' : 'Manual'),
+  },
   { key: 'notes', label: 'Notes', defaultVisible: false, value: (r) => r.notes ?? '' },
 ]
 const { visibleKeys, orderedVisibleColumns, isVisible } = useColumnVisibility(

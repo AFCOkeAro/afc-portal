@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { syncExamSubjectsForCandidate } from '../../../utils/coaching'
+import { directusFetch } from '../../../utils/directus'
 import { YOUTH_EXAM_BODIES } from '@afc/shared'
 import {
   campusOutcomeScopeFilter,
@@ -82,5 +84,21 @@ export default defineEventHandler(async (event) => {
     id,
     body,
   )
+  if (form.scores !== undefined && (exam === 'waec' || exam === 'utme')) {
+    let personId = found.person ? String(found.person) : null
+    if (!personId && found.campus_student) {
+      const student = await directusFetch<{ data: { person?: string | null } | null }>(
+        event,
+        `/items/campus_students/${String(found.campus_student)}`,
+        { accessToken: scope.token, query: { fields: 'person' } },
+      ).catch(() => ({ data: null }))
+      personId = student.data?.person ? String(student.data.person) : null
+    }
+    await syncExamSubjectsForCandidate(event, scope, {
+      personId,
+      exam,
+      scores: form.scores,
+    })
+  }
   return { data: stripResult(scope, { ...updated, id }) }
 })

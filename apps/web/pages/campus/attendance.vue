@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
+import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import { COLLECTIONS } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
@@ -74,7 +76,7 @@ const studentsQuery = await useAsyncData('campus-attendance-students', () =>
 const programmeOptions = computed(() => [
   { label: 'All programmes', value: '' },
   ...(programmesQuery.data.value?.data ?? []).map((row) => ({
-    label: `${row.name} (${row.exam.toUpperCase()}${row.year ? ` ${row.year}` : ''})`,
+    label: `${row.name} (${row.exam === 'both' ? 'WAEC & UTME' : row.exam.toUpperCase()}${row.year ? ` ${row.year}` : ''})`,
     value: row.id,
   })),
 ])
@@ -170,6 +172,8 @@ async function saveMark() {
       title="Class attendance"
       description="Mark attendance per class occurrence. Re-marking the same student for the same session and date updates the row — never a duplicate (US-C2)."
     />
+    <YouthHubTabs />
+    <YouthTrackerTabs active="/youth/trackers/school-leavers" />
 
     <PermissionGate :collection="COLLECTIONS.coachingClassAttendance" action="create">
       <UCard class="mt-4">

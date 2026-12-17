@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
+import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import { COLLECTIONS } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
@@ -44,6 +46,25 @@ const support = await useAsyncData('campus-student-support', () =>
 
 const row = computed(() => data.value?.data ?? null)
 const supportRows = computed(() => support.data.value?.data ?? [])
+const supportSearch = ref('')
+const filteredSupportRows = computed(() => {
+  const q = supportSearch.value.trim().toLowerCase()
+  if (!q) return supportRows.value
+  return supportRows.value.filter((item: SupportRow) =>
+    `${item.term ?? ''} ${item.source ?? ''} ${item.status ?? ''} ${item.support_date ?? ''}`
+      .toLowerCase()
+      .includes(q),
+  )
+})
+const supportColumns: TableColumnDef<SupportRow>[] = [
+  { key: 'date', label: 'Date', value: (r) => r.support_date ?? '' },
+  { key: 'amount', label: 'Amount', value: (r) => r.amount ?? '' },
+  { key: 'term', label: 'Term', value: (r) => r.term ?? '' },
+  { key: 'source', label: 'Source', value: (r) => r.source ?? '' },
+  { key: 'status', label: 'Status', value: (r) => r.status },
+]
+const { visibleKeys: supportVisibleKeys, isVisible: supportVisible } =
+  useColumnVisibility('campus-student-support', supportColumns)
 
 const saving = ref(false)
 const formError = ref<string | null>(null)
@@ -118,14 +139,16 @@ async function saveChanges() {
     >
       <template #actions>
         <UButton
-          to="/campus/students"
+          to="/youth/trackers/undergraduate"
           color="neutral"
           variant="outline"
           icon="i-lucide-arrow-left"
-          label="Back to students"
+          label="Back to higher education"
         />
       </template>
     </PageHeader>
+    <YouthHubTabs />
+    <YouthTrackerTabs active="/youth/trackers/undergraduate" />
 
     <UAlert
       v-if="error"
@@ -281,13 +304,31 @@ async function saveChanges() {
       </PermissionGate>
 
       <UCard class="mt-4">
-        <h2 class="font-semibold">Financial support</h2>
-        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
-          proposed → approved → disbursed. Amounts stay hidden outside the coordinator
-          read set.
-        </p>
-        <div v-if="supportRows.length === 0" class="mt-3 text-sm text-gray-500">
-          No support records for this student yet.
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-semibold">Financial support</h2>
+            <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+              proposed → approved → disbursed. Amounts stay hidden outside the coordinator
+              read set.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <UInput
+              v-model="supportSearch"
+              size="sm"
+              icon="i-lucide-search"
+              placeholder="Filter support…"
+              aria-label="Filter financial support"
+              class="w-48"
+            />
+            <ColumnVisibilityMenu
+              v-model="supportVisibleKeys"
+              :columns="supportColumns"
+            />
+          </div>
+        </div>
+        <div v-if="filteredSupportRows.length === 0" class="mt-3 text-sm text-gray-500">
+          No support records match for this student.
         </div>
         <div v-else class="mt-3 overflow-x-auto">
           <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
@@ -295,20 +336,36 @@ async function saveChanges() {
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Date</th>
-                <th class="px-3 py-2 font-medium">Amount</th>
-                <th class="px-3 py-2 font-medium">Term</th>
-                <th class="px-3 py-2 font-medium">Source</th>
-                <th class="px-3 py-2 font-medium">Status</th>
+                <th v-if="supportVisible('date')" class="px-3 py-2 font-medium">Date</th>
+                <th v-if="supportVisible('amount')" class="px-3 py-2 font-medium">
+                  Amount
+                </th>
+                <th v-if="supportVisible('term')" class="px-3 py-2 font-medium">Term</th>
+                <th v-if="supportVisible('source')" class="px-3 py-2 font-medium">
+                  Source
+                </th>
+                <th v-if="supportVisible('status')" class="px-3 py-2 font-medium">
+                  Status
+                </th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-              <tr v-for="item in supportRows" :key="item.id">
-                <td class="px-3 py-3">{{ item.support_date ?? '—' }}</td>
-                <td class="px-3 py-3">{{ item.amount ?? 'Hidden' }}</td>
-                <td class="px-3 py-3">{{ item.term ?? '—' }}</td>
-                <td class="px-3 py-3">{{ item.source ?? '—' }}</td>
-                <td class="px-3 py-3">{{ item.status }}</td>
+              <tr v-for="item in filteredSupportRows" :key="item.id">
+                <td v-if="supportVisible('date')" class="px-3 py-3">
+                  {{ item.support_date ?? '—' }}
+                </td>
+                <td v-if="supportVisible('amount')" class="px-3 py-3">
+                  {{ item.amount ?? 'Hidden' }}
+                </td>
+                <td v-if="supportVisible('term')" class="px-3 py-3">
+                  {{ item.term ?? '—' }}
+                </td>
+                <td v-if="supportVisible('source')" class="px-3 py-3">
+                  {{ item.source ?? '—' }}
+                </td>
+                <td v-if="supportVisible('status')" class="px-3 py-3">
+                  {{ item.status }}
+                </td>
               </tr>
             </tbody>
           </table>

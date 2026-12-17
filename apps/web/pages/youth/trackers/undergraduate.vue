@@ -989,6 +989,14 @@ async function saveEdit(): Promise<void> {
                       label="Edit"
                       @click="openEdit(r)"
                     />
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-folder-open"
+                      label="Campus record"
+                      :to="`/campus/students/${r.campus_student_id}`"
+                    />
                   </template>
                   <UButton
                     :to="`/people/${r.person}`"

@@ -12,7 +12,7 @@ import {
 
 const programmeFormSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(200),
-  exam: z.enum(['waec', 'utme', 'other']),
+  exam: z.enum(['waec', 'utme', 'both', 'other']),
   year: z.number().int().min(1900).max(2100).nullish(),
   area: z.string().uuid().nullish(),
   zone: z.string().uuid().nullish(),

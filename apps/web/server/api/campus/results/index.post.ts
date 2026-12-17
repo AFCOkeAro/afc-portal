@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { syncExamSubjectsForCandidate } from '../../../utils/coaching'
 import { YOUTH_EXAM_BODIES } from '@afc/shared'
 import {
   assertPersonGuardian,
@@ -109,6 +110,12 @@ export default defineEventHandler(async (event) => {
         updated_at: now,
       },
     )
+    const personId = form.person ?? (studentRow.person ? String(studentRow.person) : null)
+    await syncExamSubjectsForCandidate(event, scope, {
+      personId,
+      exam: form.exam,
+      scores: form.scores,
+    })
     return {
       data: stripResult(scope, { ...created, id: String(created.id) }),
     }

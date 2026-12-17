@@ -543,14 +543,6 @@ export const NAVIGATION: readonly NavigationItem[] = [
     group: 'youth',
     inSidebar: true,
   },
-  {
-    label: 'Campus care & coaching',
-    to: '/campus',
-    icon: 'i-lucide-clipboard-check',
-    requires: ['coaching_programmes', 'read'],
-    group: 'youth',
-    inSidebar: true,
-  },
 
   // Events/Programs: invitations live inside each event now
   // (?tab=invitations on the programme page, Dec 2026) and Services +
