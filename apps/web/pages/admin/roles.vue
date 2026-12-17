@@ -692,7 +692,7 @@ await useAsyncData('admin-zones-branches', async () => {
     <template v-else>
       <nav aria-label="Access admin sections" class="mb-4">
         <div
-          class="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+          class="flex flex-wrap items-center gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
         >
           <UButton
             v-for="entry in TABS"
