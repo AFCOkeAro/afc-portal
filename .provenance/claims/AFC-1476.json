@@ -54,7 +54,9 @@
     "services/directus/schema/migrations/20261218_0188_conference_centre_attendance.sql",
     "services/directus/schema/migrations/20261218_0189_event_badge_print_queue.sql",
     "tests/db/133_conference_centre_attendance.sql",
-    "tests/db/134_event_badge_print_queue.sql"
+    "tests/db/134_event_badge_print_queue.sql",
+    "services/directus/schema/migrations/20261218_0190_conference_roster_marks.sql",
+    "tests/db/135_conference_roster_marks.sql"
   ],
   "scopeOfTheClaim": "R1 only: authorship of the compliance-path migration below (0148 widens the people_departments role check to the shared enum member/leader/assistant/treasurer/secretary). Correctness is for CI (R4) and the board review named in the commit trailer (R2). A companion code change in the same commit fixes the profile filter intersection, conference/AVS table scoping, compare-year windows and the people-summary households BSC-filter 403; those paths are not compliance paths and are not claimed here. Also covers 0149 (Sunday School class placement fields + weekly registers/attendance collections with scoped policy rows).",
   "whatTheChangeActuallyDoes": "0148 drops people_departments_role_check and re-adds it including treasurer and secretary, matching DEPARTMENT_MEMBER_ROLES in @afc/shared which the departments UI already offered. Verified on prod and staging: constraint definition updated and a treasurer assignment succeeds inside a rolled-back transaction.",

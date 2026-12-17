@@ -56,11 +56,13 @@ async function submit() {
 <template>
   <UCard>
     <div class="mb-4 flex flex-col items-center text-center">
-      <img
-        src="/afc-logo.png"
-        alt="Apostolic Faith Church — Jesus, the light of the world"
-        class="h-28 w-auto"
-      />
+      <div class="rounded-2xl bg-slate-900 px-5 py-3 shadow-sm dark:bg-slate-800">
+        <img
+          src="/afc-logo.png"
+          alt="Apostolic Faith Church — Jesus, the light of the world"
+          class="h-24 w-auto"
+        />
+      </div>
     </div>
     <h2 class="text-base font-semibold">Member sign in</h2>
     <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">

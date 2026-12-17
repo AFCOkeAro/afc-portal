@@ -318,6 +318,89 @@ export default defineEventHandler(async (event) => {
       }
     }
 
+    // Conference centre person-level roster marks: absence reasons, guests
+    // from another centre and discipline lock (disciplined people cannot be
+    // marked present). Replace the sheet's marks only when the client sent
+    // the conference_marks array (an older client leaves them untouched).
+    if (form.kind === 'conference_centre' && form.conference_marks !== undefined) {
+      const marks = [
+        ...new Map(
+          form.conference_marks.map((mark) => [String(mark.person), mark] as const),
+        ).values(),
+      ]
+      const personMap = new Map<
+        string,
+        { id: string; status: string | null; branch: string | null }
+      >()
+      for (let i = 0; i < marks.length; i += 100) {
+        const chunk = marks.slice(i, i + 100).map((mark) => String(mark.person))
+        const peopleRows = await weeklyFetch<{
+          data: Array<{ id: string; status: string | null; branch: string | null }>
+        }>(event, token, '/items/people', {
+          query: {
+            filter: { id: { _in: chunk } },
+            fields: 'id,status,branch',
+            limit: -1,
+          },
+        })
+        for (const row of peopleRows.data) {
+          personMap.set(String(row.id), {
+            id: String(row.id),
+            status: row.status ?? null,
+            branch: row.branch ? String(row.branch) : null,
+          })
+        }
+      }
+      for (const mark of marks) {
+        const person = personMap.get(String(mark.person))
+        if (mark.status === 'present' && person?.status === 'disciplined') {
+          throw createError({
+            statusCode: 422,
+            statusMessage:
+              'A disciplined member cannot be checked in for conference — show them as absent or mark another reason',
+            data: { code: 'disciplined_cannot_attend' },
+          })
+        }
+      }
+      const existingMarks = await weeklyFetch<{ data: Array<{ id: string }> }>(
+        event,
+        token,
+        '/items/conference_roster_marks',
+        {
+          query: {
+            filter: { sheet: { _eq: sheetId } },
+            fields: 'id',
+            limit: -1,
+          },
+        },
+      ).catch(() => ({ data: [] as Array<{ id: string }> }))
+      for (const row of existingMarks.data ?? []) {
+        await weeklyFetch(
+          event,
+          token,
+          `/items/conference_roster_marks/${String(row.id)}`,
+          { method: 'DELETE' },
+        )
+      }
+      for (const mark of marks) {
+        const person = personMap.get(String(mark.person))
+        if (!person) continue
+        await weeklyFetch(event, token, '/items/conference_roster_marks', {
+          method: 'POST',
+          body: {
+            sheet: sheetId,
+            person: String(mark.person),
+            branch: person.branch,
+            status: mark.status,
+            note: mark.note?.trim() || null,
+            guest_centre: mark.guest_centre?.trim() || null,
+            recorded_by: access.via === 'staff' ? access.userId : null,
+            recorded_at: new Date().toISOString(),
+          },
+        })
+      }
+    }
+
     const fresh = await weeklyFetch<{ data: Record<string, unknown> }>(
       event,
       token,

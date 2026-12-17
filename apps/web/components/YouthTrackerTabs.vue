@@ -8,13 +8,12 @@ const candidateTabs = [
   { label: 'Secondary (JSS/SSS)', to: '/youth/trackers/secondary' },
   { label: 'Exams (WAEC/UTME)', to: '/youth/trackers/exams' },
   { label: 'School Leavers', to: '/youth/trackers/school-leavers' },
-  { label: 'Admissions', to: '/youth/trackers/admissions' },
-  { label: 'Checklist', to: '/youth/trackers/checklists' },
   { label: 'POCs', to: '/youth/trackers/pocs' },
 ]
 const higherTabs = [
-  { label: 'Undergraduates', to: '/youth/trackers/undergraduate' },
-  { label: 'Graduates', to: '/youth/trackers/graduates' },
+  { label: 'Undergraduate', to: '/youth/trackers/undergraduate' },
+  { label: 'Corps Member', to: '/youth/trackers/corps-member' },
+  { label: 'Graduate', to: '/youth/trackers/graduates' },
 ]
 const primary = [
   { key: 'overview', label: 'Overview', to: '/youth/trackers' },

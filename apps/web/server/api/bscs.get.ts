@@ -9,6 +9,7 @@ import {
   throwStoreUnavailable,
   zoneScopeFilter,
 } from '../utils/portal'
+import { resolvePeopleMap } from '../utils/youth-trackers'
 
 export interface BscSummary {
   id: string
@@ -79,7 +80,16 @@ export default defineEventHandler(async (event): Promise<BscSummary[]> => {
       sort: 'name',
       limit: -1,
     })
-    return result.data.map((bsc) => ({ ...bsc, id: String(bsc.id) }))
+    const names = await resolvePeopleMap(
+      event,
+      scope,
+      result.data.map((bsc) => (bsc.leader ? String(bsc.leader) : '')).filter(Boolean),
+    )
+    return result.data.map((bsc) => ({
+      ...bsc,
+      id: String(bsc.id),
+      leader_name: bsc.leader ? (names.get(String(bsc.leader))?.name ?? null) : null,
+    }))
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'bsc_store', '0002')

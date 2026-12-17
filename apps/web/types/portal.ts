@@ -43,6 +43,7 @@ export interface BranchSummary {
   phone?: string | null
   email?: string | null
   pastor?: string | null
+  pastor_name?: string | null
 }
 
 export interface ZoneSummary {
@@ -56,6 +57,7 @@ export interface ZoneSummary {
   geo_lng?: number | null
   address?: string | null
   leader?: string | null
+  leader_name?: string | null
 }
 
 export interface BscSummary {
@@ -71,6 +73,7 @@ export interface BscSummary {
   address?: string | null
   location?: string | null
   leader?: string | null
+  leader_name?: string | null
 }
 
 export interface BranchSectionWarning {

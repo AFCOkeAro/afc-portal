@@ -57,6 +57,7 @@ interface ConfSummary {
   address?: string | null
   location?: string | null
   leader?: string | null
+  leader_name?: string | null
 }
 
 const kind = ref<Kind>(
@@ -193,7 +194,7 @@ const pins = computed<ChurchPin[]>(() => {
       code: b.code,
       address: b.address ?? ([b.city, b.state].filter(Boolean).join(', ') || null),
       contact: contactOf(b.phone, b.email),
-      leader: b.pastor ?? null,
+      leader: b.pastor_name ?? b.pastor ?? null,
       lat: toNum(b.geo_lat),
       lng: toNum(b.geo_lng),
       href: `/branches/${b.id}`,
@@ -215,7 +216,7 @@ const pins = computed<ChurchPin[]>(() => {
       code: z.code,
       address: z.address ?? null,
       contact: null,
-      leader: z.leader ?? null,
+      leader: z.leader_name ?? z.leader ?? null,
       lat: toNum(z.geo_lat),
       lng: toNum(z.geo_lng),
       href: `/zones/${z.id}`,
@@ -235,7 +236,7 @@ const pins = computed<ChurchPin[]>(() => {
       code: c.code,
       address: c.address ?? c.location ?? null,
       contact: null,
-      leader: c.leader ?? null,
+      leader: c.leader_name ?? c.leader ?? null,
       lat: toNum(c.geo_lat),
       lng: toNum(c.geo_lng),
       href: `/bscs/${c.id}`,
@@ -270,7 +271,7 @@ const pins = computed<ChurchPin[]>(() => {
       code: c.code,
       address: c.address ?? c.location ?? null,
       contact: null,
-      leader: c.leader ?? null,
+      leader: c.leader_name ?? c.leader ?? null,
       lat: toNum(c.geo_lat),
       lng: toNum(c.geo_lng),
       href: `/conference-centres/${c.id}`,
