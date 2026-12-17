@@ -1723,6 +1723,8 @@ interface EventDashboard {
   byBranch: Array<{
     branchId: string | null
     branchName: string
+    zoneId?: string | null
+    zoneName?: string | null
     teens: { male: number; female: number; unspecified: number; total: number }
     youth: { male: number; female: number; unspecified: number; total: number }
     adult: { male: number; female: number; unspecified: number; total: number }
@@ -1763,6 +1765,93 @@ const byBranchVisibleSegments = computed(() =>
     ),
   ),
 )
+
+type BranchSegmentTotals = {
+  male: number
+  female: number
+  unspecified: number
+  total: number
+}
+type BranchRowShape = NonNullable<EventDashboard['byBranch']>[number]
+interface ZoneRegistrationGroup {
+  key: string
+  zoneId: string | null
+  zoneName: string
+  branches: BranchRowShape[]
+  segments: Record<ByBranchSegment, BranchSegmentTotals>
+  total: number
+}
+function emptyBranchTotals(): BranchSegmentTotals {
+  return { male: 0, female: 0, unspecified: 0, total: 0 }
+}
+function emptySegmentRecord(): Record<ByBranchSegment, BranchSegmentTotals> {
+  return {
+    teens: emptyBranchTotals(),
+    youth: emptyBranchTotals(),
+    adult: emptyBranchTotals(),
+    children: emptyBranchTotals(),
+    na: emptyBranchTotals(),
+  }
+}
+function addSegment(target: BranchSegmentTotals, source: BranchSegmentTotals): void {
+  target.male += source.male
+  target.female += source.female
+  target.unspecified += source.unspecified
+  target.total += source.total
+}
+const zoneRegistrationGroups = computed<ZoneRegistrationGroup[]>(() => {
+  const groups = new Map<string, ZoneRegistrationGroup>()
+  for (const row of dash.value?.byBranch ?? ([] as BranchRowShape[])) {
+    const key = row.zoneId ?? '__no_branch__'
+    let group = groups.get(key)
+    if (!group) {
+      group = {
+        key,
+        zoneId: row.zoneId ?? null,
+        zoneName: row.zoneName || (row.zoneId ? 'Unknown zone' : 'No branch'),
+        branches: [],
+        segments: emptySegmentRecord(),
+        total: 0,
+      }
+      groups.set(key, group)
+    }
+    group.branches.push(row)
+    for (const segment of BY_BRANCH_SEGMENTS) {
+      addSegment(group.segments[segment.key], row[segment.key])
+    }
+    group.total += row.total
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      branches: [...group.branches].sort(
+        (a, b) => b.total - a.total || a.branchName.localeCompare(b.branchName),
+      ),
+    }))
+    .sort((a, b) => b.total - a.total || a.zoneName.localeCompare(b.zoneName))
+})
+const registrationGeneralTotal = computed(() => {
+  const segments = emptySegmentRecord()
+  let total = 0
+  for (const group of zoneRegistrationGroups.value) {
+    for (const segment of BY_BRANCH_SEGMENTS) {
+      addSegment(segments[segment.key], group.segments[segment.key])
+    }
+    total += group.total
+  }
+  return { segments, total }
+})
+const collapsedZones = ref<string[]>([])
+function isZoneCollapsed(key: string): boolean {
+  return collapsedZones.value.includes(key)
+}
+function toggleZone(key: string): void {
+  if (isZoneCollapsed(key)) {
+    collapsedZones.value = collapsedZones.value.filter((entry: string) => entry !== key)
+  } else {
+    collapsedZones.value = [...collapsedZones.value, key]
+  }
+}
 
 const AGE_GROUP_LABELS: Record<string, string> = {
   adult: 'Adult',
@@ -6822,20 +6911,21 @@ watch(
                     Sex is known only where the registration links a membership record.
                   </p>
                 </UCard>
-                <UCard v-if="dash.byBranch?.length" id="reg-by-branch">
+                <UCard v-if="dash.byBranch?.length" id="reg-by-zone">
                   <template #header>
                     <div class="flex items-start justify-between gap-2">
                       <div>
-                        <h4 class="text-sm font-semibold">Registrations by branch</h4>
+                        <h4 class="text-sm font-semibold">Registrations by zone</h4>
                         <p class="text-xs text-gray-500">
-                          Male / female per type. Sex is known only where the registration
-                          links a membership record; unlinked rows count in the segment
-                          total only.
+                          Zones with their branches listed as a subtree, subtotal for each
+                          zone and the general total. Male / female per type. Sex is known
+                          only where the registration links a membership record; unlinked
+                          rows count in the segment total only.
                         </p>
                       </div>
                       <CopyImageButton
-                        target-id="reg-by-branch"
-                        file-name="registrations-by-branch.png"
+                        target-id="reg-by-zone"
+                        file-name="registrations-by-zone.png"
                       />
                     </div>
                   </template>
@@ -6845,7 +6935,7 @@ watch(
                         <tr
                           class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
                         >
-                          <th class="px-2 py-1 font-medium">Branch</th>
+                          <th class="px-2 py-1 font-medium">Zone / branch</th>
                           <th
                             v-for="segment in byBranchVisibleSegments"
                             :key="segment.key"
@@ -6857,28 +6947,107 @@ watch(
                         </tr>
                       </thead>
                       <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                        <tr
-                          v-for="(row, rowIndex) in dash.byBranch"
-                          :key="row.branchId ?? row.branchName"
-                          :class="
-                            rowIndex % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''
-                          "
+                        <template
+                          v-for="group in zoneRegistrationGroups"
+                          :key="group.key"
                         >
-                          <td class="px-2 py-1.5 font-medium">{{ row.branchName }}</td>
+                          <tr class="bg-gray-100/80 font-semibold dark:bg-gray-900/70">
+                            <td class="px-2 py-2">
+                              <button
+                                type="button"
+                                class="inline-flex items-center gap-1 text-left"
+                                :aria-expanded="!isZoneCollapsed(group.key)"
+                                :aria-label="`${isZoneCollapsed(group.key) ? 'Expand' : 'Collapse'} ${group.zoneName}`"
+                                @click="toggleZone(group.key)"
+                              >
+                                <UIcon
+                                  :name="
+                                    isZoneCollapsed(group.key)
+                                      ? 'i-lucide-chevron-right'
+                                      : 'i-lucide-chevron-down'
+                                  "
+                                  class="size-4 text-gray-500"
+                                />
+                                <span>{{ group.zoneName }}</span>
+                                <span
+                                  class="ml-1 text-[11px] font-normal normal-case text-gray-500"
+                                >
+                                  zone subtotal · {{ group.branches.length }} branch{{
+                                    group.branches.length === 1 ? '' : 'es'
+                                  }}
+                                </span>
+                              </button>
+                            </td>
+                            <td
+                              v-for="segment in byBranchVisibleSegments"
+                              :key="`${group.key}-${segment.key}`"
+                              class="px-2 py-2 tabular-nums"
+                            >
+                              {{ group.segments[segment.key].male }}/{{
+                                group.segments[segment.key].female
+                              }}
+                              <span
+                                v-if="group.segments[segment.key].unspecified > 0"
+                                class="text-xs font-normal text-gray-400"
+                                >(+{{ group.segments[segment.key].unspecified }} ?)</span
+                              >
+                            </td>
+                            <td class="px-2 py-2 tabular-nums">{{ group.total }}</td>
+                          </tr>
+                          <template v-if="!isZoneCollapsed(group.key)">
+                            <tr
+                              v-for="row in group.branches"
+                              :key="`${group.key}-${row.branchId ?? row.branchName}`"
+                              class="border-l-2 border-gray-200 dark:border-gray-700"
+                            >
+                              <td class="py-1.5 pl-8 pr-2">
+                                <span class="mr-1 text-gray-400">└</span>
+                                <span class="font-medium">{{ row.branchName }}</span>
+                              </td>
+                              <td
+                                v-for="segment in byBranchVisibleSegments"
+                                :key="`${group.key}-${row.branchId ?? row.branchName}-${segment.key}`"
+                                class="px-2 py-1.5 tabular-nums"
+                              >
+                                {{ row[segment.key].male }}/{{ row[segment.key].female }}
+                                <span
+                                  v-if="row[segment.key].unspecified > 0"
+                                  class="text-xs text-gray-400"
+                                  >(+{{ row[segment.key].unspecified }} ?)</span
+                                >
+                              </td>
+                              <td class="px-2 py-1.5 font-semibold tabular-nums">
+                                {{ row.total }}
+                              </td>
+                            </tr>
+                          </template>
+                        </template>
+                        <tr
+                          class="border-t-2 border-gray-300 bg-gray-100 font-bold dark:border-gray-700 dark:bg-gray-900"
+                        >
+                          <td class="px-2 py-2">General total</td>
                           <td
                             v-for="segment in byBranchVisibleSegments"
-                            :key="segment.key"
-                            class="px-2 py-1.5 tabular-nums"
+                            :key="`grand-${segment.key}`"
+                            class="px-2 py-2 tabular-nums"
                           >
-                            {{ row[segment.key].male }}/{{ row[segment.key].female }}
+                            {{ registrationGeneralTotal.segments[segment.key].male }}/{{
+                              registrationGeneralTotal.segments[segment.key].female
+                            }}
                             <span
-                              v-if="row[segment.key].unspecified > 0"
-                              class="text-xs text-gray-400"
-                              >(+{{ row[segment.key].unspecified }} ?)</span
+                              v-if="
+                                registrationGeneralTotal.segments[segment.key]
+                                  .unspecified > 0
+                              "
+                              class="text-xs font-normal text-gray-400"
+                              >(+{{
+                                registrationGeneralTotal.segments[segment.key].unspecified
+                              }}
+                              ?)</span
                             >
                           </td>
-                          <td class="px-2 py-1.5 font-semibold tabular-nums">
-                            {{ row.total }}
+                          <td class="px-2 py-2 tabular-nums">
+                            {{ registrationGeneralTotal.total }}
                           </td>
                         </tr>
                       </tbody>

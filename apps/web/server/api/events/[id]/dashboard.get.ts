@@ -49,6 +49,8 @@ export interface BranchSegment {
 export interface BranchRegistrationRow {
   branchId: string | null
   branchName: string
+  zoneId: string | null
+  zoneName: string
   teens: BranchSegment
   youth: BranchSegment
   adult: BranchSegment
@@ -252,26 +254,52 @@ async function fetchByBranch(
 ): Promise<BranchRegistrationRow[] | null> {
   try {
     const genderById = await fetchGenderMap(event, serverToken, registrations)
-    const names = new Map<string, string>()
+    const branchInfo = new Map<string, { name: string; zoneId: string | null }>()
     try {
       const branches = await directusFetch<{
-        data: Array<{ id: string; name: string }>
+        data: Array<{ id: string; name: string; zone?: string | null }>
       }>(event, '/items/branches', {
+        accessToken: serverToken,
+        query: { fields: 'id,name,zone', limit: -1 },
+      })
+      for (const branch of branches.data ?? []) {
+        branchInfo.set(String(branch.id), {
+          name: String(branch.name ?? 'Unknown branch'),
+          zoneId: branch.zone ? String(branch.zone) : null,
+        })
+      }
+    } catch {
+      // Branch ids still group correctly; names fall back to the id label.
+    }
+    const zoneNames = new Map<string, string>()
+    try {
+      const zones = await directusFetch<{
+        data: Array<{ id: string; name: string }>
+      }>(event, '/items/zones', {
         accessToken: serverToken,
         query: { fields: 'id,name', limit: -1 },
       })
-      for (const branch of branches.data ?? []) names.set(String(branch.id), branch.name)
+      for (const zone of zones.data ?? [])
+        zoneNames.set(String(zone.id), String(zone.name ?? 'Zone'))
     } catch {
-      // Branch ids still group correctly; names fall back to the id label.
+      // Zone names fall back to a clear label below.
     }
     const rows = new Map<string, BranchRegistrationRow>()
     const rowFor = (branchId: string | null): BranchRegistrationRow => {
       const key = branchId ?? ''
       let row = rows.get(key)
       if (!row) {
+        const info = branchId ? branchInfo.get(branchId) : undefined
+        const zoneId = info?.zoneId ?? null
         row = {
           branchId,
-          branchName: branchId ? (names.get(branchId) ?? 'Unknown branch') : 'No branch',
+          branchName: branchId ? (info?.name ?? 'Unknown branch') : 'No branch',
+          zoneId,
+          zoneName: branchId
+            ? zoneId
+              ? (zoneNames.get(zoneId) ?? 'Unknown zone')
+              : 'Unassigned zone'
+            : 'No branch',
           teens: emptySegment(),
           youth: emptySegment(),
           adult: emptySegment(),
