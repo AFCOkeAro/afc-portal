@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
+import CandidateChecklistModal from '~/components/CandidateChecklistModal.vue'
+import type { CandidateChecklistRow } from '~/types/youth-checklist'
 import { YOUTH_EXAM_BODIES, YOUTH_EXAM_BODY_LABELS } from '@afc/shared'
 import type { ExamResultRow } from '~/types/exam'
 
@@ -12,6 +14,50 @@ const { data, pending, error, refresh } = await useAsyncData('youth-trackers-exa
   api.get<{ data: ExamResultRow[] }>('/api/youth/trackers/exams'),
 )
 const rows = computed<ExamResultRow[]>(() => data.value?.data ?? [])
+
+const { data: checklistData } = await useAsyncData('youth-exams-checklists', () =>
+  api.get<{ data: CandidateChecklistRow[] }>('/api/youth/trackers/checklists'),
+)
+const checklists = computed<CandidateChecklistRow[]>(
+  () => checklistData.value?.data ?? [],
+)
+const checklistByPerson = computed(
+  () =>
+    new Map(
+      checklists.value.map((r: CandidateChecklistRow) => [String(r.person ?? ''), r]),
+    ),
+)
+function checklistFor(row: ExamResultRow): CandidateChecklistRow | undefined {
+  return row.person ? checklistByPerson.value.get(String(row.person)) : undefined
+}
+const checklistOpen = ref(false)
+const checklistRow = ref<CandidateChecklistRow | null>(null)
+function openChecklist(row: ExamResultRow): void {
+  const found = checklistFor(row)
+  if (!found) return
+  checklistRow.value = found
+  checklistOpen.value = true
+}
+function onChecklistUpdated(payload: {
+  id: string
+  checklist: Record<string, boolean>
+  progress: CandidateChecklistRow['progress']
+}): void {
+  if (checklistData.value?.data) {
+    checklistData.value.data = checklistData.value.data.map((r: CandidateChecklistRow) =>
+      r.id === payload.id
+        ? { ...r, checklist: payload.checklist, progress: payload.progress }
+        : r,
+    )
+  }
+  if (checklistRow.value?.id === payload.id) {
+    checklistRow.value = {
+      ...checklistRow.value,
+      checklist: payload.checklist,
+      progress: payload.progress,
+    }
+  }
+}
 
 const search = ref('')
 const examFilter = ref('all')
@@ -103,6 +149,14 @@ const columns: TableColumnDef<ExamResultRow>[] = [
     value: (r) => r.aggregate ?? '',
   },
   { key: 'status', label: 'Status', value: (r) => r.status },
+  {
+    key: 'checklist',
+    label: 'Checklist',
+    value: (r) => {
+      const c = checklistFor(r)
+      return c ? `${c.progress.done}/${c.progress.total} (${c.progress.percent}%)` : ''
+    },
+  },
 ]
 const { visibleKeys, orderedVisibleColumns, isVisible } = useColumnVisibility(
   'youth-trackers-exams',
@@ -218,6 +272,9 @@ function openEdit(row: ExamResultRow): void {
                 Aggregate
               </th>
               <th v-if="isVisible('status')" class="px-3 py-2 font-medium">Status</th>
+              <th v-if="isVisible('checklist')" class="px-3 py-2 font-medium">
+                Checklist
+              </th>
               <th class="px-3 py-2 font-medium">Actions</th>
             </tr>
           </thead>
@@ -309,6 +366,19 @@ function openEdit(row: ExamResultRow): void {
               <td v-if="isVisible('status')" class="px-3 py-2">
                 <UBadge color="neutral" variant="subtle">{{ r.status }}</UBadge>
               </td>
+              <td v-if="isVisible('checklist')" class="px-3 py-2">
+                <UButton
+                  v-if="checklistFor(r)"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-list-checks"
+                  :label="`${checklistFor(r)!.progress.percent}%`"
+                  :title="`${checklistFor(r)!.progress.done}/${checklistFor(r)!.progress.total} checklist items`"
+                  @click="openChecklist(r)"
+                />
+                <span v-else class="text-xs text-gray-400">No profile</span>
+              </td>
               <td class="px-3 py-2">
                 <UButton
                   size="xs"
@@ -326,5 +396,10 @@ function openEdit(row: ExamResultRow): void {
     </UCard>
 
     <ExamResultModal v-model:open="showForm" :result="editingRow" @saved="refresh()" />
+    <CandidateChecklistModal
+      v-model:open="checklistOpen"
+      :row="checklistRow"
+      @updated="onChecklistUpdated"
+    />
   </div>
 </template>

@@ -46,13 +46,6 @@ const cards = computed(() => {
       icon: 'i-lucide-award',
     },
     {
-      to: '/youth/trackers/admissions',
-      title: 'Admissions',
-      value: v.admissions.total,
-      hint: `${v.admissions.admitted} admitted · ${v.admissions.total - v.admissions.admitted} other`,
-      icon: 'i-lucide-check-circle',
-    },
-    {
       to: '/youth/trackers/undergraduate',
       title: 'Undergraduates',
       value: v.undergraduate.total,
@@ -61,17 +54,10 @@ const cards = computed(() => {
     },
     {
       to: '/youth/trackers/graduates',
-      title: 'Graduates & NYSC',
+      title: 'Graduates',
       value: v.graduates.total,
       hint: `${v.graduates.afcmfLinked} AFCMF handshake`,
       icon: 'i-lucide-badge-check',
-    },
-    {
-      to: '/youth/trackers/checklists',
-      title: 'Candidate Checklist',
-      value: `${v.checklists.avgPercent}%`,
-      hint: `Average completion across ${v.checklists.candidates} candidates`,
-      icon: 'i-lucide-list-checks',
     },
     {
       to: '/youth/trackers/pocs',
@@ -102,7 +88,7 @@ const cards = computed(() => {
   <div>
     <PageHeader
       title="Youth education trackers"
-      description="Secondary, WAEC/UTME, admissions, undergraduate and graduate/NYSC tracking — with the candidate checklist, POCs directory and reporting."
+      description="Secondary, WAEC/UTME, school leavers, undergraduate, corps member and graduate tracking — with checklists in exams/school leavers, POCs directory and reporting."
     />
     <SectionHubTabs group="youth" active="/youth/trackers" />
     <YouthTrackerTabs active="/youth/trackers" />

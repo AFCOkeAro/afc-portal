@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
+import { COLLECTIONS, youthLeadershipRoleLabel } from '@afc/shared'
 import type { BranchSummary, YouthDetail } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
@@ -39,6 +39,13 @@ function formatDate(value: string | null | undefined): string {
       description="Shared-DB youth record: education, employment and church history."
     >
       <template #actions>
+        <UButton
+          to="/youth"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          label="Back to youth profiles"
+        />
         <PermissionGate :collection="COLLECTIONS.youthProfiles" action="update">
           <UButton
             v-if="profile"
@@ -118,7 +125,7 @@ function formatDate(value: string | null | undefined): string {
           </div>
           <div>
             <dt class="text-gray-500">Youth leadership</dt>
-            <dd>{{ profile.youth_leadership_role || '—' }}</dd>
+            <dd>{{ youthLeadershipRoleLabel(profile.youth_leadership_role) || '—' }}</dd>
           </div>
         </dl>
         <p

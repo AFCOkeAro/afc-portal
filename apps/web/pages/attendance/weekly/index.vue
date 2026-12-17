@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {
+  CONFERENCE_ATTENDANCE_STATUSES,
+  CONFERENCE_ATTENDANCE_STATUS_LABELS,
+} from '@afc/shared'
+
 definePageMeta({ layout: 'public' })
 
 const api = useApi()
@@ -537,6 +542,147 @@ const historyRows = ref<HistoryRow[]>([])
 const historyLoading = ref(false)
 const historyError = ref('')
 
+interface RosterPerson {
+  id: string
+  person: string
+  name: string
+  gender: string | null
+  branch: string | null
+  branch_name: string | null
+  worker_roles: string[]
+  person_status: string
+  disciplined: boolean
+  is_guest: boolean
+  guest_centre: string | null
+  mark_status: string
+  mark_note: string
+}
+interface ConferenceRoster {
+  branch: string
+  centre_name: string | null
+  is_conference_centre: boolean
+  connected_branches: Array<{ id: string; name: string }>
+  sheet_id: string | null
+  people: RosterPerson[]
+}
+const conferenceRoster = ref<ConferenceRoster | null>(null)
+const rosterRows = ref<RosterPerson[]>([])
+const rosterLoading = ref(false)
+const rosterError = ref('')
+const rosterStatusOptions = CONFERENCE_ATTENDANCE_STATUSES.filter(
+  (status: string) => status !== 'present',
+).map((status: string) => ({
+  label: CONFERENCE_ATTENDANCE_STATUS_LABELS[status] ?? status,
+  value: status,
+}))
+const guestSearch = ref('')
+const guestSearching = ref(false)
+const guestResults = ref<RosterPerson[]>([])
+const guestMessage = ref('')
+
+async function loadConferenceRoster(): Promise<void> {
+  rosterError.value = ''
+  guestMessage.value = ''
+  if (
+    kind.value !== 'conference_centre' ||
+    !branchId.value ||
+    !selectedIsConferenceBranch.value
+  ) {
+    conferenceRoster.value = null
+    rosterRows.value = []
+    return
+  }
+  rosterLoading.value = true
+  try {
+    const res = await api.get<{ data: ConferenceRoster }>(
+      '/api/attendance/sheets/conference-roster',
+      { query: { branch: branchId.value, date: serviceDate.value } },
+    )
+    conferenceRoster.value = res.data
+    rosterRows.value = (res.data.people ?? []).map((person: RosterPerson) => ({
+      ...person,
+      mark_note: person.mark_note ?? '',
+      mark_status:
+        person.disciplined && person.mark_status === 'present'
+          ? 'absent'
+          : (person.mark_status ?? 'absent'),
+    }))
+  } catch (cause) {
+    rosterError.value =
+      cause instanceof Error ? cause.message : 'Could not load the conference roster'
+    rosterRows.value = []
+  } finally {
+    rosterLoading.value = false
+  }
+}
+
+function setPresent(row: RosterPerson, checked: boolean): void {
+  if (row.disciplined) return
+  if (checked) {
+    row.mark_status = 'present'
+  } else if (row.mark_status === 'present') {
+    row.mark_status = 'absent'
+  }
+}
+function setPresentFromEvent(row: RosterPerson, event: Event): void {
+  setPresent(row, (event.target as HTMLInputElement).checked)
+}
+function setRosterStatus(row: RosterPerson, value: string): void {
+  if (row.mark_status === 'present') return
+  row.mark_status = value || 'absent'
+}
+function rosterRoles(row: RosterPerson): string {
+  return (row.worker_roles ?? []).join(', ')
+}
+function rosterConnectedNames(): string {
+  return (
+    (conferenceRoster.value?.connected_branches ?? [])
+      .map((branch: { id: string; name: string }) => branch.name)
+      .join(', ') || '—'
+  )
+}
+async function searchGuests(): Promise<void> {
+  guestMessage.value = ''
+  if (guestSearch.value.trim().length < 2) {
+    guestMessage.value = 'Type at least two letters of the name.'
+    return
+  }
+  guestSearching.value = true
+  try {
+    const res = await api.get<{ data: RosterPerson[] }>(
+      '/api/attendance/sheets/conference-roster/people',
+      {
+        query: {
+          branch: branchId.value,
+          date: serviceDate.value,
+          search: guestSearch.value.trim(),
+        },
+      },
+    )
+    guestResults.value = res.data ?? []
+    if (guestResults.value.length === 0)
+      guestMessage.value = 'No matching teacher, minister, pastor or AVS worker found.'
+  } catch (cause) {
+    guestMessage.value =
+      cause instanceof Error ? cause.message : 'Could not search workers'
+  } finally {
+    guestSearching.value = false
+  }
+}
+function addGuest(person: RosterPerson): void {
+  if (rosterRows.value.some((row: RosterPerson) => row.person === person.person)) {
+    guestMessage.value = `${person.name} is already in this conference list.`
+    return
+  }
+  rosterRows.value = [
+    ...rosterRows.value,
+    { ...person, mark_status: 'absent', mark_note: '', is_guest: true },
+  ]
+  guestMessage.value = `${person.name} added as a guest from ${person.guest_centre ?? person.branch_name ?? 'another centre'}.`
+  guestResults.value = []
+  guestSearch.value = ''
+}
+
 function kindLabel(value: string): string {
   if (value === 'bible_study') return 'Bible Study'
   if (value === 'special') return 'Special program'
@@ -688,6 +834,12 @@ async function loadSheet(): Promise<void> {
     }
     loadingSheet.value = false
   }
+  if (kind.value === 'conference_centre' && selectedIsConferenceBranch.value) {
+    void loadConferenceRoster()
+  } else {
+    conferenceRoster.value = null
+    rosterRows.value = []
+  }
 }
 
 async function refreshCataloguesAndLoad(): Promise<void> {
@@ -760,6 +912,16 @@ async function saveSheet(): Promise<void> {
           total: numOrNull(r.total),
         })),
       })),
+      ...(kind.value === 'conference_centre'
+        ? {
+            conference_marks: rosterRows.value.map((row: RosterPerson) => ({
+              person: row.person,
+              status: row.mark_status,
+              note: row.mark_note.trim() || null,
+              guest_centre: row.is_guest ? (row.guest_centre ?? null) : null,
+            })),
+          }
+        : {}),
     })
     loadedSheetId.value = res.data.id
     if (kind.value === 'sunday' && bibleDirty.value) {
@@ -767,6 +929,7 @@ async function saveSheet(): Promise<void> {
     }
     saveMessage.value = 'Attendance saved. Thank you!'
     await loadHistory()
+    if (kind.value === 'conference_centre') await loadConferenceRoster()
   } catch (error) {
     saveError.value = (error as Error).message
   } finally {
@@ -1154,6 +1317,176 @@ watch(kind, async (next: SheetKind) => {
       </div>
 
       <div v-else class="space-y-4">
+        <UCard v-if="kind === 'conference_centre' && selectedIsConferenceBranch">
+          <template #header>
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 class="font-semibold">
+                  Conference attendance list
+                  <span v-if="conferenceRoster?.centre_name">
+                    — {{ conferenceRoster.centre_name }} centre</span
+                  >
+                </h2>
+                <p v-if="conferenceRoster" class="text-xs text-gray-500">
+                  Teachers, ministers, pastors and AVS workers from connected branches:
+                  <strong>{{ rosterConnectedNames() }}</strong
+                  >. Add a worker from another centre below if they are joining this
+                  conference.
+                </p>
+              </div>
+              <UBadge color="info" variant="subtle">Person-level roster</UBadge>
+            </div>
+          </template>
+          <p v-if="rosterLoading" class="text-sm text-gray-500">Loading roster…</p>
+          <UAlert
+            v-else-if="rosterError"
+            color="error"
+            variant="subtle"
+            title="Could not load roster"
+            :description="rosterError"
+          />
+          <template v-else>
+            <div class="mb-3 flex flex-wrap items-end gap-2">
+              <UFormField label="Add worker from another centre" class="min-w-56 flex-1">
+                <UInput
+                  v-model="guestSearch"
+                  placeholder="Search name…"
+                  class="w-full"
+                  aria-label="Search worker from another centre"
+                  @keyup.enter="searchGuests"
+                />
+              </UFormField>
+              <UButton
+                icon="i-lucide-search"
+                label="Search"
+                :loading="guestSearching"
+                @click="searchGuests"
+              />
+            </div>
+            <p v-if="guestMessage" class="mb-2 text-xs text-gray-500">
+              {{ guestMessage }}
+            </p>
+            <div
+              v-if="guestResults.length > 0"
+              class="mb-3 rounded-lg border border-gray-200 p-2 text-sm dark:border-gray-800"
+            >
+              <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Search results — add as guest
+              </p>
+              <div
+                v-for="person in guestResults"
+                :key="person.person"
+                class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 py-1.5 first:border-t-0 dark:border-gray-800"
+              >
+                <span>
+                  <strong>{{ person.name }}</strong>
+                  <span class="text-xs text-gray-500">
+                    · {{ person.branch_name ?? '—' }}
+                    <span v-if="person.guest_centre">
+                      · {{ person.guest_centre }} centre</span
+                    >
+                    · {{ rosterRoles(person) }}
+                  </span>
+                </span>
+                <UButton
+                  size="xs"
+                  icon="i-lucide-user-plus"
+                  label="Add guest"
+                  @click="addGuest(person)"
+                />
+              </div>
+            </div>
+            <p v-if="rosterRows.length === 0" class="text-sm text-gray-500">
+              No teachers, ministers, pastors or AVS workers found for the connected
+              branches. Use the search above to add a guest from another centre.
+            </p>
+            <div v-else class="overflow-x-auto">
+              <table class="min-w-full text-left text-sm">
+                <thead>
+                  <tr
+                    class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                  >
+                    <th class="px-2 py-1.5 font-medium">Person</th>
+                    <th class="px-2 py-1.5 font-medium">Home branch</th>
+                    <th class="px-2 py-1.5 font-medium">Present</th>
+                    <th class="px-2 py-1.5 font-medium">Absence reason</th>
+                    <th class="px-2 py-1.5 font-medium">Note</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="row in rosterRows" :key="row.person">
+                    <td class="px-2 py-2">
+                      <span class="font-medium">{{ row.name }}</span>
+                      <UBadge
+                        v-if="row.is_guest"
+                        color="info"
+                        variant="subtle"
+                        size="xs"
+                        class="ml-1"
+                      >
+                        Guest{{ row.guest_centre ? ` from ${row.guest_centre}` : '' }}
+                      </UBadge>
+                      <UBadge
+                        v-if="row.disciplined"
+                        color="error"
+                        variant="subtle"
+                        size="xs"
+                        class="ml-1"
+                      >
+                        On discipline
+                      </UBadge>
+                      <p class="text-xs text-gray-500">{{ rosterRoles(row) }}</p>
+                    </td>
+                    <td class="px-2 py-2 text-xs text-gray-600 dark:text-gray-300">
+                      {{ row.branch_name ?? '—' }}
+                    </td>
+                    <td class="px-2 py-2">
+                      <input
+                        type="checkbox"
+                        class="size-5 accent-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        :checked="row.mark_status === 'present'"
+                        :disabled="row.disciplined"
+                        :aria-label="`${row.name} present`"
+                        :title="
+                          row.disciplined
+                            ? 'On discipline — check-in is disabled'
+                            : 'Mark present'
+                        "
+                        @change="setPresentFromEvent(row, $event)"
+                      />
+                    </td>
+                    <td class="px-2 py-2">
+                      <USelect
+                        v-if="row.mark_status !== 'present'"
+                        :model-value="row.mark_status"
+                        :items="rosterStatusOptions"
+                        size="xs"
+                        class="w-40"
+                        :aria-label="`${row.name} absence reason`"
+                        @update:model-value="
+                          (value: string | number) => setRosterStatus(row, String(value))
+                        "
+                      />
+                      <span v-else class="text-xs text-green-700 dark:text-green-300">
+                        Checked in
+                      </span>
+                    </td>
+                    <td class="px-2 py-2">
+                      <UInput
+                        v-model="row.mark_note"
+                        size="xs"
+                        placeholder="Optional note"
+                        class="w-44"
+                        :aria-label="`${row.name} note`"
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </UCard>
+
         <UCard v-for="service in services" :key="service.service_key">
           <template #header>
             <div class="flex flex-wrap items-center gap-3">

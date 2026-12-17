@@ -9,6 +9,7 @@ import {
   throwStoreUnavailable,
   zoneScopeFilter,
 } from '../utils/portal'
+import { resolvePeopleMap } from '../utils/youth-trackers'
 
 export interface ConferenceCentreSummary {
   id: string
@@ -21,6 +22,8 @@ export interface ConferenceCentreSummary {
   geo_lng: number | null
   address: string | null
   location: string | null
+  leader?: string | null
+  leader_name?: string | null
 }
 
 /**
@@ -79,7 +82,16 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreSummary
         limit: -1,
       },
     )
-    return result.data.map((row) => ({ ...row, id: String(row.id) }))
+    const names = await resolvePeopleMap(
+      event,
+      scope,
+      result.data.map((row) => (row.leader ? String(row.leader) : '')).filter(Boolean),
+    )
+    return result.data.map((row) => ({
+      ...row,
+      id: String(row.id),
+      leader_name: row.leader ? (names.get(String(row.leader))?.name ?? null) : null,
+    }))
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'conference_centre_store', '0002')

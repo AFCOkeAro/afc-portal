@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
+import CandidateChecklistModal from '~/components/CandidateChecklistModal.vue'
+import type { CandidateChecklistRow } from '~/types/youth-checklist'
 import {
   COLLECTIONS,
   YOUTH_EXAM_BODY_LABELS,
@@ -107,6 +109,7 @@ const { data, pending, error, refresh } = await useAsyncData(
       students,
       attendance,
       campusStudents,
+      checklists,
     ] = await Promise.all([
       api.get<{ data: Programme[] }>('/api/campus/programmes', { query: { limit: 200 } }),
       api.get<{ data: Facilitator[] }>('/api/campus/facilitators', {
@@ -121,6 +124,9 @@ const { data, pending, error, refresh } = await useAsyncData(
       api.get<{ data: CampusStudentLite[] }>('/api/campus/students', {
         query: { limit: 200 },
       }),
+      api
+        .get<{ data: CandidateChecklistRow[] }>('/api/youth/trackers/checklists')
+        .catch(() => ({ data: [] as CandidateChecklistRow[] })),
     ])
     return {
       programmes: programmes.data ?? [],
@@ -130,6 +136,7 @@ const { data, pending, error, refresh } = await useAsyncData(
       students: students.data ?? [],
       attendance: attendance.data ?? [],
       campusStudents: campusStudents.data ?? [],
+      checklists: checklists.data ?? [],
     }
   },
 )
@@ -139,6 +146,46 @@ const facilitators = computed<Facilitator[]>(() => data.value?.facilitators ?? [
 const timetable = computed<Slot[]>(() => data.value?.timetable ?? [])
 const progress = computed<ProgressRow[]>(() => data.value?.progress ?? [])
 const students = computed<SchoolLeaverRow[]>(() => data.value?.students ?? [])
+const checklistRows = computed<CandidateChecklistRow[]>(
+  () => data.value?.checklists ?? [],
+)
+const checklistByPerson = computed(
+  () =>
+    new Map(
+      checklistRows.value.map((r: CandidateChecklistRow) => [String(r.person ?? ''), r]),
+    ),
+)
+function checklistFor(row: SchoolLeaverRow): CandidateChecklistRow | undefined {
+  return checklistByPerson.value.get(String(row.person ?? ''))
+}
+const checklistOpen = ref(false)
+const checklistRow = ref<CandidateChecklistRow | null>(null)
+function openChecklist(row: SchoolLeaverRow): void {
+  const found = checklistFor(row)
+  if (!found) return
+  checklistRow.value = found
+  checklistOpen.value = true
+}
+function onChecklistUpdated(payload: {
+  id: string
+  checklist: Record<string, boolean>
+  progress: CandidateChecklistRow['progress']
+}): void {
+  if (data.value?.checklists) {
+    data.value.checklists = data.value.checklists.map((r: CandidateChecklistRow) =>
+      r.id === payload.id
+        ? { ...r, checklist: payload.checklist, progress: payload.progress }
+        : r,
+    )
+  }
+  if (checklistRow.value?.id === payload.id) {
+    checklistRow.value = {
+      ...checklistRow.value,
+      checklist: payload.checklist,
+      progress: payload.progress,
+    }
+  }
+}
 const attendance = computed<AttendanceRow[]>(() => data.value?.attendance ?? [])
 const campusStudents = computed<CampusStudentLite[]>(
   () => data.value?.campusStudents ?? [],
@@ -514,6 +561,7 @@ const examOptions = [
               <th class="px-2 py-1.5 font-medium">Branch</th>
               <th class="px-2 py-1.5 font-medium">School status</th>
               <th class="px-2 py-1.5 font-medium">Result status</th>
+              <th class="px-2 py-1.5 font-medium">Checklist</th>
               <th class="px-2 py-1.5 font-medium">Action</th>
             </tr>
           </thead>
@@ -559,6 +607,19 @@ const examOptions = [
                     {{ examResultLabel(result) }}
                   </UBadge>
                 </div>
+              </td>
+              <td class="px-2 py-2">
+                <UButton
+                  v-if="checklistFor(r)"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-list-checks"
+                  :label="`${checklistFor(r)!.progress.percent}%`"
+                  :title="`${checklistFor(r)!.progress.done}/${checklistFor(r)!.progress.total} checklist items`"
+                  @click="openChecklist(r)"
+                />
+                <span v-else class="text-xs text-gray-400">No profile</span>
               </td>
               <td class="px-2 py-2">
                 <div class="flex flex-wrap gap-1">
@@ -1014,6 +1075,11 @@ const examOptions = [
       :result="resultEditing"
       :locked-person="resultLockedPerson"
       @saved="refresh()"
+    />
+    <CandidateChecklistModal
+      v-model:open="checklistOpen"
+      :row="checklistRow"
+      @updated="onChecklistUpdated"
     />
   </div>
 </template>

@@ -3,12 +3,14 @@ import {
   YOUTH_CANDIDATE_STATUSES,
   YOUTH_CANDIDATE_STATUS_LABELS,
   YOUTH_EDUCATION_LEVELS,
+  YOUTH_LEADERSHIP_ROLES,
   YOUTH_EMPLOYMENT_STATUSES,
   YOUTH_SECONDARY_CLASSES,
   YOUTH_SECONDARY_CLASS_LABELS,
   YOUTH_SECONDARY_DEPARTMENTS,
   YOUTH_SECONDARY_DEPARTMENT_LABELS,
   YOUTH_STUDY_LEVELS,
+  youthLeadershipRoleLabel,
 } from '@afc/shared'
 import type { BranchSummary, YouthDetail } from '~/types/portal'
 
@@ -44,7 +46,9 @@ function defaults() {
     employment_status: existing?.employment_status ?? '',
     professional_status: existing?.professional_status ?? '',
     is_entrepreneur: existing?.is_entrepreneur ?? false,
-    youth_leadership_role: existing?.youth_leadership_role ?? '',
+    youth_leadership_role: existing?.youth_leadership_role
+      ? youthLeadershipRoleLabel(existing.youth_leadership_role)
+      : '',
     branch: (existing?.branch as string | undefined) ?? props.branches[0]?.id ?? '',
     status: existing?.status ?? 'active',
   }
@@ -77,6 +81,10 @@ const studyOptions = [
 const statusOptions = [
   { label: 'Active', value: 'active' },
   { label: 'Inactive', value: 'inactive' },
+]
+const leadershipOptions = [
+  { label: 'Not set', value: '' },
+  ...YOUTH_LEADERSHIP_ROLES.map((role: string) => ({ label: role, value: role })),
 ]
 const candidateStatusOptions = [
   { label: 'Not set', value: '' },
@@ -282,10 +290,10 @@ async function submit(): Promise<void> {
             label="Youth leadership role"
             :error="fieldErrors.youth_leadership_role"
           >
-            <UInput
+            <USelect
               v-model="form.youth_leadership_role"
+              :items="leadershipOptions"
               class="w-full"
-              placeholder="Optional role"
             />
           </UFormField>
           <UFormField label="Entrepreneur">

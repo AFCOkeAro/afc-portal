@@ -222,7 +222,7 @@ async function saveEdit(): Promise<void> {
   <div>
     <PageHeader
       title="Graduate tracker"
-      description="Awaiting NYSC call-up, serving the nation, AFCMF handshake and completed one-year service. Includes people marked Post Tertiary on their church profile."
+      description="Graduates who completed their one-year NYSC service, plus post-graduate study and AFCMF handshake. Active Corps members (awaiting call-up, not deployed, deployed, serving, exempt) are on the Corps Member tab."
     />
     <SectionHubTabs group="youth" active="/youth/trackers" />
     <YouthTrackerTabs active="/youth/trackers/graduates" />

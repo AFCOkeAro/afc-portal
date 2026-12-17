@@ -3,6 +3,7 @@ import {
   COLLECTIONS,
   YOUTH_EDUCATION_LEVELS,
   YOUTH_EMPLOYMENT_STATUSES,
+  youthLeadershipRoleLabel,
 } from '@afc/shared'
 import type { BranchSummary, Paginated, YouthRow } from '~/types/portal'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
@@ -97,7 +98,7 @@ const youthColumns: TableColumnDef<YouthRow>[] = [
     key: 'leadership',
     label: 'Leadership role',
     defaultVisible: false,
-    value: (r) => r.youth_leadership_role ?? '',
+    value: (r) => youthLeadershipRoleLabel(r.youth_leadership_role),
   },
 ]
 const {
@@ -359,7 +360,7 @@ const statusOptions = [
                   v-if="row.youth_leadership_role"
                   class="text-xs text-gray-500 dark:text-gray-400"
                 >
-                  {{ row.youth_leadership_role }}
+                  {{ youthLeadershipRoleLabel(row.youth_leadership_role) }}
                 </p>
               </td>
               <td
@@ -390,7 +391,7 @@ const statusOptions = [
                 v-if="youthColumnVisible('leadership')"
                 class="px-3 py-3 text-gray-600 dark:text-gray-300"
               >
-                {{ row.youth_leadership_role || '—' }}
+                {{ youthLeadershipRoleLabel(row.youth_leadership_role) || '—' }}
               </td>
               <td class="px-3 py-3 text-right">
                 <UButton

@@ -6,6 +6,7 @@ import {
   scopeZoneIds,
   throwStoreUnavailable,
 } from '../utils/portal'
+import { resolvePeopleMap } from '../utils/youth-trackers'
 
 export interface ZoneSummary {
   id: string
@@ -65,7 +66,16 @@ export default defineEventHandler(async (event): Promise<ZoneSummary[]> => {
       sort: 'name',
       limit: -1,
     })
-    return result.data.map((zone) => ({ ...zone, id: String(zone.id) }))
+    const names = await resolvePeopleMap(
+      event,
+      scope,
+      result.data.map((zone) => (zone.leader ? String(zone.leader) : '')).filter(Boolean),
+    )
+    return result.data.map((zone) => ({
+      ...zone,
+      id: String(zone.id),
+      leader_name: zone.leader ? (names.get(String(zone.leader))?.name ?? null) : null,
+    }))
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'zone_store', '0002')

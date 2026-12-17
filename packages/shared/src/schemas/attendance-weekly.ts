@@ -8,6 +8,28 @@ export const ATTENDANCE_SHEET_KINDS = [
   'conference_centre',
 ] as const
 
+export const CONFERENCE_ATTENDANCE_STATUSES = [
+  'present',
+  'absent',
+  'travelled',
+  'sick',
+  'gospel_errand',
+  'maternity',
+  'student',
+  'other',
+] as const
+
+export const CONFERENCE_ATTENDANCE_STATUS_LABELS: Record<string, string> = {
+  present: 'Present',
+  absent: 'Absent',
+  travelled: 'Travelled',
+  sick: 'Sick',
+  gospel_errand: 'Gospel errand',
+  maternity: 'Maternity',
+  student: 'Student',
+  other: 'Other reason',
+}
+
 export const ATTENDANCE_SPECIAL_PROGRAMS = [
   'wedding',
   'funeral',
@@ -79,6 +101,17 @@ export const attendanceSheetPutSchema = z.object({
     })
     .optional(),
   services: z.array(attendanceSheetServiceSchema).max(20).default([]),
+  conference_marks: z
+    .array(
+      z.object({
+        person: uuidSchema,
+        status: z.enum(CONFERENCE_ATTENDANCE_STATUSES),
+        note: z.string().trim().max(500).nullable().optional(),
+        guest_centre: z.string().trim().max(120).nullable().optional(),
+      }),
+    )
+    .max(2000)
+    .optional(),
 })
 
 export type AttendanceSheetPut = z.infer<typeof attendanceSheetPutSchema>

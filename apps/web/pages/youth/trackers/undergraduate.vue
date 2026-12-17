@@ -613,6 +613,16 @@ async function saveEdit(): Promise<void> {
     />
     <SectionHubTabs group="youth" active="/youth/trackers" />
     <YouthTrackerTabs active="/youth/trackers/undergraduate" />
+    <div class="mb-3 flex justify-end">
+      <UButton
+        to="/youth/trackers/admissions"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        icon="i-lucide-check-circle"
+        label="Admission records"
+      />
+    </div>
 
     <UAlert
       v-if="error"

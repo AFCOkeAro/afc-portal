@@ -133,6 +133,30 @@ export const YOUTH_POC_ROLE_LABELS: Record<string, string> = {
 export const YOUTH_POC_STATUSES = ['active', 'inactive'] as const
 
 /** Youth officers: Area (5 roles), Zone/Branch (3 major roles). */
+/** Youth profile leadership dropdown (Dec 2026): the three branch/zone roles. */
+export const YOUTH_LEADERSHIP_ROLES = ['Youth Leader', 'Secretary', 'C&E'] as const
+
+export function youthLeadershipRoleLabel(value: unknown): string {
+  const raw = String(value ?? '').trim()
+  if (!raw) return ''
+  const lower = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+  if (lower === 'youth_leader' || lower === 'youth_leader_') return 'Youth Leader'
+  if (lower === 'secretary') return 'Secretary'
+  if (
+    lower === 'c_and_e' ||
+    lower === 'c_e' ||
+    lower === 'care_empowerment' ||
+    lower === 'care_and_empowerment' ||
+    lower.includes('care') ||
+    lower === 'ce'
+  )
+    return 'C&E'
+  return raw
+}
+
 export const YOUTH_OFFICER_ROLES = [
   'youth_head',
   'youth_leader',

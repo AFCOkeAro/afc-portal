@@ -105,14 +105,17 @@ export default defineEventHandler(async (event) => {
       notes: null,
     })
   }
+  const ACTIVE_CORPS = ['not_deployed', 'waiting_callup', 'deployed', 'serving', 'exempt']
   const data = combined.filter((row) => {
-    const isGraduated =
+    const postTertiary =
       row.source === 'people' ||
       row.status === 'graduated' ||
       row.level === 'graduated' ||
-      ['waiting_callup', 'deployed', 'serving', 'completed', 'exempt'].includes(
-        String(row.nysc_status ?? ''),
-      )
+      row.nysc_status === 'completed'
+    const inCorps = postTertiary && ACTIVE_CORPS.includes(String(row.nysc_status ?? ''))
+    // Active NYSC members (including exempt) live on the Corps Member tab;
+    // completed one-year service and post-graduate study are Graduates.
+    const isGraduated = postTertiary && !inCorps
     if (!isGraduated) return false
     if (nysc && row.nysc_status !== nysc) return false
     if (afcmf === 'yes' && row.afcmf_linked !== true) return false

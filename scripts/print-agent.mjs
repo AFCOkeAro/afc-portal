@@ -8,6 +8,11 @@
  *   - lan: raw TCP 9100 to a network label printer (e.g. XP-365B USB+LAN)
  *   - usb: write raw TSPL to a Linux USB printer device (e.g. /dev/usb/lp0)
  *
+ * Custom design: design the label in BarTender/4Barcode or any TSPL tool,
+ * export/save the TSPL commands to a file, use {{ticket_code}}, {{name}},
+ * {{event_name}} or {{job_id}} where dynamic values go, and pass
+ * --template path/to/design.tspl. Our built-in layout is then replaced.
+ *
  * The agent prints automatically once a check-in desk/kiosk queues a job;
  * no PC operator is needed after start-up. QR payload = ticket code;
  * template = 60x40mm label with QR + participant name.
@@ -20,7 +25,7 @@
  *     --event <event-id> --token afcprint_... --printer lan --host 192.168.1.50 --port 9100
  */
 import { createConnection } from 'node:net'
-import { mkdir, open, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -62,6 +67,20 @@ function wrapName(value) {
   return { font, lines: lines.slice(0, 3) }
 }
 
+/** Replace placeholders in a custom TSPL template file. */
+export function renderTemplate(template, job) {
+  const values = {
+    ticket_code: String(job.ticket_code ?? ''),
+    name: tsplText(job.participant_name),
+    event_name: tsplText(job.event_name ?? ''),
+    job_id: String(job.id ?? ''),
+  }
+  return String(template).replace(
+    /\{\{\s*(ticket_code|name|event_name|job_id)\s*\}\}/g,
+    (_match, key) => values[key] ?? '',
+  )
+}
+
 /** Build the 60x40mm (480x320 dots @203dpi) QR + name TSPL label. */
 export function buildTspl(job) {
   const size = String(job.label_size ?? '60x40')
@@ -84,7 +103,9 @@ export function buildTspl(job) {
     'CLS',
   ]
   if (ticket) {
-    commands.push(`QRCODE 24,${Math.max(24, Math.floor((height - 174) / 2))},M,6,A,0,"${ticket}"`)
+    commands.push(
+      `QRCODE 24,${Math.max(24, Math.floor((height - 174) / 2))},M,6,A,0,"${ticket}"`,
+    )
   }
   for (const line of lines) {
     const lineWidth = line.length * charWidth
@@ -154,20 +175,36 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   if (args.has('help')) {
     console.log(
-      'Usage: node scripts/print-agent.mjs --server URL --event UUID --token TOKEN [--printer dry|lan|usb] [--out dir] [--host ip] [--port 9100] [--device /dev/usb/lp0] [--once]',
+      'Usage: node scripts/print-agent.mjs --server URL --event UUID --token TOKEN [--printer dry|lan|usb] [--template custom.tspl] [--out dir] [--host ip] [--port 9100] [--device /dev/usb/lp0] [--once]',
     )
     return
   }
-  const server = String(
-    args.get('server') || process.env.AFC_PORTAL_URL || '',
-  ).replace(/\/+$/, '')
+  const server = String(args.get('server') || process.env.AFC_PORTAL_URL || '').replace(
+    /\/+$/,
+    '',
+  )
   const eventId = String(args.get('event') || process.env.AFC_EVENT_ID || '').trim()
-  const token = String(args.get('token') || process.env.AFC_PRINT_AGENT_TOKEN || '').trim()
+  const token = String(
+    args.get('token') || process.env.AFC_PRINT_AGENT_TOKEN || '',
+  ).trim()
   const printer = String(args.get('printer') || 'dry').toLowerCase()
   const host = String(args.get('host') || '')
   const port = Number(args.get('port') || 9100)
   const device = String(args.get('device') || '/dev/usb/lp0')
   const outDir = String(args.get('out') || './badge-out')
+  const templatePath = String(args.get('template') || '').trim()
+  let customTemplate = ''
+  if (templatePath) {
+    try {
+      customTemplate = await readFile(templatePath, 'utf8')
+    } catch (cause) {
+      console.error(
+        `Could not read --template ${templatePath}: ${String(cause?.message ?? cause)}`,
+      )
+      process.exitCode = 2
+      return
+    }
+  }
   const intervalMs = Math.max(250, Number(args.get('interval') || 1000))
   const once = args.has('once')
   if (!server || !eventId || !token) {
@@ -196,7 +233,11 @@ async function main() {
   })
   console.log(
     `[print-agent] event=${eventId} printer=${printer}${
-      printer === 'dry' ? ` out=${outDir}` : printer === 'lan' ? ` ${host}:${port}` : ` ${device}`
+      printer === 'dry'
+        ? ` out=${outDir}`
+        : printer === 'lan'
+          ? ` ${host}:${port}`
+          : ` ${device}`
     }`,
   )
 
@@ -225,7 +266,7 @@ async function main() {
       let ok = true
       let error = ''
       try {
-        const tspl = buildTspl(job)
+        const tspl = customTemplate ? renderTemplate(customTemplate, job) : buildTspl(job)
         if (printer === 'dry') {
           const stamp = new Date().toISOString().replace(/[:.]/g, '-')
           const file = join(outDir, `job-${stamp}-${String(job.id).slice(0, 8)}.tspl`)
@@ -254,9 +295,7 @@ async function main() {
       )
       if (!completeRes.ok) {
         const body = await completeRes.text().catch(() => '')
-        throw new Error(
-          `job ack failed (${completeRes.status}) ${body.slice(0, 180)}`,
-        )
+        throw new Error(`job ack failed (${completeRes.status}) ${body.slice(0, 180)}`)
       }
       const done = (await completeRes.json())?.data
       console.log(
