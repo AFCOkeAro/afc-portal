@@ -89,8 +89,9 @@ function downloadCodes(): void {
     </template>
     <p class="text-sm text-gray-600 dark:text-gray-400">
       Ushers open the public weekly attendance page, enter their branch/zone code and PIN,
-      then record this week or view past records. A zone code can view and submit for any
-      branch in that zone. Share the public link with the codes:
+      then record this week or view past records. The page also carries the conference
+      centre sheet (Prayer / AVS / Conference — male and female only). A zone code can
+      view and submit for any branch in that zone. Share the public link with the codes:
       <a
         :href="publicLink"
         target="_blank"

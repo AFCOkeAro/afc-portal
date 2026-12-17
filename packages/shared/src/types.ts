@@ -522,6 +522,9 @@ export type AttendanceSessionType =
   | 'workshop'
   | 'worship'
   | 'other'
+  | 'prayer_room'
+  | 'bible_study'
+  | 'conference_centre'
 
 export interface AttendanceSession {
   id: string

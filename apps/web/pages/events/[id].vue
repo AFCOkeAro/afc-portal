@@ -112,11 +112,15 @@ const checkinStation = ref('')
 const checkinName = ref('')
 const checkinMode = ref<'scan' | 'type'>('scan')
 const checkinBadge = ref<{
+  registrationId: string
   ticket: string
   name: string
   category: string
   at: string
 } | null>(null)
+const queueingBadge = ref(false)
+const queueBadgeMessage = ref('')
+const queueBadgeError = ref(false)
 const checkinBadgeUrl = computed(() => {
   if (!checkinBadge.value) return undefined
   return {
@@ -2329,6 +2333,8 @@ async function checkIn(): Promise<void> {
   const name = checkinName.value.trim()
   checkinMessage.value = ''
   checkinBadge.value = null
+  queueBadgeMessage.value = ''
+  queueBadgeError.value = false
   if ((ticket === '') === (name === '')) {
     checkinIsError.value = true
     checkinMessage.value = 'Enter either a ticket code or a name — not both.'
@@ -2377,6 +2383,7 @@ async function checkIn(): Promise<void> {
         ? 'Already checked in — no change made.'
         : 'Checked in and marked attended.') + roomText
     checkinBadge.value = {
+      registrationId: String(result.data.id ?? ''),
       ticket: String(result.data.ticket_code ?? ticket),
       name: String(display),
       category: String(result.data.participant_category ?? ''),
@@ -2391,6 +2398,33 @@ async function checkIn(): Promise<void> {
       cause instanceof ApiRequestError ? cause.message : 'Check-in failed.'
   } finally {
     checkingIn.value = false
+  }
+}
+
+async function queueBadgePrint(): Promise<void> {
+  if (!checkinBadge.value?.registrationId) return
+  queueingBadge.value = true
+  queueBadgeMessage.value = ''
+  queueBadgeError.value = false
+  try {
+    const result = await api.post<{
+      data: { status: string }
+      meta?: { duplicate?: boolean }
+    }>(`/api/events/${id}/print-jobs`, {
+      registration_id: checkinBadge.value.registrationId,
+      source: 'staff',
+    })
+    queueBadgeMessage.value = result.meta?.duplicate
+      ? result.data.status === 'printed'
+        ? 'Badge already printed for this participant.'
+        : `Badge already ${result.data.status} in the print queue.`
+      : 'Badge queued — the agent will print it automatically.'
+  } catch (cause) {
+    queueBadgeError.value = true
+    queueBadgeMessage.value =
+      cause instanceof Error ? cause.message : 'Could not queue badge print.'
+  } finally {
+    queueingBadge.value = false
   }
 }
 
@@ -5809,6 +5843,14 @@ watch(
                   label="Badge designer / test print"
                   :to="`/events/${id}/badge-creator`"
                 />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-printer"
+                  label="Badge print queue"
+                  :to="`/events/${id}/print-queue`"
+                />
               </div>
               <UCheckbox
                 v-model="checkinAccommodation"
@@ -5843,17 +5885,32 @@ watch(
                 variant="subtle"
                 :description="checkinMessage"
               />
-              <UButton
-                v-if="checkinBadge"
+              <div v-if="checkinBadge" class="mt-2 flex flex-wrap gap-2">
+                <UButton
+                  v-if="checkinBadge.registrationId"
+                  size="sm"
+                  icon="i-lucide-send"
+                  label="Queue badge print"
+                  :loading="queueingBadge"
+                  @click="queueBadgePrint"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-printer"
+                  label="Open print page"
+                  :to="checkinBadgeUrl"
+                  target="_blank"
+                  rel="noopener"
+                />
+              </div>
+              <UAlert
+                v-if="queueBadgeMessage"
                 class="mt-2"
-                size="sm"
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-printer"
-                label="Print badge"
-                :to="checkinBadgeUrl"
-                target="_blank"
-                rel="noopener"
+                :color="queueBadgeError ? 'error' : 'success'"
+                variant="subtle"
+                :description="queueBadgeMessage"
               />
             </UCard>
             <UAlert

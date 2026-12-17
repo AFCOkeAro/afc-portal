@@ -1,7 +1,12 @@
 import { z } from 'zod'
 import { uuidSchema } from './common'
 
-export const ATTENDANCE_SHEET_KINDS = ['sunday', 'bible_study', 'special'] as const
+export const ATTENDANCE_SHEET_KINDS = [
+  'sunday',
+  'bible_study',
+  'special',
+  'conference_centre',
+] as const
 
 export const ATTENDANCE_SPECIAL_PROGRAMS = [
   'wedding',
@@ -22,6 +27,9 @@ export const ATTENDANCE_SERVICE_KEYS = [
   'revival',
   'bible_study',
   'special',
+  'conf_prayer',
+  'conf_avs',
+  'conf_conference',
 ] as const
 
 const countValue = z.number().int().min(0).max(100_000).nullable().optional()

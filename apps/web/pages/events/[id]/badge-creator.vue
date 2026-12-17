@@ -110,6 +110,12 @@ function testPrint(): void {
           <UButton
             color="neutral"
             variant="outline"
+            label="Badge print queue"
+            :to="`/events/${id}/print-queue`"
+          />
+          <UButton
+            color="neutral"
+            variant="outline"
             label="Back to programme"
             :to="`/events/${id}`"
           />

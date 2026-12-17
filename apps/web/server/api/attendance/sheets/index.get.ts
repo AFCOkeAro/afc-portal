@@ -6,7 +6,7 @@ import {
   weeklyFetch,
   type WeeklyAccess,
 } from '../../../utils/attendance-weekly'
-import { branchNames, throwStoreUnavailable } from '../../../utils/portal'
+import { branchNames, mergeFilters, throwStoreUnavailable } from '../../../utils/portal'
 
 interface SessionRow {
   id: string
@@ -95,6 +95,7 @@ export async function assembleWeeklySheet(
       newcomers: 'Newcomers',
       prayer_0730: 'Prayer Room — 7:30 AM',
       prayer_0830: 'Prayer Room — 8:30 AM',
+      members: 'Attendance',
     }
     return known[category] ?? category
   }

@@ -65,6 +65,30 @@ export const WEEKLY_SERVICES: WeeklyServiceDef[] = [
   },
 ]
 
+/** Conference centre record (board Dec 2026): Prayer every first Saturday,
+ *  AVS and Conference — male/female totals only, separate from the
+ *  branch Sunday sheet and the Teacher's Conference kiosk. */
+export const CONFERENCE_CENTRE_SERVICES: WeeklyServiceDef[] = [
+  {
+    key: 'conf_prayer',
+    label: 'Prayer (First Saturday)',
+    sessionType: 'conference_centre',
+    sessionName: 'Prayer — First Saturday',
+  },
+  {
+    key: 'conf_avs',
+    label: 'AVS',
+    sessionType: 'conference_centre',
+    sessionName: 'AVS',
+  },
+  {
+    key: 'conf_conference',
+    label: 'Conference',
+    sessionType: 'conference_centre',
+    sessionName: 'Conference',
+  },
+]
+
 export type WeeklyAccess =
   | { via: 'staff'; scope: PortalScope; token: string; userId: string | null }
   | {
@@ -314,6 +338,16 @@ export function legacyHeadcounts(
       headcount_women: allSplit ? sumField(rows, 'female') : null,
       headcount_children:
         sumField(classRows, 'total') > 0 ? sumField(classRows, 'total') : null,
+    }
+  }
+  if (serviceKey.startsWith('conf_')) {
+    return {
+      headcount_total: total,
+      headcount_men: rows.some((r) => r.male != null) ? sumField(rows, 'male') : null,
+      headcount_women: rows.some((r) => r.female != null)
+        ? sumField(rows, 'female')
+        : null,
+      headcount_children: null,
     }
   }
   if (serviceKey === 'bible_study' || serviceKey === 'special') {
