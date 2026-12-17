@@ -335,6 +335,7 @@ const typeOptions = [
   { label: 'Special', value: 'special' },
   { label: 'Bible Study', value: 'bible_study' },
   { label: 'Prayer Room', value: 'prayer_room' },
+  { label: 'Conference Centre (Prayer / AVS / Conference)', value: 'conference_centre' },
 ]
 
 const branchOptions = computed(() => [
@@ -363,6 +364,13 @@ function typeLabel(value: string): string {
           to="/attendance/weekly"
           icon="i-lucide-clipboard-list"
           label="Weekly sheet"
+        />
+        <UButton
+          to="/attendance/weekly?kind=conference_centre"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-church"
+          label="Conference centre attendance"
         />
         <UButton
           to="/attendance/report"

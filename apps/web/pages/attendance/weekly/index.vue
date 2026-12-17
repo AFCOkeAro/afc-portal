@@ -75,9 +75,12 @@ const accessVia = ref<string | null>(null)
 const accessBranches = ref<AccessBranch[]>([])
 const probing = ref(true)
 
-const kind = ref<'sunday' | 'bible_study' | 'special'>(
-  route.query.kind === 'bible_study' || route.query.kind === 'special'
-    ? (route.query.kind as 'bible_study' | 'special')
+type SheetKind = 'sunday' | 'bible_study' | 'special' | 'conference_centre'
+const kind = ref<SheetKind>(
+  route.query.kind === 'bible_study' ||
+    route.query.kind === 'special' ||
+    route.query.kind === 'conference_centre'
+    ? (route.query.kind as SheetKind)
     : 'sunday',
 )
 
@@ -95,6 +98,13 @@ function lastWednesdayIso(): string {
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10)
 }
+function firstSaturdayIso(): string {
+  const now = new Date()
+  const first = new Date(now.getFullYear(), now.getMonth(), 1)
+  const offset = (6 - first.getDay() + 7) % 7
+  first.setDate(1 + offset)
+  return `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-${String(first.getDate()).padStart(2, '0')}`
+}
 
 function defaultDateFor(k: string): string {
   if (
@@ -105,6 +115,7 @@ function defaultDateFor(k: string): string {
   }
   if (k === 'bible_study') return lastWednesdayIso()
   if (k === 'special') return todayIso()
+  if (k === 'conference_centre') return firstSaturdayIso()
   return lastSundayIso()
 }
 
@@ -146,6 +157,21 @@ function defaultServices(k: string): ServiceState[] {
   if (k === 'bible_study') {
     // Bible Study sections render from bibleSections (per centre) below.
     return []
+  }
+  if (k === 'conference_centre') {
+    const confService = (key: string, label: string): ServiceState => ({
+      service_key: key,
+      label,
+      held: true,
+      is_special: false,
+      special_note: '',
+      rows: [emptyRow('other', 'Attendance')],
+    })
+    return [
+      confService('conf_prayer', 'Prayer (First Saturday)'),
+      confService('conf_avs', 'AVS'),
+      confService('conf_conference', 'Conference'),
+    ]
   }
   if (k === 'special') {
     return [
@@ -482,6 +508,79 @@ const saving = ref(false)
 const saveError = ref('')
 const saveMessage = ref('')
 const loadedSheetId = ref<string | null>(null)
+const skipKindReset = ref(false)
+
+interface HistoryRow {
+  id: string
+  kind: SheetKind
+  service_date: string
+  special_program: string | null
+  special_note: string | null
+  source: string | null
+  services_count: number
+  updated_at: string | null
+}
+const historyRows = ref<HistoryRow[]>([])
+const historyLoading = ref(false)
+const historyError = ref('')
+
+function kindLabel(value: string): string {
+  if (value === 'bible_study') return 'Bible Study'
+  if (value === 'special') return 'Special program'
+  if (value === 'conference_centre') return 'Conference centre'
+  return 'Sunday services'
+}
+function historyDetail(row: HistoryRow): string {
+  if (row.kind === 'special') {
+    const labels: Record<string, string> = {
+      wedding: 'Wedding',
+      funeral: 'Funeral',
+      concert: 'Concert / Night of Music',
+      other: 'Other',
+    }
+    const program = row.special_program
+      ? (labels[row.special_program] ?? row.special_program)
+      : 'Special program'
+    return row.special_note ? `${program} — ${row.special_note}` : program
+  }
+  if (row.kind === 'conference_centre') return 'Prayer / AVS / Conference (male & female)'
+  return `${row.services_count} service${row.services_count === 1 ? '' : 's'} saved`
+}
+
+async function loadHistory(): Promise<void> {
+  historyError.value = ''
+  if (!branchId.value) {
+    historyRows.value = []
+    return
+  }
+  historyLoading.value = true
+  try {
+    const res = await api.get<{ data: HistoryRow[] }>('/api/attendance/sheets/history', {
+      query: { branch: branchId.value, limit: 24 },
+    })
+    historyRows.value = res.data ?? []
+  } catch {
+    historyRows.value = []
+    historyError.value = 'Could not load past attendance.'
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+function openHistoryRow(row: HistoryRow): void {
+  void (async () => {
+    skipKindReset.value = true
+    kind.value = row.kind
+    serviceDate.value = row.service_date
+    if (row.kind === 'special') {
+      specialProgram.value = row.special_program ?? 'wedding'
+      specialNote.value = row.special_note ?? ''
+    }
+    await nextTick()
+    skipKindReset.value = false
+    await loadSheet()
+  })()
+}
 
 async function loadSheet(): Promise<void> {
   services.value = defaultServices(kind.value)
@@ -503,92 +602,101 @@ async function loadSheet(): Promise<void> {
       query: { branch: branchId.value, date: serviceDate.value, kind: kind.value },
     })
     const sheet = res.data
-    if (!sheet) return
-    loadedSheetId.value = sheet.id
-    ssClasses.value = sheet.ssClasses ?? ssClasses.value
-    bibleStudyCentres.value = sheet.bibleStudyCentres ?? bibleStudyCentres.value
-    // Rebuild defaults with the catalogues, then merge saved values.
-    services.value = defaultServices(kind.value)
-    bibleStudySubmitted.value = sheet.bible_study_submitted === true
-    teachersConferenceSubmitted.value = sheet.teachers_conference_submitted === true
-    specialProgram.value = sheet.special_program ?? specialProgram.value
-    specialNote.value = sheet.special_note ?? ''
-    blessings.value = {
-      salvation: sheet.salvation != null ? String(sheet.salvation) : '',
-      sanctification: sheet.sanctification != null ? String(sheet.sanctification) : '',
-      baptism_holy_ghost:
-        sheet.baptism_holy_ghost != null ? String(sheet.baptism_holy_ghost) : '',
-      healing: sheet.healing != null ? String(sheet.healing) : '',
-      reanointing: sheet.reanointing != null ? String(sheet.reanointing) : '',
-      other_count: sheet.other_count != null ? String(sheet.other_count) : '',
-    }
-    sheetIsConferenceBranch.value = sheet.isConferenceCentreBranch === true
-    customSsRows.value = []
-    for (const saved of sheet.services) {
-      const target = services.value.find(
-        (s: ServiceState) => s.service_key === saved.service_key,
-      )
-      if (!target) continue
-      target.held = saved.held !== false
-      target.is_special = saved.is_special === true
-      target.special_note = saved.special_note ?? ''
-      if (saved.extended_sunday_school) {
-        target.extended = true
-        target.held = false
+    if (sheet) {
+      loadedSheetId.value = sheet.id
+      if (sheet.ssClasses) ssClasses.value = sheet.ssClasses
+      if (sheet.bibleStudyCentres) bibleStudyCentres.value = sheet.bibleStudyCentres
+      // Rebuild defaults with the catalogues, then merge saved values.
+      services.value = defaultServices(kind.value)
+      bibleStudySubmitted.value = sheet.bible_study_submitted === true
+      teachersConferenceSubmitted.value = sheet.teachers_conference_submitted === true
+      specialProgram.value = sheet.special_program ?? specialProgram.value
+      specialNote.value = sheet.special_note ?? ''
+      blessings.value = {
+        salvation: sheet.salvation != null ? String(sheet.salvation) : '',
+        sanctification: sheet.sanctification != null ? String(sheet.sanctification) : '',
+        baptism_holy_ghost:
+          sheet.baptism_holy_ghost != null ? String(sheet.baptism_holy_ghost) : '',
+        healing: sheet.healing != null ? String(sheet.healing) : '',
+        reanointing: sheet.reanointing != null ? String(sheet.reanointing) : '',
+        other_count: sheet.other_count != null ? String(sheet.other_count) : '',
       }
-      for (const savedRow of saved.rows) {
-        const row = target.rows.find(
-          (r: SheetRow) => r.category === savedRow.category && r.label === savedRow.label,
+      sheetIsConferenceBranch.value = sheet.isConferenceCentreBranch === true
+      customSsRows.value = []
+      for (const saved of sheet.services) {
+        const target = services.value.find(
+          (s: ServiceState) => s.service_key === saved.service_key,
         )
-        if (row) {
-          row.male = savedRow.male != null ? String(savedRow.male) : ''
-          row.female = savedRow.female != null ? String(savedRow.female) : ''
-          row.total = savedRow.total != null ? String(savedRow.total) : ''
-        } else if (savedRow.category.startsWith('class:custom-')) {
-          const restored = {
-            category: savedRow.category,
-            label: savedRow.label,
-            male: savedRow.male != null ? String(savedRow.male) : '',
-            female: savedRow.female != null ? String(savedRow.female) : '',
-            total: savedRow.total != null ? String(savedRow.total) : '',
-          }
-          const newcomersAt = target.rows.findIndex(
-            (r: SheetRow) => r.category === 'newcomers',
+        if (!target) continue
+        target.held = saved.held !== false
+        target.is_special = saved.is_special === true
+        target.special_note = saved.special_note ?? ''
+        if (saved.extended_sunday_school) {
+          target.extended = true
+          target.held = false
+        }
+        for (const savedRow of saved.rows) {
+          const row = target.rows.find(
+            (r: SheetRow) =>
+              r.category === savedRow.category && r.label === savedRow.label,
           )
-          if (newcomersAt >= 0) target.rows.splice(newcomersAt, 0, restored)
-          else target.rows.push(restored)
-          customSsRows.value.push({
-            uid: savedRow.category.replace('class:custom-', ''),
-            ...parseCustomSsLabel(savedRow.label),
-          })
+          if (row) {
+            row.male = savedRow.male != null ? String(savedRow.male) : ''
+            row.female = savedRow.female != null ? String(savedRow.female) : ''
+            row.total = savedRow.total != null ? String(savedRow.total) : ''
+          } else if (savedRow.category.startsWith('class:custom-')) {
+            const restored = {
+              category: savedRow.category,
+              label: savedRow.label,
+              male: savedRow.male != null ? String(savedRow.male) : '',
+              female: savedRow.female != null ? String(savedRow.female) : '',
+              total: savedRow.total != null ? String(savedRow.total) : '',
+            }
+            const newcomersAt = target.rows.findIndex(
+              (r: SheetRow) => r.category === 'newcomers',
+            )
+            if (newcomersAt >= 0) target.rows.splice(newcomersAt, 0, restored)
+            else target.rows.push(restored)
+            customSsRows.value.push({
+              uid: savedRow.category.replace('class:custom-', ''),
+              ...parseCustomSsLabel(savedRow.label),
+            })
+          }
         }
       }
     }
   } catch {
     // A missing sheet is the normal first-open state; keep defaults.
+  } finally {
+    try {
+      await loadBibleSections()
+    } catch {
+      // Bible Study defaults stay editable.
+    }
+    loadingSheet.value = false
   }
-  await loadBibleSections()
-  loadingSheet.value = false
 }
 
 async function refreshCataloguesAndLoad(): Promise<void> {
   if (!branchId.value) return
-  // Catalogues ride along on any existing sheet; for a first open, fetch
-  // the branch's classes/centres through the sheet probe of any kind.
-  await loadSheet()
-  if (ssClasses.value.length === 0 && bibleStudyCentres.value.length === 0) {
-    try {
-      const probe = await api.get<{ data: LoadedSheet | null }>(
-        '/api/attendance/sheets',
-        { query: { branch: branchId.value, date: serviceDate.value, kind: 'sunday' } },
-      )
-      ssClasses.value = probe.data?.ssClasses ?? []
-      bibleStudyCentres.value = probe.data?.bibleStudyCentres ?? []
-      if (!loadedSheetId.value) services.value = defaultServices(kind.value)
-    } catch {
-      // Catalogues are aids; the form still works with typed labels.
-    }
+  try {
+    const cat = await api.get<{
+      data: {
+        ssClasses?: Array<{ id: string; class_name: string }>
+        bibleStudyCentres?: Array<{ id: string; name: string }>
+        isConferenceCentreBranch?: boolean
+      }
+    }>('/api/attendance/sheets/catalogues', {
+      query: { branch: branchId.value },
+    })
+    ssClasses.value = cat.data?.ssClasses ?? []
+    bibleStudyCentres.value = cat.data?.bibleStudyCentres ?? []
+    if (cat.data?.isConferenceCentreBranch) sheetIsConferenceBranch.value = true
+  } catch {
+    // Catalogues are aids; the form still works with typed labels.
   }
+  await loadSheet()
+  await loadHistory()
 }
 
 async function saveSheet(): Promise<void> {
@@ -637,6 +745,7 @@ async function saveSheet(): Promise<void> {
       await saveBibleStudySheet()
     }
     saveMessage.value = 'Attendance saved. Thank you!'
+    await loadHistory()
   } catch (error) {
     saveError.value = (error as Error).message
   } finally {
@@ -735,13 +844,16 @@ onMounted(async () => {
   await probeAccess()
 })
 
-watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
+watch(kind, async (next: SheetKind) => {
+  if (skipKindReset.value) return
   serviceDate.value =
     next === 'bible_study'
       ? lastWednesdayIso()
       : next === 'special'
         ? todayIso()
-        : lastSundayIso()
+        : next === 'conference_centre'
+          ? firstSaturdayIso()
+          : lastSundayIso()
   if (accessVia.value) await loadSheet()
 })
 </script>
@@ -750,7 +862,7 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
   <div>
     <PageHeader
       title="Weekly attendance"
-      description="One simple sheet per branch Sunday: every service, held or not held, with adults and children counted by male and female."
+      description="Weekly branch Sunday sheets, Bible Study, special programs and conference centre attendance (Prayer, AVS, Conference)."
     >
       <template #actions>
         <UButton
@@ -886,8 +998,12 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
                 { label: 'Sunday services', value: 'sunday' },
                 { label: 'Bible Study (Wednesday)', value: 'bible_study' },
                 { label: 'Special program', value: 'special' },
+                {
+                  label: 'Conference centre (Prayer / AVS / Conference)',
+                  value: 'conference_centre',
+                },
               ]"
-              class="w-52"
+              class="w-80"
               aria-label="Sheet type"
             />
           </UFormField>
@@ -897,7 +1013,9 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
                 ? 'Wednesday'
                 : kind === 'special'
                   ? 'Program date'
-                  : 'Sunday'
+                  : kind === 'conference_centre'
+                    ? 'Date'
+                    : 'Sunday'
             "
           >
             <UInput
@@ -929,6 +1047,14 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
             aria-label="Special program note"
           />
         </UFormField>
+        <div
+          v-if="kind === 'conference_centre'"
+          class="mt-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600 dark:bg-gray-900 dark:text-gray-300"
+        >
+          Conference centre attendance records <strong>Prayer</strong> (every first
+          Saturday), <strong>AVS</strong> and <strong>Conference</strong> — male and
+          female only. This is separate from the Teacher’s Conference kiosk check-in.
+        </div>
       </UCard>
 
       <UAlert
@@ -946,6 +1072,69 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
         variant="subtle"
         :title="saveMessage"
       />
+
+      <UCard class="mb-4">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-semibold">Past attendance</h2>
+              <p class="text-xs text-gray-500">
+                Saved sheets for the selected branch. Open any record to view or update
+                it.
+              </p>
+            </div>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-refresh-cw"
+              label="Refresh"
+              :loading="historyLoading"
+              @click="loadHistory"
+            />
+          </div>
+        </template>
+        <p v-if="historyLoading" class="text-sm text-gray-500">Loading past records…</p>
+        <p v-else-if="historyError" class="text-sm text-red-600">{{ historyError }}</p>
+        <p v-else-if="historyRows.length === 0" class="text-sm text-gray-500">
+          No saved attendance yet for this branch.
+        </p>
+        <div v-else class="overflow-x-auto">
+          <table class="min-w-full text-left text-sm">
+            <thead>
+              <tr
+                class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+              >
+                <th class="px-2 py-1.5 font-medium">Date</th>
+                <th class="px-2 py-1.5 font-medium">Sheet</th>
+                <th class="px-2 py-1.5 font-medium">Details</th>
+                <th class="px-2 py-1.5 font-medium">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in historyRows" :key="row.id">
+                <td class="px-2 py-2 font-medium tabular-nums">
+                  {{ formatSheetDate(row.service_date) }}
+                </td>
+                <td class="px-2 py-2">{{ kindLabel(row.kind) }}</td>
+                <td class="px-2 py-2 text-xs text-gray-500">
+                  {{ historyDetail(row) }}
+                </td>
+                <td class="px-2 py-2">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    label="Open"
+                    :aria-label="`Open ${kindLabel(row.kind)} for ${formatSheetDate(row.service_date)}`"
+                    @click="openHistoryRow(row)"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </UCard>
 
       <div v-if="loadingSheet" class="flex justify-center py-8">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
@@ -978,20 +1167,22 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
                   />
                   Held
                 </label>
-                <label class="flex items-center gap-1.5">
-                  <UCheckbox
-                    v-model="service.is_special"
-                    aria-label="Mark as special service"
+                <template v-if="kind !== 'conference_centre'">
+                  <label class="flex items-center gap-1.5">
+                    <UCheckbox
+                      v-model="service.is_special"
+                      aria-label="Mark as special service"
+                    />
+                    Special service
+                  </label>
+                  <UInput
+                    v-if="service.is_special"
+                    v-model="service.special_note"
+                    placeholder="What makes it special?"
+                    class="w-56"
+                    :aria-label="`Special note for ${service.label}`"
                   />
-                  Special service
-                </label>
-                <UInput
-                  v-if="service.is_special"
-                  v-model="service.special_note"
-                  placeholder="What makes it special?"
-                  class="w-56"
-                  :aria-label="`Special note for ${service.label}`"
-                />
+                </template>
                 <span class="tabular-nums font-semibold">
                   Total {{ service.held ? serviceTotal(service) : '—' }}
                 </span>
@@ -1018,7 +1209,9 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
                           ? 'Centre'
                           : service.service_key === 'sunday_school'
                             ? 'Class'
-                            : 'Group'
+                            : kind === 'conference_centre'
+                              ? 'Event'
+                              : 'Group'
                     }}
                   </th>
                   <th class="px-2 py-1.5 font-medium">Male</th>
@@ -1040,7 +1233,7 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
                       min="0"
                       class="w-24"
                       :disabled="row.total !== ''"
-                      :aria-label="`${row.label} male`"
+                      :aria-label="`${service.label} ${row.label} male`"
                       @update:model-value="
                         (v: string | number) => {
                           row.male = String(v ?? '')
@@ -1056,7 +1249,7 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
                       min="0"
                       class="w-24"
                       :disabled="row.total !== ''"
-                      :aria-label="`${row.label} female`"
+                      :aria-label="`${service.label} ${row.label} female`"
                       @update:model-value="
                         (v: string | number) => {
                           row.female = String(v ?? '')
@@ -1076,7 +1269,7 @@ watch(kind, async (next: 'sunday' | 'bible_study' | 'special') => {
                       min="0"
                       class="w-24"
                       :readonly="row.male !== '' || row.female !== ''"
-                      :aria-label="`${row.label} total`"
+                      :aria-label="`${service.label} ${row.label} total`"
                       @update:model-value="
                         (v: string | number) => {
                           if (row.male === '' && row.female === '')

@@ -1,6 +1,7 @@
 import { attendanceSheetPutSchema } from '@afc/shared'
 import {
   assertWeeklyViewAccess,
+  CONFERENCE_CENTRE_SERVICES,
   legacyHeadcounts,
   resolveWeeklyAccess,
   WEEKLY_SERVICES,
@@ -10,7 +11,9 @@ import {
 import { assembleWeeklySheet } from './index.get'
 import { throwStoreUnavailable, throwValidation } from '../../../utils/portal'
 
-const SERVICE_BY_KEY = new Map(WEEKLY_SERVICES.map((s) => [s.key, s]))
+const SERVICE_BY_KEY = new Map(
+  [...WEEKLY_SERVICES, ...CONFERENCE_CENTRE_SERVICES].map((s) => [s.key, s]),
+)
 
 /**
  * PUT /api/attendance/sheets — upsert one weekly sheet with all services

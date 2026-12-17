@@ -1,0 +1,97 @@
+import {
+  assertWeeklyViewAccess,
+  resolveWeeklyAccess,
+  weeklyFetch,
+} from '../../../utils/attendance-weekly'
+import { mergeFilters, throwStoreUnavailable } from '../../../utils/portal'
+
+/**
+ * GET /api/attendance/sheets/catalogues?branch= — branch catalogues for
+ * the weekly form (Sunday School classes + Bible Study centres + whether
+ * the branch is a conference centre). Access: staff or branch/zone PIN.
+ */
+export default defineEventHandler(async (event) => {
+  const access = await resolveWeeklyAccess(event)
+  if (!access) {
+    throw createError({
+      statusCode: 401,
+      statusMessage: 'Sign in or enter your branch PIN to open attendance sheets',
+      data: { code: 'weekly_access_required' },
+    })
+  }
+  const query = getQuery(event)
+  const branch = typeof query.branch === 'string' ? query.branch : ''
+  if (!branch) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'A branch is required',
+      data: { code: 'branch_required' },
+    })
+  }
+  await assertWeeklyViewAccess(event, access, branch)
+
+  const token = access.token
+  try {
+    const [cls, bscs, centres, branchRow] = await Promise.all([
+      weeklyFetch<{ data: Array<{ id: string | number; class_name: string }> }>(
+        event,
+        token,
+        '/items/sunday_school_classes',
+        {
+          query: {
+            filter: {
+              _and: [
+                { status: { _eq: 'active' } },
+                { _or: [{ branch: { _eq: branch } }, { branch: { _null: true } }] },
+              ],
+            },
+            fields: 'id,class_name',
+            sort: 'class_name',
+            limit: -1,
+          },
+        },
+      ).catch(() => ({ data: [] as Array<{ id: string | number; class_name: string }> })),
+      weeklyFetch<{ data: Array<{ id: string | number; name: string }> }>(
+        event,
+        token,
+        '/items/bible_study_centres',
+        {
+          query: {
+            filter: mergeFilters({ parent_branch: { _eq: branch } }),
+            fields: 'id,name',
+            sort: 'name',
+            limit: -1,
+          },
+        },
+      ).catch(() => ({ data: [] as Array<{ id: string | number; name: string }> })),
+      weeklyFetch<{ data: Array<{ branch: string | null; name: string }> }>(
+        event,
+        token,
+        '/items/conference_centres',
+        {
+          query: {
+            filter: { branch: { _eq: branch }, status: { _eq: 'active' } },
+            fields: 'branch,name',
+            limit: -1,
+          },
+        },
+      ).catch(() => ({ data: [] as Array<{ branch: string | null; name: string }> })),
+      weeklyFetch<{ data: { name: string } }>(event, token, `/items/branches/${branch}`, {
+        query: { fields: 'name' },
+      }).catch(() => ({ data: { name: '' } })),
+    ])
+    const branchName = branchRow.data?.name ?? ''
+    return {
+      data: {
+        ssClasses: cls.data.map((c) => ({ id: String(c.id), class_name: c.class_name })),
+        bibleStudyCentres: bscs.data.map((b) => ({ id: String(b.id), name: b.name })),
+        isConferenceCentreBranch: centres.data.some(
+          (c) => !c.name || c.name === branchName || c.branch === branch,
+        ),
+      },
+    }
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) throw error
+    throwStoreUnavailable(error, 'attendance_sheet_store', '0152')
+  }
+})

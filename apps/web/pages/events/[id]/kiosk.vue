@@ -76,6 +76,9 @@ const ticketInput = ref('')
 const nameInput = ref('')
 const stage = ref<Stage>('idle')
 const result = ref<DoneResult | null>(null)
+const printBusy = ref(false)
+const printNotice = ref('')
+const printFailed = ref(false)
 const deviceRefused = ref(false)
 const deviceRefusalMessage = ref('')
 const deviceToken = ref('')
@@ -277,6 +280,8 @@ function startOver(): void {
   }
   stage.value = 'idle'
   result.value = null
+  printNotice.value = ''
+  printFailed.value = false
   ticketInput.value = ''
   nameInput.value = ''
   candidates.value = []
@@ -653,6 +658,8 @@ function goConfirm(): void {
   if (!currentQuery()) return
   deviceRefused.value = false
   result.value = null
+  printNotice.value = ''
+  printFailed.value = false
   candidates.value = []
   stage.value = 'confirm'
 }
@@ -918,6 +925,49 @@ async function syncNow(): Promise<void> {
       parts.push(`${outcome.needsDesk} need the welcome desk`)
     }
     syncMessage.value = `Synced: ${parts.join(' · ')}.`
+  }
+}
+
+async function queueBadgePrint(reprint = false): Promise<void> {
+  const row = result.value
+  if (!row || !row.ticketCode) return
+  printBusy.value = true
+  printNotice.value = ''
+  printFailed.value = false
+  try {
+    if (!deviceToken.value) deviceToken.value = readDeviceToken()
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (deviceToken.value) headers['x-afc-device-token'] = deviceToken.value
+    const response = await fetch(`/api/events/${id}/print-jobs`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ ticket_code: row.ticketCode, reprint }),
+    })
+    const body = (await response.json().catch(() => ({}))) as {
+      data?: { status?: string }
+      meta?: { duplicate?: boolean }
+      statusMessage?: string
+      message?: string
+    }
+    if (!response.ok) {
+      throw new Error(
+        body.statusMessage || body.message || 'Could not send the badge to the printer',
+      )
+    }
+    if (body.meta?.duplicate) {
+      printNotice.value =
+        body.data?.status === 'printed'
+          ? 'This badge was already printed — use Reprint if you need another copy.'
+          : 'This badge is already in the print queue.'
+    } else {
+      printNotice.value = 'Badge sent to the printer queue — it prints automatically.'
+    }
+  } catch (cause) {
+    printFailed.value = true
+    printNotice.value =
+      cause instanceof Error ? cause.message : 'Could not send the badge to the printer'
+  } finally {
+    printBusy.value = false
   }
 }
 
@@ -1275,12 +1325,27 @@ function handleOnline(): void {
             <span v-if="result.room.building"> · {{ result.room.building }}</span>
           </p>
         </div>
-        <NuxtLink :to="badgeLink()" class="kiosk__btn kiosk__btn--primary">
-          ⎙ Print my badge
+        <button
+          type="button"
+          class="kiosk__btn kiosk__btn--primary"
+          :disabled="printBusy"
+          @click="queueBadgePrint(false)"
+        >
+          {{ printBusy ? 'Sending to printer…' : '⎙ Print my badge' }}
+        </button>
+        <p
+          v-if="printNotice"
+          class="kiosk__muted"
+          :style="printFailed ? 'color: var(--afc-status-danger)' : ''"
+        >
+          {{ printNotice }}
+        </p>
+        <NuxtLink :to="badgeLink()" class="kiosk__btn kiosk__btn--ghost">
+          Open the badge print page instead
         </NuxtLink>
         <p class="kiosk__muted">
-          Badge designer opens on the badge page — choose QR, code, branch, team or
-          category before printing, then pick the badge printer in the print dialog.
+          The print desk prints automatically once the badge is queued. If the printer
+          jams, tell the welcome desk — your check-in is safe.
         </p>
         <p class="kiosk__muted">
           This screen clears itself in a few seconds. Please keep your badge and take your
@@ -1300,8 +1365,23 @@ function handleOnline(): void {
             <span v-if="result.room.building"> · {{ result.room.building }}</span>
           </p>
         </div>
-        <NuxtLink :to="badgeLink()" class="kiosk__btn kiosk__btn--primary">
-          ⎙ Reprint my badge
+        <button
+          type="button"
+          class="kiosk__btn kiosk__btn--primary"
+          :disabled="printBusy"
+          @click="queueBadgePrint(true)"
+        >
+          {{ printBusy ? 'Sending to printer…' : '⎙ Reprint my badge' }}
+        </button>
+        <p
+          v-if="printNotice"
+          class="kiosk__muted"
+          :style="printFailed ? 'color: var(--afc-status-danger)' : ''"
+        >
+          {{ printNotice }}
+        </p>
+        <NuxtLink :to="badgeLink()" class="kiosk__btn kiosk__btn--ghost">
+          Open the badge print page instead
         </NuxtLink>
         <p class="kiosk__muted">
           Nothing was changed the second time. This is one check-in, seen twice.

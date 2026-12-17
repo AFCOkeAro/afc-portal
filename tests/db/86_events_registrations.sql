@@ -428,6 +428,10 @@ ALTER TABLE event_fund_allocations DROP CONSTRAINT IF EXISTS event_fund_allocati
 ALTER TABLE event_feedback DROP CONSTRAINT IF EXISTS event_feedback_registration_fkey;
 -- 0174: unit reports link events too; park that FK for the rebuild.
 ALTER TABLE event_unit_reports DROP CONSTRAINT IF EXISTS event_unit_reports_event_fkey;
+-- 0189: badge print queue/agents reference events and registrations; drop
+-- them before the rebuild and restore the migration after the registers are back.
+DROP TABLE IF EXISTS event_print_jobs CASCADE;
+DROP TABLE IF EXISTS event_print_agents CASCADE;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 
@@ -465,6 +469,9 @@ RESET ROLE;
 -- AFC-985 phase 2: restore the device registry's event link (and the
 -- check-in attribution columns on the fresh 0021 register).
 \i services/directus/schema/migrations/20261202_0096_event_devices.sql
+
+-- 0189: restore the badge print queue/agents after the 0021 rebuild.
+\i services/directus/schema/migrations/20261218_0189_event_badge_print_queue.sql
 
 -- 0169: restore the income/settlement event FKs now events is back.
 ALTER TABLE event_income ADD CONSTRAINT event_income_event_fkey
