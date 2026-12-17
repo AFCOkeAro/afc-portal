@@ -360,6 +360,15 @@ const sections = computed(() => [
         variant="subtle"
         :description="actionError"
       />
+      <UAlert
+        v-if="household.mixed_branches"
+        class="mb-4"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-git-compare-arrows"
+        title="Household reconciliation check"
+        :description="`Members belong to different branches: ${(household.branch_names ?? []).join(', ')}. Please reconcile the member branches.`"
+      />
 
       <SectionNav :sections="sections" />
 
@@ -382,6 +391,14 @@ const sections = computed(() => [
                 title="Head and spouse have different surnames"
               >
                 Head &amp; spouse surnames differ
+              </UBadge>
+              <UBadge
+                v-if="household.mixed_branches"
+                color="warning"
+                variant="subtle"
+                :title="`Members span branches: ${(household.branch_names ?? []).join(', ')}`"
+              >
+                Members in different branches
               </UBadge>
               <UBadge v-if="household.single_parent" color="info" variant="subtle">
                 Single parent household

@@ -526,7 +526,7 @@ function typeLabel(value: string): string {
         </PermissionGate>
       </EmptyState>
 
-      <div v-else class="mt-4 overflow-x-auto">
+      <div v-else class="relative mt-4 overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr

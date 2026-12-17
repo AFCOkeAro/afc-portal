@@ -38,6 +38,10 @@ export interface HouseholdRow extends Household {
   spouse_surname: string | null
   /** True when the head and spouse carry different surnames. */
   surname_mismatch: boolean
+  /** Member branches for reconciliation (distinct > 1 = mixed branches). */
+  branch_ids: string[]
+  branch_names: string[]
+  mixed_branches: boolean
 }
 
 export default defineEventHandler(async (event) => {
@@ -76,6 +80,7 @@ export default defineEventHandler(async (event) => {
     string,
     Array<{ id: string; last: string; role: string }>
   >()
+  const memberBranches = new Map<string, Set<string>>()
   const countedPairs = new Set<string>()
   try {
     result = await listItems<Record<string, unknown>>(event, scope, 'households', {
@@ -99,13 +104,21 @@ export default defineEventHandler(async (event) => {
         first_name: string | null
         last_name: string | null
         household_role: string | null
+        branch: string | null
       }>(event, scope, 'people', {
         filter: mergeFilters(
           { household: { _in: ids } },
           { status: { _eq: 'active' } },
           scopeFilter(scope),
         ),
-        fields: ['id', 'household', 'first_name', 'last_name', 'household_role'],
+        fields: [
+          'id',
+          'household',
+          'first_name',
+          'last_name',
+          'household_role',
+          'branch',
+        ],
         limit: -1,
       })
       for (const member of members.data) {
@@ -114,6 +127,11 @@ export default defineEventHandler(async (event) => {
         const personId = String(member.id)
         countedPairs.add(`${key}|${personId}`)
         counts.set(key, (counts.get(key) ?? 0) + 1)
+        const memberBranch = member.branch ? String(member.branch) : ''
+        if (memberBranch) {
+          if (!memberBranches.has(key)) memberBranches.set(key, new Set())
+          memberBranches.get(key)?.add(memberBranch)
+        }
         const last = String(member.last_name ?? '').trim()
         if (last) {
           if (!surnames.has(key)) surnames.set(key, new Set())
@@ -137,13 +155,14 @@ export default defineEventHandler(async (event) => {
           id: string | number
           first_name: string | null
           last_name: string | null
+          branch: string | null
         }>(event, scope, 'people', {
           filter: mergeFilters(
             { id: { _in: linkPeopleIds } },
             { status: { _eq: 'active' } },
             scopeFilter(scope),
           ),
-          fields: ['id', 'first_name', 'last_name'],
+          fields: ['id', 'first_name', 'last_name', 'branch'],
           limit: -1,
         })
         const linkPeopleById = new Map(
@@ -152,6 +171,7 @@ export default defineEventHandler(async (event) => {
             {
               first: String(person.first_name ?? '').trim(),
               last: String(person.last_name ?? '').trim(),
+              branch: person.branch ? String(person.branch) : '',
             },
           ]),
         )
@@ -162,6 +182,10 @@ export default defineEventHandler(async (event) => {
           countedPairs.add(pair)
           const key = link.household
           counts.set(key, (counts.get(key) ?? 0) + 1)
+          if (person.branch) {
+            if (!memberBranches.has(key)) memberBranches.set(key, new Set())
+            memberBranches.get(key)?.add(person.branch)
+          }
           if (person.last) {
             if (!surnames.has(key)) surnames.set(key, new Set())
             surnames.get(key)?.add(person.last)
@@ -194,6 +218,10 @@ export default defineEventHandler(async (event) => {
       spouseSurname &&
       headSurname.toLowerCase() !== spouseSurname.toLowerCase(),
     )
+    const householdBranchIds = [...(memberBranches.get(key) ?? [])]
+    const householdBranchNames = householdBranchIds
+      .map((branchId) => names.get(branchId) ?? branchId)
+      .sort((a, b) => a.localeCompare(b))
     return {
       ...(row as unknown as Household),
       id: key,
@@ -204,6 +232,9 @@ export default defineEventHandler(async (event) => {
       head_surname: headSurname,
       spouse_surname: spouseSurname,
       surname_mismatch: surnameMismatch,
+      branch_ids: householdBranchIds,
+      branch_names: householdBranchNames,
+      mixed_branches: householdBranchIds.length > 1,
     }
   })
 

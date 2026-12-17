@@ -81,6 +81,21 @@ const opening = ref(false)
 const presentCount = computed(
   () => Object.values(presentMap.value).filter(Boolean).length,
 )
+const teacherSearch = ref('')
+const filteredTeachers = computed(() => {
+  const q = teacherSearch.value.trim().toLowerCase()
+  if (!q) return teachers.value
+  return teachers.value.filter((teacher: TeacherRow) =>
+    `${teacher.name} ${teacher.phone ?? ''} ${(teacher.worker_roles ?? []).join(' ')}`
+      .toLowerCase()
+      .includes(q),
+  )
+})
+function markAllPresent(value: boolean): void {
+  const next: Record<string, boolean> = { ...presentMap.value }
+  for (const teacher of filteredTeachers.value) next[teacher.id] = value
+  presentMap.value = next
+}
 
 async function loadDetail(id: string): Promise<void> {
   detailPending.value = true
@@ -277,7 +292,7 @@ onMounted(() => {
                 </p>
               </div>
               <span v-if="selected" class="text-sm tabular-nums text-gray-500">
-                {{ presentCount }} of {{ teachers.length }} present
+                {{ presentCount }} present · {{ teachers.length - presentCount }} absent
               </span>
             </div>
           </template>
@@ -295,25 +310,60 @@ onMounted(() => {
             <p v-if="teachers.length === 0" class="text-sm text-gray-500">
               No workers labelled Teacher or Minister were found in this branch.
             </p>
-            <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
-              <li
-                v-for="teacher in teachers"
-                :key="teacher.id"
-                class="flex items-center gap-3 py-2 text-sm"
-              >
-                <UCheckbox
-                  v-model="presentMap[teacher.id]"
-                  :aria-label="`Mark ${teacher.name} present`"
+            <template v-else>
+              <div class="mb-2 flex flex-wrap items-center gap-2">
+                <UInput
+                  v-model="teacherSearch"
+                  icon="i-lucide-search"
+                  placeholder="Search worker by name, phone or role…"
+                  aria-label="Search conference workers"
+                  class="min-w-52 flex-1"
                 />
-                <div class="min-w-0 flex-1">
-                  <p class="font-medium">{{ teacher.name }}</p>
-                  <p class="text-xs text-gray-500">
-                    <span v-if="teacher.phone">{{ teacher.phone }} · </span>
-                    {{ (teacher.worker_roles ?? []).join(', ') }}
-                  </p>
-                </div>
-              </li>
-            </ul>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  label="Mark shown present"
+                  @click="markAllPresent(true)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  label="Clear shown"
+                  @click="markAllPresent(false)"
+                />
+              </div>
+              <p v-if="filteredTeachers.length === 0" class="py-3 text-sm text-gray-500">
+                No workers match that search.
+              </p>
+              <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                <li
+                  v-for="teacher in filteredTeachers"
+                  :key="teacher.id"
+                  class="flex items-center gap-3 py-2 text-sm"
+                >
+                  <UCheckbox
+                    v-model="presentMap[teacher.id]"
+                    :aria-label="`Mark ${teacher.name} present`"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <p class="font-medium">{{ teacher.name }}</p>
+                    <p class="text-xs text-gray-500">
+                      <span v-if="teacher.phone">{{ teacher.phone }} · </span>
+                      {{ (teacher.worker_roles ?? []).join(', ') }}
+                    </p>
+                  </div>
+                  <UBadge
+                    :color="presentMap[teacher.id] ? 'success' : 'neutral'"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{ presentMap[teacher.id] ? 'Present' : 'Absent' }}
+                  </UBadge>
+                </li>
+              </ul>
+            </template>
             <div class="mt-4 flex justify-end">
               <PermissionGate
                 :collection="COLLECTIONS.sundaySchoolRegisters"

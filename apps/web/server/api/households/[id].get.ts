@@ -63,6 +63,7 @@ export interface HouseholdMemberRow {
   is_minor: boolean | null
   phone: string | null
   branch: string | null
+  branch_name?: string | null
   bsc: string | null
   membership_status: string
   status: string
@@ -79,6 +80,9 @@ export interface HouseholdDetail extends Household {
   spouse_name: string | null
   spouse_surname: string | null
   surname_mismatch: boolean
+  branch_ids: string[]
+  branch_names: string[]
+  mixed_branches: boolean
   member_count: number
   members: HouseholdMemberRow[]
 }
@@ -202,6 +206,7 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
     is_minor: (row.is_minor as boolean | null) ?? null,
     phone: (row.phone as string | null) ?? null,
     branch: (row.branch as string | null) ?? null,
+    branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
     bsc: (row.bsc as string | null) ?? null,
     membership_status: String(row.membership_status ?? ''),
     status: String(row.status ?? ''),
@@ -233,6 +238,14 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
     headSurname.toLowerCase() !== spouseSurname.toLowerCase(),
   )
 
+  const branchIds = [
+    ...new Set(
+      rows.map((row) => row.branch).filter((branch): branch is string => Boolean(branch)),
+    ),
+  ]
+  const branchNamesList = branchIds
+    .map((branchId) => names.get(branchId) ?? branchId)
+    .sort((a, b) => a.localeCompare(b))
   return {
     ...(household as unknown as Household),
     id: String(household.id),
@@ -242,6 +255,9 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
     spouse_name: spouseName,
     spouse_surname: spouseSurname,
     surname_mismatch: surnameMismatch,
+    branch_ids: branchIds,
+    branch_names: branchNamesList,
+    mixed_branches: branchIds.length > 1,
     member_count: rows.length,
     members: rows,
   }

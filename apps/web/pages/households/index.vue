@@ -308,7 +308,7 @@ function formatDate(value: string | null | undefined): string {
         </PermissionGate>
       </EmptyState>
 
-      <div v-else class="mt-4 overflow-x-auto">
+      <div v-else class="relative mt-4 overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
           <thead>
             <tr
@@ -326,7 +326,7 @@ function formatDate(value: string | null | undefined): string {
                 v-if="householdColumnVisible('surname_mismatch')"
                 class="px-3 py-2 font-medium"
               >
-                Surname flag
+                Reconciliation flags
               </th>
               <SortableTh
                 v-if="householdColumnVisible('branch')"
@@ -398,6 +398,15 @@ function formatDate(value: string | null | undefined): string {
                         Different surname
                       </UBadge>
                       <UBadge
+                        v-if="household.mixed_branches"
+                        color="warning"
+                        variant="subtle"
+                        class="text-[10px]"
+                        :title="`Members span branches: ${(household.branch_names ?? []).join(', ')}`"
+                      >
+                        Different branches
+                      </UBadge>
+                      <UBadge
                         v-if="household.single_parent"
                         color="info"
                         variant="subtle"
@@ -423,14 +432,28 @@ function formatDate(value: string | null | undefined): string {
                 v-if="householdColumnVisible('surname_mismatch')"
                 class="px-3 py-3 text-xs"
               >
-                <UBadge
-                  v-if="household.surname_mismatch"
-                  color="warning"
-                  variant="subtle"
-                >
-                  Different surname
-                </UBadge>
-                <span v-else class="text-gray-400">—</span>
+                <div class="flex flex-col items-start gap-1">
+                  <UBadge
+                    v-if="household.surname_mismatch"
+                    color="warning"
+                    variant="subtle"
+                  >
+                    Different surname
+                  </UBadge>
+                  <UBadge
+                    v-if="household.mixed_branches"
+                    color="warning"
+                    variant="subtle"
+                    :title="(household.branch_names ?? []).join(', ')"
+                  >
+                    Different branches
+                  </UBadge>
+                  <span
+                    v-if="!household.surname_mismatch && !household.mixed_branches"
+                    class="text-gray-400"
+                    >—</span
+                  >
+                </div>
               </td>
               <td
                 v-if="householdColumnVisible('branch')"
