@@ -432,6 +432,7 @@ ALTER TABLE event_unit_reports DROP CONSTRAINT IF EXISTS event_unit_reports_even
 -- them before the rebuild and restore the migration after the registers are back.
 DROP TABLE IF EXISTS event_print_jobs CASCADE;
 DROP TABLE IF EXISTS event_print_agents CASCADE;
+DROP TABLE IF EXISTS event_print_templates CASCADE;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 
@@ -472,6 +473,8 @@ RESET ROLE;
 
 -- 0189: restore the badge print queue/agents after the 0021 rebuild.
 \i services/directus/schema/migrations/20261218_0189_event_badge_print_queue.sql
+-- 0193: restore the badge template table after the 0021 rebuild.
+\i services/directus/schema/migrations/20261218_0193_badge_template_fields.sql
 
 -- 0169: restore the income/settlement event FKs now events is back.
 ALTER TABLE event_income ADD CONSTRAINT event_income_event_fkey

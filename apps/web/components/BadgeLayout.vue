@@ -1,0 +1,177 @@
+<script setup lang="ts">
+import TicketQr from './TicketQr.vue'
+
+/**
+ * Positioned badge label used for browser print, badge designer and
+ * print-queue preview. All measurements are millimetres so the preview
+ * matches the selected label stock and the print stylesheet.
+ */
+const props = withDefaults(
+  defineProps<{
+    eventName: string
+    registrantName: string
+    category?: string
+    ticketCode: string
+    branch?: string | null
+    team?: string | null
+    showQr?: boolean
+    showCode?: boolean
+    showBranch?: boolean
+    showTeam?: boolean
+    showCategory?: boolean
+    labelWidthMm?: number
+    labelHeightMm?: number
+    qrX?: number
+    qrY?: number
+    qrCell?: number
+    nameX?: number
+    nameY?: number
+    nameFont?: string
+  }>(),
+  {
+    showQr: true,
+    showCode: true,
+    showBranch: true,
+    showTeam: true,
+    showCategory: true,
+    labelWidthMm: 60,
+    labelHeightMm: 40,
+    qrX: 3,
+    qrY: 9,
+    qrCell: 6,
+    nameX: 27,
+    nameY: 18,
+    nameFont: '3',
+  },
+)
+
+const widthMm = computed(() => Math.max(20, Number(props.labelWidthMm) || 60))
+const heightMm = computed(() => Math.max(15, Number(props.labelHeightMm) || 40))
+const qrSizeMm = computed(() => Math.max(8, (Number(props.qrCell) || 6) * 3.2))
+const fontMm = computed(() => {
+  const map: Record<string, number> = { '1': 3, '2': 3.6, '3': 4.4, '4': 5.4, '5': 6.6 }
+  return map[String(props.nameFont)] ?? 4.4
+})
+
+const rootStyle = computed(() => ({
+  width: `${widthMm.value}mm`,
+  height: `${heightMm.value}mm`,
+}))
+const eventStyle = computed(() => ({
+  fontSize: `${Math.max(1.8, Math.min(2.8, widthMm.value / 24))}mm`,
+}))
+const qrStyle = computed(() => ({
+  left: `${Math.max(0, Number(props.qrX) || 0)}mm`,
+  top: `${Math.max(0, Number(props.qrY) || 0)}mm`,
+  width: `${qrSizeMm.value}mm`,
+  height: `${qrSizeMm.value}mm`,
+}))
+const codeStyle = computed(() => ({
+  left: `${Math.max(0, Number(props.qrX) || 0)}mm`,
+  top: `${Math.max(0, Number(props.qrY) || 0) + qrSizeMm.value + 0.6}mm`,
+  width: `${qrSizeMm.value}mm`,
+  fontSize: `${Math.max(1.4, Math.min(2, qrSizeMm.value / 10))}mm`,
+}))
+const nameStyle = computed(() => ({
+  left: `${Math.max(0, Number(props.nameX) || 0)}mm`,
+  top: `${Math.max(0, Number(props.nameY) || 0)}mm`,
+  width: `${Math.max(8, widthMm.value - Math.max(0, Number(props.nameX) || 0) - 1.5)}mm`,
+  fontSize: `${fontMm.value}mm`,
+}))
+const displayName = computed(() => props.registrantName.trim() || 'Guest')
+const branchText = computed(() =>
+  props.showBranch && props.branch ? String(props.branch) : '',
+)
+const teamText = computed(() =>
+  props.showTeam && props.team ? `Team: ${String(props.team)}` : '',
+)
+const categoryText = computed(() =>
+  props.showCategory && props.category ? String(props.category) : '',
+)
+</script>
+
+<template>
+  <div class="badge-layout" :style="rootStyle" aria-label="Badge label">
+    <p class="badge-layout__event" :style="eventStyle">{{ eventName }}</p>
+    <div v-if="showQr && ticketCode" class="badge-layout__qr" :style="qrStyle">
+      <TicketQr :value="ticketCode" />
+    </div>
+    <p v-if="showCode && ticketCode" class="badge-layout__code" :style="codeStyle">
+      {{ ticketCode }}
+    </p>
+    <div class="badge-layout__name" :style="nameStyle">
+      <p class="badge-layout__participant">{{ displayName }}</p>
+      <p v-if="branchText" class="badge-layout__detail">{{ branchText }}</p>
+      <p v-if="teamText" class="badge-layout__detail">{{ teamText }}</p>
+      <p v-if="categoryText" class="badge-layout__detail">{{ categoryText }}</p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.badge-layout {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+  color: #000;
+  border: 1px solid #d1d5db;
+  box-sizing: border-box;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.1;
+}
+.badge-layout__event {
+  position: absolute;
+  top: 1.2mm;
+  left: 1.5mm;
+  right: 1.5mm;
+  margin: 0;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+  color: #374151;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.badge-layout__qr {
+  position: absolute;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.badge-layout__qr :deep(svg) {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.badge-layout__code {
+  position: absolute;
+  margin: 0;
+  text-align: center;
+  font-family: ui-monospace, monospace;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.badge-layout__name {
+  position: absolute;
+  text-align: center;
+}
+.badge-layout__participant {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.08;
+  word-break: break-word;
+}
+.badge-layout__detail {
+  margin: 0.8mm 0 0;
+  font-size: 0.72em;
+  font-weight: 600;
+  line-height: 1.15;
+  word-break: break-word;
+}
+</style>

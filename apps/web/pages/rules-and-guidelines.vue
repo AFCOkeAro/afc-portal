@@ -74,6 +74,12 @@ const conduct = [
       <div class="mt-3 flex flex-wrap gap-2">
         <UButton to="/register" color="primary" label="Register for an event" />
         <UButton
+          to="/membership"
+          color="neutral"
+          variant="outline"
+          label="Church membership"
+        />
+        <UButton
           to="/calendar/public"
           color="neutral"
           variant="ghost"

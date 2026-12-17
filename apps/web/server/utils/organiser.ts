@@ -25,6 +25,13 @@ export const ORGANISER_AREA_LABELS: Record<CollaboratorArea, string> = {
   registration: 'Registrations & check-in',
 }
 
+export interface YouthOfficerScope {
+  branchIds: string[]
+  includeUnassigned: boolean
+  label: string
+  levels: string[]
+}
+
 export interface OrganiserContext {
   session: PortalSessionData
   userId: string
@@ -33,6 +40,109 @@ export interface OrganiserContext {
   assignments: Map<string, CollaboratorArea[]>
   /** Subset of tabs that are view-only per event. */
   readOnly: Map<string, CollaboratorArea[]>
+  /** Branch/zone/area scope for events visible through active youth office. */
+  youthScopes: Map<string, YouthOfficerScope>
+  /** Events whose access comes only from youth office (not a collaborator). */
+  youthOnlyEvents: Set<string>
+}
+
+interface OfficerRow {
+  scope_level?: string | null
+  area?: string | null
+  zone?: string | null
+  branch?: string | null
+  is_zone_officer?: boolean | null
+  role?: string | null
+}
+interface BranchScopeRow {
+  id: string
+  zone?: string | null
+  area?: string | null
+}
+
+async function loadYouthOfficerScopes(
+  event: H3Event,
+  token: string,
+  personIds: string[],
+): Promise<{
+  scopes: Map<string, YouthOfficerScope>
+  branches: Map<string, BranchScopeRow>
+}> {
+  const scopes = new Map<string, YouthOfficerScope>()
+  const branches = new Map<string, BranchScopeRow>()
+  if (personIds.length === 0) return { scopes, branches }
+  try {
+    const [officersRes, branchesRes] = await Promise.all([
+      directusFetch<{ data: OfficerRow[] }>(event, '/items/youth_officers', {
+        accessToken: token,
+        query: {
+          filter: {
+            person: { _in: personIds },
+            status: { _eq: 'active' },
+          },
+          fields: 'scope_level,area,zone,branch,is_zone_officer,role',
+          limit: -1,
+        },
+      }),
+      directusFetch<{ data: BranchScopeRow[] }>(event, '/items/branches', {
+        accessToken: token,
+        query: { fields: 'id,zone,area', limit: -1 },
+      }),
+    ])
+    const officers = officersRes.data ?? []
+    if (officers.length === 0) return { scopes, branches }
+    const branchRows = branchesRes.data ?? []
+    for (const branch of branchRows) branches.set(String(branch.id), branch)
+    const branchIds = new Set<string>()
+    let includeUnassigned = false
+    const levels = new Set<string>()
+    for (const officer of officers) {
+      const level = String(officer.scope_level ?? '')
+      if (level) levels.add(level)
+      if (level === 'branch' && officer.branch) {
+        branchIds.add(String(officer.branch))
+        if (officer.is_zone_officer && officer.zone) {
+          levels.add('zone')
+          for (const branch of branchRows) {
+            if (String(branch.zone ?? '') === String(officer.zone)) {
+              branchIds.add(String(branch.id))
+            }
+          }
+        }
+      } else if (level === 'zone' && officer.zone) {
+        for (const branch of branchRows) {
+          if (String(branch.zone ?? '') === String(officer.zone)) {
+            branchIds.add(String(branch.id))
+          }
+        }
+      } else if (level === 'area' && officer.area) {
+        includeUnassigned = true
+        for (const branch of branchRows) {
+          if (String(branch.area ?? '') === String(officer.area)) {
+            branchIds.add(String(branch.id))
+          }
+        }
+      }
+    }
+    if (branchIds.size === 0 && !includeUnassigned) return { scopes, branches }
+    const levelLabel = levels.has('area')
+      ? 'Area youth officer'
+      : levels.has('zone')
+        ? 'Zone youth officer'
+        : 'Branch youth officer'
+    const scope: YouthOfficerScope = {
+      branchIds: [...branchIds],
+      includeUnassigned,
+      label: levelLabel,
+      levels: [...levels],
+    }
+    // The same scope applies to every event the officer can see; keyed per
+    // event after the matching events are loaded below.
+    scopes.set('__scope__', scope)
+    return { scopes, branches }
+  } catch {
+    return { scopes, branches }
+  }
 }
 
 export async function organiserToken(event: H3Event): Promise<string> {
@@ -128,7 +238,66 @@ export async function loadOrganiserContext(event: H3Event): Promise<OrganiserCon
     const ro = [...(readOnlySets.get(key) ?? [])].filter((area) => areas.has(area))
     if (ro.length > 0) readOnly.set(key, ro)
   }
-  return { session, userId, personIds: [...ids], assignments, readOnly }
+  const collaboratorEvents = new Set(assignments.keys())
+  const youthScopes = new Map<string, YouthOfficerScope>()
+  const youthOnlyEvents = new Set<string>()
+  const officerScopeData = await loadYouthOfficerScopes(event, token, [...ids])
+  const baseScope = officerScopeData.scopes.get('__scope__')
+  if (baseScope && (baseScope.branchIds.length > 0 || baseScope.includeUnassigned)) {
+    try {
+      const filter = baseScope.includeUnassigned
+        ? {
+            _or: [{ branch: { _in: baseScope.branchIds } }, { branch: { _null: true } }],
+          }
+        : { branch: { _in: baseScope.branchIds } }
+      const eventsRes = await directusFetch<{
+        data: Array<{ id: string; branch?: string | null }>
+      }>(event, '/items/events', {
+        accessToken: token,
+        query: { filter, fields: 'id,branch', limit: -1 },
+      })
+      const officerAreas: CollaboratorArea[] = [
+        'details',
+        'schedule',
+        'speakers',
+        'resources',
+        'registration',
+      ]
+      for (const row of eventsRes.data ?? []) {
+        const eventId = String(row.id)
+        youthScopes.set(eventId, baseScope)
+        if (collaboratorEvents.has(eventId)) continue
+        youthOnlyEvents.add(eventId)
+        const current = merged.get(eventId) ?? new Set<CollaboratorArea>()
+        for (const area of officerAreas) {
+          if (!current.has(area)) {
+            current.add(area)
+            const ro = readOnlySets.get(eventId) ?? new Set<CollaboratorArea>()
+            ro.add(area)
+            readOnlySets.set(eventId, ro)
+          }
+        }
+        merged.set(eventId, current)
+      }
+      for (const [key, areas] of merged) {
+        if (areas.size === 0) continue
+        assignments.set(key, [...areas])
+        const ro = [...(readOnlySets.get(key) ?? [])].filter((area) => areas.has(area))
+        if (ro.length > 0) readOnly.set(key, ro)
+      }
+    } catch {
+      // Officer scope expansion is best-effort; collaborators still work.
+    }
+  }
+  return {
+    session,
+    userId,
+    personIds: [...ids],
+    assignments,
+    readOnly,
+    youthScopes,
+    youthOnlyEvents,
+  }
 }
 
 export async function fetchBranchNames(event: H3Event): Promise<Map<string, string>> {
@@ -176,6 +345,12 @@ export async function listOrganiserEvents(
         typeof row.branch === 'string' && row.branch
           ? (branches.get(row.branch) ?? null)
           : null,
+      access_via: context.youthOnlyEvents.has(String(row.id))
+        ? 'youth_officer'
+        : 'organiser',
+      officer_scope: context.youthOnlyEvents.has(String(row.id))
+        ? (context.youthScopes.get(String(row.id))?.label ?? null)
+        : null,
     }))
   } catch {
     return []
@@ -189,6 +364,8 @@ export interface OrganiserEventAccess {
   event: Record<string, unknown>
   branch: string | null
   zone: string | null
+  /** Present when access is read-only through active youth office. */
+  youthScope: YouthOfficerScope | null
 }
 
 export async function getOrganiserEventAccess(
@@ -253,6 +430,9 @@ export async function getOrganiserEventAccess(
     event: { ...row, id: String(row.id) },
     branch,
     zone,
+    youthScope: context.youthOnlyEvents.has(eventId)
+      ? (context.youthScopes.get(eventId) ?? null)
+      : null,
   }
 }
 

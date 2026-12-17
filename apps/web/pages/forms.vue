@@ -43,6 +43,13 @@ const CARDS: FormCard[] = [
     icon: 'i-lucide-calendar-check',
   },
   {
+    title: 'Church membership',
+    description: 'Public form — register or update membership details without an event.',
+    to: '/membership',
+    requires: null,
+    icon: 'i-lucide-church',
+  },
+  {
     title: 'Person record',
     description: 'Add a person to the directory.',
     to: '/people?new=1',

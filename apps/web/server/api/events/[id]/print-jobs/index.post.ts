@@ -26,6 +26,8 @@ interface RegistrationLite {
   registrant_last_name: string | null
   registration_status: string
   participant_category: string | null
+  branch?: string | null
+  team?: string | null
 }
 
 /**
@@ -87,7 +89,7 @@ export default defineEventHandler(async (event) => {
         query: {
           filter: regFilter,
           fields:
-            'id,ticket_code,registrant_first_name,registrant_last_name,registration_status,participant_category',
+            'id,ticket_code,registrant_first_name,registrant_last_name,registration_status,participant_category,branch,team',
           limit: 1,
         },
       },
@@ -140,6 +142,8 @@ export default defineEventHandler(async (event) => {
       return { data: existing, meta: { duplicate: true } }
     }
     let eventName: string | null = null
+    let branchName: string | null = null
+    let teamName: string | null = null
     try {
       const eventRow = await directusFetch<{ data: { title?: string } }>(
         event,
@@ -149,6 +153,32 @@ export default defineEventHandler(async (event) => {
       eventName = eventRow.data?.title ?? null
     } catch {
       eventName = null
+    }
+    if (reg.branch) {
+      const branchRow = await directusFetch<{ data: Array<{ name?: string }> }>(
+        event,
+        '/items/branches',
+        {
+          accessToken,
+          query: {
+            filter: { id: { _eq: String(reg.branch) } },
+            fields: 'name',
+            limit: 1,
+          },
+        },
+      ).catch(() => ({ data: [] }))
+      branchName = branchRow.data[0]?.name ?? null
+    }
+    if (reg.team) {
+      const teamRow = await directusFetch<{ data: Array<{ name?: string }> }>(
+        event,
+        '/items/event_teams',
+        {
+          accessToken,
+          query: { filter: { id: { _eq: String(reg.team) } }, fields: 'name', limit: 1 },
+        },
+      ).catch(() => ({ data: [] }))
+      teamName = teamRow.data[0]?.name ?? null
     }
     const name =
       `${String(reg.registrant_first_name ?? '').trim()} ${String(reg.registrant_last_name ?? '').trim()}`.trim() ||
@@ -166,6 +196,8 @@ export default defineEventHandler(async (event) => {
           ticket_code: ticketCode,
           participant_name: name,
           event_name: eventName,
+          branch_name: branchName,
+          team_name: teamName,
           label_size: '60x40',
           template: 'badge_qr_name',
           status: 'queued',

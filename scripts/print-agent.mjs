@@ -74,44 +74,70 @@ export function renderTemplate(template, job) {
     name: tsplText(job.participant_name),
     event_name: tsplText(job.event_name ?? ''),
     job_id: String(job.id ?? ''),
+    branch: tsplText(job.branch_name ?? ''),
+    team: tsplText(job.team_name ?? ''),
   }
   return String(template).replace(
-    /\{\{\s*(ticket_code|name|event_name|job_id)\s*\}\}/g,
+    /\{\{\s*(ticket_code|name|event_name|job_id|branch|team)\s*\}\}/g,
     (_match, key) => values[key] ?? '',
   )
 }
 
-/** Build the 60x40mm (480x320 dots @203dpi) QR + name TSPL label. */
-export function buildTspl(job) {
-  const size = String(job.label_size ?? '60x40')
-  const [widthMm, heightMm] = size.split('x').map((n) => Number(n) || 0)
-  const width = widthMm === 60 ? 480 : 480
-  const height = heightMm === 40 ? 320 : 320
+/** Build the TSPL label using the event template config (defaults 60x40mm). */
+export function buildTspl(job, config = {}) {
+  const cfg = {
+    label_width_mm: 60,
+    label_height_mm: 40,
+    qr_x_mm: 3,
+    qr_y_mm: 9,
+    qr_cell: 6,
+    name_x_mm: 27,
+    name_y_mm: 18,
+    name_font: '3',
+    show_branch: true,
+    show_team: true,
+    ...(config || {}),
+  }
+  const widthMm = Number(cfg.label_width_mm) || 60
+  const heightMm = Number(cfg.label_height_mm) || 40
+  const width = widthMm * 8
   const ticket = String(job.ticket_code ?? '').replace(/["\\]/g, '')
-  const { font, lines } = wrapName(job.participant_name)
-  const charWidth = font === '3' ? 16 : 12
-  const lineHeight = font === '3' ? 36 : 30
-  const nameX = 214
-  const nameWidth = width - nameX - 24
-  const totalTextHeight = lines.length * lineHeight
-  let y = Math.max(20, Math.floor((height - totalTextHeight) / 2))
+  const { font: autoFont, lines } = wrapName(job.participant_name)
+  const font = String(cfg.name_font || autoFont)
+  const charWidth =
+    font === '1' ? 8 : font === '2' ? 12 : font === '3' ? 16 : font === '4' ? 24 : 32
+  const lineHeight = Math.max(20, charWidth + 12)
+  const nameX = Math.round(Number(cfg.name_x_mm ?? 27) * 8)
+  const nameWidth = Math.max(40, width - nameX - 16)
+  const branchLine = cfg.show_branch && job.branch_name ? tsplText(job.branch_name) : ''
+  const teamLine =
+    cfg.show_team && job.team_name ? `Team: ${tsplText(job.team_name)}` : ''
+  let y = Math.round(Number(cfg.name_y_mm ?? 18) * 8)
   const commands = [
-    `SIZE ${widthMm || 60} mm,${heightMm || 40} mm`,
+    `SIZE ${widthMm} mm,${heightMm} mm`,
     'GAP 2 mm,0 mm',
     'DIRECTION 1',
     'REFERENCE 0,0',
     'CLS',
   ]
   if (ticket) {
-    commands.push(
-      `QRCODE 24,${Math.max(24, Math.floor((height - 174) / 2))},M,6,A,0,"${ticket}"`,
-    )
+    const qrX = Math.round(Number(cfg.qr_x_mm ?? 3) * 8)
+    const qrY = Math.round(Number(cfg.qr_y_mm ?? 9) * 8)
+    commands.push(`QRCODE ${qrX},${qrY},M,${Number(cfg.qr_cell) || 6},A,0,"${ticket}"`)
   }
   for (const line of lines) {
     const lineWidth = line.length * charWidth
     const x = Math.max(nameX, Math.floor(nameX + (nameWidth - lineWidth) / 2))
     commands.push(`TEXT ${x},${y},"${font}",0,1,1,"${line}"`)
     y += lineHeight
+  }
+  if (branchLine) {
+    commands.push(`TEXT ${nameX},${y},"2",0,1,1,"${branchLine.slice(0, 28)}"`)
+    y += 26
+  }
+  if (teamLine) {
+    commands.push(`TEXT ${nameX},${y},"2",0,1,1,"${teamLine.slice(0, 28)}"`)
+    y += 26
   }
   commands.push('PRINT 1,1')
   return commands.join('\r\n') + '\r\n'
@@ -254,6 +280,7 @@ async function main() {
       }
       const payload = await nextRes.json()
       const job = payload?.data
+      const templateConfig = payload?.meta?.template ?? null
       if (!job) {
         if (once) break
         await sleep(delay)
@@ -266,7 +293,9 @@ async function main() {
       let ok = true
       let error = ''
       try {
-        const tspl = customTemplate ? renderTemplate(customTemplate, job) : buildTspl(job)
+        const tspl = customTemplate
+          ? renderTemplate(customTemplate, job)
+          : buildTspl(job, templateConfig)
         if (printer === 'dry') {
           const stamp = new Date().toISOString().replace(/[:.]/g, '-')
           const file = join(outDir, `job-${stamp}-${String(job.id).slice(0, 8)}.tspl`)

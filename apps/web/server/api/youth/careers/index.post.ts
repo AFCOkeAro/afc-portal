@@ -40,6 +40,14 @@ const schema = z.object({
   funding_needs: optional(1000),
   mentor_name: optional(200),
   notes: optional(2000),
+  pbj_category: z
+    .enum(['professional', 'business_owner', 'job_seeker'])
+    .nullish()
+    .or(z.literal(''))
+    .transform((value) => (value ? value : null)),
+  pbj_registered: z.boolean().optional().default(false),
+  open_to_mentor: z.boolean().optional().default(false),
+  pbj_notes: optional(2000),
   status: z.enum(['active', 'inactive']).default('active'),
 })
 
@@ -106,6 +114,10 @@ export default defineEventHandler(async (event) => {
     funding_needs: form.funding_needs,
     mentor_name: form.mentor_name,
     notes: form.notes,
+    pbj_category: form.pbj_category,
+    pbj_registered: form.pbj_registered,
+    open_to_mentor: form.open_to_mentor,
+    pbj_notes: form.pbj_notes,
     status: form.status,
     branch: branchId,
     zone: zoneId,

@@ -12,7 +12,9 @@
     <header
       class="border-b border-gray-200 bg-white px-5 py-4 dark:border-gray-800 dark:bg-gray-900"
     >
-      <div class="mx-auto flex max-w-3xl items-center justify-between gap-4">
+      <div
+        class="mx-auto flex max-w-3xl flex-col items-center gap-2 sm:flex-row sm:justify-between sm:gap-4"
+      >
         <NuxtLink
           to="/"
           class="flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
@@ -20,13 +22,29 @@
           <UIcon name="i-lucide-church" class="size-6 text-primary-500" />
           <span class="font-semibold">Apostolic Faith Church Portal</span>
         </NuxtLink>
-        <UButton
-          to="/login"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          label="Staff sign in"
-        />
+        <div class="flex flex-wrap items-center justify-center gap-1">
+          <UButton
+            to="/register"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            label="Event registration"
+          />
+          <UButton
+            to="/membership"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            label="Membership"
+          />
+          <UButton
+            to="/login"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            label="Staff sign in"
+          />
+        </div>
       </div>
     </header>
 

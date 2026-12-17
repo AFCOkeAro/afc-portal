@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
+import {
+  COLLECTIONS,
+  CONFERENCE_ATTENDANCE_STATUSES,
+  CONFERENCE_ATTENDANCE_STATUS_LABELS,
+} from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -74,12 +78,16 @@ async function loadConferences(): Promise<void> {
 
 const selected = ref<ConferenceRow | null>(null)
 const teachers = ref<TeacherRow[]>([])
-const presentMap = ref<Record<string, boolean>>({})
+const statusMap = ref<Record<string, string>>({})
+const statusOptions = CONFERENCE_ATTENDANCE_STATUSES.map((status: string) => ({
+  label: CONFERENCE_ATTENDANCE_STATUS_LABELS[status] ?? status,
+  value: status,
+}))
 const detailPending = ref(false)
 const saving = ref(false)
 const opening = ref(false)
 const presentCount = computed(
-  () => Object.values(presentMap.value).filter(Boolean).length,
+  () => Object.values(statusMap.value).filter((status) => status === 'present').length,
 )
 const teacherSearch = ref('')
 const filteredTeachers = computed(() => {
@@ -92,9 +100,11 @@ const filteredTeachers = computed(() => {
   )
 })
 function markAllPresent(value: boolean): void {
-  const next: Record<string, boolean> = { ...presentMap.value }
-  for (const teacher of filteredTeachers.value) next[teacher.id] = value
-  presentMap.value = next
+  const next: Record<string, string> = { ...statusMap.value }
+  for (const teacher of filteredTeachers.value) {
+    next[teacher.id] = value ? 'present' : 'absent'
+  }
+  statusMap.value = next
 }
 
 async function loadDetail(id: string): Promise<void> {
@@ -106,14 +116,17 @@ async function loadDetail(id: string): Promise<void> {
         conference: ConferenceRow
         teachers: TeacherRow[]
         present_person_ids: string[]
+        statuses?: Record<string, string>
       }
     }>(`/api/sunday-school/teacher-conferences/${id}`)
     selected.value = res.data.conference
     teachers.value = res.data.teachers ?? []
-    const map: Record<string, boolean> = {}
+    const map: Record<string, string> = {}
     const present = new Set(res.data.present_person_ids ?? [])
-    for (const t of teachers.value) map[t.id] = present.has(t.id)
-    presentMap.value = map
+    for (const t of teachers.value) {
+      map[t.id] = res.data.statuses?.[t.id] ?? (present.has(t.id) ? 'present' : 'absent')
+    }
+    statusMap.value = map
   } catch (cause) {
     pageError.value =
       cause instanceof Error ? cause.message : 'Could not load that conference'
@@ -155,14 +168,18 @@ async function saveAttendance(): Promise<void> {
   pageError.value = ''
   notice.value = ''
   try {
-    const present = Object.entries(presentMap.value)
-      .filter(([, checked]) => checked)
-      .map(([personId]) => personId)
+    const statuses: Record<string, string> = {}
+    for (const teacher of teachers.value) {
+      statuses[teacher.id] = statusMap.value[teacher.id] ?? 'absent'
+    }
+    const presentCountNow = Object.values(statuses).filter(
+      (status) => status === 'present',
+    ).length
     await api.post(
       `/api/sunday-school/teacher-conferences/${selected.value.id}/attendance`,
-      { present },
+      { statuses },
     )
-    notice.value = `Attendance saved — ${present.length} present.`
+    notice.value = `Attendance saved — ${presentCountNow} present.`
     await Promise.all([loadConferences(), loadDetail(selected.value.id)])
   } catch (cause) {
     pageError.value = cause instanceof Error ? cause.message : 'Could not save attendance'
@@ -343,10 +360,6 @@ onMounted(() => {
                   :key="teacher.id"
                   class="flex items-center gap-3 py-2 text-sm"
                 >
-                  <UCheckbox
-                    v-model="presentMap[teacher.id]"
-                    :aria-label="`Mark ${teacher.name} present`"
-                  />
                   <div class="min-w-0 flex-1">
                     <p class="font-medium">{{ teacher.name }}</p>
                     <p class="text-xs text-gray-500">
@@ -354,13 +367,13 @@ onMounted(() => {
                       {{ (teacher.worker_roles ?? []).join(', ') }}
                     </p>
                   </div>
-                  <UBadge
-                    :color="presentMap[teacher.id] ? 'success' : 'neutral'"
-                    variant="subtle"
+                  <USelect
+                    v-model="statusMap[teacher.id]"
+                    :items="statusOptions"
                     size="xs"
-                  >
-                    {{ presentMap[teacher.id] ? 'Present' : 'Absent' }}
-                  </UBadge>
+                    class="w-40"
+                    :aria-label="`Attendance status for ${teacher.name}`"
+                  />
                 </li>
               </ul>
             </template>

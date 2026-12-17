@@ -314,6 +314,7 @@ export default defineNuxtConfig({
     // session. It is a server route writing through the allowlisted proxy, so it
     // is not cacheable.
     '/register': { ssr: true },
+    '/membership': { ssr: true },
     '/api/**': { cors: false },
     // The worker script and manifest must revalidate, never stick behind an
     // edge cache: a stale worker or manifest poisons installability checks.

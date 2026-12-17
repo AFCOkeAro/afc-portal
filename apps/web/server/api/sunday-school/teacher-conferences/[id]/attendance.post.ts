@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CONFERENCE_ATTENDANCE_STATUSES } from '@afc/shared'
 import { getPortalScope, requireCan, throwValidation } from '../../../../utils/portal'
 import { directusFetch } from '../../../../utils/directus'
 import {
@@ -6,7 +7,12 @@ import {
   sundaySchoolServerToken,
 } from '../../../../utils/teaching-workers'
 
-const schema = z.object({ present: z.array(z.string().uuid()).max(2000) })
+const schema = z.object({
+  present: z.array(z.string().uuid()).max(2000).optional(),
+  statuses: z
+    .record(z.string().uuid(), z.enum(CONFERENCE_ATTENDANCE_STATUSES))
+    .optional(),
+})
 
 /** POST /api/sunday-school/teacher-conferences/:id/attendance — replace present marks. */
 export default defineEventHandler(async (event) => {
@@ -17,7 +23,17 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'A conference id is required' })
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
-  const presentIds = [...new Set(parsed.data.present)]
+  const statusMap: Record<string, string> = {}
+  if (parsed.data.statuses) {
+    for (const [personId, status] of Object.entries(parsed.data.statuses)) {
+      statusMap[personId] = status
+    }
+  } else {
+    for (const personId of parsed.data.present ?? []) statusMap[personId] = 'present'
+  }
+  const presentIds = Object.entries(statusMap)
+    .filter(([, status]) => status === 'present')
+    .map(([personId]) => personId)
   const token = await sundaySchoolServerToken(event)
   const row = await directusFetch<{ data: Record<string, unknown> }>(
     event,
@@ -40,7 +56,7 @@ export default defineEventHandler(async (event) => {
   }
   const teachers = branch ? await fetchTeachingWorkers(event, scope, branch) : []
   const allowed = new Set(teachers.map((t) => t.id))
-  const bad = presentIds.filter((pid) => !allowed.has(pid))
+  const bad = Object.keys(statusMap).filter((pid) => !allowed.has(pid))
   if (bad.length > 0) {
     throw createError({
       statusCode: 422,
@@ -66,7 +82,7 @@ export default defineEventHandler(async (event) => {
     }).catch(() => null)
   }
   const zone = row.data?.zone ? String(row.data.zone) : null
-  for (const personId of presentIds) {
+  for (const [personId, status] of Object.entries(statusMap)) {
     await directusFetch(event, '/items/teacher_conference_attendance', {
       method: 'POST',
       accessToken: token,
@@ -75,10 +91,17 @@ export default defineEventHandler(async (event) => {
         branch,
         zone,
         person: personId,
-        present: true,
+        present: status === 'present',
+        status,
         recorded_at: new Date().toISOString(),
       },
     })
   }
-  return { data: { conference: id, present_count: presentIds.length } }
+  return {
+    data: {
+      conference: id,
+      present_count: presentIds.length,
+      statuses: statusMap,
+    },
+  }
 })

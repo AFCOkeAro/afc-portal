@@ -20,6 +20,8 @@ export interface PrintJobRow {
   ticket_code: string
   participant_name: string
   event_name: string | null
+  branch_name?: string | null
+  team_name?: string | null
   label_size: string
   template: string
   status: 'queued' | 'printing' | 'printed' | 'failed' | 'cancelled'
@@ -50,6 +52,8 @@ export const PRINT_JOB_FIELDS = [
   'ticket_code',
   'participant_name',
   'event_name',
+  'branch_name',
+  'team_name',
   'label_size',
   'template',
   'status',

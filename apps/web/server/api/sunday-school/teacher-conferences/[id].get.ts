@@ -38,25 +38,34 @@ export default defineEventHandler(async (event) => {
     })
   }
   const teachers = branch ? await fetchTeachingWorkers(event, scope, branch) : []
-  const present = await directusFetch<{ data: Array<{ person?: string | null }> }>(
-    event,
-    '/items/teacher_conference_attendance',
-    {
-      accessToken: token,
-      query: {
-        filter: { conference: { _eq: id }, present: { _eq: true } },
-        fields: 'person',
-        limit: -1,
-      },
+  const marks = await directusFetch<{
+    data: Array<{
+      person?: string | null
+      present?: boolean | null
+      status?: string | null
+    }>
+  }>(event, '/items/teacher_conference_attendance', {
+    accessToken: token,
+    query: {
+      filter: { conference: { _eq: id } },
+      fields: 'person,present,status',
+      limit: -1,
     },
-  ).catch(() => ({ data: [] }))
+  }).catch(() => ({ data: [] }))
+  const statuses: Record<string, string> = {}
+  for (const mark of marks.data ?? []) {
+    if (!mark.person) continue
+    statuses[String(mark.person)] =
+      mark.status ?? (mark.present === false ? 'absent' : 'present')
+  }
   return {
     data: {
       conference: { ...row.data, id },
       teachers,
-      present_person_ids: (present.data ?? [])
-        .map((m) => String(m.person ?? ''))
-        .filter(Boolean),
+      statuses,
+      present_person_ids: Object.entries(statuses)
+        .filter(([, status]) => status === 'present')
+        .map(([personId]) => personId),
     },
   }
 })

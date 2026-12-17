@@ -25,12 +25,20 @@ interface CareerRow {
   funding_needs: string | null
   mentor_name: string | null
   notes: string | null
+  pbj_category: string | null
+  pbj_registered: boolean
+  open_to_mentor: boolean
+  pbj_notes: string | null
   status: string
   branch: string | null
   branch_name: string | null
   zone: string | null
   zone_name: string | null
   updated_at: string | null
+  source?: string
+  employment_status?: string | null
+  professional_status?: string | null
+  is_entrepreneur?: boolean
 }
 
 const { data, pending, error, refresh } = await useAsyncData('youth-careers', () =>
@@ -45,6 +53,11 @@ const TRACK_LABELS: Record<string, string> = {
   career: 'Career pathways',
   entrepreneur: 'Entrepreneurs',
   both: 'Career + Entrepreneur',
+}
+const PBJ_LABELS: Record<string, string> = {
+  professional: 'Professional',
+  business_owner: 'Business owner',
+  job_seeker: 'Job seeker',
 }
 const STAGE_LABELS: Record<string, string> = {
   idea: 'Idea stage',
@@ -68,7 +81,7 @@ const filtered = computed<CareerRow[]>(() => {
     if (zoneFilter.value !== 'all' && row.zone !== zoneFilter.value) return false
     if (!q) return true
     const hay =
-      `${row.person_name ?? ''} ${row.career_interest ?? ''} ${row.industry ?? ''} ${row.employer ?? ''} ${row.job_title ?? ''} ${row.skills ?? ''} ${row.business_name ?? ''} ${row.business_sector ?? ''} ${row.branch_name ?? ''}`.toLowerCase()
+      `${row.person_name ?? ''} ${row.career_interest ?? ''} ${row.industry ?? ''} ${row.employer ?? ''} ${row.job_title ?? ''} ${row.skills ?? ''} ${row.business_name ?? ''} ${row.business_sector ?? ''} ${row.branch_name ?? ''} ${row.pbj_category ?? ''}`.toLowerCase()
     return hay.includes(q)
   })
 })
@@ -119,6 +132,18 @@ const columns: TableColumnDef<CareerRow>[] = [
         .filter(Boolean)
         .join(' · '),
   },
+  {
+    key: 'pbj',
+    label: 'PBJ-Care',
+    value: (r) =>
+      [
+        r.pbj_category ? (PBJ_LABELS[r.pbj_category] ?? r.pbj_category) : '',
+        r.pbj_registered ? 'Registered' : '',
+        r.open_to_mentor ? 'Open to mentor' : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+  },
   { key: 'zone', label: 'Zone', value: (r) => r.zone_name ?? '' },
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
   { key: 'status', label: 'Status', value: (r) => r.status },
@@ -160,6 +185,10 @@ const form = reactive({
   funding_needs: '',
   mentor_name: '',
   notes: '',
+  pbj_category: '',
+  pbj_registered: false,
+  open_to_mentor: false,
+  pbj_notes: '',
   status: 'active',
 })
 const trackOptions = [
@@ -174,16 +203,22 @@ const stageOptions = [
   { label: 'Growing', value: 'growing' },
   { label: 'Established', value: 'established' },
 ]
+const pbjCategoryOptions = [
+  { label: 'Not set', value: '' },
+  { label: 'Professional', value: 'professional' },
+  { label: 'Business owner', value: 'business_owner' },
+  { label: 'Job seeker', value: 'job_seeker' },
+]
 const statusOptions = [
   { label: 'Active', value: 'active' },
   { label: 'Inactive', value: 'inactive' },
 ]
 
-function openCreate(): void {
+function openCreate(track: 'career' | 'entrepreneur' = 'career'): void {
   editing.value = null
   Object.assign(form, {
     person: '',
-    track: 'career',
+    track,
     career_interest: '',
     industry: '',
     employer: '',
@@ -198,6 +233,10 @@ function openCreate(): void {
     funding_needs: '',
     mentor_name: '',
     notes: '',
+    pbj_category: '',
+    pbj_registered: false,
+    open_to_mentor: false,
+    pbj_notes: '',
     status: 'active',
   })
   formError.value = ''
@@ -222,6 +261,10 @@ function openEdit(row: CareerRow): void {
     funding_needs: row.funding_needs ?? '',
     mentor_name: row.mentor_name ?? '',
     notes: row.notes ?? '',
+    pbj_category: row.pbj_category ?? '',
+    pbj_registered: row.pbj_registered === true,
+    open_to_mentor: row.open_to_mentor === true,
+    pbj_notes: row.pbj_notes ?? '',
     status: row.status || 'active',
   })
   formError.value = ''
@@ -252,6 +295,10 @@ async function save(): Promise<void> {
       funding_needs: form.funding_needs.trim() || null,
       mentor_name: form.mentor_name.trim() || null,
       notes: form.notes.trim() || null,
+      pbj_category: form.pbj_category || null,
+      pbj_registered: form.pbj_registered,
+      open_to_mentor: form.open_to_mentor,
+      pbj_notes: form.pbj_notes.trim() || null,
       status: form.status,
     })
     showForm.value = false
@@ -272,7 +319,18 @@ async function save(): Promise<void> {
       description="Post-graduation career pathways and youth entrepreneurs: interests, employer/role, business stage, mentorship, CV readiness and funding needs."
     >
       <template #actions>
-        <UButton icon="i-lucide-plus" label="Add career profile" @click="openCreate" />
+        <UButton
+          icon="i-lucide-briefcase"
+          label="Add career profile"
+          @click="openCreate('career')"
+        />
+        <UButton
+          icon="i-lucide-store"
+          color="neutral"
+          variant="outline"
+          label="Add entrepreneur"
+          @click="openCreate('entrepreneur')"
+        />
       </template>
     </PageHeader>
     <SectionHubTabs group="youth" active="/youth/careers" />
@@ -339,6 +397,7 @@ async function save(): Promise<void> {
               <th v-if="isVisible('support')" class="px-3 py-2 font-medium">
                 Support needs
               </th>
+              <th v-if="isVisible('pbj')" class="px-3 py-2 font-medium">PBJ-Care</th>
               <th v-if="isVisible('zone')" class="px-3 py-2 font-medium">Zone</th>
               <th v-if="isVisible('branch')" class="px-3 py-2 font-medium">Branch</th>
               <th v-if="isVisible('status')" class="px-3 py-2 font-medium">Status</th>
@@ -420,6 +479,40 @@ async function save(): Promise<void> {
                   {{ r.funding_needs }}
                 </p>
               </td>
+              <td v-if="isVisible('pbj')" class="px-3 py-2 text-xs">
+                <UBadge v-if="r.pbj_category" color="primary" variant="subtle" size="xs">
+                  {{ PBJ_LABELS[r.pbj_category] ?? r.pbj_category }}
+                </UBadge>
+                <UBadge
+                  v-if="r.pbj_registered"
+                  color="success"
+                  variant="subtle"
+                  size="xs"
+                  class="ml-1"
+                >
+                  PBJ registered
+                </UBadge>
+                <UBadge
+                  v-if="r.open_to_mentor"
+                  color="info"
+                  variant="subtle"
+                  size="xs"
+                  class="ml-1"
+                >
+                  Open to mentor
+                </UBadge>
+                <p v-if="r.pbj_notes" class="mt-1 text-gray-500">{{ r.pbj_notes }}</p>
+                <span
+                  v-if="
+                    !r.pbj_category &&
+                    !r.pbj_registered &&
+                    !r.open_to_mentor &&
+                    !r.pbj_notes
+                  "
+                  class="text-gray-400"
+                  >—</span
+                >
+              </td>
               <td v-if="isVisible('zone')" class="px-3 py-2">{{ r.zone_name ?? '—' }}</td>
               <td v-if="isVisible('branch')" class="px-3 py-2">
                 {{ r.branch_name ?? '—' }}
@@ -479,7 +572,10 @@ async function save(): Promise<void> {
             ><USelect v-model="form.status" :items="statusOptions" class="w-full"
           /></UFormField>
         </div>
-        <div class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+        <div
+          v-if="form.track === 'career' || form.track === 'both'"
+          class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+        >
           <h3 class="mb-2 text-sm font-semibold">Career pathways</h3>
           <div class="grid gap-3 sm:grid-cols-2">
             <UFormField label="Career interest"
@@ -526,7 +622,10 @@ async function save(): Promise<void> {
             </div>
           </div>
         </div>
-        <div class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+        <div
+          v-if="form.track === 'entrepreneur' || form.track === 'both'"
+          class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+        >
           <h3 class="mb-2 text-sm font-semibold">Entrepreneurship</h3>
           <div class="grid gap-3 sm:grid-cols-2">
             <UFormField label="Business name"
@@ -561,6 +660,43 @@ async function save(): Promise<void> {
             <UFormField label="Notes" class="sm:col-span-2"
               ><UInput v-model="form.notes" class="w-full"
             /></UFormField>
+          </div>
+        </div>
+        <div class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+          <h3 class="mb-1 text-sm font-semibold">PBJ-Care initiative</h3>
+          <p class="mb-2 text-xs text-gray-500">
+            Professionals, Business Owners &amp; Job Seekers Care Initiative registration
+            and mentoring support.
+          </p>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="PBJ category">
+              <USelect
+                v-model="form.pbj_category"
+                :items="pbjCategoryOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <div class="flex flex-wrap items-center gap-5 pt-5">
+              <label class="flex items-center gap-2 text-sm">
+                <input
+                  v-model="form.pbj_registered"
+                  type="checkbox"
+                  class="size-4 accent-primary-600"
+                />
+                PBJ-Care registered
+              </label>
+              <label class="flex items-center gap-2 text-sm">
+                <input
+                  v-model="form.open_to_mentor"
+                  type="checkbox"
+                  class="size-4 accent-primary-600"
+                />
+                Open to mentor others
+              </label>
+            </div>
+            <UFormField label="PBJ-Care notes" class="sm:col-span-2">
+              <UInput v-model="form.pbj_notes" class="w-full" />
+            </UFormField>
           </div>
         </div>
         <UAlert
