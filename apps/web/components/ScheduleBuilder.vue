@@ -154,7 +154,7 @@ function submitSessionModal(): void {
 const sessionSaving = ref(false)
 const sessionError = ref('')
 /** Portal schedule views: table first, day-grouped cards, or a Kanban of venues. */
-type ScheduleView = 'table' | 'list' | 'kanban'
+type ScheduleView = 'table' | 'list' | 'kanban' | 'timeline'
 const scheduleView = ref<ScheduleView>('table')
 const kanbanDay = ref('')
 const collapsedDays = ref<string[]>([])
@@ -759,6 +759,14 @@ onMounted(() => {
           label="Kanban"
           @click="scheduleView = 'kanban'"
         />
+        <UButton
+          size="sm"
+          :color="scheduleView === 'timeline' ? 'primary' : 'neutral'"
+          :variant="scheduleView === 'timeline' ? 'solid' : 'outline'"
+          icon="i-lucide-clock"
+          label="Timeline"
+          @click="scheduleView = 'timeline'"
+        />
         <USelectMenu
           v-if="scheduleView === 'kanban'"
           v-model="kanbanDay"
@@ -848,6 +856,104 @@ onMounted(() => {
           No sessions on this day yet.
         </p>
       </div>
+      <template v-if="scheduleView === 'timeline'">
+        <div class="space-y-6">
+          <section
+            v-for="[day, daySessions] in sessionsByDay"
+            :key="`timeline-${day}`"
+            class="space-y-2"
+          >
+            <h3
+              class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+            >
+              {{ scheduleDayLabel(day) }}
+            </h3>
+            <div
+              class="relative ml-2 border-l-2 border-gray-200 pl-4 dark:border-gray-800"
+            >
+              <article
+                v-for="session in daySessions"
+                :key="`timeline-${session.id}`"
+                class="relative pb-4 last:pb-0"
+              >
+                <span
+                  class="absolute -left-[1.45rem] top-4 size-3 rounded-full border-2 border-white bg-primary-600 ring-2 ring-primary-100 dark:border-gray-900 dark:ring-primary-950"
+                  aria-hidden="true"
+                />
+                <div class="flex gap-3">
+                  <div
+                    class="w-20 shrink-0 pt-3 text-right text-xs tabular-nums text-gray-600 dark:text-gray-300"
+                  >
+                    <p class="font-semibold">
+                      {{ session.start_time ? session.start_time.slice(0, 5) : '—' }}
+                    </p>
+                    <p v-if="session.end_time" class="text-[11px] text-gray-400">
+                      {{ session.end_time.slice(0, 5) }}
+                    </p>
+                  </div>
+                  <div
+                    class="min-w-0 flex-1 rounded-xl border border-gray-200 bg-white p-3 shadow-xs dark:border-gray-800 dark:bg-gray-900"
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h4 class="text-sm font-semibold">{{ session.session_name }}</h4>
+                      <UBadge color="neutral" variant="subtle" size="xs">
+                        {{ sessionTypeLabel(session.session_type) }}
+                      </UBadge>
+                      <UBadge
+                        v-if="!session.public_visible"
+                        color="warning"
+                        variant="subtle"
+                        size="xs"
+                      >
+                        Hidden
+                      </UBadge>
+                      <UBadge
+                        v-if="session.requires_checkout"
+                        color="neutral"
+                        variant="subtle"
+                        size="xs"
+                      >
+                        Check-out
+                      </UBadge>
+                    </div>
+                    <div
+                      v-if="session.venue || session.join_url"
+                      class="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500"
+                    >
+                      <span v-if="session.venue" class="inline-flex items-center gap-1">
+                        <UIcon name="i-lucide-map-pin" class="size-3.5" />
+                        {{ session.venue }}
+                      </span>
+                      <a
+                        v-if="session.join_url"
+                        :href="session.join_url"
+                        target="_blank"
+                        rel="noopener"
+                        class="inline-flex items-center gap-1 text-primary-600 hover:underline"
+                      >
+                        <UIcon name="i-lucide-link" class="size-3.5" />
+                        Join link
+                      </a>
+                    </div>
+                    <p
+                      v-if="sessionSpeakerNames(session)"
+                      class="mt-1 text-xs font-medium text-primary-700 dark:text-primary-300"
+                    >
+                      {{ sessionSpeakerNames(session) }}
+                    </p>
+                    <p
+                      v-if="session.summary"
+                      class="mt-1 whitespace-pre-line text-xs text-gray-600 dark:text-gray-400"
+                    >
+                      {{ session.summary }}
+                    </p>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+        </div>
+      </template>
       <template v-if="scheduleView === 'list'">
         <div v-for="[day, daySessions] in sessionsByDay" :key="day" class="space-y-3">
           <button

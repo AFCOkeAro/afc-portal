@@ -2253,6 +2253,66 @@ const registrationStatusLabel: Record<string, string> = {
   no_show: 'No show',
 }
 
+function registrationEmailSent(registration: RegistrationRow): boolean {
+  return Boolean(
+    (registration as unknown as Record<string, unknown>).ticket_email_sent_at,
+  )
+}
+function registrationWhatsappSent(registration: RegistrationRow): boolean {
+  return Boolean(
+    (registration as unknown as Record<string, unknown>).ticket_whatsapp_sent_at,
+  )
+}
+const checkingInRegistrationId = ref<string | null>(null)
+const registrationActionMessage = ref('')
+const registrationActionError = ref('')
+
+function registrationMenuItems(registration: RegistrationRow) {
+  return [
+    [
+      {
+        label: 'Send ticket',
+        icon: 'i-lucide-send',
+        onSelect: () => {
+          sendingRegistration.value = registration
+        },
+      },
+      {
+        label: 'Manage registration',
+        icon: 'i-lucide-settings',
+        onSelect: () => {
+          managingRegistration.value = registration
+        },
+      },
+    ],
+  ]
+}
+
+async function manualCheckIn(registration: RegistrationRow): Promise<void> {
+  if (!canUpdateRegistrations.value || checkingInRegistrationId.value) return
+  registrationActionMessage.value = ''
+  registrationActionError.value = ''
+  checkingInRegistrationId.value = registration.id
+  try {
+    const result = await api.post<{
+      data: Record<string, unknown>
+      meta: { already?: boolean }
+    }>(`/api/events/${id}/check-in`, {
+      registration_id: registration.id,
+      accommodation_needed: false,
+    })
+    registrationActionMessage.value = result.meta?.already
+      ? `${registration.person_name ?? 'Registrant'} is already checked in.`
+      : `${registration.person_name ?? 'Registrant'} checked in manually.`
+    await Promise.all([refresh(), loadRollups()])
+  } catch (cause) {
+    registrationActionError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not check in that person.'
+  } finally {
+    checkingInRegistrationId.value = null
+  }
+}
+
 async function updateSelectedStatus(): Promise<void> {
   const ids = [...selectedRegs.value]
   if (ids.length === 0) return
@@ -5039,6 +5099,21 @@ watch(
           </p>
 
           <UAlert
+            v-if="registrationActionError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Check-in failed"
+            :description="registrationActionError"
+          />
+          <UAlert
+            v-if="registrationActionMessage"
+            class="mt-3"
+            color="success"
+            variant="subtle"
+            :title="registrationActionMessage"
+          />
+          <UAlert
             v-if="!canReadRegistrations"
             class="mt-3"
             color="warning"
@@ -5061,7 +5136,42 @@ watch(
               >
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
-                    <p class="truncate font-medium">{{ registration.person_name }}</p>
+                    <div class="flex items-center gap-1.5">
+                      <p class="truncate font-medium">{{ registration.person_name }}</p>
+                      <span
+                        class="inline-flex shrink-0 items-center gap-1"
+                        aria-label="Ticket delivery status"
+                      >
+                        <UIcon
+                          name="i-lucide-mail"
+                          class="size-3.5"
+                          :class="
+                            registrationEmailSent(registration)
+                              ? 'text-emerald-600'
+                              : 'text-red-500'
+                          "
+                          :title="
+                            registrationEmailSent(registration)
+                              ? 'Ticket email sent'
+                              : 'Ticket email not sent'
+                          "
+                        />
+                        <UIcon
+                          name="i-lucide-message-circle"
+                          class="size-3.5"
+                          :class="
+                            registrationWhatsappSent(registration)
+                              ? 'text-emerald-600'
+                              : 'text-red-500'
+                          "
+                          :title="
+                            registrationWhatsappSent(registration)
+                              ? 'WhatsApp ticket sent'
+                              : 'WhatsApp ticket not sent'
+                          "
+                        />
+                      </span>
+                    </div>
                     <p class="truncate text-xs text-gray-500">
                       {{ registration.ticket_code || 'No ticket code' }} ·
                       {{ registration.email || 'no email' }}
@@ -5108,22 +5218,43 @@ watch(
                   {{ registration.phone || 'No phone' }} ·
                   {{ branchNameOf(registration.branch) ?? 'Area-wide' }}
                 </p>
-                <div v-if="canUpdateRegistrations" class="mt-2 flex gap-2">
+                <div
+                  v-if="canUpdateRegistrations"
+                  class="mt-2 flex flex-wrap items-center gap-1.5"
+                >
                   <UButton
+                    v-if="
+                      registration.registration_status !== 'attended' &&
+                      registration.registration_status !== 'cancelled'
+                    "
                     size="xs"
-                    color="neutral"
-                    variant="outline"
-                    label="Send"
-                    icon="i-lucide-send"
-                    @click="sendingRegistration = registration"
+                    color="success"
+                    variant="soft"
+                    icon="i-lucide-user-check"
+                    label="Check in"
+                    :loading="checkingInRegistrationId === registration.id"
+                    @click="manualCheckIn(registration)"
                   />
-                  <UButton
+                  <UBadge
+                    v-else-if="registration.registration_status === 'attended'"
+                    color="success"
+                    variant="subtle"
                     size="xs"
-                    color="neutral"
-                    variant="outline"
-                    label="Manage"
-                    @click="managingRegistration = registration"
-                  />
+                  >
+                    Checked in
+                  </UBadge>
+                  <UDropdownMenu
+                    :items="registrationMenuItems(registration)"
+                    :content="{ align: 'end' }"
+                  >
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-ellipsis-vertical"
+                      aria-label="Registration actions"
+                    />
+                  </UDropdownMenu>
                 </div>
               </div>
             </div>
@@ -5178,16 +5309,6 @@ watch(
                       header-class="hidden lg:table-cell"
                       @sort="toggleRegSort"
                     />
-                    <th
-                      class="hidden px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-gray-500 xl:table-cell dark:text-gray-400"
-                    >
-                      Confirmed
-                    </th>
-                    <th
-                      class="hidden px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-gray-500 xl:table-cell dark:text-gray-400"
-                    >
-                      Confirmed
-                    </th>
                     <SortableTh
                       label="Type"
                       sort-key="participant_category"
@@ -5220,7 +5341,42 @@ watch(
                       {{ registration.ticket_code || '—' }}
                     </td>
                     <td class="px-3 py-3">
-                      <p class="font-medium">{{ registration.person_name }}</p>
+                      <div class="flex items-center gap-1.5">
+                        <p class="font-medium">{{ registration.person_name }}</p>
+                        <span
+                          class="inline-flex shrink-0 items-center gap-1"
+                          aria-label="Ticket delivery status"
+                        >
+                          <UIcon
+                            name="i-lucide-mail"
+                            class="size-3.5"
+                            :class="
+                              registrationEmailSent(registration)
+                                ? 'text-emerald-600'
+                                : 'text-red-500'
+                            "
+                            :title="
+                              registrationEmailSent(registration)
+                                ? 'Ticket email sent'
+                                : 'Ticket email not sent'
+                            "
+                          />
+                          <UIcon
+                            name="i-lucide-message-circle"
+                            class="size-3.5"
+                            :class="
+                              registrationWhatsappSent(registration)
+                                ? 'text-emerald-600'
+                                : 'text-red-500'
+                            "
+                            :title="
+                              registrationWhatsappSent(registration)
+                                ? 'WhatsApp ticket sent'
+                                : 'WhatsApp ticket not sent'
+                            "
+                          />
+                        </span>
+                      </div>
                       <p class="text-xs text-gray-500">{{ registration.email || '' }}</p>
                     </td>
                     <td
@@ -5237,123 +5393,6 @@ watch(
                       class="hidden px-3 py-3 text-gray-600 dark:text-gray-300 lg:table-cell"
                     >
                       {{ formatDay(registration.created_at) }}
-                    </td>
-                    <td class="hidden px-3 py-3 xl:table-cell">
-                      <div
-                        class="flex flex-wrap gap-1"
-                        aria-label="Confirmation receipts"
-                      >
-                        <UBadge
-                          v-if="
-                            (registration as unknown as Record<string, unknown>)
-                              .ticket_email_sent_at
-                          "
-                          color="success"
-                          variant="subtle"
-                          title="Registration email received"
-                        >
-                          &#9993; Email
-                        </UBadge>
-                        <UBadge
-                          v-if="
-                            (registration as unknown as Record<string, unknown>)
-                              .ticket_whatsapp_sent_at
-                          "
-                          color="success"
-                          variant="subtle"
-                          title="WhatsApp ticket received"
-                        >
-                          &#9742; WhatsApp
-                        </UBadge>
-                        <span
-                          v-if="
-                            !(registration as unknown as Record<string, unknown>)
-                              .ticket_email_sent_at &&
-                            !(registration as unknown as Record<string, unknown>)
-                              .ticket_whatsapp_sent_at
-                          "
-                          class="text-xs text-gray-400"
-                          >&mdash;</span
-                        >
-                      </div>
-                    </td>
-                    <td class="hidden px-3 py-3 xl:table-cell">
-                      <div
-                        class="flex flex-wrap gap-1"
-                        aria-label="Confirmation receipts"
-                      >
-                        <UBadge
-                          v-if="
-                            (registration as unknown as Record<string, unknown>)
-                              .ticket_email_sent_at
-                          "
-                          color="success"
-                          variant="subtle"
-                          title="Registration email received"
-                        >
-                          &#9993; Email
-                        </UBadge>
-                        <UBadge
-                          v-if="
-                            (registration as unknown as Record<string, unknown>)
-                              .ticket_whatsapp_sent_at
-                          "
-                          color="success"
-                          variant="subtle"
-                          title="WhatsApp ticket received"
-                        >
-                          &#9742; WhatsApp
-                        </UBadge>
-                        <span
-                          v-if="
-                            !(registration as unknown as Record<string, unknown>)
-                              .ticket_email_sent_at &&
-                            !(registration as unknown as Record<string, unknown>)
-                              .ticket_whatsapp_sent_at
-                          "
-                          class="text-xs text-gray-400"
-                          >&mdash;</span
-                        >
-                      </div>
-                    </td>
-                    <td class="hidden px-3 py-3 xl:table-cell">
-                      <div
-                        class="flex flex-wrap gap-1"
-                        aria-label="Confirmation receipts"
-                      >
-                        <UBadge
-                          v-if="
-                            (registration as unknown as Record<string, unknown>)
-                              .ticket_email_sent_at
-                          "
-                          color="success"
-                          variant="subtle"
-                          title="Registration email received"
-                        >
-                          ✉ Email
-                        </UBadge>
-                        <UBadge
-                          v-if="
-                            (registration as unknown as Record<string, unknown>)
-                              .ticket_whatsapp_sent_at
-                          "
-                          color="success"
-                          variant="subtle"
-                          title="WhatsApp ticket received"
-                        >
-                          ✆ WhatsApp
-                        </UBadge>
-                        <span
-                          v-if="
-                            !(registration as unknown as Record<string, unknown>)
-                              .ticket_email_sent_at &&
-                            !(registration as unknown as Record<string, unknown>)
-                              .ticket_whatsapp_sent_at
-                          "
-                          class="text-xs text-gray-400"
-                          >—</span
-                        >
-                      </div>
                     </td>
                     <td class="px-3 py-3">
                       <div class="flex flex-wrap gap-1">
@@ -5395,22 +5434,40 @@ watch(
                       </UBadge>
                     </td>
                     <td v-if="canUpdateRegistrations" class="px-3 py-3 text-right">
-                      <div class="flex justify-end gap-1">
+                      <div class="flex items-center justify-end gap-1">
                         <UButton
+                          v-if="
+                            registration.registration_status !== 'attended' &&
+                            registration.registration_status !== 'cancelled'
+                          "
                           size="xs"
-                          color="neutral"
-                          variant="ghost"
-                          label="Send"
-                          icon="i-lucide-send"
-                          @click="sendingRegistration = registration"
+                          color="success"
+                          variant="soft"
+                          icon="i-lucide-user-check"
+                          label="Check in"
+                          :loading="checkingInRegistrationId === registration.id"
+                          @click="manualCheckIn(registration)"
                         />
-                        <UButton
+                        <UBadge
+                          v-else-if="registration.registration_status === 'attended'"
+                          color="success"
+                          variant="subtle"
                           size="xs"
-                          color="neutral"
-                          variant="ghost"
-                          label="Manage"
-                          @click="managingRegistration = registration"
-                        />
+                        >
+                          Checked in
+                        </UBadge>
+                        <UDropdownMenu
+                          :items="registrationMenuItems(registration)"
+                          :content="{ align: 'end' }"
+                        >
+                          <UButton
+                            size="xs"
+                            color="neutral"
+                            variant="ghost"
+                            icon="i-lucide-ellipsis-vertical"
+                            aria-label="Registration actions"
+                          />
+                        </UDropdownMenu>
                       </div>
                     </td>
                   </tr>

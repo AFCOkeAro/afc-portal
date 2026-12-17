@@ -82,6 +82,32 @@ function formatMonth(value: string): string {
     : date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
 }
 const monthFilter = ref(monthValue())
+const latestReportMonth = computed(() => {
+  const months = rows.value
+    .map((row: ReportRow) => String(row.report_month).slice(0, 7))
+    .filter(Boolean)
+  return months.sort().at(-1) ?? ''
+})
+let monthDefaultApplied = false
+watch(
+  [rows, pending],
+  ([list, isLoading]: [ReportRow[], boolean]) => {
+    if (monthDefaultApplied || isLoading) return
+    if (!list.length) {
+      monthDefaultApplied = true
+      return
+    }
+    const current = monthValue()
+    if (
+      !list.some((row: ReportRow) => String(row.report_month).startsWith(current)) &&
+      latestReportMonth.value
+    ) {
+      monthFilter.value = latestReportMonth.value
+    }
+    monthDefaultApplied = true
+  },
+  { immediate: true },
+)
 const branchFilter = ref('all')
 const statusFilter = ref('all')
 const statusOptions = [
