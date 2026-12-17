@@ -25,10 +25,10 @@ BEGIN
   INSERT INTO zones (area, name, code) VALUES (v_area,'Test WF Zone','TEST-YWFZ-0200') RETURNING id INTO v_zone;
   INSERT INTO branches (zone, area, name, code) VALUES (v_zone,v_area,'Test WF Branch','TEST-YWFB-0200') RETURNING id INTO v_branch;
   INSERT INTO people (first_name, last_name, waec_subjects, utme_subjects)
-    VALUES ('Workflow', 'Tester', ARRAY['English Language','Mathematics'], ARRAY['Use of English'])
+    VALUES ('Workflow', 'Tester', '["English Language","Mathematics"]'::jsonb, '["Use of English"]'::jsonb)
     RETURNING id INTO v_person;
   PERFORM test_support.assert_true(
-    (SELECT waec_subjects FROM people WHERE id=v_person) @> ARRAY['Mathematics'],
+    (SELECT waec_subjects FROM people WHERE id=v_person) @> '["Mathematics"]'::jsonb,
     'youth_workflow', 'WAEC subjects write');
   INSERT INTO coaching_programmes (name, exam, year)
     VALUES ('Both exam programme', 'both', 2027) RETURNING id INTO v_prog;
@@ -36,14 +36,14 @@ BEGIN
     'INSERT INTO coaching_programmes (name, exam) VALUES (''Bad'', ''teleported'')',
     '23514', 'youth_workflow', 'unknown programme exam refused');
   INSERT INTO coaching_facilitators (person, programme, subject, subjects, all_subjects)
-    VALUES (v_person, v_prog, 'English Language', ARRAY['English Language','Mathematics'], false);
+    VALUES (v_person, v_prog, 'English Language', '["English Language","Mathematics"]'::jsonb, false);
   PERFORM test_support.assert_true(
-    (SELECT subjects FROM coaching_facilitators WHERE person=v_person AND programme=v_prog) @> ARRAY['Mathematics'],
+    (SELECT subjects FROM coaching_facilitators WHERE person=v_person AND programme=v_prog) @> '["Mathematics"]'::jsonb,
     'youth_workflow', 'facilitator multi-subjects write');
   INSERT INTO coaching_students (programme, person, subjects)
-    VALUES (v_prog, v_person, ARRAY['English Language']) RETURNING id INTO v_profile;
+    VALUES (v_prog, v_person, '["English Language"]'::jsonb) RETURNING id INTO v_profile;
   PERFORM test_support.assert_true(
-    (SELECT subjects FROM coaching_students WHERE id=v_profile) = ARRAY['English Language'],
+    (SELECT subjects FROM coaching_students WHERE id=v_profile) = '["English Language"]'::jsonb,
     'youth_workflow', 'coaching student subjects write');
   DELETE FROM coaching_students WHERE id=v_profile;
   INSERT INTO youth_profiles (person, branch, zone, checklist_year)

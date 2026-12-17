@@ -52,10 +52,30 @@ COMMENT ON TABLE youth_checklist_history IS
 GRANT SELECT, INSERT, UPDATE, DELETE ON youth_checklist_templates, youth_checklist_history TO directus_app;
 REVOKE ALL ON youth_checklist_templates, youth_checklist_history FROM PUBLIC;
 
+-- Directus sends JS arrays for jsonb fields (a text[] column expects a
+-- Postgres array literal). Convert any earlier text[] draft columns first.
+DO $$
+DECLARE col record;
+BEGIN
+  FOR col IN
+    SELECT table_name, column_name
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND data_type = 'ARRAY'
+      AND ((table_name = 'people' AND column_name IN ('waec_subjects', 'utme_subjects'))
+        OR (table_name = 'coaching_facilitators' AND column_name = 'subjects')
+        OR (table_name = 'coaching_students' AND column_name = 'subjects'))
+  LOOP
+    EXECUTE format('ALTER TABLE %I ALTER COLUMN %I DROP DEFAULT', col.table_name, col.column_name);
+    EXECUTE format('ALTER TABLE %I ALTER COLUMN %I TYPE jsonb USING to_jsonb(%I)', col.table_name, col.column_name, col.column_name);
+    EXECUTE format('ALTER TABLE %I ALTER COLUMN %I SET DEFAULT ''[]''::jsonb', col.table_name, col.column_name);
+  END LOOP;
+END $$;
+
 -- 3. School-leaver WAEC/UTME subject choices on people.
 ALTER TABLE people
-  ADD COLUMN IF NOT EXISTS waec_subjects text[] NOT NULL DEFAULT '{}'::text[],
-  ADD COLUMN IF NOT EXISTS utme_subjects text[] NOT NULL DEFAULT '{}'::text[];
+  ADD COLUMN IF NOT EXISTS waec_subjects jsonb NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS utme_subjects jsonb NOT NULL DEFAULT '[]'::jsonb;
 GRANT SELECT (waec_subjects, utme_subjects),
       INSERT (waec_subjects, utme_subjects),
       UPDATE (waec_subjects, utme_subjects)
@@ -71,16 +91,16 @@ SET exam = 'both'
 WHERE exam = 'waec' AND name ILIKE '%UTME%';
 
 ALTER TABLE coaching_facilitators
-  ADD COLUMN IF NOT EXISTS subjects text[] NOT NULL DEFAULT '{}'::text[],
+  ADD COLUMN IF NOT EXISTS subjects jsonb NOT NULL DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS all_subjects boolean NOT NULL DEFAULT false;
 UPDATE coaching_facilitators
-SET subjects = ARRAY[subject]
-WHERE subject IS NOT NULL AND btrim(subject) <> '' AND cardinality(subjects) = 0;
+SET subjects = jsonb_build_array(subject)
+WHERE subject IS NOT NULL AND btrim(subject) <> '' AND subjects = '[]'::jsonb;
 GRANT SELECT (subjects, all_subjects), INSERT (subjects, all_subjects), UPDATE (subjects, all_subjects)
   ON coaching_facilitators TO directus_app;
 
 ALTER TABLE coaching_students
-  ADD COLUMN IF NOT EXISTS subjects text[] NOT NULL DEFAULT '{}'::text[];
+  ADD COLUMN IF NOT EXISTS subjects jsonb NOT NULL DEFAULT '[]'::jsonb;
 GRANT SELECT (subjects), INSERT (subjects), UPDATE (subjects)
   ON coaching_students TO directus_app;
 
