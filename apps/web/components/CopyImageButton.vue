@@ -57,17 +57,48 @@ function normalizeClone(node: HTMLElement): { clone: HTMLElement; cleanup: () =>
       cssText += `${prop}:${value};`
     }
     el.setAttribute('style', cssText)
+    // Copy-as-image must show the whole section, never a scroll viewport.
+    // Expand scroll containers and remove clipping/scrollbars in the clone so
+    // the captured image has every row and column visible.
+    const overflowX = computed.overflowX
+    const overflowY = computed.overflowY
+    if (
+      orig === node ||
+      /(auto|scroll)/.test(overflowX) ||
+      /(auto|scroll)/.test(overflowY) ||
+      orig.scrollWidth > orig.clientWidth + 1 ||
+      orig.scrollHeight > orig.clientHeight + 1
+    ) {
+      el.style.setProperty('overflow', 'visible', 'important')
+      el.style.setProperty('overflow-x', 'visible', 'important')
+      el.style.setProperty('overflow-y', 'visible', 'important')
+      el.style.setProperty('max-height', 'none', 'important')
+      if (orig !== node) el.style.setProperty('height', 'auto', 'important')
+      el.scrollTop = 0
+      el.scrollLeft = 0
+    }
   })
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;left:-9999px;top:0;z-index:-1;'
   host.appendChild(clone)
   document.body.appendChild(host)
+  // Let the clone grow to the full table/content width so wide register tables
+  // are captured completely instead of clipped at the card width.
+  const rect = clone.getBoundingClientRect()
+  const contentWidth = Math.max(clone.scrollWidth, rect.width)
+  if (Number.isFinite(contentWidth) && contentWidth > 0) {
+    clone.style.setProperty('width', `${Math.ceil(contentWidth)}px`, 'important')
+    clone.style.setProperty('max-width', 'none', 'important')
+  }
+  const contentHeight = Math.max(clone.scrollHeight, rect.height)
+  if (Number.isFinite(contentHeight) && contentHeight > 0) {
+    clone.style.setProperty('height', `${Math.ceil(contentHeight)}px`, 'important')
+  }
   return {
     clone,
     cleanup: () => host.remove(),
   }
 }
-
 function dataUrlToBlob(dataUrl: string): Blob {
   const comma = dataUrl.indexOf(',')
   const head = dataUrl.slice(0, comma)
@@ -80,15 +111,13 @@ function dataUrlToBlob(dataUrl: string): Blob {
 
 async function renderPng(node: HTMLElement): Promise<string> {
   const { toPng } = await import('html-to-image')
+  const { clone, cleanup } = normalizeClone(node)
   try {
-    return await toPng(node, { cacheBust: false, pixelRatio: 2, skipFonts: true })
+    return await toPng(clone, { cacheBust: false, pixelRatio: 2, skipFonts: true })
   } catch {
-    const { clone, cleanup } = normalizeClone(node)
-    try {
-      return await toPng(clone, { cacheBust: false, pixelRatio: 2, skipFonts: true })
-    } finally {
-      cleanup()
-    }
+    return await toPng(node, { cacheBust: false, pixelRatio: 2, skipFonts: true })
+  } finally {
+    cleanup()
   }
 }
 
