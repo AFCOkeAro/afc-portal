@@ -139,9 +139,10 @@ export async function resolvePersonPlacement(
     }
   }
   const name =
-    String(person.preferred_name ?? '').trim() ||
-    [person.first_name, person.last_name].filter(Boolean).join(' ').trim() ||
-    'Unnamed youth'
+    [person.last_name, person.preferred_name || person.first_name]
+      .filter(Boolean)
+      .join(' ')
+      .trim() || 'Unnamed youth'
   return { branch: branchId, zone: zoneId, name }
 }
 
@@ -171,11 +172,53 @@ export async function loadPersonNames(
     }).catch(() => ({ data: [] }))
     for (const row of res.data ?? []) {
       const name =
-        String(row.preferred_name ?? '').trim() ||
-        [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
-        'Unnamed youth'
+        [row.last_name, row.preferred_name || row.first_name]
+          .filter(Boolean)
+          .join(' ')
+          .trim() || 'Unnamed youth'
       names.set(String(row.id), name)
     }
   }
   return names
+}
+
+export async function sessionPersonProfile(
+  event: H3Event,
+  scope: PortalScope,
+  token: string,
+): Promise<{ name: string; phone: string | null }> {
+  const personId = scope.session.user.personId
+  if (personId) {
+    const res = await directusFetch<{
+      data: {
+        first_name?: string | null
+        last_name?: string | null
+        preferred_name?: string | null
+        phone?: string | null
+      } | null
+    }>(event, `/items/people/${personId}`, {
+      accessToken: token,
+      query: { fields: 'first_name,last_name,preferred_name,phone' },
+    }).catch(() => ({ data: null }))
+    if (res.data) {
+      const name =
+        [res.data.last_name, res.data.preferred_name || res.data.first_name]
+          .filter(Boolean)
+          .join(' ')
+          .trim() || String(scope.session.user.firstName ?? '').trim()
+      if (name) {
+        return {
+          name,
+          phone:
+            typeof res.data.phone === 'string' && res.data.phone ? res.data.phone : null,
+        }
+      }
+    }
+  }
+  return {
+    name:
+      String(scope.session.user.firstName ?? '').trim() ||
+      String(scope.session.user.email ?? 'Portal user'),
+    phone: null,
+  }
 }

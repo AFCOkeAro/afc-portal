@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { POST_TERTIARY_STATUS_LABELS } from '@afc/shared'
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -224,7 +224,7 @@ async function saveEdit(): Promise<void> {
       title="Graduate tracker"
       description="Graduates who completed their one-year NYSC service, plus post-graduate study and AFCMF handshake. Active Corps members (awaiting call-up, not deployed, deployed, serving, exempt) are on the Corps Member tab."
     />
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/graduates" />
 
     <UAlert

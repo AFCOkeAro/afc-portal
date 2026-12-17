@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -135,7 +135,7 @@ async function save(): Promise<void> {
         <UButton icon="i-lucide-plus" label="Add quarter" @click="openCreate" />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/book-club" />
+    <YouthHubTabs />
 
     <div class="mb-4 grid grid-cols-3 gap-3">
       <StatCard label="Quarters" :value="stats.quarters" />

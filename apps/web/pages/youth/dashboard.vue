@@ -1,148 +1,370 @@
 <script setup lang="ts">
 /**
- * Youth dashboard (hub tab 1): teenagers (campus) + youth profiles.
+ * Youth dashboard: all Youth modules at a glance — Secretariat, Academics,
+ * Initiatives — with drill-down cards to every register.
  */
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 
-interface PaginatedResponse {
-  data: Record<string, unknown>[]
-  meta?: { total?: number }
-}
-async function countOf(url: string): Promise<number | null> {
+async function getOr<T>(
+  path: string,
+  fallback: T,
+  query?: Record<string, unknown>,
+): Promise<T> {
   try {
-    const res = await api.get<PaginatedResponse>(url, { query: { page: 1, limit: 1 } })
-    return typeof res.meta?.total === 'number' ? res.meta.total : null
+    return await api.get<T>(path, query ? { query } : undefined)
   } catch {
-    return null
+    return fallback
   }
 }
-
-const { data: counts } = await useAsyncData('youth-dashboard-counts', async () => ({
-  programmes: await countOf('/api/campus/programmes'),
-  students: await countOf('/api/campus/students'),
-  youth: await countOf('/api/youth'),
-}))
-
-const composition = computed(() => [
-  {
-    label: 'Programmes',
-    value: counts.value?.programmes ?? 0,
-    accent: 'violet' as const,
-  },
-  { label: 'Students', value: counts.value?.students ?? 0, accent: 'blue' as const },
-  { label: 'Youth profiles', value: counts.value?.youth ?? 0, accent: 'green' as const },
-])
-
-async function recent(url: string) {
-  try {
-    return await api.get<PaginatedResponse>(url, {
-      query: { page: 1, limit: 5, sort: '-created_at' },
-    })
-  } catch {
-    return { data: [] as Record<string, unknown>[] }
-  }
+interface ReportRow {
+  report_month: string
+  branch: string
+  status: string
+  youth_attendance_total: number
+  prayer_attendance_total: number
 }
-const { data: recentStudents } = await useAsyncData('youth-dashboard-students', () =>
-  recent('/api/campus/students'),
-)
-const { data: recentYouth } = await useAsyncData('youth-dashboard-youth', () =>
-  recent('/api/youth'),
-)
+interface ProgramRow {
+  attendance_count: number
+  souls_won: number
+  status: string
+}
+interface CareerRow {
+  track: string
+  mentorship_needed: boolean
+  status: string
+}
+interface MindshiftRow {
+  month: string
+  feedback_count?: number
+  feedback_avg?: number | null
+  attendance_count: number
+}
+interface BookRow {
+  status: string
+  attendance_count: number
+}
+interface CampusRow {
+  status: string
+  attendance_count: number
+}
+interface DigitalRow {
+  status: string
+  laptop_lent: boolean
+}
+interface PurseAccount {
+  balance: number
+}
+interface CoverageSummary {
+  total: number
+  covered: number
+  missing: number
+  full: number
+  partial: number
+}
+
+const { data, pending } = await useAsyncData('youth-dashboard-full', async () => {
+  const [
+    youth,
+    officers,
+    coverage,
+    careers,
+    mindshift,
+    bookClub,
+    campusForum,
+    digitalSkills,
+    reports,
+    programs,
+    purse,
+    trackers,
+  ] = await Promise.all([
+    getOr<{ meta?: { total?: number } }>(
+      '/api/youth',
+      { meta: { total: 0 } },
+      { limit: 1 },
+    ),
+    getOr<{ meta?: { total?: number } }>(
+      '/api/youth/officers',
+      { meta: { total: 0 } },
+      { limit: 1 },
+    ),
+    getOr<{ data?: { summary?: { branches: CoverageSummary; zones: CoverageSummary } } }>(
+      '/api/youth/officers/coverage',
+      {},
+    ),
+    getOr<{ data?: CareerRow[] }>('/api/youth/careers', { data: [] }),
+    getOr<{ data?: MindshiftRow[] }>('/api/youth/mindshift', { data: [] }),
+    getOr<{ data?: BookRow[] }>('/api/youth/book-club', { data: [] }),
+    getOr<{ data?: CampusRow[]; meta?: { students?: unknown[] } }>(
+      '/api/youth/campus-forum',
+      {
+        data: [],
+        meta: { students: [] },
+      },
+    ),
+    getOr<{ data?: DigitalRow[] }>('/api/youth/digital-skills', { data: [] }),
+    getOr<{ data?: ReportRow[]; meta?: { branches?: unknown[] } }>(
+      '/api/youth/monthly-reports',
+      { data: [], meta: { branches: [] } },
+    ),
+    getOr<{ data?: ProgramRow[] }>('/api/youth/special-programs', { data: [] }),
+    getOr<{ data?: PurseAccount[] }>('/api/youth/purse/accounts', { data: [] }),
+    getOr<{
+      data?: {
+        secondary?: { total: number }
+        undergraduate?: { total: number }
+        graduates?: { total: number }
+        exams?: { resultsTotal: number }
+      }
+    }>('/api/youth/trackers/overview', {}),
+  ])
+  return {
+    youthTotal: youth.meta?.total ?? 0,
+    officerTotal: officers.meta?.total ?? 0,
+    coverage: coverage.data?.summary ?? null,
+    careers: careers.data ?? [],
+    mindshift: mindshift.data ?? [],
+    bookClub: bookClub.data ?? [],
+    campusSessions: campusForum.data ?? [],
+    campusStudents: campusForum.meta?.students ?? [],
+    digitalSkills: digitalSkills.data ?? [],
+    reports: reports.data ?? [],
+    reportBranches: reports.meta?.branches ?? [],
+    programs: programs.data ?? [],
+    purse: purse.data ?? [],
+    trackers: trackers.data ?? {},
+  }
+})
+
+const nowMonth = new Date().toISOString().slice(0, 7)
+const s = computed(() => data.value)
+const stats = computed(() => {
+  const v = s.value
+  if (!v) return null
+  const monthReports = v.reports.filter((r: ReportRow) =>
+    String(r.report_month).startsWith(nowMonth),
+  )
+  const reported = new Set(monthReports.map((r: ReportRow) => r.branch))
+  const missingBranches = Math.max(0, v.reportBranches.length - reported.size)
+  const youthAtt = monthReports.reduce(
+    (sum: number, r: ReportRow) =>
+      sum +
+      Number(r.youth_attendance_total || 0) +
+      Number(r.prayer_attendance_total || 0),
+    0,
+  )
+  const feedback = v.mindshift.reduce(
+    (acc: { count: number; sum: number }, m: MindshiftRow) => {
+      const count = Number(m.feedback_count || 0)
+      if (count > 0 && m.feedback_avg) {
+        acc.count += count
+        acc.sum += count * Number(m.feedback_avg)
+      }
+      return acc
+    },
+    { count: 0, sum: 0 },
+  )
+  return {
+    reportsThisMonth: monthReports.length,
+    missingBranches,
+    youthAttendanceMonth: youthAtt,
+    careers: v.careers.length,
+    careerTrack: v.careers.filter(
+      (c: CareerRow) => c.track === 'career' || c.track === 'both',
+    ).length,
+    entrepreneur: v.careers.filter(
+      (c: CareerRow) => c.track === 'entrepreneur' || c.track === 'both',
+    ).length,
+    mentorship: v.careers.filter((c: CareerRow) => c.mentorship_needed).length,
+    mindshiftMonths: v.mindshift.length,
+    mindshiftAttendance: v.mindshift.reduce(
+      (sum: number, m: MindshiftRow) => sum + Number(m.attendance_count || 0),
+      0,
+    ),
+    feedbackCount: feedback.count,
+    feedbackAvg: feedback.count > 0 ? (feedback.sum / feedback.count).toFixed(1) : '—',
+    bookQuarters: v.bookClub.length,
+    bookCompleted: v.bookClub.filter((b: BookRow) => b.status === 'completed').length,
+    campusSessions: v.campusSessions.length,
+    campusStudents: v.campusStudents.length,
+    digitalTotal: v.digitalSkills.length,
+    digitalActive: v.digitalSkills.filter(
+      (d: DigitalRow) => d.status === 'active' || d.status === 'enrolled',
+    ).length,
+    laptops: v.digitalSkills.filter((d: DigitalRow) => d.laptop_lent).length,
+    programs: v.programs.length,
+    programAttendance: v.programs.reduce(
+      (sum: number, p: ProgramRow) => sum + Number(p.attendance_count || 0),
+      0,
+    ),
+    programSouls: v.programs.reduce(
+      (sum: number, p: ProgramRow) => sum + Number(p.souls_won || 0),
+      0,
+    ),
+    purseAccounts: v.purse.length,
+    purseBalance: new Intl.NumberFormat('en-NG', {
+      style: 'currency',
+      currency: 'NGN',
+      maximumFractionDigits: 0,
+    }).format(
+      v.purse.reduce((sum: number, a: PurseAccount) => sum + Number(a.balance || 0), 0),
+    ),
+    branchCoverage: v.coverage?.branches.covered ?? 0,
+    branchTotal: v.coverage?.branches.total ?? 0,
+    branchMissing: v.coverage?.branches.missing ?? 0,
+    candidateTotal: v.trackers.secondary?.total ?? 0,
+    undergradTotal: v.trackers.undergraduate?.total ?? 0,
+    graduateTotal: v.trackers.graduates?.total ?? 0,
+    examResults: v.trackers.exams?.resultsTotal ?? 0,
+  }
+})
 </script>
 
 <template>
   <div>
     <PageHeader
       title="Youth dashboard"
-      description="Teenagers and youth profiles — the lists stay one tab away."
+      description="Everything in Youth at a glance — Secretariat, Academics and Initiatives."
     />
-    <SectionHubTabs group="youth" active="dashboard" />
+    <YouthHubTabs active="/youth/dashboard" />
 
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      <ScoreCard
-        label="Coaching programmes"
-        :value="counts?.programmes ?? '—'"
-        accent="violet"
-        to="/campus"
-      />
-      <ScoreCard
-        label="Campus students"
-        :value="counts?.students ?? '—'"
-        accent="blue"
-        to="/campus/students"
-      />
-      <ScoreCard
-        label="Youth profiles"
-        :value="counts?.youth ?? '—'"
-        accent="green"
-        to="/youth"
-      />
+    <div v-if="pending" class="flex justify-center py-10">
+      <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
+    <template v-else-if="stats">
+      <section class="mb-6">
+        <div class="mb-2 flex items-center gap-2">
+          <UIcon name="i-lucide-clipboard-list" class="size-4 text-primary-600" />
+          <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500">
+            1. Secretariat
+          </h2>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ScoreCard
+            label="Youth profiles"
+            :value="s?.youthTotal ?? 0"
+            accent="blue"
+            hint="Youth register in scope"
+            to="/youth"
+          />
+          <ScoreCard
+            label="Youth officers"
+            :value="s?.officerTotal ?? 0"
+            accent="violet"
+            :hint="`${stats.branchCoverage}/${stats.branchTotal} branches covered · ${stats.branchMissing} missing`"
+            to="/youth/trackers/officers"
+          />
+          <ScoreCard
+            label="Youth Purse"
+            :value="stats.purseBalance"
+            accent="green"
+            :hint="`${stats.purseAccounts} purse account${stats.purseAccounts === 1 ? '' : 's'}`"
+            to="/youth/purse"
+          />
+          <ScoreCard
+            label="Monthly reports (this month)"
+            :value="stats.reportsThisMonth"
+            accent="amber"
+            :hint="`${stats.missingBranches} branch${stats.missingBranches === 1 ? '' : 'es'} yet to submit · ${stats.youthAttendanceMonth} attendance`"
+            to="/youth/monthly-reports"
+          />
+          <ScoreCard
+            label="Special programs"
+            :value="stats.programs"
+            accent="rose"
+            :hint="`${stats.programAttendance} attendance · ${stats.programSouls} souls`"
+            to="/youth/special-programs"
+          />
+        </div>
+      </section>
 
-    <UCard class="mt-4">
-      <template #header>
-        <h2 class="text-sm font-semibold">Youth composition</h2>
-      </template>
-      <DonutChart :segments="composition" />
-    </UCard>
+      <section class="mb-6">
+        <div class="mb-2 flex items-center gap-2">
+          <UIcon name="i-lucide-graduation-cap" class="size-4 text-primary-600" />
+          <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500">
+            2. Academics
+          </h2>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ScoreCard
+            label="Candidate pipeline"
+            :value="stats.candidateTotal"
+            accent="blue"
+            hint="Secondary candidates in scope"
+            to="/youth/trackers/secondary"
+          />
+          <ScoreCard
+            label="Higher education"
+            :value="stats.undergradTotal"
+            accent="violet"
+            hint="Undergraduate students"
+            to="/youth/trackers/undergraduate"
+          />
+          <ScoreCard
+            label="Exam results"
+            :value="stats.examResults"
+            accent="green"
+            hint="WAEC / UTME results recorded"
+            to="/youth/trackers/exams"
+          />
+          <ScoreCard
+            label="Academic reports"
+            :value="stats.graduateTotal"
+            accent="amber"
+            hint="Graduates / NYSC tracked · open reports"
+            to="/youth/trackers/reports"
+          />
+        </div>
+      </section>
 
-    <div class="mt-4 grid gap-4 xl:grid-cols-2">
-      <UCard>
-        <template #header>
-          <h2 class="text-sm font-semibold">Recent students</h2>
-        </template>
-        <ul
-          v-if="(recentStudents?.data ?? []).length > 0"
-          class="divide-y divide-gray-100 dark:divide-gray-800"
-        >
-          <li
-            v-for="row in recentStudents?.data ?? []"
-            :key="String(row.id)"
-            class="py-2 text-sm"
-          >
-            <span class="font-medium">{{
-              String(row.full_name ?? row.name ?? row.id)
-            }}</span>
-            <span class="ml-2 text-xs text-gray-500">{{
-              String(row.status ?? row.programme_name ?? '')
-            }}</span>
-          </li>
-        </ul>
-        <p v-else class="py-2 text-sm text-gray-500">No students yet.</p>
-        <UButton
-          to="/campus/students"
-          size="xs"
-          variant="ghost"
-          label="See all"
-          class="mt-2"
-        />
-      </UCard>
-      <UCard>
-        <template #header>
-          <h2 class="text-sm font-semibold">Recent youth profiles</h2>
-        </template>
-        <ul
-          v-if="(recentYouth?.data ?? []).length > 0"
-          class="divide-y divide-gray-100 dark:divide-gray-800"
-        >
-          <li
-            v-for="row in recentYouth?.data ?? []"
-            :key="String(row.id)"
-            class="py-2 text-sm"
-          >
-            <span class="font-medium">{{
-              String(row.full_name ?? row.name ?? row.id)
-            }}</span>
-            <span class="ml-2 text-xs text-gray-500">{{ String(row.status ?? '') }}</span>
-          </li>
-        </ul>
-        <p v-else class="py-2 text-sm text-gray-500">No youth profiles yet.</p>
-        <UButton to="/youth" size="xs" variant="ghost" label="See all" class="mt-2" />
-      </UCard>
-    </div>
+      <section>
+        <div class="mb-2 flex items-center gap-2">
+          <UIcon name="i-lucide-sparkles" class="size-4 text-primary-600" />
+          <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500">
+            3. Initiatives
+          </h2>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ScoreCard
+            label="Careers & entrepreneurship"
+            :value="stats.careers"
+            accent="blue"
+            :hint="`${stats.careerTrack} career · ${stats.entrepreneur} entrepreneur · ${stats.mentorship} need mentorship`"
+            to="/youth/careers"
+          />
+          <ScoreCard
+            label="MINDShift"
+            :value="stats.mindshiftMonths"
+            accent="violet"
+            :hint="`Avg feedback ${stats.feedbackAvg}/5 · ${stats.feedbackCount} response${stats.feedbackCount === 1 ? '' : 's'} · ${stats.mindshiftAttendance} attendance`"
+            to="/youth/mindshift"
+          />
+          <ScoreCard
+            label="Book Club"
+            :value="stats.bookQuarters"
+            accent="green"
+            :hint="`${stats.bookCompleted} completed quarter${stats.bookCompleted === 1 ? '' : 's'}`"
+            to="/youth/book-club"
+          />
+          <ScoreCard
+            label="Campus Forum"
+            :value="stats.campusSessions"
+            accent="amber"
+            :hint="`${stats.campusStudents} campus student${stats.campusStudents === 1 ? '' : 's'}`"
+            to="/youth/campus-forum"
+          />
+          <ScoreCard
+            label="Digital Skills"
+            :value="stats.digitalTotal"
+            accent="rose"
+            :hint="`${stats.digitalActive} active/enrolled · ${stats.laptops} laptop${stats.laptops === 1 ? '' : 's'} lent`"
+            to="/youth/digital-skills"
+          />
+        </div>
+      </section>
+    </template>
   </div>
 </template>

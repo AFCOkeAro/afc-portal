@@ -6,7 +6,8 @@
  * print queue and sends each job to a thermal label printer:
  *   - dry: write TSPL files to a folder (probing / rehearsing, no printer)
  *   - lan: raw TCP 9100 to a network label printer (e.g. XP-365B USB+LAN)
- *   - usb: write raw TSPL to a Linux USB printer device (e.g. /dev/usb/lp0)
+ *   - usb: Linux device path (/dev/usb/lp0), macOS queue name (`lp -o raw`),
+ *     or Windows installed printer name (Win32 raw spooler) — works for USB-only printers.
  *
  * Custom design: design the label in BarTender/4Barcode or any TSPL tool,
  * export/save the TSPL commands to a file, use {{ticket_code}}, {{name}},
@@ -25,9 +26,14 @@
  *     --event <event-id> --token afcprint_... --printer lan --host 192.168.1.50 --port 9100
  */
 import { createConnection } from 'node:net'
-import { mkdir, open, readFile, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
 
 function tsplText(value) {
   return String(value ?? '')
@@ -171,13 +177,106 @@ async function writeLan(buffer, host, port) {
   })
 }
 
-async function writeUsb(buffer, device) {
-  const handle = await open(device, 'w')
-  try {
-    await handle.write(buffer)
-  } finally {
-    await handle.close()
+const WINDOWS_RAW_PRINT_PS1 = `param([string]$PrinterName, [string]$FilePath)
+Add-Type -TypeDefinition @"
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+public class AfcRawPrinter {
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+  public struct DOCINFOW {
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDocName;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pOutputFile;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDataType;
   }
+  [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)]
+  public static extern bool OpenPrinter(string pPrinterName, out IntPtr phPrinter, IntPtr pDefault);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern bool ClosePrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", CharSet=CharSet.Unicode, SetLastError=true)]
+  public static extern bool StartDocPrinter(IntPtr hPrinter, int level, ref DOCINFOW pDocInfo);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern bool EndDocPrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern bool StartPagePrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern bool EndPagePrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", SetLastError=true)]
+  public static extern bool WritePrinter(IntPtr hPrinter, IntPtr pBytes, int dwCount, out int dwWritten);
+  public static bool SendFile(string printer, string file) {
+    IntPtr h;
+    if (!OpenPrinter(printer, out h, IntPtr.Zero)) return false;
+    try {
+      byte[] bytes = File.ReadAllBytes(file);
+      DOCINFOW di = new DOCINFOW();
+      di.pDocName = "AFC Badge";
+      di.pDataType = "RAW";
+      if (!StartDocPrinter(h, 1, ref di)) return false;
+      try {
+        if (!StartPagePrinter(h)) return false;
+        try {
+          IntPtr p = Marshal.AllocCoTaskMem(bytes.Length);
+          try {
+            Marshal.Copy(bytes, 0, p, bytes.Length);
+            int written;
+            return WritePrinter(h, p, bytes.Length, out written);
+          } finally { Marshal.FreeCoTaskMem(p); }
+        } finally { EndPagePrinter(h); }
+      } finally { EndDocPrinter(h); }
+    } finally { ClosePrinter(h); }
+  }
+}
+"@
+if (-not [AfcRawPrinter]::SendFile($PrinterName, $FilePath)) { exit 1 }`
+
+/** Send raw TSPL to a USB printer. Linux writes the device node; macOS uses
+ * `lp -o raw`; Windows sends directly to the installed printer name via the
+ * Win32 spooler (works for USB-only printers such as the XP-365B). */
+async function writeUsb(buffer, device) {
+  if (process.platform === 'linux') {
+    const handle = await open(device, 'w')
+    try {
+      await handle.write(buffer)
+    } finally {
+      await handle.close()
+    }
+    return
+  }
+  if (process.platform === 'darwin') {
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const tmpFile = join(tmpdir(), `afc-badge-${stamp}.tspl`)
+    await writeFile(tmpFile, buffer)
+    try {
+      await execFileAsync('lp', ['-d', device, '-o', 'raw', tmpFile])
+    } finally {
+      await unlink(tmpFile).catch(() => {})
+    }
+    return
+  }
+  if (process.platform === 'win32') {
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const tmpFile = join(tmpdir(), `afc-badge-${stamp}.tspl`)
+    const ps1 = join(tmpdir(), `afc-raw-print-${stamp}.ps1`)
+    await writeFile(tmpFile, buffer)
+    await writeFile(ps1, WINDOWS_RAW_PRINT_PS1, 'utf8')
+    try {
+      await execFileAsync('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        ps1,
+        device,
+        tmpFile,
+      ])
+    } finally {
+      await unlink(tmpFile).catch(() => {})
+      await unlink(ps1).catch(() => {})
+    }
+    return
+  }
+  throw new Error(`USB printing is not supported on ${process.platform}`)
 }
 
 function parseArgs(argv) {
@@ -201,7 +300,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   if (args.has('help')) {
     console.log(
-      'Usage: node scripts/print-agent.mjs --server URL --event UUID --token TOKEN [--printer dry|lan|usb] [--template custom.tspl] [--out dir] [--host ip] [--port 9100] [--device /dev/usb/lp0] [--once]',
+      'Usage: node scripts/print-agent.mjs --server URL --event UUID --token TOKEN [--printer dry|lan|usb] [--template custom.tspl] [--out dir] [--host ip] [--port 9100] [--device /dev/usb/lp0 | PRINTER_NAME] [--once]',
     )
     return
   }

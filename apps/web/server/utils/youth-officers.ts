@@ -103,9 +103,10 @@ export async function enrichOfficers(
       ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
       for (const row of res.data) {
         const name =
-          String(row.preferred_name ?? '').trim() ||
-          [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
-          'Unnamed'
+          [row.last_name, row.preferred_name || row.first_name]
+            .filter(Boolean)
+            .join(' ')
+            .trim() || 'Unnamed'
         people.set(String(row.id), {
           name,
           phone: typeof row.phone === 'string' ? row.phone : null,

@@ -45,7 +45,23 @@ interface ExemptionRow {
   created_at?: string | null
 }
 
-/** GET /api/youth/officers/coverage — branch/zone/area officer coverage and exemptions. */
+const BRANCH_ROLES = ['youth_leader', 'secretary', 'care_empowerment']
+const AREA_ROLES = [
+  'youth_head',
+  'youth_leader',
+  'secretary',
+  'care_empowerment',
+  'outreach',
+]
+
+function addRole(map: Map<string, Set<string>>, key: string, role: string) {
+  if (!key || !role) return
+  const set = map.get(key) ?? new Set<string>()
+  set.add(role)
+  map.set(key, set)
+}
+
+/** GET /api/youth/officers/coverage — branch/zone/area officer coverage, role ratios and exemptions. */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'youth_officers', 'read')
@@ -68,7 +84,7 @@ export default defineEventHandler(async (event) => {
         directusFetch<{ data: OfficerRow[] }>(event, '/items/youth_officers', {
           accessToken: token,
           query: {
-            filter: { status: { _eq: 'active' } },
+            filter: { status: { _neq: 'inactive' } },
             fields: 'id,person,role,scope_level,area,zone,branch,is_zone_officer,status',
             limit: -1,
           },
@@ -119,21 +135,33 @@ export default defineEventHandler(async (event) => {
     const zoneById = new Map(scopedZoneRows.map((z) => [String(z.id), z]))
     const areaById = new Map(scopedAreaRows.map((a) => [String(a.id), a]))
 
-    const branchOfficers = new Set<string>()
-    const zoneOfficers = new Set<string>()
-    const areaOfficers = new Set<string>()
+    const branchOfficerCount = new Map<string, number>()
+    const zoneOfficerCount = new Map<string, number>()
+    const areaOfficerCount = new Map<string, number>()
+    const branchRoles = new Map<string, Set<string>>()
+    const zoneRoles = new Map<string, Set<string>>()
+    const areaRoles = new Map<string, Set<string>>()
     for (const officer of officers) {
+      const role = String(officer.role ?? '')
       if (officer.scope_level === 'branch' && officer.branch) {
-        branchOfficers.add(String(officer.branch))
+        const id = String(officer.branch)
+        branchOfficerCount.set(id, (branchOfficerCount.get(id) ?? 0) + 1)
+        addRole(branchRoles, id, role)
+        if (officer.is_zone_officer && officer.zone) {
+          const zid = String(officer.zone)
+          zoneOfficerCount.set(zid, (zoneOfficerCount.get(zid) ?? 0) + 1)
+          addRole(zoneRoles, zid, role)
+        }
       }
-      if (
-        (officer.scope_level === 'zone' && officer.zone) ||
-        (officer.is_zone_officer && officer.zone)
-      ) {
-        zoneOfficers.add(String(officer.zone))
+      if (officer.scope_level === 'zone' && officer.zone) {
+        const zid = String(officer.zone)
+        zoneOfficerCount.set(zid, (zoneOfficerCount.get(zid) ?? 0) + 1)
+        addRole(zoneRoles, zid, role)
       }
       if (officer.scope_level === 'area' && officer.area) {
-        areaOfficers.add(String(officer.area))
+        const aid = String(officer.area)
+        areaOfficerCount.set(aid, (areaOfficerCount.get(aid) ?? 0) + 1)
+        addRole(areaRoles, aid, role)
       }
     }
 
@@ -150,9 +178,21 @@ export default defineEventHandler(async (event) => {
       exemptionById.set(exemptionKey(exemption.scope_level, String(id)), exemption)
     }
 
+    const roleDetails = (expected: string[], roles: Set<string> | undefined) => {
+      const present = expected.filter((role) => roles?.has(role))
+      const missing = expected.filter((role) => !roles?.has(role))
+      return {
+        roles_covered: present.length,
+        roles_total: expected.length,
+        role_ratio: `${present.length}/${expected.length}`,
+        roles_present: present,
+        roles_missing: missing,
+      }
+    }
+
     const branchItems = scopedBranchRows.map((branch) => {
       const id = String(branch.id)
-      const count = branchOfficers.has(id) ? 1 : 0
+      const count = branchOfficerCount.get(id) ?? 0
       const exemption = exemptionById.get(exemptionKey('branch', id)) ?? null
       const status = count > 0 ? 'covered' : exemption ? 'exempted' : 'missing'
       return {
@@ -164,13 +204,14 @@ export default defineEventHandler(async (event) => {
         area: branch.area ?? null,
         area_name: branch.area ? (areaById.get(String(branch.area))?.name ?? null) : null,
         officer_count: count,
+        ...roleDetails(BRANCH_ROLES, branchRoles.get(id)),
         status,
         exemption: exemption ? { id: exemption.id, reason: exemption.reason } : null,
       }
     })
     const zoneItems = scopedZoneRows.map((zone) => {
       const id = String(zone.id)
-      const count = zoneOfficers.has(id) ? 1 : 0
+      const count = zoneOfficerCount.get(id) ?? 0
       const exemption = exemptionById.get(exemptionKey('zone', id)) ?? null
       const status = count > 0 ? 'covered' : exemption ? 'exempted' : 'missing'
       return {
@@ -180,13 +221,14 @@ export default defineEventHandler(async (event) => {
         area_name: zone.area ? (areaById.get(String(zone.area))?.name ?? null) : null,
         branch_count: scopedBranchRows.filter((b) => String(b.zone) === id).length,
         officer_count: count,
+        ...roleDetails(BRANCH_ROLES, zoneRoles.get(id)),
         status,
         exemption: exemption ? { id: exemption.id, reason: exemption.reason } : null,
       }
     })
     const areaItems = scopedAreaRows.map((area) => {
       const id = String(area.id)
-      const count = areaOfficers.has(id) ? 1 : 0
+      const count = areaOfficerCount.get(id) ?? 0
       const exemption = exemptionById.get(exemptionKey('area', id)) ?? null
       const status = count > 0 ? 'covered' : exemption ? 'exempted' : 'missing'
       return {
@@ -194,16 +236,25 @@ export default defineEventHandler(async (event) => {
         name: area.name,
         code: area.code ?? null,
         officer_count: count,
+        ...roleDetails(AREA_ROLES, areaRoles.get(id)),
         status,
         exemption: exemption ? { id: exemption.id, reason: exemption.reason } : null,
       }
     })
 
-    const summaryFor = (items: Array<{ status: string }>) => ({
+    const summaryFor = (
+      items: Array<{ status: string; roles_covered?: number; roles_total?: number }>,
+    ) => ({
       total: items.length,
       covered: items.filter((i) => i.status === 'covered').length,
       exempted: items.filter((i) => i.status === 'exempted').length,
       missing: items.filter((i) => i.status === 'missing').length,
+      full: items.filter(
+        (i) => i.status === 'covered' && i.roles_covered === i.roles_total,
+      ).length,
+      partial: items.filter(
+        (i) => i.status === 'covered' && (i.roles_covered ?? 0) < (i.roles_total ?? 0),
+      ).length,
     })
     const exemptionRows = [
       ...branchItems

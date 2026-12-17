@@ -63,9 +63,10 @@ export default defineEventHandler(async (event) => {
       const zoneId = branchId ? (zoneByBranch.get(branchId) ?? null) : null
       const preferred = String(person?.preferred_name ?? '').trim()
       const name =
-        preferred ||
-        [person?.first_name, person?.last_name].filter(Boolean).join(' ').trim() ||
-        'Unnamed youth'
+        [person?.last_name, preferred || person?.first_name]
+          .filter(Boolean)
+          .join(' ')
+          .trim() || 'Unnamed youth'
       return {
         ...row,
         id: String(row.id),

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
   YOUTH_POC_ROLES,
@@ -289,7 +289,7 @@ async function removePoc(row: PocRow): Promise<void> {
         <UButton icon="i-lucide-plus" label="Add POC" @click="openCreate" />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/pocs" />
 
     <UAlert

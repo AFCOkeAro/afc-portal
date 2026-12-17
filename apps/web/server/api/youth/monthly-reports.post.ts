@@ -6,7 +6,7 @@ import {
   throwStoreUnavailable,
   throwValidation,
 } from '../../utils/portal'
-import { initiativeToken } from '../../utils/youth-initiatives'
+import { initiativeToken, sessionPersonProfile } from '../../utils/youth-initiatives'
 
 const optional = (max: number) =>
   z
@@ -99,12 +99,13 @@ export default defineEventHandler(async (event) => {
       })
     }
     const now = new Date().toISOString()
+    const reporter = await sessionPersonProfile(event, scope, token)
     const body: Record<string, unknown> = {
       branch: form.branch,
       zone: branch.zone ? String(branch.zone) : null,
       report_month: form.report_month,
-      reporter_name: form.reporter_name,
-      reporter_phone: form.reporter_phone,
+      reporter_name: reporter.name,
+      reporter_phone: reporter.phone ?? form.reporter_phone,
       youth_service_held: form.youth_service_held,
       youth_services_count: form.youth_services_count,
       youth_attendance_total: form.youth_attendance_total,

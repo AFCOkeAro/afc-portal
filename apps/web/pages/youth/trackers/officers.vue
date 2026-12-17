@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
   COLLECTIONS,
@@ -49,6 +49,10 @@ interface CoverageItem {
   area_name?: string | null
   branch_count?: number
   officer_count: number
+  roles_covered: number
+  roles_total: number
+  role_ratio: string
+  roles_missing: string[]
   status: 'covered' | 'exempted' | 'missing'
   exemption: { id: string; reason: string } | null
 }
@@ -57,6 +61,8 @@ interface CoverageSummary {
   covered: number
   exempted: number
   missing: number
+  full: number
+  partial: number
 }
 interface CoverageData {
   branches: CoverageItem[]
@@ -83,6 +89,41 @@ const {
   })),
 )
 const coverage = computed<CoverageData | null>(() => coverageData.value?.data ?? null)
+const ROLE_LABELS: Record<string, string> = {
+  youth_head: 'Youth Head',
+  youth_leader: 'Youth Leader',
+  secretary: 'Secretary',
+  care_empowerment: 'Care & Empowerment',
+  outreach: 'Outreach',
+}
+const roleCoverageItems = computed(() => {
+  if (!coverage.value) return []
+  return [
+    ...coverage.value.areas,
+    ...coverage.value.zones,
+    ...coverage.value.branches,
+  ].sort((a: CoverageItem, b: CoverageItem) => {
+    if (a.roles_covered !== b.roles_covered) return a.roles_covered - b.roles_covered
+    return a.name.localeCompare(b.name)
+  })
+})
+function ratioClass(item: CoverageItem): string {
+  if (item.roles_covered >= item.roles_total) {
+    return 'border-green-200 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950/30 dark:text-green-200'
+  }
+  if (item.roles_covered > 0) {
+    return 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200'
+  }
+  return 'border-gray-200 bg-gray-50 text-gray-500 dark:border-gray-800 dark:bg-gray-900/50'
+}
+function ratioTitle(item: CoverageItem): string {
+  const missing = (item.roles_missing ?? []).map(
+    (role: string) => ROLE_LABELS[role] ?? role,
+  )
+  return missing.length > 0
+    ? `${item.name}: ${item.role_ratio} — missing ${missing.join(', ')}`
+    : `${item.name}: all roles covered (${item.role_ratio})`
+}
 const showExempt = ref(false)
 const exemptSaving = ref(false)
 const exemptError = ref('')
@@ -540,7 +581,7 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
         </PermissionGate>
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/officers" />
 
     <UCard v-if="coverage && !coveragePending" class="mb-4">
@@ -620,6 +661,26 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
               Complete
             </UBadge>
           </div>
+        </div>
+      </div>
+      <div class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
+        <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+          Role coverage
+          <span class="font-normal normal-case text-gray-400">
+            (branch/zone 3 roles · area 5 roles)
+          </span>
+        </p>
+        <div class="mt-1.5 flex flex-wrap gap-1">
+          <span
+            v-for="item in roleCoverageItems"
+            :key="`ratio-${item.id}`"
+            class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]"
+            :class="ratioClass(item)"
+            :title="ratioTitle(item)"
+          >
+            {{ item.name }}
+            <span class="font-mono tabular-nums">{{ item.role_ratio }}</span>
+          </span>
         </div>
       </div>
       <div
@@ -743,6 +804,7 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
             :items="[
               { label: 'Any status', value: 'all' },
               { label: 'Active', value: 'active' },
+              { label: 'Acting', value: 'acting' },
               { label: 'Inactive', value: 'inactive' },
             ]"
             aria-label="Filter by status"
@@ -889,7 +951,13 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
               </td>
               <td v-if="isVisible('status')" class="px-3 py-2">
                 <UBadge
-                  :color="r.status === 'active' ? 'success' : 'neutral'"
+                  :color="
+                    r.status === 'active'
+                      ? 'success'
+                      : r.status === 'acting'
+                        ? 'info'
+                        : 'neutral'
+                  "
                   variant="subtle"
                 >
                   {{ r.status }}
@@ -1055,6 +1123,7 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
               v-model="form.status"
               :items="[
                 { label: 'Active', value: 'active' },
+                { label: 'Acting', value: 'acting' },
                 { label: 'Inactive', value: 'inactive' },
               ]"
               class="w-full"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
   YOUTH_CANDIDATE_STATUSES,
@@ -227,9 +227,9 @@ async function saveEdit(): Promise<void> {
   <div>
     <PageHeader
       title="Secondary tracker"
-      description="Teenagers currently in JSS/SSS (current secondary class and department). Completed secondary, undergraduate and post-graduate profiles are excluded from this teenage tracker."
+      description="Candidates currently in JSS/SSS (current secondary class and department). Completed secondary, undergraduate and post-graduate profiles are excluded from this teenage tracker."
     />
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/secondary" />
 
     <UAlert
@@ -306,7 +306,7 @@ async function saveEdit(): Promise<void> {
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <p v-else-if="filtered.length === 0" class="py-6 text-sm text-gray-500">
-        No current JSS/SSS teenagers match these filters. Completed-secondary and
+        No current JSS/SSS candidates match these filters. Completed-secondary and
         undergraduate profiles are excluded.
       </p>
       <div v-else class="overflow-x-auto">

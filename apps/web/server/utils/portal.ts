@@ -682,8 +682,9 @@ export function fullName(
   last: string | null | undefined,
   preferred?: string | null,
 ): string {
-  const base = [first, last].filter(Boolean).join(' ').trim()
-  return preferred ? `${preferred} (${base})` : base || 'Unnamed'
+  // Board convention: tables list Surname before first name.
+  const base = [last, first].filter(Boolean).join(' ').trim()
+  return preferred ? `${base} (${preferred})` : base || 'Unnamed'
 }
 
 export function csvEscape(value: unknown): string {

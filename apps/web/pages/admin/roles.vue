@@ -25,14 +25,27 @@ const { user: sessionUser } = useAuth()
 /** Super admins may reshape built-in roles; everyone else sees them read-only. */
 const isSuperAdmin = computed(() => sessionUser.value?.staffRole === 'super_admin')
 
-type TabId = 'modules' | 'bundles' | 'roles' | 'people'
+type TabId = 'modules' | 'bundles' | 'managers' | 'roles' | 'people'
 const tab = ref<TabId>('modules')
 const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'modules', label: 'Modules', icon: 'i-lucide-layout-grid' },
   { id: 'bundles', label: 'Bundles', icon: 'i-lucide-package' },
+  { id: 'managers', label: 'Module managers', icon: 'i-lucide-user-cog' },
   { id: 'roles', label: 'Roles', icon: 'i-lucide-shield-check' },
   { id: 'people', label: 'People', icon: 'i-lucide-users' },
 ]
+interface ManagerModule {
+  key: string
+  label: string
+  to: string
+  icon: string
+  collections: string[]
+}
+interface ManagerLevel {
+  key: string
+  label: string
+  description: string
+}
 
 interface ModuleRow {
   key: string
@@ -120,6 +133,9 @@ const actionOptions = computed(() =>
 const loading = ref(true)
 const loadError = ref('')
 const modules = ref<ModuleRow[]>([])
+const managerModules = ref<ManagerModule[]>([])
+const managerLevels = ref<ManagerLevel[]>([])
+const ensuringManagerKey = ref('')
 const matrixRoles = ref<MatrixRole[]>([])
 const bundles = ref<BundleRow[]>([])
 const roles = ref<AdminRole[]>([])
@@ -157,15 +173,20 @@ async function reloadAll(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    const [matrix, bundleRes, roleRes] = await Promise.all([
+    const [matrix, bundleRes, roleRes, managerRes] = await Promise.all([
       api.get<{ roles: MatrixRole[]; modules: ModuleRow[] }>('/api/admin/roles-matrix'),
       api.get<{ data: BundleRow[] }>('/api/admin/bundles'),
       api.get<{ data: AdminRole[] }>('/api/admin/roles'),
+      api.get<{ data: { modules: ManagerModule[]; levels: ManagerLevel[] } }>(
+        '/api/admin/module-managers',
+      ),
     ])
     matrixRoles.value = matrix.roles
     modules.value = matrix.modules
     bundles.value = bundleRes.data
     roles.value = roleRes.data
+    managerModules.value = managerRes.data?.modules ?? []
+    managerLevels.value = managerRes.data?.levels ?? []
   } catch (cause) {
     loadError.value =
       (cause as { message?: string }).message ?? 'Could not load the admin data'
@@ -583,6 +604,36 @@ async function assignBundle(bundle: BundleRow): Promise<void> {
   tab.value = 'people'
 }
 
+async function ensureModuleRole(
+  module: ManagerModule,
+  level: ManagerLevel,
+): Promise<void> {
+  actionError.value = ''
+  ensuringManagerKey.value = `${module.key}:${level.key}`
+  try {
+    const res = await api.post<{
+      data: { roleName: string; label: string; level: string }
+    }>('/api/admin/module-managers', { module: module.key, level: level.key })
+    await reloadAll()
+    pendingBundle.value = {
+      id: `mm_${module.key}_${level.key}`,
+      label: `${module.label} · ${level.label}`,
+      description: level.description,
+      staffRole: res.data.roleName,
+      scope:
+        'Coverage links decide which rows they see; assigned modules follow the role grants.',
+      modules: [],
+    }
+    tab.value = 'people'
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ??
+      'Could not prepare the module manager role'
+  } finally {
+    ensuringManagerKey.value = ''
+  }
+}
+
 async function saveUser(): Promise<void> {
   if (!editing.value) return
   editError.value = ''
@@ -758,6 +809,67 @@ await useAsyncData('admin-zones-branches', async () => {
           </template>
         </UCard>
       </div>
+
+      <!-- MODULE MANAGERS -->
+      <UCard v-if="tab === 'managers'">
+        <template #header>
+          <h2 class="font-semibold">Module managers</h2>
+          <p class="mt-1 text-sm text-gray-500">
+            Assign a person to a module as read-only, write-only or read &amp; write. Each
+            preset creates a scoped custom role (only that module's collections); the
+            person only sees the module(s) granted to their role.
+          </p>
+        </template>
+        <div class="space-y-4">
+          <section
+            v-for="module in managerModules"
+            :key="module.key"
+            class="rounded-xl border border-gray-200 p-4 dark:border-gray-800"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <UIcon :name="module.icon" class="size-4 text-primary-500" />
+              <h3 class="font-semibold">{{ module.label }}</h3>
+              <span class="font-mono text-xs text-gray-400">{{ module.to }}</span>
+              <UBadge color="neutral" variant="subtle" size="xs" class="ml-auto">
+                {{ module.collections.length }} collections
+              </UBadge>
+            </div>
+            <div class="mt-2 flex flex-wrap gap-1">
+              <UBadge
+                v-for="collection in module.collections"
+                :key="collection"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+                class="font-mono"
+              >
+                {{ collection }}
+              </UBadge>
+            </div>
+            <div class="mt-3 grid gap-2 md:grid-cols-3">
+              <div
+                v-for="level in managerLevels"
+                :key="level.key"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <p class="text-sm font-semibold">{{ level.label }}</p>
+                <p class="text-xs text-gray-500">{{ level.description }}</p>
+                <p class="mt-1 font-mono text-[11px] text-gray-400">
+                  mm_{{ module.key }}_{{ level.key }}
+                </p>
+                <UButton
+                  class="mt-2"
+                  size="xs"
+                  icon="i-lucide-user-cog"
+                  label="Prepare & assign"
+                  :loading="ensuringManagerKey === `${module.key}:${level.key}`"
+                  @click="ensureModuleRole(module, level)"
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+      </UCard>
 
       <!-- ROLES -->
       <div v-if="tab === 'roles'" class="grid gap-3 lg:grid-cols-[280px_1fr]">

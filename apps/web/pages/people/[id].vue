@@ -831,13 +831,32 @@ async function toggleStatus(): Promise<void> {
                     {{ person.membership_status.replace(/_/g, ' ') }} ·
                     {{ person.branch_name || 'No branch' }}
                   </p>
-                  <UBadge
-                    :color="person.status === 'active' ? 'success' : 'neutral'"
-                    variant="subtle"
-                    class="mt-1"
-                  >
-                    {{ person.status }}
-                  </UBadge>
+                  <div class="mt-1 flex flex-wrap items-center gap-1">
+                    <UBadge
+                      :color="person.status === 'active' ? 'success' : 'neutral'"
+                      variant="subtle"
+                    >
+                      {{ person.status }}
+                    </UBadge>
+                    <UBadge
+                      v-if="person.conference_status"
+                      :color="
+                        person.conference_status === 'present'
+                          ? 'success'
+                          : person.conference_status === 'absent'
+                            ? 'neutral'
+                            : 'warning'
+                      "
+                      variant="subtle"
+                      :title="
+                        person.conference_status_updated_at
+                          ? `Teacher's Conference status updated ${person.conference_status_updated_at}`
+                          : 'Teacher\'s Conference status'
+                      "
+                    >
+                      Conference: {{ person.conference_status.replace(/_/g, ' ') }}
+                    </UBadge>
+                  </div>
                 </div>
               </div>
               <ul

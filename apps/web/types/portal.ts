@@ -103,6 +103,8 @@ export interface BranchDetail extends Branch {
 export interface PersonRow extends Person {
   branch_name: string | null
   age: number | null
+  conference_status?: string | null
+  conference_status_updated_at?: string | null
   /** Active department names (list enrichment; empty without the grants). */
   department_names?: string[]
   notes?: string | null

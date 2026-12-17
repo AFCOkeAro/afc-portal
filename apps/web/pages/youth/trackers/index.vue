@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -87,10 +87,10 @@ const cards = computed(() => {
 <template>
   <div>
     <PageHeader
-      title="Youth education trackers"
-      description="Secondary, WAEC/UTME, school leavers, undergraduate, corps member and graduate tracking — with checklists in exams/school leavers, POCs directory and reporting."
+      title="Academics"
+      description="Candidate pipeline, higher education and academic reporting."
     />
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers" />
 
     <UAlert

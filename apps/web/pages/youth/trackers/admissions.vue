@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import { AFCF_JAMBITES_URL } from '@afc/shared'
 
@@ -173,7 +173,7 @@ async function saveAdmission(): Promise<void> {
         <UButton icon="i-lucide-plus" label="Record admission" @click="openCreate" />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/admissions" />
 
     <UAlert

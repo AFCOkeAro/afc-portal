@@ -45,6 +45,8 @@ const PERSON_FIELDS = [
   'profile_review_at',
   'tags',
   'worker_roles',
+  'conference_status',
+  'conference_status_updated_at',
   'email_verified_at',
   'phone_verified_at',
   'alternate_phone',

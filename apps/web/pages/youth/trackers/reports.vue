@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
   YOUTH_SECONDARY_CLASS_LABELS,
@@ -220,10 +220,10 @@ function exportTable(filename: string, headers: string[], rows: CountRow[]): voi
 <template>
   <div>
     <PageHeader
-      title="Youth tracker reports"
+      title="Academic reports"
       description="Summary reporting across the secondary, exam, admission, undergraduate, graduate, checklist and POC trackers — each table exports to CSV."
     />
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/reports" />
 
     <UAlert

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import { CANDIDATE_CHECKLIST, YOUTH_SECONDARY_CLASS_LABELS } from '@afc/shared'
 
@@ -133,7 +133,7 @@ async function toggleItem(key: string): Promise<void> {
       title="Candidate checklist"
       description="The YDD WAEC/JAMB candidate checklist — document verification, before registration, WAEC & JAMB registration and after registration — tracked per candidate."
     />
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/checklists" />
 
     <UAlert

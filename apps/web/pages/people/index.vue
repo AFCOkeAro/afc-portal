@@ -882,8 +882,9 @@ const showDob = computed(() =>
 
 function fullName(person: PersonRow): string {
   return (
-    person.preferred_name ||
-    [person.first_name, person.last_name].filter(Boolean).join(' ')
+    [person.last_name, person.preferred_name || person.first_name]
+      .filter(Boolean)
+      .join(' ') || 'Unnamed'
   )
 }
 

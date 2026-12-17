@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -207,7 +207,7 @@ async function save(): Promise<void> {
         <UButton icon="i-lucide-plus" label="Add session" @click="openCreate" />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/campus-forum" />
+    <YouthHubTabs />
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard label="Sessions & activities" :value="stats.sessions" />

@@ -58,11 +58,28 @@ export default defineEventHandler(async (event) => {
     statuses[String(mark.person)] =
       mark.status ?? (mark.present === false ? 'absent' : 'present')
   }
+  const specialReasons = new Set([
+    'travelled',
+    'sick',
+    'gospel_errand',
+    'maternity',
+    'student',
+    'other',
+  ])
+  const carriedPersonIds: string[] = []
+  for (const teacher of teachers) {
+    if (statuses[teacher.id]) continue
+    if (teacher.conference_status && specialReasons.has(teacher.conference_status)) {
+      statuses[teacher.id] = teacher.conference_status
+      carriedPersonIds.push(teacher.id)
+    }
+  }
   return {
     data: {
       conference: { ...row.data, id },
       teachers,
       statuses,
+      carried_person_ids: carriedPersonIds,
       present_person_ids: Object.entries(statuses)
         .filter(([, status]) => status === 'present')
         .map(([personId]) => personId),

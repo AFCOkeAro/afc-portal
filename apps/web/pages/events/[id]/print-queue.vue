@@ -418,7 +418,8 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <p class="font-semibold">
-                Network printer (XP-365B USB+LAN, raw TCP 9100):
+                Network printer with LAN port (raw TCP 9100 — use USB below if your 365B
+                is USB-only):
               </p>
               <code
                 class="mt-1 block break-all rounded bg-white p-2 font-mono dark:bg-gray-900"
@@ -436,7 +437,10 @@ onBeforeUnmount(() => {
               />
             </div>
             <div>
-              <p class="font-semibold">USB printer on Linux/Raspberry Pi:</p>
+              <p class="font-semibold">
+                USB-only printer — Linux device path (replace with printer name on
+                Windows/macOS):
+              </p>
               <code
                 class="mt-1 block break-all rounded bg-white p-2 font-mono dark:bg-gray-900"
               >

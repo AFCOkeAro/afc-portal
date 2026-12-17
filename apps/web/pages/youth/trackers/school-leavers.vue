@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import CandidateChecklistModal from '~/components/CandidateChecklistModal.vue'
 import type { CandidateChecklistRow } from '~/types/youth-checklist'
@@ -488,7 +488,7 @@ const examOptions = [
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/school-leavers" />
 
     <UAlert

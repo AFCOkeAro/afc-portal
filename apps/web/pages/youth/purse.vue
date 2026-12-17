@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -35,6 +35,8 @@ interface TxRow {
   description: string | null
   amount: number
   reference: string | null
+  receipt_file?: string | null
+  receipt_name?: string | null
 }
 interface MonthSummary {
   month: string
@@ -327,7 +329,50 @@ const txForm = reactive({
   description: '',
   amount: 0,
   reference: '',
+  receipt_file: '',
+  receipt_name: '',
 })
+const receiptUploading = ref(false)
+const receiptError = ref('')
+const receiptInput = ref<HTMLInputElement | null>(null)
+async function uploadReceipt(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  receiptError.value = ''
+  receiptUploading.value = true
+  try {
+    const form = new FormData()
+    form.append('file', file)
+    const response = await fetch('/api/youth/purse/transactions/receipt', {
+      method: 'POST',
+      body: form,
+      credentials: 'same-origin',
+    })
+    const res = (await response.json().catch(() => ({}))) as {
+      data?: { id: string; filename: string }
+      statusMessage?: string
+      message?: string
+    }
+    if (!response.ok || !res.data?.id) {
+      throw new Error(res.statusMessage || res.message || 'Could not upload the receipt')
+    }
+    txForm.receipt_file = res.data.id
+    txForm.receipt_name = res.data.filename
+  } catch (cause) {
+    const err = cause as { data?: { statusMessage?: string }; message?: string }
+    receiptError.value =
+      err.data?.statusMessage || err.message || 'Could not upload the receipt'
+  } finally {
+    receiptUploading.value = false
+    input.value = ''
+  }
+}
+function clearReceipt(): void {
+  txForm.receipt_file = ''
+  txForm.receipt_name = ''
+  receiptError.value = ''
+}
 const entryTypeOptions = [
   { label: 'Inflow', value: 'inflow' },
   { label: 'Outflow', value: 'outflow' },
@@ -344,7 +389,10 @@ function openTxForm(tx?: TxRow): void {
     description: tx?.description ?? '',
     amount: tx ? Number(tx.amount) : 0,
     reference: tx?.reference ?? '',
+    receipt_file: tx?.receipt_file ?? '',
+    receipt_name: tx?.receipt_name ?? '',
   })
+  receiptError.value = ''
   showTxForm.value = true
 }
 async function saveTx(): Promise<void> {
@@ -368,6 +416,8 @@ async function saveTx(): Promise<void> {
       description: txForm.description.trim() || null,
       amount: Number(txForm.amount),
       reference: txForm.reference.trim() || null,
+      receipt_file: txForm.receipt_file || null,
+      receipt_name: txForm.receipt_name.trim() || null,
     })
     showTxForm.value = false
     await Promise.all([refreshAccounts(), loadTransactions()])
@@ -426,7 +476,7 @@ function exportEntries(): void {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/purse" />
+    <YouthHubTabs />
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard label="Purse accounts" :value="stats.accounts" />
@@ -607,6 +657,7 @@ function exportEntries(): void {
                 <th class="px-3 py-2 font-medium">Category</th>
                 <th class="px-3 py-2 font-medium">Description</th>
                 <th class="px-3 py-2 font-medium">Reference</th>
+                <th class="px-3 py-2 font-medium">Receipt</th>
                 <th class="px-3 py-2 font-medium text-right">Amount</th>
                 <th class="px-3 py-2 font-medium" />
               </tr>
@@ -768,6 +819,41 @@ function exportEntries(): void {
           </UFormField>
           <UFormField label="Reference / approved by" class="sm:col-span-2">
             <UInput v-model="txForm.reference" class="w-full" />
+          </UFormField>
+          <UFormField label="Receipt (PDF or image, max 10 MB)" class="sm:col-span-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                ref="receiptInput"
+                type="file"
+                accept="application/pdf,image/jpeg,image/png,image/webp"
+                class="text-sm"
+                aria-label="Attach receipt"
+                @change="uploadReceipt"
+              />
+              <UBadge v-if="receiptUploading" color="info" variant="subtle" size="xs">
+                Uploading…
+              </UBadge>
+              <template v-if="txForm.receipt_file">
+                <a
+                  :href="`/api/youth/purse/transactions/receipt?file=${encodeURIComponent(txForm.receipt_file)}`"
+                  target="_blank"
+                  rel="noopener"
+                  class="text-sm text-primary-600 underline"
+                >
+                  {{ txForm.receipt_name || 'View receipt' }}
+                </a>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  label="Remove"
+                  @click="clearReceipt"
+                />
+              </template>
+            </div>
+            <p v-if="receiptError" class="mt-1 text-xs text-red-600">
+              {{ receiptError }}
+            </p>
           </UFormField>
         </div>
         <UAlert

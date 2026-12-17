@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -139,14 +139,14 @@ async function save(): Promise<void> {
 <template>
   <div>
     <PageHeader
-      title="Digital skills — school leavers"
+      title="Digital Skills"
       description="Keep school leavers engaged while awaiting admission: Digital Skills Training cohorts, soft skills, attendance and laptop lending."
     >
       <template #actions>
         <UButton icon="i-lucide-plus" label="Add enrolment" @click="openCreate" />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/digital-skills" />
+    <YouthHubTabs />
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard label="Enrolments" :value="stats.total" />
