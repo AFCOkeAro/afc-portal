@@ -7,11 +7,13 @@ import {
 } from '../../../utils/portal'
 import { youthScopeFilter } from '../../../utils/youth-feed'
 import { resolveZonesMap } from '../../../utils/youth-trackers'
+import { syncPocsFromYouthOfficers } from '../../../utils/youth-poc-sync'
 
 /** GET /api/youth/pocs?role=&status=&branch=&zone=&search= — POC directory. */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'youth_pocs', 'read')
+  await syncPocsFromYouthOfficers(event)
   const query = getQuery(event)
   const text = (name: string): string | null => {
     const value = query[name]
@@ -41,6 +43,8 @@ export default defineEventHandler(async (event) => {
       'branch',
       'status',
       'notes',
+      'source',
+      'youth_officer',
       'created_at',
       'updated_at',
     ],

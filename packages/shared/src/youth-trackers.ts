@@ -516,17 +516,30 @@ export const CANDIDATE_CHECKLIST_KEYS: string[] = CANDIDATE_CHECKLIST.flatMap((g
   group.items.map((item) => item.key),
 )
 
-export function checklistProgress(raw: unknown): {
+/** Deep copy of the default checklist template (for a new editable year). */
+export function defaultChecklistGroups(): ChecklistGroup[] {
+  return JSON.parse(JSON.stringify(CANDIDATE_CHECKLIST)) as ChecklistGroup[]
+}
+
+export function checklistKeys(groups: ChecklistGroup[] = CANDIDATE_CHECKLIST): string[] {
+  return groups.flatMap((group) => group.items.map((item) => item.key))
+}
+
+export function checklistProgress(
+  raw: unknown,
+  groups: ChecklistGroup[] = CANDIDATE_CHECKLIST,
+): {
   done: number
   total: number
   percent: number
 } {
-  const total = CANDIDATE_CHECKLIST_KEYS.length
+  const keys = checklistKeys(groups)
+  const total = keys.length
   const map =
     raw && typeof raw === 'object' && !Array.isArray(raw)
       ? (raw as Record<string, unknown>)
       : {}
-  const done = CANDIDATE_CHECKLIST_KEYS.filter((key) => map[key] === true).length
+  const done = keys.filter((key) => map[key] === true).length
   return {
     done,
     total,

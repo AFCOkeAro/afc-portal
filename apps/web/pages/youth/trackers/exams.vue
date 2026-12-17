@@ -41,12 +41,18 @@ function openChecklist(row: ExamResultRow): void {
 function onChecklistUpdated(payload: {
   id: string
   checklist: Record<string, boolean>
+  checklist_year?: number
   progress: CandidateChecklistRow['progress']
 }): void {
   if (checklistData.value?.data) {
     checklistData.value.data = checklistData.value.data.map((r: CandidateChecklistRow) =>
       r.id === payload.id
-        ? { ...r, checklist: payload.checklist, progress: payload.progress }
+        ? {
+            ...r,
+            checklist: payload.checklist,
+            checklist_year: payload.checklist_year ?? r.checklist_year,
+            progress: payload.progress,
+          }
         : r,
     )
   }
@@ -54,6 +60,7 @@ function onChecklistUpdated(payload: {
     checklistRow.value = {
       ...checklistRow.value,
       checklist: payload.checklist,
+      checklist_year: payload.checklist_year ?? checklistRow.value.checklist_year,
       progress: payload.progress,
     }
   }

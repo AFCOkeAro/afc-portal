@@ -90,8 +90,22 @@ export const COACHING_FACILITATOR_FIELDS = [
   'person',
   'programme',
   'subject',
+  'subjects',
+  'all_subjects',
   'registration_date',
   'call_status',
+  'status',
+  'created_at',
+  'updated_at',
+]
+
+export const COACHING_STUDENT_FIELDS = [
+  'id',
+  'programme',
+  'campus_student',
+  'person',
+  'subjects',
+  'registration_date',
   'status',
   'created_at',
   'updated_at',

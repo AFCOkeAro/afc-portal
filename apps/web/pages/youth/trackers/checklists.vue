@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
-import { CANDIDATE_CHECKLIST, YOUTH_SECONDARY_CLASS_LABELS } from '@afc/shared'
+import CandidateChecklistModal from '~/components/CandidateChecklistModal.vue'
+import type { CandidateChecklistRow } from '~/types/youth-checklist'
+import { YOUTH_SECONDARY_CLASS_LABELS } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -16,12 +18,12 @@ interface ChecklistRow {
   zone_name: string | null
   secondary_class: string | null
   checklist: Record<string, boolean>
+  checklist_year?: number
   progress: { done: number; total: number; percent: number }
 }
 
-const { data, pending, error, refresh } = await useAsyncData(
-  'youth-trackers-checklists',
-  () => api.get<{ data: ChecklistRow[] }>('/api/youth/trackers/checklists'),
+const { data, pending, error } = await useAsyncData('youth-trackers-checklists', () =>
+  api.get<{ data: ChecklistRow[] }>('/api/youth/trackers/checklists'),
 )
 const rows = computed<ChecklistRow[]>(() => data.value?.data ?? [])
 
@@ -70,6 +72,7 @@ const columns: TableColumnDef<ChecklistRow>[] = [
         : '',
   },
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'year', label: 'Year', value: (r) => r.checklist_year ?? '' },
   { key: 'done', label: 'Done', value: (r) => r.progress.done },
   { key: 'total', label: 'Total items', value: (r) => r.progress.total },
   { key: 'percent', label: 'Percent', value: (r) => r.progress.percent },
@@ -92,37 +95,39 @@ function exportCsv(): void {
 
 const showChecklist = ref(false)
 const editing = ref<ChecklistRow | null>(null)
-const saving = ref(false)
-const saveError = ref('')
 
+const checklistModalRow = computed<CandidateChecklistRow | null>(
+  () => editing.value as CandidateChecklistRow | null,
+)
 function openChecklist(row: ChecklistRow): void {
   editing.value = row
-  saveError.value = ''
   showChecklist.value = true
 }
-
-async function toggleItem(key: string): Promise<void> {
-  const row = editing.value
-  if (!row) return
-  const source = row.checklist ?? {}
-  const next: Record<string, boolean> = {}
-  for (const k of Object.keys(source)) {
-    if (k !== key && source[k] === true) next[k] = true
+function onChecklistUpdated(payload: {
+  id: string
+  checklist: Record<string, boolean>
+  checklist_year: number
+  progress: ChecklistRow['progress']
+}): void {
+  if (data.value?.data) {
+    data.value.data = data.value.data.map((row: ChecklistRow) =>
+      row.id === payload.id
+        ? {
+            ...row,
+            checklist: payload.checklist,
+            checklist_year: payload.checklist_year,
+            progress: payload.progress,
+          }
+        : row,
+    )
   }
-  if (source[key] !== true) next[key] = true
-  row.checklist = next
-  saving.value = true
-  saveError.value = ''
-  try {
-    const res = await api.patch<{
-      data: { progress: { done: number; total: number; percent: number } }
-    }>(`/api/youth/trackers/checklists/${row.id}`, { checklist: next })
-    row.progress = res.data.progress
-    await refresh()
-  } catch (cause) {
-    saveError.value = cause instanceof Error ? cause.message : 'Could not save checklist'
-  } finally {
-    saving.value = false
+  if (editing.value?.id === payload.id) {
+    editing.value = {
+      ...editing.value,
+      checklist: payload.checklist,
+      checklist_year: payload.checklist_year,
+      progress: payload.progress,
+    }
   }
 }
 </script>
@@ -198,6 +203,7 @@ async function toggleItem(key: string): Promise<void> {
               <th v-if="isVisible('person')" class="px-3 py-2 font-medium">Candidate</th>
               <th v-if="isVisible('class')" class="px-3 py-2 font-medium">Class</th>
               <th v-if="isVisible('branch')" class="px-3 py-2 font-medium">Branch</th>
+              <th v-if="isVisible('year')" class="px-3 py-2 font-medium">Year</th>
               <th
                 v-if="isVisible('done') || isVisible('total') || isVisible('percent')"
                 class="px-3 py-2 font-medium"
@@ -226,6 +232,9 @@ async function toggleItem(key: string): Promise<void> {
               </td>
               <td v-if="isVisible('branch')" class="px-3 py-2">
                 {{ r.branch_name ?? '—' }}
+              </td>
+              <td v-if="isVisible('year')" class="px-3 py-2">
+                {{ r.checklist_year ?? '—' }}
               </td>
               <td
                 v-if="isVisible('done') || isVisible('total') || isVisible('percent')"
@@ -263,60 +272,10 @@ async function toggleItem(key: string): Promise<void> {
       </div>
     </UCard>
 
-    <UModal
+    <CandidateChecklistModal
       v-model:open="showChecklist"
-      :title="`Checklist — ${editing?.person_name ?? 'Candidate'}`"
-      :description="`${editing?.progress.done ?? 0} of ${editing?.progress.total ?? 0} complete`"
-    >
-      <template #body>
-        <div class="max-h-[65vh] space-y-4 overflow-y-auto pr-1">
-          <section
-            v-for="group in CANDIDATE_CHECKLIST"
-            :key="group.key"
-            class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-          >
-            <h3 class="mb-2 text-sm font-semibold">{{ group.title }}</h3>
-            <ul class="space-y-1.5">
-              <li v-for="item in group.items" :key="item.key">
-                <label class="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    class="mt-0.5 size-4 accent-primary-600"
-                    :checked="editing?.checklist?.[item.key] === true"
-                    :disabled="saving"
-                    @change="toggleItem(item.key)"
-                  />
-                  <span
-                    :class="
-                      editing?.checklist?.[item.key] ? 'text-gray-500 line-through' : ''
-                    "
-                  >
-                    {{ item.label }}
-                  </span>
-                </label>
-              </li>
-            </ul>
-          </section>
-        </div>
-        <UAlert
-          v-if="saveError"
-          class="mt-3"
-          color="error"
-          variant="subtle"
-          title="Could not save"
-          :description="saveError"
-        />
-      </template>
-      <template #footer>
-        <div class="flex w-full justify-end">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            label="Close"
-            @click="showChecklist = false"
-          />
-        </div>
-      </template>
-    </UModal>
+      :row="checklistModalRow"
+      @updated="onChecklistUpdated"
+    />
   </div>
 </template>

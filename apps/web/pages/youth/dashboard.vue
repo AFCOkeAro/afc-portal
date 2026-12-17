@@ -31,6 +31,12 @@ interface ProgramRow {
   attendance_count: number
   souls_won: number
   status: string
+  blessings_salvation?: number
+  blessings_sanctification?: number
+  blessings_baptism_holy_ghost?: number
+  blessings_reanointing?: number
+  blessings_healing?: number
+  blessings_other?: number
 }
 interface CareerRow {
   track: string
@@ -204,6 +210,17 @@ const stats = computed(() => {
       (sum: number, p: ProgramRow) => sum + Number(p.souls_won || 0),
       0,
     ),
+    programBlessings: v.programs.reduce(
+      (sum: number, p: ProgramRow) =>
+        sum +
+        Number(p.blessings_salvation || 0) +
+        Number(p.blessings_sanctification || 0) +
+        Number(p.blessings_baptism_holy_ghost || 0) +
+        Number(p.blessings_reanointing || 0) +
+        Number(p.blessings_healing || 0) +
+        Number(p.blessings_other || 0),
+      0,
+    ),
     purseAccounts: v.purse.length,
     purseBalance: new Intl.NumberFormat('en-NG', {
       style: 'currency',
@@ -275,7 +292,7 @@ const stats = computed(() => {
             label="Special programs"
             :value="stats.programs"
             accent="rose"
-            :hint="`${stats.programAttendance} attendance · ${stats.programSouls} souls`"
+            :hint="`${stats.programAttendance} attendance · ${stats.programBlessings} blessings · ${stats.programSouls} souls`"
             to="/youth/special-programs"
           />
         </div>

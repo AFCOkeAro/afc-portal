@@ -4,6 +4,7 @@ These are standing conventions from board feedback — every new page and card
 MUST follow them. They apply to all dashboards, list pages and reports.
 
 ## Filters
+
 - Every list page and dashboard gets the shared **PageFilterBar**
   (Area → Zone → Branch cascade). Office dashboard shows the pattern.
 - The People hub keeps its **multi-select ScopeFilter** pattern (multiple
@@ -17,6 +18,7 @@ MUST follow them. They apply to all dashboards, list pages and reports.
   zero view when history is imported.
 
 ## Numbers and figures
+
 - Thousands get **comma separators** (`~/utils/format.ts` formatInt /
   formatMoney). Money keeps 2dp.
 - Attendance terminology: **"Frequency count"** (number of sessions recorded)
@@ -28,15 +30,18 @@ MUST follow them. They apply to all dashboards, list pages and reports.
   where the page supports a filter.
 
 ## Charts
+
 - Every chart element gets a **native tooltip** (`<title>` in the SVG):
   trend dots show label + value; donut rings show label, value and **%**.
 
 ## Tables
+
 - Tables get **bulk selection + group actions** (finance records is the
   reference: checkbox column, select-all page, bulk bar, honest per-row
   errors, audited server transitions).
 
 ## Registers and edges
+
 - Transfers: destination may be **outside the area** — "Other" takes a typed
   name (`transfers.other_branch`, to_branch null); approval marks completed
   without moving the person (0143).
@@ -47,18 +52,20 @@ MUST follow them. They apply to all dashboards, list pages and reports.
   draft → submitted → confirmed with audited actor stamps.
 
 ## Dashboards
+
 - Church office transfers are **people moves**, never money.
 - Dashboard customization (reorder/hide/new cards) is the agreed next build:
   per-user layout persistence + a card catalog; follow the ScoreCard `to`
   convention for anything added.
 
 ## Profiles (Dec 12, 2026)
+
 - Branch/Zone/Area pages are **progress-report profiles** (`HierarchyProfileView`
-  + `GET /api/profiles/:kind/:id`): overview counts, year-over-year attendance
-  with growth %, blessings by type, workers by ministry, departmental heads
-  (assign button), branches details table, conference centres, AVS/outreach,
-  finance (role-gated), events + expenses (role-gated), frontage, history,
-  timeline.
+  - `GET /api/profiles/:kind/:id`): overview counts, year-over-year attendance
+    with growth %, blessings by type, workers by ministry, departmental heads
+    (assign button), branches details table, conference centres, AVS/outreach,
+    finance (role-gated), events + expenses (role-gated), frontage, history,
+    timeline.
 - The report **year defaults to the latest year with a recorded headcount**
   (never the current year when history is imported). `?year=` overrides.
 - Role gates: finance needs `branch_financial_records` read; expenses need
@@ -67,7 +74,9 @@ MUST follow them. They apply to all dashboards, list pages and reports.
   selected in app.config.ts); gold (`afc-gold`) is the accent. Green is gone.
 
 ## New-feature definition of done (policies + tests) — Dec 12, 2026
+
 When adding any feature that touches data:
+
 1. **Plan the grants first**: add the (collection, action) pair to
    `packages/shared/src/role-matrix.ts` with the intended scope per role —
    the contract test `tests/web/policy-parity.contract.mjs` fails at PR time
@@ -85,3 +94,14 @@ When adding any feature that touches data:
 Weekly: policy-parity audits run on both hosts (Mondays 06:00 prod /
 06:30 staging UTC), writing /var/log/afc-policy-audit.log and notifying the
 board Telegram chat when /etc/afc-telegram.env is configured.
+
+## Table standard — every existing and future table (Dec 2026)
+
+All portal tables, including new features and existing list/register tables, MUST provide:
+
+1. **Sorting** — clickable column headers. Use `SortableTh` for client-sorted tables or rely on the global `plugins/table-sort.client.ts` header sorter; never leave a data table unsortable (opt out only with `data-no-sort` for action/checkbox columns).
+2. **Filters** — a search input plus relevant select filters above the table, narrowing the rows actually shown (server-side where the API paginates; fail-closed scope rules still apply).
+3. **Column visibility** — a `ColumnVisibilityMenu` bound to `useColumnVisibility('<page-key>', columns)` with per-user persistence. Every data column has a `TableColumnDef` with key/label/value; CSV export uses `orderedVisibleColumns`.
+4. **Export** — CSV export of the filtered set using the visible columns.
+
+This is enforced in review alongside the UX conventions in `docs/planning/ux-conventions.md`. Do not add a new plain table without these four controls; if retrofitting an existing table, bring it up to the standard in the same change.

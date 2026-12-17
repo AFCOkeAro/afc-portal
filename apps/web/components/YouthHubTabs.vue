@@ -54,11 +54,6 @@ const GROUPS: HubGroup[] = [
       { label: 'Candidate pipeline', to: '/youth/trackers/secondary', requires: YOUTH },
       { label: 'Higher education', to: '/youth/trackers/undergraduate', requires: YOUTH },
       { label: 'Reports', to: '/youth/trackers/reports', requires: YOUTH },
-      {
-        label: 'Campus care',
-        to: '/campus',
-        requires: ['coaching_programmes', 'read'],
-      },
     ],
   },
   {
@@ -121,11 +116,28 @@ const activeItems = computed(
       (g: { key: string; visibleItems: HubItem[] }) => g.key === activeGroup.value,
     )?.visibleItems ?? [],
 )
+const CANDIDATE_PATHS = [
+  '/youth/trackers/secondary',
+  '/youth/trackers/exams',
+  '/youth/trackers/school-leavers',
+  '/youth/trackers/pocs',
+  '/youth/trackers/admissions',
+  '/youth/trackers/checklists',
+]
+const HIGHER_ED_PATHS = [
+  '/youth/trackers/undergraduate',
+  '/youth/trackers/corps-member',
+  '/youth/trackers/graduates',
+]
 function isItemActive(item: HubItem): boolean {
   const path = currentPath.value
   if (item.to === '/youth') return path === '/youth'
-  if (item.to === '/campus') return path.startsWith('/campus')
-  if (item.to === '/youth/trackers/secondary') return path.startsWith('/youth/trackers')
+  if (item.to === '/youth/trackers/secondary') {
+    return CANDIDATE_PATHS.some((base) => path === base || path.startsWith(`${base}/`))
+  }
+  if (item.to === '/youth/trackers/undergraduate') {
+    return HIGHER_ED_PATHS.some((base) => path === base || path.startsWith(`${base}/`))
+  }
   return path === item.to || path.startsWith(`${item.to}/`)
 }
 </script>

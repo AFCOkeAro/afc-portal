@@ -30,6 +30,7 @@ export const YOUTH_TRACKER_FIELDS = [
   'secondary_department',
   'candidate_status',
   'checklist',
+  'checklist_year',
   'employment_status',
   'professional_status',
   'is_entrepreneur',

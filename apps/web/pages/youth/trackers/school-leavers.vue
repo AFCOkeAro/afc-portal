@@ -34,7 +34,19 @@ interface Facilitator {
   programme: string
   programme_name?: string | null
   subject?: string | null
+  subjects?: string[] | null
+  all_subjects?: boolean | null
   call_status: string
+  status: string
+}
+interface CoachingStudent {
+  id: string
+  programme: string
+  programme_name?: string | null
+  person?: string | null
+  person_name?: string | null
+  campus_student?: string | null
+  subjects: string[]
   status: string
 }
 interface Slot {
@@ -92,6 +104,8 @@ interface SchoolLeaverRow {
   school_status_label: string
   institution: string | null
   course_of_study: string | null
+  waec_subjects?: string[]
+  utme_subjects?: string[]
   results: ExamResultRow[]
   result_count: number
   result_status: 'recorded' | 'missing'
@@ -101,6 +115,13 @@ interface SchoolLeaverRow {
 const { data, pending, error, refresh } = await useAsyncData(
   'youth-school-leavers',
   async () => {
+    const safe = async <T,>(load: () => Promise<T>, fallback: T): Promise<T> => {
+      try {
+        return await load()
+      } catch {
+        return fallback
+      }
+    }
     const [
       programmes,
       facilitators,
@@ -110,23 +131,61 @@ const { data, pending, error, refresh } = await useAsyncData(
       attendance,
       campusStudents,
       checklists,
+      coachingStudents,
     ] = await Promise.all([
-      api.get<{ data: Programme[] }>('/api/campus/programmes', { query: { limit: 200 } }),
-      api.get<{ data: Facilitator[] }>('/api/campus/facilitators', {
-        query: { limit: 200 },
-      }),
-      api.get<{ data: Slot[] }>('/api/campus/timetable', { query: { limit: 200 } }),
-      api.get<{ data: ProgressRow[] }>('/api/campus/progress', { query: { limit: 200 } }),
+      safe(
+        () =>
+          api.get<{ data: Programme[] }>('/api/campus/programmes', {
+            query: { limit: 200 },
+          }),
+        { data: [] as Programme[] },
+      ),
+      safe(
+        () =>
+          api.get<{ data: Facilitator[] }>('/api/campus/facilitators', {
+            query: { limit: 200 },
+          }),
+        { data: [] as Facilitator[] },
+      ),
+      safe(
+        () =>
+          api.get<{ data: Slot[] }>('/api/campus/timetable', { query: { limit: 200 } }),
+        { data: [] as Slot[] },
+      ),
+      safe(
+        () =>
+          api.get<{ data: ProgressRow[] }>('/api/campus/progress', {
+            query: { limit: 200 },
+          }),
+        { data: [] as ProgressRow[] },
+      ),
       api.get<{ data: SchoolLeaverRow[] }>('/api/youth/trackers/school-leavers'),
-      api.get<{ data: AttendanceRow[] }>('/api/campus/attendance', {
-        query: { limit: 200 },
-      }),
-      api.get<{ data: CampusStudentLite[] }>('/api/campus/students', {
-        query: { limit: 200 },
-      }),
-      api
-        .get<{ data: CandidateChecklistRow[] }>('/api/youth/trackers/checklists')
-        .catch(() => ({ data: [] as CandidateChecklistRow[] })),
+      safe(
+        () =>
+          api.get<{ data: AttendanceRow[] }>('/api/campus/attendance', {
+            query: { limit: 200 },
+          }),
+        { data: [] as AttendanceRow[] },
+      ),
+      safe(
+        () =>
+          api.get<{ data: CampusStudentLite[] }>('/api/campus/students', {
+            query: { limit: 200 },
+          }),
+        { data: [] as CampusStudentLite[] },
+      ),
+      safe(
+        () =>
+          api.get<{ data: CandidateChecklistRow[] }>('/api/youth/trackers/checklists'),
+        { data: [] as CandidateChecklistRow[] },
+      ),
+      safe(
+        () =>
+          api.get<{ data: CoachingStudent[] }>('/api/campus/coaching-students', {
+            query: { limit: 500 },
+          }),
+        { data: [] as CoachingStudent[] },
+      ),
     ])
     return {
       programmes: programmes.data ?? [],
@@ -137,6 +196,7 @@ const { data, pending, error, refresh } = await useAsyncData(
       attendance: attendance.data ?? [],
       campusStudents: campusStudents.data ?? [],
       checklists: checklists.data ?? [],
+      coachingStudents: coachingStudents.data ?? [],
     }
   },
 )
@@ -169,12 +229,18 @@ function openChecklist(row: SchoolLeaverRow): void {
 function onChecklistUpdated(payload: {
   id: string
   checklist: Record<string, boolean>
+  checklist_year?: number
   progress: CandidateChecklistRow['progress']
 }): void {
   if (data.value?.checklists) {
     data.value.checklists = data.value.checklists.map((r: CandidateChecklistRow) =>
       r.id === payload.id
-        ? { ...r, checklist: payload.checklist, progress: payload.progress }
+        ? {
+            ...r,
+            checklist: payload.checklist,
+            checklist_year: payload.checklist_year ?? r.checklist_year,
+            progress: payload.progress,
+          }
         : r,
     )
   }
@@ -182,10 +248,14 @@ function onChecklistUpdated(payload: {
     checklistRow.value = {
       ...checklistRow.value,
       checklist: payload.checklist,
+      checklist_year: payload.checklist_year ?? checklistRow.value.checklist_year,
       progress: payload.progress,
     }
   }
 }
+const coachingStudents = computed<CoachingStudent[]>(
+  () => data.value?.coachingStudents ?? [],
+)
 const attendance = computed<AttendanceRow[]>(() => data.value?.attendance ?? [])
 const campusStudents = computed<CampusStudentLite[]>(
   () => data.value?.campusStudents ?? [],
@@ -201,15 +271,48 @@ const programmeFilterOptions = computed(() => [
 const programmeOptions = computed(() =>
   programmes.value.map((p: Programme) => ({ label: p.name, value: p.id })),
 )
+const resultSubjects = (row: SchoolLeaverRow): string[] => {
+  const fromResults = row.results.flatMap((result) =>
+    (result.breakdown?.subjects ?? []).map((subject) => subject.subject),
+  )
+  return [
+    ...new Set([
+      ...fromResults,
+      ...(row.waec_subjects ?? []),
+      ...(row.utme_subjects ?? []),
+    ]),
+  ]
+}
 const filteredStudents = computed(() => {
   const q = studentSearch.value.trim().toLowerCase()
   return students.value.filter((row: SchoolLeaverRow) => {
     if (!q) return true
     const hay =
-      `${row.person_name ?? ''} ${row.branch_name ?? ''} ${row.school_status_label} ${row.institution ?? ''} ${row.course_of_study ?? ''}`.toLowerCase()
+      `${row.person_name ?? ''} ${row.branch_name ?? ''} ${row.school_status_label} ${row.institution ?? ''} ${row.course_of_study ?? ''} ${resultSubjects(row).join(' ')}`.toLowerCase()
     return hay.includes(q)
   })
 })
+const candidateColumns: TableColumnDef<SchoolLeaverRow>[] = [
+  { key: 'candidate', label: 'Candidate', value: (r) => r.person_name ?? '' },
+  { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
+  { key: 'status', label: 'School status', value: (r) => r.school_status_label },
+  {
+    key: 'result',
+    label: 'Result status',
+    value: (r) =>
+      r.results
+        .map((result) => `${result.exam} ${result.exam_year ?? ''} ${result.status}`)
+        .join('; '),
+  },
+  { key: 'subjects', label: 'Subjects', value: (r) => resultSubjects(r).join('; ') },
+  {
+    key: 'checklist',
+    label: 'Checklist',
+    value: (r) => `${checklistFor(r)?.progress.percent ?? 0}%`,
+  },
+]
+const { visibleKeys: candidateVisibleKeys, isVisible: candidateVisible } =
+  useColumnVisibility('youth-school-leavers-candidates', candidateColumns)
 const missingResultCount = computed(
   () => students.value.filter((row: SchoolLeaverRow) => !row.has_result).length,
 )
@@ -220,16 +323,159 @@ const filteredFacilitators = computed(() =>
         (r: Facilitator) => r.programme === programmeFilter.value,
       ),
 )
-const filteredTimetable = computed(() =>
-  programmeFilter.value === 'all'
-    ? timetable.value
-    : timetable.value.filter((r: Slot) => r.programme === programmeFilter.value),
-)
-const filteredProgress = computed(() =>
-  programmeFilter.value === 'all'
-    ? progress.value
-    : progress.value.filter((r: ProgressRow) => r.programme === programmeFilter.value),
-)
+const filteredTimetable = computed(() => {
+  const q = timetableSearch.value.trim().toLowerCase()
+  return timetable.value.filter((r: Slot) => {
+    if (programmeFilter.value !== 'all' && r.programme !== programmeFilter.value)
+      return false
+    if (!q) return true
+    const hay =
+      `${r.programme_name ?? ''} ${r.subject} ${r.day_of_week ?? ''} ${r.facilitator_name ?? ''} ${r.location ?? ''}`.toLowerCase()
+    return hay.includes(q)
+  })
+})
+function facilitatorSubjects(row: Facilitator): string[] {
+  if (Array.isArray(row.subjects) && row.subjects.length > 0) return row.subjects
+  return row.subject ? [row.subject] : []
+}
+function facilitatorSubjectLabel(row: Facilitator): string {
+  if (row.all_subjects) return 'All subjects'
+  const subjects = facilitatorSubjects(row)
+  return subjects.length > 0 ? subjects.join(', ') : '—'
+}
+function subjectKey(value: string): string {
+  return value.trim().toLowerCase()
+}
+function facilitatorCoversSubject(
+  row: Facilitator,
+  programmeId: string,
+  subject: string,
+): boolean {
+  if (row.programme !== programmeId || row.status === 'inactive') return false
+  if (row.all_subjects) return true
+  return facilitatorSubjects(row).some(
+    (entry) => subjectKey(entry) === subjectKey(subject),
+  )
+}
+function studentSubjectRows(row: CoachingStudent): string[] {
+  return Array.isArray(row.subjects) ? row.subjects.filter(Boolean) : []
+}
+function missingStudentSubjects(row: CoachingStudent): string[] {
+  return studentSubjectRows(row).filter(
+    (subject) =>
+      !facilitators.value.some((facilitator: Facilitator) =>
+        facilitatorCoversSubject(facilitator, row.programme, subject),
+      ),
+  )
+}
+function fullCoverFacilitators(row: CoachingStudent): string[] {
+  const subjects = studentSubjectRows(row)
+  if (subjects.length === 0) return []
+  return facilitators.value
+    .filter(
+      (facilitator: Facilitator) =>
+        facilitator.programme === row.programme &&
+        facilitator.status !== 'inactive' &&
+        subjects.every((subject) =>
+          facilitatorCoversSubject(facilitator, row.programme, subject),
+        ),
+    )
+    .map((facilitator: Facilitator) => facilitator.person_name ?? 'Unnamed facilitator')
+}
+const studentSubjectSearch = ref('')
+const filteredCoachingStudents = computed(() => {
+  const q = studentSubjectSearch.value.trim().toLowerCase()
+  return coachingStudents.value.filter((row: CoachingStudent) => {
+    if (programmeFilter.value !== 'all' && row.programme !== programmeFilter.value)
+      return false
+    if (!q) return true
+    const hay =
+      `${row.person_name ?? ''} ${row.programme_name ?? ''} ${studentSubjectRows(row).join(' ')}`.toLowerCase()
+    return hay.includes(q)
+  })
+})
+const coverageColumns: TableColumnDef<CoachingStudent>[] = [
+  { key: 'student', label: 'Student', value: (r) => r.person_name ?? '' },
+  { key: 'programme', label: 'Programme', value: (r) => r.programme_name ?? '' },
+  { key: 'subjects', label: 'Subjects', value: (r) => studentSubjectRows(r).join('; ') },
+  {
+    key: 'all_covered',
+    label: 'Facilitators covering all subjects',
+    value: (r) => fullCoverFacilitators(r).join('; '),
+  },
+  {
+    key: 'missing',
+    label: 'Missing subject coverage',
+    value: (r) => missingStudentSubjects(r).join('; '),
+  },
+]
+const { visibleKeys: coverageVisibleKeys, isVisible: coverageVisible } =
+  useColumnVisibility('youth-school-leavers-coverage', coverageColumns)
+const facilitatorColumns: TableColumnDef<Facilitator>[] = [
+  { key: 'person', label: 'Facilitator', value: (r) => r.person_name ?? '' },
+  { key: 'programme', label: 'Programme', value: (r) => r.programme_name ?? '' },
+  { key: 'subject', label: 'Subject(s)', value: (r) => facilitatorSubjectLabel(r) },
+  {
+    key: 'call_status',
+    label: 'Call status',
+    value: (r) => r.call_status.replace(/_/g, ' '),
+  },
+]
+const { visibleKeys: facilitatorVisibleKeys, isVisible: facilitatorVisible } =
+  useColumnVisibility('youth-school-leavers-facilitators', facilitatorColumns)
+const timetableSearch = ref('')
+const timetableColumns: TableColumnDef<Slot>[] = [
+  { key: 'programme', label: 'Programme', value: (r) => r.programme_name ?? '' },
+  { key: 'subject', label: 'Subject', value: (r) => r.subject },
+  { key: 'day', label: 'Day', value: (r) => r.day_of_week ?? '' },
+  {
+    key: 'time',
+    label: 'Time',
+    value: (r) => `${formatTime(r.start_time)} - ${formatTime(r.end_time)}`,
+  },
+  { key: 'facilitator', label: 'Facilitator', value: (r) => r.facilitator_name ?? '' },
+  { key: 'location', label: 'Location', value: (r) => r.location ?? '' },
+]
+const { visibleKeys: timetableVisibleKeys, isVisible: timetableVisible } =
+  useColumnVisibility('youth-school-leavers-timetable', timetableColumns)
+const attendanceColumns: TableColumnDef<AttendanceRow>[] = [
+  { key: 'date', label: 'Date', value: (r) => r.class_date },
+  { key: 'student', label: 'Student', value: (r) => attendanceStudentName(r) },
+  {
+    key: 'programme',
+    label: 'Programme',
+    value: (r) =>
+      programmes.value.find((p: Programme) => p.id === r.programme)?.name ??
+      r.programme ??
+      '',
+  },
+  { key: 'present', label: 'Present', value: (r) => (r.present ? 'Present' : 'Absent') },
+]
+const { visibleKeys: attendanceVisibleKeys, isVisible: attendanceVisible } =
+  useColumnVisibility('youth-school-leavers-attendance', attendanceColumns)
+const progressSearch = ref('')
+const progressColumns: TableColumnDef<ProgressRow>[] = [
+  { key: 'student', label: 'Student', value: (r) => r.student_name ?? '' },
+  { key: 'programme', label: 'Programme', value: (r) => r.programme_name ?? '' },
+  { key: 'subject', label: 'Subject', value: (r) => r.assessment ?? '' },
+  { key: 'score', label: 'Score', value: (r) => r.score ?? '' },
+  { key: 'grade', label: 'Grade', value: (r) => progressGrade(r) },
+  { key: 'date', label: 'Date', value: (r) => r.progress_date ?? '' },
+  { key: 'remarks', label: 'Remarks', value: (r) => r.remarks ?? '' },
+]
+const { visibleKeys: progressVisibleKeys, isVisible: progressVisible } =
+  useColumnVisibility('youth-school-leavers-progress', progressColumns)
+const filteredProgress = computed(() => {
+  const q = progressSearch.value.trim().toLowerCase()
+  return progress.value.filter((r: ProgressRow) => {
+    if (programmeFilter.value !== 'all' && r.programme !== programmeFilter.value)
+      return false
+    if (!q) return true
+    const hay =
+      `${r.student_name ?? ''} ${r.programme_name ?? ''} ${r.assessment ?? ''} ${r.remarks ?? ''}`.toLowerCase()
+    return hay.includes(q)
+  })
+})
 const campusStudentById = computed(
   () => new Map(campusStudents.value.map((row: CampusStudentLite) => [row.id, row])),
 )
@@ -268,7 +514,9 @@ function progressGrade(row: ProgressRow): string {
   )
 }
 function programmeExamLabel(p: Programme): string {
-  return `${YOUTH_EXAM_BODY_LABELS[p.exam] ?? p.exam}${p.year ? ` · ${p.year}` : ''}`
+  const examLabel =
+    p.exam === 'both' ? 'WAEC & UTME' : (YOUTH_EXAM_BODY_LABELS[p.exam] ?? p.exam)
+  return `${examLabel}${p.year ? ` · ${p.year}` : ''}`
 }
 function examResultLabel(result: ExamResultRow): string {
   const exam =
@@ -342,10 +590,6 @@ const subjectOptions = YOUTH_SUBJECTS.map((subject: string) => ({
   label: subject,
   value: subject,
 }))
-const optionalSubjectOptions = computed(() => [
-  { label: 'Not set', value: '__none__' },
-  ...subjectOptions,
-])
 const requiredSubjectOptions = computed(() => [
   { label: 'Select subject…', value: '__none__' },
   ...subjectOptions,
@@ -353,12 +597,39 @@ const requiredSubjectOptions = computed(() => [
 
 const showFacilitator = ref(false)
 const facilitatorSaving = ref(false)
+const editingFacilitatorId = ref<string | null>(null)
 const facilitatorForm = ref({
   person: '',
   programme: '',
-  subject: '__none__',
+  subjects: [] as string[],
+  all_subjects: false,
   call_status: 'registered',
 })
+const facilitatorSubjectItems = computed(() => subjectOptions)
+function openCreateFacilitator(): void {
+  editingFacilitatorId.value = null
+  facilitatorForm.value = {
+    person: '',
+    programme: '',
+    subjects: [],
+    all_subjects: false,
+    call_status: 'registered',
+  }
+  actionError.value = ''
+  showFacilitator.value = true
+}
+function openEditFacilitator(row: Facilitator): void {
+  editingFacilitatorId.value = row.id
+  facilitatorForm.value = {
+    person: row.person,
+    programme: row.programme,
+    subjects: facilitatorSubjects(row),
+    all_subjects: row.all_subjects === true,
+    call_status: row.call_status,
+  }
+  actionError.value = ''
+  showFacilitator.value = true
+}
 async function saveFacilitator(): Promise<void> {
   actionError.value = ''
   if (!facilitatorForm.value.person || !facilitatorForm.value.programme) {
@@ -367,29 +638,68 @@ async function saveFacilitator(): Promise<void> {
   }
   facilitatorSaving.value = true
   try {
-    await api.post('/api/campus/facilitators', {
-      person: facilitatorForm.value.person,
-      programme: facilitatorForm.value.programme,
-      subject:
-        facilitatorForm.value.subject === '__none__'
-          ? null
-          : facilitatorForm.value.subject,
-      call_status: facilitatorForm.value.call_status,
-    })
+    const subjects = facilitatorForm.value.all_subjects
+      ? []
+      : facilitatorForm.value.subjects.map((s: string) => s.trim()).filter(Boolean)
+    if (editingFacilitatorId.value) {
+      await api.patch(`/api/campus/facilitators/${editingFacilitatorId.value}`, {
+        subjects,
+        all_subjects: facilitatorForm.value.all_subjects,
+        call_status: facilitatorForm.value.call_status,
+      })
+      notice.value = 'Facilitator updated.'
+    } else {
+      await api.post('/api/campus/facilitators', {
+        person: facilitatorForm.value.person,
+        programme: facilitatorForm.value.programme,
+        subject: subjects[0] ?? null,
+        subjects,
+        all_subjects: facilitatorForm.value.all_subjects,
+        call_status: facilitatorForm.value.call_status,
+      })
+      notice.value = 'Facilitator added.'
+    }
     showFacilitator.value = false
     facilitatorForm.value = {
       person: '',
       programme: '',
-      subject: '__none__',
+      subjects: [],
+      all_subjects: false,
       call_status: 'registered',
     }
-    notice.value = 'Facilitator added.'
     await refresh()
   } catch (cause) {
     actionError.value =
-      cause instanceof Error ? cause.message : 'Could not add facilitator'
+      cause instanceof Error ? cause.message : 'Could not save facilitator'
   } finally {
     facilitatorSaving.value = false
+  }
+}
+const editingStudent = ref<CoachingStudent | null>(null)
+const showStudentSubjects = ref(false)
+const studentSubjectForm = ref<string[]>([])
+const studentSubjectSaving = ref(false)
+function openStudentSubjects(row: CoachingStudent): void {
+  editingStudent.value = row
+  studentSubjectForm.value = studentSubjectRows(row)
+  showStudentSubjects.value = true
+}
+async function saveStudentSubjects(): Promise<void> {
+  if (!editingStudent.value) return
+  studentSubjectSaving.value = true
+  actionError.value = ''
+  try {
+    await api.patch(`/api/campus/coaching-students/${editingStudent.value.id}`, {
+      subjects: studentSubjectForm.value.map((s: string) => s.trim()).filter(Boolean),
+    })
+    showStudentSubjects.value = false
+    notice.value = 'Student subjects updated.'
+    await refresh()
+  } catch (cause) {
+    actionError.value =
+      cause instanceof Error ? cause.message : 'Could not update student subjects'
+  } finally {
+    studentSubjectSaving.value = false
   }
 }
 
@@ -451,8 +761,9 @@ const dayOptions = [
   'sunday',
 ].map((value) => ({ label: value.charAt(0).toUpperCase() + value.slice(1), value }))
 const examOptions = [
-  { label: 'WAEC / O’Level', value: 'waec' },
-  { label: 'UTME', value: 'utme' },
+  { label: 'WAEC / O’Level only', value: 'waec' },
+  { label: 'UTME only', value: 'utme' },
+  { label: 'WAEC & UTME (both)', value: 'both' },
   { label: 'Other', value: 'other' },
 ]
 </script>
@@ -476,7 +787,7 @@ const examOptions = [
           variant="outline"
           icon="i-lucide-user-plus"
           label="Facilitator"
-          @click="showFacilitator = true"
+          @click="openCreateFacilitator"
         />
         <UButton
           size="sm"
@@ -538,13 +849,19 @@ const examOptions = [
         church directory. Each row shows whether a WAEC/UTME result exists; Record result
         opens the exam form already tied to that candidate.
       </p>
-      <UInput
-        v-model="studentSearch"
-        icon="i-lucide-search"
-        placeholder="Search school leaver, branch, status, school…"
-        aria-label="Search school-leaver candidates"
-        class="mb-3 max-w-md"
-      />
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <UInput
+          v-model="studentSearch"
+          icon="i-lucide-search"
+          placeholder="Search school leaver, branch, status, school, subject…"
+          aria-label="Search school-leaver candidates"
+          class="max-w-md flex-1"
+        />
+        <ColumnVisibilityMenu
+          v-model="candidateVisibleKeys"
+          :columns="candidateColumns"
+        />
+      </div>
       <div v-if="pending" class="flex justify-center py-6">
         <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-gray-400" />
       </div>
@@ -557,11 +874,24 @@ const examOptions = [
         <table class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
-              <th class="px-2 py-1.5 font-medium">Candidate</th>
-              <th class="px-2 py-1.5 font-medium">Branch</th>
-              <th class="px-2 py-1.5 font-medium">School status</th>
-              <th class="px-2 py-1.5 font-medium">Result status</th>
-              <th class="px-2 py-1.5 font-medium">Checklist</th>
+              <th v-if="candidateVisible('candidate')" class="px-2 py-1.5 font-medium">
+                Candidate
+              </th>
+              <th v-if="candidateVisible('branch')" class="px-2 py-1.5 font-medium">
+                Branch
+              </th>
+              <th v-if="candidateVisible('status')" class="px-2 py-1.5 font-medium">
+                School status
+              </th>
+              <th v-if="candidateVisible('result')" class="px-2 py-1.5 font-medium">
+                Result status
+              </th>
+              <th v-if="candidateVisible('subjects')" class="px-2 py-1.5 font-medium">
+                Subjects
+              </th>
+              <th v-if="candidateVisible('checklist')" class="px-2 py-1.5 font-medium">
+                Checklist
+              </th>
               <th class="px-2 py-1.5 font-medium">Action</th>
             </tr>
           </thead>
@@ -571,7 +901,7 @@ const examOptions = [
               :key="r.person"
               :class="i % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
             >
-              <td class="px-2 py-2 font-medium">
+              <td v-if="candidateVisible('candidate')" class="px-2 py-2 font-medium">
                 <NuxtLink
                   :to="`/people/${r.person}`"
                   class="text-gray-900 hover:text-primary-600 dark:text-white"
@@ -585,15 +915,18 @@ const examOptions = [
                   {{ [r.institution, r.course_of_study].filter(Boolean).join(' · ') }}
                 </p>
               </td>
-              <td class="px-2 py-2 text-gray-600 dark:text-gray-300">
+              <td
+                v-if="candidateVisible('branch')"
+                class="px-2 py-2 text-gray-600 dark:text-gray-300"
+              >
                 {{ r.branch_name ?? '—' }}
               </td>
-              <td class="px-2 py-2">
+              <td v-if="candidateVisible('status')" class="px-2 py-2">
                 <UBadge color="neutral" variant="subtle">
                   {{ r.school_status_label }}
                 </UBadge>
               </td>
-              <td class="px-2 py-2">
+              <td v-if="candidateVisible('result')" class="px-2 py-2">
                 <div class="flex flex-wrap items-center gap-1">
                   <UBadge :color="r.has_result ? 'success' : 'warning'" variant="subtle">
                     {{ r.has_result ? 'Result recorded' : 'Result missing' }}
@@ -608,7 +941,13 @@ const examOptions = [
                   </UBadge>
                 </div>
               </td>
-              <td class="px-2 py-2">
+              <td
+                v-if="candidateVisible('subjects')"
+                class="max-w-xs px-2 py-2 text-xs text-gray-600 dark:text-gray-300"
+              >
+                {{ resultSubjects(r).join(', ') || '—' }}
+              </td>
+              <td v-if="candidateVisible('checklist')" class="px-2 py-2">
                 <UButton
                   v-if="checklistFor(r)"
                   size="xs"
@@ -674,6 +1013,14 @@ const examOptions = [
           icon="i-lucide-chart-line"
           label="Progress & reports"
         />
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="outline"
+          to="/campus/attendance"
+          icon="i-lucide-clipboard-check"
+          label="Class attendance"
+        />
       </div>
     </div>
 
@@ -708,9 +1055,15 @@ const examOptions = [
 
       <UCard>
         <template #header>
-          <h2 class="text-sm font-semibold">
-            Facilitators ({{ filteredFacilitators.length }})
-          </h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold">
+              Facilitators ({{ filteredFacilitators.length }})
+            </h2>
+            <ColumnVisibilityMenu
+              v-model="facilitatorVisibleKeys"
+              :columns="facilitatorColumns"
+            />
+          </div>
         </template>
         <p v-if="filteredFacilitators.length === 0" class="text-sm text-gray-500">
           No facilitators registered for this programme yet. Choose a person from the
@@ -720,10 +1073,25 @@ const examOptions = [
           <table class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
-                <th class="px-2 py-1.5 font-medium">Facilitator</th>
-                <th class="px-2 py-1.5 font-medium">Programme</th>
-                <th class="px-2 py-1.5 font-medium">Subject</th>
-                <th class="px-2 py-1.5 font-medium">Call status</th>
+                <th v-if="facilitatorVisible('person')" class="px-2 py-1.5 font-medium">
+                  Facilitator
+                </th>
+                <th
+                  v-if="facilitatorVisible('programme')"
+                  class="px-2 py-1.5 font-medium"
+                >
+                  Programme
+                </th>
+                <th v-if="facilitatorVisible('subject')" class="px-2 py-1.5 font-medium">
+                  Subject(s)
+                </th>
+                <th
+                  v-if="facilitatorVisible('call_status')"
+                  class="px-2 py-1.5 font-medium"
+                >
+                  Call status
+                </th>
+                <th class="px-2 py-1.5 font-medium">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -732,11 +1100,27 @@ const examOptions = [
                 :key="r.id"
                 :class="i % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
               >
-                <td class="px-2 py-2">{{ r.person_name ?? '—' }}</td>
-                <td class="px-2 py-2">{{ r.programme_name ?? '—' }}</td>
-                <td class="px-2 py-2">{{ r.subject ?? '—' }}</td>
-                <td class="px-2 py-2 capitalize">
+                <td v-if="facilitatorVisible('person')" class="px-2 py-2">
+                  {{ r.person_name ?? '—' }}
+                </td>
+                <td v-if="facilitatorVisible('programme')" class="px-2 py-2">
+                  {{ r.programme_name ?? '—' }}
+                </td>
+                <td v-if="facilitatorVisible('subject')" class="px-2 py-2 text-xs">
+                  {{ facilitatorSubjectLabel(r) }}
+                </td>
+                <td v-if="facilitatorVisible('call_status')" class="px-2 py-2 capitalize">
                   {{ r.call_status.replace(/_/g, ' ') }}
+                </td>
+                <td class="px-2 py-2">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    @click="openEditFacilitator(r)"
+                  />
                 </td>
               </tr>
             </tbody>
@@ -746,9 +1130,25 @@ const examOptions = [
 
       <UCard class="lg:col-span-2">
         <template #header>
-          <h2 class="text-sm font-semibold">
-            Coaching timetable ({{ filteredTimetable.length }})
-          </h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold">
+              Coaching timetable ({{ filteredTimetable.length }})
+            </h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <UInput
+                v-model="timetableSearch"
+                size="sm"
+                icon="i-lucide-search"
+                placeholder="Filter timetable…"
+                aria-label="Filter timetable"
+                class="w-48"
+              />
+              <ColumnVisibilityMenu
+                v-model="timetableVisibleKeys"
+                :columns="timetableColumns"
+              />
+            </div>
+          </div>
         </template>
         <p v-if="filteredTimetable.length === 0" class="text-sm text-gray-500">
           No timetable slots yet.
@@ -757,12 +1157,27 @@ const examOptions = [
           <table class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
-                <th class="px-2 py-1.5 font-medium">Programme</th>
-                <th class="px-2 py-1.5 font-medium">Subject</th>
-                <th class="px-2 py-1.5 font-medium">Day</th>
-                <th class="px-2 py-1.5 font-medium">Time</th>
-                <th class="px-2 py-1.5 font-medium">Facilitator</th>
-                <th class="px-2 py-1.5 font-medium">Location</th>
+                <th v-if="timetableVisible('programme')" class="px-2 py-1.5 font-medium">
+                  Programme
+                </th>
+                <th v-if="timetableVisible('subject')" class="px-2 py-1.5 font-medium">
+                  Subject
+                </th>
+                <th v-if="timetableVisible('day')" class="px-2 py-1.5 font-medium">
+                  Day
+                </th>
+                <th v-if="timetableVisible('time')" class="px-2 py-1.5 font-medium">
+                  Time
+                </th>
+                <th
+                  v-if="timetableVisible('facilitator')"
+                  class="px-2 py-1.5 font-medium"
+                >
+                  Facilitator
+                </th>
+                <th v-if="timetableVisible('location')" class="px-2 py-1.5 font-medium">
+                  Location
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -771,14 +1186,151 @@ const examOptions = [
                 :key="r.id"
                 :class="i % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
               >
-                <td class="px-2 py-2">{{ r.programme_name ?? '—' }}</td>
-                <td class="px-2 py-2 font-medium">{{ r.subject }}</td>
-                <td class="px-2 py-2 capitalize">{{ r.day_of_week ?? '—' }}</td>
-                <td class="px-2 py-2 tabular-nums">
+                <td v-if="timetableVisible('programme')" class="px-2 py-2">
+                  {{ r.programme_name ?? '—' }}
+                </td>
+                <td v-if="timetableVisible('subject')" class="px-2 py-2 font-medium">
+                  {{ r.subject }}
+                </td>
+                <td v-if="timetableVisible('day')" class="px-2 py-2 capitalize">
+                  {{ r.day_of_week ?? '—' }}
+                </td>
+                <td v-if="timetableVisible('time')" class="px-2 py-2 tabular-nums">
                   {{ formatTime(r.start_time) }} – {{ formatTime(r.end_time) }}
                 </td>
-                <td class="px-2 py-2">{{ r.facilitator_name ?? '—' }}</td>
-                <td class="px-2 py-2">{{ r.location ?? '—' }}</td>
+                <td v-if="timetableVisible('facilitator')" class="px-2 py-2">
+                  {{ r.facilitator_name ?? '—' }}
+                </td>
+                <td v-if="timetableVisible('location')" class="px-2 py-2">
+                  {{ r.location ?? '—' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </UCard>
+
+      <UCard class="lg:col-span-2">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold">
+                Student subjects & facilitator coverage ({{
+                  filteredCoachingStudents.length
+                }})
+              </h2>
+              <p class="text-xs text-gray-500">
+                Students are auto-enrolled in the matching active WAEC/UTME programme when
+                a result is recorded; subjects are collected from the result entry and can
+                be edited here.
+              </p>
+            </div>
+            <ColumnVisibilityMenu
+              v-model="coverageVisibleKeys"
+              :columns="coverageColumns"
+            />
+          </div>
+        </template>
+        <UInput
+          v-model="studentSubjectSearch"
+          icon="i-lucide-search"
+          placeholder="Filter by student, programme or subject…"
+          aria-label="Filter student subjects"
+          class="mb-3 max-w-md"
+        />
+        <p v-if="filteredCoachingStudents.length === 0" class="text-sm text-gray-500">
+          No coaching student subject records for this programme yet. Record a WAEC/UTME
+          result on a candidate row above and they will be enrolled automatically.
+        </p>
+        <div v-else class="overflow-x-auto">
+          <table class="min-w-full text-left text-sm">
+            <thead>
+              <tr class="text-xs uppercase tracking-wide text-gray-500">
+                <th v-if="coverageVisible('student')" class="px-2 py-1.5 font-medium">
+                  Student
+                </th>
+                <th v-if="coverageVisible('programme')" class="px-2 py-1.5 font-medium">
+                  Programme
+                </th>
+                <th v-if="coverageVisible('subjects')" class="px-2 py-1.5 font-medium">
+                  Subjects
+                </th>
+                <th v-if="coverageVisible('all_covered')" class="px-2 py-1.5 font-medium">
+                  Facilitators covering all
+                </th>
+                <th v-if="coverageVisible('missing')" class="px-2 py-1.5 font-medium">
+                  Missing coverage
+                </th>
+                <th class="px-2 py-1.5 font-medium">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(row, i) in filteredCoachingStudents"
+                :key="row.id"
+                :class="i % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
+              >
+                <td v-if="coverageVisible('student')" class="px-2 py-2 font-medium">
+                  {{ row.person_name ?? '—' }}
+                </td>
+                <td v-if="coverageVisible('programme')" class="px-2 py-2">
+                  {{ row.programme_name ?? '—' }}
+                </td>
+                <td v-if="coverageVisible('subjects')" class="px-2 py-2 text-xs">
+                  <div class="flex flex-wrap gap-1">
+                    <UBadge
+                      v-for="subject in studentSubjectRows(row)"
+                      :key="`${row.id}-${subject}`"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ subject }}
+                    </UBadge>
+                    <span
+                      v-if="studentSubjectRows(row).length === 0"
+                      class="text-gray-400"
+                      >—</span
+                    >
+                  </div>
+                </td>
+                <td v-if="coverageVisible('all_covered')" class="px-2 py-2 text-xs">
+                  <template v-if="fullCoverFacilitators(row).length > 0">
+                    <UBadge color="success" variant="subtle" size="xs">
+                      {{ fullCoverFacilitators(row).join(', ') }}
+                    </UBadge>
+                  </template>
+                  <span v-else class="text-gray-400">None yet</span>
+                </td>
+                <td v-if="coverageVisible('missing')" class="px-2 py-2 text-xs">
+                  <div class="flex flex-wrap gap-1">
+                    <UBadge
+                      v-for="subject in missingStudentSubjects(row)"
+                      :key="`${row.id}-miss-${subject}`"
+                      color="warning"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ subject }}
+                    </UBadge>
+                    <span
+                      v-if="missingStudentSubjects(row).length === 0"
+                      class="text-emerald-600"
+                    >
+                      All covered
+                    </span>
+                  </div>
+                </td>
+                <td class="px-2 py-2">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-pencil"
+                    label="Subjects"
+                    @click="openStudentSubjects(row)"
+                  />
+                </td>
               </tr>
             </tbody>
           </table>
@@ -791,14 +1343,20 @@ const examOptions = [
             <h2 class="text-sm font-semibold">
               Coaching class attendance ({{ filteredAttendance.length }})
             </h2>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              to="/campus/attendance"
-              icon="i-lucide-clipboard-check"
-              label="Mark coaching attendance"
-            />
+            <div class="flex flex-wrap items-center gap-2">
+              <ColumnVisibilityMenu
+                v-model="attendanceVisibleKeys"
+                :columns="attendanceColumns"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                to="/campus/attendance"
+                icon="i-lucide-clipboard-check"
+                label="Mark coaching attendance"
+              />
+            </div>
           </div>
         </template>
         <UInput
@@ -816,10 +1374,18 @@ const examOptions = [
           <table class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
-                <th class="px-2 py-1.5 font-medium">Date</th>
-                <th class="px-2 py-1.5 font-medium">Student</th>
-                <th class="px-2 py-1.5 font-medium">Programme</th>
-                <th class="px-2 py-1.5 font-medium">Present</th>
+                <th v-if="attendanceVisible('date')" class="px-2 py-1.5 font-medium">
+                  Date
+                </th>
+                <th v-if="attendanceVisible('student')" class="px-2 py-1.5 font-medium">
+                  Student
+                </th>
+                <th v-if="attendanceVisible('programme')" class="px-2 py-1.5 font-medium">
+                  Programme
+                </th>
+                <th v-if="attendanceVisible('present')" class="px-2 py-1.5 font-medium">
+                  Present
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -828,16 +1394,20 @@ const examOptions = [
                 :key="r.id"
                 :class="i % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
               >
-                <td class="px-2 py-2">{{ r.class_date }}</td>
-                <td class="px-2 py-2 font-medium">{{ attendanceStudentName(r) }}</td>
-                <td class="px-2 py-2">
+                <td v-if="attendanceVisible('date')" class="px-2 py-2">
+                  {{ r.class_date }}
+                </td>
+                <td v-if="attendanceVisible('student')" class="px-2 py-2 font-medium">
+                  {{ attendanceStudentName(r) }}
+                </td>
+                <td v-if="attendanceVisible('programme')" class="px-2 py-2">
                   {{
                     programmes.find((p: Programme) => p.id === r.programme)?.name ??
                     r.programme ??
                     '—'
                   }}
                 </td>
-                <td class="px-2 py-2">
+                <td v-if="attendanceVisible('present')" class="px-2 py-2">
                   <UBadge :color="r.present ? 'success' : 'neutral'" variant="subtle">
                     {{ r.present ? 'Present' : 'Absent' }}
                   </UBadge>
@@ -854,11 +1424,25 @@ const examOptions = [
             <h2 class="text-sm font-semibold">
               Coaching assessment tracker — subject + score/grade
             </h2>
-            <span class="text-xs text-gray-500"
-              >{{ filteredProgress.length }} assessment{{
-                filteredProgress.length === 1 ? '' : 's'
-              }}</span
-            >
+            <div class="flex flex-wrap items-center gap-2">
+              <UInput
+                v-model="progressSearch"
+                size="sm"
+                icon="i-lucide-search"
+                placeholder="Filter assessments…"
+                aria-label="Filter coaching assessments"
+                class="w-48"
+              />
+              <span class="text-xs text-gray-500"
+                >{{ filteredProgress.length }} assessment{{
+                  filteredProgress.length === 1 ? '' : 's'
+                }}</span
+              >
+              <ColumnVisibilityMenu
+                v-model="progressVisibleKeys"
+                :columns="progressColumns"
+              />
+            </div>
           </div>
         </template>
         <p v-if="filteredProgress.length === 0" class="text-sm text-gray-500">
@@ -870,13 +1454,27 @@ const examOptions = [
           <table class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
-                <th class="px-2 py-1.5 font-medium">Student</th>
-                <th class="px-2 py-1.5 font-medium">Programme</th>
-                <th class="px-2 py-1.5 font-medium">Subject</th>
-                <th class="px-2 py-1.5 font-medium">Score</th>
-                <th class="px-2 py-1.5 font-medium">Grade</th>
-                <th class="px-2 py-1.5 font-medium">Date</th>
-                <th class="px-2 py-1.5 font-medium">Remarks</th>
+                <th v-if="progressVisible('student')" class="px-2 py-1.5 font-medium">
+                  Student
+                </th>
+                <th v-if="progressVisible('programme')" class="px-2 py-1.5 font-medium">
+                  Programme
+                </th>
+                <th v-if="progressVisible('subject')" class="px-2 py-1.5 font-medium">
+                  Subject
+                </th>
+                <th v-if="progressVisible('score')" class="px-2 py-1.5 font-medium">
+                  Score
+                </th>
+                <th v-if="progressVisible('grade')" class="px-2 py-1.5 font-medium">
+                  Grade
+                </th>
+                <th v-if="progressVisible('date')" class="px-2 py-1.5 font-medium">
+                  Date
+                </th>
+                <th v-if="progressVisible('remarks')" class="px-2 py-1.5 font-medium">
+                  Remarks
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -885,21 +1483,31 @@ const examOptions = [
                 :key="r.id"
                 :class="i % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
               >
-                <td class="px-2 py-2 font-medium">{{ r.student_name ?? '—' }}</td>
-                <td class="px-2 py-2">{{ r.programme_name ?? '—' }}</td>
-                <td class="px-2 py-2">{{ r.assessment ?? '—' }}</td>
-                <td class="px-2 py-2 tabular-nums">
+                <td v-if="progressVisible('student')" class="px-2 py-2 font-medium">
+                  {{ r.student_name ?? '—' }}
+                </td>
+                <td v-if="progressVisible('programme')" class="px-2 py-2">
+                  {{ r.programme_name ?? '—' }}
+                </td>
+                <td v-if="progressVisible('subject')" class="px-2 py-2">
+                  {{ r.assessment ?? '—' }}
+                </td>
+                <td v-if="progressVisible('score')" class="px-2 py-2 tabular-nums">
                   {{ r.score ?? '—'
                   }}<span v-if="r.max_score != null"> / {{ r.max_score }}</span>
                 </td>
-                <td class="px-2 py-2">
+                <td v-if="progressVisible('grade')" class="px-2 py-2">
                   <UBadge v-if="progressGrade(r)" color="primary" variant="subtle">
                     {{ progressGrade(r) }}
                   </UBadge>
                   <span v-else class="text-gray-400">—</span>
                 </td>
-                <td class="px-2 py-2">{{ r.progress_date ?? '—' }}</td>
-                <td class="px-2 py-2 text-xs">{{ r.remarks ?? '—' }}</td>
+                <td v-if="progressVisible('date')" class="px-2 py-2">
+                  {{ r.progress_date ?? '—' }}
+                </td>
+                <td v-if="progressVisible('remarks')" class="px-2 py-2 text-xs">
+                  {{ r.remarks ?? '—' }}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -949,7 +1557,11 @@ const examOptions = [
     </UModal>
 
     <!-- FACILITATOR MODAL -->
-    <UModal v-model:open="showFacilitator" title="Add facilitator" :dismissible="false">
+    <UModal
+      v-model:open="showFacilitator"
+      :title="editingFacilitatorId ? 'Edit facilitator' : 'Add facilitator'"
+      :dismissible="false"
+    >
       <template #body>
         <div class="grid gap-3 sm:grid-cols-2">
           <UFormField label="Person" class="sm:col-span-2">
@@ -963,19 +1575,36 @@ const examOptions = [
               @update:search-term="onPersonSearch"
             />
           </UFormField>
-          <UFormField label="Programme">
+          <UFormField label="Programme" required>
             <USelect
               v-model="facilitatorForm.programme"
               :items="programmeOptions"
+              placeholder="Choose programme…"
+              :disabled="Boolean(editingFacilitatorId)"
               class="w-full"
             />
+            <p v-if="programmeOptions.length === 0" class="mt-1 text-xs text-amber-600">
+              No coaching programmes loaded yet — add a programme first.
+            </p>
           </UFormField>
-          <UFormField label="Subject">
-            <USelect
-              v-model="facilitatorForm.subject"
-              :items="optionalSubjectOptions"
+          <UFormField label="Subjects (select one or more)">
+            <EntitySelect
+              v-model="facilitatorForm.subjects"
+              :items="facilitatorSubjectItems"
+              multiple
+              placeholder="Select subjects…"
+              search-placeholder="Type a subject…"
+              :disabled="facilitatorForm.all_subjects"
               class="w-full"
             />
+            <label class="mt-2 flex items-center gap-2 text-sm">
+              <input
+                v-model="facilitatorForm.all_subjects"
+                type="checkbox"
+                class="size-4 accent-primary-600"
+              />
+              Covers all subjects in this programme
+            </label>
           </UFormField>
           <UFormField label="Call status">
             <USelect
@@ -1065,6 +1694,41 @@ const examOptions = [
             label="Save slot"
             :loading="slotSaving"
             @click="saveSlot"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="showStudentSubjects"
+      :title="`Coaching subjects — ${editingStudent?.person_name ?? 'Student'}`"
+      :dismissible="false"
+    >
+      <template #body>
+        <UFormField label="Subjects taken (select one or more)">
+          <EntitySelect
+            v-model="studentSubjectForm"
+            :items="subjectOptions"
+            multiple
+            placeholder="Select subjects…"
+            search-placeholder="Type a subject…"
+            class="w-full"
+          />
+        </UFormField>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showStudentSubjects = false"
+          />
+          <UButton
+            icon="i-lucide-save"
+            label="Save subjects"
+            :loading="studentSubjectSaving"
+            @click="saveStudentSubjects"
           />
         </div>
       </template>

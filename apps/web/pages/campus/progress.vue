@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
+import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import { COLLECTIONS } from '@afc/shared'
 import type { Paginated } from '~/types/portal'
 
@@ -112,7 +114,7 @@ const studentsQuery = await useAsyncData('campus-progress-students', () =>
 const programmeOptions = computed(() => [
   { label: 'All programmes', value: '' },
   ...(programmesQuery.data.value?.data ?? []).map((row) => ({
-    label: `${row.name} (${row.exam.toUpperCase()}${row.year ? ` ${row.year}` : ''})`,
+    label: `${row.name} (${row.exam === 'both' ? 'WAEC & UTME' : row.exam.toUpperCase()}${row.year ? ` ${row.year}` : ''})`,
     value: row.id,
   })),
 ])
@@ -175,6 +177,8 @@ async function saveProgress() {
         />
       </template>
     </PageHeader>
+    <YouthHubTabs />
+    <YouthTrackerTabs active="/youth/trackers/school-leavers" />
 
     <UCard class="mt-4">
       <div class="grid gap-3 sm:grid-cols-2">

@@ -37,6 +37,11 @@ interface TxRow {
   reference: string | null
   receipt_file?: string | null
   receipt_name?: string | null
+  approval_status?: string | null
+  approved_by_name?: string | null
+  approved_at?: string | null
+  disbursed_by_name?: string | null
+  disbursed_at?: string | null
 }
 interface MonthSummary {
   month: string
@@ -90,6 +95,23 @@ const txPending = ref(false)
 const txError = ref('')
 const monthFilter = ref('all')
 const typeFilter = ref('all')
+const approvalFilter = ref('all')
+const entrySearch = ref('')
+const APPROVAL_STATUS_LABELS: Record<string, string> = {
+  pending: 'Pending approval',
+  approved: 'Approved',
+  disbursed: 'Disbursed',
+  rejected: 'Rejected',
+}
+const APPROVAL_STATUS_COLORS: Record<
+  string,
+  'neutral' | 'warning' | 'info' | 'success' | 'error'
+> = {
+  pending: 'warning',
+  approved: 'info',
+  disbursed: 'success',
+  rejected: 'error',
+}
 const categoryOptions = [
   { label: 'Contribution', value: 'contribution' },
   { label: 'Donation', value: 'donation' },
@@ -112,17 +134,85 @@ const monthOptions = computed(() => [
     value: s.month,
   })),
 ])
-const filteredTransactions = computed(() =>
-  transactions.value.filter((tx: TxRow) => {
+const filteredTransactions = computed(() => {
+  const q = entrySearch.value.trim().toLowerCase()
+  return transactions.value.filter((tx: TxRow) => {
     if (
       monthFilter.value !== 'all' &&
       !String(tx.entry_date).startsWith(monthFilter.value)
     )
       return false
     if (typeFilter.value !== 'all' && tx.entry_type !== typeFilter.value) return false
+    if (
+      approvalFilter.value !== 'all' &&
+      (tx.approval_status ?? 'pending') !== approvalFilter.value
+    )
+      return false
+    if (q) {
+      const hay =
+        `${tx.description ?? ''} ${tx.reference ?? ''} ${tx.category} ${tx.approved_by_name ?? ''} ${tx.disbursed_by_name ?? ''}`.toLowerCase()
+      if (!hay.includes(q)) return false
+    }
     return true
-  }),
-)
+  })
+})
+const entryColumns: TableColumnDef<TxRow>[] = [
+  { key: 'date', label: 'Date', value: (r) => r.entry_date ?? '' },
+  { key: 'type', label: 'Type', value: (r) => r.entry_type },
+  {
+    key: 'category',
+    label: 'Category',
+    value: (r) => CATEGORY_LABELS[r.category] ?? r.category,
+  },
+  { key: 'description', label: 'Description', value: (r) => r.description ?? '' },
+  { key: 'reference', label: 'Reference', value: (r) => r.reference ?? '' },
+  {
+    key: 'receipt',
+    label: 'Receipt',
+    value: (r) => r.receipt_name ?? (r.receipt_file ? 'Receipt attached' : ''),
+  },
+  {
+    key: 'approval',
+    label: 'Approval',
+    value: (r) =>
+      APPROVAL_STATUS_LABELS[r.approval_status ?? 'pending'] ?? r.approval_status ?? '',
+  },
+  { key: 'amount', label: 'Amount', value: (r) => Number(r.amount).toFixed(2) },
+]
+const { visibleKeys: entryVisibleKeys, isVisible: entryColumnVisible } =
+  useColumnVisibility('youth-purse-entries', entryColumns)
+const summaryColumns: TableColumnDef<MonthSummary>[] = [
+  { key: 'month', label: 'Month', value: (r) => r.month },
+  { key: 'opening', label: 'Opening', value: (r) => r.opening },
+  { key: 'inflow', label: 'Inflow', value: (r) => r.inflow },
+  { key: 'outflow', label: 'Outflow', value: (r) => r.outflow },
+  { key: 'closing', label: 'Closing', value: (r) => r.closing },
+]
+const { visibleKeys: summaryVisibleKeys, isVisible: summaryColumnVisible } =
+  useColumnVisibility('youth-purse-summary', summaryColumns)
+function approvalLabel(tx: TxRow): string {
+  return (
+    APPROVAL_STATUS_LABELS[tx.approval_status ?? 'pending'] ??
+    tx.approval_status ??
+    'Pending'
+  )
+}
+function approvalColor(tx: TxRow): 'neutral' | 'warning' | 'info' | 'success' | 'error' {
+  return APPROVAL_STATUS_COLORS[tx.approval_status ?? 'pending'] ?? 'neutral'
+}
+async function updateApproval(
+  tx: TxRow,
+  action: 'approve' | 'disburse' | 'reject' | 'reset',
+): Promise<void> {
+  txError.value = ''
+  try {
+    await api.patch(`/api/youth/purse/transactions/${tx.id}`, { action })
+    await Promise.all([refreshAccounts(), loadTransactions()])
+  } catch (cause) {
+    txError.value =
+      cause instanceof Error ? cause.message : 'Could not update the approval status'
+  }
+}
 
 async function loadTransactions(): Promise<void> {
   if (!selectedAccountId.value) {
@@ -150,6 +240,8 @@ async function loadTransactions(): Promise<void> {
 }
 watch(selectedAccountId, () => {
   monthFilter.value = 'all'
+  approvalFilter.value = 'all'
+  entrySearch.value = ''
   void loadTransactions()
 })
 onMounted(() => {
@@ -438,7 +530,18 @@ async function removeTx(tx: TxRow): Promise<void> {
   }
 }
 function exportEntries(): void {
-  const cols = ['Date', 'Type', 'Category', 'Description', 'Reference', 'Amount']
+  const cols = [
+    'Date',
+    'Type',
+    'Category',
+    'Description',
+    'Reference',
+    'Receipt',
+    'Approval',
+    'Approved by',
+    'Disbursed by',
+    'Amount',
+  ]
   downloadCsv(
     `youth-purse-${selectedAccount.value?.scope_name ?? 'statement'}-${new Date().toISOString().slice(0, 10)}.csv`,
     cols,
@@ -448,6 +551,10 @@ function exportEntries(): void {
       CATEGORY_LABELS[tx.category] ?? tx.category,
       tx.description ?? '',
       tx.reference ?? '',
+      tx.receipt_name ?? (tx.receipt_file ? 'Receipt attached' : ''),
+      approvalLabel(tx),
+      tx.approved_by_name ?? '',
+      tx.disbursed_by_name ?? '',
       Number(tx.amount).toFixed(2),
     ]),
   )
@@ -540,15 +647,21 @@ function exportEntries(): void {
                 Opening balance + inflows − outflows = closing balance for each month.
               </p>
             </div>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-refresh-cw"
-              label="Refresh"
-              :loading="txPending"
-              @click="loadTransactions()"
-            />
+            <div class="flex flex-wrap items-center gap-2">
+              <ColumnVisibilityMenu
+                v-model="summaryVisibleKeys"
+                :columns="summaryColumns"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-refresh-cw"
+                label="Refresh"
+                :loading="txPending"
+                @click="loadTransactions()"
+              />
+            </div>
           </div>
         </template>
         <UAlert
@@ -572,28 +685,62 @@ function exportEntries(): void {
           <table class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
-                <th class="px-3 py-2 font-medium">Month</th>
-                <th class="px-3 py-2 font-medium text-right">Opening</th>
-                <th class="px-3 py-2 font-medium text-right">Inflow</th>
-                <th class="px-3 py-2 font-medium text-right">Outflow</th>
-                <th class="px-3 py-2 font-medium text-right">Closing</th>
+                <th v-if="summaryColumnVisible('month')" class="px-3 py-2 font-medium">
+                  Month
+                </th>
+                <th
+                  v-if="summaryColumnVisible('opening')"
+                  class="px-3 py-2 font-medium text-right"
+                >
+                  Opening
+                </th>
+                <th
+                  v-if="summaryColumnVisible('inflow')"
+                  class="px-3 py-2 font-medium text-right"
+                >
+                  Inflow
+                </th>
+                <th
+                  v-if="summaryColumnVisible('outflow')"
+                  class="px-3 py-2 font-medium text-right"
+                >
+                  Outflow
+                </th>
+                <th
+                  v-if="summaryColumnVisible('closing')"
+                  class="px-3 py-2 font-medium text-right"
+                >
+                  Closing
+                </th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr v-for="s in summary" :key="s.month">
-                <td class="px-3 py-2 font-medium">{{ formatMonth(s.month) }}</td>
-                <td class="px-3 py-2 text-right tabular-nums">{{ money(s.opening) }}</td>
+                <td v-if="summaryColumnVisible('month')" class="px-3 py-2 font-medium">
+                  {{ formatMonth(s.month) }}
+                </td>
                 <td
+                  v-if="summaryColumnVisible('opening')"
+                  class="px-3 py-2 text-right tabular-nums"
+                >
+                  {{ money(s.opening) }}
+                </td>
+                <td
+                  v-if="summaryColumnVisible('inflow')"
                   class="px-3 py-2 text-right tabular-nums text-green-700 dark:text-green-300"
                 >
                   {{ money(s.inflow) }}
                 </td>
                 <td
+                  v-if="summaryColumnVisible('outflow')"
                   class="px-3 py-2 text-right tabular-nums text-red-700 dark:text-red-300"
                 >
                   {{ money(s.outflow) }}
                 </td>
-                <td class="px-3 py-2 text-right font-semibold tabular-nums">
+                <td
+                  v-if="summaryColumnVisible('closing')"
+                  class="px-3 py-2 text-right font-semibold tabular-nums"
+                >
                   {{ money(s.closing) }}
                 </td>
               </tr>
@@ -612,6 +759,14 @@ function exportEntries(): void {
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              <UInput
+                v-model="entrySearch"
+                size="sm"
+                icon="i-lucide-search"
+                placeholder="Search description, reference…"
+                aria-label="Search entries"
+                class="w-56"
+              />
               <USelect
                 v-model="monthFilter"
                 :items="monthOptions"
@@ -628,6 +783,19 @@ function exportEntries(): void {
                 aria-label="Filter type"
                 class="w-32"
               />
+              <USelect
+                v-model="approvalFilter"
+                :items="[
+                  { label: 'Any approval', value: 'all' },
+                  { label: 'Pending approval', value: 'pending' },
+                  { label: 'Approved', value: 'approved' },
+                  { label: 'Disbursed', value: 'disbursed' },
+                  { label: 'Rejected', value: 'rejected' },
+                ]"
+                aria-label="Filter approval status"
+                class="w-40"
+              />
+              <ColumnVisibilityMenu v-model="entryVisibleKeys" :columns="entryColumns" />
               <UButton
                 size="sm"
                 color="neutral"
@@ -652,13 +820,36 @@ function exportEntries(): void {
           <table class="min-w-full text-left text-sm">
             <thead>
               <tr class="text-xs uppercase tracking-wide text-gray-500">
-                <th class="px-3 py-2 font-medium">Date</th>
-                <th class="px-3 py-2 font-medium">Type</th>
-                <th class="px-3 py-2 font-medium">Category</th>
-                <th class="px-3 py-2 font-medium">Description</th>
-                <th class="px-3 py-2 font-medium">Reference</th>
-                <th class="px-3 py-2 font-medium">Receipt</th>
-                <th class="px-3 py-2 font-medium text-right">Amount</th>
+                <th v-if="entryColumnVisible('date')" class="px-3 py-2 font-medium">
+                  Date
+                </th>
+                <th v-if="entryColumnVisible('type')" class="px-3 py-2 font-medium">
+                  Type
+                </th>
+                <th v-if="entryColumnVisible('category')" class="px-3 py-2 font-medium">
+                  Category
+                </th>
+                <th
+                  v-if="entryColumnVisible('description')"
+                  class="px-3 py-2 font-medium"
+                >
+                  Description
+                </th>
+                <th v-if="entryColumnVisible('reference')" class="px-3 py-2 font-medium">
+                  Reference
+                </th>
+                <th v-if="entryColumnVisible('receipt')" class="px-3 py-2 font-medium">
+                  Receipt
+                </th>
+                <th v-if="entryColumnVisible('approval')" class="px-3 py-2 font-medium">
+                  Approval
+                </th>
+                <th
+                  v-if="entryColumnVisible('amount')"
+                  class="px-3 py-2 font-medium text-right"
+                >
+                  Amount
+                </th>
                 <th class="px-3 py-2 font-medium" />
               </tr>
             </thead>
@@ -668,10 +859,10 @@ function exportEntries(): void {
                 :key="tx.id"
                 :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
               >
-                <td class="px-3 py-2">
+                <td v-if="entryColumnVisible('date')" class="px-3 py-2">
                   {{ tx.entry_date ? tx.entry_date.slice(0, 10) : '—' }}
                 </td>
-                <td class="px-3 py-2">
+                <td v-if="entryColumnVisible('type')" class="px-3 py-2">
                   <UBadge
                     :color="tx.entry_type === 'inflow' ? 'success' : 'error'"
                     variant="subtle"
@@ -680,16 +871,93 @@ function exportEntries(): void {
                     {{ tx.entry_type }}
                   </UBadge>
                 </td>
-                <td class="px-3 py-2">
+                <td v-if="entryColumnVisible('category')" class="px-3 py-2">
                   {{ CATEGORY_LABELS[tx.category] ?? tx.category }}
                 </td>
-                <td class="px-3 py-2 text-xs">
+                <td v-if="entryColumnVisible('description')" class="px-3 py-2 text-xs">
                   <p class="max-w-xs text-gray-600 dark:text-gray-300">
                     {{ tx.description || '—' }}
                   </p>
                 </td>
-                <td class="px-3 py-2 text-xs text-gray-500">{{ tx.reference || '—' }}</td>
-                <td class="px-3 py-2 text-right font-medium tabular-nums">
+                <td
+                  v-if="entryColumnVisible('reference')"
+                  class="px-3 py-2 text-xs text-gray-500"
+                >
+                  {{ tx.reference || '—' }}
+                </td>
+                <td v-if="entryColumnVisible('receipt')" class="px-3 py-2">
+                  <UButton
+                    v-if="tx.receipt_file"
+                    size="xs"
+                    color="primary"
+                    variant="soft"
+                    icon="i-lucide-paperclip"
+                    :to="`/api/youth/purse/transactions/receipt?file=${encodeURIComponent(tx.receipt_file)}`"
+                    target="_blank"
+                    external
+                    :label="tx.receipt_name ? 'Receipt' : 'View'"
+                    :title="tx.receipt_name ?? 'View receipt'"
+                  />
+                  <span v-else class="text-xs text-gray-400">—</span>
+                </td>
+                <td v-if="entryColumnVisible('approval')" class="px-3 py-2">
+                  <div class="space-y-1">
+                    <UBadge :color="approvalColor(tx)" variant="subtle" size="xs">
+                      {{ approvalLabel(tx) }}
+                    </UBadge>
+                    <p v-if="tx.approved_by_name" class="text-[11px] text-gray-500">
+                      Approved by {{ tx.approved_by_name }}
+                    </p>
+                    <p v-if="tx.disbursed_by_name" class="text-[11px] text-gray-500">
+                      Disbursed by {{ tx.disbursed_by_name }}
+                    </p>
+                    <div class="flex flex-wrap gap-1">
+                      <UButton
+                        v-if="(tx.approval_status ?? 'pending') === 'pending'"
+                        size="xs"
+                        color="success"
+                        variant="soft"
+                        icon="i-lucide-check"
+                        label="Approve"
+                        @click="updateApproval(tx, 'approve')"
+                      />
+                      <UButton
+                        v-if="
+                          tx.entry_type === 'outflow' &&
+                          (tx.approval_status ?? 'pending') === 'approved'
+                        "
+                        size="xs"
+                        color="primary"
+                        variant="soft"
+                        icon="i-lucide-banknote"
+                        label="Disburse"
+                        @click="updateApproval(tx, 'disburse')"
+                      />
+                      <UButton
+                        v-if="(tx.approval_status ?? 'pending') === 'pending'"
+                        size="xs"
+                        color="error"
+                        variant="ghost"
+                        icon="i-lucide-x"
+                        aria-label="Reject entry"
+                        @click="updateApproval(tx, 'reject')"
+                      />
+                      <UButton
+                        v-if="(tx.approval_status ?? 'pending') === 'rejected'"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-rotate-ccw"
+                        label="Reset"
+                        @click="updateApproval(tx, 'reset')"
+                      />
+                    </div>
+                  </div>
+                </td>
+                <td
+                  v-if="entryColumnVisible('amount')"
+                  class="px-3 py-2 text-right font-medium tabular-nums"
+                >
                   {{ money(tx.amount) }}
                 </td>
                 <td class="px-3 py-2">
@@ -820,25 +1088,37 @@ function exportEntries(): void {
           <UFormField label="Reference / approved by" class="sm:col-span-2">
             <UInput v-model="txForm.reference" class="w-full" />
           </UFormField>
-          <UFormField label="Receipt (PDF or image, max 10 MB)" class="sm:col-span-2">
-            <div class="flex flex-wrap items-center gap-2">
+          <UFormField
+            label="Receipt attachment (PDF or image, max 10 MB)"
+            class="sm:col-span-2"
+          >
+            <div
+              class="flex flex-wrap items-center gap-3 rounded-xl border-2 border-dashed border-primary-300 bg-primary-50/60 p-3 dark:border-primary-800 dark:bg-primary-950/30"
+            >
               <input
                 ref="receiptInput"
                 type="file"
                 accept="application/pdf,image/jpeg,image/png,image/webp"
-                class="text-sm"
+                class="sr-only"
                 aria-label="Attach receipt"
                 @change="uploadReceipt"
               />
-              <UBadge v-if="receiptUploading" color="info" variant="subtle" size="xs">
-                Uploading…
-              </UBadge>
-              <template v-if="txForm.receipt_file">
+              <UButton
+                size="sm"
+                color="primary"
+                variant="soft"
+                icon="i-lucide-paperclip"
+                :label="txForm.receipt_file ? 'Replace receipt' : 'Attach receipt'"
+                :loading="receiptUploading"
+                @click="receiptInput?.click()"
+              />
+              <div v-if="txForm.receipt_file" class="flex items-center gap-2 text-sm">
+                <UIcon name="i-lucide-receipt" class="size-4 text-primary-600" />
                 <a
                   :href="`/api/youth/purse/transactions/receipt?file=${encodeURIComponent(txForm.receipt_file)}`"
                   target="_blank"
                   rel="noopener"
-                  class="text-sm text-primary-600 underline"
+                  class="font-medium text-primary-700 underline dark:text-primary-300"
                 >
                   {{ txForm.receipt_name || 'View receipt' }}
                 </a>
@@ -846,10 +1126,14 @@ function exportEntries(): void {
                   size="xs"
                   color="neutral"
                   variant="ghost"
+                  icon="i-lucide-x"
                   label="Remove"
                   @click="clearReceipt"
                 />
-              </template>
+              </div>
+              <span v-else class="text-xs text-gray-500">
+                Paperclip a scan or photo of the receipt — PDF, JPEG, PNG or WebP.
+              </span>
             </div>
             <p v-if="receiptError" class="mt-1 text-xs text-red-600">
               {{ receiptError }}

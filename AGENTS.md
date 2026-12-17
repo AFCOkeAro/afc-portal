@@ -1,9 +1,11 @@
-
 ## Board conventions (Dec 2026)
+
 Every new page/card follows docs/planning/ux-conventions.md — filters, multi-select, comma formatting, Frequency count/Average attendance, deltas+percent, chart tooltips, bulk-select tables, latest-with-data defaults.
 
 ## New-feature definition of done (policies + tests) — Dec 12, 2026
+
 When adding any feature that touches data:
+
 1. **Plan the grants first**: add the (collection, action) pair to
    `packages/shared/src/role-matrix.ts` with the intended scope per role —
    the contract test `tests/web/policy-parity.contract.mjs` fails at PR time
@@ -21,3 +23,14 @@ When adding any feature that touches data:
 Weekly: policy-parity audits run on both hosts (Mondays 06:00 prod /
 06:30 staging UTC), writing /var/log/afc-policy-audit.log and notifying the
 board Telegram chat when /etc/afc-telegram.env is configured.
+
+## Table standard — every existing and future table (Dec 2026)
+
+All portal tables, including new features and existing list/register tables, MUST provide:
+
+1. **Sorting** — clickable column headers. Use `SortableTh` for client-sorted tables or rely on the global `plugins/table-sort.client.ts` header sorter; never leave a data table unsortable (opt out only with `data-no-sort` for action/checkbox columns).
+2. **Filters** — a search input plus relevant select filters above the table, narrowing the rows actually shown (server-side where the API paginates; fail-closed scope rules still apply).
+3. **Column visibility** — a `ColumnVisibilityMenu` bound to `useColumnVisibility('<page-key>', columns)` with per-user persistence. Every data column has a `TableColumnDef` with key/label/value; CSV export uses `orderedVisibleColumns`.
+4. **Export** — CSV export of the filtered set using the visible columns.
+
+This is enforced in review alongside the UX conventions in `docs/planning/ux-conventions.md`. Do not add a new plain table without these four controls; if retrofitting an existing table, bring it up to the standard in the same change.

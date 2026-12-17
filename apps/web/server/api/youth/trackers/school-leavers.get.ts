@@ -53,6 +53,8 @@ export default defineEventHandler(async (event) => {
     'secondary_department',
     'institution',
     'course_of_study',
+    'waec_subjects',
+    'utme_subjects',
   ]
   const peopleRows = await fetchAllScoped(
     event,
@@ -189,6 +191,12 @@ export default defineEventHandler(async (event) => {
         institution: typeof person.institution === 'string' ? person.institution : null,
         course_of_study:
           typeof person.course_of_study === 'string' ? person.course_of_study : null,
+        waec_subjects: Array.isArray(person.waec_subjects)
+          ? person.waec_subjects.map((subject) => String(subject))
+          : [],
+        utme_subjects: Array.isArray(person.utme_subjects)
+          ? person.utme_subjects.map((subject) => String(subject))
+          : [],
         results,
         result_count: results.length,
         result_status: results.length > 0 ? 'recorded' : 'missing',

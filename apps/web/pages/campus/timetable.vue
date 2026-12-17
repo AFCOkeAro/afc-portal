@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
+import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import { COLLECTIONS, YOUTH_SUBJECTS } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
@@ -46,7 +48,7 @@ const form = reactive({
 const programmeOptions = computed(() => [
   { label: 'Choose a programme', value: '' },
   ...(programmes.data.value?.data ?? []).map((row) => ({
-    label: `${row.name} (${row.exam.toUpperCase()}${row.year ? ` ${row.year}` : ''})`,
+    label: `${row.name} (${row.exam === 'both' ? 'WAEC & UTME' : row.exam.toUpperCase()}${row.year ? ` ${row.year}` : ''})`,
     value: row.id,
   })),
 ])
@@ -171,6 +173,8 @@ async function saveSlot() {
         </PermissionGate>
       </template>
     </PageHeader>
+    <YouthHubTabs />
+    <YouthTrackerTabs active="/youth/trackers/school-leavers" />
 
     <UAlert
       v-if="clashWarning"

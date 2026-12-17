@@ -98,14 +98,12 @@ const ROLE_LABELS: Record<string, string> = {
 }
 const roleCoverageItems = computed(() => {
   if (!coverage.value) return []
-  return [
-    ...coverage.value.areas,
-    ...coverage.value.zones,
-    ...coverage.value.branches,
-  ].sort((a: CoverageItem, b: CoverageItem) => {
-    if (a.roles_covered !== b.roles_covered) return a.roles_covered - b.roles_covered
-    return a.name.localeCompare(b.name)
-  })
+  return [...coverage.value.areas, ...coverage.value.zones, ...coverage.value.branches]
+    .filter((item: CoverageItem) => item.roles_covered > 0)
+    .sort((a: CoverageItem, b: CoverageItem) => {
+      if (a.roles_covered !== b.roles_covered) return a.roles_covered - b.roles_covered
+      return a.name.localeCompare(b.name)
+    })
 })
 function ratioClass(item: CoverageItem): string {
   if (item.roles_covered >= item.roles_total) {
@@ -663,7 +661,10 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
           </div>
         </div>
       </div>
-      <div class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
+      <div
+        v-if="roleCoverageItems.length > 0"
+        class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
+      >
         <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
           Role coverage
           <span class="font-normal normal-case text-gray-400">
