@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -333,7 +333,7 @@ async function save(): Promise<void> {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/careers" />
+    <YouthHubTabs />
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard label="Total profiles" :value="stats.total" />

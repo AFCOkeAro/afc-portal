@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { CONFERENCE_ATTENDANCE_STATUSES } from '@afc/shared'
 import { getPortalScope, requireCan, throwValidation } from '../../../../utils/portal'
 import { directusFetch } from '../../../../utils/directus'
+import { directusAdminToken } from '../../../../utils/directus-admin'
 import {
   fetchTeachingWorkers,
   sundaySchoolServerToken,
@@ -96,6 +97,21 @@ export default defineEventHandler(async (event) => {
         recorded_at: new Date().toISOString(),
       },
     })
+  }
+  // Carry each worker's latest conference state onto their person profile
+  // (0199) so the next conference's Not-around list and the profile agree.
+  const adminToken = await directusAdminToken(event).catch(() => token)
+  const now = new Date().toISOString()
+  for (const teacher of teachers) {
+    const status = statusMap[teacher.id] ?? 'absent'
+    await directusFetch(event, `/items/people/${teacher.id}`, {
+      method: 'PATCH',
+      accessToken: adminToken,
+      body: {
+        conference_status: status,
+        conference_status_updated_at: now,
+      },
+    }).catch(() => null)
   }
   return {
     data: {

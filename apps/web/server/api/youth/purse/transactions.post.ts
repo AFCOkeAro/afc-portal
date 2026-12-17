@@ -26,6 +26,13 @@ const schema = z.object({
   description: optional(500),
   amount: z.coerce.number().positive('Amount must be more than zero').max(999999999),
   reference: optional(120),
+  receipt_file: z
+    .string()
+    .uuid()
+    .nullish()
+    .or(z.literal(''))
+    .transform((v) => (v ? v : null)),
+  receipt_name: optional(255),
 })
 
 /** POST /api/youth/purse/transactions — add/update a Youth Purse inflow or outflow. */
@@ -74,6 +81,8 @@ export default defineEventHandler(async (event) => {
       description: form.description,
       amount: form.amount,
       reference: form.reference,
+      receipt_file: form.receipt_file,
+      receipt_name: form.receipt_name,
       updated_at: now,
     }
     if (form.id) {

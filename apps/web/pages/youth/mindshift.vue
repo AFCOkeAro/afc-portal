@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -10,6 +10,13 @@ interface ChecklistItem {
   item: string
   done: boolean
 }
+interface FeedbackItem {
+  id: string
+  respondent_name: string | null
+  rating: number
+  comment: string | null
+  created_at: string | null
+}
 interface MonthRow {
   id: string
   month: string
@@ -17,6 +24,9 @@ interface MonthRow {
   attendance_count: number
   feedback_summary: string | null
   feedback_score: number | null
+  feedback?: FeedbackItem[]
+  feedback_count?: number
+  feedback_avg?: number | null
   report: string | null
   status: string
   checklist: ChecklistItem[]
@@ -33,11 +43,10 @@ const filtered = computed(() => {
   return rows.value.filter((row: MonthRow) => {
     if (statusFilter.value !== 'all' && row.status !== statusFilter.value) return false
     if (!q) return true
-    return `${row.month} ${row.theme ?? ''} ${row.feedback_summary ?? ''} ${row.report ?? ''}`
-      .toLowerCase()
-      .includes(q)
+    return `${row.month} ${feedbackText(row)}`.toLowerCase().includes(q)
   })
 })
+const allFeedback = computed(() => rows.value.flatMap((r: MonthRow) => r.feedback ?? []))
 const stats = computed(() => ({
   total: rows.value.length,
   completed: rows.value.filter((r: MonthRow) => r.status === 'completed').length,
@@ -45,16 +54,39 @@ const stats = computed(() => ({
     (sum: number, r: MonthRow) => sum + Number(r.attendance_count || 0),
     0,
   ),
+  responses: allFeedback.value.length,
   avgScore:
-    rows.value.filter((r: MonthRow) => r.feedback_score).length > 0
+    allFeedback.value.length > 0
       ? (
-          rows.value.reduce(
-            (sum: number, r: MonthRow) => sum + Number(r.feedback_score || 0),
+          allFeedback.value.reduce(
+            (sum: number, f: FeedbackItem) => sum + Number(f.rating || 0),
             0,
-          ) / rows.value.filter((r: MonthRow) => r.feedback_score).length
+          ) / allFeedback.value.length
         ).toFixed(1)
       : '—',
 }))
+const linkNotice = ref('')
+function feedbackLink(month: string): string {
+  const origin = import.meta.client ? window.location.origin : ''
+  return `${origin}/mindshift-feedback?month=${encodeURIComponent(month.slice(0, 7))}`
+}
+function copyFeedbackLink(month: string): void {
+  const value = feedbackLink(month)
+  navigator.clipboard
+    .writeText(value)
+    .then(() => {
+      linkNotice.value = 'Public feedback link copied.'
+    })
+    .catch(() => {
+      linkNotice.value = value
+    })
+}
+function feedbackText(row: MonthRow): string {
+  const comments = (row.feedback ?? [])
+    .map((f: FeedbackItem) => f.comment)
+    .filter(Boolean)
+  return `${row.theme ?? ''} ${row.feedback_summary ?? ''} ${comments.join(' ')} ${row.report ?? ''}`.toLowerCase()
+}
 
 function formatMonth(value: string): string {
   const date = new Date(`${value.slice(0, 10)}T00:00:00`)
@@ -75,8 +107,6 @@ const form = reactive({
   month: '',
   theme: '',
   attendance_count: 0,
-  feedback_score: '' as string | number,
-  feedback_summary: '',
   report: '',
   status: 'planned',
   checklist: [] as ChecklistItem[],
@@ -86,21 +116,12 @@ const statusOptions = [
   { label: 'Completed', value: 'completed' },
   { label: 'Cancelled', value: 'cancelled' },
 ]
-const scoreOptions = [
-  { label: '1 — Poor', value: 1 },
-  { label: '2 — Fair', value: 2 },
-  { label: '3 — Good', value: 3 },
-  { label: '4 — Very good', value: 4 },
-  { label: '5 — Excellent', value: 5 },
-]
 function openCreate(): void {
   editing.value = null
   Object.assign(form, {
     month: new Date().toISOString().slice(0, 10),
     theme: '',
     attendance_count: 0,
-    feedback_score: '',
-    feedback_summary: '',
     report: '',
     status: 'planned',
     checklist: [],
@@ -114,8 +135,6 @@ function openEdit(row: MonthRow): void {
     month: row.month?.slice(0, 10) ?? '',
     theme: row.theme ?? '',
     attendance_count: row.attendance_count ?? 0,
-    feedback_score: row.feedback_score ?? '',
-    feedback_summary: row.feedback_summary ?? '',
     report: row.report ?? '',
     status: row.status || 'planned',
     checklist: (row.checklist ?? []).map((i: ChecklistItem) => ({
@@ -145,8 +164,6 @@ async function save(): Promise<void> {
       month: form.month,
       theme: form.theme.trim() || null,
       attendance_count: Number(form.attendance_count) || 0,
-      feedback_score: form.feedback_score === '' ? null : Number(form.feedback_score),
-      feedback_summary: form.feedback_summary.trim() || null,
       report: form.report.trim() || null,
       status: form.status,
       checklist: form.checklist
@@ -174,7 +191,7 @@ async function save(): Promise<void> {
         <UButton icon="i-lucide-plus" label="Add month" @click="openCreate" />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/mindshift" />
+    <YouthHubTabs />
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard label="Months recorded" :value="stats.total" />
@@ -183,6 +200,13 @@ async function save(): Promise<void> {
       <StatCard label="Avg feedback" :value="stats.avgScore" />
     </div>
 
+    <UAlert
+      v-if="linkNotice"
+      class="mb-3"
+      color="success"
+      variant="subtle"
+      :title="linkNotice"
+    />
     <UAlert
       v-if="error"
       color="error"
@@ -235,20 +259,20 @@ async function save(): Promise<void> {
               <td class="px-3 py-2">{{ r.theme || '—' }}</td>
               <td class="px-3 py-2 tabular-nums">{{ r.attendance_count }}</td>
               <td class="px-3 py-2 text-xs">
-                <UBadge v-if="r.feedback_score" color="success" variant="subtle"
-                  >{{ r.feedback_score }}/5</UBadge
-                >
-                <p
-                  v-if="r.feedback_summary"
-                  class="mt-1 max-w-xs whitespace-pre-line text-gray-500"
-                >
-                  {{ r.feedback_summary }}
-                </p>
-                <span
-                  v-if="!r.feedback_score && !r.feedback_summary"
-                  class="text-gray-400"
-                  >—</span
-                >
+                <template v-if="(r.feedback_count ?? 0) > 0">
+                  <UBadge v-if="r.feedback_avg" color="success" variant="subtle">
+                    {{ r.feedback_avg }}/5 · {{ r.feedback_count }} response{{
+                      r.feedback_count === 1 ? '' : 's'
+                    }}
+                  </UBadge>
+                  <p
+                    v-if="r.feedback?.[0]?.comment"
+                    class="mt-1 max-w-xs truncate text-gray-500"
+                  >
+                    {{ r.feedback[0].comment }}
+                  </p>
+                </template>
+                <span v-else class="text-gray-400">No public responses yet</span>
               </td>
               <td class="px-3 py-2 tabular-nums">{{ checklistDone(r) }}</td>
               <td class="px-3 py-2 text-xs">
@@ -270,14 +294,24 @@ async function save(): Promise<void> {
                 >
               </td>
               <td class="px-3 py-2">
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-pencil"
-                  label="Edit"
-                  @click="openEdit(r)"
-                />
+                <div class="flex gap-1">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-link"
+                    label="Feedback link"
+                    @click="copyFeedbackLink(r.month)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    @click="openEdit(r)"
+                  />
+                </div>
               </td>
             </tr>
           </tbody>
@@ -308,16 +342,85 @@ async function save(): Promise<void> {
               min="0"
               class="w-full"
           /></UFormField>
-          <UFormField label="Feedback score"
-            ><USelect v-model="form.feedback_score" :items="scoreOptions" class="w-full"
-          /></UFormField>
-          <UFormField label="Feedback summary" class="sm:col-span-2"
-            ><UTextarea v-model="form.feedback_summary" :rows="3" class="w-full"
-          /></UFormField>
+
           <UFormField label="Report / documentation" class="sm:col-span-2"
             ><UTextarea v-model="form.report" :rows="4" class="w-full"
           /></UFormField>
         </div>
+        <div class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold">Public feedback</h3>
+              <p class="text-xs text-gray-500">
+                Collected automatically from the public MINDShift feedback page.
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-1">
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-link"
+                label="Copy public link"
+                @click="
+                  copyFeedbackLink(form.month || new Date().toISOString().slice(0, 10))
+                "
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-external-link"
+                label="Open form"
+                :to="`/mindshift-feedback?month=${(form.month || new Date().toISOString().slice(0, 10)).slice(0, 7)}`"
+                target="_blank"
+              />
+            </div>
+          </div>
+          <template v-if="editing">
+            <p
+              v-if="(editing.feedback_count ?? 0) > 0"
+              class="mb-1 text-xs text-gray-500"
+            >
+              {{ editing.feedback_count }} response{{
+                editing.feedback_count === 1 ? '' : 's'
+              }}
+              · average {{ editing.feedback_avg ?? '—' }}/5
+            </p>
+            <ul
+              v-if="(editing.feedback ?? []).length > 0"
+              class="max-h-48 space-y-2 overflow-y-auto text-xs"
+            >
+              <li
+                v-for="item in editing.feedback"
+                :key="item.id"
+                class="rounded-md border border-gray-100 p-2 dark:border-gray-800"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium">{{
+                    item.respondent_name || 'Anonymous'
+                  }}</span>
+                  <UBadge color="success" variant="subtle" size="xs"
+                    >{{ item.rating }}/5</UBadge
+                  >
+                </div>
+                <p
+                  v-if="item.comment"
+                  class="mt-1 whitespace-pre-line text-gray-600 dark:text-gray-300"
+                >
+                  {{ item.comment }}
+                </p>
+              </li>
+            </ul>
+            <p v-else class="text-xs text-gray-500">
+              No responses yet — share the public feedback link with participants.
+            </p>
+          </template>
+          <p v-else class="text-xs text-gray-500">
+            Save the month first, then share its public feedback link with participants.
+          </p>
+        </div>
+
         <div class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
           <div class="mb-2 flex items-center justify-between">
             <h3 class="text-sm font-semibold">Preparation checklist for next month</h3>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -191,7 +191,7 @@ async function saveEdit(): Promise<void> {
       title="Corps Member tracker"
       description="NYSC awaiting call-up, not deployed, deployed, currently serving and serving the nation while exempt. Completing one-year service moves the person to the Graduate tracker."
     />
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/corps-member" />
 
     <UAlert

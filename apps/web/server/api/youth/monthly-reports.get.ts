@@ -4,6 +4,7 @@ import {
   initiativeRowVisible,
   initiativeToken,
   loadInitiativeLookups,
+  sessionPersonProfile,
 } from '../../utils/youth-initiatives'
 
 /** GET /api/youth/monthly-reports — scoped monthly branch reports. */
@@ -50,7 +51,8 @@ export default defineEventHandler(async (event) => {
         area_name: branch.area ? (lookups.areas.get(branch.area) ?? null) : null,
       }))
       .sort((a, b) => a.name.localeCompare(b.name))
-    return { data, meta: { total: data.length, branches } }
+    const reporter = await sessionPersonProfile(event, scope, token)
+    return { data, meta: { total: data.length, branches, reporter } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'youth_monthly_reports', '0197')

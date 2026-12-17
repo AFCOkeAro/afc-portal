@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import CandidateChecklistModal from '~/components/CandidateChecklistModal.vue'
 import type { CandidateChecklistRow } from '~/types/youth-checklist'
@@ -198,7 +198,7 @@ function openEdit(row: ExamResultRow): void {
         <UButton icon="i-lucide-plus" label="Record result" @click="openCreate" />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/exams" />
 
     <UAlert

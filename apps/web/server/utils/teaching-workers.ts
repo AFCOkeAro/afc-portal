@@ -29,6 +29,7 @@ export interface TeachingWorker {
   phone: string | null
   branch: string | null
   worker_roles: string[]
+  conference_status: string | null
 }
 
 export async function fetchTeachingWorkers(
@@ -57,6 +58,7 @@ export async function fetchTeachingWorkers(
       'branch',
       'worker_roles',
       'status',
+      'conference_status',
     ],
     limit: -1,
   }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
@@ -65,11 +67,16 @@ export async function fetchTeachingWorkers(
     .map((row) => ({
       id: String(row.id),
       name:
-        String(row.preferred_name ?? '').trim() ||
-        [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
-        'Unnamed worker',
+        [row.last_name, row.preferred_name || row.first_name]
+          .filter(Boolean)
+          .join(' ')
+          .trim() || 'Unnamed worker',
       phone: typeof row.phone === 'string' ? row.phone : null,
       branch: row.branch ? String(row.branch) : null,
+      conference_status:
+        typeof row.conference_status === 'string' && row.conference_status
+          ? row.conference_status
+          : null,
       worker_roles: Array.isArray(row.worker_roles)
         ? row.worker_roles.map((role) => String(role))
         : [],

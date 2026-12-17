@@ -315,6 +315,7 @@ export default defineNuxtConfig({
     // is not cacheable.
     '/register': { ssr: true },
     '/membership': { ssr: true },
+    '/mindshift-feedback': { ssr: true },
     '/api/**': { cors: false },
     // The worker script and manifest must revalidate, never stick behind an
     // edge cache: a stale worker or manifest poisons installability checks.

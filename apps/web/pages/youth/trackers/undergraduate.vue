@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
   UNDERGRADUATE_CONTACT_MODE_LABELS,
@@ -611,7 +611,7 @@ async function saveEdit(): Promise<void> {
       title="Undergraduate tracker"
       description="Institution, course, level, admission year, expected graduation, AFCF handshake, YDD check-in, home & school branch churches, home youth officer and campus coordinator. People marked Undergraduate on their church profile are automatically enrolled as campus students on read."
     />
-    <SectionHubTabs group="youth" active="/youth/trackers" />
+    <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/undergraduate" />
     <div class="mb-3 flex justify-end">
       <UButton

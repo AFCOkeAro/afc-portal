@@ -78,7 +78,7 @@ async function loadYouthOfficerScopes(
         query: {
           filter: {
             person: { _in: personIds },
-            status: { _eq: 'active' },
+            status: { _neq: 'inactive' },
           },
           fields: 'scope_level,area,zone,branch,is_zone_officer,role',
           limit: -1,

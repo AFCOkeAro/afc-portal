@@ -44,7 +44,7 @@ export function usePersonSearch() {
   // branch and phone when the row carries them.
   const personOptions = computed(() =>
     (data.value?.data ?? []).map((row) => {
-      const name = [row.preferred_name || row.first_name, row.last_name]
+      const name = [row.last_name, row.preferred_name || row.first_name]
         .filter(Boolean)
         .join(' ')
       const suffix = [row.branch_name, row.phone].filter(Boolean).join(' · ')

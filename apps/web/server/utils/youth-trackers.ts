@@ -350,7 +350,7 @@ export function personNameFromRow(row: Record<string, unknown>): string | null {
     typeof row.preferred_name === 'string' ? row.preferred_name.trim() : ''
   const first = typeof row.first_name === 'string' ? row.first_name.trim() : ''
   const last = typeof row.last_name === 'string' ? row.last_name.trim() : ''
-  return preferred || [first, last].filter(Boolean).join(' ').trim() || null
+  return [last, preferred || first].filter(Boolean).join(' ').trim() || null
 }
 
 /** Map people.undergraduate_level (100/200/...) to campus_students.level. */

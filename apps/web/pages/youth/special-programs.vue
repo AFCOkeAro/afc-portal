@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -25,6 +25,12 @@ interface ProgramRow {
   female_count: number
   souls_won: number
   follow_ups: number
+  blessings_salvation: number
+  blessings_sanctification: number
+  blessings_baptism_holy_ghost: number
+  blessings_reanointing: number
+  blessings_healing: number
+  blessings_other: number
   blessings: string | null
   challenges: string | null
   status: string
@@ -54,6 +60,14 @@ const entities = computed<Entities>(() => ({
   areas: data.value?.meta?.entities?.areas ?? [],
 }))
 
+const BLESSING_FIELDS = [
+  { key: 'blessings_salvation', label: 'Salvation' },
+  { key: 'blessings_sanctification', label: 'Sanctification' },
+  { key: 'blessings_baptism_holy_ghost', label: 'Holy Ghost baptism' },
+  { key: 'blessings_reanointing', label: 'Re-anointing' },
+  { key: 'blessings_healing', label: 'Healing' },
+  { key: 'blessings_other', label: 'Other' },
+] as const
 const TYPE_LABELS: Record<string, string> = {
   youth_concert: 'Youth concert',
   youth_day: 'Youth day',
@@ -113,6 +127,12 @@ const stats = computed(() => ({
     0,
   ),
 }))
+function blessingCounts(row: ProgramRow): Array<{ label: string; value: number }> {
+  return BLESSING_FIELDS.map((field) => ({
+    label: field.label,
+    value: Number(row[field.key] || 0),
+  })).filter((item) => item.value > 0)
+}
 function scopeLabel(row: ProgramRow): string {
   if (row.scope_level === 'branch') return row.branch_name ?? 'Branch'
   if (row.scope_level === 'zone') return row.zone_name ?? 'Zone'
@@ -134,11 +154,16 @@ const form = reactive({
   end_date: '',
   venue: '',
   description: '',
-  attendance_count: 0,
   male_count: 0,
   female_count: 0,
   souls_won: 0,
   follow_ups: 0,
+  blessings_salvation: 0,
+  blessings_sanctification: 0,
+  blessings_baptism_holy_ghost: 0,
+  blessings_reanointing: 0,
+  blessings_healing: 0,
+  blessings_other: 0,
   blessings: '',
   challenges: '',
   status: 'completed',
@@ -236,11 +261,16 @@ function openCreate(): void {
     end_date: '',
     venue: '',
     description: '',
-    attendance_count: 0,
     male_count: 0,
     female_count: 0,
     souls_won: 0,
     follow_ups: 0,
+    blessings_salvation: 0,
+    blessings_sanctification: 0,
+    blessings_baptism_holy_ghost: 0,
+    blessings_reanointing: 0,
+    blessings_healing: 0,
+    blessings_other: 0,
     blessings: '',
     challenges: '',
     status: 'completed',
@@ -261,11 +291,16 @@ function openEdit(row: ProgramRow): void {
     end_date: row.end_date ? row.end_date.slice(0, 10) : '',
     venue: row.venue ?? '',
     description: row.description ?? '',
-    attendance_count: row.attendance_count ?? 0,
     male_count: row.male_count ?? 0,
     female_count: row.female_count ?? 0,
     souls_won: row.souls_won ?? 0,
     follow_ups: row.follow_ups ?? 0,
+    blessings_salvation: row.blessings_salvation ?? 0,
+    blessings_sanctification: row.blessings_sanctification ?? 0,
+    blessings_baptism_holy_ghost: row.blessings_baptism_holy_ghost ?? 0,
+    blessings_reanointing: row.blessings_reanointing ?? 0,
+    blessings_healing: row.blessings_healing ?? 0,
+    blessings_other: row.blessings_other ?? 0,
     blessings: row.blessings ?? '',
     challenges: row.challenges ?? '',
     status: row.status || 'completed',
@@ -306,11 +341,17 @@ async function save(): Promise<void> {
       end_date: form.end_date || null,
       venue: form.venue.trim() || null,
       description: form.description.trim() || null,
-      attendance_count: Number(form.attendance_count) || 0,
+      attendance_count: (Number(form.male_count) || 0) + (Number(form.female_count) || 0),
       male_count: Number(form.male_count) || 0,
       female_count: Number(form.female_count) || 0,
       souls_won: Number(form.souls_won) || 0,
       follow_ups: Number(form.follow_ups) || 0,
+      blessings_salvation: Number(form.blessings_salvation) || 0,
+      blessings_sanctification: Number(form.blessings_sanctification) || 0,
+      blessings_baptism_holy_ghost: Number(form.blessings_baptism_holy_ghost) || 0,
+      blessings_reanointing: Number(form.blessings_reanointing) || 0,
+      blessings_healing: Number(form.blessings_healing) || 0,
+      blessings_other: Number(form.blessings_other) || 0,
       blessings: form.blessings.trim() || null,
       challenges: form.challenges.trim() || null,
       status: form.status,
@@ -343,7 +384,7 @@ async function save(): Promise<void> {
         <UButton icon="i-lucide-plus" label="Add special program" @click="openCreate" />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/special-programs" />
+    <YouthHubTabs />
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard label="Programmes" :value="stats.total" />
@@ -437,9 +478,32 @@ async function save(): Promise<void> {
                 {{ r.souls_won }} souls · {{ r.follow_ups }} follow-ups
               </td>
               <td class="px-3 py-2 text-xs">
-                <p class="max-w-xs whitespace-pre-line text-gray-500">
-                  {{ r.blessings || '—' }}
+                <div
+                  v-if="blessingCounts(r).length > 0"
+                  class="flex max-w-xs flex-wrap gap-1"
+                >
+                  <UBadge
+                    v-for="blessing in blessingCounts(r)"
+                    :key="blessing.label"
+                    color="success"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{ blessing.label }}: {{ blessing.value }}
+                  </UBadge>
+                </div>
+                <p
+                  v-if="r.blessings"
+                  class="mt-1 max-w-xs whitespace-pre-line text-gray-500"
+                >
+                  {{ r.blessings }}
                 </p>
+                <span
+                  v-if="blessingCounts(r).length === 0 && !r.blessings"
+                  class="text-gray-400"
+                >
+                  —
+                </span>
               </td>
               <td class="px-3 py-2">
                 <UBadge
@@ -518,14 +582,6 @@ async function save(): Promise<void> {
           <UFormField label="Description" class="sm:col-span-2">
             <UTextarea v-model="form.description" :rows="2" class="w-full" />
           </UFormField>
-          <UFormField label="Attendance (total)">
-            <UInput
-              v-model.number="form.attendance_count"
-              type="number"
-              min="0"
-              class="w-full"
-            />
-          </UFormField>
           <div class="grid grid-cols-2 gap-2">
             <UFormField label="Male">
               <UInput
@@ -544,6 +600,13 @@ async function save(): Promise<void> {
               />
             </UFormField>
           </div>
+          <UFormField label="Attendance (total = male + female)">
+            <p
+              class="rounded-md border border-gray-200 px-3 py-2 text-sm tabular-nums dark:border-gray-800"
+            >
+              {{ (Number(form.male_count) || 0) + (Number(form.female_count) || 0) }}
+            </p>
+          </UFormField>
           <UFormField label="Souls won">
             <UInput
               v-model.number="form.souls_won"
@@ -560,8 +623,27 @@ async function save(): Promise<void> {
               class="w-full"
             />
           </UFormField>
-          <UFormField label="Blessings / highlights" class="sm:col-span-2">
-            <UTextarea v-model="form.blessings" :rows="3" class="w-full" />
+          <div
+            class="rounded-lg border border-gray-200 p-3 sm:col-span-2 dark:border-gray-800"
+          >
+            <h3 class="mb-2 text-sm font-semibold">Blessings (six counts)</h3>
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <UFormField
+                v-for="field in BLESSING_FIELDS"
+                :key="field.key"
+                :label="field.label"
+              >
+                <UInput
+                  v-model.number="form[field.key]"
+                  type="number"
+                  min="0"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+          </div>
+          <UFormField label="Other highlights / notes" class="sm:col-span-2">
+            <UTextarea v-model="form.blessings" :rows="2" class="w-full" />
           </UFormField>
           <UFormField label="Challenges" class="sm:col-span-2">
             <UTextarea v-model="form.challenges" :rows="2" class="w-full" />

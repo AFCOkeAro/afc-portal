@@ -49,6 +49,7 @@ const PUBLIC_ROUTES = [
   '/member/setup',
   '/register',
   '/membership',
+  '/mindshift-feedback',
   '/p',
   '/programmes',
   '/speaker',

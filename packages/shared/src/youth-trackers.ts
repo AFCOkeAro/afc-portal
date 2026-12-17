@@ -195,7 +195,12 @@ export const YOUTH_OFFICER_SCOPE_ROLES: Record<
   area: ['youth_head', 'youth_leader', 'secretary', 'care_empowerment', 'outreach'],
 }
 
-export const YOUTH_OFFICER_STATUSES = ['active', 'inactive'] as const
+export const YOUTH_OFFICER_STATUSES = ['active', 'acting', 'inactive'] as const
+export const YOUTH_OFFICER_STATUS_LABELS: Record<string, string> = {
+  active: 'Active',
+  acting: 'Acting',
+  inactive: 'Inactive',
+}
 
 /** Official AFCF / YDD portal links (external, opened in a new tab). */
 export const AFCF_PORTAL_URL = 'https://afcf-portal.afmweca.org'

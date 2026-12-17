@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import YouthHubTabs from '~/components/YouthHubTabs.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -51,10 +51,18 @@ interface ReportRow {
 const { data, pending, error, refresh } = await useAsyncData(
   'youth-monthly-reports',
   () =>
-    api.get<{ data: ReportRow[]; meta?: { branches?: BranchOption[] } }>(
-      '/api/youth/monthly-reports',
-    ),
+    api.get<{
+      data: ReportRow[]
+      meta?: {
+        branches?: BranchOption[]
+        reporter?: { name: string; phone: string | null }
+      }
+    }>('/api/youth/monthly-reports'),
 )
+const reporterName = computed(
+  () => data.value?.meta?.reporter?.name ?? auth.user.value?.firstName ?? 'Login user',
+)
+const reporterPhone = computed(() => data.value?.meta?.reporter?.phone ?? '')
 const rows = computed<ReportRow[]>(() => data.value?.data ?? [])
 const branches = computed<BranchOption[]>(() => data.value?.meta?.branches ?? [])
 const branchOptions = computed(() =>
@@ -129,7 +137,6 @@ const steps = [
 const form = reactive({
   month: monthValue(),
   branch: '',
-  reporter_name: '',
   reporter_phone: '',
   youth_service_held: false,
   youth_services_count: 0,
@@ -167,8 +174,7 @@ function openCreate(): void {
   Object.assign(form, {
     month: monthFilter.value || monthValue(),
     branch: defaultBranch,
-    reporter_name: auth.user.value?.firstName ?? '',
-    reporter_phone: '',
+    reporter_phone: reporterPhone.value,
     youth_service_held: false,
     youth_services_count: 0,
     youth_attendance_total: 0,
@@ -200,8 +206,7 @@ function openEdit(row: ReportRow): void {
   Object.assign(form, {
     month: String(row.report_month).slice(0, 7),
     branch: row.branch,
-    reporter_name: row.reporter_name ?? '',
-    reporter_phone: row.reporter_phone ?? '',
+    reporter_phone: row.reporter_phone ?? reporterPhone.value,
     youth_service_held: row.youth_service_held === true,
     youth_services_count: row.youth_services_count ?? 0,
     youth_attendance_total: row.youth_attendance_total ?? 0,
@@ -251,7 +256,6 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
       id: editing.value?.id,
       branch: form.branch,
       report_month: `${form.month}-01`,
-      reporter_name: form.reporter_name.trim() || null,
       reporter_phone: form.reporter_phone.trim() || null,
       youth_service_held: form.youth_service_held,
       youth_services_count: Number(form.youth_services_count) || 0,
@@ -304,7 +308,7 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
         <UButton icon="i-lucide-plus" label="Submit monthly report" @click="openCreate" />
       </template>
     </PageHeader>
-    <SectionHubTabs group="youth" active="/youth/monthly-reports" />
+    <YouthHubTabs />
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard label="Reports this month" :value="stats.reports" />
@@ -496,7 +500,11 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
             />
           </UFormField>
           <UFormField label="Reporter's full name">
-            <UInput v-model="form.reporter_name" class="w-full" />
+            <p
+              class="rounded-md border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+            >
+              {{ reporterName }}
+            </p>
           </UFormField>
           <UFormField label="Reporter's phone">
             <UInput v-model="form.reporter_phone" type="tel" class="w-full" />
