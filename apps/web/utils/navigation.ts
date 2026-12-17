@@ -488,6 +488,30 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Monthly reports',
+    to: '/youth/monthly-reports',
+    icon: 'i-lucide-clipboard-list',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
+    label: 'Special programs',
+    to: '/youth/special-programs',
+    icon: 'i-lucide-party-popper',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
+    label: 'Youth Purse',
+    to: '/youth/purse',
+    icon: 'i-lucide-wallet',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
     // Youth education trackers (0179): secondary, WAEC/UTME, admissions,
     // undergraduate, graduates/NYSC, checklist, POCs, youth officers and reporting.
     label: 'Youth trackers',

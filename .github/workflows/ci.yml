@@ -481,13 +481,14 @@ jobs:
       # Node's default heap is under what a full Nuxt production build needs on
       # a two-core runner. Raising it here rather than in a config file, because
       # a heap flag committed to package.json would change local builds too.
+      # The Nitro server bundle peaks above 4 GiB with the current route count.
       - name: Install
         run: pnpm install --frozen-lockfile
 
       - name: Build
         run: pnpm --filter web build
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
           # Staging SHA-proof (AFC-718): bake the built commit into
           # runtimeConfig.public.buildSha so GET /api/health reports it as
           # `sha`. A commit SHA is public repository metadata, not a secret.

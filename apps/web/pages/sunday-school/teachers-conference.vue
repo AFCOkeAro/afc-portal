@@ -107,6 +107,45 @@ function markAllPresent(value: boolean): void {
   statusMap.value = next
 }
 
+const statusTarget = ref<TeacherRow | null>(null)
+const showStatusPicker = ref(false)
+function isTaggedNotAround(status: string | undefined): boolean {
+  return Boolean(status && status !== 'present' && status !== 'absent')
+}
+const presentSectionTeachers = computed(() =>
+  filteredTeachers.value.filter(
+    (teacher: TeacherRow) => !isTaggedNotAround(statusMap.value[teacher.id] ?? 'absent'),
+  ),
+)
+const notAroundTeachers = computed(() =>
+  filteredTeachers.value.filter((teacher: TeacherRow) =>
+    isTaggedNotAround(statusMap.value[teacher.id] ?? 'absent'),
+  ),
+)
+const notAroundCount = computed(
+  () =>
+    teachers.value.filter((teacher: TeacherRow) =>
+      isTaggedNotAround(statusMap.value[teacher.id] ?? 'absent'),
+    ).length,
+)
+function statusLabel(status: string): string {
+  return CONFERENCE_ATTENDANCE_STATUS_LABELS[status] ?? status
+}
+function setStatus(personId: string, status: string): void {
+  statusMap.value = { ...statusMap.value, [personId]: status }
+}
+function setPresent(personId: string, checked: boolean): void {
+  setStatus(personId, checked ? 'present' : 'absent')
+}
+function openStatusPicker(teacher: TeacherRow): void {
+  statusTarget.value = teacher
+  showStatusPicker.value = true
+}
+function chooseStatus(status: string): void {
+  if (statusTarget.value) setStatus(statusTarget.value.id, status)
+  showStatusPicker.value = false
+}
+
 async function loadDetail(id: string): Promise<void> {
   detailPending.value = true
   pageError.value = ''
@@ -310,6 +349,9 @@ onMounted(() => {
               </div>
               <span v-if="selected" class="text-sm tabular-nums text-gray-500">
                 {{ presentCount }} present · {{ teachers.length - presentCount }} absent
+                <template v-if="notAroundCount > 0">
+                  · {{ notAroundCount }} tagged not around
+                </template>
               </span>
             </div>
           </template>
@@ -354,28 +396,113 @@ onMounted(() => {
               <p v-if="filteredTeachers.length === 0" class="py-3 text-sm text-gray-500">
                 No workers match that search.
               </p>
-              <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
-                <li
-                  v-for="teacher in filteredTeachers"
-                  :key="teacher.id"
-                  class="flex items-center gap-3 py-2 text-sm"
-                >
-                  <div class="min-w-0 flex-1">
-                    <p class="font-medium">{{ teacher.name }}</p>
-                    <p class="text-xs text-gray-500">
-                      <span v-if="teacher.phone">{{ teacher.phone }} · </span>
-                      {{ (teacher.worker_roles ?? []).join(', ') }}
-                    </p>
+              <div v-else class="space-y-4">
+                <section aria-label="Mark present">
+                  <div class="mb-1 flex items-center justify-between gap-2">
+                    <h3
+                      class="text-xs font-semibold uppercase tracking-wide text-gray-500"
+                    >
+                      Mark present ({{ presentSectionTeachers.length }})
+                    </h3>
+                    <span class="text-xs text-gray-500">
+                      Tick each worker present. Use the tag icon for someone not around.
+                    </span>
                   </div>
-                  <USelect
-                    v-model="statusMap[teacher.id]"
-                    :items="statusOptions"
-                    size="xs"
-                    class="w-40"
-                    :aria-label="`Attendance status for ${teacher.name}`"
-                  />
-                </li>
-              </ul>
+                  <p
+                    v-if="presentSectionTeachers.length === 0"
+                    class="py-2 text-sm text-gray-500"
+                  >
+                    Everyone matching this search is tagged as not around.
+                  </p>
+                  <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <li
+                      v-for="teacher in presentSectionTeachers"
+                      :key="teacher.id"
+                      class="flex items-center gap-3 py-2 text-sm"
+                    >
+                      <UCheckbox
+                        :model-value="statusMap[teacher.id] === 'present'"
+                        :aria-label="`Mark ${teacher.name} present`"
+                        @update:model-value="
+                          (checked: boolean) => setPresent(teacher.id, checked)
+                        "
+                      />
+                      <div class="min-w-0 flex-1">
+                        <p class="font-medium">{{ teacher.name }}</p>
+                        <p class="text-xs text-gray-500">
+                          <span v-if="teacher.phone">{{ teacher.phone }} · </span>
+                          {{ (teacher.worker_roles ?? []).join(', ') }}
+                        </p>
+                      </div>
+                      <UBadge
+                        :color="
+                          statusMap[teacher.id] === 'present' ? 'success' : 'neutral'
+                        "
+                        variant="subtle"
+                        size="xs"
+                      >
+                        {{ statusMap[teacher.id] === 'present' ? 'Present' : 'Absent' }}
+                      </UBadge>
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-user-x"
+                        :aria-label="`Tag ${teacher.name} as not around`"
+                        title="Tag as not around (travelled, sick, student…)"
+                        @click="openStatusPicker(teacher)"
+                      />
+                    </li>
+                  </ul>
+                </section>
+
+                <section aria-label="Not around or tagged absent">
+                  <div class="mb-1 flex items-center justify-between gap-2">
+                    <h3
+                      class="text-xs font-semibold uppercase tracking-wide text-gray-500"
+                    >
+                      Not around / tagged ({{ notAroundTeachers.length }})
+                    </h3>
+                    <span class="text-xs text-gray-500">
+                      Use the pencil icon to change the reason.
+                    </span>
+                  </div>
+                  <p
+                    v-if="notAroundTeachers.length === 0"
+                    class="py-2 text-sm text-gray-500"
+                  >
+                    No one tagged as not around yet. Travelled, sick, student, gospel
+                    errand, maternity and other reasons will appear here.
+                  </p>
+                  <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <li
+                      v-for="teacher in notAroundTeachers"
+                      :key="teacher.id"
+                      class="flex items-center gap-3 py-2 text-sm"
+                    >
+                      <div class="min-w-0 flex-1">
+                        <p class="font-medium">{{ teacher.name }}</p>
+                        <p class="text-xs text-gray-500">
+                          <span v-if="teacher.phone">{{ teacher.phone }} · </span>
+                          {{ (teacher.worker_roles ?? []).join(', ') }}
+                        </p>
+                      </div>
+                      <UBadge color="warning" variant="subtle" size="xs">
+                        {{ statusLabel(statusMap[teacher.id] ?? 'absent') }}
+                      </UBadge>
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-pencil"
+                        :aria-label="`Change status for ${teacher.name}`"
+                        title="Change status"
+                        @click="openStatusPicker(teacher)"
+                      />
+                    </li>
+                  </ul>
+                </section>
+              </div>
             </template>
             <div class="mt-4 flex justify-end">
               <PermissionGate
@@ -395,5 +522,34 @@ onMounted(() => {
         </UCard>
       </div>
     </div>
+
+    <UModal
+      v-model:open="showStatusPicker"
+      :title="statusTarget ? `Status — ${statusTarget.name}` : 'Change status'"
+      description="Present or Absent keeps the worker in the mark-present section. Any other reason moves them to Not around."
+      :dismissible="false"
+    >
+      <template #body>
+        <div class="grid gap-2 sm:grid-cols-2">
+          <UButton
+            v-for="option in statusOptions"
+            :key="option.value"
+            :label="option.label"
+            :color="
+              statusTarget && statusMap[statusTarget.id] === option.value
+                ? 'primary'
+                : 'neutral'
+            "
+            :variant="
+              statusTarget && statusMap[statusTarget.id] === option.value
+                ? 'solid'
+                : 'outline'
+            "
+            block
+            @click="chooseStatus(option.value)"
+          />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>

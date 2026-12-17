@@ -163,6 +163,7 @@ export const YOUTH_OFFICER_ROLES = [
   'secretary',
   'care_empowerment',
   'outreach',
+  'youth_usher',
 ] as const
 
 export type YouthOfficerRole = (typeof YOUTH_OFFICER_ROLES)[number]
@@ -173,6 +174,7 @@ export const YOUTH_OFFICER_ROLE_LABELS: Record<string, string> = {
   secretary: 'Secretary',
   care_empowerment: 'Care and Empowerment',
   outreach: 'Outreach',
+  youth_usher: 'Youth Usher',
 }
 
 export const YOUTH_OFFICER_SCOPES = ['area', 'zone', 'branch'] as const
@@ -188,8 +190,8 @@ export const YOUTH_OFFICER_SCOPE_ROLES: Record<
   YouthOfficerScope,
   readonly YouthOfficerRole[]
 > = {
-  branch: ['youth_leader', 'secretary', 'care_empowerment'],
-  zone: ['youth_leader', 'secretary', 'care_empowerment'],
+  branch: ['youth_leader', 'secretary', 'care_empowerment', 'youth_usher'],
+  zone: ['youth_leader', 'secretary', 'care_empowerment', 'youth_usher'],
   area: ['youth_head', 'youth_leader', 'secretary', 'care_empowerment', 'outreach'],
 }
 

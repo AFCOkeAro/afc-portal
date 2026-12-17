@@ -1,0 +1,58 @@
+import { directusFetch } from '../../utils/directus'
+import { getPortalScope, requireCan, throwStoreUnavailable } from '../../utils/portal'
+import {
+  initiativeRowVisible,
+  initiativeToken,
+  loadInitiativeLookups,
+} from '../../utils/youth-initiatives'
+
+/** GET /api/youth/monthly-reports — scoped monthly branch reports. */
+export default defineEventHandler(async (event) => {
+  const scope = await getPortalScope(event)
+  requireCan(scope, 'youth_profiles', 'read')
+  const token = await initiativeToken(event)
+  try {
+    const lookups = await loadInitiativeLookups(event, token)
+    const res = await directusFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/youth_monthly_reports',
+      {
+        accessToken: token,
+        query: { fields: '*', sort: '-report_month,-updated_at', limit: -1 },
+      },
+    )
+    const data = (res.data ?? [])
+      .filter((row) => initiativeRowVisible(scope, row, lookups))
+      .map((row) => {
+        const branchId = row.branch ? String(row.branch) : null
+        const branch = branchId ? lookups.branches.get(branchId) : undefined
+        const zoneId = row.zone ? String(row.zone) : branch?.zone ? branch.zone : null
+        return {
+          ...row,
+          id: String(row.id),
+          branch: branchId,
+          branch_name: branch?.name ?? null,
+          zone: zoneId,
+          zone_name: zoneId ? (lookups.zones.get(zoneId) ?? null) : null,
+          area_name: branch?.area ? (lookups.areas.get(branch.area) ?? null) : null,
+        }
+      })
+    const branches = [...lookups.branches.entries()]
+      .filter(([id, branch]) => {
+        if (scope.isArea) return !scope.areaId || branch.area === scope.areaId
+        return scope.branchIds.includes(id)
+      })
+      .map(([id, branch]) => ({
+        id,
+        name: branch.name,
+        zone: branch.zone,
+        zone_name: branch.zone ? (lookups.zones.get(branch.zone) ?? null) : null,
+        area_name: branch.area ? (lookups.areas.get(branch.area) ?? null) : null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    return { data, meta: { total: data.length, branches } }
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) throw error
+    throwStoreUnavailable(error, 'youth_monthly_reports', '0197')
+  }
+})
