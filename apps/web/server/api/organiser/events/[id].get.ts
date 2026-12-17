@@ -33,7 +33,17 @@ export default defineEventHandler(async (event) => {
         },
       },
     )
-    registrations = (res.data ?? []).map((row) => ({
+    let rawRegistrations = res.data ?? []
+    if (access.youthScope) {
+      const allowed = new Set(access.youthScope.branchIds)
+      const eventBranch = access.branch
+      rawRegistrations = rawRegistrations.filter((row) => {
+        if (typeof row.branch === 'string' && row.branch) return allowed.has(row.branch)
+        if (eventBranch) return allowed.has(eventBranch)
+        return access.youthScope?.includeUnassigned === true
+      })
+    }
+    registrations = rawRegistrations.map((row) => ({
       ...row,
       id: String(row.id),
       branch_name:
@@ -236,6 +246,8 @@ export default defineEventHandler(async (event) => {
       },
       areas,
       read_only_areas: readOnly,
+      access_via: access.youthScope ? 'youth_officer' : 'organiser',
+      officer_scope: access.youthScope?.label ?? null,
       registrations,
       speakers,
       resources,

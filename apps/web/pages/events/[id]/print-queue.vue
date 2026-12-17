@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import TicketQr from '~/components/TicketQr.vue'
+import BadgeLayout from '~/components/BadgeLayout.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -23,6 +23,8 @@ interface PrintJob {
   ticket_code: string
   participant_name: string
   event_name: string | null
+  branch_name?: string | null
+  team_name?: string | null
   status: 'queued' | 'printing' | 'printed' | 'failed' | 'cancelled'
   is_reprint: boolean
   attempts: number
@@ -44,6 +46,63 @@ const creating = ref(false)
 const createdToken = ref('')
 const createdLabel = ref('')
 const reprintingId = ref('')
+
+interface BadgeTemplate {
+  label_width_mm: number
+  label_height_mm: number
+  qr_x_mm: number
+  qr_y_mm: number
+  qr_cell: number
+  name_x_mm: number
+  name_y_mm: number
+  name_font: string
+  show_branch: boolean
+  show_team: boolean
+}
+const badgeTemplate = reactive<BadgeTemplate>({
+  label_width_mm: 60,
+  label_height_mm: 40,
+  qr_x_mm: 3,
+  qr_y_mm: 9,
+  qr_cell: 6,
+  name_x_mm: 27,
+  name_y_mm: 18,
+  name_font: '3',
+  show_branch: true,
+  show_team: true,
+})
+const savingTemplate = ref(false)
+const fontOptions = [
+  { label: 'Small (1)', value: '1' },
+  { label: 'Compact (2)', value: '2' },
+  { label: 'Normal (3)', value: '3' },
+  { label: 'Large (4)', value: '4' },
+  { label: 'Extra large (5)', value: '5' },
+]
+async function loadTemplate(): Promise<void> {
+  try {
+    const res = await api.get<{ data: Partial<BadgeTemplate> }>(
+      `/api/events/${id}/print-template`,
+    )
+    Object.assign(badgeTemplate, res.data ?? {})
+  } catch {
+    // Defaults remain if the template store is unavailable.
+  }
+}
+async function saveTemplate(): Promise<void> {
+  savingTemplate.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await api.put(`/api/events/${id}/print-template`, { ...badgeTemplate })
+    notice.value = 'Badge layout saved — the print agent and badge page now use it.'
+  } catch (cause) {
+    error.value =
+      cause instanceof Error ? cause.message : 'Could not save the badge layout'
+  } finally {
+    savingTemplate.value = false
+  }
+}
 
 async function refresh(): Promise<void> {
   try {
@@ -147,6 +206,8 @@ function badgeQrUrl(job: PrintJob): string {
     ticket: job.ticket_code,
     name: job.participant_name,
     event: job.event_name ?? '',
+    branch: job.branch_name ?? '',
+    team: job.team_name ?? '',
   })
   return `/events/${id}/badge?${params.toString()}`
 }
@@ -169,7 +230,7 @@ function statusColor(
 let timer: ReturnType<typeof setInterval> | null = null
 onMounted(async () => {
   loading.value = true
-  await refresh()
+  await Promise.all([refresh(), loadTemplate()])
   loading.value = false
   timer = setInterval(() => {
     void refresh()
@@ -382,29 +443,172 @@ onBeforeUnmount(() => {
                 {{ usbCommand(createdToken) }}
               </code>
             </div>
+            <div
+              class="rounded-md border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900"
+            >
+              <p class="font-semibold">
+                Running the agent on a laptop (no Raspberry Pi needed)
+              </p>
+              <ol class="mt-1 list-decimal space-y-1 pl-4">
+                <li>
+                  Install <strong>Node.js 18 or newer</strong> from
+                  <span class="font-mono">nodejs.org</span> (Windows/macOS/Linux).
+                </li>
+                <li>
+                  Download or clone the portal repository (or copy the
+                  <span class="font-mono">scripts/print-agent.mjs</span> file).
+                </li>
+                <li>
+                  Open a terminal in the repository folder and run the command for your
+                  printer above. For a LAN printer on Windows/macOS/Linux use the
+                  <strong>Network printer</strong> command unchanged.
+                </li>
+                <li>
+                  Keep the laptop awake and on the same Wi-Fi/LAN as the printer while the
+                  desk is printing. Use the <strong>dry run</strong> command first to
+                  verify jobs arrive and <span class="font-mono">.tspl</span> files are
+                  written.
+                </li>
+              </ol>
+              <p class="mt-1">
+                Windows USB printing: share the printer and use a raw TCP print queue
+                (port 9100) or install a small print bridge; LAN printing is the simplest
+                on a laptop. The agent has no extra npm dependencies.
+              </p>
+            </div>
           </div>
         </div>
       </UCard>
 
       <UCard>
         <template #header>
-          <h2 class="font-semibold">Badge template — 60×40mm</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-semibold">
+              Badge layout — {{ badgeTemplate.label_width_mm }}×{{
+                badgeTemplate.label_height_mm
+              }}mm
+            </h2>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              label="Open designer"
+              :to="`/events/${id}/badge-creator`"
+            />
+          </div>
         </template>
-        <div class="flex justify-center">
-          <div
-            class="flex h-[240px] w-[360px] items-center gap-4 rounded-lg border border-gray-300 bg-white p-4 text-black shadow-sm"
-          >
-            <div class="shrink-0">
-              <TicketQr value="SAMPLE-TICKET" />
-            </div>
-            <div class="min-w-0 flex-1 text-center">
-              <p class="text-lg font-bold leading-tight">Participant Name</p>
-            </div>
+        <div class="overflow-auto rounded-lg bg-gray-100 p-3 dark:bg-gray-950">
+          <div class="mx-auto w-max">
+            <BadgeLayout
+              event-name="Event badge"
+              registrant-name="Participant Name"
+              category="Youth"
+              ticket-code="SAMPLE-TICKET"
+              branch="Oke Aro"
+              team="Gold"
+              :label-width-mm="badgeTemplate.label_width_mm"
+              :label-height-mm="badgeTemplate.label_height_mm"
+              :qr-x="badgeTemplate.qr_x_mm"
+              :qr-y="badgeTemplate.qr_y_mm"
+              :qr-cell="badgeTemplate.qr_cell"
+              :name-x="badgeTemplate.name_x_mm"
+              :name-y="badgeTemplate.name_y_mm"
+              :name-font="badgeTemplate.name_font"
+              :show-branch="badgeTemplate.show_branch"
+              :show-team="badgeTemplate.show_team"
+            />
           </div>
         </div>
-        <p class="mt-3 text-xs text-gray-500">
-          203dpi label, direct thermal, no ink. QR payload is the participant ticket code;
-          the printable name is the only text. Paste the sticker onto the larger badge.
+        <div class="mt-3 grid grid-cols-2 gap-2 text-xs">
+          <UFormField label="Width (mm)">
+            <UInput
+              v-model.number="badgeTemplate.label_width_mm"
+              type="number"
+              min="20"
+              max="150"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Height (mm)">
+            <UInput
+              v-model.number="badgeTemplate.label_height_mm"
+              type="number"
+              min="15"
+              max="150"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="QR X (mm)">
+            <UInput
+              v-model.number="badgeTemplate.qr_x_mm"
+              type="number"
+              min="0"
+              max="145"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="QR Y (mm)">
+            <UInput
+              v-model.number="badgeTemplate.qr_y_mm"
+              type="number"
+              min="0"
+              max="145"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="QR size (cell)">
+            <UInput
+              v-model.number="badgeTemplate.qr_cell"
+              type="number"
+              min="2"
+              max="12"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Name font">
+            <USelect
+              v-model="badgeTemplate.name_font"
+              :items="fontOptions"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Name X (mm)">
+            <UInput
+              v-model.number="badgeTemplate.name_x_mm"
+              type="number"
+              min="0"
+              max="145"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Name Y (mm)">
+            <UInput
+              v-model.number="badgeTemplate.name_y_mm"
+              type="number"
+              min="0"
+              max="145"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+        <div class="mt-3 flex flex-wrap items-center gap-4 text-sm">
+          <label class="flex items-center gap-1.5">
+            <input v-model="badgeTemplate.show_branch" type="checkbox" /> Branch
+          </label>
+          <label class="flex items-center gap-1.5">
+            <input v-model="badgeTemplate.show_team" type="checkbox" /> Team
+          </label>
+          <UButton
+            size="xs"
+            icon="i-lucide-save"
+            label="Save layout"
+            :loading="savingTemplate"
+            @click="saveTemplate"
+          />
+        </div>
+        <p class="mt-2 text-xs text-gray-500">
+          203dpi direct thermal label. Positions and size are in millimetres and apply to
+          both the browser badge print and the local print agent (TSPL).
         </p>
         <div class="mt-3 grid grid-cols-2 gap-2 text-center text-sm">
           <div class="rounded-lg bg-amber-50 p-2 dark:bg-amber-950/30">

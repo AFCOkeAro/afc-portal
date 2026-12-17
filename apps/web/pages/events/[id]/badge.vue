@@ -1,23 +1,91 @@
 <script setup lang="ts">
 /**
- * Badge print view (AFC-985 Phase 1).
- *
- * Renders exactly one badge per page from query params — no fetch, no list,
- * no roster: the kiosk navigates here with the single matched row it already
- * holds (name, ticket code, category), so this route can never enumerate
- * anyone. Query params carry only what the attendee just proved (their own
- * ticket) plus the display name the check-in response returned.
- *
- * Print sizes: @page 76x102mm (3x4in direct-thermal) with a 102x152mm (4x6in)
- * fallback class and an A4-cardstock fallback class, toggled by `?size=`.
- * One badge per page always (page-break-after). The QR prints at min 25mm:
- * TicketQr's SVG scales losslessly, and the print rules below pin it.
+ * Badge print view — one badge per page, sized from the event's saved
+ * badge template (0193) with query-param overrides for test prints.
+ * Positions and label size are in millimetres so the browser preview
+ * matches the thermal printer output.
  */
-import KioskBadge from '~/components/KioskBadge.vue'
+import BadgeLayout from '~/components/BadgeLayout.vue'
 
 definePageMeta({ layout: false })
 
 const route = useRoute()
+const api = useApi()
+
+interface BadgeTemplate {
+  label_width_mm: number
+  label_height_mm: number
+  qr_x_mm: number
+  qr_y_mm: number
+  qr_cell: number
+  name_x_mm: number
+  name_y_mm: number
+  name_font: string
+  show_branch: boolean
+  show_team: boolean
+}
+
+const defaults: BadgeTemplate = {
+  label_width_mm: 60,
+  label_height_mm: 40,
+  qr_x_mm: 3,
+  qr_y_mm: 9,
+  qr_cell: 6,
+  name_x_mm: 27,
+  name_y_mm: 18,
+  name_font: '3',
+  show_branch: true,
+  show_team: true,
+}
+
+const savedTemplate = ref<BadgeTemplate>({ ...defaults })
+const templateLoaded = ref(false)
+
+function numQuery(name: string, fallback: number): number {
+  const value = Number(route.query[name])
+  return Number.isFinite(value) && value > 0 ? value : fallback
+}
+function boolQuery(name: string, fallback: boolean): boolean {
+  const value = route.query[name]
+  if (value === '0' || value === 'false') return false
+  if (value === '1' || value === 'true') return true
+  return fallback
+}
+
+const template = computed<BadgeTemplate>(() => {
+  const q = route.query
+  const hasLayout = ['lw', 'lh', 'qx', 'qy', 'qc', 'nx', 'ny', 'nf'].some(
+    (key) => q[key] !== undefined,
+  )
+  if (hasLayout) {
+    return {
+      label_width_mm: numQuery('lw', savedTemplate.value.label_width_mm),
+      label_height_mm: numQuery('lh', savedTemplate.value.label_height_mm),
+      qr_x_mm: numQuery('qx', savedTemplate.value.qr_x_mm),
+      qr_y_mm: numQuery('qy', savedTemplate.value.qr_y_mm),
+      qr_cell: numQuery('qc', savedTemplate.value.qr_cell),
+      name_x_mm: numQuery('nx', savedTemplate.value.name_x_mm),
+      name_y_mm: numQuery('ny', savedTemplate.value.name_y_mm),
+      name_font: typeof q.nf === 'string' && q.nf ? q.nf : savedTemplate.value.name_font,
+      show_branch: boolQuery('sb', savedTemplate.value.show_branch),
+      show_team: boolQuery('st', savedTemplate.value.show_team),
+    }
+  }
+  return savedTemplate.value
+})
+
+onMounted(async () => {
+  const id = String(route.params.id ?? '')
+  if (!id) return
+  try {
+    const res = await api.get<{ data: BadgeTemplate }>(`/api/events/${id}/print-template`)
+    savedTemplate.value = { ...defaults, ...(res.data ?? {}) }
+  } catch {
+    // Kiosk/offline fallback: default 60x40 layout.
+  } finally {
+    templateLoaded.value = true
+  }
+})
 
 const ticketCode = computed(() => String(route.query.ticket ?? ''))
 const registrantName = computed(() => String(route.query.name ?? 'Guest'))
@@ -26,9 +94,6 @@ const category = computed(() => String(route.query.category ?? ''))
 const branch = computed(() => String(route.query.branch ?? ''))
 const team = computed(() => String(route.query.team ?? ''))
 
-/* Badge designer toggles (Dec 2026): printer desk chooses what prints.
- * Defaults keep today's badge; ?qr=0&code=0&branch=0&team=0&category=0
- * preset them, checkboxes below override for this print. */
 function flag(name: string, fallback: boolean): boolean {
   const value = route.query[name]
   if (value === '0' || value === 'false') return false
@@ -37,18 +102,23 @@ function flag(name: string, fallback: boolean): boolean {
 }
 const showQr = ref(flag('qr', true))
 const showCode = ref(flag('code', true))
-const showBranch = ref(flag('branch', true))
-const showTeam = ref(flag('team', true))
+const showBranch = ref(flag('branch', template.value.show_branch))
+const showTeam = ref(flag('team', template.value.show_team))
 const showCategory = ref(flag('category_print', true))
 const checkedInAt = computed(() => {
   const value = route.query.at
   return typeof value === 'string' && value ? value : null
 })
-/* size=thermal (default 76x102mm) | large (102x152mm) | a4 (cardstock) */
-const size = computed(() => {
-  const value = String(route.query.size ?? 'thermal')
-  return value === 'large' || value === 'a4' ? value : 'thermal'
+
+watch(template, (next: BadgeTemplate) => {
+  if (route.query.branch === undefined) showBranch.value = next.show_branch
+  if (route.query.team === undefined) showTeam.value = next.show_team
 })
+
+const pageCss = computed(
+  () =>
+    `@page { size: ${template.value.label_width_mm}mm ${template.value.label_height_mm}mm; margin: 0; }`,
+)
 
 function printBadge(): void {
   window.print()
@@ -56,7 +126,8 @@ function printBadge(): void {
 </script>
 
 <template>
-  <main class="badge-print" :data-size="size">
+  <main class="badge-print">
+    <component :is="'style'">{{ pageCss }}</component>
     <div class="badge-print__actions no-print">
       <NuxtLink :to="`/events/${route.params.id}/kiosk`" class="badge-print__back">
         ← Back to kiosk
@@ -64,6 +135,12 @@ function printBadge(): void {
       <button type="button" class="badge-print__button" @click="printBadge">
         ⎙ Print badge
       </button>
+      <NuxtLink
+        :to="`/events/${route.params.id}/badge-creator`"
+        class="badge-print__back"
+      >
+        Badge designer / layout
+      </NuxtLink>
       <fieldset class="badge-print__designer">
         <legend>Badge designer</legend>
         <label><input v-model="showQr" type="checkbox" /> QR code</label>
@@ -73,44 +150,42 @@ function printBadge(): void {
         <label><input v-model="showCategory" type="checkbox" /> Category</label>
       </fieldset>
       <p class="badge-print__hint">
-        One badge per page. If the printer jams, the check-in is already saved — reprint
-        from the kiosk queue, never re-tap check-in.
+        Label {{ template.label_width_mm }}×{{ template.label_height_mm }}mm. One badge
+        per page. If the printer jams, the check-in is already saved — reprint from the
+        kiosk queue, never re-tap check-in.
       </p>
     </div>
     <div class="badge-print__sheet">
-      <KioskBadge
+      <BadgeLayout
         :event-name="eventName"
         :registrant-name="registrantName"
         :category="category"
         :ticket-code="ticketCode"
-        :checked-in-at="checkedInAt"
         :branch="showBranch ? branch : null"
         :team="showTeam ? team : null"
         :show-qr="showQr"
         :show-code="showCode"
         :show-category="showCategory"
+        :label-width-mm="template.label_width_mm"
+        :label-height-mm="template.label_height_mm"
+        :qr-x="template.qr_x_mm"
+        :qr-y="template.qr_y_mm"
+        :qr-cell="template.qr_cell"
+        :name-x="template.name_x_mm"
+        :name-y="template.name_y_mm"
+        :name-font="template.name_font"
+        :show-branch="template.show_branch"
+        :show-team="template.show_team"
       />
     </div>
+    <p v-if="checkedInAt" class="badge-print__hint no-print">
+      Checked in {{ checkedInAt }}
+    </p>
   </main>
 </template>
 
 <style>
-/* Named page sizes keep the badge a single label page even when the global
-   app print reset (marriage/print-sheet) is present. */
-@page badge-thermal {
-  size: 76mm 102mm;
-  margin: 4mm;
-}
-@page badge-large {
-  size: 102mm 152mm;
-  margin: 5mm;
-}
-@page badge-a4 {
-  size: A4;
-  margin: 12mm;
-}
 .badge-print {
-  page: badge-thermal;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -118,12 +193,6 @@ function printBadge(): void {
   gap: var(--afc-space-4, 16px);
   padding: var(--afc-space-4, 16px);
   background: var(--afc-bg-canvas);
-}
-.badge-print[data-size='large'] {
-  page: badge-large;
-}
-.badge-print[data-size='a4'] {
-  page: badge-a4;
 }
 .badge-print__actions {
   display: flex;
@@ -138,7 +207,6 @@ function printBadge(): void {
   display: inline-flex;
   align-items: center;
 }
-/* Pills mean interactive (Apostolic Faith Church design system); 44px minimum target. */
 .badge-print__button {
   border-radius: var(--afc-radius-pill, 999px);
   background: var(--afc-action-600, blue);
@@ -161,14 +229,9 @@ function printBadge(): void {
   font-weight: 600;
   margin-bottom: 4px;
 }
-@media print {
-  .badge-print__designer {
-    display: none;
-  }
-}
 .badge-print__hint {
   margin: 0;
-  max-width: 420px;
+  max-width: 460px;
   text-align: center;
   font-size: var(--afc-text-xs, 12px);
   color: var(--afc-ink-400, gray);
@@ -176,20 +239,8 @@ function printBadge(): void {
 .badge-print__sheet {
   display: flex;
   justify-content: center;
-}
-/* QR prints at min 25mm with its quiet zone (TicketQr's viewBox padding). */
-.badge-print__sheet .kiosk-badge__qr svg {
-  width: 28mm;
-  height: 28mm;
-}
-/* Fallback: 102x152mm (4x6in) sleeves. */
-.badge-print[data-size='large'] .kiosk-badge__qr svg {
-  width: 38mm;
-  height: 38mm;
-}
-/* Fallback: A4 cardstock — badge centred on the sheet. */
-.badge-print[data-size='a4'] .badge-print__sheet {
-  width: 100%;
+  max-width: 100%;
+  overflow: auto;
 }
 @media print {
   html,
@@ -200,22 +251,7 @@ function printBadge(): void {
     height: auto !important;
     min-height: 0 !important;
     background: #fff !important;
-    page: badge-thermal !important;
   }
-  html:has(.badge-print[data-size='large']),
-  body:has(.badge-print[data-size='large']),
-  #__nuxt:has(.badge-print[data-size='large']),
-  .badge-print[data-size='large'] {
-    page: badge-large !important;
-  }
-  html:has(.badge-print[data-size='a4']),
-  body:has(.badge-print[data-size='a4']),
-  #__nuxt:has(.badge-print[data-size='a4']),
-  .badge-print[data-size='a4'] {
-    page: badge-a4 !important;
-  }
-  /* The shared app print reset hides everything without .print-sheet /
-     .print-live; opt the badge (and nothing else) back in. */
   .badge-print,
   .badge-print * {
     visibility: visible !important;
@@ -230,39 +266,17 @@ function printBadge(): void {
     margin: 0 !important;
     min-height: 0 !important;
     display: block !important;
-    width: 100% !important;
+    width: auto !important;
   }
   .badge-print__sheet {
     display: block !important;
-    width: 100% !important;
+    overflow: visible !important;
+    max-width: none !important;
   }
-  .badge-print__sheet .kiosk-badge {
+  .badge-print__sheet .badge-layout {
+    border: none !important;
     break-inside: avoid;
     page-break-inside: avoid;
-    border: none !important;
-    border-radius: 0 !important;
-    max-width: none !important;
-    width: 100% !important;
-    padding: 0 !important;
-    gap: 2mm !important;
-    background: #fff !important;
-    color: #000 !important;
-  }
-  .badge-print__sheet .kiosk-badge__qr {
-    padding: 0 !important;
-    gap: 1.5mm !important;
-  }
-  .badge-print__sheet .kiosk-badge__qr svg {
-    width: 28mm !important;
-    height: 28mm !important;
-  }
-  .badge-print[data-size='large'] .kiosk-badge__qr svg {
-    width: 38mm !important;
-    height: 38mm !important;
-  }
-  .badge-print[data-size='a4'] .kiosk-badge__qr svg {
-    width: 42mm !important;
-    height: 42mm !important;
   }
 }
 @media (prefers-reduced-motion: reduce) {

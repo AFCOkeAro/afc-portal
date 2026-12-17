@@ -456,6 +456,38 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'MINDShift',
+    to: '/youth/mindshift',
+    icon: 'i-lucide-calendar-heart',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
+    label: 'Book club',
+    to: '/youth/book-club',
+    icon: 'i-lucide-book-open',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
+    label: 'Campus forum',
+    to: '/youth/campus-forum',
+    icon: 'i-lucide-presentation',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
+    label: 'Digital skills (school leavers)',
+    to: '/youth/digital-skills',
+    icon: 'i-lucide-laptop',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
     // Youth education trackers (0179): secondary, WAEC/UTME, admissions,
     // undergraduate, graduates/NYSC, checklist, POCs, youth officers and reporting.
     label: 'Youth trackers',

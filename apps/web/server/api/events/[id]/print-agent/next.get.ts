@@ -56,7 +56,15 @@ export default defineEventHandler(async (event) => {
         },
       },
     )
-    return { data: updated.data }
+    const templateRows = await directusFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/event_print_templates',
+      {
+        accessToken,
+        query: { filter: { event: { _eq: id } }, fields: '*', limit: 1 },
+      },
+    ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+    return { data: updated.data, meta: { template: templateRows.data[0] ?? null } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'event_print_jobs', '0189')

@@ -39,6 +39,130 @@ const { data, pending, error, refresh } = await useAsyncData('youth-officers', (
 )
 const rows = computed<OfficerRow[]>(() => data.value?.data ?? [])
 
+interface CoverageItem {
+  id: string
+  name: string
+  code?: string | null
+  zone?: string | null
+  zone_name?: string | null
+  area?: string | null
+  area_name?: string | null
+  branch_count?: number
+  officer_count: number
+  status: 'covered' | 'exempted' | 'missing'
+  exemption: { id: string; reason: string } | null
+}
+interface CoverageSummary {
+  total: number
+  covered: number
+  exempted: number
+  missing: number
+}
+interface CoverageData {
+  branches: CoverageItem[]
+  zones: CoverageItem[]
+  areas: CoverageItem[]
+  exemptions: Array<{
+    id: string
+    scope_level: string
+    scope_id: string
+    scope_name: string
+    reason: string
+  }>
+  missing: { branches: CoverageItem[]; zones: CoverageItem[]; areas: CoverageItem[] }
+  summary: { branches: CoverageSummary; zones: CoverageSummary; areas: CoverageSummary }
+}
+const {
+  data: coverageData,
+  pending: coveragePending,
+  error: coverageError,
+  refresh: refreshCoverage,
+} = await useAsyncData('youth-officer-coverage', () =>
+  api.get<{ data: CoverageData }>('/api/youth/officers/coverage').catch(() => ({
+    data: null as CoverageData | null,
+  })),
+)
+const coverage = computed<CoverageData | null>(() => coverageData.value?.data ?? null)
+const showExempt = ref(false)
+const exemptSaving = ref(false)
+const exemptError = ref('')
+const exemptForm = ref({
+  scope_level: 'branch',
+  entity: '',
+  reason: '',
+})
+const exemptEntityOptions = computed(() => {
+  if (!coverage.value) return []
+  if (exemptForm.value.scope_level === 'branch') {
+    return coverage.value.branches
+      .filter((item: CoverageItem) => item.status !== 'covered')
+      .map((item: CoverageItem) => ({
+        label: `${item.name}${item.zone_name ? ` · ${item.zone_name}` : ''}`,
+        value: item.id,
+      }))
+  }
+  if (exemptForm.value.scope_level === 'zone') {
+    return coverage.value.zones
+      .filter((item: CoverageItem) => item.status !== 'covered')
+      .map((item: CoverageItem) => ({
+        label: `${item.name}${item.area_name ? ` · ${item.area_name}` : ''}`,
+        value: item.id,
+      }))
+  }
+  return coverage.value.areas
+    .filter((item: CoverageItem) => item.status !== 'covered')
+    .map((item: CoverageItem) => ({ label: item.name, value: item.id }))
+})
+watch(
+  () => exemptForm.value.scope_level,
+  () => {
+    exemptForm.value.entity = ''
+  },
+)
+function openExempt(): void {
+  exemptError.value = ''
+  exemptForm.value = { scope_level: 'branch', entity: '', reason: '' }
+  showExempt.value = true
+}
+async function saveExempt(): Promise<void> {
+  exemptError.value = ''
+  if (!exemptForm.value.entity) {
+    exemptError.value = 'Choose the branch, zone or area to exempt.'
+    return
+  }
+  if (exemptForm.value.reason.trim().length < 2) {
+    exemptError.value = 'Enter the reason for the exemption.'
+    return
+  }
+  exemptSaving.value = true
+  try {
+    await api.post('/api/youth/officers/exemptions', {
+      scope_level: exemptForm.value.scope_level,
+      [exemptForm.value.scope_level]: exemptForm.value.entity,
+      reason: exemptForm.value.reason.trim(),
+    })
+    showExempt.value = false
+    notice.value = 'Coverage exemption saved.'
+    await refreshCoverage()
+  } catch (cause) {
+    exemptError.value =
+      cause instanceof Error ? cause.message : 'Could not save the exemption'
+  } finally {
+    exemptSaving.value = false
+  }
+}
+async function removeExemption(id: string): Promise<void> {
+  if (!confirm('Remove this coverage exemption?')) return
+  try {
+    await api.remove(`/api/youth/officers/exemptions/${id}`)
+    notice.value = 'Coverage exemption removed.'
+    await refreshCoverage()
+  } catch (cause) {
+    exemptError.value =
+      cause instanceof Error ? cause.message : 'Could not remove the exemption'
+  }
+}
+
 const branches = await useAsyncData('youth-officers-branches', async () => {
   try {
     return await api.get<BranchSummary[]>('/api/branches')
@@ -383,7 +507,7 @@ async function saveOfficer(): Promise<void> {
       notice.value = 'Youth officer added.'
     }
     showForm.value = false
-    await refresh()
+    await Promise.all([refresh(), refreshCoverage()])
   } catch (cause) {
     formError.value =
       cause instanceof Error ? cause.message : 'Could not save the youth officer'
@@ -396,7 +520,7 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
   try {
     await api.remove(`/api/youth/officers/${row.id}`)
     notice.value = `Removed ${row.person_name ?? 'officer'}.`
-    await refresh()
+    await Promise.all([refresh(), refreshCoverage()])
   } catch (cause) {
     formError.value =
       cause instanceof Error ? cause.message : 'Could not remove the youth officer'
@@ -418,6 +542,162 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
     </PageHeader>
     <SectionHubTabs group="youth" active="/youth/trackers" />
     <YouthTrackerTabs active="/youth/trackers/officers" />
+
+    <UCard v-if="coverage && !coveragePending" class="mb-4">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-semibold">Officer coverage</h2>
+            <p class="text-xs text-gray-500">
+              Every area, zone and branch should have an active youth officer unless it is
+              explicitly exempted with a reason.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              label="My event records"
+              to="/organiser"
+            />
+            <PermissionGate :collection="COLLECTIONS.youthOfficers" action="update">
+              <UButton
+                size="xs"
+                icon="i-lucide-shield-off"
+                label="Add exemption"
+                @click="openExempt"
+              />
+            </PermissionGate>
+          </div>
+        </div>
+      </template>
+      <div class="grid gap-3 sm:grid-cols-3">
+        <div
+          v-for="bucket in [
+            { key: 'branches', label: 'Branches' },
+            { key: 'zones', label: 'Zones' },
+            { key: 'areas', label: 'Areas' },
+          ]"
+          :key="bucket.key"
+          class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+        >
+          <p class="text-xs uppercase tracking-wide text-gray-500">{{ bucket.label }}</p>
+          <p class="mt-1 text-lg font-semibold tabular-nums">
+            {{ coverage.summary[bucket.key as keyof CoverageData['summary']].covered }} /
+            {{ coverage.summary[bucket.key as keyof CoverageData['summary']].total }}
+            covered
+          </p>
+          <div class="mt-1 flex flex-wrap gap-1 text-xs">
+            <UBadge
+              v-if="
+                coverage.summary[bucket.key as keyof CoverageData['summary']].missing > 0
+              "
+              color="error"
+              variant="subtle"
+            >
+              {{ coverage.summary[bucket.key as keyof CoverageData['summary']].missing }}
+              missing
+            </UBadge>
+            <UBadge
+              v-if="
+                coverage.summary[bucket.key as keyof CoverageData['summary']].exempted > 0
+              "
+              color="neutral"
+              variant="subtle"
+            >
+              {{ coverage.summary[bucket.key as keyof CoverageData['summary']].exempted }}
+              exempted
+            </UBadge>
+            <UBadge
+              v-if="
+                coverage.summary[bucket.key as keyof CoverageData['summary']].missing ===
+                0
+              "
+              color="success"
+              variant="subtle"
+            >
+              Complete
+            </UBadge>
+          </div>
+        </div>
+      </div>
+      <div
+        v-if="
+          coverage.missing.branches.length ||
+          coverage.missing.zones.length ||
+          coverage.missing.areas.length
+        "
+        class="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm dark:border-red-900 dark:bg-red-950/30"
+      >
+        <p class="font-medium text-red-800 dark:text-red-200">Missing youth officers</p>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          <UBadge
+            v-for="item in coverage.missing.areas"
+            :key="`area-${item.id}`"
+            color="error"
+            variant="subtle"
+          >
+            Area: {{ item.name }}
+          </UBadge>
+          <UBadge
+            v-for="item in coverage.missing.zones"
+            :key="`zone-${item.id}`"
+            color="error"
+            variant="subtle"
+          >
+            Zone: {{ item.name }}
+          </UBadge>
+          <UBadge
+            v-for="item in coverage.missing.branches"
+            :key="`branch-${item.id}`"
+            color="error"
+            variant="subtle"
+          >
+            Branch: {{ item.name }}
+          </UBadge>
+        </div>
+      </div>
+      <div v-if="coverage.exemptions.length > 0" class="mt-3">
+        <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+          Exempted with reason
+        </p>
+        <ul class="mt-1 divide-y divide-gray-100 text-sm dark:divide-gray-800">
+          <li
+            v-for="ex in coverage.exemptions"
+            :key="ex.id"
+            class="flex flex-wrap items-center justify-between gap-2 py-1.5"
+          >
+            <span>
+              <UBadge color="neutral" variant="subtle" size="xs">
+                {{ ex.scope_level }}
+              </UBadge>
+              {{ ex.scope_name }} — {{ ex.reason }}
+            </span>
+            <PermissionGate :collection="COLLECTIONS.youthOfficers" action="update">
+              <UButton
+                size="xs"
+                color="error"
+                variant="ghost"
+                label="Remove"
+                @click="removeExemption(ex.id)"
+              />
+            </PermissionGate>
+          </li>
+        </ul>
+      </div>
+      <UAlert
+        v-if="coverageError"
+        class="mt-3"
+        color="warning"
+        variant="subtle"
+        title="Coverage check unavailable"
+        :description="coverageError.message"
+      />
+      <p v-if="exemptError && !showExempt" class="mt-2 text-xs text-red-600">
+        {{ exemptError }}
+      </p>
+    </UCard>
 
     <UAlert
       v-if="error"
@@ -807,6 +1087,68 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
             :loading="saving"
             :disabled="!form.person"
             @click="saveOfficer"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="showExempt"
+      title="Add coverage exemption"
+      description="Exempt a branch, zone or area from needing a youth officer and record why."
+      :dismissible="false"
+    >
+      <template #body>
+        <div class="grid gap-3">
+          <UFormField label="Scope level">
+            <USelect
+              v-model="exemptForm.scope_level"
+              :items="[
+                { label: 'Branch', value: 'branch' },
+                { label: 'Zone', value: 'zone' },
+                { label: 'Area', value: 'area' },
+              ]"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField :label="`Exempted ${exemptForm.scope_level}`" required>
+            <USelect
+              v-model="exemptForm.entity"
+              :items="exemptEntityOptions"
+              placeholder="Choose…"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Reason" required>
+            <UInput
+              v-model="exemptForm.reason"
+              placeholder="e.g. No youth fellowship yet / awaiting appointment"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+        <UAlert
+          v-if="exemptError"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          title="Could not save"
+          :description="exemptError"
+        />
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showExempt = false"
+          />
+          <UButton
+            icon="i-lucide-save"
+            label="Save exemption"
+            :loading="exemptSaving"
+            @click="saveExempt"
           />
         </div>
       </template>

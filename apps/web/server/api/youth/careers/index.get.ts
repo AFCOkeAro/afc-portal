@@ -7,7 +7,8 @@ import {
   requireCan,
   scopeFilter,
 } from '../../../utils/portal'
-import { resolveZonesMap } from '../../../utils/youth-trackers'
+import { resolveZonesMap, youthTrackerRows } from '../../../utils/youth-trackers'
+import { syncYouthProfilesFromPeople } from '../../../utils/youth-profile-sync'
 
 interface PersonRow {
   id: string | number
@@ -54,7 +55,7 @@ export default defineEventHandler(async (event) => {
     },
   ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
   const visibleIds = new Set(peopleById.keys())
-  const data = rows.data
+  const careerData = rows.data
     .filter((row) => row.person && visibleIds.has(String(row.person)))
     .map((row) => {
       const person = peopleById.get(String(row.person))
@@ -68,12 +69,72 @@ export default defineEventHandler(async (event) => {
       return {
         ...row,
         id: String(row.id),
+        person: String(row.person ?? ''),
         person_name: name,
         branch: branchId,
         branch_name: branchId ? (names.get(branchId) ?? null) : null,
         zone: zoneId,
         zone_name: zoneId ? (zones.get(zoneId) ?? null) : null,
+        source: 'career_profile',
       }
     })
+  const withCareer = new Set(careerData.map((row) => String(row.person)))
+  try {
+    await syncYouthProfilesFromPeople(event, scope)
+  } catch {
+    // Existing youth profiles still populate the table if sync fails.
+  }
+  const youthRows = await youthTrackerRows(event, scope).catch(
+    () => [] as Array<Record<string, unknown>>,
+  )
+  const existingData = youthRows
+    .filter((profile) => !withCareer.has(String(profile.person ?? '')))
+    .map((profile) => {
+      const isEntrepreneur = profile.is_entrepreneur === true
+      const track =
+        isEntrepreneur &&
+        profile.employment_status &&
+        profile.employment_status !== 'entrepreneur'
+          ? 'both'
+          : isEntrepreneur
+            ? 'entrepreneur'
+            : 'career'
+      return {
+        id: `profile:${String(profile.id)}`,
+        person: String(profile.person ?? ''),
+        person_name: (profile.person_name as string | null) ?? null,
+        track,
+        career_interest: null,
+        industry: null,
+        employer: null,
+        job_title: (profile.professional_status as string | null) ?? null,
+        skills: null,
+        mentorship_needed: false,
+        cv_ready: false,
+        business_name: null,
+        business_sector: null,
+        business_stage: null,
+        business_registered: false,
+        funding_needs: null,
+        mentor_name: null,
+        notes: null,
+        pbj_category: null,
+        pbj_registered: false,
+        open_to_mentor: false,
+        pbj_notes: null,
+        status: profile.status === 'inactive' ? 'inactive' : 'active',
+        branch: (profile.branch as string | null) ?? null,
+        branch_name: (profile.branch_name as string | null) ?? null,
+        zone: (profile.zone as string | null) ?? null,
+        zone_name: (profile.zone_name as string | null) ?? null,
+        employment_status: (profile.employment_status as string | null) ?? null,
+        professional_status: (profile.professional_status as string | null) ?? null,
+        is_entrepreneur: isEntrepreneur,
+        source: 'youth_profile',
+      }
+    })
+  const data = [...careerData, ...existingData].sort((a, b) =>
+    String(a.person_name ?? '').localeCompare(String(b.person_name ?? '')),
+  )
   return { data, meta: { total: data.length } }
 })

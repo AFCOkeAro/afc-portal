@@ -19,6 +19,8 @@ interface OrganiserEvent {
   branch_name: string | null
   areas: string[]
   read_only_areas?: string[]
+  access_via?: string
+  officer_scope?: string | null
 }
 
 const { data, pending, error } = await useAsyncData('organiser-me', () =>
@@ -110,6 +112,14 @@ function formatDates(row: OrganiserEvent): string {
           }}
           <span v-if="row.location"> · {{ row.location }}</span>
           <span v-if="row.branch_name"> · {{ row.branch_name }}</span>
+        </p>
+        <p
+          v-if="row.access_via === 'youth_officer'"
+          class="mt-2 text-xs text-blue-700 dark:text-blue-300"
+        >
+          <UIcon name="i-lucide-shield" class="mr-1 inline size-3" />
+          {{ row.officer_scope || 'Youth officer' }} — read-only event records for your
+          branch/zone/area
         </p>
         <div class="mt-3 flex flex-wrap gap-1">
           <UBadge
