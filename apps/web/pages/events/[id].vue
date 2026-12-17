@@ -1765,6 +1765,18 @@ const byBranchVisibleSegments = computed(() =>
     ),
   ),
 )
+/** Default report shows one total per age segment; the button switches to M/F. */
+const branchRegShowMF = ref(false)
+const branchRegColumns = computed(() =>
+  byBranchVisibleSegments.value.map(
+    (segment: { key: ByBranchSegment; label: string }) => ({
+      key: segment.key,
+      label: branchRegShowMF.value
+        ? segment.label
+        : segment.label.replace(/\s*M\/F$/i, ''),
+    }),
+  ),
+)
 
 type BranchSegmentTotals = {
   male: number
@@ -6918,15 +6930,25 @@ watch(
                         <h4 class="text-sm font-semibold">Registrations by zone</h4>
                         <p class="text-xs text-gray-500">
                           Zones with their branches listed as a subtree, subtotal for each
-                          zone and the general total. Male / female per type. Sex is known
-                          only where the registration links a membership record; unlinked
-                          rows count in the segment total only.
+                          zone and the general total. Shows one total per age type by
+                          default — switch to M/F for the male/female breakdown.
                         </p>
                       </div>
-                      <CopyImageButton
-                        target-id="reg-by-zone"
-                        file-name="registrations-by-zone.png"
-                      />
+                      <div class="flex items-center gap-2">
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          :variant="branchRegShowMF ? 'soft' : 'outline'"
+                          :icon="branchRegShowMF ? 'i-lucide-list' : 'i-lucide-users'"
+                          :label="branchRegShowMF ? 'Show totals' : 'Show M/F'"
+                          :aria-pressed="branchRegShowMF"
+                          @click="branchRegShowMF = !branchRegShowMF"
+                        />
+                        <CopyImageButton
+                          target-id="reg-by-zone"
+                          file-name="registrations-by-zone.png"
+                        />
+                      </div>
                     </div>
                   </template>
                   <div class="overflow-x-auto">
@@ -6937,7 +6959,7 @@ watch(
                         >
                           <th class="px-2 py-1 font-medium">Zone / branch</th>
                           <th
-                            v-for="segment in byBranchVisibleSegments"
+                            v-for="segment in branchRegColumns"
                             :key="segment.key"
                             class="px-2 py-1 font-medium"
                           >
@@ -6979,18 +7001,26 @@ watch(
                               </button>
                             </td>
                             <td
-                              v-for="segment in byBranchVisibleSegments"
+                              v-for="segment in branchRegColumns"
                               :key="`${group.key}-${segment.key}`"
                               class="px-2 py-2 tabular-nums"
                             >
-                              {{ group.segments[segment.key].male }}/{{
-                                group.segments[segment.key].female
-                              }}
-                              <span
-                                v-if="group.segments[segment.key].unspecified > 0"
-                                class="text-xs font-normal text-gray-400"
-                                >(+{{ group.segments[segment.key].unspecified }} ?)</span
-                              >
+                              <template v-if="branchRegShowMF">
+                                {{ group.segments[segment.key].male }}/{{
+                                  group.segments[segment.key].female
+                                }}
+                                <span
+                                  v-if="group.segments[segment.key].unspecified > 0"
+                                  class="text-xs font-normal text-gray-400"
+                                  >(+{{
+                                    group.segments[segment.key].unspecified
+                                  }}
+                                  ?)</span
+                                >
+                              </template>
+                              <template v-else>
+                                {{ group.segments[segment.key].total }}
+                              </template>
                             </td>
                             <td class="px-2 py-2 tabular-nums">{{ group.total }}</td>
                           </tr>
@@ -7005,16 +7035,23 @@ watch(
                                 <span class="font-medium">{{ row.branchName }}</span>
                               </td>
                               <td
-                                v-for="segment in byBranchVisibleSegments"
+                                v-for="segment in branchRegColumns"
                                 :key="`${group.key}-${row.branchId ?? row.branchName}-${segment.key}`"
                                 class="px-2 py-1.5 tabular-nums"
                               >
-                                {{ row[segment.key].male }}/{{ row[segment.key].female }}
-                                <span
-                                  v-if="row[segment.key].unspecified > 0"
-                                  class="text-xs text-gray-400"
-                                  >(+{{ row[segment.key].unspecified }} ?)</span
-                                >
+                                <template v-if="branchRegShowMF">
+                                  {{ row[segment.key].male }}/{{
+                                    row[segment.key].female
+                                  }}
+                                  <span
+                                    v-if="row[segment.key].unspecified > 0"
+                                    class="text-xs text-gray-400"
+                                    >(+{{ row[segment.key].unspecified }} ?)</span
+                                  >
+                                </template>
+                                <template v-else>
+                                  {{ row[segment.key].total }}
+                                </template>
                               </td>
                               <td class="px-2 py-1.5 font-semibold tabular-nums">
                                 {{ row.total }}
@@ -7027,24 +7064,30 @@ watch(
                         >
                           <td class="px-2 py-2">General total</td>
                           <td
-                            v-for="segment in byBranchVisibleSegments"
+                            v-for="segment in branchRegColumns"
                             :key="`grand-${segment.key}`"
                             class="px-2 py-2 tabular-nums"
                           >
-                            {{ registrationGeneralTotal.segments[segment.key].male }}/{{
-                              registrationGeneralTotal.segments[segment.key].female
-                            }}
-                            <span
-                              v-if="
-                                registrationGeneralTotal.segments[segment.key]
-                                  .unspecified > 0
-                              "
-                              class="text-xs font-normal text-gray-400"
-                              >(+{{
-                                registrationGeneralTotal.segments[segment.key].unspecified
+                            <template v-if="branchRegShowMF">
+                              {{ registrationGeneralTotal.segments[segment.key].male }}/{{
+                                registrationGeneralTotal.segments[segment.key].female
                               }}
-                              ?)</span
-                            >
+                              <span
+                                v-if="
+                                  registrationGeneralTotal.segments[segment.key]
+                                    .unspecified > 0
+                                "
+                                class="text-xs font-normal text-gray-400"
+                                >(+{{
+                                  registrationGeneralTotal.segments[segment.key]
+                                    .unspecified
+                                }}
+                                ?)</span
+                              >
+                            </template>
+                            <template v-else>
+                              {{ registrationGeneralTotal.segments[segment.key].total }}
+                            </template>
                           </td>
                           <td class="px-2 py-2 tabular-nums">
                             {{ registrationGeneralTotal.total }}
