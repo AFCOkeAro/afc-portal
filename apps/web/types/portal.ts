@@ -189,6 +189,9 @@ export interface HouseholdRow extends Household {
   head_surname?: string | null
   spouse_surname?: string | null
   surname_mismatch?: boolean
+  branch_ids?: string[]
+  branch_names?: string[]
+  mixed_branches?: boolean
 }
 
 export interface HouseholdMemberRow {
@@ -199,6 +202,7 @@ export interface HouseholdMemberRow {
   is_minor: boolean | null
   phone: string | null
   branch: string | null
+  branch_name?: string | null
   bsc: string | null
   membership_status: string
   status: string
@@ -213,6 +217,9 @@ export interface HouseholdDetail extends HouseholdRow {
   spouse_name?: string | null
   spouse_surname?: string | null
   surname_mismatch?: boolean
+  branch_ids?: string[]
+  branch_names?: string[]
+  mixed_branches?: boolean
   members: HouseholdMemberRow[]
 }
 

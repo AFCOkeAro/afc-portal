@@ -448,6 +448,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Careers & entrepreneurship',
+    to: '/youth/careers',
+    icon: 'i-lucide-briefcase',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
     // Youth education trackers (0179): secondary, WAEC/UTME, admissions,
     // undergraduate, graduates/NYSC, checklist, POCs, youth officers and reporting.
     label: 'Youth trackers',
