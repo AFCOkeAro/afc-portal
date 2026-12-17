@@ -175,6 +175,15 @@ function clashSlotsText(groupSlots: Slot[]): string {
     .join(' & ')
 }
 
+const tutorClashSummary = computed(() =>
+  tutorClashes.value
+    .map(
+      (clash: { facilitator: string; dayLabel: string; slots: Slot[] }) =>
+        `${clash.facilitator} — ${clash.dayLabel}: ${clashSlotsText(clash.slots)}`,
+    )
+    .join(' • '),
+)
+
 function daySlots(dayKey: string): Slot[] {
   return slots.value
     .filter((slot: Slot) => slot.day_of_week === dayKey)
@@ -419,14 +428,8 @@ async function saveSlot() {
           color="error"
           variant="subtle"
           title="Tutor day/time clash detected"
-        >
-          <div class="space-y-1 text-sm">
-            <p v-for="clash in tutorClashes" :key="clash.key">
-              <strong>{{ clash.facilitator }}</strong> — {{ clash.dayLabel }}:
-              {{ clashSlotsText(clash.slots) }}
-            </p>
-          </div>
-        </UAlert>
+          :description="tutorClashSummary"
+        />
 
         <div v-if="viewMode === 'calendar'" class="mt-4 overflow-x-auto pb-2">
           <div class="grid min-w-[1120px] grid-cols-7 gap-2">
