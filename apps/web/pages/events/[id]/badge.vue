@@ -15,7 +15,7 @@
  */
 import KioskBadge from '~/components/KioskBadge.vue'
 
-definePageMeta({ layout: 'public' })
+definePageMeta({ layout: false })
 
 const route = useRoute()
 
@@ -95,12 +95,22 @@ function printBadge(): void {
 </template>
 
 <style>
-/* 76x102mm (3x4in) direct-thermal default. */
-@page {
+/* Named page sizes keep the badge a single label page even when the global
+   app print reset (marriage/print-sheet) is present. */
+@page badge-thermal {
   size: 76mm 102mm;
   margin: 4mm;
 }
+@page badge-large {
+  size: 102mm 152mm;
+  margin: 5mm;
+}
+@page badge-a4 {
+  size: A4;
+  margin: 12mm;
+}
 .badge-print {
+  page: badge-thermal;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -108,6 +118,12 @@ function printBadge(): void {
   gap: var(--afc-space-4, 16px);
   padding: var(--afc-space-4, 16px);
   background: var(--afc-bg-canvas);
+}
+.badge-print[data-size='large'] {
+  page: badge-large;
+}
+.badge-print[data-size='a4'] {
+  page: badge-a4;
 }
 .badge-print__actions {
   display: flex;
@@ -161,11 +177,6 @@ function printBadge(): void {
   display: flex;
   justify-content: center;
 }
-/* One badge per page — a second badge never shares the sheet. */
-.badge-print__sheet .kiosk-badge {
-  page-break-after: always;
-  break-after: page;
-}
 /* QR prints at min 25mm with its quiet zone (TicketQr's viewBox padding). */
 .badge-print__sheet .kiosk-badge__qr svg {
   width: 28mm;
@@ -181,33 +192,77 @@ function printBadge(): void {
   width: 100%;
 }
 @media print {
+  html,
+  body,
+  #__nuxt {
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    background: #fff !important;
+    page: badge-thermal !important;
+  }
+  html:has(.badge-print[data-size='large']),
+  body:has(.badge-print[data-size='large']),
+  #__nuxt:has(.badge-print[data-size='large']),
+  .badge-print[data-size='large'] {
+    page: badge-large !important;
+  }
+  html:has(.badge-print[data-size='a4']),
+  body:has(.badge-print[data-size='a4']),
+  #__nuxt:has(.badge-print[data-size='a4']),
+  .badge-print[data-size='a4'] {
+    page: badge-a4 !important;
+  }
+  /* The shared app print reset hides everything without .print-sheet /
+     .print-live; opt the badge (and nothing else) back in. */
+  .badge-print,
+  .badge-print * {
+    visibility: visible !important;
+  }
   .no-print {
     display: none !important;
   }
   .badge-print {
-    background: white;
-    padding: 0;
-    min-height: auto;
-    display: block;
+    background: #fff !important;
+    color: #000 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    min-height: 0 !important;
+    display: block !important;
+    width: 100% !important;
   }
   .badge-print__sheet {
-    display: block;
+    display: block !important;
+    width: 100% !important;
   }
   .badge-print__sheet .kiosk-badge {
-    border: none;
-    max-width: none;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: none !important;
+    border-radius: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+    gap: 2mm !important;
+    background: #fff !important;
+    color: #000 !important;
   }
-  .badge-print[data-size='large'] {
-    @page {
-      size: 102mm 152mm;
-      margin: 5mm;
-    }
+  .badge-print__sheet .kiosk-badge__qr {
+    padding: 0 !important;
+    gap: 1.5mm !important;
   }
-  .badge-print[data-size='a4'] {
-    @page {
-      size: A4;
-      margin: 12mm;
-    }
+  .badge-print__sheet .kiosk-badge__qr svg {
+    width: 28mm !important;
+    height: 28mm !important;
+  }
+  .badge-print[data-size='large'] .kiosk-badge__qr svg {
+    width: 38mm !important;
+    height: 38mm !important;
+  }
+  .badge-print[data-size='a4'] .kiosk-badge__qr svg {
+    width: 42mm !important;
+    height: 42mm !important;
   }
 }
 @media (prefers-reduced-motion: reduce) {
