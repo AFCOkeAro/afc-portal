@@ -39,3 +39,39 @@ export function parseDriveFolderId(value: string): string | null {
   if (/^[A-Za-z0-9_-]{8,}$/.test(trimmed)) return trimmed
   return null
 }
+
+export const DRIVE_AUDIENCES = [
+  { key: 'all_staff', label: 'All staff', hint: 'Everyone with portal access' },
+  { key: 'pastors', label: 'Pastors', hint: 'Worker role Pastor or branch pastor' },
+  {
+    key: 'youth_officers',
+    label: 'All Youth Officers',
+    hint: 'Any active youth officer',
+  },
+  {
+    key: 'youth_leaders',
+    label: 'Youth Leaders',
+    hint: 'Youth Leader / Youth Head officers and youth leaders',
+  },
+  { key: 'youth_heads', label: 'Youth Heads', hint: 'Active Youth Head officers' },
+  {
+    key: 'zonal_officers',
+    label: 'Zonal Officers',
+    hint: 'Zone-level youth officers and zonal officers',
+  },
+  {
+    key: 'department_leaders',
+    label: 'Department Leaders',
+    hint: 'Department leaders and department_leader staff',
+  },
+  { key: 'area_admins', label: 'Area Admins', hint: 'Area administrators' },
+  { key: 'zone_admins', label: 'Zone Admins', hint: 'Zone administrators' },
+  { key: 'branch_admins', label: 'Branch Admins', hint: 'Branch administrators' },
+  { key: 'volunteers', label: 'Volunteers', hint: 'Volunteer staff role' },
+] as const
+
+export type DriveAudience = (typeof DRIVE_AUDIENCES)[number]['key']
+
+export function driveAudienceLabel(key: string): string {
+  return DRIVE_AUDIENCES.find((audience) => audience.key === key)?.label ?? key
+}

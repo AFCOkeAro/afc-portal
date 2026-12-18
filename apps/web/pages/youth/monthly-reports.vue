@@ -5,6 +5,22 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const auth = useAuth()
+const publicLink = computed(
+  () =>
+    `${typeof window !== 'undefined' ? window.location.origin : ''}/youth-monthly-report`,
+)
+const publicLinkCopied = ref(false)
+async function copyPublicLink(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(publicLink.value)
+    publicLinkCopied.value = true
+    setTimeout(() => {
+      publicLinkCopied.value = false
+    }, 2500)
+  } catch {
+    // The link is visible on the page for manual copy.
+  }
+}
 
 interface BranchOption {
   id: string
@@ -384,10 +400,32 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
           label="Special programs"
           to="/youth/special-programs"
         />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-external-link"
+          label="Public form"
+          to="/youth-monthly-report"
+          target="_blank"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-copy"
+          :label="publicLinkCopied ? 'Link copied!' : 'Copy public link'"
+          @click="copyPublicLink"
+        />
         <UButton icon="i-lucide-plus" label="Submit monthly report" @click="openCreate" />
       </template>
     </PageHeader>
     <YouthHubTabs />
+    <p class="mb-4 text-xs text-gray-500">
+      Public form for branches:
+      <NuxtLink to="/youth-monthly-report" class="font-mono underline" target="_blank">
+        {{ publicLink }}
+      </NuxtLink>
+      — branches can submit without signing in.
+    </p>
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard label="Reports this month" :value="stats.reports" />
