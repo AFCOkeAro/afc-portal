@@ -189,26 +189,36 @@ async function directusSession(
     throw cause
   }
 
-  const me = await directusFetch<DirectusUserResponse>(event, '/users/me', {
+  const baseUserFields = [
+    'id',
+    'email',
+    'first_name',
+    'staff_role',
+    'staff_roles',
+    'branch',
+    'branch_ids',
+    'department_ids',
+    'person',
+    'area',
+    'zone',
+    'zone_ids',
+  ]
+  let me = await directusFetch<DirectusUserResponse>(event, '/users/me', {
     accessToken: auth.data.access_token,
     query: {
-      fields: [
-        'id',
-        'email',
-        'first_name',
-        'staff_role',
-        'staff_roles',
-        'branch',
-        'branch_ids',
-        'department_ids',
-        'person',
-        'member_person',
-        'area',
-        'zone',
-        'zone_ids',
-      ].join(','),
+      fields: [...baseUserFields, 'member_person'].join(','),
     },
   })
+  // Directus answers /users/me with only { id } when any requested field is
+  // not granted (legacy policies missing member_person). Retry without that
+  // optional field so the staff role/scope still resolve; migration 0221
+  // brings every policy up to date for future logins.
+  if (!me.data || typeof me.data.email !== 'string') {
+    me = await directusFetch<DirectusUserResponse>(event, '/users/me', {
+      accessToken: auth.data.access_token,
+      query: { fields: baseUserFields.join(',') },
+    })
+  }
 
   const rawRoles =
     Array.isArray(me.data.staff_roles) && me.data.staff_roles.length > 0

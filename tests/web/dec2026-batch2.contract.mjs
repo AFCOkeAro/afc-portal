@@ -398,3 +398,33 @@ describe('Area-only scope, lookup-safe navigation and organiser discovery', () =
     assert.match(banner, /window\.location\.assign\('\/dashboard'\)/)
   })
 })
+
+describe('staff login policy exposes member_person', () => {
+  it('migration 0221 adds member_person to every directus_users read policy', () => {
+    const file =
+      'services/directus/schema/migrations/20261219_0221_staff_login_member_person.sql'
+    assert.ok(existsSync(path.join(root, file)))
+    const sql = read(file)
+    assert.match(sql, /SET fields = fields \|\| ',member_person'/)
+    assert.match(sql, /collection = 'directus_users'/)
+    assert.match(sql, /action = 'read'/)
+    assert.ok(existsSync(path.join(root, 'tests/db/166_staff_login_member_person.sql')))
+  })
+
+  it('login retries without member_person when a policy hides fields', () => {
+    const login = read('apps/web/server/api/auth/login.post.ts')
+    assert.match(login, /baseUserFields/)
+    assert.match(login, /typeof me\.data\.email !== 'string'/)
+    assert.match(login, /fields: baseUserFields\.join\(','\)/)
+  })
+
+  it('future role bootstrap policy lists include member_person', () => {
+    for (const rel of [
+      'apps/web/server/api/admin/roles/index.post.ts',
+      'apps/web/server/api/admin/module-managers.post.ts',
+      'apps/web/server/api/admin/registration-assistant/ensure.post.ts',
+    ]) {
+      assert.match(read(rel), /'member_person'/, rel)
+    }
+  })
+})
