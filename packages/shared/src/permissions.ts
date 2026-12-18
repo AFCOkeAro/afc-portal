@@ -83,6 +83,8 @@ export interface CapabilitiesPayload {
    * the fail-closed case from data-model §9 rule 5: such a user sees nothing.
    */
   scoped: boolean
+  /** True when the account can open the organiser workspace for at least one event. */
+  organiser?: boolean
 }
 
 export function capabilityKey(

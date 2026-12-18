@@ -15,7 +15,8 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
-const toast = useToast()
+const auth = useAuth()
+const permissions = usePermissions()
 
 interface BranchRow {
   id: string
@@ -142,10 +143,12 @@ async function start(): Promise<void> {
           ? { zoneId: targetId.value, reason: reason.value.trim() }
           : { branchId: targetId.value, reason: reason.value.trim() }
     await api.post('/api/admin/impersonate', body)
-    toast.add({
-      title: 'Preview started',
-      description: 'The banner marks the preview scope.',
-    })
+    auth.invalidate()
+    permissions.reset()
+    if (import.meta.client) {
+      window.location.assign('/dashboard')
+      return
+    }
     await navigateTo('/dashboard', { replace: true })
   } catch (cause) {
     fieldError.value =

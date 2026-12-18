@@ -331,3 +331,70 @@ describe('staff password reset and role rename / scroll / simpler reference UI',
     assert.match(youth, /row\.scope_level === 'area'/)
   })
 })
+
+describe('Area-only scope, lookup-safe navigation and organiser discovery', () => {
+  it('area counts as a scope in shared matrix, portal and /api/me/permissions', () => {
+    const matrix = read('packages/shared/src/role-matrix.ts')
+    assert.match(matrix, /areaId\?: string \| null/)
+    assert.match(matrix, /input\.areaId/)
+    const portal = read('apps/web/server/utils/portal.ts')
+    assert.match(portal, /resolveLiveUserScope/)
+    assert.match(portal, /no branch, zone or area scope/)
+    const perms = read('apps/web/server/api/me/permissions.get.ts')
+    assert.match(perms, /session\.user\.areaId/)
+    assert.match(perms, /resolveLiveUserScope/)
+    assert.match(perms, /areaId: session\.user\.areaId/)
+    const helper = read('apps/web/server/utils/person-scope.ts')
+    assert.match(helper, /resolveLiveUserScope/)
+    assert.match(helper, /resolvePersonScopeHints/)
+  })
+
+  it('lookup-backed pages do not create a sidebar section on their own', () => {
+    const nav = read('apps/web/utils/navigation.ts')
+    const documents = nav.match(/label: 'Documents',[\s\S]*?groupTrigger: false/g) ?? []
+    assert.ok(documents.length >= 3, 'Documents entries are non-triggering')
+    assert.match(
+      nav,
+      /label: 'Churches',[\s\S]*?groupTrigger: false/,
+      'Churches requires a real worship capability to open the section',
+    )
+    assert.match(nav, /label: 'Quarterly reports',[\s\S]*?groupTrigger: false/)
+    assert.match(nav, /navigationGroupAllowed/)
+    assert.match(nav, /navigationPathAllowed/)
+    const layout = read('apps/web/layouts/default.vue')
+    assert.match(layout, /visibleNavigationSections\(permissions\.can\)/)
+    assert.match(layout, /permissions\.organiser/)
+    assert.match(layout, /to: '\/organiser'/)
+  })
+
+  it('route guard hides unavailable pages and provides a friendly no-access page', () => {
+    const guard = read('apps/web/middleware/auth.global.ts')
+    assert.match(guard, /navigationPathAllowed\(to\.path, permissions\.can\)/)
+    assert.match(guard, /navigateTo\('\/no-access'/)
+    assert.match(guard, /navigateTo\('\/organiser'/)
+    assert.ok(existsSync(path.join(root, 'apps/web/pages/no-access.vue')))
+    const page = read('apps/web/pages/no-access.vue')
+    assert.match(page, /No modules assigned yet/)
+    assert.match(page, /Sign out/)
+    const perms = read('apps/web/composables/usePermissions.ts')
+    assert.match(perms, /organiser/)
+  })
+
+  it('organiser workspace is exposed from /api/me/permissions for collaborators', () => {
+    const perms = read('apps/web/server/api/me/permissions.get.ts')
+    assert.match(perms, /loadOrganiserContext/)
+    assert.match(perms, /organiser =/)
+    assert.match(perms, /organiser,/)
+    const shared = read('packages/shared/src/permissions.ts')
+    assert.match(shared, /organiser\?: boolean/)
+  })
+
+  it('preview start/exit resets capabilities and hard-navigates instead of stale UI', () => {
+    const picker = read('apps/web/pages/admin/impersonate.vue')
+    assert.match(picker, /permissions\.reset\(\)/)
+    assert.match(picker, /window\.location\.assign\('\/dashboard'\)/)
+    const banner = read('apps/web/components/ImpersonationBanner.vue')
+    assert.match(banner, /permissions\.reset\(\)/)
+    assert.match(banner, /window\.location\.assign\('\/dashboard'\)/)
+  })
+})

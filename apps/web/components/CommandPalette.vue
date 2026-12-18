@@ -19,7 +19,12 @@
  * (`afc:palette:recent:<userId>`); no bare shared key is ever read/written.
  */
 
-import { NAVIGATION, type NavigationItem } from '~/utils/navigation'
+import {
+  navigationGroupAllowed,
+  navigationItemAllowed,
+  visibleNavigationItems,
+  type NavigationItem,
+} from '~/utils/navigation'
 import type { Paginated } from '~/types/portal'
 
 const PALETTE_OPEN_EVENT = 'afc:open-palette'
@@ -221,15 +226,17 @@ watch(debounced, async (term: string) => {
 })
 
 const flatPages = computed<NavigationItem[]>(() =>
-  NAVIGATION.flatMap((item: NavigationItem) => [
-    item,
-    ...(item.children ?? []).map((child) => ({
-      ...child,
-      group: item.group,
-      inSidebar: item.inSidebar,
-      label: `${item.label} / ${child.label}`,
-    })),
-  ]),
+  visibleNavigationItems(permissions.can)
+    .filter((item: NavigationItem) => navigationGroupAllowed(item.group, permissions.can))
+    .flatMap((item: NavigationItem) => [
+      item,
+      ...(item.children ?? []).map((child) => ({
+        ...child,
+        group: item.group,
+        inSidebar: item.inSidebar,
+        label: `${item.label} / ${child.label}`,
+      })),
+    ]),
 )
 
 const pageItems = computed<PaletteItem[]>(() => {
@@ -237,7 +244,7 @@ const pageItems = computed<PaletteItem[]>(() => {
   return flatPages.value
     .filter(
       (item: NavigationItem) =>
-        permissions.can(...item.requires) && item.inSidebar !== false,
+        navigationItemAllowed(item, permissions.can) && item.inSidebar !== false,
     )
     .filter((item: NavigationItem) => !term || item.label.toLowerCase().includes(term))
     .slice(0, 7)

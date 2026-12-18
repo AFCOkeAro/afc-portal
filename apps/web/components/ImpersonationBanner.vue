@@ -12,6 +12,7 @@ import type { AuthState } from '~/server/api/auth/me.get'
 
 const api = useApi()
 const { invalidate } = useAuth()
+const permissions = usePermissions()
 
 // Exposed before the top-level await below: vue/no-expose-after-await
 // forbids defineExpose after an await expression. The wrapper closes over
@@ -27,6 +28,11 @@ const claim = computed(() => data.value?.impersonatedBy ?? null)
 async function exit(): Promise<void> {
   await api.post('/api/admin/impersonate-exit')
   invalidate()
+  permissions.reset()
+  if (import.meta.client) {
+    window.location.assign('/dashboard')
+    return
+  }
   await refresh()
   await navigateTo('/dashboard', { replace: true })
 }

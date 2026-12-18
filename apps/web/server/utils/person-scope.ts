@@ -1,5 +1,126 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
+import { directusAdminToken } from './directus-admin'
+
+async function scopeLookupToken(event: H3Event): Promise<string> {
+  const server = String(useRuntimeConfig(event).directusServerToken ?? '')
+  if (server) return server
+  try {
+    return await directusAdminToken(event)
+  } catch {
+    return ''
+  }
+}
+
+export interface LiveUserScope {
+  branchId: string | null
+  branchIds: string[]
+  zoneId: string | null
+  zoneIds: string[]
+  areaId: string | null
+  personId: string | null
+}
+
+export function scopeHasValues(
+  scope: Pick<LiveUserScope, 'branchId' | 'branchIds' | 'zoneId' | 'zoneIds' | 'areaId'>,
+): boolean {
+  return Boolean(
+    scope.branchId ||
+    scope.branchIds.length > 0 ||
+    scope.zoneId ||
+    scope.zoneIds.length > 0 ||
+    scope.areaId,
+  )
+}
+
+function uniqueIds(...values: Array<unknown>): string[] {
+  return [
+    ...new Set(
+      values
+        .flatMap((value) => (Array.isArray(value) ? value : [value]))
+        .filter(
+          (value): value is string => typeof value === 'string' && value.length > 0,
+        ),
+    ),
+  ]
+}
+
+/**
+ * Resolve the current scope for a session user when the sealed session has no
+ * scope. Reads the live user row first (an administrator may have just set an
+ * area/zone/branch) and then derives leadership/youth-officer scope from the
+ * linked person. Fail-closed: returns empty values when nothing resolves.
+ */
+export async function resolveLiveUserScope(
+  event: H3Event,
+  user: {
+    id?: string | null
+    personId?: string | null
+    branchId?: string | null
+    branchIds?: string[] | null
+    zoneId?: string | null
+    zoneIds?: string[] | null
+    areaId?: string | null
+  },
+): Promise<LiveUserScope> {
+  const result: LiveUserScope = {
+    branchId: user.branchId ?? null,
+    branchIds: uniqueIds(user.branchId, user.branchIds ?? []),
+    zoneId: user.zoneId ?? null,
+    zoneIds: uniqueIds(user.zoneId, user.zoneIds ?? []),
+    areaId: user.areaId ?? null,
+    personId: user.personId ?? null,
+  }
+  if (scopeHasValues(result)) return result
+  const token = await scopeLookupToken(event)
+  if (token && user.id) {
+    try {
+      const live = await directusFetch<{
+        data: {
+          branch?: string | null
+          branch_ids?: string[] | null
+          zone?: string | null
+          zone_ids?: string[] | null
+          area?: string | null
+          person?: string | null
+          member_person?: string | null
+        }
+      }>(event, `/users/${user.id}`, {
+        accessToken: token,
+        query: { fields: 'branch,branch_ids,zone,zone_ids,area,person,member_person' },
+      })
+      const row = live.data ?? {}
+      result.branchId = row.branch ?? result.branchId
+      result.branchIds = uniqueIds(
+        result.branchId,
+        result.branchIds,
+        row.branch_ids ?? [],
+      )
+      result.zoneId = row.zone ?? result.zoneId
+      result.zoneIds = uniqueIds(result.zoneId, result.zoneIds, row.zone_ids ?? [])
+      result.areaId = row.area ?? result.areaId
+      result.personId = result.personId ?? row.person ?? row.member_person ?? null
+    } catch {
+      // Fall through to person-scope hints.
+    }
+  }
+  if (!scopeHasValues(result) && result.personId && token) {
+    const hints = await resolvePersonScopeHints(event, token, result.personId).catch(
+      () => ({
+        areaId: null,
+        zoneId: null,
+        branchId: null,
+        level: null,
+      }),
+    )
+    result.areaId = hints.areaId
+    result.zoneId = hints.zoneId
+    result.zoneIds = uniqueIds(hints.zoneId)
+    result.branchId = hints.branchId
+    result.branchIds = uniqueIds(hints.branchId)
+  }
+  return result
+}
 
 export interface PersonScopeHints {
   areaId: string | null

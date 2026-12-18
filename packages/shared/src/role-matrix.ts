@@ -1380,17 +1380,19 @@ export function hiddenFieldsForRoles(
  * that level, never all.
  */
 export function isScopedSession(input: {
-  staffRole: StaffRole
+  staffRole?: StaffRole
   branchId: string | null
   zoneId?: string | null
   zoneIds?: string[]
+  areaId?: string | null
 }): boolean {
   if (input.staffRole === 'area_admin' || input.staffRole === 'super_admin') {
     return true
   }
   if (input.branchId !== null) return true
   if (input.zoneId != null) return true
-  return (input.zoneIds ?? []).length > 0
+  if ((input.zoneIds ?? []).length > 0) return true
+  return typeof input.areaId === 'string' && input.areaId.length > 0
 }
 
 export function capabilitiesForRole(input: {
@@ -1398,6 +1400,7 @@ export function capabilitiesForRole(input: {
   branchId: string | null
   zoneId?: string | null
   zoneIds?: string[]
+  areaId?: string | null
 }): CapabilitiesPayload {
   const grants = isScopedSession(input) ? grantsForRole(input.staffRole) : []
   return {
