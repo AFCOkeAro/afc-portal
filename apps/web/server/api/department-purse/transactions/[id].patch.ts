@@ -8,10 +8,11 @@ import {
 } from '../../../utils/portal'
 import { initiativeToken } from '../../../utils/youth-initiatives'
 import {
+  DEPARTMENT_DISBURSE_ROLES,
   getVisibleDepartment,
   loadDepartmentApprovers,
   loadDepartmentPurseActor,
-  loadDepartmentSecretaryIds,
+  loadDepartmentRoleIds,
 } from '../../../utils/department-purse'
 
 const schema = z.object({
@@ -80,7 +81,7 @@ export default defineEventHandler(async (event) => {
     const actor = await loadDepartmentPurseActor(event, scope, token)
     const [approvers, secretaryIds] = await Promise.all([
       loadDepartmentApprovers(event, token, department),
-      loadDepartmentSecretaryIds(event, token, department.id),
+      loadDepartmentRoleIds(event, token, department.id, DEPARTMENT_DISBURSE_ROLES),
     ])
     const isAdmin = actor.isAdmin
     const hasEdit =
@@ -157,7 +158,7 @@ export default defineEventHandler(async (event) => {
         throw createError({
           statusCode: 403,
           statusMessage:
-            'Only the Group/Department Secretary or an administrator can disburse funds',
+            'Only a Group/Department Treasurer, Leader, Assistant, Secretary or an administrator can disburse funds',
           data: { code: 'only_secretary_or_admin' },
         })
       }

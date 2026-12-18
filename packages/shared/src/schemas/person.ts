@@ -12,6 +12,7 @@
 import { z } from 'zod'
 import { dateSchema, optionalNote, optionalText, phoneSchema } from './common'
 import { personExtensionSchema } from './youth'
+import { toProperName } from '../proper-case'
 
 // AFC forms collect two genders only. The database may still carry legacy
 // `unspecified` rows; those are read as-is but cannot be chosen or written
@@ -150,9 +151,9 @@ export function ageInYears(
 /** Narrow a {@link PersonForm} to the keys that are actually writable. */
 export function toPersonPayload(form: PersonForm): Record<string, unknown> {
   return {
-    first_name: form.first_name,
-    last_name: form.last_name,
-    preferred_name: form.preferred_name ?? null,
+    first_name: toProperName(form.first_name),
+    last_name: toProperName(form.last_name),
+    preferred_name: form.preferred_name ? toProperName(form.preferred_name) : null,
     other_names: form.other_names ?? null,
     gender: form.gender,
     date_of_birth: form.date_of_birth ?? null,

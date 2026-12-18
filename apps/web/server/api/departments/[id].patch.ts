@@ -1,4 +1,4 @@
-import { departmentGroupPatchSchema } from '@afc/shared'
+import { toProperName, departmentGroupPatchSchema } from '@afc/shared'
 import { syncDepartmentLeader } from '../../utils/department-leader'
 import {
   departmentScopeFilter,
@@ -184,7 +184,7 @@ export default defineEventHandler(async (event) => {
 
   const patch: Record<string, unknown> = {}
   if (parentDepartment !== undefined) patch.parent_department = parentDepartment
-  if (form.name !== undefined) patch.name = form.name
+  if (form.name !== undefined) patch.name = toProperName(form.name)
   if (form.department_type !== undefined) patch.department_type = form.department_type
   if (form.code !== undefined) patch.code = form.code
   if (form.description !== undefined) patch.description = form.description

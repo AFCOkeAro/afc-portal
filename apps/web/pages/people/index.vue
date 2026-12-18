@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { COLLECTIONS, isProfileVerificationDue, joinDateOf } from '@afc/shared'
+import {
+  COLLECTIONS,
+  isProfileVerificationDue,
+  joinDateOf,
+  toProperName,
+} from '@afc/shared'
 import { downloadXlsx, type XlsxSheetInput } from '~/utils/xlsx-writer'
 import type {
   BranchSummary,
@@ -882,9 +887,11 @@ const showDob = computed(() =>
 
 function fullName(person: PersonRow): string {
   return (
-    [person.last_name, person.preferred_name || person.first_name]
-      .filter(Boolean)
-      .join(' ') || 'Unnamed'
+    toProperName(
+      [person.last_name, person.preferred_name || person.first_name]
+        .filter(Boolean)
+        .join(' '),
+    ) || 'Unnamed'
   )
 }
 

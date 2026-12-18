@@ -42,6 +42,25 @@ export interface HouseholdRow extends Household {
   branch_ids: string[]
   branch_names: string[]
   mixed_branches: boolean
+  years_married: number | null
+}
+
+function wholeYearsSince(value: unknown): number | null {
+  const raw = String(value ?? '')
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const today = new Date()
+  let years = today.getUTCFullYear() - year
+  if (
+    today.getUTCMonth() + 1 < month ||
+    (today.getUTCMonth() + 1 === month && today.getUTCDate() < day)
+  ) {
+    years -= 1
+  }
+  return years >= 0 && years <= 150 ? years : null
 }
 
 export default defineEventHandler(async (event) => {
@@ -235,6 +254,7 @@ export default defineEventHandler(async (event) => {
       branch_ids: householdBranchIds,
       branch_names: householdBranchNames,
       mixed_branches: householdBranchIds.length > 1,
+      years_married: wholeYearsSince(row.wedding_date),
     }
   })
 

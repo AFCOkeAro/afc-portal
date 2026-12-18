@@ -1,4 +1,5 @@
 import {
+  toProperName,
   departmentGroupCreateSchema,
   departmentMinistryCreateSchema,
   normalizePersonTags,
@@ -156,7 +157,7 @@ export default defineEventHandler(async (event) => {
   let created: Record<string, unknown>
   try {
     created = await createItem<Record<string, unknown>>(event, scope, 'departments', {
-      name: form.name,
+      name: toProperName(form.name),
       code: form.code,
       department_type: isMinistry
         ? (form as { department_type: string }).department_type

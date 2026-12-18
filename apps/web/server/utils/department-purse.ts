@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
-import { departmentScopeFilter, type PortalScope } from './portal'
+import type { PortalScope } from './portal'
 import {
   loadPersonLoginMap,
   loadPurseActor,
@@ -9,9 +9,18 @@ import {
   type PurseApproverOption,
 } from './youth-purse'
 
+export const DEPARTMENT_APPROVER_ROLES = ['leader', 'assistant', 'treasurer'] as const
+export const DEPARTMENT_DISBURSE_ROLES = [
+  'leader',
+  'assistant',
+  'treasurer',
+  'secretary',
+] as const
+
 export const DEPARTMENT_APPROVER_ROLE_LABELS: Record<string, string> = {
   leader: 'Leader',
   assistant: 'Assistant Leader',
+  treasurer: 'Treasurer',
   secretary: 'Secretary',
 }
 
@@ -43,13 +52,16 @@ export function departmentInScope(
   scope: PortalScope,
   department: Pick<DepartmentRowLite, 'branch' | 'zone' | 'area'>,
 ): boolean {
+  // Area-wide groups/departments (no branch and no zone) stay visible to every
+  // scoped staff member so Group 4 / HQ groups never disappear.
+  if (!department.branch && !department.zone) return true
   if (scope.isArea) {
     return !scope.areaId || !department.area || department.area === scope.areaId
   }
   if (department.branch && scope.branchIds.includes(department.branch)) return true
   if (department.zone && scope.zoneIds.includes(department.zone)) return true
   if (department.area && scope.areaId === department.area) return true
-  return !department.branch && !department.zone && !department.area
+  return false
 }
 
 export async function loadVisibleDepartments(
@@ -57,21 +69,21 @@ export async function loadVisibleDepartments(
   scope: PortalScope,
   token: string,
 ): Promise<DepartmentRowLite[]> {
-  const filter = departmentScopeFilter(scope)
   const res = await directusFetch<{ data: Array<Record<string, unknown>> }>(
     event,
     '/items/departments',
     {
       accessToken: token,
       query: {
-        ...(Object.keys(filter).length > 0 ? { filter } : {}),
         fields: 'id,name,code,department_type,branch,zone,area,leader_person,status',
         sort: 'department_type,name',
         limit: -1,
       },
     },
   ).catch(() => ({ data: [] }))
-  return (res.data ?? []).map(mapDepartmentRow)
+  return (res.data ?? [])
+    .map(mapDepartmentRow)
+    .filter((department) => departmentInScope(scope, department))
 }
 
 export async function getVisibleDepartment(
@@ -103,7 +115,7 @@ export function departmentApproverRoleLabel(roles: string[]): string {
   return labels.join(' / ')
 }
 
-/** Eligible outflow approvers: the department/group leader, or active assistants. */
+/** Eligible outflow approvers: leader, assistant or treasurer of the department/group. */
 export async function loadDepartmentApprovers(
   event: H3Event,
   token: string,
@@ -121,7 +133,7 @@ export async function loadDepartmentApprovers(
       filter: {
         departments: { _eq: department.id },
         status: { _eq: 'active' },
-        role: { _in: ['leader', 'assistant'] },
+        role: { _in: [...DEPARTMENT_APPROVER_ROLES] },
       },
       fields: 'people,role',
       limit: -1,
@@ -168,11 +180,11 @@ export async function resolveDepartmentApprover(
     throw createError({
       statusCode: 422,
       statusMessage:
-        'Choose an active Group or Department Leader or Assistant for this purse',
+        'Choose an active Group/Department Leader, Assistant or Treasurer for this purse',
       data: {
         code: 'validation_error',
         fields: {
-          approver_person: 'Choose this group/department leader or an active assistant',
+          approver_person: 'Choose this group/department leader, assistant or treasurer',
         },
       },
     })
@@ -192,11 +204,12 @@ export async function resolveDepartmentApprover(
   return found
 }
 
-/** Active people_departments secretaries for this department/group. */
-export async function loadDepartmentSecretaryIds(
+/** Active people_departments people holding any of the requested roles. */
+export async function loadDepartmentRoleIds(
   event: H3Event,
   token: string,
   departmentId: string,
+  roles: readonly string[],
 ): Promise<Set<string>> {
   const res = await directusFetch<{
     data: Array<{ people?: string | null }>
@@ -206,7 +219,7 @@ export async function loadDepartmentSecretaryIds(
       filter: {
         departments: { _eq: departmentId },
         status: { _eq: 'active' },
-        role: { _eq: 'secretary' },
+        role: { _in: [...roles] },
       },
       fields: 'people',
       limit: -1,

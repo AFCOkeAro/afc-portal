@@ -51,6 +51,12 @@ export default defineEventHandler(async (event) => {
       id,
       payload,
     )
+    if (form.household_head) {
+      // Marking someone as head of household means they are married.
+      await updateItem(event, scope, 'people', form.household_head, {
+        marital_status: 'married',
+      })
+    }
     return { data: { ...updated, id: String(updated.id) } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

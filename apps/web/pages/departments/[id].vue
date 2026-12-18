@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { COLLECTIONS, renderMarkdownSafe } from '@afc/shared'
+import {
+  COLLECTIONS,
+  GROUP_ANNOUNCEMENT_TEMPLATES,
+  groupAnnouncementTemplate,
+  renderGroupAnnouncement,
+  renderMarkdownSafe,
+  toProperName,
+} from '@afc/shared'
 import type { DepartmentDetail, Paginated, PersonRow } from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
@@ -43,18 +50,305 @@ const {
 
 const guides = computed(() => guidesResponse.value?.data ?? [])
 
-/**
- * Guides tab (AFC-800). Two tabs: Members | Guides. Guide reads are open
- * to every department reader; the editor is visible only to writers —
- * mirroring the API gate client-side: the departments update grant, or the
- * signed-in user holding an active leader link (matched by person id in the
- * already-loaded members list). The server enforces the same check, so this
- * is defence in depth, never authorisation.
- */
-const guideTabs = [
-  { label: 'Members', icon: 'i-lucide-users', slot: 'members' as const },
-  { label: 'Guides', icon: 'i-lucide-book-open', slot: 'guides' as const },
+/* Rich group/department workspace tabs: Overview, Members, Celebrations,
+ * Announcements, Purse, Guides. Guide reads stay open to every department
+ * reader; edits remain gated by the API and the same client-side mirror. */
+const detailTabs = [
+  {
+    label: 'Overview',
+    icon: 'i-lucide-layout-dashboard',
+    slot: 'overview' as const,
+    value: 'overview',
+  },
+  {
+    label: 'Members',
+    icon: 'i-lucide-users',
+    slot: 'members' as const,
+    value: 'members',
+  },
+  {
+    label: 'Celebrations',
+    icon: 'i-lucide-party-popper',
+    slot: 'celebrations' as const,
+    value: 'celebrations',
+  },
+  {
+    label: 'Announcements',
+    icon: 'i-lucide-megaphone',
+    slot: 'announcements' as const,
+    value: 'announcements',
+  },
+  { label: 'Purse', icon: 'i-lucide-wallet', slot: 'purse' as const, value: 'purse' },
+  {
+    label: 'Guides',
+    icon: 'i-lucide-book-open',
+    slot: 'guides' as const,
+    value: 'guides',
+  },
 ]
+const activeTab = ref('overview')
+
+interface CelebrationItem {
+  id: string
+  kind: string
+  person_id?: string
+  name?: string
+  role?: string
+  title?: string
+  date: string
+  turning_age?: number | null
+  years_married?: number | null
+  href?: string | null
+  source?: string
+}
+interface CelebrationsResponse {
+  data: { birthdays: CelebrationItem[]; anniversaries: CelebrationItem[] }
+  meta: { member_count: number; window: { from: string; to: string } }
+}
+const {
+  data: celebrationsData,
+  pending: celebrationsPending,
+  error: celebrationsError,
+  refresh: refreshCelebrations,
+} = await useAsyncData(`department-celebrations-${departmentId}`, () =>
+  api
+    .get<CelebrationsResponse>(`/api/departments/${departmentId}/celebrations`, {
+      query: { date_from: new Date().toISOString().slice(0, 10) },
+    })
+    .catch(() => ({
+      data: { birthdays: [], anniversaries: [] },
+      meta: { member_count: 0, window: { from: '', to: '' } },
+    })),
+)
+const celebrations = computed(() => ({
+  birthdays: celebrationsData.value?.data?.birthdays ?? [],
+  anniversaries: celebrationsData.value?.data?.anniversaries ?? [],
+}))
+const celebrationCount = computed(
+  () => celebrations.value.birthdays.length + celebrations.value.anniversaries.length,
+)
+const upcomingCelebrations = computed(() =>
+  [
+    ...celebrations.value.birthdays.map((item: CelebrationItem) => ({
+      ...item,
+      label: `${item.name ?? 'Member'} · Birthday`,
+    })),
+    ...celebrations.value.anniversaries.map((item: CelebrationItem) => ({
+      ...item,
+      label: `${item.title ?? 'Anniversary'} · Anniversary`,
+    })),
+  ]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 6),
+)
+
+interface AnnouncementRecipient {
+  person_id: string
+  name: string
+  role: string
+  phone: string | null
+  message: string
+  whatsapp_url: string | null
+}
+interface DepartmentAnnouncementRow {
+  id: string
+  template_key: string
+  title: string | null
+  body: string
+  channel: string
+  audience: string
+  status: string
+  recipient_count: number
+  created_at: string | null
+  recipients?: AnnouncementRecipient[]
+  missing_phone_count?: number
+  ready_count?: number
+}
+const { data: announcementsData, refresh: refreshAnnouncements } = await useAsyncData(
+  `department-announcements-${departmentId}`,
+  () =>
+    api
+      .get<{ data: DepartmentAnnouncementRow[] }>(
+        `/api/departments/${departmentId}/announcements`,
+      )
+      .catch(() => ({ data: [] as DepartmentAnnouncementRow[] })),
+)
+const announcements = computed<DepartmentAnnouncementRow[]>(
+  () => announcementsData.value?.data ?? [],
+)
+const announcementTemplates = GROUP_ANNOUNCEMENT_TEMPLATES.map((template) => ({
+  label: template.label,
+  value: template.key,
+}))
+const announcementForm = reactive({
+  template_key: 'new_birth' as string,
+  title: '',
+  body: '',
+  details: '',
+  channel: 'whatsapp',
+  audience: 'members',
+})
+function applyAnnouncementTemplate(key: string): void {
+  const template = groupAnnouncementTemplate(key)
+  announcementForm.template_key = key
+  if (!template) return
+  announcementForm.title = template.title
+  announcementForm.body = template.body
+}
+applyAnnouncementTemplate(announcementForm.template_key)
+const departmentDisplayName = computed(
+  () => toProperName(department.value?.name ?? '') || 'Group',
+)
+const announcementPreview = computed(() =>
+  renderGroupAnnouncement(announcementForm.body, {
+    name: 'Sister Grace',
+    group_name: departmentDisplayName.value,
+    details: announcementForm.details.trim() || '[details]',
+  }),
+)
+const announcementSaving = ref(false)
+const announcementError = ref('')
+const announcementResult = ref<DepartmentAnnouncementRow | null>(null)
+const copiedId = ref('')
+async function copyAnnouncement(text: string, id: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text)
+    copiedId.value = id
+    setTimeout(() => {
+      if (copiedId.value === id) copiedId.value = ''
+    }, 2200)
+  } catch {
+    // Manual copy remains available in the message area.
+  }
+}
+async function sendAnnouncement(): Promise<void> {
+  announcementError.value = ''
+  if (!announcementForm.body.trim()) {
+    announcementError.value = 'Write the announcement message first.'
+    return
+  }
+  announcementSaving.value = true
+  try {
+    const res = await api.post<{ data: DepartmentAnnouncementRow }>(
+      `/api/departments/${departmentId}/announcements`,
+      {
+        template_key: announcementForm.template_key,
+        title: announcementForm.title.trim() || null,
+        body: announcementForm.body,
+        details: announcementForm.details.trim() || null,
+        channel: announcementForm.channel,
+        audience: announcementForm.audience,
+      },
+    )
+    announcementResult.value = res.data
+    await refreshAnnouncements()
+  } catch (cause) {
+    announcementError.value =
+      (cause as { message?: string }).message ?? 'Could not prepare the announcement'
+  } finally {
+    announcementSaving.value = false
+  }
+}
+function templateLabel(key: string): string {
+  return groupAnnouncementTemplate(key)?.label ?? key
+}
+
+interface DeptPurseAccount {
+  id: string
+  department: string
+  department_name: string
+  display_name: string
+  currency: string
+  opening_balance: number
+  inflow_total: number
+  outflow_total: number
+  balance: number
+}
+interface DeptPurseTx {
+  id: string
+  entry_date: string
+  entry_type: string
+  description: string | null
+  amount: number
+  approval_status: string | null
+}
+const purseAccount = ref<DeptPurseAccount | null>(null)
+const recentPurseTx = ref<DeptPurseTx[]>([])
+const purseLoading = ref(false)
+const purseError = ref('')
+async function loadDepartmentPurse(): Promise<void> {
+  purseLoading.value = true
+  purseError.value = ''
+  try {
+    const res = await api.get<{ data: DeptPurseAccount[] }>(
+      '/api/department-purse/accounts',
+    )
+    const found =
+      (res.data ?? []).find((account) => account.department === departmentId) ?? null
+    purseAccount.value = found
+    recentPurseTx.value = []
+    if (found) {
+      const tx = await api
+        .get<{ data: DeptPurseTx[] }>('/api/department-purse/transactions', {
+          query: { account: found.id },
+        })
+        .catch(() => ({ data: [] as DeptPurseTx[] }))
+      recentPurseTx.value = (tx.data ?? []).slice(0, 5)
+    }
+  } catch (cause) {
+    purseError.value =
+      (cause as { message?: string }).message ?? 'Could not load the group fund'
+  } finally {
+    purseLoading.value = false
+  }
+}
+await loadDepartmentPurse()
+const showPurseForm = ref(false)
+const purseSaving = ref(false)
+const purseFormError = ref('')
+const purseForm = reactive({ name: '', opening_balance: 0 })
+function openPurseForm(): void {
+  purseFormError.value = ''
+  purseForm.name = purseAccount.value?.name ? String(purseAccount.value.name) : ''
+  purseForm.opening_balance = Number(purseAccount.value?.opening_balance ?? 0)
+  showPurseForm.value = true
+}
+async function savePurse(): Promise<void> {
+  purseFormError.value = ''
+  purseSaving.value = true
+  try {
+    await api.post('/api/department-purse/accounts', {
+      department: departmentId,
+      name: purseForm.name.trim() || null,
+      opening_balance: Number(purseForm.opening_balance) || 0,
+    })
+    showPurseForm.value = false
+    await loadDepartmentPurse()
+  } catch (cause) {
+    purseFormError.value =
+      (cause as { message?: string }).message ?? 'Could not save the group fund'
+  } finally {
+    purseSaving.value = false
+  }
+}
+function money(value: number | string | null | undefined): string {
+  const amount = Number(value || 0)
+  return new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: 'NGN',
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(amount) ? amount : 0)
+}
+function formatCelebrationDate(value: string): string {
+  const date = new Date(`${value}T00:00:00`)
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString(undefined, {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      })
+}
 
 const myPersonId = computed(() => auth.user.value?.personId ?? null)
 
@@ -484,7 +778,7 @@ async function saveLeader(personId: string | null): Promise<void> {
 
     <template v-else-if="department">
       <PageHeader
-        :title="department.name"
+        :title="departmentDisplayName"
         :description="`${department.member_count} member${department.member_count === 1 ? '' : 's'} · ${department.branch_name || 'Area-wide'} · ${department.department_type}`"
       />
 
@@ -654,7 +948,200 @@ async function saveLeader(personId: string | null): Promise<void> {
         </div>
 
         <div class="xl:col-span-2">
-          <UTabs :items="guideTabs">
+          <UTabs v-model="activeTab" :items="detailTabs">
+            <template #overview>
+              <div class="space-y-4">
+                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <StatCard label="Members" :value="department.member_count" />
+                  <StatCard label="Leadership" :value="leadershipMembers.length" />
+                  <StatCard
+                    label="Upcoming celebrations"
+                    :value="celebrationCount"
+                    hint="Next 90 days"
+                  />
+                  <StatCard
+                    label="Group fund"
+                    :value="purseAccount ? money(purseAccount.balance) : 'No fund yet'"
+                    :hint="
+                      purseAccount ? purseAccount.display_name : 'Open the Purse tab'
+                    "
+                  />
+                </div>
+
+                <div class="grid gap-4 lg:grid-cols-2">
+                  <UCard>
+                    <template #header>
+                      <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-base font-semibold">Group / Department fund</h2>
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="outline"
+                          icon="i-lucide-external-link"
+                          label="Open full purse"
+                          :to="`/department-purse?department=${departmentId}`"
+                        />
+                      </div>
+                    </template>
+                    <div v-if="purseLoading" class="flex justify-center py-4">
+                      <UIcon
+                        name="i-lucide-loader-circle"
+                        class="size-5 animate-spin text-gray-400"
+                      />
+                    </div>
+                    <p v-else-if="purseAccount" class="space-y-2 text-sm">
+                      <span class="block text-2xl font-semibold">{{
+                        money(purseAccount.balance)
+                      }}</span>
+                      <span class="block text-gray-500">
+                        Opening {{ money(purseAccount.opening_balance) }} · Inflow
+                        {{ money(purseAccount.inflow_total) }} · Outflow
+                        {{ money(purseAccount.outflow_total) }}
+                      </span>
+                    </p>
+                    <div v-else class="space-y-3 text-sm text-gray-500">
+                      <p>No fund has been opened for this group/department yet.</p>
+                      <div class="flex flex-wrap gap-2">
+                        <UButton
+                          size="sm"
+                          icon="i-lucide-wallet"
+                          label="Open group fund"
+                          @click="activeTab = 'purse'"
+                        />
+                        <UButton
+                          size="sm"
+                          color="neutral"
+                          variant="outline"
+                          icon="i-lucide-wallet"
+                          label="Go to full purse"
+                          :to="`/department-purse?department=${departmentId}`"
+                        />
+                      </div>
+                    </div>
+                  </UCard>
+
+                  <UCard>
+                    <template #header>
+                      <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-base font-semibold">Upcoming celebrations</h2>
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          label="View all"
+                          @click="activeTab = 'celebrations'"
+                        />
+                      </div>
+                    </template>
+                    <p
+                      v-if="upcomingCelebrations.length === 0"
+                      class="text-sm text-gray-500"
+                    >
+                      No member birthdays or anniversaries in the next 90 days.
+                    </p>
+                    <ul
+                      v-else
+                      class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
+                    >
+                      <li
+                        v-for="item in upcomingCelebrations"
+                        :key="item.id"
+                        class="flex items-center justify-between gap-2 py-2"
+                      >
+                        <span class="min-w-0 truncate">{{ item.label }}</span>
+                        <span class="shrink-0 text-xs text-gray-500">
+                          {{ formatCelebrationDate(item.date) }}
+                          <template v-if="item.turning_age != null">
+                            · {{ item.turning_age }} yrs
+                          </template>
+                          <template v-else-if="item.years_married != null">
+                            · {{ item.years_married }} yrs married
+                          </template>
+                        </span>
+                      </li>
+                    </ul>
+                  </UCard>
+
+                  <UCard>
+                    <template #header>
+                      <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-base font-semibold">Latest announcements</h2>
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          label="Open announcements"
+                          @click="activeTab = 'announcements'"
+                        />
+                      </div>
+                    </template>
+                    <p v-if="announcements.length === 0" class="text-sm text-gray-500">
+                      No announcements yet — use the Announcements tab to prepare one for
+                      members.
+                    </p>
+                    <ul
+                      v-else
+                      class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
+                    >
+                      <li
+                        v-for="announcement in announcements.slice(0, 4)"
+                        :key="announcement.id"
+                        class="py-2"
+                      >
+                        <p class="truncate font-medium">
+                          {{
+                            announcement.title || templateLabel(announcement.template_key)
+                          }}
+                        </p>
+                        <p class="text-xs text-gray-500">
+                          {{ templateLabel(announcement.template_key) }} ·
+                          {{ announcement.ready_count ?? announcement.recipient_count }}
+                          WhatsApp-ready · {{ formatDate(announcement.created_at) }}
+                        </p>
+                      </li>
+                    </ul>
+                  </UCard>
+
+                  <UCard>
+                    <template #header>
+                      <h2 class="text-base font-semibold">Quick actions</h2>
+                    </template>
+                    <div class="flex flex-wrap gap-2">
+                      <UButton
+                        v-if="canEdit"
+                        size="sm"
+                        icon="i-lucide-user-plus"
+                        label="Link member"
+                        @click="showLink = true"
+                      />
+                      <UButton
+                        size="sm"
+                        variant="outline"
+                        icon="i-lucide-megaphone"
+                        label="Prepare announcement"
+                        @click="activeTab = 'announcements'"
+                      />
+                      <UButton
+                        size="sm"
+                        variant="outline"
+                        icon="i-lucide-wallet"
+                        label="Open group fund"
+                        @click="activeTab = 'purse'"
+                      />
+                      <UButton
+                        v-if="canWriteGuides"
+                        size="sm"
+                        variant="outline"
+                        icon="i-lucide-book-open"
+                        label="New guide"
+                        @click="openNewGuide"
+                      />
+                    </div>
+                  </UCard>
+                </div>
+              </div>
+            </template>
+
             <template #members>
               <UCard>
                 <template #header>
@@ -731,6 +1218,498 @@ async function saveLeader(personId: string | null): Promise<void> {
                     </div>
                   </li>
                 </ul>
+              </UCard>
+            </template>
+
+            <template #celebrations>
+              <div class="space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="text-sm text-gray-500">
+                    Birthdays and wedding anniversaries for members of
+                    {{ departmentDisplayName }} over the next 90 days.
+                  </p>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-refresh-cw"
+                    label="Refresh"
+                    :loading="celebrationsPending"
+                    @click="refreshCelebrations()"
+                  />
+                </div>
+                <UAlert
+                  v-if="celebrationsError"
+                  color="error"
+                  variant="subtle"
+                  title="Could not load celebrations"
+                  :description="celebrationsError.message"
+                />
+                <div v-else class="grid gap-4 lg:grid-cols-2">
+                  <UCard>
+                    <template #header>
+                      <h2 class="flex items-center gap-2 text-base font-semibold">
+                        <UIcon name="i-lucide-cake" class="size-4 text-pink-500" />
+                        Birthdays ({{ celebrations.birthdays.length }})
+                      </h2>
+                    </template>
+                    <div v-if="celebrationsPending" class="flex justify-center py-6">
+                      <UIcon
+                        name="i-lucide-loader-circle"
+                        class="size-5 animate-spin text-gray-400"
+                      />
+                    </div>
+                    <EmptyState
+                      v-else-if="celebrations.birthdays.length === 0"
+                      title="No upcoming birthdays"
+                      description="Add dates of birth to member profiles to see birthdays here."
+                    />
+                    <ul
+                      v-else
+                      class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
+                    >
+                      <li
+                        v-for="item in celebrations.birthdays"
+                        :key="item.id"
+                        class="flex items-center justify-between gap-3 py-2.5"
+                      >
+                        <div class="min-w-0">
+                          <NuxtLink
+                            v-if="item.href"
+                            :to="item.href"
+                            class="font-medium text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                          >
+                            {{ item.name }}
+                          </NuxtLink>
+                          <span v-else class="font-medium">{{ item.name }}</span>
+                          <p class="text-xs text-gray-500">
+                            {{ formatCelebrationDate(item.date) }}
+                            <template v-if="item.turning_age != null">
+                              · turns {{ item.turning_age }}
+                            </template>
+                          </p>
+                        </div>
+                        <UBadge color="neutral" variant="subtle" class="capitalize">
+                          {{ item.role?.replace('_', ' ') }}
+                        </UBadge>
+                      </li>
+                    </ul>
+                  </UCard>
+
+                  <UCard>
+                    <template #header>
+                      <h2 class="flex items-center gap-2 text-base font-semibold">
+                        <UIcon name="i-lucide-heart" class="size-4 text-rose-500" />
+                        Anniversaries ({{ celebrations.anniversaries.length }})
+                      </h2>
+                    </template>
+                    <div v-if="celebrationsPending" class="flex justify-center py-6">
+                      <UIcon
+                        name="i-lucide-loader-circle"
+                        class="size-5 animate-spin text-gray-400"
+                      />
+                    </div>
+                    <EmptyState
+                      v-else-if="celebrations.anniversaries.length === 0"
+                      title="No upcoming anniversaries"
+                      description="Anniversaries come from household wedding dates and marriage cases."
+                    />
+                    <ul
+                      v-else
+                      class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
+                    >
+                      <li
+                        v-for="item in celebrations.anniversaries"
+                        :key="item.id"
+                        class="flex items-center justify-between gap-3 py-2.5"
+                      >
+                        <div class="min-w-0">
+                          <NuxtLink
+                            v-if="item.href"
+                            :to="item.href"
+                            class="font-medium text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                          >
+                            {{ item.title }}
+                          </NuxtLink>
+                          <span v-else class="font-medium">{{ item.title }}</span>
+                          <p class="text-xs text-gray-500">
+                            {{ formatCelebrationDate(item.date) }}
+                            <template v-if="item.years_married != null">
+                              · {{ item.years_married }} year{{
+                                item.years_married === 1 ? '' : 's'
+                              }}
+                              married
+                            </template>
+                          </p>
+                        </div>
+                        <UBadge
+                          :color="item.source === 'marriage' ? 'info' : 'neutral'"
+                          variant="subtle"
+                        >
+                          {{ item.source === 'marriage' ? 'Marriage case' : 'Household' }}
+                        </UBadge>
+                      </li>
+                    </ul>
+                  </UCard>
+                </div>
+              </div>
+            </template>
+
+            <template #announcements>
+              <div class="space-y-4">
+                <UCard>
+                  <template #header>
+                    <h2 class="text-base font-semibold">Prepare group announcement</h2>
+                  </template>
+                  <div class="space-y-4">
+                    <div class="grid gap-3 sm:grid-cols-3">
+                      <UFormField label="Template">
+                        <USelect
+                          v-model="announcementForm.template_key"
+                          :items="announcementTemplates"
+                          class="w-full"
+                          @update:model-value="applyAnnouncementTemplate"
+                        />
+                      </UFormField>
+                      <UFormField label="Channel">
+                        <USelect
+                          v-model="announcementForm.channel"
+                          :items="[
+                            { label: 'WhatsApp', value: 'whatsapp' },
+                            { label: 'SMS', value: 'sms' },
+                          ]"
+                          class="w-full"
+                        />
+                      </UFormField>
+                      <UFormField label="Audience">
+                        <USelect
+                          v-model="announcementForm.audience"
+                          :items="[
+                            { label: 'All members', value: 'members' },
+                            { label: 'Leadership only', value: 'leadership' },
+                          ]"
+                          class="w-full"
+                        />
+                      </UFormField>
+                    </div>
+                    <UFormField label="Title">
+                      <UInput v-model="announcementForm.title" class="w-full" />
+                    </UFormField>
+                    <UFormField
+                      label="Details"
+                      hint="Names of celebrants, date, venue, scripture or other specifics."
+                    >
+                      <UTextarea
+                        v-model="announcementForm.details"
+                        :rows="3"
+                        class="w-full"
+                        placeholder="e.g. Sister Grace delivered a baby boy on Sunday. Mother and child are doing well."
+                      />
+                    </UFormField>
+                    <UFormField
+                      label="Message"
+                      hint="Use {{name}} for each member's name, {{group_name}} for this group, and {{details}} for the details above."
+                    >
+                      <UTextarea
+                        v-model="announcementForm.body"
+                        :rows="7"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <div
+                      class="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-900/50"
+                    >
+                      <p
+                        class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                      >
+                        Preview
+                      </p>
+                      <p class="whitespace-pre-line text-sm">{{ announcementPreview }}</p>
+                    </div>
+                    <UAlert
+                      v-if="announcementError"
+                      color="error"
+                      variant="subtle"
+                      :description="announcementError"
+                    />
+                    <div class="flex flex-wrap justify-end gap-2">
+                      <UButton
+                        color="neutral"
+                        variant="outline"
+                        icon="i-lucide-copy"
+                        :label="copiedId === 'preview' ? 'Copied!' : 'Copy preview'"
+                        @click="copyAnnouncement(announcementPreview, 'preview')"
+                      />
+                      <UButton
+                        icon="i-lucide-send"
+                        label="Prepare announcement"
+                        :loading="announcementSaving"
+                        @click="sendAnnouncement"
+                      />
+                    </div>
+                  </div>
+                </UCard>
+
+                <UCard v-if="announcementResult">
+                  <template #header>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <h2 class="text-base font-semibold">
+                        Ready for {{ announcementResult.ready_count ?? 0 }} member{{
+                          (announcementResult.ready_count ?? 0) === 1 ? '' : 's'
+                        }}
+                      </h2>
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="outline"
+                        icon="i-lucide-copy"
+                        :label="
+                          copiedId === announcementResult.id ? 'Copied!' : 'Copy message'
+                        "
+                        @click="
+                          copyAnnouncement(
+                            announcementResult.recipients?.[0]?.message ??
+                              announcementResult.body,
+                            announcementResult.id,
+                          )
+                        "
+                      />
+                    </div>
+                  </template>
+                  <p class="mb-3 text-xs text-gray-500">
+                    Open WhatsApp for each member to send the personalised message.
+                    <span v-if="(announcementResult.missing_phone_count ?? 0) > 0">
+                      {{ announcementResult.missing_phone_count }} member(s) have no phone
+                      number on record.</span
+                    >
+                  </p>
+                  <ul class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+                    <li
+                      v-for="recipient in announcementResult.recipients"
+                      :key="recipient.person_id"
+                      class="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                    >
+                      <div class="min-w-0">
+                        <p class="font-medium">{{ recipient.name }}</p>
+                        <p class="text-xs text-gray-500">
+                          {{ recipient.phone || 'No phone number' }}
+                        </p>
+                      </div>
+                      <div class="flex items-center gap-1">
+                        <UButton
+                          v-if="recipient.whatsapp_url"
+                          size="xs"
+                          color="success"
+                          variant="soft"
+                          icon="i-lucide-message-circle"
+                          label="WhatsApp"
+                          :to="recipient.whatsapp_url"
+                          target="_blank"
+                        />
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-copy"
+                          :aria-label="`Copy message for ${recipient.name}`"
+                          @click="
+                            copyAnnouncement(
+                              recipient.message,
+                              `${announcementResult.id}-${recipient.person_id}`,
+                            )
+                          "
+                        />
+                      </div>
+                    </li>
+                  </ul>
+                </UCard>
+
+                <UCard>
+                  <template #header>
+                    <h2 class="text-base font-semibold">
+                      Announcement history ({{ announcements.length }})
+                    </h2>
+                  </template>
+                  <p v-if="announcements.length === 0" class="text-sm text-gray-500">
+                    No announcements prepared yet.
+                  </p>
+                  <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <li
+                      v-for="announcement in announcements"
+                      :key="announcement.id"
+                      class="py-4 first:pt-0 last:pb-0"
+                    >
+                      <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h3 class="font-medium">
+                            {{
+                              announcement.title ||
+                              templateLabel(announcement.template_key)
+                            }}
+                          </h3>
+                          <p class="text-xs text-gray-500">
+                            {{ templateLabel(announcement.template_key) }} ·
+                            {{ announcement.channel }} · {{ announcement.audience }} ·
+                            {{ announcement.ready_count ?? announcement.recipient_count }}
+                            recipient(s) · {{ formatDate(announcement.created_at) }}
+                          </p>
+                        </div>
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="outline"
+                          icon="i-lucide-copy"
+                          :label="copiedId === announcement.id ? 'Copied!' : 'Copy'"
+                          @click="
+                            copyAnnouncement(
+                              announcement.recipients?.[0]?.message ?? announcement.body,
+                              announcement.id,
+                            )
+                          "
+                        />
+                      </div>
+                      <p
+                        class="mt-2 whitespace-pre-line text-sm text-gray-600 dark:text-gray-300"
+                      >
+                        {{ announcement.body }}
+                      </p>
+                      <details
+                        v-if="(announcement.recipients ?? []).length > 0"
+                        class="mt-2 text-sm"
+                      >
+                        <summary
+                          class="cursor-pointer text-xs font-medium text-primary-700 dark:text-afc-300"
+                        >
+                          Show WhatsApp links ({{ announcement.recipients?.length }})
+                        </summary>
+                        <ul class="mt-2 divide-y divide-gray-100 dark:divide-gray-800">
+                          <li
+                            v-for="recipient in announcement.recipients"
+                            :key="`${announcement.id}-${recipient.person_id}`"
+                            class="flex items-center justify-between gap-2 py-2"
+                          >
+                            <span class="min-w-0 truncate">{{ recipient.name }}</span>
+                            <UButton
+                              v-if="recipient.whatsapp_url"
+                              size="xs"
+                              color="success"
+                              variant="soft"
+                              icon="i-lucide-message-circle"
+                              label="WhatsApp"
+                              :to="recipient.whatsapp_url"
+                              target="_blank"
+                            />
+                          </li>
+                        </ul>
+                      </details>
+                      <p
+                        v-if="(announcement.missing_phone_count ?? 0) > 0"
+                        class="mt-1 text-xs text-amber-600"
+                      >
+                        {{ announcement.missing_phone_count }} member(s) have no phone
+                        number.
+                      </p>
+                    </li>
+                  </ul>
+                </UCard>
+              </div>
+            </template>
+
+            <template #purse>
+              <UCard>
+                <template #header>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-base font-semibold">Group / Department fund</h2>
+                    <div class="flex flex-wrap gap-2">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="outline"
+                        icon="i-lucide-pencil"
+                        :label="purseAccount ? 'Edit fund' : 'Open fund'"
+                        @click="openPurseForm"
+                      />
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="outline"
+                        icon="i-lucide-external-link"
+                        label="Open full purse"
+                        :to="`/department-purse?department=${departmentId}`"
+                      />
+                    </div>
+                  </div>
+                </template>
+                <div v-if="purseLoading" class="flex justify-center py-6">
+                  <UIcon
+                    name="i-lucide-loader-circle"
+                    class="size-5 animate-spin text-gray-400"
+                  />
+                </div>
+                <UAlert
+                  v-else-if="purseError"
+                  color="error"
+                  variant="subtle"
+                  title="Could not load the fund"
+                  :description="purseError"
+                />
+                <EmptyState
+                  v-else-if="!purseAccount"
+                  title="No group fund yet"
+                  description="Open a purse for this group or department to track inflows, outflows, approvals and monthly statements."
+                >
+                  <UButton
+                    class="mt-2"
+                    icon="i-lucide-wallet"
+                    label="Open group fund"
+                    @click="openPurseForm"
+                  />
+                </EmptyState>
+                <div v-else class="space-y-4">
+                  <div class="grid gap-3 sm:grid-cols-4">
+                    <StatCard label="Balance" :value="money(purseAccount.balance)" />
+                    <StatCard
+                      label="Opening balance"
+                      :value="money(purseAccount.opening_balance)"
+                    />
+                    <StatCard label="Inflow" :value="money(purseAccount.inflow_total)" />
+                    <StatCard
+                      label="Outflow"
+                      :value="money(purseAccount.outflow_total)"
+                    />
+                  </div>
+                  <div>
+                    <h3 class="mb-2 text-sm font-semibold">Recent entries</h3>
+                    <p v-if="recentPurseTx.length === 0" class="text-sm text-gray-500">
+                      No entries yet.
+                    </p>
+                    <ul
+                      v-else
+                      class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
+                    >
+                      <li
+                        v-for="tx in recentPurseTx"
+                        :key="tx.id"
+                        class="flex flex-wrap items-center justify-between gap-2 py-2"
+                      >
+                        <span class="min-w-0">
+                          {{ formatDate(tx.entry_date) }} ·
+                          {{ tx.description || tx.entry_type }}
+                        </span>
+                        <span class="flex items-center gap-2">
+                          <UBadge
+                            :color="tx.entry_type === 'inflow' ? 'success' : 'error'"
+                            variant="subtle"
+                            size="xs"
+                          >
+                            {{ tx.entry_type }}
+                          </UBadge>
+                          <span class="font-medium">{{ money(tx.amount) }}</span>
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
               </UCard>
             </template>
 
@@ -1071,5 +2050,54 @@ async function saveLeader(personId: string | null): Promise<void> {
         </template>
       </UModal>
     </template>
+
+    <UModal
+      v-model:open="showPurseForm"
+      :title="purseAccount ? 'Edit group fund' : 'Open group fund'"
+      description="Set the display name and opening balance for this group/department purse."
+      :dismissible="false"
+    >
+      <template #body>
+        <div class="space-y-3">
+          <UAlert
+            v-if="purseFormError"
+            color="error"
+            variant="subtle"
+            :description="purseFormError"
+          />
+          <UFormField label="Display name (optional)">
+            <UInput
+              v-model="purseForm.name"
+              :placeholder="`e.g. ${departmentDisplayName} Purse`"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Opening balance (₦)">
+            <UInput
+              v-model.number="purseForm.opening_balance"
+              type="number"
+              step="0.01"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="showPurseForm = false"
+          />
+          <UButton
+            icon="i-lucide-save"
+            label="Save fund"
+            :loading="purseSaving"
+            @click="savePurse"
+          />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>

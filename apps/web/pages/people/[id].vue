@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toProperName } from '@afc/shared'
 import { departmentScopeLabel } from '~/utils/format'
 import {
   COLLECTIONS,
@@ -194,7 +195,10 @@ function mergeCandidateName(row: {
   first_name: string | null
   last_name: string | null
 }): string {
-  return [row.first_name, row.last_name].filter(Boolean).join(' ') || 'Unnamed record'
+  return (
+    toProperName([row.first_name, row.last_name].filter(Boolean).join(' ')) ||
+    'Unnamed record'
+  )
 }
 
 watch(mergeSearch, (term: string) => {
@@ -486,7 +490,9 @@ const restrictedMessage = computed(() => {
 const displayName = computed(() => {
   const row = person.value
   if (!row) return 'Person'
-  return row.preferred_name || [row.first_name, row.last_name].filter(Boolean).join(' ')
+  return toProperName(
+    row.preferred_name || [row.first_name, row.last_name].filter(Boolean).join(' '),
+  )
 })
 
 /**
