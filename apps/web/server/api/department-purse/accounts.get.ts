@@ -19,9 +19,10 @@ export default defineEventHandler(async (event) => {
         query: { fields: '*', sort: 'name', limit: -1 },
       },
     )
-    const visibleAccounts = (accountsRes.data ?? []).filter((row) =>
-      departmentMap.has(String(row.department ?? '')),
-    )
+    const visibleAccounts = (accountsRes.data ?? []).filter((row) => {
+      const department = departmentMap.get(String(row.department ?? ''))
+      return Boolean(department && department.funds_enabled)
+    })
     const accountIds = visibleAccounts.map((row) => String(row.id))
     const totals = new Map<string, { inflow: number; outflow: number }>()
     if (accountIds.length > 0) {

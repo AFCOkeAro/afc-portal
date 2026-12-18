@@ -41,9 +41,9 @@ const MATRIX = 'packages/shared/src/role-matrix.ts'
 const LEAVE_POST = 'apps/web/server/api/leave-requests/index.post.ts'
 
 describe('AFC-1077 super_admin assignment gate (POST)', () => {
-  it('keeps the area gate for the general path', () => {
+  it('keeps the admin access gate for the general path', () => {
     const src = codeOf(POST)
-    assert.match(src, /requireArea\(event\)/)
+    assert.match(src, /requireAccessViewer\(event\)/)
   })
 
   it('calls requireSuperAdmin when the requested role is super_admin', () => {
@@ -70,9 +70,9 @@ describe('AFC-1077 super_admin assignment gate (POST)', () => {
 })
 
 describe('AFC-1077 super_admin assignment gate (PATCH)', () => {
-  it('keeps the area gate for the general path', () => {
+  it('keeps the admin access gate for the general path', () => {
     const src = codeOf(PATCH)
-    assert.match(src, /requireArea\(event\)/)
+    assert.match(src, /requireAccessViewer\(event\)/)
   })
 
   it('calls requireSuperAdmin when the requested role is super_admin', () => {
@@ -114,8 +114,7 @@ describe('AFC-1077 People-tab UI', () => {
   it('hides the super_admin option for non-super_admin sessions', () => {
     const src = codeOf(UI)
     assert.match(src, /isSuperAdmin/)
-    assert.match(src, /role\.name !== 'super_admin'/)
-    assert.match(src, /role\.name !== 'Administrator'/)
+    assert.match(src, /key === 'super_admin' \|\| key === 'Administrator'/)
   })
 
   it('both staff-role selects share the filtered options', () => {

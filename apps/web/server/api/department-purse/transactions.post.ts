@@ -8,6 +8,7 @@ import {
 } from '../../utils/portal'
 import { initiativeToken } from '../../utils/youth-initiatives'
 import {
+  ensureDepartmentFundsEnabled,
   getVisibleDepartment,
   resolveDepartmentApprover,
 } from '../../utils/department-purse'
@@ -78,6 +79,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    ensureDepartmentFundsEnabled(department)
     let approverPerson: string | null = null
     if (form.entry_type === 'outflow') {
       if (!form.approver_person) {
@@ -152,6 +154,7 @@ export default defineEventHandler(async (event) => {
           data: { code: 'not_found' },
         })
       }
+      ensureDepartmentFundsEnabled(existingDepartment)
       const materialChanged =
         String(existing.entry_type ?? '') !== form.entry_type ||
         String(existing.account ?? '') !== form.account ||

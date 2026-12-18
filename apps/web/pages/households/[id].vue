@@ -495,6 +495,12 @@ const sections = computed(() => [
                       <span v-if="member.is_minor" class="ml-1 text-xs text-gray-500"
                         >· minor</span
                       >
+                      <span class="mt-0.5 block text-xs text-gray-500">
+                        {{ member.branch_name || 'No branch' }} ·
+                        {{
+                          member.age != null ? `${member.age} years` : 'Age not recorded'
+                        }}
+                      </span>
                     </td>
                     <td class="py-2 pr-4 text-gray-600 dark:text-gray-300">
                       {{
@@ -566,6 +572,14 @@ const sections = computed(() => [
                         <span v-if="member.is_additional">
                           · linked from another household</span
                         >
+                      </p>
+                      <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                        Branch: {{ member.branch_name || 'No branch' }} · Age:
+                        {{
+                          member.age != null
+                            ? `${member.age} year${member.age === 1 ? '' : 's'}`
+                            : 'not recorded'
+                        }}
                       </p>
                     </div>
                   </div>

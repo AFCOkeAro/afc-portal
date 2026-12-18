@@ -1,5 +1,10 @@
 import { STAFF_ROLES } from '@afc/shared'
-import { requireArea, requireSuperAdmin } from '../../../utils/admin-guard'
+import { requireAccessViewer, requireSuperAdmin } from '../../../utils/admin-guard'
+import {
+  coverageAllowsAssignment,
+  coverageAllowsUser,
+  loadAccessCoverage,
+} from '../../../utils/access-coverage'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 
@@ -63,9 +68,10 @@ async function roleIdByName(
 }
 
 export default defineEventHandler(async (event) => {
-  const scope = await requireArea(event)
+  const scope = await requireAccessViewer(event)
   const actor = scope.session.user
   const adminToken = await directusAdminToken(event)
+  const coverage = await loadAccessCoverage(event, scope, adminToken)
   const id = String(getRouterParam(event, 'id') ?? '')
   const body = await readBody<Record<string, unknown>>(event)
 
@@ -96,6 +102,16 @@ export default defineEventHandler(async (event) => {
       data: { code: 'forbidden' },
     })
   }
+  if (
+    actor.staffRole === 'zone_admin' &&
+    ['super_admin', 'Administrator', 'area_admin', 'zone_admin'].includes(staffRole)
+  ) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Zone admins can only assign branch-level roles',
+      data: { code: 'forbidden' },
+    })
+  }
   const builtIn = (STAFF_ROLES as readonly string[]).includes(staffRole)
   const roleName = builtIn ? (BUILT_IN_ROLE_NAMES[staffRole] ?? null) : staffRole
   if (!roleName) {
@@ -122,10 +138,13 @@ export default defineEventHandler(async (event) => {
   interface TargetUser {
     id: string
     staff_role: string | null
+    branch: string | null
+    zone: string | null
+    area: string | null
   }
   const target = await directusFetch<{ data: TargetUser | null }>(event, `/users/${id}`, {
     accessToken: adminToken,
-    query: { fields: 'id,staff_role' },
+    query: { fields: 'id,staff_role,branch,zone,area' },
   }).catch(() => null)
   if (!target?.data) {
     throw createError({
@@ -157,22 +176,37 @@ export default defineEventHandler(async (event) => {
       data: { code: 'forbidden' },
     })
   }
+  if (actor.staffRole === 'zone_admin' && target.data.staff_role === 'zone_admin') {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Zone admins cannot edit other zone admins',
+      data: { code: 'forbidden' },
+    })
+  }
+  if (
+    !coverage.all &&
+    !coverageAllowsUser(coverage, {
+      branch: target.data.branch,
+      zone: target.data.zone,
+      area: target.data.area,
+    })
+  ) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That user is outside the branches you cover',
+      data: { code: 'out_of_scope' },
+    })
+  }
 
   const branch = asUuid(body?.branch)
   const zone = asUuid(body?.zone)
   const area = asUuid(body?.area)
 
-  // AFC-1427: scope containment. An area admin may only graft a user into
-  // their OWN area — before this check, the coverage links accepted any
-  // UUIDs, so an area admin could point a user (or their own volunteer) at
-  // another area's branch/zone/area and read that area's rows through the
-  // portal's scope filters. The editor UI derives `area` from the selected
-  // branch, so the branch is the authority; the zone and the explicit area
-  // link are checked against the actor's area too. Unresolvable links
-  // (branch with no area set) stay allowed: the picker that feeds this route
-  // is already area-scoped, and this is the backstop, not the only gate.
+  // AFC-1427: scope containment, extended (Dec 2026) so zone admins may
+  // assign users inside their covered zone branches while area admins stay
+  // inside their own area. An area admin without an area link fails closed.
   if (actor.staffRole !== 'super_admin') {
-    if (!scope.areaId) {
+    if (actor.staffRole === 'area_admin' && !scope.areaId) {
       throw createError({
         statusCode: 403,
         statusMessage: 'Your account has no area link, so it cannot assign user scope',
@@ -180,11 +214,12 @@ export default defineEventHandler(async (event) => {
       })
     }
     if (branch) {
-      const branchRow = await directusFetch<{ data: { area: string | null } | null }>(
-        event,
-        `/items/branches/${branch}`,
-        { accessToken: adminToken, query: { fields: 'area' } },
-      ).catch(() => null)
+      const branchRow = await directusFetch<{
+        data: { zone: string | null; area: string | null } | null
+      }>(event, `/items/branches/${branch}`, {
+        accessToken: adminToken,
+        query: { fields: 'zone,area' },
+      }).catch(() => null)
       if (!branchRow?.data) {
         throw createError({
           statusCode: 400,
@@ -192,7 +227,11 @@ export default defineEventHandler(async (event) => {
           data: { code: 'validation_error', fields: { branch: 'Unknown branch' } },
         })
       }
-      if (branchRow.data.area && branchRow.data.area !== scope.areaId) {
+      if (
+        actor.staffRole === 'area_admin' &&
+        branchRow.data.area &&
+        branchRow.data.area !== scope.areaId
+      ) {
         throw createError({
           statusCode: 403,
           statusMessage: 'That branch is outside your area',
@@ -201,11 +240,12 @@ export default defineEventHandler(async (event) => {
       }
     }
     if (zone) {
-      const zoneRow = await directusFetch<{ data: { area: string | null } | null }>(
-        event,
-        `/items/zones/${zone}`,
-        { accessToken: adminToken, query: { fields: 'area' } },
-      ).catch(() => null)
+      const zoneRow = await directusFetch<{
+        data: { area: string | null } | null
+      }>(event, `/items/zones/${zone}`, {
+        accessToken: adminToken,
+        query: { fields: 'area' },
+      }).catch(() => null)
       if (!zoneRow?.data) {
         throw createError({
           statusCode: 400,
@@ -213,7 +253,11 @@ export default defineEventHandler(async (event) => {
           data: { code: 'validation_error', fields: { zone: 'Unknown zone' } },
         })
       }
-      if (zoneRow.data.area && zoneRow.data.area !== scope.areaId) {
+      if (
+        actor.staffRole === 'area_admin' &&
+        zoneRow.data.area &&
+        zoneRow.data.area !== scope.areaId
+      ) {
         throw createError({
           statusCode: 403,
           statusMessage: 'That zone is outside your area',
@@ -221,10 +265,27 @@ export default defineEventHandler(async (event) => {
         })
       }
     }
-    if (area && area !== scope.areaId) {
+    if (area && actor.staffRole === 'area_admin' && area !== scope.areaId) {
       throw createError({
         statusCode: 403,
         statusMessage: 'You can only assign users inside your own area',
+        data: { code: 'out_of_scope' },
+      })
+    }
+    if (actor.staffRole === 'zone_admin' && !branch && !zone) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Choose a branch inside your zone',
+        data: { code: 'out_of_scope' },
+      })
+    }
+    if (!coverageAllowsAssignment(coverage, { branch, zone, area })) {
+      throw createError({
+        statusCode: 403,
+        statusMessage:
+          actor.staffRole === 'zone_admin'
+            ? 'That coverage is outside the branches you cover'
+            : 'You can only assign users inside your own area',
         data: { code: 'out_of_scope' },
       })
     }

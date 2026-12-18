@@ -2,6 +2,7 @@ import { directusFetch } from '../../utils/directus'
 import { getPortalScope, requireCan, throwStoreUnavailable } from '../../utils/portal'
 import { initiativeToken } from '../../utils/youth-initiatives'
 import {
+  ensureDepartmentFundsEnabled,
   getVisibleDepartment,
   loadDepartmentApprovers,
 } from '../../utils/department-purse'
@@ -42,6 +43,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    ensureDepartmentFundsEnabled(department)
     return { data: await loadDepartmentApprovers(event, token, department) }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

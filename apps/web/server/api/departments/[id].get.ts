@@ -24,6 +24,7 @@ const DEPARTMENT_FIELDS = [
   'leader_person',
   'description',
   'status',
+  'funds_enabled',
 ]
 
 const MEMBER_FIELDS = [

@@ -51,9 +51,9 @@ describe('AFC-914 holders list', () => {
     assert.match(src, /limit: 25/)
   })
 
-  it('keeps the area gate and never leaks credentials', () => {
+  it('keeps the admin access gate and never leaks credentials', () => {
     const src = codeOf(GET)
-    assert.match(src, /requireArea\(event\)/)
+    assert.match(src, /requireAccessViewer\(event\)/)
     assert.match(
       src,
       /fields: 'id,email,first_name,last_name,staff_role,status,branch,zone,area'/,
@@ -63,9 +63,9 @@ describe('AFC-914 holders list', () => {
 })
 
 describe('AFC-914 add-person endpoint', () => {
-  it('is gated like the assignment PATCH (area), plus the AFC-1077 super_admin gate', () => {
+  it('is gated like the assignment PATCH (admin viewer), plus the AFC-1077 super_admin gate', () => {
     const src = codeOf(POST)
-    assert.match(src, /requireArea\(event\)/)
+    assert.match(src, /requireAccessViewer\(event\)/)
     assert.match(src, /requireSuperAdmin\(event\)/)
     assert.match(src, /staffRole === 'super_admin'/)
   })
@@ -164,8 +164,8 @@ describe('AFC-914 stays apps-only', () => {
   })
 
   it('both user routes gate super_admin assignment behind requireSuperAdmin', () => {
-    assert.match(codeOf(PATCH), /requireArea\(event\)/)
-    assert.match(codeOf(POST), /requireArea\(event\)/)
+    assert.match(codeOf(PATCH), /requireAccessViewer\(event\)/)
+    assert.match(codeOf(POST), /requireAccessViewer\(event\)/)
     assert.match(codeOf(PATCH), /requireSuperAdmin\(event\)/)
     assert.match(codeOf(POST), /requireSuperAdmin\(event\)/)
   })

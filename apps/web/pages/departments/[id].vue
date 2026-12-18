@@ -53,7 +53,7 @@ const guides = computed(() => guidesResponse.value?.data ?? [])
 /* Rich group/department workspace tabs: Overview, Members, Celebrations,
  * Announcements, Purse, Guides. Guide reads stay open to every department
  * reader; edits remain gated by the API and the same client-side mirror. */
-const detailTabs = [
+const allDetailTabs = [
   {
     label: 'Overview',
     icon: 'i-lucide-layout-dashboard',
@@ -86,7 +86,43 @@ const detailTabs = [
     value: 'guides',
   },
 ]
-const activeTab = ref('overview')
+const validTabIds = [
+  'overview',
+  'members',
+  'celebrations',
+  'announcements',
+  'purse',
+  'guides',
+]
+const activeTab = ref(
+  typeof route.query.tab === 'string' && validTabIds.includes(route.query.tab)
+    ? route.query.tab
+    : 'overview',
+)
+const detailTabs = computed(() =>
+  allDetailTabs.filter(
+    (entry) => entry.value !== 'purse' || department.value?.funds_enabled !== false,
+  ),
+)
+watch(
+  () => department.value?.funds_enabled,
+  (enabled: boolean | undefined) => {
+    if (enabled === false && activeTab.value === 'purse') activeTab.value = 'overview'
+  },
+  { immediate: true },
+)
+async function setFundsEnabled(enabled: boolean): Promise<void> {
+  actionError.value = ''
+  try {
+    await api.patch(`/api/departments/${departmentId}`, { funds_enabled: enabled })
+    await refresh()
+    await loadDepartmentPurse()
+    if (!enabled && activeTab.value === 'purse') activeTab.value = 'overview'
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not update the funds setting'
+  }
+}
 
 interface CelebrationItem {
   id: string
@@ -264,37 +300,22 @@ interface DeptPurseAccount {
   outflow_total: number
   balance: number
 }
-interface DeptPurseTx {
-  id: string
-  entry_date: string
-  entry_type: string
-  description: string | null
-  amount: number
-  approval_status: string | null
-}
 const purseAccount = ref<DeptPurseAccount | null>(null)
-const recentPurseTx = ref<DeptPurseTx[]>([])
 const purseLoading = ref(false)
 const purseError = ref('')
 async function loadDepartmentPurse(): Promise<void> {
   purseLoading.value = true
   purseError.value = ''
   try {
+    if (department.value?.funds_enabled === false) {
+      purseAccount.value = null
+      return
+    }
     const res = await api.get<{ data: DeptPurseAccount[] }>(
       '/api/department-purse/accounts',
     )
-    const found =
+    purseAccount.value =
       (res.data ?? []).find((account) => account.department === departmentId) ?? null
-    purseAccount.value = found
-    recentPurseTx.value = []
-    if (found) {
-      const tx = await api
-        .get<{ data: DeptPurseTx[] }>('/api/department-purse/transactions', {
-          query: { account: found.id },
-        })
-        .catch(() => ({ data: [] as DeptPurseTx[] }))
-      recentPurseTx.value = (tx.data ?? []).slice(0, 5)
-    }
   } catch (cause) {
     purseError.value =
       (cause as { message?: string }).message ?? 'Could not load the group fund'
@@ -303,34 +324,6 @@ async function loadDepartmentPurse(): Promise<void> {
   }
 }
 await loadDepartmentPurse()
-const showPurseForm = ref(false)
-const purseSaving = ref(false)
-const purseFormError = ref('')
-const purseForm = reactive({ name: '', opening_balance: 0 })
-function openPurseForm(): void {
-  purseFormError.value = ''
-  purseForm.name = purseAccount.value?.name ? String(purseAccount.value.name) : ''
-  purseForm.opening_balance = Number(purseAccount.value?.opening_balance ?? 0)
-  showPurseForm.value = true
-}
-async function savePurse(): Promise<void> {
-  purseFormError.value = ''
-  purseSaving.value = true
-  try {
-    await api.post('/api/department-purse/accounts', {
-      department: departmentId,
-      name: purseForm.name.trim() || null,
-      opening_balance: Number(purseForm.opening_balance) || 0,
-    })
-    showPurseForm.value = false
-    await loadDepartmentPurse()
-  } catch (cause) {
-    purseFormError.value =
-      (cause as { message?: string }).message ?? 'Could not save the group fund'
-  } finally {
-    purseSaving.value = false
-  }
-}
 function money(value: number | string | null | undefined): string {
   const amount = Number(value || 0)
   return new Intl.NumberFormat('en-NG', {
@@ -888,6 +881,24 @@ async function saveLeader(personId: string | null): Promise<void> {
                 </ul>
               </div>
               <div class="flex justify-between gap-4">
+                <dt class="text-gray-500 dark:text-gray-400">Funds feature</dt>
+                <dd>
+                  <USwitch
+                    v-if="canUpdate"
+                    :model-value="department.funds_enabled !== false"
+                    aria-label="Enable funds feature for this group or department"
+                    @update:model-value="setFundsEnabled"
+                  />
+                  <UBadge
+                    v-else
+                    :color="department.funds_enabled !== false ? 'success' : 'neutral'"
+                    variant="subtle"
+                  >
+                    {{ department.funds_enabled !== false ? 'On' : 'Off' }}
+                  </UBadge>
+                </dd>
+              </div>
+              <div class="flex justify-between gap-4">
                 <dt class="text-gray-500 dark:text-gray-400">Status</dt>
                 <dd>
                   <UBadge
@@ -974,12 +985,13 @@ async function saveLeader(personId: string | null): Promise<void> {
                       <div class="flex items-center justify-between gap-2">
                         <h2 class="text-base font-semibold">Group / Department fund</h2>
                         <UButton
+                          v-if="department.funds_enabled !== false"
                           size="xs"
                           color="neutral"
                           variant="outline"
-                          icon="i-lucide-external-link"
-                          label="Open full purse"
-                          :to="`/department-purse?department=${departmentId}`"
+                          icon="i-lucide-wallet"
+                          label="Open purse"
+                          @click="activeTab = 'purse'"
                         />
                       </div>
                     </template>
@@ -1000,23 +1012,18 @@ async function saveLeader(personId: string | null): Promise<void> {
                       </span>
                     </p>
                     <div v-else class="space-y-3 text-sm text-gray-500">
-                      <p>No fund has been opened for this group/department yet.</p>
-                      <div class="flex flex-wrap gap-2">
+                      <p v-if="department.funds_enabled === false">
+                        The funds feature is turned off for this group/department.
+                      </p>
+                      <template v-else>
+                        <p>No fund has been opened for this group/department yet.</p>
                         <UButton
                           size="sm"
                           icon="i-lucide-wallet"
                           label="Open group fund"
                           @click="activeTab = 'purse'"
                         />
-                        <UButton
-                          size="sm"
-                          color="neutral"
-                          variant="outline"
-                          icon="i-lucide-wallet"
-                          label="Go to full purse"
-                          :to="`/department-purse?department=${departmentId}`"
-                        />
-                      </div>
+                      </template>
                     </div>
                   </UCard>
 
@@ -1616,100 +1623,25 @@ async function saveLeader(personId: string | null): Promise<void> {
             </template>
 
             <template #purse>
-              <UCard>
-                <template #header>
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h2 class="text-base font-semibold">Group / Department fund</h2>
-                    <div class="flex flex-wrap gap-2">
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="outline"
-                        icon="i-lucide-pencil"
-                        :label="purseAccount ? 'Edit fund' : 'Open fund'"
-                        @click="openPurseForm"
-                      />
-                      <UButton
-                        size="xs"
-                        color="neutral"
-                        variant="outline"
-                        icon="i-lucide-external-link"
-                        label="Open full purse"
-                        :to="`/department-purse?department=${departmentId}`"
-                      />
-                    </div>
-                  </div>
-                </template>
-                <div v-if="purseLoading" class="flex justify-center py-6">
-                  <UIcon
-                    name="i-lucide-loader-circle"
-                    class="size-5 animate-spin text-gray-400"
-                  />
-                </div>
-                <UAlert
-                  v-else-if="purseError"
-                  color="error"
-                  variant="subtle"
-                  title="Could not load the fund"
-                  :description="purseError"
+              <DepartmentPursePanel
+                v-if="department.funds_enabled !== false"
+                :department-id="departmentId"
+                :department-name="departmentDisplayName"
+              />
+              <UCard v-else>
+                <p class="text-sm text-gray-500">
+                  The funds feature is turned off for this group/department.
+                  <template v-if="canUpdate">
+                    Turn it on from the Details panel or the switch below.
+                  </template>
+                </p>
+                <USwitch
+                  v-if="canUpdate"
+                  class="mt-3"
+                  :model-value="false"
+                  label="Enable funds feature"
+                  @update:model-value="setFundsEnabled"
                 />
-                <EmptyState
-                  v-else-if="!purseAccount"
-                  title="No group fund yet"
-                  description="Open a purse for this group or department to track inflows, outflows, approvals and monthly statements."
-                >
-                  <UButton
-                    class="mt-2"
-                    icon="i-lucide-wallet"
-                    label="Open group fund"
-                    @click="openPurseForm"
-                  />
-                </EmptyState>
-                <div v-else class="space-y-4">
-                  <div class="grid gap-3 sm:grid-cols-4">
-                    <StatCard label="Balance" :value="money(purseAccount.balance)" />
-                    <StatCard
-                      label="Opening balance"
-                      :value="money(purseAccount.opening_balance)"
-                    />
-                    <StatCard label="Inflow" :value="money(purseAccount.inflow_total)" />
-                    <StatCard
-                      label="Outflow"
-                      :value="money(purseAccount.outflow_total)"
-                    />
-                  </div>
-                  <div>
-                    <h3 class="mb-2 text-sm font-semibold">Recent entries</h3>
-                    <p v-if="recentPurseTx.length === 0" class="text-sm text-gray-500">
-                      No entries yet.
-                    </p>
-                    <ul
-                      v-else
-                      class="divide-y divide-gray-100 text-sm dark:divide-gray-800"
-                    >
-                      <li
-                        v-for="tx in recentPurseTx"
-                        :key="tx.id"
-                        class="flex flex-wrap items-center justify-between gap-2 py-2"
-                      >
-                        <span class="min-w-0">
-                          {{ formatDate(tx.entry_date) }} ·
-                          {{ tx.description || tx.entry_type }}
-                        </span>
-                        <span class="flex items-center gap-2">
-                          <UBadge
-                            :color="tx.entry_type === 'inflow' ? 'success' : 'error'"
-                            variant="subtle"
-                            size="xs"
-                          >
-                            {{ tx.entry_type }}
-                          </UBadge>
-                          <span class="font-medium">{{ money(tx.amount) }}</span>
-                        </span>
-                      </li>
-                    </ul>
-                  </div>
-                </div>
               </UCard>
             </template>
 
@@ -2050,54 +1982,5 @@ async function saveLeader(personId: string | null): Promise<void> {
         </template>
       </UModal>
     </template>
-
-    <UModal
-      v-model:open="showPurseForm"
-      :title="purseAccount ? 'Edit group fund' : 'Open group fund'"
-      description="Set the display name and opening balance for this group/department purse."
-      :dismissible="false"
-    >
-      <template #body>
-        <div class="space-y-3">
-          <UAlert
-            v-if="purseFormError"
-            color="error"
-            variant="subtle"
-            :description="purseFormError"
-          />
-          <UFormField label="Display name (optional)">
-            <UInput
-              v-model="purseForm.name"
-              :placeholder="`e.g. ${departmentDisplayName} Purse`"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Opening balance (₦)">
-            <UInput
-              v-model.number="purseForm.opening_balance"
-              type="number"
-              step="0.01"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            label="Cancel"
-            @click="showPurseForm = false"
-          />
-          <UButton
-            icon="i-lucide-save"
-            label="Save fund"
-            :loading="purseSaving"
-            @click="savePurse"
-          />
-        </div>
-      </template>
-    </UModal>
   </div>
 </template>

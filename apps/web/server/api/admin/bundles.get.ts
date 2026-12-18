@@ -1,4 +1,4 @@
-import { requireArea } from '../../utils/admin-guard'
+import { requireAccessViewer } from '../../utils/admin-guard'
 import { bundlesWithModules } from '../../utils/admin-catalog'
 
 /**
@@ -7,6 +7,6 @@ import { bundlesWithModules } from '../../utils/admin-catalog'
  * person is setting their staff role and scope links (People tab).
  */
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  await requireAccessViewer(event)
   return { data: bundlesWithModules() }
 })

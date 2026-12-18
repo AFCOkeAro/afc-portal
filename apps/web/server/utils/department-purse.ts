@@ -33,6 +33,7 @@ export interface DepartmentRowLite {
   area: string | null
   leader_person: string | null
   status: string | null
+  funds_enabled: boolean
 }
 
 export function mapDepartmentRow(row: Record<string, unknown>): DepartmentRowLite {
@@ -45,6 +46,7 @@ export function mapDepartmentRow(row: Record<string, unknown>): DepartmentRowLit
     area: row.area ? String(row.area) : null,
     leader_person: row.leader_person ? String(row.leader_person) : null,
     status: row.status ? String(row.status) : null,
+    funds_enabled: row.funds_enabled !== false,
   }
 }
 
@@ -75,7 +77,8 @@ export async function loadVisibleDepartments(
     {
       accessToken: token,
       query: {
-        fields: 'id,name,code,department_type,branch,zone,area,leader_person,status',
+        fields:
+          'id,name,code,department_type,branch,zone,area,leader_person,status,funds_enabled',
         sort: 'department_type,name',
         limit: -1,
       },
@@ -99,13 +102,24 @@ export async function getVisibleDepartment(
     {
       accessToken: token,
       query: {
-        fields: 'id,name,code,department_type,branch,zone,area,leader_person,status',
+        fields:
+          'id,name,code,department_type,branch,zone,area,leader_person,status,funds_enabled',
       },
     },
   ).catch(() => ({ data: null }))
   if (!res.data) return null
   const department = mapDepartmentRow(res.data)
   return departmentInScope(scope, department) ? department : null
+}
+
+export function ensureDepartmentFundsEnabled(department: DepartmentRowLite): void {
+  if (!department.funds_enabled) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Funds are turned off for this group/department',
+      data: { code: 'funds_disabled' },
+    })
+  }
 }
 
 export function departmentApproverRoleLabel(roles: string[]): string {

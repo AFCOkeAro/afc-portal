@@ -1,5 +1,5 @@
 import { grantsForRole } from '@afc/shared/role-matrix'
-import { requireArea } from '../../../../utils/admin-guard'
+import { requireAccessViewer } from '../../../../utils/admin-guard'
 import {
   overridesForRole,
   policiesForRole,
@@ -19,7 +19,7 @@ import { directusAdminToken } from '../../../../utils/directus-admin'
  * write path (add vs revoke vs un-revoke).
  */
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  await requireAccessViewer(event)
   const adminToken = await directusAdminToken(event)
   const id = String(getRouterParam(event, 'id') ?? '')
 

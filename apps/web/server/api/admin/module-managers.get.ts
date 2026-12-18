@@ -1,9 +1,9 @@
-import { requireArea } from '../../utils/admin-guard'
+import { requireAccessViewer } from '../../utils/admin-guard'
 import { MODULE_ACCESS_LEVELS, moduleManagerCatalog } from '../../utils/module-managers'
 
 /** GET /api/admin/module-managers — module presets and access levels. */
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  await requireAccessViewer(event)
   return {
     data: {
       modules: moduleManagerCatalog().map((module) => ({

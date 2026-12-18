@@ -30,6 +30,13 @@ services:
         NUXT_PUBLIC_BUILD_SHA: ${NUXT_PUBLIC_BUILD_SHA:-}
     image: ${WEB_IMAGE:-afc-web:staging}
     restart: unless-stopped
+    # Telegram pastor report (server-only): NUXT_TELEGRAM_BOT_TOKEN and
+    # NUXT_TELEGRAM_PASTOR_CHAT_IDS (plus optional NUXT_TELEGRAM_CHAT_ID) are
+    # loaded from the host file /etc/afc-telegram.env (mode 600). Missing file
+    # is safe — the transport stays disabled until values are added.
+    env_file:
+      - path: /etc/afc-telegram.env
+        required: false
     # Zero-downtime staging deploys: SIGTERM must drain in-flight
     # requests (notably the Directus refresh reseal) instead of
     # cutting them. Caddy retries while the replacement boots.

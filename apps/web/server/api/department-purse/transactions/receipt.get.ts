@@ -3,7 +3,10 @@ import { directusBaseUrl, directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { getPortalScope, requireCan, throwStoreUnavailable } from '../../../utils/portal'
 import { initiativeToken } from '../../../utils/youth-initiatives'
-import { getVisibleDepartment } from '../../../utils/department-purse'
+import {
+  ensureDepartmentFundsEnabled,
+  getVisibleDepartment,
+} from '../../../utils/department-purse'
 
 /** GET /api/department-purse/transactions/receipt?file=<uuid> — stream a receipt in scope. */
 export default defineEventHandler(async (event) => {
@@ -47,6 +50,7 @@ export default defineEventHandler(async (event) => {
         )
       : null
     if (department) {
+      ensureDepartmentFundsEnabled(department)
       found = true
       break
     }

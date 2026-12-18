@@ -29,6 +29,9 @@ const READ_COLLECTION: Record<ImportDomain, string> = {
   blessings: 'blessings',
   people: 'people',
   finance: 'branch_financial_records',
+  households: 'households',
+  visitors: 'visitors',
+  department_members: 'people_departments',
 }
 
 interface BranchOption {

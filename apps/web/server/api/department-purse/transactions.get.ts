@@ -9,6 +9,7 @@ import { initiativeToken } from '../../utils/youth-initiatives'
 import { loadPursePersonNames } from '../../utils/youth-purse'
 import {
   DEPARTMENT_DISBURSE_ROLES,
+  ensureDepartmentFundsEnabled,
   getVisibleDepartment,
   loadDepartmentApprovers,
   loadDepartmentPurseActor,
@@ -47,6 +48,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    ensureDepartmentFundsEnabled(department)
     const txRes = await directusFetch<{ data: Array<Record<string, unknown>> }>(
       event,
       '/items/department_purse_transactions',

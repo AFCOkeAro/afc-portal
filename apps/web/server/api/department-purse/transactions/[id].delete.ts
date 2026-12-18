@@ -1,7 +1,10 @@
 import { directusFetch } from '../../../utils/directus'
 import { can, getPortalScope, throwStoreUnavailable } from '../../../utils/portal'
 import { initiativeToken } from '../../../utils/youth-initiatives'
-import { getVisibleDepartment } from '../../../utils/department-purse'
+import {
+  ensureDepartmentFundsEnabled,
+  getVisibleDepartment,
+} from '../../../utils/department-purse'
 
 /** DELETE /api/department-purse/transactions/:id — remove an entry in scope. */
 export default defineEventHandler(async (event) => {
@@ -52,6 +55,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    ensureDepartmentFundsEnabled(department)
     await directusFetch(event, `/items/department_purse_transactions/${id}`, {
       method: 'DELETE',
       accessToken: token,

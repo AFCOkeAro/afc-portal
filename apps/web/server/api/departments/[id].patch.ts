@@ -189,6 +189,7 @@ export default defineEventHandler(async (event) => {
   if (form.code !== undefined) patch.code = form.code
   if (form.description !== undefined) patch.description = form.description
   if (form.status !== undefined) patch.status = form.status
+  if (form.funds_enabled !== undefined) patch.funds_enabled = form.funds_enabled
   if (form.leader_person !== undefined) patch.leader_person = form.leader_person
   if (placementChanged) {
     patch.branch = nextBranch

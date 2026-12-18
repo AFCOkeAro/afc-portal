@@ -23,6 +23,7 @@ const DEPARTMENT_FIELDS = [
   'leader_person',
   'description',
   'status',
+  'funds_enabled',
 ]
 
 export interface DepartmentRow extends Department {

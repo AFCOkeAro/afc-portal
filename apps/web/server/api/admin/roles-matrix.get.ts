@@ -1,6 +1,6 @@
 import { STAFF_ROLES } from '@afc/shared'
 import { grantsForRole } from '@afc/shared/role-matrix'
-import { requireArea } from '../../utils/admin-guard'
+import { requireAccessViewer } from '../../utils/admin-guard'
 import { buildModules } from '../../utils/admin-catalog'
 
 /**
@@ -9,7 +9,7 @@ import { buildModules } from '../../utils/admin-catalog'
  * the role matrix (data-model §13 rule 7).
  */
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  await requireAccessViewer(event)
   return {
     roles: (STAFF_ROLES as readonly string[])
       .filter((role) => role !== 'none')

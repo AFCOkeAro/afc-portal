@@ -39,7 +39,15 @@ import {
   strictDateError,
 } from './people-import'
 
-export const IMPORT_DOMAINS = ['attendance', 'blessings', 'people', 'finance'] as const
+export const IMPORT_DOMAINS = [
+  'attendance',
+  'blessings',
+  'people',
+  'finance',
+  'households',
+  'visitors',
+  'department_members',
+] as const
 
 export type ImportDomain = (typeof IMPORT_DOMAINS)[number]
 
@@ -103,6 +111,69 @@ export const IMPORT_TEMPLATES: Record<ImportDomain, ImportTemplate> = {
     domain: 'finance',
     header: ['branch_code', 'month', 'income', 'intervention', 'faith_city', 'currency'],
     example: ['OKE-ARO', '2025-10-01', '1952150.00', '0', '38000.00', 'NGN'],
+  },
+  households: {
+    domain: 'households',
+    header: [
+      'branch_code',
+      'household_name',
+      'address',
+      'phone',
+      'wedding_date',
+      'single_parent',
+      'notes',
+    ],
+    example: [
+      'OKE-ARO',
+      'Okafor family',
+      '12 Church Street',
+      '08031234567',
+      '2010-06-12',
+      'no',
+      '',
+    ],
+  },
+  visitors: {
+    domain: 'visitors',
+    header: [
+      'branch_code',
+      'visit_date',
+      'first_name',
+      'last_name',
+      'email',
+      'phone',
+      'age_group',
+      'source',
+      'status',
+      'address',
+      'notes',
+    ],
+    example: [
+      'OKE-ARO',
+      '2025-10-05',
+      'Adaeze',
+      'Okafor',
+      'adaeze@example.com',
+      '08031234567',
+      'adult',
+      'referral',
+      'new',
+      '',
+      '',
+    ],
+  },
+  department_members: {
+    domain: 'department_members',
+    header: [
+      'branch_code',
+      'department_code',
+      'member_phone',
+      'member_email',
+      'role',
+      'joined_at',
+      'status',
+    ],
+    example: ['OKE-ARO', 'G4', '08031234567', '', 'member', '2025-01-15', 'active'],
   },
 }
 
@@ -379,6 +450,97 @@ export function validateImportRows(
       for (const message of translated.errors) {
         if (!rowErrors.includes(message)) rowErrors.push(message)
       }
+    } else if (domain === 'households') {
+      if (!branchCode) rowErrors.push('branch_code is required')
+      if (!cell(values, 'household_name')) rowErrors.push('household_name is required')
+      const phone = cell(values, 'phone')
+      if (phone && !/^[+\d][\d\s-]{5,20}$/.test(phone))
+        rowErrors.push('phone looks invalid')
+      const dateError = strictDateError(cell(values, 'wedding_date'))
+      if (dateError) rowErrors.push(`wedding_date: ${dateError}`)
+      const singleParent = cell(values, 'single_parent').toLowerCase()
+      if (
+        singleParent &&
+        !['yes', 'no', 'true', 'false', 'y', 'n', '1', '0'].includes(singleParent)
+      ) {
+        rowErrors.push('single_parent must be yes or no')
+      }
+    } else if (domain === 'visitors') {
+      if (!branchCode) rowErrors.push('branch_code is required')
+      const dateError = checkDate(cell(values, 'visit_date'))
+      if (dateError) rowErrors.push(`visit_date ${dateError}`)
+      if (!cell(values, 'first_name')) rowErrors.push('first_name is required')
+      if (!cell(values, 'last_name')) rowErrors.push('last_name is required')
+      const email = cell(values, 'email')
+      if (email && !EMAIL_RE.test(email)) rowErrors.push('email looks invalid')
+      const phone = cell(values, 'phone')
+      if (phone && !/^[+\d][\d\s-]{5,20}$/.test(phone))
+        rowErrors.push('phone looks invalid')
+      if (
+        !['adult', 'youth', 'teen', 'child', 'unknown'].includes(
+          cell(values, 'age_group'),
+        )
+      ) {
+        rowErrors.push('age_group must be one of adult, youth, teen, child, unknown')
+      }
+      const source = cell(values, 'source')
+      if (
+        source &&
+        ![
+          'outreach',
+          'referral',
+          'social_media',
+          'event',
+          'walk_in',
+          'website',
+          'other',
+        ].includes(source)
+      ) {
+        rowErrors.push(
+          'source must be one of outreach, referral, social_media, event, walk_in, website, other',
+        )
+      }
+      if (
+        !['new', 'follow_up', 'converted', 'closed', 'declined'].includes(
+          cell(values, 'status'),
+        )
+      ) {
+        rowErrors.push(
+          'status must be one of new, follow_up, converted, closed, declined',
+        )
+      }
+    } else if (domain === 'department_members') {
+      if (!branchCode) rowErrors.push('branch_code is required')
+      if (!cell(values, 'department_code')) rowErrors.push('department_code is required')
+      if (!cell(values, 'member_phone') && !cell(values, 'member_email')) {
+        rowErrors.push('member_phone or member_email is required')
+      }
+      if (
+        cell(values, 'member_phone') &&
+        !/^[+\d][\d\s-]{5,20}$/.test(cell(values, 'member_phone'))
+      ) {
+        rowErrors.push('member_phone looks invalid')
+      }
+      if (cell(values, 'member_email') && !EMAIL_RE.test(cell(values, 'member_email'))) {
+        rowErrors.push('member_email looks invalid')
+      }
+      if (
+        !['member', 'leader', 'assistant', 'treasurer', 'secretary'].includes(
+          cell(values, 'role'),
+        )
+      ) {
+        rowErrors.push(
+          'role must be one of member, leader, assistant, treasurer, secretary',
+        )
+      }
+      const dateError = strictDateError(cell(values, 'joined_at'))
+      if (dateError) rowErrors.push(`joined_at: ${dateError}`)
+      if (
+        cell(values, 'status') &&
+        !['active', 'inactive'].includes(cell(values, 'status'))
+      ) {
+        rowErrors.push('status must be active or inactive')
+      }
     } else {
       if (!branchCode) rowErrors.push('branch_code is required')
       if (!MONTH_RE.test(cell(values, 'month'))) {
@@ -427,6 +589,35 @@ export function financeImportKey(values: Record<string, string>): string {
   return [cell(values, 'branch_code').toUpperCase(), cell(values, 'month')].join('|')
 }
 
+export function householdImportKey(values: Record<string, string>): string {
+  return [
+    cell(values, 'branch_code').toUpperCase(),
+    cell(values, 'household_name').trim().toLowerCase().replace(/\s+/g, ' '),
+  ].join('|')
+}
+
+export function visitorImportKey(values: Record<string, string>): string {
+  const phone = cell(values, 'phone').replace(/\D/g, '')
+  const email = cell(values, 'email').trim().toLowerCase()
+  return [
+    cell(values, 'branch_code').toUpperCase(),
+    cell(values, 'visit_date'),
+    cell(values, 'first_name').trim().toLowerCase(),
+    cell(values, 'last_name').trim().toLowerCase(),
+    phone || email,
+  ].join('|')
+}
+
+export function departmentMemberImportKey(values: Record<string, string>): string {
+  const phone = cell(values, 'member_phone').replace(/\D/g, '')
+  const email = cell(values, 'member_email').trim().toLowerCase()
+  return [
+    cell(values, 'branch_code').toUpperCase(),
+    cell(values, 'department_code').trim().toUpperCase(),
+    phone || email,
+  ].join('|')
+}
+
 /**
  * Person identity hash (integrations-spec §9 dedupe on name+phone/email).
  * Normalised (lowercased name, digit-only phone, lowercased email) then
@@ -466,8 +657,18 @@ export function personIdentityHashSync(values: Record<string, string>): string {
 }
 
 export function dataYearOf(domain: ImportDomain, values: Record<string, string>): number {
-  const raw = domain === 'finance' ? values.month : values.service_date
-  return Number(String(raw ?? '').slice(0, 4))
+  const raw =
+    domain === 'finance'
+      ? values.month
+      : domain === 'visitors'
+        ? values.visit_date
+        : domain === 'department_members'
+          ? values.joined_at
+          : domain === 'households'
+            ? ''
+            : values.service_date
+  const year = Number(String(raw ?? '').slice(0, 4))
+  return Number.isInteger(year) && year >= 1900 && year <= 2100 ? year : Number.NaN
 }
 
 export interface ImportSummary {
