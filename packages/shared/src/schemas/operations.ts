@@ -461,7 +461,7 @@ export type FeedbackQuestion = z.infer<typeof feedbackQuestionSchema>
 
 export const feedbackFormSchema = z.object({
   name: optionalText(200),
-  message: z.string().trim().min(1, 'Tell us what stood out').max(2000),
+  message: z.string().trim().max(2000).optional().default(''),
   rating: z.coerce.number().int().min(1).max(5).optional(),
   contact: optionalText(200),
   /** Optional ticket code linking this feedback to a registration (0172). */

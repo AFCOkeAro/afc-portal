@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import YouthHubTabs from '~/components/YouthHubTabs.vue'
+import type { FeedbackQuestion } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -15,6 +16,7 @@ interface FeedbackItem {
   respondent_name: string | null
   rating: number
   comment: string | null
+  answers?: Record<string, unknown> | null
   created_at: string | null
 }
 interface MonthRow {
@@ -27,6 +29,7 @@ interface MonthRow {
   feedback?: FeedbackItem[]
   feedback_count?: number
   feedback_avg?: number | null
+  feedback_questions?: FeedbackQuestion[]
   report: string | null
   status: string
   checklist: ChecklistItem[]
@@ -98,6 +101,19 @@ function checklistDone(row: MonthRow): string {
   const done = (row.checklist ?? []).filter((i: ChecklistItem) => i.done).length
   return `${done}/${row.checklist?.length ?? 0}`
 }
+function questionLabel(row: MonthRow | null, key: string): string {
+  return (
+    (row?.feedback_questions ?? []).find(
+      (question: FeedbackQuestion) => question.key === key,
+    )?.label ?? key
+  )
+}
+function answerText(value: unknown): string {
+  if (Array.isArray(value)) return value.join(', ')
+  if (value === true) return 'Yes'
+  if (value === false) return 'No'
+  return String(value ?? '')
+}
 
 const showForm = ref(false)
 const editing = ref<MonthRow | null>(null)
@@ -110,6 +126,7 @@ const form = reactive({
   report: '',
   status: 'planned',
   checklist: [] as ChecklistItem[],
+  feedback_questions: [] as FeedbackQuestion[],
 })
 const statusOptions = [
   { label: 'Planned', value: 'planned' },
@@ -125,6 +142,7 @@ function openCreate(): void {
     report: '',
     status: 'planned',
     checklist: [],
+    feedback_questions: [],
   })
   formError.value = ''
   showForm.value = true
@@ -141,6 +159,12 @@ function openEdit(row: MonthRow): void {
       item: i.item,
       done: i.done,
     })),
+    feedback_questions: (row.feedback_questions ?? []).map(
+      (question: FeedbackQuestion) => ({
+        ...question,
+        options: question.options ? [...question.options] : undefined,
+      }),
+    ),
   })
   formError.value = ''
   showForm.value = true
@@ -169,6 +193,7 @@ async function save(): Promise<void> {
       checklist: form.checklist
         .filter((i: ChecklistItem) => i.item.trim())
         .map((i: ChecklistItem) => ({ item: i.item.trim(), done: i.done })),
+      feedback_questions: form.feedback_questions,
     })
     showForm.value = false
     await refresh()
@@ -348,6 +373,18 @@ async function save(): Promise<void> {
           /></UFormField>
         </div>
         <div class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+          <div class="mb-2">
+            <h3 class="text-sm font-semibold">Feedback form questions</h3>
+            <p class="text-xs text-gray-500">
+              Tap-friendly questions for the public MINDShift feedback form — one choice,
+              checkboxes and stars reduce typing. Leave empty to ask only the overall
+              rating and optional comment.
+            </p>
+          </div>
+          <FeedbackQuestionEditor v-model="form.feedback_questions" />
+        </div>
+
+        <div class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
           <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="text-sm font-semibold">Public feedback</h3>
@@ -380,13 +417,19 @@ async function save(): Promise<void> {
           <template v-if="editing">
             <p
               v-if="(editing.feedback_count ?? 0) > 0"
-              class="mb-1 text-xs text-gray-500"
+              class="mb-2 text-xs text-gray-500"
             >
               {{ editing.feedback_count }} response{{
                 editing.feedback_count === 1 ? '' : 's'
               }}
               · average {{ editing.feedback_avg ?? '—' }}/5
             </p>
+            <FeedbackAnalysis
+              v-if="(editing.feedback ?? []).length > 0"
+              class="mb-3"
+              :rows="editing.feedback ?? []"
+              :questions="editing.feedback_questions ?? []"
+            />
             <ul
               v-if="(editing.feedback ?? []).length > 0"
               class="max-h-48 space-y-2 overflow-y-auto text-xs"
@@ -410,6 +453,17 @@ async function save(): Promise<void> {
                 >
                   {{ item.comment }}
                 </p>
+                <dl
+                  v-if="item.answers && Object.keys(item.answers).length > 0"
+                  class="mt-1 space-y-0.5 text-[11px] text-gray-500"
+                >
+                  <div v-for="(value, key) in item.answers" :key="key" class="flex gap-1">
+                    <dt class="font-medium">
+                      {{ questionLabel(editing, String(key)) }}:
+                    </dt>
+                    <dd>{{ answerText(value) }}</dd>
+                  </div>
+                </dl>
               </li>
             </ul>
             <p v-else class="text-xs text-gray-500">

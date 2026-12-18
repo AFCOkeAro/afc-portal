@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { feedbackQuestionSchema } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
 import {
   can,
@@ -28,6 +29,7 @@ const schema = z.object({
     .transform((value) => (value === '' || value === undefined ? null : value)),
   report: optional(8000),
   status: z.enum(['planned', 'completed', 'cancelled']).default('planned'),
+  feedback_questions: z.array(feedbackQuestionSchema).max(20).default([]),
   checklist: z
     .array(
       z.object({
@@ -55,6 +57,27 @@ export default defineEventHandler(async (event) => {
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+  const questionKeys = new Set<string>()
+  for (const question of form.feedback_questions) {
+    if (questionKeys.has(question.key)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Two feedback questions share the same key',
+        data: { code: 'duplicate_question_key' },
+      })
+    }
+    questionKeys.add(question.key)
+    if (
+      (question.type === 'radio' || question.type === 'checkbox') &&
+      !question.options?.length
+    ) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `"${question.label}" needs at least one option`,
+        data: { code: 'question_options_required' },
+      })
+    }
+  }
   const token = await initiativeToken(event)
   const now = new Date().toISOString()
   try {
@@ -71,6 +94,7 @@ export default defineEventHandler(async (event) => {
           feedback_score: form.feedback_score,
           report: form.report,
           status: form.status,
+          feedback_questions: form.feedback_questions,
           updated_at: now,
         },
       })
@@ -95,6 +119,7 @@ export default defineEventHandler(async (event) => {
             feedback_score: form.feedback_score,
             report: form.report,
             status: form.status,
+            feedback_questions: form.feedback_questions,
             updated_at: now,
           },
         })
@@ -113,6 +138,7 @@ export default defineEventHandler(async (event) => {
               feedback_score: form.feedback_score,
               report: form.report,
               status: form.status,
+              feedback_questions: form.feedback_questions,
               created_by: scope.session.user.id,
               created_at: now,
               updated_at: now,

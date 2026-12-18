@@ -1,5 +1,7 @@
 <script setup lang="ts">
 /** Public MINDShift feedback form (no login). Response is stored for the selected month. */
+import type { FeedbackQuestion } from '@afc/shared'
+
 definePageMeta({ layout: 'public' })
 
 const config = useRuntimeConfig()
@@ -11,6 +13,7 @@ interface MonthOption {
   month: string
   theme: string | null
   status: string
+  feedback_questions?: FeedbackQuestion[]
 }
 const {
   data: monthsData,
@@ -40,7 +43,26 @@ const form = reactive({
   respondent_name: '',
   rating: 0,
   comment: '',
+  answers: {} as Record<string, unknown>,
 })
+const selectedMonth = computed(
+  () => months.value.find((month: MonthOption) => month.id === form.month) ?? null,
+)
+const monthQuestions = computed<FeedbackQuestion[]>(
+  () => selectedMonth.value?.feedback_questions ?? [],
+)
+watch(
+  () => form.month,
+  () => {
+    form.answers = {}
+  },
+)
+
+function answerFilled(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'boolean') return true
+  return value !== null && value !== undefined && String(value).trim() !== ''
+}
 const queryMonth = typeof route.query.month === 'string' ? route.query.month.trim() : ''
 watch(
   months,
@@ -166,6 +188,14 @@ async function submit(): Promise<void> {
     errorMessage.value = 'Choose a rating from 1 to 5.'
     return
   }
+  const missing = monthQuestions.value.filter(
+    (question: FeedbackQuestion) =>
+      question.required === true && !answerFilled(form.answers[question.key]),
+  )
+  if (missing.length > 0) {
+    errorMessage.value = `Please answer: ${missing.map((question: FeedbackQuestion) => question.label).join(', ')}.`
+    return
+  }
   submitting.value = true
   try {
     await executeTurnstile()
@@ -174,6 +204,7 @@ async function submit(): Promise<void> {
       respondent_name: form.respondent_name.trim() || null,
       rating: form.rating,
       comment: form.comment.trim() || null,
+      answers: Object.keys(form.answers).length > 0 ? form.answers : undefined,
       turnstile_token: turnstileToken.value,
     })
     submitted.value = true
@@ -202,6 +233,7 @@ function submitAnother(): void {
   form.respondent_name = ''
   form.rating = 0
   form.comment = ''
+  form.answers = {}
   turnstileToken.value = ''
   if (turnstileWidgetId.value) {
     try {
@@ -302,7 +334,15 @@ function submitAnother(): void {
             </span>
           </div>
         </UFormField>
-        <UFormField label="Comments / suggestions" :error="fieldErrors.comment">
+        <FeedbackQuestionsInput
+          v-if="monthQuestions.length > 0"
+          v-model="form.answers"
+          :questions="monthQuestions"
+        />
+        <UFormField
+          label="Comments / suggestions (optional)"
+          :error="fieldErrors.comment"
+        >
           <UTextarea
             v-model="form.comment"
             :rows="4"

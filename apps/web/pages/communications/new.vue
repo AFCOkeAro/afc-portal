@@ -228,6 +228,13 @@ const laterError = computed(() => {
         title="Messaging is paused by the kill switch"
         :description="`Nothing can be sent until the pause is lifted${hardening?.data?.reason ? `: ${hardening.data.reason}` : ''}. You can still configure the draft below.`"
       />
+      <UAlert
+        class="mb-4"
+        color="info"
+        variant="subtle"
+        title="Planner preview only — this page does not send yet"
+        description="Use it to preview reachable audience, consent exclusions, caps and a message draft. Real sends today happen from event registrations/ticket resends and configured workflows; track every send in Messages & deliveries."
+      />
 
       <div class="mb-4 flex flex-wrap items-center gap-2 text-xs text-gray-500">
         <span>Caps:</span>
