@@ -73,6 +73,40 @@ const telegramTestError = ref<string | null>(null)
 const telegramTestFailures = ref<
   Array<{ label?: string; chatHint?: string; error?: string }>
 >([])
+interface TelegramChat {
+  chatId: string
+  label: string
+  username: string | null
+  type: string
+}
+const telegramChats = ref<TelegramChat[]>([])
+const telegramChatsLoading = ref(false)
+const telegramChatsError = ref<string | null>(null)
+const telegramCopied = ref<string | null>(null)
+async function loadTelegramChats(): Promise<void> {
+  telegramChatsLoading.value = true
+  telegramChatsError.value = null
+  try {
+    const res = await api.get<{ data: TelegramChat[] }>('/api/admin/telegram-updates')
+    telegramChats.value = res.data ?? []
+  } catch (err) {
+    telegramChatsError.value =
+      err instanceof Error ? err.message : 'Could not load bot chats'
+  } finally {
+    telegramChatsLoading.value = false
+  }
+}
+async function copyTelegramChat(chatId: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(chatId)
+    telegramCopied.value = chatId
+    setTimeout(() => {
+      telegramCopied.value = null
+    }, 2000)
+  } catch {
+    // leave visible for manual copy
+  }
+}
 const telegramFailureText = computed(() =>
   telegramTestFailures.value
     .map(
@@ -398,11 +432,52 @@ async function pauseAll(): Promise<void> {
           />
           <UButton
             color="neutral"
+            variant="outline"
+            icon="i-lucide-search"
+            label="Find recent bot chats"
+            :loading="telegramChatsLoading"
+            @click="loadTelegramChats()"
+          />
+          <UButton
+            color="neutral"
             variant="ghost"
             icon="i-lucide-refresh-cw"
             label="Refresh status"
             @click="refreshTelegram()"
           />
+        </div>
+        <UAlert
+          v-if="telegramChatsError"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          title="Could not load Telegram chats"
+          :description="telegramChatsError"
+        />
+        <div v-if="telegramChats.length > 0" class="mt-3 space-y-2">
+          <p class="text-xs font-medium uppercase tracking-wide text-gray-500">
+            Recent chats — copy an ID into the person's profile
+          </p>
+          <ul class="space-y-1">
+            <li
+              v-for="chat in telegramChats"
+              :key="chat.chatId"
+              class="flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-sm dark:bg-gray-900"
+            >
+              <span class="font-medium">{{ chat.label }}</span>
+              <span v-if="chat.username" class="text-xs text-gray-500"
+                >@{{ chat.username }}</span
+              >
+              <code class="ml-auto text-xs">{{ chat.chatId }}</code>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :label="telegramCopied === chat.chatId ? 'Copied!' : 'Copy ID'"
+                @click="copyTelegramChat(chat.chatId)"
+              />
+            </li>
+          </ul>
         </div>
       </UCard>
     </div>
