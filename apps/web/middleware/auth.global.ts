@@ -52,6 +52,8 @@ const PUBLIC_ROUTES = [
   '/mindshift-feedback',
   // Public branch churches quarterly report form (Dec 2026).
   '/church-quarterly-report',
+  // Public branch youth monthly report form (Dec 2026).
+  '/youth-monthly-report',
   '/p',
   '/programmes',
   '/speaker',
