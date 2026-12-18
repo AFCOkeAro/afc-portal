@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import type { AuthSession, Grant, PermissionAction, StaffRole } from '@afc/shared'
+import { toProperName } from '@afc/shared'
 import { grantsForRole, hiddenFieldsForRole } from '@afc/shared/role-matrix'
 import { DirectusAuthError, directusFetch } from './directus'
 import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
@@ -682,9 +683,13 @@ export function fullName(
   last: string | null | undefined,
   preferred?: string | null,
 ): string {
-  // Board convention: tables list Surname before first name.
-  const base = [last, first].filter(Boolean).join(' ').trim()
-  return preferred ? `${base} (${preferred})` : base || 'Unnamed'
+  // Board convention: tables list Surname before first name. Names captured in
+  // ALL CAPS are rendered in proper case.
+  const cleanLast = last ? toProperName(last) : last
+  const cleanFirst = first ? toProperName(first) : first
+  const cleanPreferred = preferred ? toProperName(preferred) : preferred
+  const base = [cleanLast, cleanFirst].filter(Boolean).join(' ').trim()
+  return cleanPreferred ? `${base} (${cleanPreferred})` : base || 'Unnamed'
 }
 
 export function csvEscape(value: unknown): string {

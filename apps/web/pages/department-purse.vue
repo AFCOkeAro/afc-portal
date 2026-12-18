@@ -4,6 +4,7 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const route = useRoute()
 
 interface DepartmentMeta {
   id: string
@@ -97,6 +98,30 @@ watch(
     if (selectedAccountId.value && list.some((a) => a.id === selectedAccountId.value))
       return
     selectedAccountId.value = list[0]?.id ?? ''
+  },
+  { immediate: true },
+)
+const requestedDepartment =
+  typeof route.query.department === 'string' ? route.query.department : ''
+let departmentQueryHandled = false
+watch(
+  [accounts, departments, accountsPending],
+  ([list, deptList, isPending]: [AccountRow[], DepartmentMeta[], boolean]) => {
+    if (departmentQueryHandled || !requestedDepartment || isPending) return
+    const existingAccount = list.find(
+      (account: AccountRow) => account.department === requestedDepartment,
+    )
+    if (existingAccount) {
+      departmentQueryHandled = true
+      selectedAccountId.value = existingAccount.id
+      return
+    }
+    if (
+      deptList.some((department: DepartmentMeta) => department.id === requestedDepartment)
+    ) {
+      departmentQueryHandled = true
+      openAccountForm(requestedDepartment, false)
+    }
   },
   { immediate: true },
 )
@@ -350,18 +375,28 @@ const accountDepartmentOptions = computed(() =>
     value: department.id,
   })),
 )
-function openAccountForm(): void {
+function openAccountForm(preselectDepartment?: string, useExisting = true): void {
   accountError.value = ''
-  const existing = selectedAccount.value
+  const existing = useExisting ? selectedAccount.value : null
+  const preselected = preselectDepartment
+    ? departments.value.find((d: DepartmentMeta) => d.id === preselectDepartment)
+    : null
   const firstDepartment =
+    preselected ??
     departments.value.find(
       (d: DepartmentMeta) =>
         !accounts.value.some((a: AccountRow) => a.department === d.id),
-    ) ?? departments.value[0]
+    ) ??
+    departments.value[0]
+  const departmentId = existing?.department ?? firstDepartment?.id ?? ''
+  const existingForDepartment = accounts.value.find(
+    (a: AccountRow) => a.department === departmentId,
+  )
   Object.assign(accountForm, {
-    department: existing?.department ?? firstDepartment?.id ?? '',
-    name: existing?.name ?? '',
-    opening_balance: Number(existing?.opening_balance ?? 0),
+    department: departmentId,
+    name: existing?.name ?? (preselected ? existingForDepartment?.name : null) ?? '',
+    opening_balance:
+      existing?.opening_balance ?? Number(existingForDepartment?.opening_balance ?? 0),
   })
   showAccountForm.value = true
 }
@@ -492,7 +527,7 @@ async function saveTx(): Promise<void> {
   }
   if (txForm.entry_type === 'outflow' && !txForm.approver_person) {
     txFormError.value =
-      'Choose the Group/Department Leader or Assistant who must sign in and approve this outflow.'
+      'Choose the Group/Department Leader, Assistant or Treasurer who must sign in and approve this outflow.'
     return
   }
   txSaving.value = true
@@ -589,7 +624,7 @@ function exportEntries(): void {
       color="info"
       variant="subtle"
       title="Disbursement approval workflow"
-      description="Outflows need approval from the assigned Group/Department Leader or Assistant after they sign in. Only the Group/Department Secretary or an administrator can disburse approved funds."
+      description="Outflows need approval from the assigned Group/Department Leader, Assistant or Treasurer after they sign in. A Group/Department Treasurer, Leader, Assistant, Secretary or administrator can disburse approved funds."
     />
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1110,7 +1145,7 @@ function exportEntries(): void {
           </UFormField>
           <UFormField
             v-if="txForm.entry_type === 'outflow'"
-            label="Approver (Group/Department Leader or Assistant)"
+            label="Approver (Leader, Assistant or Treasurer)"
             required
             class="sm:col-span-2"
           >

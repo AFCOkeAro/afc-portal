@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import type { CalendarItem } from '@afc/shared'
+import { toProperName, type CalendarItem } from '@afc/shared'
 import { tryListDomain } from './office'
 import { scopeFilter, type PortalScope } from './portal'
 
@@ -43,9 +43,10 @@ export function turningAge(originYear: number, occurrenceIso: string): number | 
 }
 
 function nameOf(row: Record<string, unknown>): string {
-  const preferred = String(row.preferred_name ?? '').trim()
-  const full =
-    `${String(row.first_name ?? '').trim()} ${String(row.last_name ?? '').trim()}`.trim()
+  const preferred = toProperName(String(row.preferred_name ?? ''))
+  const full = toProperName(
+    `${String(row.first_name ?? '').trim()} ${String(row.last_name ?? '').trim()}`.trim(),
+  )
   return preferred || full || 'Member'
 }
 

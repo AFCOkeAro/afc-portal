@@ -78,7 +78,14 @@ const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
 
-const sortKeys = ['name', 'branch', 'members', 'wedding_date', 'created'] as const
+const sortKeys = [
+  'name',
+  'branch',
+  'members',
+  'wedding_date',
+  'years_married',
+  'created',
+] as const
 const initialSort = typeof route.query.sort === 'string' ? route.query.sort : null
 const sortKey = ref<string>(
   (sortKeys as readonly string[]).includes(initialSort ?? '')
@@ -107,6 +114,8 @@ const sortedRows = computed(() => {
         return Number(row.member_count ?? 0)
       case 'wedding_date':
         return row.wedding_date ?? ''
+      case 'years_married':
+        return row.years_married ?? -1
       case 'created':
         return row.created_at ?? ''
       default:
@@ -161,6 +170,11 @@ const householdColumns: TableColumnDef<HouseholdRow>[] = [
   { key: 'branch', label: 'Branch', value: (r) => r.branch_name ?? '' },
   { key: 'members', label: 'Members', value: (r) => r.member_count },
   { key: 'wedding_date', label: 'Wedding date', value: (r) => r.wedding_date ?? '' },
+  {
+    key: 'years_married',
+    label: 'Years married',
+    value: (r) => (r.years_married == null ? '' : String(r.years_married)),
+  },
   { key: 'created', label: 'Created', value: (r) => r.created_at ?? '' },
 ]
 const {
@@ -353,6 +367,14 @@ function formatDate(value: string | null | undefined): string {
                 @sort="toggleSort"
               />
               <SortableTh
+                v-if="householdColumnVisible('years_married')"
+                label="Years married"
+                sort-key="years_married"
+                :active-key="sortKey"
+                :direction="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
                 v-if="householdColumnVisible('created')"
                 label="Created"
                 sort-key="created"
@@ -472,6 +494,17 @@ function formatDate(value: string | null | undefined): string {
                 class="px-3 py-3 text-gray-600 dark:text-gray-300"
               >
                 {{ formatDate(household.wedding_date) }}
+              </td>
+              <td
+                v-if="householdColumnVisible('years_married')"
+                class="px-3 py-3 tabular-nums text-gray-600 dark:text-gray-300"
+              >
+                <template v-if="household.years_married != null">
+                  {{ household.years_married }} yr{{
+                    household.years_married === 1 ? '' : 's'
+                  }}
+                </template>
+                <span v-else class="text-gray-400">—</span>
               </td>
               <td
                 v-if="householdColumnVisible('created')"

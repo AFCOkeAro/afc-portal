@@ -355,6 +355,7 @@ END $$;
 
 -- 0211 department purse tables reference departments; drop them for the
 -- 0020 empty-rollback cycle and re-apply 0211 after departments is restored.
+DROP TABLE IF EXISTS department_announcements;
 DROP TABLE IF EXISTS department_purse_transactions;
 DROP TABLE IF EXISTS department_purse_accounts;
 
@@ -382,6 +383,7 @@ END $$;
 -- enforced tree.
 \i services/directus/schema/migrations/20261020_0027_groups_multilevel_departments.sql
 \i services/directus/schema/migrations/20261218_0211_department_purse.sql
+\i services/directus/schema/migrations/20261218_0213_department_announcements.sql
 
 -- The 0020 down/up cycle above recreates households without the table
 -- DELETE grant 0135 added; re-apply it (idempotent) so the portal

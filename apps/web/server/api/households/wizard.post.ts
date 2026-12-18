@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { HouseholdWizardMember } from '@afc/shared'
-import { householdWizardSchema, toPersonPayload } from '@afc/shared'
+import { toProperName, householdWizardSchema, toPersonPayload } from '@afc/shared'
 import type { H3Event } from 'h3'
 import {
   ageFromDob,
@@ -177,8 +177,8 @@ export default defineEventHandler(async (event) => {
         'people',
         {
           ...toPersonPayload({
-            first_name: member.first_name.trim(),
-            last_name: lastName,
+            first_name: toProperName(member.first_name.trim()),
+            last_name: toProperName(lastName),
             preferred_name: undefined,
             other_names: member.middle_name?.trim() || undefined,
             gender: member.gender,
@@ -196,6 +196,9 @@ export default defineEventHandler(async (event) => {
           }),
           household: householdId,
           household_role: member.role,
+          ...(member.role === 'spouse' || member.role === 'head_of_household'
+            ? { marital_status: 'married' }
+            : {}),
           branch: memberBranch ?? null,
           bsc: memberBsc,
           // Minors point at the head as guardian (the head is created

@@ -8,10 +8,11 @@ import {
 import { initiativeToken } from '../../utils/youth-initiatives'
 import { loadPursePersonNames } from '../../utils/youth-purse'
 import {
+  DEPARTMENT_DISBURSE_ROLES,
   getVisibleDepartment,
   loadDepartmentApprovers,
   loadDepartmentPurseActor,
-  loadDepartmentSecretaryIds,
+  loadDepartmentRoleIds,
 } from '../../utils/department-purse'
 
 /** GET /api/department-purse/transactions?account=<uuid> — statement + monthly summary. */
@@ -61,7 +62,12 @@ export default defineEventHandler(async (event) => {
     )
     const actor = await loadDepartmentPurseActor(event, scope, token)
     const approvers = await loadDepartmentApprovers(event, token, department)
-    const secretaryIds = await loadDepartmentSecretaryIds(event, token, department.id)
+    const secretaryIds = await loadDepartmentRoleIds(
+      event,
+      token,
+      department.id,
+      DEPARTMENT_DISBURSE_ROLES,
+    )
     interface TxEntry {
       id: string
       entry_date?: string | null

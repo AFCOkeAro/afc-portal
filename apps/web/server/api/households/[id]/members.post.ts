@@ -119,14 +119,21 @@ export default defineEventHandler(async (event) => {
           String(member.id) !== String(person.id) &&
           member.household_role === 'head_of_household'
         ) {
+          const nextRole = hasOtherSpouse ? 'relative' : 'spouse'
           await updateItem(event, scope, 'people', String(member.id), {
-            household_role: hasOtherSpouse ? 'relative' : 'spouse',
+            household_role: nextRole,
+            ...(nextRole === 'spouse' ? { marital_status: 'married' } : {}),
           })
         }
       }
     }
     const personBody: Record<string, unknown> = { household: id }
-    if (role !== null) personBody.household_role = role
+    if (role !== null) {
+      personBody.household_role = role
+      if (role === 'spouse' || role === 'head_of_household') {
+        personBody.marital_status = 'married'
+      }
+    }
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,

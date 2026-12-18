@@ -194,6 +194,7 @@ export interface HouseholdRow extends Household {
   branch_ids?: string[]
   branch_names?: string[]
   mixed_branches?: boolean
+  years_married?: number | null
 }
 
 export interface HouseholdMemberRow {
