@@ -42,6 +42,7 @@ const GROUPS: HubGroup[] = [
       { label: 'Youth Purse', to: '/youth/purse', requires: YOUTH },
       { label: 'Monthly reports', to: '/youth/monthly-reports', requires: YOUTH },
       { label: 'Special programs', to: '/youth/special-programs', requires: YOUTH },
+      { label: 'Documents', to: '/youth/documents', requires: ['branches', 'read'] },
     ],
   },
   {
@@ -79,7 +80,8 @@ function groupForPath(path: string): string {
     path === '/youth' ||
     path.startsWith('/youth/monthly-reports') ||
     path.startsWith('/youth/special-programs') ||
-    path.startsWith('/youth/purse')
+    path.startsWith('/youth/purse') ||
+    path.startsWith('/youth/documents')
   ) {
     return 'secretariat'
   }

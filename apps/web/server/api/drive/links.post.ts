@@ -22,6 +22,7 @@ const schema = z.object({
   description: z.string().trim().max(600).nullish(),
   sort_order: z.coerce.number().int().min(0).max(9999).default(0),
   active: z.boolean().default(true),
+  access_mode: z.enum(['private', 'role_based']).optional(),
   allowed_audiences: z.array(z.enum(AUDIENCE_KEYS as [string, ...string[]])).optional(),
 })
 
@@ -73,6 +74,31 @@ export default defineEventHandler(async (event) => {
   if (audiences.length === 0 || audiences.includes('all_staff')) {
     audiences = ['all_staff']
   }
+  const existing =
+    input.id === undefined
+      ? null
+      : await directusFetch<{
+          data: { id: string; access_mode?: string | null } | null
+        }>(event, `/items/drive_library_links/${input.id}`, {
+          accessToken: token,
+          query: { fields: 'id,access_mode' },
+        }).catch(() => ({ data: null }))
+  if (input.id && !existing?.data) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'That folder link was not found',
+      data: { code: 'not_found' },
+    })
+  }
+  const accessMode =
+    input.access_mode ??
+    (existing?.data?.access_mode === 'private'
+      ? 'private'
+      : existing?.data?.access_mode === 'role_based'
+        ? 'role_based'
+        : input.id
+          ? 'role_based'
+          : 'private')
   const body = {
     label: input.label.trim(),
     module: input.module,
@@ -80,22 +106,11 @@ export default defineEventHandler(async (event) => {
     description: input.description?.trim() || null,
     sort_order: input.sort_order,
     active: input.active,
+    access_mode: accessMode,
     allowed_audiences: toPostgresTextArray(audiences),
     updated_at: now,
   }
   if (input.id) {
-    const existing = await directusFetch<{ data: { id: string } | null }>(
-      event,
-      `/items/drive_library_links/${input.id}`,
-      { accessToken: token, query: { fields: 'id' } },
-    ).catch(() => ({ data: null }))
-    if (!existing.data) {
-      throw createError({
-        statusCode: 404,
-        statusMessage: 'That folder link was not found',
-        data: { code: 'not_found' },
-      })
-    }
     const updated = await directusFetch<{ data: Record<string, unknown> }>(
       event,
       `/items/drive_library_links/${input.id}`,

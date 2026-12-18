@@ -38,10 +38,25 @@ interface TxRow {
   receipt_file?: string | null
   receipt_name?: string | null
   approval_status?: string | null
+  approver_person?: string | null
+  approver_person_name?: string | null
+  approver_role?: string | null
   approved_by_name?: string | null
   approved_at?: string | null
   disbursed_by_name?: string | null
   disbursed_at?: string | null
+  can_approve?: boolean
+  can_reject?: boolean
+  can_disburse?: boolean
+  can_reset?: boolean
+}
+interface ApproverOption {
+  person: string
+  name: string
+  roles: string[]
+  role_label: string
+  has_login: boolean
+  email: string | null
 }
 interface MonthSummary {
   month: string
@@ -211,6 +226,41 @@ async function updateApproval(
   } catch (cause) {
     txError.value =
       cause instanceof Error ? cause.message : 'Could not update the approval status'
+  }
+}
+
+const approvers = ref<ApproverOption[]>([])
+const approversLoading = ref(false)
+const approversError = ref('')
+const approverOptions = computed(() =>
+  approvers.value
+    .filter((approver: ApproverOption) => approver.has_login)
+    .map((approver: ApproverOption) => ({
+      label: `${approver.name} — ${approver.role_label}${approver.email ? ` (${approver.email})` : ''}`,
+      value: approver.person,
+    })),
+)
+const approversWithoutLoginNames = computed(() =>
+  approvers.value
+    .filter((approver: ApproverOption) => !approver.has_login)
+    .map((approver: ApproverOption) => approver.name)
+    .join(', '),
+)
+async function loadApprovers(): Promise<void> {
+  approvers.value = []
+  approversError.value = ''
+  if (!selectedAccountId.value) return
+  approversLoading.value = true
+  try {
+    const res = await api.get<{ data: ApproverOption[] }>('/api/youth/purse/approvers', {
+      query: { account: selectedAccountId.value },
+    })
+    approvers.value = res.data ?? []
+  } catch (cause) {
+    approversError.value =
+      cause instanceof Error ? cause.message : 'Could not load eligible approvers'
+  } finally {
+    approversLoading.value = false
   }
 }
 
@@ -423,7 +473,14 @@ const txForm = reactive({
   reference: '',
   receipt_file: '',
   receipt_name: '',
+  approver_person: '',
 })
+watch(
+  () => txForm.entry_type,
+  (type: string) => {
+    if (type === 'outflow' && showTxForm.value) void loadApprovers()
+  },
+)
 const receiptUploading = ref(false)
 const receiptError = ref('')
 const receiptInput = ref<HTMLInputElement | null>(null)
@@ -483,9 +540,11 @@ function openTxForm(tx?: TxRow): void {
     reference: tx?.reference ?? '',
     receipt_file: tx?.receipt_file ?? '',
     receipt_name: tx?.receipt_name ?? '',
+    approver_person: tx?.approver_person ?? '',
   })
   receiptError.value = ''
   showTxForm.value = true
+  if (txForm.entry_type === 'outflow') void loadApprovers()
 }
 async function saveTx(): Promise<void> {
   txFormError.value = ''
@@ -495,6 +554,11 @@ async function saveTx(): Promise<void> {
   }
   if (!txForm.entry_date || !(Number(txForm.amount) > 0)) {
     txFormError.value = 'Enter the date and an amount greater than zero.'
+    return
+  }
+  if (txForm.entry_type === 'outflow' && !txForm.approver_person) {
+    txFormError.value =
+      'Choose the Youth Leader or Youth Head who must sign in and approve this outflow.'
     return
   }
   txSaving.value = true
@@ -510,6 +574,8 @@ async function saveTx(): Promise<void> {
       reference: txForm.reference.trim() || null,
       receipt_file: txForm.receipt_file || null,
       receipt_name: txForm.receipt_name.trim() || null,
+      approver_person:
+        txForm.entry_type === 'outflow' ? txForm.approver_person || null : null,
     })
     showTxForm.value = false
     await Promise.all([refreshAccounts(), loadTransactions()])
@@ -584,6 +650,13 @@ function exportEntries(): void {
       </template>
     </PageHeader>
     <YouthHubTabs />
+    <UAlert
+      class="mb-4"
+      color="info"
+      variant="subtle"
+      title="Disbursement approval workflow"
+      description="Outflows need approval from the assigned Youth Leader or Youth Head after they sign in. Only the Youth Secretary or an administrator can disburse approved funds."
+    />
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard label="Purse accounts" :value="stats.accounts" />
@@ -905,6 +978,16 @@ function exportEntries(): void {
                     <UBadge :color="approvalColor(tx)" variant="subtle" size="xs">
                       {{ approvalLabel(tx) }}
                     </UBadge>
+                    <p
+                      v-if="tx.entry_type === 'outflow'"
+                      class="text-[11px] text-gray-500"
+                    >
+                      <template v-if="tx.approver_person_name">
+                        Approver: {{ tx.approver_person_name }}
+                        <span v-if="tx.approver_role"> · {{ tx.approver_role }}</span>
+                      </template>
+                      <template v-else>Approver not assigned</template>
+                    </p>
                     <p v-if="tx.approved_by_name" class="text-[11px] text-gray-500">
                       Approved by {{ tx.approved_by_name }}
                     </p>
@@ -913,7 +996,7 @@ function exportEntries(): void {
                     </p>
                     <div class="flex flex-wrap gap-1">
                       <UButton
-                        v-if="(tx.approval_status ?? 'pending') === 'pending'"
+                        v-if="tx.can_approve"
                         size="xs"
                         color="success"
                         variant="soft"
@@ -922,10 +1005,7 @@ function exportEntries(): void {
                         @click="updateApproval(tx, 'approve')"
                       />
                       <UButton
-                        v-if="
-                          tx.entry_type === 'outflow' &&
-                          (tx.approval_status ?? 'pending') === 'approved'
-                        "
+                        v-if="tx.can_disburse"
                         size="xs"
                         color="primary"
                         variant="soft"
@@ -934,7 +1014,7 @@ function exportEntries(): void {
                         @click="updateApproval(tx, 'disburse')"
                       />
                       <UButton
-                        v-if="(tx.approval_status ?? 'pending') === 'pending'"
+                        v-if="tx.can_reject"
                         size="xs"
                         color="error"
                         variant="ghost"
@@ -943,7 +1023,7 @@ function exportEntries(): void {
                         @click="updateApproval(tx, 'reject')"
                       />
                       <UButton
-                        v-if="(tx.approval_status ?? 'pending') === 'rejected'"
+                        v-if="tx.can_reset"
                         size="xs"
                         color="neutral"
                         variant="ghost"
@@ -1087,6 +1167,38 @@ function exportEntries(): void {
           </UFormField>
           <UFormField label="Reference / approved by" class="sm:col-span-2">
             <UInput v-model="txForm.reference" class="w-full" />
+          </UFormField>
+          <UFormField
+            v-if="txForm.entry_type === 'outflow'"
+            label="Approver (Youth Leader or Youth Head)"
+            required
+            class="sm:col-span-2"
+          >
+            <USelect
+              v-model="txForm.approver_person"
+              :items="approverOptions"
+              :loading="approversLoading"
+              placeholder="Choose who must sign in and approve"
+              class="w-full"
+            />
+            <p class="mt-1 text-xs text-gray-500">
+              The assigned Youth Leader or Youth Head must sign in and approve this
+              outflow. Only the Youth Secretary or an administrator can disburse it after
+              approval.
+            </p>
+            <p v-if="approversError" class="mt-1 text-xs text-red-600">
+              {{ approversError }}
+            </p>
+            <p
+              v-else-if="!approversLoading && approverOptions.length === 0"
+              class="mt-1 text-xs text-amber-600"
+            >
+              No Youth Leader or Youth Head with a linked portal login covers this purse
+              yet.
+            </p>
+            <p v-if="approversWithoutLoginNames" class="mt-1 text-xs text-gray-500">
+              No portal login linked: {{ approversWithoutLoginNames }}
+            </p>
           </UFormField>
           <UFormField
             label="Receipt attachment (PDF or image, max 10 MB)"
