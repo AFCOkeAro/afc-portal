@@ -5291,6 +5291,23 @@ watch(
           </template>
         </UCard>
 
+        <UCard class="mt-4">
+          <template #header>
+            <div>
+              <h2 class="text-sm font-semibold">Programme photos</h2>
+              <p class="text-xs text-gray-500">
+                Event photos are stored in S3 and can be synced to a Google Photo Album.
+              </p>
+            </div>
+          </template>
+          <PhotoAttachments
+            entity-type="event"
+            :entity-id="id"
+            :can-manage="canEdit"
+            heading="Event photos"
+          />
+        </UCard>
+
         <CollaboratorsCard :event-id="id" :can-manage="canEdit" class="mt-4" />
 
         <!-- AFC-871 slice 2: per-section visibility + programme content. -->

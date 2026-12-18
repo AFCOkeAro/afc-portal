@@ -59,6 +59,41 @@ const form = reactive({
   testimony: '',
   other_notes: '',
 })
+const photos = ref<File[]>([])
+const photoInput = ref<HTMLInputElement | null>(null)
+const photoError = ref('')
+function choosePhotos(): void {
+  photoInput.value?.click()
+}
+function onPhotoPick(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const picked = Array.from(input.files ?? [])
+  photoError.value = ''
+  if (picked.length === 0) return
+  if (photos.value.length + picked.length > 6) {
+    photoError.value = 'Attach at most 6 photos.'
+    input.value = ''
+    return
+  }
+  for (const file of picked) {
+    if (!file.type.startsWith('image/')) {
+      photoError.value = 'Photos must be image files.'
+      input.value = ''
+      return
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      photoError.value = 'Each photo must be 15 MB or smaller.'
+      input.value = ''
+      return
+    }
+  }
+  photos.value = [...photos.value, ...picked]
+  input.value = ''
+}
+function removePhoto(index: number): void {
+  photos.value = photos.value.filter((_file: File, i: number) => i !== index)
+}
+
 const submitting = ref(false)
 const errorMessage = ref('')
 const fieldErrors = ref<Record<string, string>>({})
@@ -164,23 +199,29 @@ async function submit(): Promise<void> {
   submitting.value = true
   try {
     await executeTurnstile()
-    await api.post('/api/public/church-quarterly-reports', {
-      branch: form.branch,
-      quarter: form.quarter,
-      worship_activities: form.worship_activities.trim() || null,
-      special_programs: form.special_programs.trim() || null,
-      outreach_evangelism: form.outreach_evangelism.trim() || null,
-      welfare_followup: form.welfare_followup.trim() || null,
-      member_care: form.member_care.trim() || null,
-      infrastructure_status: form.infrastructure_status.trim() || null,
-      ongoing_projects: form.ongoing_projects.trim() || null,
-      recent_projects: form.recent_projects.trim() || null,
-      challenges: form.challenges.trim() || null,
-      next_quarter_plan: form.next_quarter_plan.trim() || null,
-      testimony: form.testimony.trim() || null,
-      other_notes: form.other_notes.trim() || null,
-      turnstile_token: turnstileToken.value,
-    })
+    const body = new FormData()
+    body.append(
+      'payload',
+      JSON.stringify({
+        branch: form.branch,
+        quarter: form.quarter,
+        worship_activities: form.worship_activities.trim() || null,
+        special_programs: form.special_programs.trim() || null,
+        outreach_evangelism: form.outreach_evangelism.trim() || null,
+        welfare_followup: form.welfare_followup.trim() || null,
+        member_care: form.member_care.trim() || null,
+        infrastructure_status: form.infrastructure_status.trim() || null,
+        ongoing_projects: form.ongoing_projects.trim() || null,
+        recent_projects: form.recent_projects.trim() || null,
+        challenges: form.challenges.trim() || null,
+        next_quarter_plan: form.next_quarter_plan.trim() || null,
+        testimony: form.testimony.trim() || null,
+        other_notes: form.other_notes.trim() || null,
+        turnstile_token: turnstileToken.value,
+      }),
+    )
+    for (const file of photos.value) body.append('photos', file)
+    await api.post('/api/public/church-quarterly-reports', body)
     submittedQuarter.value = form.quarter
     submitted.value = true
   } catch (cause) {
@@ -207,6 +248,8 @@ async function submit(): Promise<void> {
 }
 function submitAnother(): void {
   submitted.value = false
+  photos.value = []
+  photoError.value = ''
   form.worship_activities = ''
   form.special_programs = ''
   form.outreach_evangelism = ''
@@ -415,6 +458,56 @@ function submitAnother(): void {
           <UFormField label="Any other notes">
             <UTextarea v-model="form.other_notes" :rows="2" class="w-full" />
           </UFormField>
+        </section>
+
+        <section class="space-y-2 border-t border-gray-100 pt-4 dark:border-gray-800">
+          <h2 class="text-sm font-semibold">Photos (optional)</h2>
+          <p class="text-xs text-gray-500">
+            Attach up to 6 photos of the quarter's activities — saved in S3 and can be
+            synced to the branch Google Photo Album.
+          </p>
+          <input
+            ref="photoInput"
+            type="file"
+            accept="image/*"
+            multiple
+            class="hidden"
+            @change="onPhotoPick"
+          />
+          <UButton
+            type="button"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-images"
+            label="Add photos"
+            @click="choosePhotos"
+          />
+          <p v-if="photoError" class="text-xs text-red-600">{{ photoError }}</p>
+          <ul
+            v-if="photos.length > 0"
+            class="space-y-1 text-xs text-gray-600 dark:text-gray-300"
+          >
+            <li
+              v-for="(file, index) in photos"
+              :key="`${file.name}-${index}`"
+              class="flex items-center gap-2 rounded border border-gray-200 px-2 py-1 dark:border-gray-800"
+            >
+              <span class="min-w-0 flex-1 truncate">{{ file.name }}</span>
+              <span class="text-gray-400"
+                >{{ Math.max(1, Math.round(file.size / 1024)) }} KB</span
+              >
+              <UButton
+                type="button"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-x"
+                :aria-label="`Remove ${file.name}`"
+                @click="removePhoto(index)"
+              />
+            </li>
+          </ul>
         </section>
 
         <div v-if="turnstileSiteKey">
