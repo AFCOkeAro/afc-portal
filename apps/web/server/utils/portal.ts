@@ -120,12 +120,26 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     branchIds.push(...rows.data.map((row) => row.id))
   }
 
+  // An area-scoped custom/module role (area youth officer, area module
+  // manager) holds an area id without the area_admin role. Expand it to the
+  // area's branches so every branch-scoped helper works and the account sees
+  // its area rather than failing as unscoped.
+  if (!isArea && branchIds.length === 0 && zoneIds.length === 0 && areaId) {
+    const areaBranches = await directusFetch<{
+      data: Array<{ id: string }>
+    }>(event, '/items/branches', {
+      accessToken: token,
+      query: { fields: 'id', limit: -1, filter: { area: { _eq: areaId } } },
+    }).catch(() => ({ data: [] as Array<{ id: string }> }))
+    branchIds.push(...areaBranches.data.map((row) => row.id))
+  }
+
   // data-model §9 rule 5, extended to hierarchy scopes (data-model-expansion
   // §10: "Fail-closed — a user with no scope values sees nothing"). No branch
   // and no zone and no area grant means the account sees nothing. Failing here
   // with an explanation is safer than returning an empty list that looks like
   // a working page.
-  if (!isArea && branchIds.length === 0 && zoneIds.length === 0) {
+  if (!isArea && branchIds.length === 0 && zoneIds.length === 0 && !areaId) {
     throw createError({
       statusCode: 403,
       statusMessage: 'Your account has no branch or zone scope',

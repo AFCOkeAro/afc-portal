@@ -205,3 +205,129 @@ describe('multi-role staff, logout error page and full permission list', () => {
     assert.match(page, /telegramStatus\?\.configured/)
   })
 })
+
+describe('Telegram profile chat ids and scoped pastor report', () => {
+  it('migration 0220 adds people.telegram_chat_id', () => {
+    const file =
+      'services/directus/schema/migrations/20261218_0220_person_telegram_chat_id.sql'
+    assert.ok(existsSync(path.join(root, file)))
+    const sql = read(file)
+    assert.match(sql, /ADD COLUMN IF NOT EXISTS telegram_chat_id text/)
+    assert.match(sql, /GRANT SELECT \(telegram_chat_id\)/)
+    assert.ok(existsSync(path.join(root, 'tests/db/165_person_telegram_chat_id.sql')))
+  })
+
+  it('profile field saves and validates the chat id', () => {
+    const page = read('apps/web/pages/people/[id].vue')
+    assert.match(page, /Telegram pastor report/)
+    assert.match(page, /saveTelegramChatId/)
+    assert.match(page, /telegram_chat_id/)
+    const route = codeOf('apps/web/server/api/people/[id].patch.ts')
+    assert.match(route, /telegram_chat_id/)
+    assert.match(route, /Invalid Telegram chat id/)
+    const detail = read('apps/web/server/api/people/[id].get.ts')
+    assert.match(detail, /telegram_chat_id/)
+  })
+
+  it('recipients are scoped by branch, zone or area and env ids validate', () => {
+    const util = read('apps/web/server/utils/telegram-recipients.ts')
+    assert.match(util, /loadTelegramRecipients/)
+    assert.match(util, /areaOfficer/)
+    assert.match(util, /zoneOfficer/)
+    assert.match(util, /pastoredBranch/)
+    assert.match(util, /scopeLabel: `\$\{areaName\} \(Area\)`/)
+    assert.match(util, /scopeLabel: `\$\{zoneName\} \(Zone\)`/)
+    assert.match(read('apps/web/server/utils/telegram.ts'), /\\d\{6,20\}/)
+  })
+
+  it('pastor report accepts branch filters and the cron sends per-recipient scoped text', () => {
+    const report = read('apps/web/server/utils/pastor-report.ts')
+    assert.match(report, /branchIds: string\[\] \| null = null/)
+    assert.match(report, /scopeLabel/)
+    assert.match(report, /branch: \{ _in: branchIds \}/)
+    const cron = read('apps/web/server/api/cron/pastor-report.post.ts')
+    assert.match(cron, /loadTelegramRecipients/)
+    assert.match(cron, /buildPastorReport\(event, serverToken, kind, now, \{/)
+    assert.match(cron, /branchIds: recipient\.branchIds/)
+    assert.match(cron, /pastorChatIds: \[recipient\.chatId\]/)
+  })
+
+  it('status/test count profile recipients and UI explains failures', () => {
+    const status = read('apps/web/server/api/admin/telegram-status.get.ts')
+    assert.match(status, /profileCount/)
+    assert.match(status, /loadTelegramRecipients/)
+    const test = read('apps/web/server/api/admin/telegram-test.post.ts')
+    assert.match(test, /loadTelegramRecipients/)
+    assert.match(test, /chatHint/)
+    const page = read('apps/web/pages/hardening/status.vue')
+    assert.match(page, /Profile chat ids/)
+    assert.match(page, /Telegram delivery failures/)
+    assert.match(page, /Telegram chat id/)
+  })
+})
+
+describe('staff password reset and role rename / scroll / simpler reference UI', () => {
+  it('staff forgot-password route and page handle staff accounts with purpose=staff', () => {
+    assert.ok(
+      existsSync(
+        path.join(root, 'apps/web/server/api/auth/staff-password/request.post.ts'),
+      ),
+    )
+    const route = read('apps/web/server/api/auth/staff-password/request.post.ts')
+    assert.match(route, /staff-reset-ip/)
+    assert.match(route, /sendAccountSetupLink/)
+    assert.ok(existsSync(path.join(root, 'apps/web/pages/staff/forgot.vue')))
+    const guard = read('apps/web/middleware/auth.global.ts')
+    assert.match(guard, /'\/staff\/forgot'/)
+    const login = read('apps/web/pages/staff/login.vue')
+    assert.match(login, /\/staff\/forgot/)
+    assert.match(login, /Forgot password/)
+    const reset = read('apps/web/pages/member/reset.vue')
+    assert.match(reset, /isStaffLink/)
+    assert.match(reset, /\/staff\/login\?reset=1/)
+    const setup = read('apps/web/server/utils/account-setup-link.ts')
+    assert.match(setup, /staff=1/)
+  })
+
+  it('custom roles can be renamed, updating holders', () => {
+    const route = codeOf('apps/web/server/api/admin/roles/[id].patch.ts')
+    assert.match(route, /Built-in role names are fixed/)
+    assert.match(route, /staff_roles/)
+    assert.match(route, /forgetRoleGrantCaches/)
+    const ui = read('apps/web/pages/admin/roles.vue')
+    assert.match(ui, /Rename custom role/)
+    assert.match(ui, /renameRole\(/)
+  })
+
+  it('permission toggles reload silently and restore scroll position', () => {
+    const ui = read('apps/web/pages/admin/roles.vue')
+    assert.match(ui, /loadRolePermissions\(silent = false\)/)
+    assert.match(ui, /const scrollY = import\.meta\.client \? window\.scrollY : 0/)
+    assert.match(ui, /loadRolePermissions\(true\)/)
+    assert.match(ui, /permTableRef/)
+    assert.match(ui, /window\.scrollTo\(\{ top: scrollY \}\)/)
+  })
+
+  it('reference tab shows bundles first and hides technical sections', () => {
+    const ui = read('apps/web/pages/admin/roles.vue')
+    assert.match(ui, /Start with a bundle/)
+    assert.match(ui, /Show modules & module managers \(advanced\)/)
+    assert.match(ui, /showTechnicalReference/)
+    assert.match(ui, /Bundles & modules/)
+  })
+
+  it('Akoki-style youth officer area scope flows into login, preview and youth list', () => {
+    const helper = read('apps/web/server/utils/person-scope.ts')
+    assert.match(helper, /resolvePersonScopeHints/)
+    assert.match(helper, /youth_officers/)
+    assert.match(helper, /overseer/)
+    const login = read('apps/web/server/api/auth/login.post.ts')
+    assert.match(login, /resolvePersonScopeHints/)
+    const imp = read('apps/web/server/utils/impersonation.ts')
+    assert.match(imp, /resolvePersonScopeHints/)
+    const portal = read('apps/web/server/utils/portal.ts')
+    assert.match(portal, /areaId\) \{/)
+    const youth = read('apps/web/server/utils/youth-officers.ts')
+    assert.match(youth, /row\.scope_level === 'area'/)
+  })
+})

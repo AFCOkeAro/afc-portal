@@ -11,6 +11,8 @@ import { ApiRequestError } from '~/composables/useApi'
 definePageMeta({ layout: 'auth' })
 
 const auth = useAuth()
+const route = useRoute()
+const justReset = computed(() => route.query.reset === '1')
 const email = ref('')
 const password = ref('')
 const submitting = ref(false)
@@ -50,6 +52,16 @@ async function submit() {
       Church office and ministry staff only. Members sign in on the
       <NuxtLink to="/login" class="text-primary">member page</NuxtLink>.
     </p>
+
+    <UAlert
+      v-if="justReset"
+      class="mt-4"
+      color="success"
+      variant="subtle"
+      icon="i-lucide-circle-check"
+      title="Your password is set"
+      description="Sign in with your new password."
+    />
 
     <form class="mt-6 space-y-4" @submit.prevent="submit">
       <UFormField label="Email address" name="email" required :error="fieldErrors.email">
@@ -93,8 +105,9 @@ async function submit() {
       />
     </form>
 
-    <p class="mt-6 text-sm text-gray-500">
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+      <NuxtLink to="/staff/forgot" class="text-primary">Forgot password?</NuxtLink>
       <NuxtLink to="/" class="text-primary">Back to the church site</NuxtLink>
-    </p>
+    </div>
   </UCard>
 </template>

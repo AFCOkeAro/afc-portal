@@ -9,6 +9,7 @@ import {
   type PortalUser,
 } from '@afc/shared'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
+import { resolvePersonScopeHints } from '../../utils/person-scope'
 import { STUB_ACCESS_TOKEN, clearPortalSession, writeSession } from '../../utils/session'
 import {
   checkPublicRateLimit,
@@ -220,6 +221,27 @@ async function directusSession(
     staffRoles: rawRoles,
   })
   const primaryRole = me.data.staff_role ?? primaryStaffRole(staffRoles)
+  const personId = me.data.person ?? me.data.member_person ?? null
+  const needsHints =
+    personId &&
+    !me.data.branch &&
+    !(me.data.branch_ids ?? []).length &&
+    !me.data.zone &&
+    !(me.data.zone_ids ?? []).length &&
+    !me.data.area
+  const hints = needsHints
+    ? await resolvePersonScopeHints(
+        event,
+        String(useRuntimeConfig(event).directusServerToken ?? '') ||
+          auth.data.access_token,
+        personId,
+      ).catch(() => ({ areaId: null, zoneId: null, branchId: null, level: null }))
+    : { areaId: null, zoneId: null, branchId: null, level: null }
+  const branchIds = [...(me.data.branch_ids ?? [])]
+  if (hints.branchId && !branchIds.includes(hints.branchId))
+    branchIds.push(hints.branchId)
+  const zoneIds = [...(me.data.zone_ids ?? [])]
+  if (hints.zoneId && !zoneIds.includes(hints.zoneId)) zoneIds.push(hints.zoneId)
   return {
     accessToken: auth.data.access_token,
     refreshToken: auth.data.refresh_token,
@@ -232,13 +254,13 @@ async function directusSession(
       // null here must not become "treat as admin".
       staffRole: primaryRole,
       staffRoles: staffRoles.map(String),
-      branchId: me.data.branch,
-      branchIds: me.data.branch_ids ?? [],
+      branchId: me.data.branch ?? hints.branchId ?? null,
+      branchIds,
       departmentIds: me.data.department_ids ?? [],
-      personId: me.data.person ?? me.data.member_person ?? null,
-      areaId: me.data.area,
-      zoneId: me.data.zone,
-      zoneIds: me.data.zone_ids ?? [],
+      personId,
+      areaId: me.data.area ?? hints.areaId ?? null,
+      zoneId: me.data.zone ?? hints.zoneId ?? null,
+      zoneIds,
     },
   }
 }

@@ -73,6 +73,27 @@ if (person.value?.household && canHouseholds.value) {
 const attendanceExpanded = ref(false)
 
 const canUpdatePeople = computed(() => permissions.can(COLLECTIONS.people, 'update'))
+const telegramChatId = ref(String(person.value?.telegram_chat_id ?? ''))
+const savingTelegram = ref(false)
+const telegramError = ref('')
+async function saveTelegramChatId(): Promise<void> {
+  telegramError.value = ''
+  savingTelegram.value = true
+  try {
+    await api.patch(`/api/people/${id}`, {
+      telegram_chat_id: telegramChatId.value.trim() || null,
+    })
+    await refresh()
+    actionNotice.value = telegramChatId.value.trim()
+      ? 'Telegram chat ID saved — this person will receive the scoped pastor report.'
+      : 'Telegram chat ID cleared.'
+  } catch (cause) {
+    telegramError.value =
+      (cause as { message?: string }).message ?? 'Could not save the Telegram chat ID'
+  } finally {
+    savingTelegram.value = false
+  }
+}
 
 /**
  * Guardian link (quick-win). The record stores only the guardian's id, so the
@@ -1042,6 +1063,48 @@ async function setPersonStatus(status: string): Promise<void> {
               >
                 <UIcon name="i-lucide-shield-alert" class="size-4" />
                 Safeguarding flag is set
+              </div>
+            </CollapsibleCard>
+
+            <CollapsibleCard>
+              <template #header>
+                <div>
+                  <h2 class="text-base font-semibold" tabindex="-1">
+                    Telegram pastor report
+                  </h2>
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    Branch, zone or area scoped
+                  </p>
+                </div>
+              </template>
+              <div class="space-y-2 text-sm">
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  Ask the person to send <code>/start</code> to the church Telegram bot,
+                  then paste their numeric chat ID here. The daily report is limited to
+                  their branch, zone or area.
+                </p>
+                <UFormField v-if="canUpdatePeople" label="Telegram chat ID">
+                  <UInput
+                    v-model="telegramChatId"
+                    placeholder="e.g. 123456789 or -1001234567890"
+                    class="w-full"
+                    inputmode="numeric"
+                  />
+                </UFormField>
+                <p v-else class="text-gray-600 dark:text-gray-300">
+                  {{ person.telegram_chat_id || 'Not set' }}
+                </p>
+                <p v-if="telegramError" class="text-xs text-red-600">
+                  {{ telegramError }}
+                </p>
+                <UButton
+                  v-if="canUpdatePeople"
+                  size="xs"
+                  icon="i-lucide-save"
+                  label="Save Telegram chat ID"
+                  :loading="savingTelegram"
+                  @click="saveTelegramChatId"
+                />
               </div>
             </CollapsibleCard>
 

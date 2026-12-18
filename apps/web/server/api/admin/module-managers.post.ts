@@ -16,6 +16,7 @@ const USER_BOOTSTRAP_FIELDS = [
   'first_name',
   'last_name',
   'staff_role',
+  'staff_roles',
   'status',
   'role',
   'branch',

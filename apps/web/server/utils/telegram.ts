@@ -23,7 +23,7 @@ export function parseChatIds(raw: unknown): string[] {
   return String(raw ?? '')
     .split(',')
     .map((v) => v.trim())
-    .filter((v) => /^-?\d+$/.test(v))
+    .filter((v) => /^-?\d{6,20}$/.test(v))
 }
 
 export function telegramConfigFromRuntime(config: {
@@ -38,8 +38,14 @@ export function telegramConfigFromRuntime(config: {
   }
 }
 
-export function telegramConfigured(cfg: TelegramConfig): boolean {
-  return cfg.token.length > 0 && (cfg.pastorChatIds.length > 0 || cfg.chatId.length > 0)
+export function telegramConfigured(
+  cfg: TelegramConfig,
+  profileRecipientCount = 0,
+): boolean {
+  return (
+    cfg.token.length > 0 &&
+    (cfg.pastorChatIds.length > 0 || cfg.chatId.length > 0 || profileRecipientCount > 0)
+  )
 }
 
 /** Every destination the pastor report goes to: pastors first, ops last. */

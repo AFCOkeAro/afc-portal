@@ -4,12 +4,8 @@ import {
   renderPastorReport,
   type PastorReportKind,
 } from '../../utils/pastor-report'
-import {
-  sendTelegramText,
-  telegramConfigured,
-  telegramConfigFromRuntime,
-  telegramDestinations,
-} from '../../utils/telegram'
+import { sendTelegramText, telegramConfigFromRuntime } from '../../utils/telegram'
+import { loadTelegramRecipients } from '../../utils/telegram-recipients'
 
 /**
  * POST /api/cron/pastor-report?kind=daily|weekly|auto&dry=1
@@ -83,32 +79,54 @@ export default defineEventHandler(async (event) => {
   }
 
   const telegram = telegramConfigFromRuntime(config)
-  if (!dry && !telegramConfigured(telegram)) {
+  if (!telegram.token) {
     throw createError({
       statusCode: 503,
       statusMessage:
-        'Telegram is not configured — set NUXT_TELEGRAM_BOT_TOKEN and NUXT_TELEGRAM_PASTOR_CHAT_IDS',
+        'Telegram is not configured — set NUXT_TELEGRAM_BOT_TOKEN on the server',
       data: { code: 'telegram_not_configured' },
     })
   }
-
-  const report = await buildPastorReport(event, serverToken, kind, now)
-  const text = renderPastorReport(report)
-
+  const recipients = await loadTelegramRecipients(event, serverToken, telegram)
   if (dry) {
+    const report = await buildPastorReport(event, serverToken, kind, now)
     return {
       data: {
         dry: true,
         kind,
-        text,
+        text: renderPastorReport(report),
         birthdays: report.birthdays.length,
         anniversaries: report.anniversaries.length,
-        destinations: telegramDestinations(telegram).length,
+        destinations: recipients.length,
+        recipients: recipients.map((r) => ({ scope: r.scopeLabel, source: r.source })),
       },
     }
   }
-
-  const results = await sendTelegramText(telegram, text)
+  if (recipients.length === 0) {
+    throw createError({
+      statusCode: 503,
+      statusMessage:
+        'Telegram is not configured — add a chat id to a pastor profile (or set NUXT_TELEGRAM_PASTOR_CHAT_IDS)',
+      data: { code: 'telegram_not_configured' },
+    })
+  }
+  const results: Array<{ label: string; ok: boolean; error?: string }> = []
+  for (const recipient of recipients) {
+    const report = await buildPastorReport(event, serverToken, kind, now, {
+      branchIds: recipient.branchIds,
+      label: recipient.scopeLabel,
+    })
+    const sent = await sendTelegramText(
+      { ...telegram, pastorChatIds: [recipient.chatId], chatId: '' },
+      renderPastorReport(report),
+    )
+    const result = sent[0]
+    results.push({
+      label: recipient.scopeLabel,
+      ok: result?.ok === true,
+      error: result?.error,
+    })
+  }
   const sent = results.filter((r) => r.ok).length
   if (sent === 0) {
     throw createError({
@@ -116,7 +134,10 @@ export default defineEventHandler(async (event) => {
       statusMessage: 'Telegram rejected every delivery',
       data: {
         code: 'telegram_send_failed',
-        failures: results.map((r) => ({ chatId: r.chatId, error: r.error ?? 'unknown' })),
+        failures: results.map((r) => ({
+          scope: r.label,
+          error: r.error ?? 'unknown',
+        })),
       },
     })
   }
@@ -125,8 +146,8 @@ export default defineEventHandler(async (event) => {
       kind,
       sent,
       failed: results.length - sent,
-      birthdays: report.birthdays.length,
-      anniversaries: report.anniversaries.length,
+      recipients: results.length,
+      failures: results.filter((r) => !r.ok),
     },
   }
 })
