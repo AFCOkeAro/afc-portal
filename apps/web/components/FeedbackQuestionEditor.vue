@@ -296,6 +296,11 @@ function loadTemplate(template: FeedbackTemplate): void {
     : `Loaded template "${template.name}". Edit the questions, then choose Edit loaded template to save changes.`
 }
 
+function closeTemplatePanel(): void {
+  templatePanel.value = ''
+  templateError.value = ''
+}
+
 function openTemplatePanel(mode: 'new' | 'edit'): void {
   if (mode === 'edit' && !activeTemplate.value) return
   templatePanel.value = mode
@@ -593,10 +598,7 @@ async function deleteActiveTemplate(): Promise<void> {
           variant="ghost"
           label="Cancel"
           :disabled="templateSaving"
-          @click="
-            templatePanel = ''
-            templateError = ''
-          "
+          @click="closeTemplatePanel"
         />
       </div>
     </div>
