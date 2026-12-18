@@ -220,7 +220,7 @@ export function toApiRequestError(cause: unknown, _method: string, _path: string
     message:
       status === 0
         ? 'No response from the server. Check your connection and try again.'
-        : 'Something went wrong on our side. Try again — the office has been notified.',
+        : 'Something went wrong on our side. Please try again in a moment. If it keeps happening, contact the church office.',
   })
 }
 
