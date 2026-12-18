@@ -8,27 +8,22 @@ import {
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
 /**
- * New Communication — configure step (AFC-869, Rock-solid reference).
+ * New Communication — configure → template → review (AFC-869).
  *
- * Step 1 of the configure → template → schedule flow: name / list / topic,
- * medium (Email / SMS / Personal Preference) with consent-gated Reachable
- * Audience badges, Personal-vs-Bulk classification, and Schedule Now/Later.
- * Read-only preview: this page writes nothing and sends nothing — the
- * "Next: Choose Template" step is visibly future until its own slice lands.
- *
- * Guards (unchanged, surfaced not recomputed): audience counts come from
- * GET /api/communications/reachable (opt-out/suppression/validity/minor
- * rule + grant, counts only); caps from GET /api/invites/quota and the
- * kill switch from GET /api/hardening/status. Quiet-hours shifting still
- * happens at send time in the tick.
+ * A three-step planner preview: recipients/medium/classification/schedule,
+ * then template & message (WhatsApp must use an approved template), then a
+ * final review. It writes nothing and sends nothing; real sends happen from
+ * event messages and configured workflows.
  */
-
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const permissions = usePermissions()
 
 const canCompose = computed(() => permissions.can(COLLECTIONS.communications, 'create'))
+
+const step = ref<1 | 2 | 3>(1)
+const stepError = ref('')
 
 const name = ref('')
 const list = ref('manual')
@@ -39,6 +34,12 @@ const listOptions = [
   { label: 'All members in my scope', value: 'all_members' },
   { label: 'My branch members', value: 'branch_members' },
 ]
+function optionLabel(
+  options: Array<{ label: string; value: string }>,
+  value: string,
+): string {
+  return options.find((option) => option.value === value)?.label ?? value
+}
 
 const topicOptions = [
   { label: 'General', value: 'general' },
@@ -51,6 +52,15 @@ const topicOptions = [
 
 type Medium = 'email' | 'sms' | 'whatsapp' | 'personal'
 const medium = ref<Medium>('email')
+const mediumLabel = computed(() =>
+  medium.value === 'email'
+    ? 'Email'
+    : medium.value === 'sms'
+      ? 'SMS'
+      : medium.value === 'whatsapp'
+        ? 'WhatsApp'
+        : 'Personal Preference',
+)
 
 type Classification = 'personal' | 'bulk'
 const classification = ref<Classification>('personal')
@@ -72,23 +82,74 @@ interface TemplateRow {
   variables: string[]
 }
 
-const { data: templates } = await useAsyncData(
+const templateChannels = computed<string[]>(() =>
+  medium.value === 'personal' ? ['sms', 'email'] : [medium.value],
+)
+
+const { data: templates, pending: templatesPending } = await useAsyncData(
   'communication-templates',
-  () =>
-    api.get<{ data: TemplateRow[] }>('/api/communications/templates', {
-      query: { channel: medium.value },
-    }),
-  { watch: [medium] },
+  async () => {
+    const results = await Promise.all(
+      templateChannels.value.map((channel: string) =>
+        api
+          .get<{ data: TemplateRow[] }>('/api/communications/templates', {
+            query: { channel },
+          })
+          .catch(() => ({ data: [] as TemplateRow[] })),
+      ),
+    )
+    const seen = new Set<string>()
+    const rows: TemplateRow[] = []
+    for (const result of results) {
+      for (const row of result.data ?? []) {
+        if (seen.has(row.id)) continue
+        seen.add(row.id)
+        rows.push({ ...row, channel: row.channel || medium.value })
+      }
+    }
+    return { data: rows }
+  },
+  { watch: [() => templateChannels.value.join(',')] },
 )
 
 const selectedTemplate = computed(
-  () => templates.value?.data.find((t) => t.id === templateId.value) ?? null,
+  () => templates.value?.data.find((t: TemplateRow) => t.id === templateId.value) ?? null,
 )
+const approvedWhatsappCount = computed(
+  () =>
+    (templates.value?.data ?? []).filter(
+      (t: TemplateRow) => t.channel === 'whatsapp' && t.approval_status === 'approved',
+    ).length,
+)
+const templateItems = computed(() => {
+  const rows = [...(templates.value?.data ?? [])].sort(
+    (a: TemplateRow, b: TemplateRow) => {
+      if (medium.value === 'whatsapp') {
+        const aOk = a.approval_status === 'approved' ? 0 : 1
+        const bOk = b.approval_status === 'approved' ? 0 : 1
+        if (aOk !== bOk) return aOk - bOk
+      }
+      return a.key.localeCompare(b.key)
+    },
+  )
+  return rows.map((template: TemplateRow) => ({
+    label: `${medium.value === 'personal' ? `${template.channel.toUpperCase()} · ` : ''}${template.key} — ${template.approval_status}`,
+    value: template.id,
+    disabled: medium.value === 'whatsapp' && template.approval_status !== 'approved',
+  }))
+})
 
-function pickTemplate(id: string | null) {
-  templateId.value = id
-  const found = templates.value?.data.find((t) => t.id === id) ?? null
+watch(medium, () => {
+  templateId.value = null
+  stepError.value = ''
+})
+
+function pickTemplate(id: unknown) {
+  const nextId = typeof id === 'string' && id !== '' ? id : null
+  templateId.value = nextId
+  const found = templates.value?.data.find((t: TemplateRow) => t.id === nextId) ?? null
   if (found) message.value = found.body
+  stepError.value = ''
 }
 
 function insertToken(token: string) {
@@ -209,13 +270,59 @@ const laterError = computed(() => {
   if (at.getTime() <= Date.now()) return 'Later must be in the future.'
   return ''
 })
+
+function nextFromStep1(): void {
+  stepError.value = ''
+  if (nameError.value) {
+    stepError.value = nameError.value
+    return
+  }
+  if (laterError.value) {
+    stepError.value = laterError.value
+    return
+  }
+  step.value = 2
+}
+
+function nextFromStep2(): void {
+  stepError.value = ''
+  if (medium.value === 'whatsapp') {
+    if (!templateId.value) {
+      stepError.value = 'Pick an approved WhatsApp template before continuing.'
+      return
+    }
+    if (whatsappCheck.value && !whatsappCheck.value.ready) {
+      stepError.value = whatsappCheck.value.detail
+      return
+    }
+  } else if (message.value.trim() === '') {
+    stepError.value = 'Write a message or pick a template before continuing.'
+    return
+  }
+  step.value = 3
+}
+
+function back(): void {
+  stepError.value = ''
+  if (step.value > 1) step.value = (step.value - 1) as 1 | 2
+}
+
+function startAnother(): void {
+  step.value = 1
+  stepError.value = ''
+  name.value = ''
+  templateId.value = null
+  message.value = 'Dear {{invitee_name}}, how are you doing?'
+  scheduleMode.value = 'now'
+  scheduledAt.value = ''
+}
 </script>
 
 <template>
   <div>
     <PageHeader
       title="New Communication"
-      description="Step 1 · Configure — recipients, medium, classification and schedule. Template selection follows in the next step."
+      description="Configure recipients and medium, choose a template, then review the message before anything is sent."
     />
     <SectionHubTabs group="communications" active="/communications/new" />
 
@@ -232,8 +339,8 @@ const laterError = computed(() => {
         class="mb-4"
         color="info"
         variant="subtle"
-        title="Planner preview only — this page does not send yet"
-        description="Use it to preview reachable audience, consent exclusions, caps and a message draft. Real sends today happen from event registrations/ticket resends and configured workflows; track every send in Messages & deliveries."
+        title="Planner preview — nothing is sent from this page"
+        description="Use these steps to configure recipients, pick a template (including approved WhatsApp templates) and review the message. Real sends happen from event messages and configured workflows; every send is tracked in Messages & deliveries."
       />
 
       <div class="mb-4 flex flex-wrap items-center gap-2 text-xs text-gray-500">
@@ -249,17 +356,56 @@ const laterError = computed(() => {
         </span>
       </div>
 
+      <ol class="mb-4 flex flex-wrap gap-2 text-sm" aria-label="Communication steps">
+        <li
+          v-for="item in [
+            { n: 1, label: '1. Configure' },
+            { n: 2, label: '2. Choose template' },
+            { n: 3, label: '3. Review' },
+          ]"
+          :key="item.n"
+          class="rounded-full border px-3 py-1.5"
+          :class="
+            step === item.n
+              ? 'border-primary-600 bg-primary-50 font-semibold text-primary-800 dark:bg-primary-950/40 dark:text-primary-200'
+              : step > item.n
+                ? 'border-green-300 bg-green-50 text-green-800 dark:border-green-900 dark:bg-green-950/30 dark:text-green-200'
+                : 'border-gray-200 text-gray-500 dark:border-gray-800'
+          "
+        >
+          {{ item.label }}
+        </li>
+      </ol>
+
+      <UAlert
+        v-if="stepError"
+        class="mb-4"
+        color="error"
+        variant="subtle"
+        title="Check this before continuing"
+        :description="stepError"
+      />
+
       <UCard>
         <template #header>
           <div class="flex items-center justify-between gap-2">
-            <h2 class="text-base font-semibold" tabindex="-1">Configure Communication</h2>
+            <h2 class="text-base font-semibold" tabindex="-1">
+              {{
+                step === 1
+                  ? 'Configure Communication'
+                  : step === 2
+                    ? 'Choose Template & Message'
+                    : 'Review Communication'
+              }}
+            </h2>
             <UBadge color="primary" variant="subtle">
               {{ preview?.data.total_in_scope ?? '…' }} in scope
             </UBadge>
           </div>
         </template>
 
-        <div class="space-y-6">
+        <!-- STEP 1 -->
+        <div v-if="step === 1" class="space-y-6">
           <section aria-label="Recipients">
             <h3 class="text-sm font-semibold">Recipients</h3>
             <div class="mt-2 grid gap-3 sm:grid-cols-2">
@@ -305,94 +451,50 @@ const laterError = computed(() => {
               aria-label="Medium"
             >
               <button
+                v-for="option in [
+                  {
+                    value: 'email' as Medium,
+                    icon: 'i-lucide-mail',
+                    title: 'Email',
+                    description: 'Send an email to everyone in your targeted segment.',
+                  },
+                  {
+                    value: 'sms' as Medium,
+                    icon: 'i-lucide-message-square-text',
+                    title: 'SMS',
+                    description: 'Send a text message to your targeted segment.',
+                  },
+                  {
+                    value: 'whatsapp' as Medium,
+                    icon: 'i-lucide-message-circle',
+                    title: 'WhatsApp',
+                    description: 'Send a WhatsApp message to consented contacts.',
+                  },
+                  {
+                    value: 'personal' as Medium,
+                    icon: 'i-lucide-user',
+                    title: 'Personal Preference',
+                    description: 'Notify each person via their best consented channel.',
+                  },
+                ]"
+                :key="option.value"
                 type="button"
                 role="radio"
-                :aria-checked="medium === 'email'"
+                :aria-checked="medium === option.value"
                 class="rounded-xl border p-4 text-center transition"
                 :class="
-                  medium === 'email'
+                  medium === option.value
                     ? 'border-orange-500 ring-1 ring-orange-500'
                     : 'border-gray-200 dark:border-gray-800'
                 "
-                @click="medium = 'email'"
+                @click="medium = option.value"
               >
-                <UIcon name="i-lucide-mail" class="mx-auto size-6" />
-                <p class="mt-1 font-semibold">Email</p>
-                <p class="mt-1 text-xs text-gray-500">
-                  Send an email to everyone in your targeted segment.
-                </p>
+                <UIcon :name="option.icon" class="mx-auto size-6" />
+                <p class="mt-1 font-semibold">{{ option.title }}</p>
+                <p class="mt-1 text-xs text-gray-500">{{ option.description }}</p>
                 <p class="mt-2">
                   <UBadge color="primary" variant="subtle"
-                    >Reachable Audience: {{ badgeFor('email') }}</UBadge
-                  >
-                </p>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="medium === 'sms'"
-                class="rounded-xl border p-4 text-center transition"
-                :class="
-                  medium === 'sms'
-                    ? 'border-orange-500 ring-1 ring-orange-500'
-                    : 'border-gray-200 dark:border-gray-800'
-                "
-                @click="medium = 'sms'"
-              >
-                <UIcon name="i-lucide-message-square-text" class="mx-auto size-6" />
-                <p class="mt-1 font-semibold">SMS</p>
-                <p class="mt-1 text-xs text-gray-500">
-                  Send a text message to your targeted segment.
-                </p>
-                <p class="mt-2">
-                  <UBadge color="primary" variant="subtle"
-                    >Reachable Audience: {{ badgeFor('sms') }}</UBadge
-                  >
-                </p>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="medium === 'whatsapp'"
-                class="rounded-xl border p-4 text-center transition"
-                :class="
-                  medium === 'whatsapp'
-                    ? 'border-orange-500 ring-1 ring-orange-500'
-                    : 'border-gray-200 dark:border-gray-800'
-                "
-                @click="medium = 'whatsapp'"
-              >
-                <UIcon name="i-lucide-message-circle" class="mx-auto size-6" />
-                <p class="mt-1 font-semibold">WhatsApp</p>
-                <p class="mt-1 text-xs text-gray-500">
-                  Send a WhatsApp message to consented contacts.
-                </p>
-                <p class="mt-2">
-                  <UBadge color="primary" variant="subtle"
-                    >Reachable Audience: {{ badgeFor('whatsapp') }}</UBadge
-                  >
-                </p>
-              </button>
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="medium === 'personal'"
-                class="rounded-xl border p-4 text-center transition"
-                :class="
-                  medium === 'personal'
-                    ? 'border-orange-500 ring-1 ring-orange-500'
-                    : 'border-gray-200 dark:border-gray-800'
-                "
-                @click="medium = 'personal'"
-              >
-                <UIcon name="i-lucide-user" class="mx-auto size-6" />
-                <p class="mt-1 font-semibold">Personal Preference</p>
-                <p class="mt-1 text-xs text-gray-500">
-                  Notify each person via their best consented channel.
-                </p>
-                <p class="mt-2">
-                  <UBadge color="primary" variant="subtle"
-                    >Reachable Audience: {{ badgeFor('personal') }}</UBadge
+                    >Reachable Audience: {{ badgeFor(option.value) }}</UBadge
                   >
                 </p>
               </button>
@@ -414,86 +516,6 @@ const laterError = computed(() => {
                 applies.
               </span>
             </p>
-          </section>
-
-          <section aria-label="Message">
-            <h3 class="text-sm font-semibold">Message &amp; tokens</h3>
-            <p class="mt-1 text-xs text-gray-500">
-              Personalise with <code>{{ token }}</code> placeholders — they fill per
-              recipient at send time. WhatsApp must use an approved template (compulsory),
-              exactly as approved.
-            </p>
-            <div
-              v-if="medium === 'whatsapp'"
-              class="mt-2 rounded-xl border border-gray-200 p-3 dark:border-gray-800"
-            >
-              <UFormField label="WhatsApp template (compulsory)" required>
-                <USelect
-                  :model-value="templateId"
-                  :items="
-                    (templates?.data ?? []).map((t: TemplateRow) => ({
-                      label: `${t.key} — ${t.approval_status}`,
-                      value: t.id,
-                      disabled: t.approval_status !== 'approved',
-                    }))
-                  "
-                  placeholder="Pick an approved template"
-                  class="w-full"
-                  @update:model-value="pickTemplate($event)"
-                />
-              </UFormField>
-              <p
-                v-if="whatsappCheck && !whatsappCheck.ready"
-                class="mt-1 text-xs text-amber-600"
-              >
-                {{ whatsappCheck.detail }}
-              </p>
-              <p v-else-if="whatsappCheck" class="mt-1 text-xs text-green-600">
-                {{ whatsappCheck.detail }}
-              </p>
-            </div>
-            <div class="mt-2 flex flex-wrap gap-1.5" aria-label="Insert token">
-              <UButton
-                v-for="token in ['invitee_name', 'first_name', 'branch_name']"
-                :key="token"
-                color="neutral"
-                variant="outline"
-                size="xs"
-                :icon="'i-lucide-plus'"
-                :label="`{{${token}}}`"
-                :disabled="medium === 'whatsapp'"
-                :title="
-                  medium === 'whatsapp'
-                    ? 'WhatsApp uses the template text exactly as approved'
-                    : `Insert {{${token}}}`
-                "
-                @click="insertToken(token)"
-              />
-            </div>
-            <UFormField label="Message text" class="mt-2">
-              <UTextarea
-                ref="messageBox"
-                v-model="message"
-                :rows="4"
-                :readonly="medium === 'whatsapp'"
-                placeholder="Dear {{invitee_name}}, how are you doing?"
-                class="w-full"
-              />
-            </UFormField>
-            <p v-if="draftUnknown.length > 0" class="mt-1 text-xs text-amber-600">
-              Unknown {{ draftUnknown.length === 1 ? 'token' : 'tokens' }} for the chosen
-              template: {{ draftUnknown.join(', ') }}.
-            </p>
-            <div class="mt-2 rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-900">
-              <p class="text-xs font-semibold text-gray-500">Preview</p>
-              <p class="mt-1 whitespace-pre-wrap">{{ draftPreview.text }}</p>
-              <p
-                v-if="draftPreview.missing.length > 0"
-                class="mt-1 text-xs text-gray-500"
-              >
-                Fills at send time: {{ draftPreview.missing.join(', ') }}.
-              </p>
-            </div>
           </section>
 
           <section aria-label="Message Classification">
@@ -571,18 +593,238 @@ const laterError = computed(() => {
           </section>
         </div>
 
+        <!-- STEP 2 -->
+        <div v-else-if="step === 2" class="space-y-5">
+          <section aria-label="Template">
+            <h3 class="text-sm font-semibold">Template</h3>
+            <p class="mt-1 text-xs text-gray-500">
+              {{
+                medium === 'whatsapp'
+                  ? 'WhatsApp messages must use an approved template; the message text stays exactly as approved.'
+                  : 'Pick a saved template to fill the message, or write your own below.'
+              }}
+            </p>
+            <UFormField
+              :label="
+                medium === 'whatsapp'
+                  ? 'WhatsApp template (compulsory)'
+                  : 'Template (optional)'
+              "
+              :required="medium === 'whatsapp'"
+              class="mt-2"
+            >
+              <USelect
+                :model-value="templateId"
+                :items="templateItems"
+                :placeholder="
+                  templatesPending
+                    ? 'Loading templates…'
+                    : medium === 'whatsapp'
+                      ? 'Pick an approved WhatsApp template'
+                      : 'Pick a template (optional)'
+                "
+                :loading="templatesPending"
+                class="w-full"
+                @update:model-value="pickTemplate($event)"
+              />
+            </UFormField>
+            <p
+              v-if="
+                medium === 'whatsapp' && !templatesPending && approvedWhatsappCount === 0
+              "
+              class="mt-2 text-xs text-amber-600"
+            >
+              No approved WhatsApp templates are available yet. Ask the office to approve
+              a WhatsApp template first.
+            </p>
+            <p
+              v-if="selectedTemplate"
+              class="mt-2 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-900 dark:text-gray-300"
+            >
+              Selected: <span class="font-semibold">{{ selectedTemplate.key }}</span> ·
+              {{ selectedTemplate.channel }} · {{ selectedTemplate.approval_status }}
+              <template v-if="selectedTemplate.provider_template_id">
+                · provider id {{ selectedTemplate.provider_template_id }}
+              </template>
+            </p>
+            <p
+              v-if="whatsappCheck && !whatsappCheck.ready"
+              class="mt-2 text-xs text-amber-600"
+            >
+              {{ whatsappCheck.detail }}
+            </p>
+            <p v-else-if="whatsappCheck" class="mt-2 text-xs text-green-600">
+              {{ whatsappCheck.detail }}
+            </p>
+          </section>
+
+          <section aria-label="Message">
+            <h3 class="text-sm font-semibold">Message &amp; tokens</h3>
+            <p class="mt-1 text-xs text-gray-500">
+              Personalise with <code>{{ token }}</code> placeholders — they fill per
+              recipient at send time.
+            </p>
+            <div class="mt-2 flex flex-wrap gap-1.5" aria-label="Insert token">
+              <UButton
+                v-for="token in ['invitee_name', 'first_name', 'branch_name']"
+                :key="token"
+                color="neutral"
+                variant="outline"
+                size="xs"
+                icon="i-lucide-plus"
+                :label="`{{${token}}}`"
+                :disabled="medium === 'whatsapp'"
+                :title="
+                  medium === 'whatsapp'
+                    ? 'WhatsApp uses the template text exactly as approved'
+                    : `Insert {{${token}}}`
+                "
+                @click="insertToken(token)"
+              />
+            </div>
+            <UFormField label="Message text" class="mt-2">
+              <UTextarea
+                ref="messageBox"
+                v-model="message"
+                :rows="4"
+                :readonly="medium === 'whatsapp'"
+                placeholder="Dear {{invitee_name}}, how are you doing?"
+                class="w-full"
+              />
+            </UFormField>
+            <p v-if="draftUnknown.length > 0" class="mt-1 text-xs text-amber-600">
+              Unknown {{ draftUnknown.length === 1 ? 'token' : 'tokens' }} for the chosen
+              template: {{ draftUnknown.join(', ') }}.
+            </p>
+            <div class="mt-2 rounded-xl bg-gray-50 p-3 text-sm dark:bg-gray-900">
+              <p class="text-xs font-semibold text-gray-500">Preview</p>
+              <p class="mt-1 whitespace-pre-wrap">{{ draftPreview.text }}</p>
+              <p
+                v-if="draftPreview.missing.length > 0"
+                class="mt-1 text-xs text-gray-500"
+              >
+                Fills at send time: {{ draftPreview.missing.join(', ') }}.
+              </p>
+            </div>
+          </section>
+        </div>
+
+        <!-- STEP 3 -->
+        <div v-else class="space-y-4">
+          <UAlert
+            color="info"
+            variant="subtle"
+            title="Review complete — nothing has been sent"
+            description="This page is a planner preview. Real sends happen from event messages and configured workflows; every send is tracked in Messages & deliveries."
+          />
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
+              <p class="text-xs uppercase tracking-wide text-gray-500">Communication</p>
+              <p class="mt-1 font-semibold">{{ name || '—' }}</p>
+              <p class="mt-1 text-xs text-gray-500">
+                List: {{ optionLabel(listOptions, list) }} · Topic:
+                {{ optionLabel(topicOptions, topic) }}
+              </p>
+            </div>
+            <div
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
+              <p class="text-xs uppercase tracking-wide text-gray-500">Medium & class</p>
+              <p class="mt-1 font-semibold">{{ mediumLabel }}</p>
+              <p class="mt-1 text-xs text-gray-500">
+                {{
+                  classification === 'bulk'
+                    ? 'Bulk / Marketing'
+                    : 'Personal / Need-to-know'
+                }}
+                · Reachable: {{ badgeFor(medium) }}
+              </p>
+            </div>
+            <div
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
+              <p class="text-xs uppercase tracking-wide text-gray-500">Schedule</p>
+              <p class="mt-1 font-semibold">
+                {{
+                  scheduleMode === 'later'
+                    ? new Date(scheduledAt).toLocaleString()
+                    : 'Now'
+                }}
+              </p>
+              <p class="mt-1 text-xs text-gray-500">
+                Quiet hours 20:00–07:00 Lagos shift to 08:00 unless operational-essential.
+              </p>
+            </div>
+            <div
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
+              <p class="text-xs uppercase tracking-wide text-gray-500">Template</p>
+              <p class="mt-1 font-semibold">
+                {{ selectedTemplate?.key ?? 'No template selected' }}
+              </p>
+              <p v-if="selectedTemplate" class="mt-1 text-xs text-gray-500">
+                {{ selectedTemplate.channel }} · {{ selectedTemplate.approval_status }}
+              </p>
+            </div>
+          </div>
+          <div class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-900">
+            <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Message preview
+            </p>
+            <p class="mt-1 whitespace-pre-wrap">{{ draftPreview.text }}</p>
+            <p v-if="draftPreview.missing.length > 0" class="mt-1 text-xs text-gray-500">
+              Fills at send time: {{ draftPreview.missing.join(', ') }}.
+            </p>
+          </div>
+          <p v-if="preview?.data.gates_note" class="text-xs text-gray-500">
+            {{ preview.data.gates_note }}
+          </p>
+        </div>
+
         <template #footer>
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="text-xs text-gray-500">
               {{ preview?.data.gates_note ?? '' }}
             </p>
-            <UButton
-              color="primary"
-              label="Next: Choose Template"
-              icon="i-lucide-arrow-right"
-              disabled
-              title="Template selection lands in the next slice — configure only in this step."
-            />
+            <div class="flex flex-wrap gap-2">
+              <UButton
+                v-if="step > 1"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-arrow-left"
+                label="Back"
+                @click="back"
+              />
+              <UButton
+                v-if="step === 1"
+                color="primary"
+                label="Next: Choose Template"
+                icon="i-lucide-arrow-right"
+                @click="nextFromStep1"
+              />
+              <UButton
+                v-else-if="step === 2"
+                color="primary"
+                label="Next: Review"
+                icon="i-lucide-arrow-right"
+                @click="nextFromStep2"
+              />
+              <template v-else>
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  label="Start another"
+                  @click="startAnother"
+                />
+                <UButton
+                  color="primary"
+                  label="Finish preview"
+                  to="/communications/dashboard"
+                />
+              </template>
+            </div>
           </div>
         </template>
       </UCard>

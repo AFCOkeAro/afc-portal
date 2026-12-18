@@ -7,6 +7,41 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: Record<string, unknown>] }>()
 
+interface PublicBranch {
+  id: string
+  name: string
+}
+const branches = ref<PublicBranch[]>([])
+const branchesLoaded = ref(false)
+const needsBranches = computed(() =>
+  props.questions.some((question: FeedbackQuestion) => question.type === 'branch'),
+)
+const branchItems = computed(() =>
+  branches.value.map((branch: PublicBranch) => ({
+    label: branch.name,
+    value: branch.id,
+  })),
+)
+async function loadBranches(): Promise<void> {
+  if (branchesLoaded.value || !needsBranches.value) return
+  branchesLoaded.value = true
+  try {
+    const response = await fetch('/api/public/branches')
+    if (!response.ok) throw new Error('branches unavailable')
+    const payload = (await response.json()) as { data?: PublicBranch[] }
+    branches.value = Array.isArray(payload.data) ? payload.data : []
+  } catch {
+    branches.value = []
+  }
+}
+watch(
+  needsBranches,
+  (needed: boolean) => {
+    if (needed) void loadBranches()
+  },
+  { immediate: true },
+)
+
 function answerFor(key: string): unknown {
   return props.modelValue[key]
 }
@@ -111,6 +146,21 @@ function multiSelected(key: string, option: string): boolean {
           />
           <span>{{ option }}</span>
         </button>
+      </div>
+      <div v-else-if="question.type === 'branch'">
+        <USelect
+          :model-value="String(answerFor(question.key) ?? '')"
+          :items="branchItems"
+          placeholder="Choose your branch"
+          class="w-full"
+          @update:model-value="setAnswer(question.key, String($event))"
+        />
+        <p
+          v-if="branchesLoaded && branchItems.length === 0"
+          class="mt-1 text-xs text-gray-500"
+        >
+          Branch list unavailable right now.
+        </p>
       </div>
       <div
         v-else-if="question.type === 'checkbox'"

@@ -30,6 +30,7 @@ const typeOptions: Array<{ label: string; value: FeedbackQuestionType }> = [
   { label: 'One choice (tap)', value: 'radio' },
   { label: 'Checkboxes (tap)', value: 'checkbox' },
   { label: 'Stars 1–5 (tap)', value: 'stars' },
+  { label: 'Branch selector (tap)', value: 'branch' },
 ]
 
 function emitQuestions(next: FeedbackQuestion[]): void {
@@ -148,6 +149,12 @@ const builtinTemplates: FeedbackTemplate[] = [
       'Detailed retreat review: punctuality, registration, accommodation, teaching, meals, review, altar call and remarks.',
     builtin: true,
     questions: [
+      {
+        key: 'branch',
+        label: 'Your branch',
+        type: 'branch',
+        required: true,
+      },
       {
         key: 'retreat_punctuality',
         label: 'Punctuality of invitees',

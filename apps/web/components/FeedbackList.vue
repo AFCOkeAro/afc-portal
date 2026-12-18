@@ -19,6 +19,10 @@ const api = useApi()
 
 interface FeedbackRow {
   id: string
+  branch: string | null
+  zone: string | null
+  branch_name: string | null
+  zone_name: string | null
   name: string | null
   message: string | null
   rating: number | null
@@ -219,6 +223,10 @@ onMounted(() => {
         </div>
         <p v-if="row.message" class="mt-1 text-gray-700 dark:text-gray-300">
           {{ row.message }}
+        </p>
+        <p v-if="row.branch_name || row.zone_name" class="mt-1 text-xs text-gray-500">
+          Branch: {{ row.branch_name ?? 'Unassigned' }}
+          <template v-if="row.zone_name"> · Zone: {{ row.zone_name }}</template>
         </p>
         <p v-if="row.contact" class="mt-1 text-xs text-gray-500">
           Contact: {{ row.contact }}

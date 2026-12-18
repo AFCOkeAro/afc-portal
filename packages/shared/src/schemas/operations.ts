@@ -445,6 +445,7 @@ export const FEEDBACK_QUESTION_TYPES = [
   'radio',
   'checkbox',
   'stars',
+  'branch',
 ] as const
 
 export type FeedbackQuestionType = (typeof FEEDBACK_QUESTION_TYPES)[number]
