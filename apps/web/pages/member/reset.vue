@@ -19,6 +19,7 @@ const token = computed(() => {
   const value = route.query.token
   return typeof value === 'string' ? value.trim() : ''
 })
+const isStaffLink = computed(() => route.query.staff === '1')
 const hasToken = computed(() => token.value.length > 0)
 
 const password = ref('')
@@ -42,7 +43,9 @@ async function submit() {
       token: token.value,
       password: password.value,
     })
-    await navigateTo('/login?reset=1', { replace: true })
+    await navigateTo(isStaffLink.value ? '/staff/login?reset=1' : '/login?reset=1', {
+      replace: true,
+    })
   } catch (cause) {
     errorMessage.value =
       cause instanceof ApiRequestError
@@ -56,9 +59,15 @@ async function submit() {
 
 <template>
   <UCard>
-    <h2 class="text-base font-semibold">Set your member password</h2>
+    <h2 class="text-base font-semibold">
+      {{ isStaffLink ? 'Set your staff password' : 'Set your member password' }}
+    </h2>
     <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-      Choose the password you will use to sign in to the member portal.
+      {{
+        isStaffLink
+          ? 'Choose the password you will use to sign in to the staff portal.'
+          : 'Choose the password you will use to sign in to the member portal.'
+      }}
     </p>
 
     <template v-if="hasToken">
@@ -117,7 +126,10 @@ async function submit() {
     />
 
     <p class="mt-6 text-sm text-gray-500">
-      <NuxtLink to="/member/forgot" class="text-primary">
+      <NuxtLink
+        :to="isStaffLink ? '/staff/forgot' : '/member/forgot'"
+        class="text-primary"
+      >
         Request a new set-password link
       </NuxtLink>
     </p>

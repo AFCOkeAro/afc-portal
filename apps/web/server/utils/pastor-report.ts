@@ -43,6 +43,7 @@ export interface PastorReportData {
   attendanceDays: number
   blessingsYtd: number | null
   visitorsYtd: number | null
+  scopeLabel?: string | null
 }
 
 function lagosToday(now: Date): string {
@@ -94,10 +95,16 @@ export async function collectReportBirthdays(
   token: string,
   from: string,
   to: string,
+  branchIds: string[] | null = null,
 ): Promise<CelebrationLine[]> {
+  if (branchIds && branchIds.length === 0) return []
   const people = await fetchAll<Record<string, unknown>>(event, token, '/items/people', {
     filter: {
-      _and: [{ status: { _eq: 'active' } }, { date_of_birth: { _nnull: true } }],
+      _and: [
+        { status: { _eq: 'active' } },
+        { date_of_birth: { _nnull: true } },
+        ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+      ],
     },
     fields: 'id,first_name,last_name,preferred_name,date_of_birth,branch',
   })
@@ -129,14 +136,21 @@ export async function collectReportAnniversaries(
   token: string,
   from: string,
   to: string,
+  branchIds: string[] | null = null,
 ): Promise<CelebrationLine[]> {
   const lines: CelebrationLine[] = []
+  if (branchIds && branchIds.length === 0) return lines
   const cases = await fetchAll<Record<string, unknown>>(
     event,
     token,
     '/items/marriage_cases',
     {
-      filter: { wedding_date: { _nnull: true } },
+      filter: {
+        _and: [
+          { wedding_date: { _nnull: true } },
+          ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+        ],
+      },
       fields: 'id,brother_person,sister_person,wedding_date,branch',
       meta: 'filter_count',
     },
@@ -183,7 +197,12 @@ export async function collectReportAnniversaries(
     token,
     '/items/households',
     {
-      filter: { wedding_date: { _nnull: true } },
+      filter: {
+        _and: [
+          { wedding_date: { _nnull: true } },
+          ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+        ],
+      },
       fields: 'id,name,wedding_date,branch',
       meta: 'filter_count',
     },
@@ -225,6 +244,7 @@ export async function collectYtdStats(
   event: H3Event,
   token: string,
   today: string,
+  branchIds: string[] | null = null,
 ): Promise<{
   avgAttendance: number | null
   attendanceDays: number
@@ -234,6 +254,14 @@ export async function collectYtdStats(
   const from = trailing12mStart(today)
   let avgAttendance: number | null = null
   let attendanceDays = 0
+  if (branchIds && branchIds.length === 0) {
+    return {
+      avgAttendance: null,
+      attendanceDays: 0,
+      blessingsYtd: 0,
+      visitorsYtd: 0,
+    }
+  }
   try {
     const sessions = await fetchAll<Record<string, unknown>>(
       event,
@@ -241,7 +269,11 @@ export async function collectYtdStats(
       '/items/attendance_sessions',
       {
         filter: {
-          _and: [{ session_date: { _gte: from } }, { session_date: { _lte: today } }],
+          _and: [
+            { session_date: { _gte: from } },
+            { session_date: { _lte: today } },
+            ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+          ],
         },
         fields: 'session_date,headcount_total',
         meta: 'filter_count',
@@ -268,7 +300,12 @@ export async function collectYtdStats(
       token,
       '/items/blessings',
       {
-        filter: { service_date: { _gte: from } },
+        filter: {
+          _and: [
+            { service_date: { _gte: from } },
+            ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+          ],
+        },
         fields: 'count',
         meta: 'filter_count',
       },
@@ -286,7 +323,12 @@ export async function collectYtdStats(
         accessToken: token,
         query: {
           aggregate: { count: '*' },
-          filter: { created_at: { _gte: `${from}T00:00:00Z` } },
+          filter: {
+            _and: [
+              { created_at: { _gte: `${from}T00:00:00Z` } },
+              ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+            ],
+          },
         },
       },
     )
@@ -303,16 +345,27 @@ export async function buildPastorReport(
   token: string,
   kind: PastorReportKind,
   now: Date = new Date(),
+  scope: { branchIds?: string[] | null; label?: string | null } = {},
 ): Promise<PastorReportData> {
   const today = lagosToday(now)
   const from = today
   const to = kind === 'weekly' ? addDaysISO(today, 6) : today
+  const branchIds = scope.branchIds ?? null
   const [birthdays, anniversaries, stats] = await Promise.all([
-    collectReportBirthdays(event, token, from, to).catch(() => []),
-    collectReportAnniversaries(event, token, from, to).catch(() => []),
-    collectYtdStats(event, token, today),
+    collectReportBirthdays(event, token, from, to, branchIds).catch(() => []),
+    collectReportAnniversaries(event, token, from, to, branchIds).catch(() => []),
+    collectYtdStats(event, token, today, branchIds),
   ])
-  return { kind, today, from, to, birthdays, anniversaries, ...stats }
+  return {
+    kind,
+    today,
+    from,
+    to,
+    birthdays,
+    anniversaries,
+    ...stats,
+    scopeLabel: scope.label ?? null,
+  }
 }
 
 function fmtDay(iso: string): string {
@@ -352,6 +405,7 @@ export function renderPastorReport(report: PastorReportData): string {
   const head = weekly
     ? `🙏 Weekly celebrations — ${fmtDay(report.from)} to ${fmtDay(report.to)}`
     : `🙏 Today's celebrations — ${fmtDay(report.today)}`
+  const scopeLine = report.scopeLabel ? `📍 ${report.scopeLabel}` : null
   const stats = [
     `Average attendance (last 12 months, per service day): ${
       report.avgAttendance === null
@@ -370,6 +424,7 @@ export function renderPastorReport(report: PastorReportData): string {
       : 'No celebrations in this window — thank God for the church family.'
   return [
     head,
+    ...(scopeLine ? [scopeLine] : []),
     '',
     celebrationBlock(
       '🎂 Birthdays',

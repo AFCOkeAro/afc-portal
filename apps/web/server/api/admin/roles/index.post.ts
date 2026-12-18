@@ -78,6 +78,7 @@ export default defineEventHandler(async (event) => {
         'first_name',
         'last_name',
         'staff_role',
+        'staff_roles',
         'status',
         'role',
         'branch',

@@ -61,6 +61,6 @@ export async function sendAccountSetupLink(
   await sendMemberPasswordResetEmail(event, {
     to: input.email,
     firstName: input.firstName,
-    resetUrl: `${siteUrl}/member/reset?token=${token}`,
+    resetUrl: `${siteUrl}/member/reset?token=${token}&staff=1`,
   })
 }

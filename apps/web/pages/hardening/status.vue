@@ -53,6 +53,7 @@ interface TelegramStatus {
   configured: boolean
   tokenSet: boolean
   pastorCount: number
+  profileCount?: number
   hasOpsChat: boolean
   destinationCount: number
   destinationHint: string | null
@@ -69,14 +70,31 @@ const { data: telegramStatus, refresh: refreshTelegram } = await useAsyncData(
 const telegramSending = ref(false)
 const telegramTestResult = ref<string | null>(null)
 const telegramTestError = ref<string | null>(null)
+const telegramTestFailures = ref<
+  Array<{ label?: string; chatHint?: string; error?: string }>
+>([])
+const telegramFailureText = computed(() =>
+  telegramTestFailures.value
+    .map(
+      (f: { label?: string; chatHint?: string; error?: string }) =>
+        `${f.label ?? 'Recipient'} (${f.chatHint ?? 'chat'}) — ${f.error ?? 'failed'}`,
+    )
+    .join(' · '),
+)
 async function sendTelegramTest(): Promise<void> {
   telegramSending.value = true
   telegramTestResult.value = null
   telegramTestError.value = null
+  telegramTestFailures.value = []
   try {
-    const res = await api.post<{ data: { sent: number; failed: number } }>(
-      '/api/admin/telegram-test',
-    )
+    const res = await api.post<{
+      data: {
+        sent: number
+        failed: number
+        failures?: Array<{ label?: string; chatHint?: string; error?: string }>
+      }
+    }>('/api/admin/telegram-test')
+    telegramTestFailures.value = res.data.failures ?? []
     telegramTestResult.value =
       `Test sent to ${res.data.sent} chat(s)` +
       (res.data.failed > 0 ? `, ${res.data.failed} failed` : '') +
@@ -306,14 +324,18 @@ async function pauseAll(): Promise<void> {
           next-7-days celebrations edition). The bot token and chat ids live in the server
           environment only — never type them into this page.
         </p>
-        <div v-if="telegramStatus" class="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+        <div v-if="telegramStatus" class="mt-3 grid gap-2 text-sm sm:grid-cols-4">
           <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
             <p class="font-bold">{{ telegramStatus.tokenSet ? 'Set' : 'Missing' }}</p>
             <p class="text-xs text-gray-500">Bot token (NUXT_TELEGRAM_BOT_TOKEN)</p>
           </div>
           <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+            <p class="font-bold tabular-nums">{{ telegramStatus.profileCount ?? 0 }}</p>
+            <p class="text-xs text-gray-500">Profile chat ids (scoped report)</p>
+          </div>
+          <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
             <p class="font-bold tabular-nums">{{ telegramStatus.pastorCount }}</p>
-            <p class="text-xs text-gray-500">Pastor chat ids configured</p>
+            <p class="text-xs text-gray-500">Env chat ids (legacy, all branches)</p>
           </div>
           <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
             <p class="font-bold">{{ telegramStatus.hasOpsChat ? 'Yes' : 'No' }}</p>
@@ -326,17 +348,19 @@ async function pauseAll(): Promise<void> {
         >
           <li>
             In Telegram, message <strong>@BotFather</strong> → <code>/newbot</code> → copy
-            the token.
+            the token; set it as <code>NUXT_TELEGRAM_BOT_TOKEN</code> in
+            <code>/etc/afc-telegram.env</code> on the server.
           </li>
           <li>
-            Each pastor opens the bot and sends <code>/start</code>, then reads their chat
-            id from <code>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code>.
+            The pastor opens the bot and sends <code>/start</code>, then reads their
+            numeric chat id from
+            <code>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code>.
           </li>
           <li>
-            On the server add <code>NUXT_TELEGRAM_BOT_TOKEN</code> and
-            <code>NUXT_TELEGRAM_PASTOR_CHAT_IDS</code> (comma-separated ids) to the web
-            environment, create <code>/etc/afc-telegram.env</code> on CT106, and recreate
-            the web container.
+            Open the person's profile in People → paste the
+            <strong>Telegram chat id</strong>
+            and save it. Reports then go only to their branch, zone or area based on their
+            leadership placement (or home branch).
           </li>
         </ol>
         <UAlert
@@ -350,9 +374,17 @@ async function pauseAll(): Promise<void> {
         <UAlert
           v-if="telegramTestResult"
           class="mt-3"
-          color="success"
+          :color="telegramTestFailures.length > 0 ? 'warning' : 'success'"
           variant="subtle"
           :description="telegramTestResult"
+        />
+        <UAlert
+          v-if="telegramTestFailures.length > 0"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          title="Telegram delivery failures"
+          :description="telegramFailureText"
         />
         <div class="mt-3 flex gap-2">
           <UButton

@@ -31,6 +31,33 @@ export default defineEventHandler(async (event) => {
 
   const body = (await readBody(event)) as Record<string, unknown>
 
+  if (
+    Object.keys(body).length === 1 &&
+    Object.prototype.hasOwnProperty.call(body, 'telegram_chat_id')
+  ) {
+    const raw = body.telegram_chat_id
+    const value = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null
+    if (value !== null && !/^-?\d{6,20}$/.test(value)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage:
+          'Enter a valid Telegram chat id (digits, e.g. 123456789 or -1001234567890)',
+        data: {
+          code: 'validation_error',
+          fields: { telegram_chat_id: 'Invalid Telegram chat id' },
+        },
+      })
+    }
+    const updated = await updateItem<Record<string, unknown>>(
+      event,
+      scope,
+      'people',
+      id,
+      { telegram_chat_id: value },
+    )
+    return { data: updated }
+  }
+
   const PERSON_STATUS_VALUES = [
     'active',
     'archived',

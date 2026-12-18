@@ -299,6 +299,8 @@ export interface Person {
   email_verified_at?: string | null
   /** WhatsApp delivery receipt reached this number. Null = unverified. */
   phone_verified_at?: string | null
+  /** Telegram personal chat id for scoped pastor reports (Dec 2026). */
+  telegram_chat_id?: string | null
   /** Membership profile (AFC-1355). Optional on old rows. */
   alternate_phone?: string | null
   address_house_number?: string | null

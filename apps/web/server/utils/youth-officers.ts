@@ -65,6 +65,8 @@ export async function fetchAllOfficers(
     .filter((row) => {
       if (scope.areaId && row.area && String(row.area) !== scope.areaId) return false
       if (scope.isArea) return true
+      if (row.scope_level === 'area' && scope.areaId && String(row.area) === scope.areaId)
+        return true
       const branch = row.branch ? String(row.branch) : ''
       const zone = row.zone ? String(row.zone) : ''
       if (row.scope_level === 'zone') return zoneSet.has(zone)

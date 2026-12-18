@@ -12,6 +12,8 @@ import {
 } from '@afc/shared'
 import { grantsForRole } from '@afc/shared/role-matrix'
 import { DirectusAuthError, directusFetch } from './directus'
+import { directusAdminToken } from './directus-admin'
+import { resolvePersonScopeHints } from './person-scope'
 import type { PortalScope } from './portal'
 import { createItem, throwStoreUnavailable } from './portal'
 
@@ -253,10 +255,29 @@ export async function resolveImpersonationTarget(
         ),
       ),
     ]
-    const targetIsAreaWide =
-      (target.staff_role === 'super_admin' || target.staff_role === 'area_admin') &&
+    let targetAreaId = target.area
+    if (
+      target.person &&
+      !targetAreaId &&
       targetBranchIds.length === 0 &&
       targetZoneIds.length === 0
+    ) {
+      const adminToken = await directusAdminToken(event).catch(() => scope.token)
+      const hints = await resolvePersonScopeHints(event, adminToken, target.person).catch(
+        () => ({ areaId: null, zoneId: null, branchId: null, level: null }),
+      )
+      if (hints.areaId) targetAreaId = hints.areaId
+      if (hints.zoneId && !targetZoneIds.includes(hints.zoneId))
+        targetZoneIds.push(hints.zoneId)
+      if (hints.branchId && !targetBranchIds.includes(hints.branchId)) {
+        targetBranchIds.push(hints.branchId)
+      }
+    }
+    const targetIsAreaWide =
+      ((target.staff_role === 'super_admin' || target.staff_role === 'area_admin') &&
+        targetBranchIds.length === 0 &&
+        targetZoneIds.length === 0) ||
+      Boolean(targetAreaId && targetBranchIds.length === 0 && targetZoneIds.length === 0)
     // A branch-scoped target proves membership through its single zone; an
     // area-wide target has no zone and only an area actor may reach it.
     let targetZoneId: string | null = target.zone ?? targetZoneIds[0] ?? null
@@ -281,7 +302,7 @@ export async function resolveImpersonationTarget(
         branchIds: targetBranchIds,
         departmentIds: target.department_ids ?? [],
         personId: target.person,
-        areaId: target.area,
+        areaId: targetAreaId,
         zoneId: target.zone,
         zoneIds: targetZoneIds,
       },

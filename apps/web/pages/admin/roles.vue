@@ -35,7 +35,7 @@ const tab = ref<TabId>('people')
 const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'people', label: 'Assign access', icon: 'i-lucide-user-cog' },
   { id: 'roles', label: 'Roles & permissions', icon: 'i-lucide-shield-check' },
-  { id: 'reference', label: 'Modules, bundles & managers', icon: 'i-lucide-layout-grid' },
+  { id: 'reference', label: 'Bundles & modules', icon: 'i-lucide-layout-grid' },
 ]
 interface ManagerModule {
   key: string
@@ -239,6 +239,8 @@ const selectedRole = computed(
 
 function selectRole(id: string): void {
   selectedRoleId.value = id
+  renameRoleName.value = selectedRole.value?.name ?? ''
+  renameError.value = ''
   void loadRolePermissions()
 }
 const rolePermissions = ref<RolePermission[]>([])
@@ -250,6 +252,11 @@ const newRole = ref({ name: '', description: '' })
 const newRoleError = ref('')
 const permForm = ref({ collection: '', action: 'read', filter: '' })
 const permFormError = ref('')
+const renameRoleName = ref('')
+const renamingRole = ref(false)
+const renameError = ref('')
+const permTableRef = ref<HTMLElement | null>(null)
+const showTechnicalReference = ref(false)
 
 const grantOf = (collection: string, action: string): RolePermission | undefined =>
   rolePermissions.value.find(
@@ -275,23 +282,43 @@ async function refreshPermissions(): Promise<void> {
   await loadRolePermissions()
 }
 
-async function loadRolePermissions(): Promise<void> {
+async function loadRolePermissions(silent = false): Promise<void> {
   if (selectedRoleId.value === '') {
     rolePermissions.value = []
     return
   }
-  rolePermsPending.value = true
+  if (!silent) rolePermsPending.value = true
   try {
     const res = await api.get<{ data: RolePermission[] }>(
       `/api/admin/roles/${selectedRoleId.value}/permissions`,
     )
     rolePermissions.value = res.data
-    permForm.value.collection = collections.value[0] ?? ''
+    if (!collections.value.includes(permForm.value.collection)) {
+      permForm.value.collection = collections.value[0] ?? ''
+    }
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not load permissions'
   } finally {
-    rolePermsPending.value = false
+    if (!silent) rolePermsPending.value = false
+  }
+}
+
+async function renameRole(): Promise<void> {
+  const role = selectedRole.value
+  if (!role || role.builtIn) return
+  renameError.value = ''
+  renamingRole.value = true
+  try {
+    await api.patch(`/api/admin/roles/${role.id}`, { name: renameRoleName.value.trim() })
+    await reloadAll()
+    renameRoleName.value =
+      roles.value.find((entry: AdminRole) => entry.id === role.id)?.name ?? ''
+  } catch (cause) {
+    renameError.value =
+      (cause as { message?: string }).message ?? 'Could not rename the role'
+  } finally {
+    renamingRole.value = false
   }
 }
 
@@ -315,6 +342,8 @@ async function togglePermission(collection: string, action: string): Promise<voi
   const role = selectedRole.value
   if (!role || (role.builtIn && !isSuperAdmin.value)) return
   actionError.value = ''
+  const scrollY = import.meta.client ? window.scrollY : 0
+  const scrollLeft = permTableRef.value?.scrollLeft ?? 0
   try {
     const entry = grantOf(collection, action)
     if (entry?.granted) {
@@ -330,7 +359,12 @@ async function togglePermission(collection: string, action: string): Promise<voi
       // Grant (built-ins included for super admins; revokes are honoured first server-side).
       await api.post(`/api/admin/roles/${role.id}/permissions`, { collection, action })
     }
-    await loadRolePermissions()
+    await loadRolePermissions(true)
+    await nextTick()
+    if (import.meta.client) {
+      window.scrollTo({ top: scrollY })
+      if (permTableRef.value) permTableRef.value.scrollLeft = scrollLeft
+    }
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not update the permission'
@@ -354,6 +388,8 @@ async function addPermission(): Promise<void> {
       return
     }
   }
+  const scrollY = import.meta.client ? window.scrollY : 0
+  const scrollLeft = permTableRef.value?.scrollLeft ?? 0
   try {
     await api.post(`/api/admin/roles/${selectedRoleId.value}/permissions`, {
       collection: permForm.value.collection,
@@ -361,7 +397,12 @@ async function addPermission(): Promise<void> {
       ...(filter === undefined ? {} : { filter }),
     })
     permForm.value.filter = ''
-    await loadRolePermissions()
+    await loadRolePermissions(true)
+    await nextTick()
+    if (import.meta.client) {
+      window.scrollTo({ top: scrollY })
+      if (permTableRef.value) permTableRef.value.scrollLeft = scrollLeft
+    }
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not add the permission'
@@ -891,8 +932,33 @@ if (tab.value === 'people') void ensurePeopleLookups()
         :description="actionError"
       />
 
+      <UCard v-if="tab === 'reference'" class="mb-4">
+        <template #header>
+          <h2 class="font-semibold">Start with a bundle</h2>
+        </template>
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          A <strong>bundle</strong> is a ready-made access pack. Pick the bundle that
+          matches the person's work and click <strong>Assign people</strong> — then choose
+          the person and their branch/zone coverage. Modules and module managers are
+          technical details and are hidden below until you need them.
+        </p>
+        <UButton
+          class="mt-3"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          :icon="showTechnicalReference ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          :label="
+            showTechnicalReference
+              ? 'Hide modules & module managers'
+              : 'Show modules & module managers (advanced)'
+          "
+          @click="showTechnicalReference = !showTechnicalReference"
+        />
+      </UCard>
+
       <!-- MODULES -->
-      <UCard v-if="tab === 'reference'">
+      <UCard v-if="tab === 'reference' && showTechnicalReference">
         <template #header>
           <h2 class="font-semibold">Modules</h2>
           <p class="mt-1 text-sm text-gray-500">
@@ -986,7 +1052,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
       </div>
 
       <!-- MODULE MANAGERS -->
-      <UCard v-if="tab === 'reference'">
+      <UCard v-if="tab === 'reference' && showTechnicalReference" class="mt-4">
         <template #header>
           <h2 class="font-semibold">Module managers</h2>
           <p class="mt-1 text-sm text-gray-500">
@@ -1078,6 +1144,32 @@ if (tab.value === 'people') void ensurePeopleLookups()
             </li>
           </ul>
           <div
+            v-if="selectedRole && !selectedRole.builtIn && canManageRoles"
+            class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"
+          >
+            <h3 class="text-sm font-semibold">Rename custom role</h3>
+            <UInput
+              v-model="renameRoleName"
+              class="mt-2 w-full"
+              aria-label="New role name"
+            />
+            <p v-if="renameError !== ''" class="mt-1 text-xs text-red-600">
+              {{ renameError }}
+            </p>
+            <UButton
+              class="mt-2"
+              size="xs"
+              icon="i-lucide-pencil"
+              label="Rename role"
+              :loading="renamingRole"
+              @click="renameRole()"
+            />
+            <p class="mt-1 text-xs text-gray-500">
+              Built-in role names are fixed in code; custom roles can be renamed. Users
+              holding the role are updated automatically.
+            </p>
+          </div>
+          <div
             v-if="canManageRoles"
             class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"
           >
@@ -1149,7 +1241,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
               class="size-6 animate-spin text-gray-400"
             />
           </div>
-          <div v-else class="overflow-x-auto">
+          <div v-else ref="permTableRef" class="overflow-x-auto">
             <table class="min-w-full text-sm">
               <thead>
                 <tr class="text-left text-xs uppercase tracking-wide text-gray-500">

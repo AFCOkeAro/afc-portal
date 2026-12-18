@@ -49,6 +49,7 @@ const PERSON_FIELDS = [
   'conference_status_updated_at',
   'email_verified_at',
   'phone_verified_at',
+  'telegram_chat_id',
   'alternate_phone',
   'address_house_number',
   'address_street',

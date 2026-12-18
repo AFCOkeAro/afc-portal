@@ -4,6 +4,7 @@ import {
   telegramConfigFromRuntime,
   telegramDestinations,
 } from '../../utils/telegram'
+import { loadTelegramRecipients } from '../../utils/telegram-recipients'
 
 /**
  * GET /api/admin/telegram-status — is the Telegram pastor-report transport
@@ -21,15 +22,25 @@ export default defineEventHandler(async (event) => {
       data: { code: 'forbidden' },
     })
   }
-  const cfg = telegramConfigFromRuntime(useRuntimeConfig(event))
+  const config = useRuntimeConfig(event)
+  const cfg = telegramConfigFromRuntime(config)
+  const serverToken = String(config.directusServerToken ?? '')
+  let profileRecipients: number
+  try {
+    const recipients = await loadTelegramRecipients(event, serverToken, cfg)
+    profileRecipients = recipients.filter((r) => r.source === 'profile').length
+  } catch {
+    profileRecipients = 0
+  }
   const destinations = telegramDestinations(cfg)
   return {
     data: {
-      configured: telegramConfigured(cfg),
+      configured: telegramConfigured(cfg, profileRecipients),
       tokenSet: cfg.token.length > 0,
       pastorCount: cfg.pastorChatIds.length,
+      profileCount: profileRecipients,
       hasOpsChat: cfg.chatId.length > 0,
-      destinationCount: destinations.length,
+      destinationCount: Math.max(destinations.length, profileRecipients),
       destinationHint:
         destinations.length > 0
           ? `…${(destinations[destinations.length - 1] ?? '').slice(-4)}`
