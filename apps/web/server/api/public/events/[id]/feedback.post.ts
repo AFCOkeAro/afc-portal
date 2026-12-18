@@ -162,7 +162,7 @@ export default defineEventHandler(async (event) => {
     branch,
     zone,
     name: form.name?.trim() || linkedName,
-    message: form.message.trim(),
+    message: form.message?.trim() || null,
     rating: form.rating ?? null,
     contact: form.contact?.trim() || null,
     answers: Object.keys(answers).length > 0 ? answers : null,

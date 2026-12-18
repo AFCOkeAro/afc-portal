@@ -2,6 +2,7 @@
 import { COLLECTIONS } from '@afc/shared'
 import type { TriggerChainView } from '~/components/WorkflowTriggerChain.vue'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import { SAMPLE_TRIGGER_CHAIN } from '~/utils/workflow-sample'
 
 /**
  * Workflow trigger-chain preview (AFC-868, sample: Upon Joining a Group).
@@ -192,7 +193,19 @@ async function saveStep(): Promise<void> {
           Preview from {{ anchorDay }} — weekday pills shift with the anchor and the Lagos
           quiet-hours rule. Not a scheduled run. Steps edit in place below.
         </p>
-        <WorkflowTriggerChain :chain="chain" />
+        <template v-if="chain.nodes.length > 0">
+          <WorkflowTriggerChain :chain="chain" />
+        </template>
+        <template v-else>
+          <UAlert
+            class="mb-4"
+            color="info"
+            variant="subtle"
+            title="Sample workflow preview"
+            description="This journey has no configured steps yet. Here is the sample trigger-chain layout — purple trigger pill, dotted spine and wait-then-send cards. Add steps in the Builder to replace the sample with live configuration."
+          />
+          <WorkflowTriggerChain :chain="SAMPLE_TRIGGER_CHAIN" />
+        </template>
         <div
           v-if="canEditChain"
           class="mt-4 border-t border-gray-100 pt-4 dark:border-gray-800"

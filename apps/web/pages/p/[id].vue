@@ -118,14 +118,6 @@ const feedback = ref({
 const feedbackAnswers = ref<Record<string, unknown>>({})
 const feedbackQuestions = computed(() => event.value?.feedback_questions ?? [])
 
-function toggleMulti(key: string, option: string): void {
-  const current = Array.isArray(feedbackAnswers.value[key])
-    ? (feedbackAnswers.value[key] as string[])
-    : []
-  feedbackAnswers.value[key] = current.includes(option)
-    ? current.filter((o) => o !== option)
-    : [...current, option]
-}
 const feedbackSaving = ref(false)
 const feedbackError = ref('')
 const feedbackDone = ref(false)
@@ -174,9 +166,29 @@ async function submitTestimony(): Promise<void> {
   }
 }
 
+function feedbackAnswerFilled(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'boolean') return true
+  return value !== null && value !== undefined && String(value).trim() !== ''
+}
+
 async function submitFeedback(): Promise<void> {
-  if (feedback.value.message.trim() === '') {
-    feedbackError.value = 'Tell us what stood out before sending.'
+  const missing = feedbackQuestions.value.filter(
+    (question: { key: string; label: string; required?: boolean }) =>
+      question.required === true &&
+      !feedbackAnswerFilled(feedbackAnswers.value[question.key]),
+  )
+  if (missing.length > 0) {
+    feedbackError.value = `Please answer: ${missing.map((question: { label: string }) => question.label).join(', ')}.`
+    return
+  }
+  const hasAnswers = Object.values(feedbackAnswers.value).some(feedbackAnswerFilled)
+  if (
+    feedback.value.rating === 0 &&
+    feedback.value.message.trim() === '' &&
+    !hasAnswers
+  ) {
+    feedbackError.value = 'Tap a star rating or add a comment before sending.'
     return
   }
   feedbackSaving.value = true
@@ -380,108 +392,50 @@ function formatDate(value: string | null): string {
         <p v-if="feedbackDone" class="mt-2 text-sm text-green-700">
           Thank you — your words have been shared with the organisers.
         </p>
-        <div v-else class="mt-3 space-y-3">
+        <div v-else class="mt-3 space-y-4">
           <UFormField label="Your name (optional)">
             <UInput v-model="feedback.name" placeholder="e.g. Adaeze" class="w-full" />
           </UFormField>
-          <UFormField label="What stood out?" required>
-            <UTextarea
-              v-model="feedback.message"
-              placeholder="The choir lifted the whole hall…"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Rating (optional)">
-            <div class="flex gap-1" role="radiogroup" aria-label="Rating">
+          <UFormField label="How was it overall?">
+            <div
+              class="flex flex-wrap items-center gap-1"
+              role="radiogroup"
+              aria-label="Overall rating"
+            >
               <button
                 v-for="star in [1, 2, 3, 4, 5]"
                 :key="star"
                 type="button"
-                class="text-2xl"
+                class="rounded-md p-1 text-3xl leading-none transition hover:scale-110"
                 :class="
                   star <= feedback.rating
                     ? 'text-amber-500'
                     : 'text-gray-300 dark:text-gray-600'
                 "
-                :aria-label="`Rate ${star} of 5`"
+                :aria-label="`Rate ${star} out of 5`"
                 :aria-pressed="feedback.rating === star"
                 @click="feedback.rating = star"
               >
                 ★
               </button>
+              <span class="ml-1 text-xs text-gray-500">
+                {{ feedback.rating ? `${feedback.rating}/5` : 'Tap a star' }}
+              </span>
             </div>
           </UFormField>
-          <div v-for="question in feedbackQuestions" :key="question.key">
-            <UFormField :label="question.label" :required="question.required === true">
-              <UInput
-                v-if="question.type === 'text'"
-                :model-value="String(feedbackAnswers[question.key] ?? '')"
-                class="w-full"
-                @update:model-value="feedbackAnswers[question.key] = String($event)"
-              />
-              <UTextarea
-                v-else-if="question.type === 'textarea'"
-                :model-value="String(feedbackAnswers[question.key] ?? '')"
-                class="w-full"
-                @update:model-value="feedbackAnswers[question.key] = String($event)"
-              />
-              <div
-                v-else-if="question.type === 'stars'"
-                class="flex gap-1"
-                role="radiogroup"
-                :aria-label="question.label"
-              >
-                <button
-                  v-for="star in [1, 2, 3, 4, 5]"
-                  :key="star"
-                  type="button"
-                  class="text-2xl"
-                  :class="
-                    star <= Number(feedbackAnswers[question.key] ?? 0)
-                      ? 'text-amber-500'
-                      : 'text-gray-300 dark:text-gray-600'
-                  "
-                  :aria-label="`Rate ${star} of 5`"
-                  :aria-pressed="Number(feedbackAnswers[question.key] ?? 0) === star"
-                  @click="feedbackAnswers[question.key] = star"
-                >
-                  ★
-                </button>
-              </div>
-              <div v-else-if="question.type === 'radio'" class="space-y-1">
-                <label
-                  v-for="option in question.options ?? []"
-                  :key="option"
-                  class="flex items-center gap-2 text-sm"
-                >
-                  <input
-                    type="radio"
-                    :name="`fb-${question.key}`"
-                    :checked="feedbackAnswers[question.key] === option"
-                    @change="feedbackAnswers[question.key] = option"
-                  />
-                  {{ option }}
-                </label>
-              </div>
-              <div v-else-if="question.type === 'checkbox'" class="space-y-1">
-                <label
-                  v-for="option in question.options ?? []"
-                  :key="option"
-                  class="flex items-center gap-2 text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="
-                      Array.isArray(feedbackAnswers[question.key]) &&
-                      (feedbackAnswers[question.key] as string[]).includes(option)
-                    "
-                    @change="toggleMulti(question.key, option)"
-                  />
-                  {{ option }}
-                </label>
-              </div>
-            </UFormField>
-          </div>
+          <FeedbackQuestionsInput
+            v-if="feedbackQuestions.length > 0"
+            v-model="feedbackAnswers"
+            :questions="feedbackQuestions"
+          />
+          <UFormField label="What could have been better? (optional)">
+            <UTextarea
+              v-model="feedback.message"
+              placeholder="Share a short note…"
+              class="w-full"
+              :rows="3"
+            />
+          </UFormField>
           <UFormField
             label="Ticket code (optional)"
             hint="Add your ticket code if you would like your feedback linked to your registration."

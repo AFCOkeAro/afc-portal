@@ -5,11 +5,17 @@ import { initiativeToken } from '../../utils/youth-initiatives'
 export default defineEventHandler(async (event) => {
   const token = await initiativeToken(event)
   const res = await directusFetch<{
-    data: Array<{ id: string; month: string; theme: string | null; status: string }>
+    data: Array<{
+      id: string
+      month: string
+      theme: string | null
+      status: string
+      feedback_questions?: unknown
+    }>
   }>(event, '/items/youth_mindshift_months', {
     accessToken: token,
     query: {
-      fields: 'id,month,theme,status',
+      fields: 'id,month,theme,status,feedback_questions',
       sort: '-month',
       limit: 24,
     },
@@ -20,6 +26,9 @@ export default defineEventHandler(async (event) => {
       month: String(row.month ?? '').slice(0, 10),
       theme: row.theme ?? null,
       status: row.status ?? 'planned',
+      feedback_questions: Array.isArray(row.feedback_questions)
+        ? row.feedback_questions
+        : [],
     })),
   }
 })

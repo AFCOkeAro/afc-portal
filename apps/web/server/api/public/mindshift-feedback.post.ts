@@ -22,6 +22,12 @@ const schema = z.object({
     .optional()
     .or(z.literal(''))
     .transform((v) => (v ? v : null)),
+  answers: z
+    .record(
+      z.string(),
+      z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+    )
+    .optional(),
   turnstile_token: z.string().optional(),
 })
 
@@ -67,17 +73,30 @@ export default defineEventHandler(async (event) => {
   const form = parsed.data
   await verifyTurnstileIfConfigured(event, raw, 'mindshift-feedback')
   const token = await directusAdminToken(event)
-  const monthRes = await directusFetch<{ data: { id: string } | null }>(
-    event,
-    `/items/youth_mindshift_months/${form.month}`,
-    { accessToken: token, query: { fields: 'id' } },
-  ).catch(() => ({ data: null }))
+  const monthRes = await directusFetch<{
+    data: { id: string; feedback_questions?: unknown } | null
+  }>(event, `/items/youth_mindshift_months/${form.month}`, {
+    accessToken: token,
+    query: { fields: 'id,feedback_questions' },
+  }).catch(() => ({ data: null }))
   if (!monthRes.data?.id) {
     throw createError({
       statusCode: 404,
       statusMessage: 'That MINDShift month was not found',
       data: { code: 'not_found' },
     })
+  }
+  const allowedKeys = new Set(
+    (Array.isArray(monthRes.data.feedback_questions)
+      ? (monthRes.data.feedback_questions as Array<Record<string, unknown>>)
+      : []
+    )
+      .map((question) => String(question.key ?? ''))
+      .filter(Boolean),
+  )
+  const answers: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(form.answers ?? {})) {
+    if (allowedKeys.has(key)) answers[key] = value
   }
   try {
     const created = await directusFetch<{ data: { id: string } }>(
@@ -91,6 +110,7 @@ export default defineEventHandler(async (event) => {
           respondent_name: form.respondent_name,
           rating: form.rating,
           comment: form.comment,
+          answers: Object.keys(answers).length > 0 ? answers : null,
           source: 'public',
           created_at: new Date().toISOString(),
         },

@@ -3,6 +3,7 @@ import { COLLECTIONS, TASK_TEMPLATES, expandTaskTemplate } from '@afc/shared'
 import type { TriggerChainView } from '~/components/WorkflowTriggerChain.vue'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import WorkflowTriggerChain from '~/components/WorkflowTriggerChain.vue'
+import { SAMPLE_TRIGGER_CHAIN } from '~/utils/workflow-sample'
 
 /**
  * Automations studio — one page over the three existing automation
@@ -646,7 +647,19 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
               class="size-6 animate-spin text-gray-400"
             />
           </div>
-          <WorkflowTriggerChain v-else-if="chain" :chain="chain" />
+          <template v-else-if="chain">
+            <UAlert
+              v-if="chain.nodes.length === 0"
+              class="mb-4"
+              color="info"
+              variant="subtle"
+              title="Sample workflow preview"
+              description="No steps are configured for this journey yet — this is the sample trigger-chain layout. Configure steps in the Builder to replace it with live steps."
+            />
+            <WorkflowTriggerChain
+              :chain="chain.nodes.length > 0 ? chain : SAMPLE_TRIGGER_CHAIN"
+            />
+          </template>
           <p v-else class="text-sm text-gray-500">No preview for this trigger yet.</p>
           <p class="mt-3 text-xs text-gray-500">
             Full step editing lives in the Builder tab; the read-only spine is on the

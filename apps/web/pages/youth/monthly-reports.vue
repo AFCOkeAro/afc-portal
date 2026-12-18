@@ -148,6 +148,51 @@ const stats = computed(() => ({
   ),
 }))
 
+const chartMonths = computed(() =>
+  [...new Set(rows.value.map((r: ReportRow) => String(r.report_month).slice(0, 7)))]
+    .filter(Boolean)
+    .sort(),
+)
+const chartBranches = computed(() =>
+  [...branches.value].sort(
+    (a: BranchOption, b: BranchOption) =>
+      String(a.zone_name ?? '').localeCompare(String(b.zone_name ?? '')) ||
+      a.name.localeCompare(b.name),
+  ),
+)
+const reportByBranchMonth = computed(() => {
+  const map = new Map<string, ReportRow>()
+  for (const row of rows.value) {
+    map.set(`${row.branch}:${String(row.report_month).slice(0, 7)}`, row)
+  }
+  return map
+})
+function reportCell(branchId: string, month: string): ReportRow | undefined {
+  return reportByBranchMonth.value.get(`${branchId}:${month}`)
+}
+function chartCellClass(report: ReportRow | undefined): string {
+  if (!report) {
+    return 'border-gray-200 bg-gray-50 text-gray-300 hover:bg-gray-100 dark:border-gray-800 dark:bg-gray-900/50 dark:text-gray-600'
+  }
+  if (report.status === 'draft') {
+    return 'border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+  }
+  return 'border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
+}
+function chartCellLabel(report: ReportRow | undefined): string {
+  if (!report) return 'Not submitted'
+  return report.status === 'draft' ? 'Draft' : 'Submitted'
+}
+function chartMonthLabel(month: string): string {
+  const date = new Date(`${month}-01T00:00:00`)
+  if (Number.isNaN(date.getTime())) return month
+  return date.toLocaleDateString(undefined, { month: 'short', year: '2-digit' })
+}
+function focusReportCell(branchId: string, month: string): void {
+  monthFilter.value = month
+  branchFilter.value = branchId
+}
+
 const showForm = ref(false)
 const editing = ref<ReportRow | null>(null)
 const saving = ref(false)
@@ -483,6 +528,84 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
                   label="Edit"
                   @click="openEdit(r)"
                 />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </UCard>
+
+    <UCard v-if="rows.length > 0 && chartMonths.length > 0" class="mt-4">
+      <template #header>
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold">Submission chart — branch by month</h2>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Each cell is one branch and month. Green means a report was submitted, amber
+              means a draft, and grey means no report. Click a cell to filter the table
+              above.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+            <span class="inline-flex items-center gap-1">
+              <span class="size-2.5 rounded-sm bg-emerald-400" /> Submitted
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <span class="size-2.5 rounded-sm bg-amber-400" /> Draft
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <span class="size-2.5 rounded-sm bg-gray-300 dark:bg-gray-700" /> Missing
+            </span>
+          </div>
+        </div>
+      </template>
+      <div class="overflow-x-auto pb-1">
+        <table class="min-w-full border-separate border-spacing-1 text-sm">
+          <thead>
+            <tr>
+              <th
+                class="sticky left-0 z-10 bg-white px-2 py-1 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-900"
+              >
+                Branch
+              </th>
+              <th
+                v-for="month in chartMonths"
+                :key="`chart-head-${month}`"
+                class="min-w-14 px-1 py-1 text-center text-xs font-semibold uppercase tracking-wide text-gray-500"
+              >
+                {{ chartMonthLabel(month) }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="branch in chartBranches" :key="`chart-row-${branch.id}`">
+              <th
+                class="sticky left-0 z-10 max-w-52 bg-white px-2 py-1 text-left font-medium dark:bg-gray-900"
+              >
+                <span class="block truncate">{{ branch.name }}</span>
+                <span
+                  v-if="branch.zone_name"
+                  class="block truncate text-[11px] font-normal text-gray-500"
+                >
+                  {{ branch.zone_name }}
+                </span>
+              </th>
+              <td
+                v-for="month in chartMonths"
+                :key="`chart-cell-${branch.id}-${month}`"
+                class="p-0.5"
+              >
+                <button
+                  type="button"
+                  class="flex h-8 w-full min-w-12 items-center justify-center rounded-md border text-xs font-semibold transition"
+                  :class="chartCellClass(reportCell(branch.id, month))"
+                  :title="`${branch.name} · ${chartMonthLabel(month)}: ${chartCellLabel(reportCell(branch.id, month))}`"
+                  :aria-label="`${branch.name}, ${chartMonthLabel(month)}: ${chartCellLabel(reportCell(branch.id, month))}`"
+                  @click="focusReportCell(branch.id, month)"
+                >
+                  <span v-if="reportCell(branch.id, month)?.status === 'draft'">•</span>
+                  <span v-else-if="reportCell(branch.id, month)">✓</span>
+                </button>
               </td>
             </tr>
           </tbody>
