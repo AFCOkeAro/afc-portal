@@ -47,10 +47,15 @@ export async function loadAccessCoverage(
     id: String(row.id),
     area: row.area ? String(row.area) : null,
   }))
-  if (scope.role === 'super_admin') {
+  const effectiveRole = scope.roles.includes('super_admin')
+    ? 'super_admin'
+    : scope.roles.includes('area_admin')
+      ? 'area_admin'
+      : scope.role
+  if (effectiveRole === 'super_admin') {
     return {
       all: true,
-      role: scope.role,
+      role: effectiveRole,
       areaId: null,
       branchIds: new Set(branches.map((row) => row.id)),
       zoneIds: new Set(zones.map((row) => row.id)),
@@ -58,7 +63,7 @@ export async function loadAccessCoverage(
       zones,
     }
   }
-  if (scope.role === 'area_admin') {
+  if (effectiveRole === 'area_admin') {
     const areaId = scope.areaId
     const branchIds = new Set(
       branches
@@ -77,7 +82,15 @@ export async function loadAccessCoverage(
         )
         .map((row) => row.id),
     )
-    return { all: false, role: scope.role, areaId, branchIds, zoneIds, branches, zones }
+    return {
+      all: false,
+      role: effectiveRole,
+      areaId,
+      branchIds,
+      zoneIds,
+      branches,
+      zones,
+    }
   }
   // zone_admin (and any narrower scoped access viewer)
   const explicitZoneIds =
@@ -97,7 +110,7 @@ export async function loadAccessCoverage(
   pendingZoneAdd(zoneIds, zones, branchIds, branches)
   return {
     all: false,
-    role: scope.role,
+    role: effectiveRole,
     areaId: scope.areaId,
     branchIds,
     zoneIds,

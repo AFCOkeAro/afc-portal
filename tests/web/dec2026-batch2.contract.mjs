@@ -142,3 +142,66 @@ describe('Roles & permissions grant access from an existing profile', () => {
     assert.doesNotMatch(post, /\/items\/people'\s*,\s*\{[\s\S]{0,60}method: 'POST'/)
   })
 })
+
+describe('multi-role staff, logout error page and full permission list', () => {
+  it('migration 0219 adds staff_roles and backfills', () => {
+    const file = 'services/directus/schema/migrations/20261218_0219_multi_staff_roles.sql'
+    assert.ok(existsSync(path.join(root, file)))
+    const sql = read(file)
+    assert.match(sql, /ADD COLUMN IF NOT EXISTS staff_roles jsonb/)
+    assert.match(sql, /jsonb_build_array\(staff_role\)/)
+    assert.match(sql, /fields = fields \|\| ',staff_roles'/)
+    assert.ok(existsSync(path.join(root, 'tests/db/164_multi_staff_roles.sql')))
+  })
+
+  it('login, session shape and scope union staffRoles', () => {
+    const login = read('apps/web/server/api/auth/login.post.ts')
+    assert.match(login, /staff_roles/)
+    assert.match(login, /staffRoles/)
+    const portal = read('apps/web/server/utils/portal.ts')
+    assert.match(portal, /roles: StaffRole\[\]/)
+    assert.match(portal, /grantsForRoles/)
+    const auth = read('packages/shared/src/auth.ts')
+    assert.match(auth, /staffRoles\?: string\[\]/)
+    assert.match(auth, /userStaffRoles/)
+    const perms = read('apps/web/server/api/me/permissions.get.ts')
+    assert.match(perms, /userStaffRoles/)
+    assert.match(perms, /hiddenFieldsForRoles/)
+  })
+
+  it('admin assignment accepts multiple roles and UI uses multi-select', () => {
+    for (const rel of [
+      'apps/web/server/api/admin/users/index.post.ts',
+      'apps/web/server/api/admin/users/[id].patch.ts',
+      'apps/web/server/api/admin/users/index.get.ts',
+    ]) {
+      const src = codeOf(rel)
+      assert.match(src, /staff_roles/, rel)
+    }
+    const ui = read('apps/web/pages/admin/roles.vue')
+    assert.match(ui, /Staff roles \(one or more\)/)
+    assert.match(ui, /:multiple="true"/)
+    assert.match(ui, /userRoleList/)
+  })
+
+  it('403 error page offers sign out and role matrix lists full collections', () => {
+    const err = read('apps/web/error.vue')
+    assert.match(err, /No staff access yet/)
+    assert.match(err, /Sign out/)
+    assert.match(err, /\/api\/auth\/logout/)
+    assert.match(err, /sign out and sign back in/i)
+    const matrix = read('apps/web/server/api/admin/roles-matrix.get.ts')
+    assert.match(matrix, /COLLECTIONS/)
+    assert.match(matrix, /collections,/)
+    const ui = read('apps/web/pages/admin/roles.vue')
+    assert.match(ui, /matrixCollections/)
+    assert.match(ui, /Refresh permissions/)
+    assert.match(ui, /generated live from the role matrix/i)
+  })
+
+  it('Telegram card unwraps the API envelope', () => {
+    const page = read('apps/web/pages/hardening/status.vue')
+    assert.match(page, /\.then\(\(res\) => res\.data\)/)
+    assert.match(page, /telegramStatus\?\.configured/)
+  })
+})

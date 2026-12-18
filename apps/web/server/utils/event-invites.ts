@@ -191,7 +191,8 @@ export function requireInviteCap(
  *  and widening that union is the role-matrix owner's change, not this
  *  slice's. */
 export function isMemberSession(scope: PortalScope): boolean {
-  return (scope.role as string) === 'member'
+  const roles = (scope.roles?.length ? scope.roles : [scope.role]).map(String)
+  return roles.every((role) => role === 'member' || role === 'none')
 }
 
 /**

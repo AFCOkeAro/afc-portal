@@ -1,7 +1,7 @@
 import type { H3Event } from 'h3'
 import type { AuthSession, Grant, PermissionAction, StaffRole } from '@afc/shared'
-import { toProperName } from '@afc/shared'
-import { grantsForRole, hiddenFieldsForRole } from '@afc/shared/role-matrix'
+import { toProperName, userStaffRoles } from '@afc/shared'
+import { grantsForRoles, hiddenFieldsForRoles } from '@afc/shared/role-matrix'
 import { DirectusAuthError, directusFetch } from './directus'
 import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
 import { STUB_ACCESS_TOKEN, requireSession } from './session'
@@ -19,7 +19,10 @@ import { STUB_ACCESS_TOKEN, requireSession } from './session'
 
 export interface PortalScope {
   session: AuthSession
+  /** Primary/highest role (compatibility; use roles for multi-role checks). */
   role: StaffRole
+  /** All assigned staff roles, unioned for permission checks. */
+  roles: StaffRole[]
   isArea: boolean
   branchIds: string[]
   /**
@@ -61,8 +64,9 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
       data: { code: 'impersonation_expired' },
     })
   }
-  const role = session.user.staffRole
-  const isArea = role === 'area_admin' || role === 'super_admin'
+  const roles = userStaffRoles(session.user)
+  const role = session.user.staffRole ?? roles[0] ?? 'none'
+  const isArea = roles.includes('area_admin') || roles.includes('super_admin')
   const branchIds = [
     ...new Set(
       [session.user.branchId, ...session.user.branchIds].filter(
@@ -129,17 +133,29 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     })
   }
 
+  const customGrants: Grant[] = []
+  const overrides: RoleOverride[] = []
+  for (const entry of roles) {
+    const roleString = String(entry)
+    const custom = await customGrantsForRole(event, roleString).catch(() => [] as Grant[])
+    if (custom.length > 0) customGrants.push(...custom)
+    const roleOverrides = await overridesForRole(event, roleString).catch(
+      () => [] as RoleOverride[],
+    )
+    if (roleOverrides.length > 0) overrides.push(...roleOverrides)
+  }
   return {
     session,
     role,
+    roles,
     isArea,
     branchIds,
     areaId,
     zoneIds,
-    hiddenFields: hiddenFieldsForRole(role),
+    hiddenFields: hiddenFieldsForRoles(roles),
     token,
-    customGrants: await customGrantsForRole(event, role),
-    overrides: await overridesForRole(event, role).catch(() => []),
+    customGrants,
+    overrides,
   }
 }
 
@@ -154,7 +170,7 @@ export function can(
   // Deny wins: an explicit revoke refuses even where the matrix allows.
   if (override?.effect === 'revoke') return false
   if (
-    grantsForRole(scope.role).some(
+    grantsForRoles(scope.roles?.length ? scope.roles : [scope.role]).some(
       (grant) => grant.collection === collection && grant.action === action,
     )
   )

@@ -25,6 +25,55 @@ export type StaffRole = (typeof STAFF_ROLES)[number]
 
 export const staffRoleSchema = z.enum(STAFF_ROLES)
 
+/** Higher privileged roles first; used to pick the primary Directus role. */
+export const STAFF_ROLE_PRIORITY = [
+  'super_admin',
+  'area_admin',
+  'zone_admin',
+  'branch_admin',
+  'registration_assistant',
+  'registration_desk',
+  'department_leader',
+  'volunteer',
+  'none',
+] as const
+
+/** Normalise a session user's effective staff roles (staff_roles array wins). */
+export function userStaffRoles(user: {
+  staffRole?: string | null
+  staffRoles?: string[] | null
+}): StaffRole[] {
+  const raw =
+    Array.isArray(user.staffRoles) && user.staffRoles.length > 0
+      ? user.staffRoles
+      : [user.staffRole ?? 'none']
+  const cleaned = raw.map((role) => String(role ?? '').trim()).filter(Boolean)
+  const unique = [...new Set(cleaned.length > 0 ? cleaned : ['none'])]
+  if (unique.length > 1) {
+    const withoutNone = unique.filter((role) => role !== 'none')
+    if (withoutNone.length > 0) return withoutNone as StaffRole[]
+  }
+  return unique as StaffRole[]
+}
+
+export function userHasStaffRole(
+  user: { staffRole?: string | null; staffRoles?: string[] | null },
+  role: string,
+): boolean {
+  return userStaffRoles(user).includes(role as StaffRole)
+}
+
+export function isMemberOnlyStaffRoles(roles: readonly string[]): boolean {
+  return roles.every((role) => role === 'none' || role === 'member')
+}
+
+export function primaryStaffRole(roles: readonly string[]): StaffRole {
+  for (const role of STAFF_ROLE_PRIORITY) {
+    if (roles.includes(role)) return role
+  }
+  return (roles[0] ?? 'none') as StaffRole
+}
+
 /**
  * The signed-in user as the portal needs it. Directus's own user row carries far
  * more; this is the reduced projection the server hands to the browser.
@@ -39,6 +88,8 @@ export interface PortalUser {
   email: string
   firstName: string | null
   staffRole: StaffRole
+  /** All assigned staff roles (multi-role support; primary is staffRole). */
+  staffRoles?: string[]
   /** Home branch. Null for area admins. */
   branchId: string | null
   /** Multi-branch scope, maintained by the sync Flow. */
@@ -79,6 +130,7 @@ export const authSessionSchema: z.ZodType<AuthSession> = z.object({
     email: z.string().email(),
     firstName: z.string().nullable(),
     staffRole: staffRoleSchema,
+    staffRoles: z.array(z.string()).optional(),
     branchId: z.string().uuid().nullable(),
     branchIds: z.array(z.string().uuid()),
     departmentIds: z.array(z.string().uuid()),

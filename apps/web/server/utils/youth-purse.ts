@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { YOUTH_OFFICER_ROLE_LABELS, toProperName } from '@afc/shared'
+import { YOUTH_OFFICER_ROLE_LABELS, toProperName, userStaffRoles } from '@afc/shared'
 import { directusFetch } from './directus'
 import type { PortalScope } from './portal'
 
@@ -168,7 +168,9 @@ export interface PurseActor {
 }
 
 export function isPurseAdmin(scope: PortalScope): boolean {
-  return scope.role === 'super_admin' || scope.role === 'area_admin'
+  return userStaffRoles(scope.session.user).some(
+    (role) => role === 'super_admin' || role === 'area_admin',
+  )
 }
 
 /** Resolve an account's branch/zone/area coordinates for officer coverage checks. */

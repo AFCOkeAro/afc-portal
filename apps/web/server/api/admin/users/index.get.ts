@@ -25,6 +25,7 @@ export default defineEventHandler(async (event) => {
       first_name: string | null
       last_name: string | null
       staff_role: string | null
+      staff_roles?: string[] | null
       status: string
       branch: string | null
       zone: string | null
@@ -41,13 +42,15 @@ export default defineEventHandler(async (event) => {
             filter: {
               _and: [{ staff_role: { _nnull: true } }, { staff_role: { _neq: 'none' } }],
             },
-            fields: 'id,email,first_name,last_name,staff_role,status,branch,zone,area',
+            fields:
+              'id,email,first_name,last_name,staff_role,staff_roles,status,branch,zone,area',
             sort: 'email',
             limit: 100,
           }
         : {
             search,
-            fields: 'id,email,first_name,last_name,staff_role,status,branch,zone,area',
+            fields:
+              'id,email,first_name,last_name,staff_role,staff_roles,status,branch,zone,area',
             limit: 25,
           },
   })

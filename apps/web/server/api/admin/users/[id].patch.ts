@@ -1,4 +1,4 @@
-import { STAFF_ROLES } from '@afc/shared'
+import { STAFF_ROLES, primaryStaffRole } from '@afc/shared'
 import { requireAccessViewer, requireSuperAdmin } from '../../../utils/admin-guard'
 import {
   coverageAllowsAssignment,
@@ -75,14 +75,24 @@ export default defineEventHandler(async (event) => {
   const id = String(getRouterParam(event, 'id') ?? '')
   const body = await readBody<Record<string, unknown>>(event)
 
-  const staffRole = asText(body?.staff_role, 60)
-  if (!staffRole) {
+  const requestedRoles = Array.isArray(body?.staff_roles)
+    ? body.staff_roles
+        .map((value) => asText(value, 60))
+        .filter((value): value is string => Boolean(value))
+    : []
+  const roleInput =
+    requestedRoles.length > 0
+      ? requestedRoles
+      : [asText(body?.staff_role, 60)].filter((value): value is string => Boolean(value))
+  if (roleInput.length === 0) {
     throw createError({
       statusCode: 400,
       statusMessage: 'A staff role is required',
       data: { code: 'validation_error', fields: { staff_role: 'Required' } },
     })
   }
+  const staffRoles = [...new Set(roleInput)]
+  const staffRole = String(primaryStaffRole(staffRoles))
   // AFC-1077: promoting to super_admin is a one-way door — it maps to the
   // Directus Administrator system role, which bypasses every Directus
   // policy. Only a super admin may assign it (either spelling the selects
@@ -112,25 +122,30 @@ export default defineEventHandler(async (event) => {
       data: { code: 'forbidden' },
     })
   }
-  const builtIn = (STAFF_ROLES as readonly string[]).includes(staffRole)
-  const roleName = builtIn ? (BUILT_IN_ROLE_NAMES[staffRole] ?? null) : staffRole
-  if (!roleName) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: `No Directus role for “${staffRole}”`,
-      data: { code: 'validation_error', fields: { staff_role: 'Unknown role' } },
-    })
+  let roleId: string | null = null
+  for (const roleKey of staffRoles) {
+    const builtInRole = (STAFF_ROLES as readonly string[]).includes(roleKey)
+    const roleName = builtInRole ? (BUILT_IN_ROLE_NAMES[roleKey] ?? null) : roleKey
+    if (!roleName) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `No Directus role for “${roleKey}”`,
+        data: { code: 'validation_error', fields: { staff_role: 'Unknown role' } },
+      })
+    }
+    const foundRoleId = await roleIdByName(event, adminToken, roleName)
+    if (!foundRoleId) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: builtInRole
+          ? `Seeded Directus role “${roleName}” is missing`
+          : `No Directus role named “${roleKey}” — create it on the Roles tab first`,
+        data: { code: 'validation_error', fields: { staff_role: 'Unknown role' } },
+      })
+    }
+    if (roleKey === staffRole) roleId = foundRoleId
   }
-  const roleId = await roleIdByName(event, adminToken, roleName)
-  if (!roleId) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: builtIn
-        ? `Seeded Directus role “${roleName}” is missing`
-        : `No Directus role named “${staffRole}” — create it on the Roles tab first`,
-      data: { code: 'validation_error', fields: { staff_role: 'Unknown role' } },
-    })
-  }
+  if (!roleId) roleId = await roleIdByName(event, adminToken, staffRole)
 
   // AFC-1427: target discipline. Before this route checked nothing about the
   // TARGET — any area admin could re-scope, demote or kneecap ANY account,
@@ -138,13 +153,14 @@ export default defineEventHandler(async (event) => {
   interface TargetUser {
     id: string
     staff_role: string | null
+    staff_roles?: string[] | null
     branch: string | null
     zone: string | null
     area: string | null
   }
   const target = await directusFetch<{ data: TargetUser | null }>(event, `/users/${id}`, {
     accessToken: adminToken,
-    query: { fields: 'id,staff_role,branch,zone,area' },
+    query: { fields: 'id,staff_role,staff_roles,branch,zone,area' },
   }).catch(() => null)
   if (!target?.data) {
     throw createError({
@@ -167,7 +183,11 @@ export default defineEventHandler(async (event) => {
   // old code let an area admin set a super admin's staff_role to 'volunteer'.)
   if (
     (target.data.staff_role === 'super_admin' ||
-      target.data.staff_role === 'area_admin') &&
+      target.data.staff_role === 'area_admin' ||
+      (Array.isArray(target.data.staff_roles) &&
+        target.data.staff_roles.some(
+          (role) => role === 'super_admin' || role === 'area_admin',
+        ))) &&
     actor.staffRole !== 'super_admin'
   ) {
     throw createError({
@@ -296,6 +316,7 @@ export default defineEventHandler(async (event) => {
     method: 'PATCH',
     body: {
       staff_role: staffRole,
+      staff_roles: staffRoles,
       role: roleId,
       branch,
       branch_ids: branch ? [branch] : [],

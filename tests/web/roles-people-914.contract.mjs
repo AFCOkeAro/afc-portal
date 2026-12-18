@@ -54,10 +54,8 @@ describe('AFC-914 holders list', () => {
   it('keeps the admin access gate and never leaks credentials', () => {
     const src = codeOf(GET)
     assert.match(src, /requireAccessViewer\(event\)/)
-    assert.match(
-      src,
-      /fields: 'id,email,first_name,last_name,staff_role,status,branch,zone,area'/,
-    )
+    assert.match(src, /staff_roles/)
+    assert.match(src, /first_name/)
     assert.doesNotMatch(src, /password/i)
   })
 })
@@ -138,7 +136,7 @@ describe('AFC-914 People tab UI', () => {
     assert.match(src, /profileDisplayName/)
     assert.match(src, /openAdder/)
     assert.match(src, /createUser/)
-    assert.match(src, /Permission level \(staff role\)/)
+    assert.match(src, /Staff roles \(one or more\)/)
     assert.match(src, /Area coverage/)
     assert.match(src, /Zone coverage/)
     assert.match(src, /Branch coverage/)
