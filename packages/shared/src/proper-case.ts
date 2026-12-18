@@ -1,12 +1,19 @@
 /**
- * Proper-case display/write normalisation for names captured in ALL CAPS.
+ * Proper-case normalisation for names captured in ALL CAPS or all lowercase.
  *
- * Only tokens that are fully upper-case (two or more letters) are rewritten,
- * so correctly mixed-case names such as "McCarthy" or "Deji" are left alone.
+ * Uppercase tokens are lower-cased after the first letter; lowercase tokens
+ * simply gain a capital first letter. Mixed-case tokens are left intact.
  */
 function properToken(token: string): string {
-  if (token.length >= 2 && token === token.toUpperCase() && /[A-Z]/.test(token)) {
-    return `${token.charAt(0)}${token.slice(1).toLowerCase()}`
+  if (!/[A-Za-z]/.test(token)) return token
+  const letters = token.replace(/[^A-Za-z]/g, '')
+  if (letters.length === 0) return token
+  if (letters === letters.toUpperCase()) {
+    if (letters.length === 1) return token
+    return `${token.charAt(0).toUpperCase()}${token.slice(1).toLowerCase()}`
+  }
+  if (letters === letters.toLowerCase()) {
+    return `${token.charAt(0).toUpperCase()}${token.slice(1)}`
   }
   return token
 }

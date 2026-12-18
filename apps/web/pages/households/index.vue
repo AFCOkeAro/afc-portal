@@ -226,6 +226,13 @@ function formatDate(value: string | null | undefined): string {
         <PermissionGate :collection="COLLECTIONS.households" action="create">
           <UButton to="/households/new" label="New family" icon="i-lucide-users" />
           <UButton
+            to="/households/new?mode=existing"
+            label="Add to household"
+            icon="i-lucide-user-plus"
+            color="neutral"
+            variant="outline"
+          />
+          <UButton
             label="Add household"
             icon="i-lucide-house-plus"
             @click="showForm = true"

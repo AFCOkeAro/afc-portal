@@ -4,7 +4,9 @@ import { toProperName, householdWizardSchema, toPersonPayload } from '@afc/share
 import type { H3Event } from 'h3'
 import {
   ageFromDob,
+  can,
   createItem,
+  findScopedItem,
   getPortalScope,
   listItems,
   mergeFilters,
@@ -58,30 +60,48 @@ import {
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
-  requireCan(scope, 'households', 'create')
-  requireCan(scope, 'people', 'create')
-  requireCan(scope, 'consent_records', 'create')
-
   const parsed = householdWizardSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+
+  if (form.household_id) {
+    if (!can(scope, 'households', 'create') && !can(scope, 'households', 'update')) {
+      requireCan(scope, 'households', 'update')
+    }
+  } else {
+    requireCan(scope, 'households', 'create')
+  }
+  requireCan(scope, 'people', 'create')
+  requireCan(scope, 'consent_records', 'create')
 
   // The BSC read grant is only needed when a member names a centre.
   if (form.members.some((member) => member.bsc)) {
     requireCan(scope, 'bible_study_centres', 'read')
   }
 
+  const existingHousehold = form.household_id
+    ? await findScopedItem<{
+        id: string
+        name?: string | null
+        branch?: string | null
+        household_head?: string | null
+      }>(event, scope, 'households', form.household_id, {
+        fields: ['id', 'name', 'branch', 'household_head'],
+      })
+    : null
+
   // Scoped branches only: a requested branch outside the caller's scope is
   // a 403; branch staff without a request default to their own branch.
-  const branch = resolveBranch(scope, form.branch)
+  const branch = resolveBranch(
+    scope,
+    form.household_id ? (existingHousehold?.branch ?? undefined) : form.branch,
+  )
 
   const headIndex = form.members.findIndex(
     (member) => member.role === 'head_of_household',
   )
-  // Unreachable: the schema admits exactly one head row. The guard keeps
-  // the compiler honest instead of trusting array indexing.
-  const head = form.members[headIndex]
-  if (!head || headIndex < 0) {
+  const head = headIndex >= 0 ? form.members[headIndex] : undefined
+  if (!existingHousehold && !head) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Mark one person as head of household',
@@ -91,25 +111,28 @@ export default defineEventHandler(async (event) => {
       },
     })
   }
-  const headAge = ageFromDob(head.date_of_birth)
-  if (headAge !== null && headAge < 18) {
-    throw createError({
-      statusCode: 400,
-      statusMessage: 'The head of household must be an adult',
-      data: {
-        code: 'validation_error',
-        fields: {
-          [`members.${headIndex}.date_of_birth`]:
-            'The head of household must be 18 or older',
+  if (head) {
+    const headAge = ageFromDob(head.date_of_birth)
+    if (headAge !== null && headAge < 18) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'The head of household must be an adult',
+        data: {
+          code: 'validation_error',
+          fields: {
+            [`members.${headIndex}.date_of_birth`]:
+              'The head of household must be 18 or older',
+          },
         },
-      },
-    })
+      })
+    }
   }
 
-  const householdName =
-    form.name && form.name.trim().length > 0
+  const householdName = head
+    ? form.name && form.name.trim().length > 0
       ? form.name.trim()
       : `${head.last_name.trim()} family`
+    : (form.name?.trim() ?? 'Household')
 
   const progress: {
     household_id: string | null
@@ -122,39 +145,47 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    const structured = hasStructuredAddress(form)
-    const legacyAddress = structured ? composeAddress(form) : (form.address ?? null)
-    const household = await createItem<{ id: string | number }>(
-      event,
-      scope,
-      'households',
-      {
-        name: householdName,
-        branch: branch ?? null,
-        address: legacyAddress,
-        address_1: structured ? (form.address_1 ?? null) : null,
-        address_2: structured ? (form.address_2 ?? null) : null,
-        city: structured ? (form.city ?? null) : null,
-        state: structured ? (form.state ?? null) : null,
-        zip: structured ? (form.zip ?? null) : null,
-        country: structured ? (form.country ?? null) : null,
-        latitude: structured ? (form.latitude ?? null) : null,
-        longitude: structured ? (form.longitude ?? null) : null,
-        phone: firstPhone(form.members) ?? null,
-        wedding_date: form.wedding_date ?? null,
-        single_parent: form.single_parent === true,
-        household_head: null,
-        primary_contact: null,
-        notes: null,
-        status: 'active',
-      },
-    )
-    const householdId = String(household.id)
+    let householdId = existingHousehold ? String(existingHousehold.id) : ''
+    if (!existingHousehold) {
+      const structured = hasStructuredAddress(form)
+      const legacyAddress = structured ? composeAddress(form) : (form.address ?? null)
+      const household = await createItem<{ id: string | number }>(
+        event,
+        scope,
+        'households',
+        {
+          name: householdName,
+          branch: branch ?? null,
+          address: legacyAddress,
+          address_1: structured ? (form.address_1 ?? null) : null,
+          address_2: structured ? (form.address_2 ?? null) : null,
+          city: structured ? (form.city ?? null) : null,
+          state: structured ? (form.state ?? null) : null,
+          zip: structured ? (form.zip ?? null) : null,
+          country: structured ? (form.country ?? null) : null,
+          latitude: structured ? (form.latitude ?? null) : null,
+          longitude: structured ? (form.longitude ?? null) : null,
+          phone: firstPhone(form.members) ?? null,
+          wedding_date: form.wedding_date ?? null,
+          single_parent: form.single_parent === true,
+          household_head: null,
+          primary_contact: null,
+          notes: null,
+          status: 'active',
+        },
+      )
+      householdId = String(household.id)
+    }
     progress.household_id = householdId
 
-    // The head lands first so minors can point at it as guardian.
-    const ordered = [head, ...form.members.filter((_, index) => index !== headIndex)]
-    let headId: string | null = null
+    // The head lands first so minors can point at it as guardian. When adding
+    // to an existing household with no new head, existing head is the guardian.
+    const ordered = head
+      ? [head, ...form.members.filter((_, index) => index !== headIndex)]
+      : [...form.members]
+    let headId: string | null = existingHousehold?.household_head
+      ? String(existingHousehold.household_head)
+      : null
     for (const member of ordered) {
       const phone = member.phone?.trim() ? member.phone.trim() : undefined
       const email = member.email?.trim() ? member.email.trim() : undefined
@@ -231,23 +262,22 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    if (!headId) {
+    if (!headId && !existingHousehold) {
       throw createError({
-        statusCode: 502,
-        statusMessage:
-          'The family was only partly saved — note what exists before retrying',
+        statusCode: 400,
+        statusMessage: 'Mark one person as head of household',
         data: {
-          code: 'wizard_partial_write',
-          household_id: progress.household_id,
-          member_ids: progress.member_ids,
-          consent_records: progress.consents,
+          code: 'validation_error',
+          fields: { members: 'Mark one person as head of household' },
         },
       })
     }
-    await updateItem(event, scope, 'households', householdId, {
-      household_head: headId,
-      primary_contact: headId,
-    })
+    if (headId && (!existingHousehold || head)) {
+      await updateItem(event, scope, 'households', householdId, {
+        household_head: headId,
+        primary_contact: headId,
+      })
+    }
 
     return {
       data: {
