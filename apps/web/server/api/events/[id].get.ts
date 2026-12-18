@@ -61,6 +61,7 @@ const EVENT_FIELDS = [
   'recurrence_until',
   'registration_mode',
   'feedback_enabled',
+  'feedback_whatsapp_mode',
   'feedback_questions',
   'report_fields',
 ]

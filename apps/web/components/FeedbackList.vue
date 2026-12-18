@@ -19,6 +19,7 @@ const api = useApi()
 
 interface FeedbackRow {
   id: string
+  source?: string | null
   branch: string | null
   zone: string | null
   branch_name: string | null
@@ -58,6 +59,7 @@ async function loadFeedback(): Promise<void> {
 }
 
 const questions = ref<FeedbackQuestion[]>([])
+const whatsappMode = ref(false)
 const questionsSaving = ref(false)
 const questionsError = ref('')
 const questionsSaved = ref(false)
@@ -70,12 +72,15 @@ const publicLink = computed(
 async function loadQuestions(): Promise<void> {
   try {
     // GET /api/events/:id returns the event object directly (no { data } envelope).
-    const res = await api.get<{ feedback_questions?: FeedbackQuestion[] }>(
-      `/api/events/${props.eventId}`,
-    )
+    const res = await api.get<{
+      feedback_questions?: FeedbackQuestion[]
+      feedback_whatsapp_mode?: boolean
+    }>(`/api/events/${props.eventId}`)
     questions.value = Array.isArray(res.feedback_questions) ? res.feedback_questions : []
+    whatsappMode.value = res.feedback_whatsapp_mode === true
   } catch {
     questions.value = []
+    whatsappMode.value = false
   }
 }
 
@@ -87,6 +92,7 @@ async function saveQuestions(): Promise<void> {
     const normalized = normalizeFeedbackQuestions(questions.value)
     await api.patch(`/api/events/${props.eventId}/feedback-questions`, {
       feedback_questions: normalized,
+      feedback_whatsapp_mode: whatsappMode.value,
     })
     questions.value = normalized
     questionsSaved.value = true
@@ -135,7 +141,9 @@ onMounted(() => {
       class="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm dark:border-green-900 dark:bg-green-950"
     >
       <span class="flex-1">
-        People can send feedback on the public event page — share this link to ask for it.
+        The public feedback form stays available for email, SMS and other channels — share
+        this link for those. For WhatsApp, turn on WhatsApp reply collection below;
+        replies from registered numbers are saved directly as feedback.
         <span class="mt-1 block truncate font-mono text-xs">{{ publicLink }}</span>
       </span>
       <UButton
@@ -167,19 +175,30 @@ onMounted(() => {
         ticket code to link their registration. Questions stay editable — save to update
         the public form immediately.
       </p>
+      <div class="mt-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+        <UCheckbox
+          v-model="whatsappMode"
+          label="Collect WhatsApp feedback via replies (instead of WhatsApp link form)"
+        />
+        <p class="mt-1 text-xs text-gray-500">
+          When on, inbound WhatsApp replies from this event's registered phone numbers are
+          saved as feedback. The link form above stays open for email, SMS and other
+          channels.
+        </p>
+      </div>
       <div class="mt-3">
         <FeedbackQuestionEditor v-model="questions" />
         <p v-if="questionsError !== ''" class="mt-2 text-sm text-red-600">
           {{ questionsError }}
         </p>
         <p v-else-if="questionsSaved" class="mt-2 text-sm text-green-700">
-          Questions saved — the public form updates immediately.
+          Feedback settings saved — the public form updates immediately.
         </p>
         <div class="mt-3 flex gap-2">
           <UButton
             size="sm"
             icon="i-lucide-save"
-            label="Save questions"
+            label="Save feedback settings"
             :loading="questionsSaving"
             @click="saveQuestions"
           />
@@ -210,6 +229,14 @@ onMounted(() => {
       >
         <div class="flex flex-wrap items-center gap-2">
           <span class="font-medium">{{ row.name ?? 'Anonymous' }}</span>
+          <UBadge
+            v-if="row.source === 'whatsapp'"
+            color="success"
+            variant="subtle"
+            size="xs"
+          >
+            WhatsApp
+          </UBadge>
           <span
             v-if="row.rating !== null"
             class="text-amber-500"

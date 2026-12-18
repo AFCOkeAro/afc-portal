@@ -61,6 +61,7 @@ function empty() {
     schedule_visibility: 'private',
     registration_mode: 'list',
     feedback_enabled: false,
+    feedback_whatsapp_mode: false,
     recurrence: 'none',
     recurrence_until: '',
   }
@@ -172,6 +173,7 @@ watch(
         schedule_visibility: row.schedule_visibility ?? 'private',
         registration_mode: row.registration_mode ?? 'list',
         feedback_enabled: row.feedback_enabled === true,
+        feedback_whatsapp_mode: row.feedback_whatsapp_mode === true,
         recurrence: row.recurrence ?? 'none',
         recurrence_until: row.recurrence_until ?? '',
       })
@@ -463,10 +465,17 @@ async function submit(): Promise<void> {
                   class="w-full"
                 />
               </UFormField>
-              <UCheckbox
-                v-model="form.feedback_enabled"
-                label="Collect public feedback"
-              />
+              <div>
+                <UCheckbox
+                  v-model="form.feedback_enabled"
+                  label="Collect public feedback"
+                />
+                <UCheckbox
+                  v-model="form.feedback_whatsapp_mode"
+                  label="Collect WhatsApp feedback via replies"
+                  class="mt-2"
+                />
+              </div>
             </div>
             <div
               v-if="!event"

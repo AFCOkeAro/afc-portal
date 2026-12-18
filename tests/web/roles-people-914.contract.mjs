@@ -5,11 +5,11 @@
  * - GET /api/admin/users with no search lists the role holders (staff_role
  *   set and not `none`); search narrows as before. Same area gate, same
  *   fields, never password hashes.
- * - POST /api/admin/users invites a new person (email + name), assigns the
- *   permission level (staff role -> Directus role, same mapping as PATCH)
- *   and coverage (area/zone/branch, AVS/BSC resolving to the parent branch,
- *   modules derived from the role and never stored). Invite-then-patch, no
- *   password anywhere, duplicate email is a 409.
+ * - POST /api/admin/users grants access to an EXISTING person profile
+ *   (person_id), upgrades an existing No-Access member login or invites a
+ *   new Directus login linked to the person, assigns the permission level
+ *   and coverage (area/zone/branch, AVS/BSC resolving to the parent branch),
+ *   never creates a new person and never handles a password.
  * - People tab auto-loads holders on first visit, shows a coverage column,
  *   and offers an add-person modal with role + coverage pickers and a
  *   read-only modules preview.
@@ -70,10 +70,14 @@ describe('AFC-914 add-person endpoint', () => {
     assert.match(src, /staffRole === 'super_admin'/)
   })
 
-  it('requires identity and a permission level', () => {
+  it('requires an existing person profile and a permission level', () => {
     const src = codeOf(POST)
-    assert.match(src, /A valid email address is required/)
+    assert.match(src, /Choose an existing person profile/)
+    assert.match(src, /person_id/)
+    assert.match(src, /That person profile was not found/)
     assert.match(src, /A staff role is required/)
+    assert.match(src, /Add an email address to this person profile/)
+    assert.match(src, /\/items\/people\/\$\{personId\}/)
   })
 
   it('maps built-ins to the seeded Directus roles, like PATCH', () => {
@@ -83,10 +87,13 @@ describe('AFC-914 add-person endpoint', () => {
     assert.match(src, /No Directus role named.*create it on the Roles tab first/)
   })
 
-  it('refuses duplicates with a 409 instead of silently updating', () => {
+  it('refuses an existing staff login with a 409, but upgrades a No-Access member login', () => {
     const src = codeOf(POST)
     assert.match(src, /statusCode: 409/)
     assert.match(src, /already_exists/)
+    assert.match(src, /MEMBER_NO_ACCESS_ROLE/)
+    assert.match(src, /upgraded: Boolean\(login\)/)
+    assert.match(src, /person: personId/)
   })
 
   it('invites then stamps role + scope, never handling a password', () => {
@@ -117,9 +124,12 @@ describe('AFC-914 People tab UI', () => {
     assert.match(src, /watch\(tab/)
   })
 
-  it('offers an add-person modal with permission level and coverage', () => {
+  it('offers a grant-access modal picking an existing profile with role and coverage', () => {
     const src = codeOf(UI)
-    assert.match(src, /Add person/)
+    assert.match(src, /Grant access to person/)
+    assert.match(src, /Existing person profile/)
+    assert.match(src, /addPersonOptions/)
+    assert.match(src, /profileDisplayName/)
     assert.match(src, /openAdder/)
     assert.match(src, /createUser/)
     assert.match(src, /Permission level \(staff role\)/)
@@ -146,6 +156,7 @@ describe('AFC-914 People tab UI', () => {
   it('the add flow posts to the new endpoint and reloads holders', () => {
     const src = codeOf(UI)
     assert.match(src, /api\.post\('\/api\/admin\/users'/)
+    assert.match(src, /person_id: addForm\.value\.person_id/)
     assert.match(src, /avs_location/)
   })
 })

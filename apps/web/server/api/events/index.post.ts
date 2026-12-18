@@ -66,6 +66,7 @@ export default defineEventHandler(async (event) => {
       recurrence_until: form.recurrence_until,
       registration_mode: 'none',
       feedback_enabled: false,
+      feedback_whatsapp_mode: false,
       registration_open: false,
     })
     const parentId = String(parent.id)
@@ -105,6 +106,7 @@ export default defineEventHandler(async (event) => {
         recurrence_until: null,
         registration_mode: form.registration_mode,
         feedback_enabled: form.feedback_enabled,
+        feedback_whatsapp_mode: form.feedback_whatsapp_mode,
         registration_open: registrationOpen,
       })
       created += 1

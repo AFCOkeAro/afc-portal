@@ -28,6 +28,8 @@ import { directusAdminToken } from '../../../utils/directus-admin'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** Directus No Access role every member login carries. */
+const MEMBER_NO_ACCESS_ROLE = 'b9f6ca03-313f-533d-9315-851744a4b21d'
 
 const BUILT_IN_ROLE_NAMES: Record<string, string> = {
   super_admin: 'Administrator',
@@ -78,18 +80,16 @@ export default defineEventHandler(async (event) => {
   const coverage = await loadAccessCoverage(event, scope, adminToken)
   const body = await readBody<Record<string, unknown>>(event)
 
-  const email = asText(body?.email, 254)?.toLowerCase() ?? null
-  if (!email || !EMAIL_PATTERN.test(email)) {
-    invalid('A valid email address is required', { email: 'Required' })
+  const personId = asUuid(body?.person_id)
+  if (!personId) {
+    invalid('Choose an existing person profile', { person_id: 'Required' })
   }
-  const firstName = asText(body?.first_name, 100)
-  const lastName = asText(body?.last_name, 100)
 
   const staffRole = asText(body?.staff_role, 60)
   if (!staffRole) {
     invalid('A staff role is required', { staff_role: 'Required' })
   }
-  // AFC-1077: minting a super_admin is a one-way door — it maps to the
+  // AFC-1077: promoting to super_admin is a one-way door — it maps to the
   // Directus Administrator system role, which bypasses every Directus
   // policy. Only a super admin may assign it (either spelling the selects
   // submit); area admins keep every other assignment.
@@ -124,16 +124,83 @@ export default defineEventHandler(async (event) => {
     )
   }
 
-  const existing = await directusFetch<{ data: Array<{ id: string }> }>(event, '/users', {
-    accessToken: adminToken,
-    query: { filter: { email: { _eq: email } }, fields: 'id', limit: 1 },
-  })
-  if ((existing.data ?? []).length > 0) {
+  // Existing profile only: read the people row with the admin token.
+  interface PersonProfile {
+    id: string
+    first_name: string | null
+    last_name: string | null
+    email: string | null
+    branch: string | null
+    status: string | null
+  }
+  const personRes = await directusFetch<{ data: PersonProfile | null }>(
+    event,
+    `/items/people/${personId}`,
+    {
+      accessToken: adminToken,
+      query: { fields: 'id,first_name,last_name,email,branch,status' },
+    },
+  ).catch(() => ({ data: null }))
+  const person = personRes.data
+  if (!person) {
     throw createError({
-      statusCode: 409,
-      statusMessage: 'A user with that email already exists — use Edit instead',
-      data: { code: 'already_exists', fields: { email: 'Already registered' } },
+      statusCode: 404,
+      statusMessage: 'That person profile was not found',
+      data: { code: 'person_not_found' },
     })
+  }
+  if (!coverage.all && !coverageAllowsAssignment(coverage, { branch: person.branch })) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That person is outside the branches you cover',
+      data: { code: 'out_of_scope' },
+    })
+  }
+  const email = asText(person.email, 254)?.toLowerCase() ?? null
+  if (!email || !EMAIL_PATTERN.test(email)) {
+    invalid('Add an email address to this person profile before granting access', {
+      person_id: 'Email required on the profile',
+    })
+  }
+  const firstName = asText(person.first_name, 100)
+  const lastName = asText(person.last_name, 100)
+
+  interface ExistingLogin {
+    id: string
+    email: string | null
+    role: string | null
+    staff_role: string | null
+    person: string | null
+    member_person: string | null
+  }
+  const existing = await directusFetch<{ data: ExistingLogin[] }>(event, '/users', {
+    accessToken: adminToken,
+    query: {
+      filter: {
+        _or: [
+          { email: { _eq: email } },
+          { person: { _eq: personId } },
+          { member_person: { _eq: personId } },
+        ],
+      },
+      fields: 'id,email,role,staff_role,person,member_person',
+      limit: 5,
+    },
+  })
+  const login = (existing.data ?? [])[0] ?? null
+  if (login) {
+    const linkedPerson = login.person ?? login.member_person ?? null
+    const isMemberLogin =
+      String(login.staff_role ?? 'none') === 'none' &&
+      String(login.role ?? '') === MEMBER_NO_ACCESS_ROLE
+    if (!isMemberLogin || (linkedPerson && linkedPerson !== personId)) {
+      throw createError({
+        statusCode: 409,
+        statusMessage:
+          'This profile already has a portal login with access — use Edit on their row instead',
+        data: { code: 'already_exists', fields: { person_id: 'Login already exists' } },
+      })
+    }
   }
 
   // Coverage: explicit branch/zone/area UUIDs, plus AVS/BSC pickers that
@@ -175,7 +242,7 @@ export default defineEventHandler(async (event) => {
   if (uniqueBranches.length > 1) {
     invalid('Coverage branches disagree — pick one branch', { branch: 'Conflict' })
   }
-  const branch = uniqueBranches[0] ?? null
+  const branch = uniqueBranches[0] ?? person.branch ?? null
 
   let zone = asUuid(body?.zone) ?? bscZone
   let area = asUuid(body?.area)
@@ -279,39 +346,68 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  // Invite first so Directus sends the set-password email; this route never
-  // sees a password. Then stamp identity + role + scope on the invited row.
-  await directusFetch(event, '/users/invite', {
-    accessToken: adminToken,
-    method: 'POST',
-    body: { email, role: roleId },
-  })
-  const invited = await directusFetch<{ data: Array<{ id: string }> }>(event, '/users', {
-    accessToken: adminToken,
-    query: { filter: { email: { _eq: email } }, fields: 'id', limit: 1 },
-  })
-  const id = (invited.data ?? [])[0]?.id ?? null
-  if (!id) {
-    throw createError({
-      statusCode: 502,
-      statusMessage: 'Invite sent but the user row was not found',
-      data: { code: 'invite_lookup_failed' },
+  let id: string
+  if (login) {
+    // Existing No-Access member login linked to this profile: upgrade it in
+    // place instead of creating a duplicate login.
+    await directusFetch(event, `/users/${login.id}`, {
+      accessToken: adminToken,
+      method: 'PATCH',
+      body: {
+        first_name: firstName,
+        last_name: lastName,
+        staff_role: staffRole,
+        role: roleId,
+        person: personId,
+        branch,
+        branch_ids: branch ? [branch] : [],
+        zone,
+        zone_ids: zone ? [zone] : [],
+        area,
+      },
     })
+    id = login.id
+  } else {
+    // Invite first so Directus sends the set-password email; this route never
+    // sees a password. Then stamp identity + role + scope on the invited row.
+    await directusFetch(event, '/users/invite', {
+      accessToken: adminToken,
+      method: 'POST',
+      body: { email, role: roleId },
+    })
+    const invited = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/users',
+      {
+        accessToken: adminToken,
+        query: { filter: { email: { _eq: email } }, fields: 'id', limit: 1 },
+      },
+    )
+    const invitedId = (invited.data ?? [])[0]?.id ?? null
+    if (!invitedId) {
+      throw createError({
+        statusCode: 502,
+        statusMessage: 'Invite sent but the user row was not found',
+        data: { code: 'invite_lookup_failed' },
+      })
+    }
+    await directusFetch(event, `/users/${invitedId}`, {
+      accessToken: adminToken,
+      method: 'PATCH',
+      body: {
+        first_name: firstName,
+        last_name: lastName,
+        staff_role: staffRole,
+        role: roleId,
+        person: personId,
+        branch,
+        branch_ids: branch ? [branch] : [],
+        zone,
+        zone_ids: zone ? [zone] : [],
+        area,
+      },
+    })
+    id = invitedId
   }
-  await directusFetch(event, `/users/${id}`, {
-    accessToken: adminToken,
-    method: 'PATCH',
-    body: {
-      first_name: firstName,
-      last_name: lastName,
-      staff_role: staffRole,
-      role: roleId,
-      branch,
-      branch_ids: branch ? [branch] : [],
-      zone,
-      zone_ids: zone ? [zone] : [],
-      area,
-    },
-  })
-  return { data: { id, email } }
+  return { data: { id, email, person_id: personId, upgraded: Boolean(login) } }
 })
