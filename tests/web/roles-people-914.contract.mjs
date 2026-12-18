@@ -96,14 +96,20 @@ describe('AFC-914 add-person endpoint', () => {
     assert.match(src, /person: personId/)
   })
 
-  it('invites then stamps role + scope, never handling a password', () => {
+  it('creates the login directly (no UUIDv4-only invite) and sends a set-password link', () => {
     const src = codeOf(POST)
-    assert.match(src, /\/users\/invite/)
-    assert.match(src, /body: \{ email, role: roleId \}/)
+    assert.doesNotMatch(src, /\/users\/invite/)
+    assert.match(src, /method: 'POST'/)
     assert.match(src, /staff_role: staffRole/)
     assert.match(src, /branch_ids: branch \? \[branch\] : \[\]/)
     assert.match(src, /zone_ids: zone \? \[zone\] : \[\]/)
-    assert.doesNotMatch(src, /password/i)
+    assert.match(src, /person: personId/)
+    assert.match(src, /sendAccountSetupLink/)
+    assert.match(src, /setup_email_sent/)
+    assert.doesNotMatch(src, /password\s*:/i)
+    const util = codeOf('apps/web/server/utils/account-setup-link.ts')
+    assert.match(util, /purpose: 'staff'/)
+    assert.match(util, /member_password_reset_tokens/)
   })
 
   it('resolves AVS/BSC coverage to the parent branch and refuses conflicts', () => {
@@ -155,7 +161,7 @@ describe('AFC-914 People tab UI', () => {
 
   it('the add flow posts to the new endpoint and reloads holders', () => {
     const src = codeOf(UI)
-    assert.match(src, /api\.post\('\/api\/admin\/users'/)
+    assert.match(src, /'\/api\/admin\/users'/)
     assert.match(src, /person_id: addForm\.value\.person_id/)
     assert.match(src, /avs_location/)
   })

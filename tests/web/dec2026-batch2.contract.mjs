@@ -39,6 +39,22 @@ describe('member login policy + existing profile access', () => {
     assert.match(login, /'member_person'/)
     assert.match(login, /me\.data\.person \?\? me\.data\.member_person/)
   })
+
+  it('migration 0218 adds staff token purpose and the reset route honours it', () => {
+    const file =
+      'services/directus/schema/migrations/20261218_0218_staff_set_password_tokens.sql'
+    assert.ok(existsSync(path.join(root, file)))
+    const sql = read(file)
+    assert.match(sql, /ADD COLUMN IF NOT EXISTS purpose text NOT NULL DEFAULT 'member'/)
+    assert.match(sql, /CHECK \(purpose IN \('member', 'staff'\)\)/)
+    assert.ok(existsSync(path.join(root, 'tests/db/163_staff_set_password_tokens.sql')))
+    const reset = codeOf('apps/web/server/api/auth/member-password/reset.post.ts')
+    assert.match(reset, /tokenPurpose === 'staff' && !user/)
+    assert.match(reset, /tokenPurpose !== 'staff'/)
+    const util = codeOf('apps/web/server/utils/account-setup-link.ts')
+    assert.match(util, /sendAccountSetupLink/)
+    assert.match(util, /purpose: 'staff'/)
+  })
 })
 
 describe('WhatsApp feedback replies while form stays for other channels', () => {

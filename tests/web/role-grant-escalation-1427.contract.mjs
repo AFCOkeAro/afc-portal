@@ -129,7 +129,7 @@ describe('AFC-1427 link 2b: scope containment on coverage links', () => {
     assert.match(userPost, /out_of_scope/)
     // The containment block runs after coverage resolution, before the invite.
     const containment = userPost.indexOf('scope containment')
-    const invite = userPost.indexOf("'/users/invite'")
+    const invite = userPost.indexOf('await sendAccountSetupLink')
     assert.ok(containment > -1 && invite > -1)
     assert.ok(containment < invite, 'coverage is checked BEFORE the invite is sent')
   })

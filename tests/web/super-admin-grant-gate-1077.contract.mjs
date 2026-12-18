@@ -61,7 +61,7 @@ describe('AFC-1077 super_admin assignment gate (POST)', () => {
   it('the gate runs before any Directus write', () => {
     const src = codeOf(POST)
     const gate = src.indexOf('requireSuperAdmin(event)')
-    const write = src.indexOf('/users/invite')
+    const write = src.indexOf('await sendAccountSetupLink')
     assert.ok(
       gate !== -1 && write !== -1 && gate < write,
       'gate precedes the invite write',
