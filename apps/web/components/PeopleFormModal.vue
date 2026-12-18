@@ -337,7 +337,10 @@ async function submit(): Promise<void> {
               class="w-full"
             />
           </UFormField>
-          <UFormField label="Member since" :error="fieldErrors.member_since">
+          <UFormField
+            label="Membership date (optional)"
+            :error="fieldErrors.member_since"
+          >
             <UInput v-model="form.member_since" type="date" class="w-full" />
           </UFormField>
         </div>

@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { YOUTH_OFFICER_ROLE_LABELS } from '@afc/shared'
+import { YOUTH_OFFICER_ROLE_LABELS, toProperName } from '@afc/shared'
 import { directusFetch } from './directus'
 import type { PortalScope } from './portal'
 
@@ -305,7 +305,10 @@ export async function loadPursePersonNames(
     ).catch(() => ({ data: [] }))
     for (const row of res.data ?? []) {
       const name =
-        [row.last_name, row.preferred_name || row.first_name]
+        [
+          toProperName(String(row.last_name ?? '')),
+          toProperName(String(row.preferred_name || row.first_name || '')),
+        ]
           .filter(Boolean)
           .join(' ')
           .trim() || 'Unnamed'

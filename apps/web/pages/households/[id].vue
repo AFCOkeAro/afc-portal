@@ -37,6 +37,11 @@ const canEdit = computed(
     permissions.can(COLLECTIONS.households, 'update') &&
     permissions.can(COLLECTIONS.people, 'update'),
 )
+const canAddWizard = computed(
+  () =>
+    permissions.can(COLLECTIONS.households, 'create') &&
+    permissions.can(COLLECTIONS.people, 'create'),
+)
 const confirmingDelete = ref(false)
 const deleting = ref(false)
 
@@ -329,6 +334,14 @@ const sections = computed(() => [
         :description="`${household.member_count} member${household.member_count === 1 ? '' : 's'} · ${household.branch_name || 'No branch'}`"
       >
         <template #actions>
+          <UButton
+            v-if="canAddWizard"
+            :to="`/households/new?household=${householdId}`"
+            label="Add person"
+            icon="i-lucide-user-plus"
+            color="neutral"
+            variant="outline"
+          />
           <PermissionGate :collection="COLLECTIONS.households" action="update">
             <UButton
               label="Edit household"

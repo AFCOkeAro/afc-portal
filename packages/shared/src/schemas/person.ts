@@ -30,15 +30,18 @@ export const MEMBERSHIP_STATUSES = [
   'inactive',
 ] as const
 
+const optionalDateInput = z.preprocess(
+  (value) => (value === '' || value === null ? undefined : value),
+  dateSchema.optional(),
+)
+
 export const personFormSchema = z.object({
   first_name: z.string().trim().min(1, 'First name is required').max(120),
   last_name: z.string().trim().min(1, 'Last name is required').max(120),
   preferred_name: optionalText(120),
   other_names: optionalText(255),
   gender: z.enum(GENDERS).optional(),
-  date_of_birth: dateSchema
-    .optional()
-    .transform((value) => (value === '' ? undefined : value)),
+  date_of_birth: optionalDateInput,
   phone: z
     .string()
     .trim()
@@ -56,9 +59,7 @@ export const personFormSchema = z.object({
   address: optionalNote(),
   branch: optionalText(36),
   membership_status: z.enum(MEMBERSHIP_STATUSES).default('member'),
-  member_since: dateSchema
-    .optional()
-    .transform((value) => (value === '' ? undefined : value)),
+  member_since: optionalDateInput,
   guardian: optionalText(36),
   consent_data: z.boolean().default(false),
   consent_media: z.boolean().default(false),

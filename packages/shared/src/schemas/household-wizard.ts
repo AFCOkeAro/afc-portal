@@ -112,6 +112,8 @@ const MAX_WIZARD_MEMBERS = 20
 
 export const householdWizardSchema = z
   .object({
+    /** Existing household to append members to. When absent a new household is created. */
+    household_id: uuidSchema.optional(),
     /** Optional; the server defaults to the caller's branch when absent. */
     branch: uuidSchema.optional(),
     /** Optional; the server defaults to "<head last name> family". */
@@ -145,7 +147,7 @@ export const householdWizardSchema = z
   })
   .superRefine((value, context) => {
     const heads = value.members.filter((member) => member.role === 'head_of_household')
-    if (heads.length === 0) {
+    if (!value.household_id && heads.length === 0) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['members'],

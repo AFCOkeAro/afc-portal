@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { householdWizardSchema, type HouseholdWizardInput } from '@afc/shared'
-import type { BscSummary, BranchSummary } from '~/types/portal'
+import type {
+  BscSummary,
+  BranchSummary,
+  HouseholdDetail,
+  HouseholdRow,
+  Paginated,
+} from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const router = useRouter()
+const route = useRoute()
 
 const { data: branchRows } = await useAsyncData('wizard-branches', () =>
   api.get<BranchSummary[]>('/api/branches'),
@@ -119,7 +126,75 @@ const zip = ref('')
 const country = ref('')
 const latitude = ref('')
 const longitude = ref('')
-const members = ref<WizardMember[]>([blankMember('head_of_household')])
+const mode = ref<'new' | 'existing'>(
+  typeof route.query.household === 'string' && route.query.household
+    ? 'existing'
+    : route.query.mode === 'existing'
+      ? 'existing'
+      : 'new',
+)
+const existingHouseholdId = ref(
+  typeof route.query.household === 'string' ? route.query.household : '',
+)
+const householdOptions = ref<Array<{ label: string; value: string }>>([])
+const householdLoading = ref(false)
+async function searchHouseholds(term = ''): Promise<void> {
+  householdLoading.value = true
+  try {
+    const response = await api.get<Paginated<HouseholdRow>>('/api/households', {
+      query: { limit: 20, ...(term ? { search: term } : {}) },
+    })
+    householdOptions.value = (response.data ?? []).map((row: HouseholdRow) => ({
+      label:
+        row.name ||
+        row.head_name ||
+        `Unnamed household${row.branch_name ? ` · ${row.branch_name}` : ''}`,
+      value: row.id,
+    }))
+  } catch {
+    householdOptions.value = []
+  } finally {
+    householdLoading.value = false
+  }
+}
+let householdTimer: ReturnType<typeof setTimeout> | undefined
+function onHouseholdSearch(term: string): void {
+  clearTimeout(householdTimer)
+  householdTimer = setTimeout(() => void searchHouseholds(term.trim()), 300)
+}
+if (existingHouseholdId.value) {
+  try {
+    const detail = await api.get<HouseholdDetail>(
+      `/api/households/${existingHouseholdId.value}`,
+    )
+    householdOptions.value = [
+      {
+        label: detail.name || detail.head_name || 'Selected household',
+        value: detail.id,
+      },
+    ]
+  } catch {
+    await searchHouseholds('')
+  }
+} else {
+  await searchHouseholds('')
+}
+const members = ref<WizardMember[]>([
+  mode.value === 'existing' ? blankMember('') : blankMember('head_of_household'),
+])
+watch(mode, (next: string) => {
+  formError.value = ''
+  fieldErrors.value = {}
+  if (next === 'existing') {
+    members.value.forEach((member: WizardMember) => {
+      if (member.role === 'head_of_household') member.role = ''
+    })
+  } else if (
+    !members.value.some((member: WizardMember) => member.role === 'head_of_household')
+  ) {
+    if (members.value[0]) members.value[0].role = 'head_of_household'
+  }
+})
 
 const saving = ref(false)
 const formError = ref('')
@@ -182,6 +257,29 @@ function payload(): HouseholdWizardInput {
     const value = Number(trimmed)
     return Number.isFinite(value) ? value : Number.NaN
   }
+  const membersPayload = members.value.map((member: WizardMember) => ({
+    role: member.role as HouseholdWizardInput['members'][number]['role'],
+    first_name: member.first_name,
+    middle_name: member.middle_name.trim() || undefined,
+    last_name: member.last_name,
+    suffix: member.suffix.trim() || undefined,
+    gender: member.gender as 'male' | 'female',
+    date_of_birth: birthIso(member),
+    phone: member.phone.trim() || undefined,
+    email: member.email.trim() || undefined,
+    branch: member.branch || undefined,
+    membership_status: (member.membership_status ||
+      undefined) as HouseholdWizardInput['members'][number]['membership_status'],
+    bsc: member.bsc || undefined,
+    consent_sms: member.consent_sms,
+    consent_whatsapp: member.consent_whatsapp,
+  }))
+  if (mode.value === 'existing') {
+    return {
+      household_id: existingHouseholdId.value || undefined,
+      members: membersPayload,
+    }
+  }
   return {
     branch: branch.value || undefined,
     name: householdName.value.trim() || undefined,
@@ -196,23 +294,7 @@ function payload(): HouseholdWizardInput {
     country: country.value.trim() || undefined,
     latitude: numOrUndefined(latitude.value),
     longitude: numOrUndefined(longitude.value),
-    members: members.value.map((member: WizardMember) => ({
-      role: member.role as HouseholdWizardInput['members'][number]['role'],
-      first_name: member.first_name,
-      middle_name: member.middle_name.trim() || undefined,
-      last_name: member.last_name,
-      suffix: member.suffix.trim() || undefined,
-      gender: member.gender as 'male' | 'female',
-      date_of_birth: birthIso(member),
-      phone: member.phone.trim() || undefined,
-      email: member.email.trim() || undefined,
-      branch: member.branch || undefined,
-      membership_status: (member.membership_status ||
-        undefined) as HouseholdWizardInput['members'][number]['membership_status'],
-      bsc: member.bsc || undefined,
-      consent_sms: member.consent_sms,
-      consent_whatsapp: member.consent_whatsapp,
-    })),
+    members: membersPayload,
   }
 }
 
@@ -230,12 +312,19 @@ function resetWizard(): void {
   country.value = ''
   latitude.value = ''
   longitude.value = ''
-  members.value = [blankMember('head_of_household')]
+  members.value = [
+    mode.value === 'existing' ? blankMember('') : blankMember('head_of_household'),
+  ]
 }
 
 async function submit(saveAndNew = false): Promise<void> {
   formError.value = ''
   fieldErrors.value = {}
+  if (mode.value === 'existing' && !existingHouseholdId.value) {
+    fieldErrors.value = { household_id: 'Choose the existing household' }
+    formError.value = 'Choose the existing household to add members to.'
+    return
+  }
 
   // Client-side pass with the same schema the server enforces, so a staff
   // member sees named field errors before the round trip.
@@ -295,9 +384,30 @@ async function submit(saveAndNew = false): Promise<void> {
     </div>
 
     <PageHeader
-      title="New family"
-      description="Add a household with its members and messaging consent in one guided submit. A checked box writes one consent record; an unchecked box stores nothing."
+      :title="mode === 'existing' ? 'Add to existing household' : 'New family'"
+      :description="
+        mode === 'existing'
+          ? 'Add one or more new people to an existing household with their roles and messaging consent.'
+          : 'Add a household with its members and messaging consent in one guided submit. A checked box writes one consent record; an unchecked box stores nothing.'
+      "
     />
+
+    <div class="mb-4 flex flex-wrap gap-2" role="group" aria-label="Household mode">
+      <UButton
+        color="neutral"
+        :variant="mode === 'new' ? 'solid' : 'outline'"
+        icon="i-lucide-house-plus"
+        label="Create new household"
+        @click="mode = 'new'"
+      />
+      <UButton
+        color="neutral"
+        :variant="mode === 'existing' ? 'solid' : 'outline'"
+        icon="i-lucide-users"
+        label="Add to existing household"
+        @click="mode = 'existing'"
+      />
+    </div>
 
     <form novalidate @submit.prevent="submit(false)">
       <UAlert
@@ -308,7 +418,32 @@ async function submit(saveAndNew = false): Promise<void> {
         :description="formError"
       />
 
-      <UCard>
+      <UCard v-if="mode === 'existing'">
+        <template #header>
+          <h2 class="text-base font-semibold" tabindex="-1">Existing household</h2>
+        </template>
+        <UFormField
+          label="Household"
+          required
+          :error="fieldErrors.household_id"
+          hint="Search by household name or head name. Existing household details and members are left unchanged."
+        >
+          <USelectMenu
+            v-model="existingHouseholdId"
+            :items="householdOptions"
+            :loading="householdLoading"
+            searchable
+            ignore-filter
+            value-key="value"
+            label-key="label"
+            placeholder="Search and choose an existing household…"
+            class="w-full"
+            @update:search-term="onHouseholdSearch"
+          />
+        </UFormField>
+      </UCard>
+
+      <UCard v-else>
         <template #header>
           <h2 class="text-base font-semibold" tabindex="-1">Household</h2>
         </template>
@@ -631,7 +766,11 @@ async function submit(saveAndNew = false): Promise<void> {
           :loading="saving"
           @click="submit(true)"
         />
-        <UButton type="submit" label="Save family" :loading="saving" />
+        <UButton
+          type="submit"
+          :label="mode === 'existing' ? 'Add to household' : 'Save family'"
+          :loading="saving"
+        />
       </div>
     </form>
   </div>
