@@ -6,6 +6,7 @@ import {
 } from '../../../utils/access-coverage'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
+import { sendAccountSetupLink } from '../../../utils/account-setup-link'
 
 /**
  * POST /api/admin/users — add a person with a permission level and coverage
@@ -347,6 +348,7 @@ export default defineEventHandler(async (event) => {
   }
 
   let id: string
+  let setupEmailSent: boolean | null = null
   if (login) {
     // Existing No-Access member login linked to this profile: upgrade it in
     // place instead of creating a duplicate login.
@@ -368,46 +370,48 @@ export default defineEventHandler(async (event) => {
     })
     id = login.id
   } else {
-    // Invite first so Directus sends the set-password email; this route never
-    // sees a password. Then stamp identity + role + scope on the invited row.
-    await directusFetch(event, '/users/invite', {
+    // Directus /users/invite rejects the seeded roles (Joi requires UUIDv4,
+    // seeded role ids are UUIDv5). Create the login directly without a
+    // password, then send our own portal set-password link (purpose=staff).
+    const createdUser = await directusFetch<{ data: { id: string } }>(event, '/users', {
       accessToken: adminToken,
       method: 'POST',
-      body: { email, role: roleId },
-    })
-    const invited = await directusFetch<{ data: Array<{ id: string }> }>(
-      event,
-      '/users',
-      {
-        accessToken: adminToken,
-        query: { filter: { email: { _eq: email } }, fields: 'id', limit: 1 },
-      },
-    )
-    const invitedId = (invited.data ?? [])[0]?.id ?? null
-    if (!invitedId) {
-      throw createError({
-        statusCode: 502,
-        statusMessage: 'Invite sent but the user row was not found',
-        data: { code: 'invite_lookup_failed' },
-      })
-    }
-    await directusFetch(event, `/users/${invitedId}`, {
-      accessToken: adminToken,
-      method: 'PATCH',
       body: {
+        email,
         first_name: firstName,
         last_name: lastName,
         staff_role: staffRole,
         role: roleId,
+        status: 'active',
         person: personId,
         branch,
         branch_ids: branch ? [branch] : [],
         zone,
         zone_ids: zone ? [zone] : [],
         area,
+        email_notifications: true,
       },
     })
-    id = invitedId
+    id = String(createdUser.data.id)
+    try {
+      await sendAccountSetupLink(event, {
+        personId,
+        email,
+        firstName: firstName ?? '',
+        adminToken,
+      })
+      setupEmailSent = true
+    } catch {
+      setupEmailSent = false
+    }
   }
-  return { data: { id, email, person_id: personId, upgraded: Boolean(login) } }
+  return {
+    data: {
+      id,
+      email,
+      person_id: personId,
+      upgraded: Boolean(login),
+      setup_email_sent: setupEmailSent,
+    },
+  }
 })

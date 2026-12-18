@@ -623,7 +623,9 @@ async function createUser(): Promise<void> {
   }
   savingNewUser.value = true
   try {
-    await api.post('/api/admin/users', {
+    const res = await api.post<{
+      data: { upgraded?: boolean; setup_email_sent?: boolean | null }
+    }>('/api/admin/users', {
       person_id: addForm.value.person_id,
       staff_role: addForm.value.staff_role,
       branch: addForm.value.branch === '' ? null : addForm.value.branch,
@@ -633,6 +635,10 @@ async function createUser(): Promise<void> {
       bsc: addForm.value.bsc === '' ? null : addForm.value.bsc,
     })
     adding.value = false
+    if (res.data?.setup_email_sent === false) {
+      actionError.value =
+        'Access granted, but the set-password email could not be sent. Check mail settings or ask the person to use Forgot password.'
+    }
     holdersLoaded.value = true
     userSearch.value = ''
     await searchUsers()

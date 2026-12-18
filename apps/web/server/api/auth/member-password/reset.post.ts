@@ -49,6 +49,7 @@ interface ResetTokenRow {
   person: string
   token_hash: string
   expires_at: string
+  purpose?: string | null
 }
 
 interface PersonRow {
@@ -120,7 +121,7 @@ export default defineEventHandler(async (event) => {
         accessToken: serverToken,
         query: {
           filter: JSON.stringify({ token_hash: { _eq: tokenHash } }),
-          fields: 'id,person,token_hash,expires_at',
+          fields: 'id,person,token_hash,expires_at,purpose',
           limit: 1,
         },
       },
@@ -182,7 +183,12 @@ export default defineEventHandler(async (event) => {
       data: { code: 'reset_check_failed' },
     })
   }
+  const tokenPurpose = String(row.purpose ?? 'member')
+  if (tokenPurpose === 'staff' && !user) {
+    throwInvalidToken()
+  }
   if (
+    tokenPurpose !== 'staff' &&
     user &&
     (String(user.staff_role ?? 'none') !== 'none' ||
       String(user.role ?? '') !== MEMBER_NO_ACCESS_ROLE)
