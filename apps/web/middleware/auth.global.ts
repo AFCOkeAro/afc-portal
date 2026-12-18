@@ -91,14 +91,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
     if (!session) {
       if (isPublic(to.path)) return
-      if (isMemberRoute) return navigateTo('/login', { replace: true })
-      return navigateTo(
-        {
-          path: '/login',
-          query: to.fullPath === '/' ? {} : { redirect: to.fullPath },
-        },
-        { replace: true },
-      )
+      return navigateTo('/login', { replace: true })
     }
 
     // Members have a people link but no staff role. They use the member shell
@@ -116,18 +109,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // dashboard rather than to `redirect` avoids a loop when `redirect` is
     // itself a login URL.
     if (to.path === '/login') {
-      const requested = to.query.redirect
-      // Same-origin only: a crafted absolute URL in ?redirect must never
-      // carry a freshly signed-in session off-site (open redirect).
-      const safeRedirect =
-        typeof requested === 'string' &&
-        requested.startsWith('/') &&
-        !requested.startsWith('//') &&
-        !requested.includes('\\')
-          ? requested
-          : '/dashboard'
-      const target = isMember ? '/member' : safeRedirect
-      return navigateTo(target, { replace: true })
+      // Signed-in users always go to their own home. A redirect query from an
+      // old bookmarked or stale login URL must not replay the last page.
+      return navigateTo(isMember ? '/member' : '/dashboard', { replace: true })
     }
 
     if (to.path === '/member/login') {

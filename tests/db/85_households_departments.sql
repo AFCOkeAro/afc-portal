@@ -353,6 +353,11 @@ BEGIN
     'pre-rollback: no live people.household links');
 END $$;
 
+-- 0211 department purse tables reference departments; drop them for the
+-- 0020 empty-rollback cycle and re-apply 0211 after departments is restored.
+DROP TABLE IF EXISTS department_purse_transactions;
+DROP TABLE IF EXISTS department_purse_accounts;
+
 \i services/directus/schema/migrations/rollback/20261020_0020_households_departments.down.sql
 
 DO $$
@@ -376,6 +381,7 @@ END $$;
 -- column 0027 added; re-apply 0027 (idempotent) so later suites see the
 -- enforced tree.
 \i services/directus/schema/migrations/20261020_0027_groups_multilevel_departments.sql
+\i services/directus/schema/migrations/20261218_0211_department_purse.sql
 
 -- The 0020 down/up cycle above recreates households without the table
 -- DELETE grant 0135 added; re-apply it (idempotent) so the portal
