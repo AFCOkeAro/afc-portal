@@ -551,7 +551,15 @@ const sections = computed(() => [
                   class="flex items-center justify-between gap-3 py-3"
                 >
                   <div class="flex min-w-0 items-center gap-3">
+                    <img
+                      v-if="member.has_photo"
+                      :src="`/api/people/${member.id}/photo`"
+                      :alt="`${member.display_name} photo`"
+                      class="size-10 shrink-0 rounded-full object-cover"
+                      loading="lazy"
+                    />
                     <span
+                      v-else
                       class="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-700 dark:bg-primary-950 dark:text-primary-300"
                       aria-hidden="true"
                     >
