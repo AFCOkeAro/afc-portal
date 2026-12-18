@@ -8,6 +8,7 @@
  * `staffLink` is passed by the page: the default `/login` offers the staff
  * entrance, `/member/login` does not need it.
  */
+import { isMemberOnlyStaffRoles, userStaffRoles } from '@afc/shared'
 import { ApiRequestError } from '~/composables/useApi'
 
 const props = defineProps<{ staffLink?: boolean }>()
@@ -32,9 +33,8 @@ async function submit() {
   errorMessage.value = null
   try {
     const session = await auth.login({ email: email.value, password: password.value })
-    const role = session.user.staffRole as string
-    const isMember =
-      (role === 'none' || role === 'member') && Boolean(session.user.personId)
+    const roles = userStaffRoles(session.user).map(String)
+    const isMember = isMemberOnlyStaffRoles(roles) && Boolean(session.user.personId)
     if (!isMember) {
       await navigateTo('/dashboard', { replace: true })
       return

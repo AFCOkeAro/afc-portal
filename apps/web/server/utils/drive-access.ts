@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { H3Event } from 'h3'
-import { parseWorkerRoleLabel } from '@afc/shared'
+import { parseWorkerRoleLabel, userHasStaffRole, userStaffRoles } from '@afc/shared'
 import { directusFetch } from './directus'
 import { automationToken } from './automation-rules'
 import type { PortalScope } from './portal'
@@ -67,21 +67,16 @@ export async function resolveDriveAudiences(
   scope: PortalScope,
 ): Promise<Set<string>> {
   const audiences = new Set<string>()
-  const role = scope.session.user.staffRole
-  if (role === 'super_admin') {
+  const roles = userStaffRoles(scope.session.user)
+  if (roles.includes('super_admin')) {
     audiences.add('all_staff')
     audiences.add('area_admins')
-  } else if (role === 'area_admin') {
-    audiences.add('area_admins')
-  } else if (role === 'zone_admin') {
-    audiences.add('zone_admins')
-  } else if (role === 'branch_admin') {
-    audiences.add('branch_admins')
-  } else if (role === 'department_leader') {
-    audiences.add('department_leaders')
-  } else if (role === 'volunteer') {
-    audiences.add('volunteers')
   }
+  if (roles.includes('area_admin')) audiences.add('area_admins')
+  if (roles.includes('zone_admin')) audiences.add('zone_admins')
+  if (roles.includes('branch_admin')) audiences.add('branch_admins')
+  if (roles.includes('department_leader')) audiences.add('department_leaders')
+  if (roles.includes('volunteer')) audiences.add('volunteers')
 
   const personId = scope.session.user.personId
   if (!personId) return audiences
@@ -182,7 +177,7 @@ export async function resolveDriveAudiences(
 }
 
 export function isDriveAdmin(scope: PortalScope): boolean {
-  return scope.role === 'super_admin' || scope.role === 'area_admin'
+  return scope.roles.some((role) => role === 'super_admin' || role === 'area_admin')
 }
 
 export function driveLinkAccessible(
@@ -281,7 +276,7 @@ export async function driveLinkForFolder(
     if (tokenPayload.folder_id !== folderId) return null
     const link = await fetchDriveLink(event, tokenPayload.link_id)
     if (!link) return null
-    if (!link.active && scope.session.user.staffRole !== 'super_admin') return null
+    if (!link.active && !userHasStaffRole(scope.session.user, 'super_admin')) return null
     if (!driveLinkAccessible(link, audiences, isDriveAdmin(scope))) return null
     return link
   }
@@ -289,7 +284,7 @@ export async function driveLinkForFolder(
   const candidates = links.filter((link) => link.folder_id === folderId)
   const accessible = candidates.find(
     (link) =>
-      (link.active || scope.session.user.staffRole === 'super_admin') &&
+      (link.active || userHasStaffRole(scope.session.user, 'super_admin')) &&
       driveLinkAccessible(link, audiences, isDriveAdmin(scope)),
   )
   return accessible ?? null
@@ -306,7 +301,7 @@ export async function driveLinkForFile(
   if (tokenPayload.file_id !== fileId) return null
   const link = await fetchDriveLink(event, tokenPayload.link_id)
   if (!link) return null
-  if (!link.active && scope.session.user.staffRole !== 'super_admin') return null
+  if (!link.active && !userHasStaffRole(scope.session.user, 'super_admin')) return null
   if (!driveLinkAccessible(link, audiences, isDriveAdmin(scope))) return null
   return link
 }

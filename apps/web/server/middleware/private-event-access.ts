@@ -1,5 +1,6 @@
 import { directusFetch } from '../utils/directus'
 import { readSession } from '../utils/session'
+import { userStaffRoles } from '@afc/shared'
 import { canAccessPrivateEvent } from '../utils/event-access'
 
 /**
@@ -21,8 +22,8 @@ export default defineEventHandler(async (event) => {
   if (!UUID_PATTERN.test(eventId)) return
   const session = await readSession(event)
   if (!session) return
-  const role = String(session.session.user.staffRole ?? 'none')
-  if (role === 'super_admin') return
+  const roles = userStaffRoles(session.session.user).map(String)
+  if (roles.includes('super_admin')) return
   try {
     const res = await directusFetch<{
       data: { id?: string; is_private?: unknown; private_roles?: unknown }
@@ -30,7 +31,9 @@ export default defineEventHandler(async (event) => {
       query: { fields: 'id,is_private,private_roles' },
     })
     const row = res.data
-    if (row && !canAccessPrivateEvent(role, row)) {
+    const eligible =
+      row && roles.some((candidate) => canAccessPrivateEvent(candidate as never, row))
+    if (row && !eligible) {
       throw createError({
         statusCode: 403,
         statusMessage: 'This private event is restricted to selected roles',

@@ -1340,10 +1340,32 @@ export function grantsForRole(role: StaffRole): Grant[] {
   return sortGrants(grants)
 }
 
+export function grantsForRoles(roles: readonly StaffRole[]): Grant[] {
+  const merged = new Map<string, Grant>()
+  for (const role of roles) {
+    for (const grant of grantsForRole(role)) {
+      merged.set(`${grant.collection}:${grant.action}`, grant)
+    }
+  }
+  return sortGrants([...merged.values()])
+}
+
 export function hiddenFieldsForRole(role: StaffRole): Record<string, string[]> {
   const hidden: Record<string, string[]> = {}
   for (const [collection, restriction] of Object.entries(FIELD_RESTRICTIONS)) {
     if (restriction.roles.includes(role)) continue
+    hidden[collection] = [...restriction.fields]
+  }
+  return hidden
+}
+
+export function hiddenFieldsForRoles(
+  roles: readonly StaffRole[],
+): Record<string, string[]> {
+  const hidden: Record<string, string[]> = {}
+  for (const [collection, restriction] of Object.entries(FIELD_RESTRICTIONS)) {
+    // A field is hidden only when NO role held by the user is allowed to see it.
+    if (roles.some((role) => restriction.roles.includes(role))) continue
     hidden[collection] = [...restriction.fields]
   }
   return hidden

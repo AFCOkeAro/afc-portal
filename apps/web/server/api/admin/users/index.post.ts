@@ -1,4 +1,4 @@
-import { STAFF_ROLES } from '@afc/shared'
+import { STAFF_ROLES, primaryStaffRole } from '@afc/shared'
 import { requireAccessViewer, requireSuperAdmin } from '../../../utils/admin-guard'
 import {
   coverageAllowsAssignment,
@@ -86,10 +86,20 @@ export default defineEventHandler(async (event) => {
     invalid('Choose an existing person profile', { person_id: 'Required' })
   }
 
-  const staffRole = asText(body?.staff_role, 60)
-  if (!staffRole) {
+  const requestedRoles = Array.isArray(body?.staff_roles)
+    ? body.staff_roles
+        .map((value) => asText(value, 60))
+        .filter((value): value is string => Boolean(value))
+    : []
+  const roleInput =
+    requestedRoles.length > 0
+      ? requestedRoles
+      : [asText(body?.staff_role, 60)].filter((value): value is string => Boolean(value))
+  if (roleInput.length === 0) {
     invalid('A staff role is required', { staff_role: 'Required' })
   }
+  const staffRoles = [...new Set(roleInput)]
+  const staffRole = String(primaryStaffRole(staffRoles))
   // AFC-1077: promoting to super_admin is a one-way door — it maps to the
   // Directus Administrator system role, which bypasses every Directus
   // policy. Only a super admin may assign it (either spelling the selects
@@ -110,20 +120,25 @@ export default defineEventHandler(async (event) => {
       staff_role: 'Not allowed',
     })
   }
-  const builtIn = (STAFF_ROLES as readonly string[]).includes(staffRole)
-  const roleName = builtIn ? (BUILT_IN_ROLE_NAMES[staffRole] ?? null) : staffRole
-  if (!roleName) {
-    invalid(`No Directus role for “${staffRole}”`, { staff_role: 'Unknown role' })
+  let roleId: string | null = null
+  for (const roleKey of staffRoles) {
+    const builtInRole = (STAFF_ROLES as readonly string[]).includes(roleKey)
+    const roleName = builtInRole ? (BUILT_IN_ROLE_NAMES[roleKey] ?? null) : roleKey
+    if (!roleName) {
+      invalid(`No Directus role for “${roleKey}”`, { staff_role: 'Unknown role' })
+    }
+    const foundRoleId = await roleIdByName(event, adminToken, roleName)
+    if (!foundRoleId) {
+      invalid(
+        builtInRole
+          ? `Seeded Directus role “${roleName}” is missing`
+          : `No Directus role named “${roleKey}” — create it on the Roles tab first`,
+        { staff_role: 'Unknown role' },
+      )
+    }
+    if (roleKey === staffRole) roleId = foundRoleId
   }
-  const roleId = await roleIdByName(event, adminToken, roleName)
-  if (!roleId) {
-    invalid(
-      builtIn
-        ? `Seeded Directus role “${roleName}” is missing`
-        : `No Directus role named “${staffRole}” — create it on the Roles tab first`,
-      { staff_role: 'Unknown role' },
-    )
-  }
+  if (!roleId) roleId = await roleIdByName(event, adminToken, staffRole)
 
   // Existing profile only: read the people row with the admin token.
   interface PersonProfile {
@@ -359,6 +374,7 @@ export default defineEventHandler(async (event) => {
         first_name: firstName,
         last_name: lastName,
         staff_role: staffRole,
+        staff_roles: staffRoles,
         role: roleId,
         person: personId,
         branch,
@@ -381,6 +397,7 @@ export default defineEventHandler(async (event) => {
         first_name: firstName,
         last_name: lastName,
         staff_role: staffRole,
+        staff_roles: staffRoles,
         role: roleId,
         status: 'active',
         person: personId,
@@ -410,6 +427,8 @@ export default defineEventHandler(async (event) => {
       id,
       email,
       person_id: personId,
+      staff_role: staffRole,
+      staff_roles: staffRoles,
       upgraded: Boolean(login),
       setup_email_sent: setupEmailSent,
     },

@@ -16,7 +16,7 @@ export async function requireDeptScopeForPerson(
   scope: PortalScope,
   personId: string,
 ): Promise<void> {
-  if (scope.role !== 'department_leader') return
+  if (!scope.roles.includes('department_leader')) return
   const departments = scope.session.user.departmentIds ?? []
   if (departments.length === 0) {
     throw createError({

@@ -93,7 +93,7 @@ describe('AFC-1077 super_admin assignment gate (PATCH)', () => {
 describe('AFC-1077 gate behaviour', () => {
   it('requireSuperAdmin refuses non-super_admin actors with a 403', () => {
     const src = codeOf(GUARD)
-    assert.match(src, /staffRole !== 'super_admin'/)
+    assert.match(src, /userHasStaffRole\(scope\.session\.user, 'super_admin'\)/)
     assert.match(src, /statusCode: 403/)
   })
 

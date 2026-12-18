@@ -94,6 +94,7 @@ interface AdminUser {
   first_name: string | null
   last_name: string | null
   staff_role: string | null
+  staff_roles?: string[] | null
   status: string
   branch: string | null
   zone: string | null
@@ -151,15 +152,24 @@ const managerModules = ref<ManagerModule[]>([])
 const managerLevels = ref<ManagerLevel[]>([])
 const ensuringManagerKey = ref('')
 const matrixRoles = ref<MatrixRole[]>([])
+const matrixCollections = ref<string[]>([])
 const bundles = ref<BundleRow[]>([])
 const roles = ref<AdminRole[]>([])
 const actionError = ref('')
 
 const collections = computed(() => {
   const set = new Set<string>()
+  for (const name of matrixCollections.value) set.add(name)
   for (const module of modules.value) for (const name of module.collections) set.add(name)
   return [...set].sort()
 })
+
+function userRoleList(user: AdminUser): string[] {
+  if (Array.isArray(user.staff_roles) && user.staff_roles.length > 0) {
+    return user.staff_roles
+  }
+  return user.staff_role ? [user.staff_role] : []
+}
 
 const collectionOptions = computed(() => [
   { label: 'users (own profile)', value: 'users' },
@@ -193,7 +203,11 @@ async function reloadAll(): Promise<void> {
   loadError.value = ''
   try {
     const [matrix, bundleRes, roleRes, managerRes] = await Promise.all([
-      api.get<{ roles: MatrixRole[]; modules: ModuleRow[] }>('/api/admin/roles-matrix'),
+      api.get<{
+        roles: MatrixRole[]
+        modules: ModuleRow[]
+        collections?: string[]
+      }>('/api/admin/roles-matrix'),
       api.get<{ data: BundleRow[] }>('/api/admin/bundles'),
       api.get<{ data: AdminRole[] }>('/api/admin/roles'),
       api.get<{ data: { modules: ManagerModule[]; levels: ManagerLevel[] } }>(
@@ -201,6 +215,7 @@ async function reloadAll(): Promise<void> {
       ),
     ])
     matrixRoles.value = matrix.roles
+    matrixCollections.value = matrix.collections ?? []
     modules.value = matrix.modules
     bundles.value = bundleRes.data
     roles.value = roleRes.data
@@ -254,6 +269,11 @@ const canEditRole = computed(
     !!selectedRole.value &&
     (!selectedRole.value.builtIn || isSuperAdmin.value),
 )
+
+async function refreshPermissions(): Promise<void> {
+  await reloadAll()
+  await loadRolePermissions()
+}
 
 async function loadRolePermissions(): Promise<void> {
   if (selectedRoleId.value === '') {
@@ -354,7 +374,7 @@ const users = ref<AdminUser[]>([])
 const usersPending = ref(false)
 const pendingBundle = ref<BundleRow | null>(null)
 const editing = ref<AdminUser | null>(null)
-const editForm = ref({ staff_role: '', branch: '', zone: '' })
+const editForm = ref({ staff_roles: [] as string[], branch: '', zone: '' })
 const editError = ref('')
 const savingUser = ref(false)
 const zones = ref<ZoneRow[]>([])
@@ -370,7 +390,7 @@ const savingNewUser = ref(false)
 const addError = ref('')
 const addForm = ref({
   person_id: '',
-  staff_role: '',
+  staff_roles: [] as string[],
   area: '',
   zone: '',
   branch: '',
@@ -532,11 +552,20 @@ const addBranchPreview = computed(() => {
 /* AFC-914: modules are derived from the permission level, never stored —
  * preview which modules the picked role can see. */
 const addModules = computed(() => {
-  const role = addForm.value.staff_role
-  if (role === '') return []
-  const bundle = bundles.value.find((row: BundleRow) => row.staffRole === role)
-  if (bundle) return bundle.modules
-  return modules.value.filter((module: ModuleRow) => module.roles.includes(role))
+  const selectedRoles = addForm.value.staff_roles
+  if (selectedRoles.length === 0) return []
+  const found = new Map<string, ModuleRow>()
+  for (const role of selectedRoles) {
+    const bundle = bundles.value.find((row: BundleRow) => row.staffRole === role)
+    if (bundle) {
+      for (const module of bundle.modules) found.set(module.key, module)
+      continue
+    }
+    for (const module of modules.value) {
+      if (module.roles.includes(role)) found.set(module.key, module)
+    }
+  }
+  return [...found.values()]
 })
 
 /* AFC-914: first People visit lists every role holder plus the coverage
@@ -600,7 +629,7 @@ function openAdder(): void {
   addError.value = ''
   addForm.value = {
     person_id: '',
-    staff_role: pendingBundle.value?.staffRole ?? '',
+    staff_roles: pendingBundle.value?.staffRole ? [pendingBundle.value.staffRole] : [],
     area: '',
     zone: '',
     branch: '',
@@ -617,6 +646,10 @@ async function createUser(): Promise<void> {
     addError.value = 'Choose an existing person profile'
     return
   }
+  if (addForm.value.staff_roles.length === 0) {
+    addError.value = 'Choose at least one staff role'
+    return
+  }
   if (addCoverageConflict.value) {
     addError.value = 'Coverage branches disagree — pick one branch'
     return
@@ -627,7 +660,7 @@ async function createUser(): Promise<void> {
       data: { upgraded?: boolean; setup_email_sent?: boolean | null }
     }>('/api/admin/users', {
       person_id: addForm.value.person_id,
-      staff_role: addForm.value.staff_role,
+      staff_roles: addForm.value.staff_roles,
       branch: addForm.value.branch === '' ? null : addForm.value.branch,
       zone: addForm.value.zone === '' ? null : addForm.value.zone,
       area: addForm.value.area === '' ? null : addForm.value.area,
@@ -654,7 +687,9 @@ function openEditor(user: AdminUser): void {
   editing.value = user
   editError.value = ''
   editForm.value = {
-    staff_role: pendingBundle.value?.staffRole ?? user.staff_role ?? '',
+    staff_roles: pendingBundle.value?.staffRole
+      ? [pendingBundle.value.staffRole]
+      : userRoleList(user),
     branch: user.branch ?? '',
     zone: user.zone ?? '',
   }
@@ -726,6 +761,10 @@ async function ensureModuleRole(
 
 async function saveUser(): Promise<void> {
   if (!editing.value) return
+  if (editForm.value.staff_roles.length === 0) {
+    editError.value = 'Choose at least one staff role'
+    return
+  }
   editError.value = ''
   savingUser.value = true
   try {
@@ -733,7 +772,7 @@ async function saveUser(): Promise<void> {
       (row: BranchRow) => row.id === editForm.value.branch,
     )
     await api.patch(`/api/admin/users/${editing.value.id}`, {
-      staff_role: editForm.value.staff_role,
+      staff_roles: editForm.value.staff_roles,
       branch: editForm.value.branch === '' ? null : editForm.value.branch,
       zone: editForm.value.zone === '' ? null : editForm.value.zone,
       area: branch?.area ?? null,
@@ -1084,7 +1123,23 @@ if (tab.value === 'people') void ensurePeopleLookups()
                   : 'Toggle a collection + action to grant or revoke it. Changes apply to the next request (60s grant cache).'
               }}
             </p>
+            <p class="mt-1 text-xs text-gray-500">
+              The collection list is generated live from the role matrix and loaded
+              modules; new roles, collections and permissions appear automatically when
+              released. Use Refresh to reload without leaving the page.
+            </p>
           </template>
+          <div class="mb-2 flex justify-end">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-refresh-cw"
+              label="Refresh permissions"
+              :loading="rolePermsPending"
+              @click="refreshPermissions()"
+            />
+          </div>
           <p v-if="selectedRoleId === ''" class="text-sm text-gray-500">
             Select a role on the left.
           </p>
@@ -1219,9 +1274,10 @@ if (tab.value === 'people') void ensurePeopleLookups()
           </div>
           <p class="mt-1 text-sm text-gray-500">
             To grant access: choose an existing person profile → choose the role → choose
-            the branch/zone they cover → Save. Existing profiles are linked to their
-            login; no duplicate person is created. Scope links decide which rows they see;
-            area and zone admins can only assign branches they cover.
+            the branch/zone they cover → Save. A person can hold several staff roles at
+            once; their permissions are the union of those roles. Existing profiles are
+            linked to their login; no duplicate person is created. Scope links decide
+            which rows they see; area and zone admins can only assign branches they cover.
           </p>
         </template>
         <div
@@ -1290,9 +1346,19 @@ if (tab.value === 'people') void ensurePeopleLookups()
                   <p class="font-mono text-xs text-gray-400">{{ user.email }}</p>
                 </td>
                 <td class="px-3 py-2">
-                  <UBadge color="neutral" variant="subtle">{{
-                    user.staff_role ?? '—'
-                  }}</UBadge>
+                  <div class="flex flex-wrap gap-1">
+                    <UBadge
+                      v-for="roleName in userRoleList(user)"
+                      :key="roleName"
+                      color="neutral"
+                      variant="subtle"
+                    >
+                      {{ roleName }}
+                    </UBadge>
+                    <span v-if="userRoleList(user).length === 0" class="text-gray-400"
+                      >—</span
+                    >
+                  </div>
                 </td>
                 <td class="px-3 py-2 text-gray-500">{{ coverageLabel(user) }}</td>
                 <td class="px-3 py-2 text-gray-500">{{ user.status }}</td>
@@ -1320,10 +1386,12 @@ if (tab.value === 'people') void ensurePeopleLookups()
       >
         <template #body>
           <div class="grid gap-3">
-            <UFormField label="Staff role">
-              <USelect
-                v-model="editForm.staff_role"
+            <UFormField label="Staff roles (one or more)">
+              <EntitySelect
+                v-model="editForm.staff_roles"
                 :items="roleOptions"
+                :multiple="true"
+                placeholder="Choose one or more roles"
                 class="w-full"
               />
             </UFormField>
@@ -1401,8 +1469,14 @@ if (tab.value === 'people') void ensurePeopleLookups()
                 >
               </p>
             </div>
-            <UFormField label="Permission level (staff role)">
-              <USelect v-model="addForm.staff_role" :items="roleOptions" class="w-full" />
+            <UFormField label="Staff roles (one or more)">
+              <EntitySelect
+                v-model="addForm.staff_roles"
+                :items="roleOptions"
+                :multiple="true"
+                placeholder="Choose one or more roles"
+                class="w-full"
+              />
             </UFormField>
             <div class="grid gap-3 sm:grid-cols-2">
               <UFormField label="Area coverage">

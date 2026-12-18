@@ -100,7 +100,7 @@ describe('area and zone admins can view roles and assign covered users', () => {
   it('adds a dedicated viewer gate allowing super/area/zone admins', () => {
     const guard = codeOf('apps/web/server/utils/admin-guard.ts')
     assert.match(guard, /requireAccessViewer/)
-    assert.match(guard, /role !== 'zone_admin'/)
+    assert.match(guard, /userHasStaffRole/)
   })
 
   it('lets area/zone admins read directus_users for the sidebar and reads routes', () => {

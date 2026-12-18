@@ -1,4 +1,4 @@
-import { STAFF_ROLES } from '@afc/shared'
+import { COLLECTIONS, STAFF_ROLES } from '@afc/shared'
 import { grantsForRole } from '@afc/shared/role-matrix'
 import { requireAccessViewer } from '../../utils/admin-guard'
 import { buildModules } from '../../utils/admin-catalog'
@@ -10,6 +10,13 @@ import { buildModules } from '../../utils/admin-catalog'
  */
 export default defineEventHandler(async (event) => {
   await requireAccessViewer(event)
+  const modules = buildModules()
+  const collections = [
+    ...new Set([
+      ...Object.values(COLLECTIONS),
+      ...modules.flatMap((module) => module.collections),
+    ]),
+  ].sort()
   return {
     roles: (STAFF_ROLES as readonly string[])
       .filter((role) => role !== 'none')
@@ -17,6 +24,7 @@ export default defineEventHandler(async (event) => {
         staffRole: role,
         grants: grantsForRole(role as never),
       })),
-    modules: buildModules(),
+    modules,
+    collections,
   }
 })

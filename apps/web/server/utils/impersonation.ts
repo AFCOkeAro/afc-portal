@@ -1,10 +1,14 @@
 import type { H3Event } from 'h3'
-import type { AuthSession, Grant, ImpersonatedBy, PortalUser } from '@afc/shared'
 import {
   IMPERSONATION_AUDIT_COLLECTION,
   impersonationExpiry,
   isImpersonationExpired as isClaimExpired,
   targetRoleOutranksActor,
+  userStaffRoles,
+  type AuthSession,
+  type Grant,
+  type ImpersonatedBy,
+  type PortalUser,
 } from '@afc/shared'
 import { grantsForRole } from '@afc/shared/role-matrix'
 import { DirectusAuthError, directusFetch } from './directus'
@@ -40,6 +44,7 @@ interface DirectusUserRow {
   email: string
   first_name: string | null
   staff_role: PortalUser['staffRole'] | null
+  staff_roles?: string[] | null
   branch: string | null
   branch_ids: string[] | null
   department_ids: string[] | null
@@ -172,6 +177,7 @@ async function readTargetUser(
             'email',
             'first_name',
             'staff_role',
+            'staff_roles',
             'branch',
             'branch_ids',
             'department_ids',
@@ -267,6 +273,10 @@ export async function resolveImpersonationTarget(
         email: target.email,
         firstName: target.first_name,
         staffRole: target.staff_role ?? 'none',
+        staffRoles:
+          Array.isArray(target.staff_roles) && target.staff_roles.length > 0
+            ? target.staff_roles
+            : [target.staff_role ?? 'none'],
         branchId: target.branch,
         branchIds: targetBranchIds,
         departmentIds: target.department_ids ?? [],
@@ -286,12 +296,11 @@ export async function resolveImpersonationTarget(
     // Scope preview: the actor looks through a branch_admin lens narrowed to
     // this branch. The role downgrade is the escalation guard for scope
     // targets — area grants never survive into a branch preview.
-    const previewRole =
-      actor.staffRole === 'super_admin' ||
-      actor.staffRole === 'area_admin' ||
-      actor.staffRole === 'zone_admin'
-        ? ('branch_admin' as const)
-        : ('none' as const)
+    const previewRole = userStaffRoles(actor).some(
+      (role) => role === 'super_admin' || role === 'area_admin' || role === 'zone_admin',
+    )
+      ? ('branch_admin' as const)
+      : ('none' as const)
     const user: PortalUser = {
       id: actor.id,
       email: actor.email,
@@ -324,12 +333,13 @@ export async function resolveImpersonationTarget(
 
   const zoneId = input.zoneId!
   assertInScope(scope, zoneId, false, 'zone_out_of_scope')
-  const previewRole =
-    actor.staffRole === 'super_admin' || actor.staffRole === 'area_admin'
+  const previewRole = userStaffRoles(actor).some(
+    (role) => role === 'super_admin' || role === 'area_admin',
+  )
+    ? ('zone_admin' as const)
+    : userStaffRoles(actor).includes('zone_admin')
       ? ('zone_admin' as const)
-      : actor.staffRole === 'zone_admin'
-        ? ('zone_admin' as const)
-        : ('none' as const)
+      : ('none' as const)
   const user: PortalUser = {
     id: actor.id,
     email: actor.email,
@@ -367,7 +377,7 @@ function assertInScope(
   code: 'user_out_of_scope' | 'branch_out_of_scope' | 'zone_out_of_scope',
 ): void {
   if (scope.isArea) return
-  if (scope.role !== 'zone_admin') {
+  if (!scope.roles.includes('zone_admin')) {
     throw createError({
       statusCode: 403,
       statusMessage: 'Your role cannot impersonate',
@@ -502,6 +512,10 @@ export async function readActorPortalUser(
     email: row.email,
     firstName: row.first_name,
     staffRole: row.staff_role ?? 'none',
+    staffRoles:
+      Array.isArray(row.staff_roles) && row.staff_roles.length > 0
+        ? row.staff_roles
+        : [row.staff_role ?? 'none'],
     branchId: row.branch,
     branchIds,
     departmentIds: row.department_ids ?? [],

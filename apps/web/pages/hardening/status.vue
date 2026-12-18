@@ -61,8 +61,10 @@ const { data: telegramStatus, refresh: refreshTelegram } = await useAsyncData(
   'hardening-telegram-status',
   () =>
     isAreaAdmin.value
-      ? api.get<{ data: TelegramStatus }>('/api/admin/telegram-status')
-      : Promise.resolve({ data: null as TelegramStatus | null }),
+      ? api
+          .get<{ data: TelegramStatus }>('/api/admin/telegram-status')
+          .then((res) => res.data)
+      : Promise.resolve(null as TelegramStatus | null),
 )
 const telegramSending = ref(false)
 const telegramTestResult = ref<string | null>(null)

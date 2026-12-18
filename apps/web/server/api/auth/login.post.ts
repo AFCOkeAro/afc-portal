@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto'
 import type { H3Event } from 'h3'
-import type { AuthSession, LoginCredentials, PortalUser } from '@afc/shared'
-import { loginCredentialsSchema } from '@afc/shared'
+import {
+  loginCredentialsSchema,
+  primaryStaffRole,
+  userStaffRoles,
+  type AuthSession,
+  type LoginCredentials,
+  type PortalUser,
+} from '@afc/shared'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
 import { STUB_ACCESS_TOKEN, clearPortalSession, writeSession } from '../../utils/session'
 import {
@@ -147,6 +153,7 @@ interface DirectusUserResponse {
     email: string
     first_name: string | null
     staff_role: PortalUser['staffRole'] | null
+    staff_roles?: string[] | null
     branch: string | null
     branch_ids: string[] | null
     department_ids: string[] | null
@@ -189,6 +196,7 @@ async function directusSession(
         'email',
         'first_name',
         'staff_role',
+        'staff_roles',
         'branch',
         'branch_ids',
         'department_ids',
@@ -201,6 +209,17 @@ async function directusSession(
     },
   })
 
+  const rawRoles =
+    Array.isArray(me.data.staff_roles) && me.data.staff_roles.length > 0
+      ? me.data.staff_roles
+      : me.data.staff_role
+        ? [me.data.staff_role]
+        : []
+  const staffRoles = userStaffRoles({
+    staffRole: me.data.staff_role ?? 'none',
+    staffRoles: rawRoles,
+  })
+  const primaryRole = me.data.staff_role ?? primaryStaffRole(staffRoles)
   return {
     accessToken: auth.data.access_token,
     refreshToken: auth.data.refresh_token,
@@ -211,7 +230,8 @@ async function directusSession(
       // A user with no `staff_role` set is treated as `none`, which grants
       // nothing. Failing closed on an unset role is the only safe default: a
       // null here must not become "treat as admin".
-      staffRole: me.data.staff_role ?? 'none',
+      staffRole: primaryRole,
+      staffRoles: staffRoles.map(String),
       branchId: me.data.branch,
       branchIds: me.data.branch_ids ?? [],
       departmentIds: me.data.department_ids ?? [],

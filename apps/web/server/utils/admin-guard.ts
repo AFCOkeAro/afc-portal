@@ -1,3 +1,4 @@
+import { userHasStaffRole } from '@afc/shared'
 import { getPortalScope, type PortalScope } from './portal'
 
 /**
@@ -14,7 +15,7 @@ export async function requireSuperAdmin(
   event: Parameters<typeof getPortalScope>[0],
 ): Promise<PortalScope> {
   const scope = await getPortalScope(event)
-  if (scope.session.user.staffRole !== 'super_admin') {
+  if (!userHasStaffRole(scope.session.user, 'super_admin')) {
     throw createError({
       statusCode: 403,
       statusMessage: 'Built-in roles are managed by a super admin',
@@ -47,8 +48,11 @@ export async function requireAccessViewer(
   event: Parameters<typeof getPortalScope>[0],
 ): Promise<PortalScope> {
   const scope = await getPortalScope(event)
-  const role = scope.session.user.staffRole
-  if (role !== 'super_admin' && role !== 'area_admin' && role !== 'zone_admin') {
+  const allowed =
+    userHasStaffRole(scope.session.user, 'super_admin') ||
+    userHasStaffRole(scope.session.user, 'area_admin') ||
+    userHasStaffRole(scope.session.user, 'zone_admin')
+  if (!allowed) {
     throw createError({
       statusCode: 403,
       statusMessage: 'Roles and permissions are visible to area and zone admins',
