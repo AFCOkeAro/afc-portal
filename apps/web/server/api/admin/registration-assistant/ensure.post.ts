@@ -39,6 +39,7 @@ const USER_FIELDS = [
   'branch_ids',
   'department_ids',
   'person',
+  'member_person',
   'area',
   'zone',
   'zone_ids',
