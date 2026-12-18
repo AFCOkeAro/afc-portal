@@ -349,6 +349,23 @@ function exportReportsCsv(): void {
   )
 }
 
+const publicLink = computed(
+  () =>
+    `${typeof window !== 'undefined' ? window.location.origin : ''}/church-quarterly-report`,
+)
+const publicLinkCopied = ref(false)
+async function copyPublicLink(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(publicLink.value)
+    publicLinkCopied.value = true
+    setTimeout(() => {
+      publicLinkCopied.value = false
+    }, 2500)
+  } catch {
+    // The link is visible on the page for manual copy.
+  }
+}
+
 const showForm = ref(false)
 const editing = ref<ReportRow | null>(null)
 const saving = ref(false)
@@ -512,6 +529,21 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
           @click="refresh()"
         />
         <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-external-link"
+          label="Public form"
+          to="/church-quarterly-report"
+          target="_blank"
+        />
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-copy"
+          :label="publicLinkCopied ? 'Link copied!' : 'Copy public link'"
+          @click="copyPublicLink"
+        />
+        <UButton
           v-if="canSubmit"
           icon="i-lucide-plus"
           label="Submit quarterly report"
@@ -520,6 +552,13 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
       </template>
     </PageHeader>
     <SectionHubTabs group="worship" active="/churches/quarterly-reports" />
+    <p class="mb-4 text-xs text-gray-500">
+      Public form for branches:
+      <NuxtLink to="/church-quarterly-report" class="font-mono underline" target="_blank">
+        {{ publicLink }}
+      </NuxtLink>
+      — branches can submit without signing in.
+    </p>
 
     <div class="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <StatCard

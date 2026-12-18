@@ -1,4 +1,4 @@
-import { eventFormSchema, toEventPayload } from '@afc/shared'
+import { DEFAULT_UNIT_REPORT_FIELDS, eventFormSchema, toEventPayload } from '@afc/shared'
 import {
   createItem,
   getPortalScope,
@@ -38,11 +38,13 @@ export default defineEventHandler(async (event) => {
   const base = toEventPayload({ ...form, branch: branch ?? undefined })
   const registrationOpen =
     form.registration_mode === 'none' ? false : form.status === 'published'
+  const reportFields = form.report_fields ?? [...DEFAULT_UNIT_REPORT_FIELDS]
 
   try {
     if (form.recurrence === 'none') {
       const created = await createItem<Record<string, unknown>>(event, scope, 'events', {
         ...base,
+        report_fields: reportFields,
         is_series: false,
         series_id: null,
         registration_open: registrationOpen,
@@ -55,6 +57,7 @@ export default defineEventHandler(async (event) => {
     // are what attendees and reports see.
     const parent = await createItem<Record<string, unknown>>(event, scope, 'events', {
       ...base,
+      report_fields: reportFields,
       is_series: true,
       series_id: null,
       // The container is staff-only; occurrences carry the public visibility.
@@ -93,6 +96,7 @@ export default defineEventHandler(async (event) => {
       const occurrenceEnd = new Date(cursor.getTime() + durationMs)
       await createItem<Record<string, unknown>>(event, scope, 'events', {
         ...base,
+        report_fields: reportFields,
         start_at: occurrenceStart.toISOString(),
         end_at: occurrenceEnd.toISOString(),
         is_series: false,

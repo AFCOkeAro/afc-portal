@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   COLLECTIONS,
+  DEFAULT_UNIT_REPORT_FIELDS,
   EXPENSE_CATEGORIES,
   renderMarkdownSafe,
   EXPENSE_FUNDING_SOURCE_LABELS,
@@ -63,6 +64,7 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id']
 const REPORT_SUBTABS = [
   'Dashboard',
+  'Single report',
   'Unit reports',
   'Attendance',
   'Feedback',
@@ -336,7 +338,7 @@ function printSeriesReport(): void {
 interface UnitReportRow {
   id: string
   day: string
-  level: 'area' | 'zone' | 'branch'
+  level: 'area' | 'zone' | 'branch' | 'department'
   unit_id: string | null
   unit_key: string
   unit_label: string
@@ -353,9 +355,10 @@ interface UnitFieldDef {
   required?: boolean
 }
 const unitReportDay = ref(new Date().toISOString().slice(0, 10))
-const unitReportLevel = ref<'area' | 'zone' | 'branch'>('branch')
+const unitReportLevel = ref<'area' | 'zone' | 'branch' | 'department'>('branch')
 const unitReports = ref<UnitReportRow[]>([])
 const unitZones = ref<Array<{ id: string; name: string }>>([])
+const unitDepartments = ref<Array<{ id: string; name: string }>>([])
 const unitReportPending = ref(false)
 const unitReportError = ref('')
 const showUnitReportForm = ref(false)
@@ -403,6 +406,12 @@ const unitReportUnits = computed<Array<{ id: string | null; label: string }>>(()
       label: z.name,
     }))
   }
+  if (unitReportLevel.value === 'department') {
+    return unitDepartments.value.map((d: { id: string; name: string }) => ({
+      id: String(d.id),
+      label: d.name,
+    }))
+  }
   return (branches.data.value ?? []).map((b: BranchSummary) => ({
     id: String(b.id),
     label: b.name,
@@ -448,14 +457,23 @@ async function loadUnitReports(): Promise<void> {
         .catch(() => [])
       unitZones.value = Array.isArray(zonesRes) ? zonesRes : []
     }
+    if (unitReportLevel.value === 'department' && unitDepartments.value.length === 0) {
+      const depsRes = await api
+        .get<{ data: Array<{ id: string; name: string }> }>('/api/departments', {
+          query: { limit: 200, status: 'active' },
+        })
+        .catch(() => ({ data: [] as Array<{ id: string; name: string }> }))
+      unitDepartments.value = Array.isArray(depsRes.data) ? depsRes.data : []
+    }
     const res = await api.get<{ data: UnitReportRow[] }>(
       `/api/events/${id}/unit-reports?day=${unitReportDay.value}`,
     )
     unitReports.value = (res.data ?? []).filter((r) => r.level === unitReportLevel.value)
     const defs = (event.value as { report_fields?: unknown } | null)?.report_fields
-    reportFieldDefs.value = Array.isArray(defs)
-      ? (defs as UnitFieldDef[])
-      : reportFieldDefs.value
+    reportFieldDefs.value =
+      Array.isArray(defs) && defs.length > 0
+        ? (defs as UnitFieldDef[])
+        : DEFAULT_UNIT_REPORT_FIELDS.map((field) => ({ ...field }))
   } catch (cause) {
     unitReportError.value =
       cause instanceof ApiRequestError ? cause.message : 'Could not load unit reports.'
@@ -526,6 +544,12 @@ function addReportField(): void {
     type: 'text',
     required: false,
   })
+}
+
+function loadUnitReportTemplate(): void {
+  reportFieldDefs.value = DEFAULT_UNIT_REPORT_FIELDS.map((field) => ({ ...field }))
+  reportFieldsSaved.value = false
+  reportFieldsError.value = ''
 }
 
 async function saveReportFields(): Promise<void> {
@@ -2941,6 +2965,12 @@ watch(
       void loadUnitData()
     if (nextTab === 'reports' && nextSub === 'Unit reports') {
       void loadUnitReports()
+      if (canReadEventFeedback.value && !eventFeedbackLoaded.value) {
+        void loadEventFeedbackRows()
+      }
+    }
+    if (nextTab === 'reports' && nextSub === 'Single report') {
+      void loadCombinedReport()
     }
     if (nextTab === 'reports' && nextSub === 'Summary') {
       void loadCheckinSessions()
@@ -2999,7 +3029,285 @@ async function copyGeneralSummary(): Promise<void> {
   }
 }
 
+/* ---------- Event feedback rows, branch coverage and single report ---------- */
+interface EventFeedbackRow {
+  id: string
+  branch: string | null
+  zone: string | null
+  branch_name: string | null
+  zone_name: string | null
+  name: string | null
+  message: string | null
+  rating: number | null
+  answers: Record<string, unknown> | null
+  created_at: string
+}
+interface BranchFeedbackCheck {
+  branch: BranchSummary
+  count: number
+  average: number | null
+  last_at: string | null
+}
+const canReadEventFeedback = computed(() =>
+  permissions.can(COLLECTIONS.eventFeedback, 'read'),
+)
+const eventFeedbackRows = ref<EventFeedbackRow[]>([])
+const eventFeedbackLoading = ref(false)
+const eventFeedbackError = ref('')
+const eventFeedbackLoaded = ref(false)
+
+function openEventFeedbackTab(): void {
+  reportSubtab.value = 'Feedback'
+  goTab('reports')
+}
+
+async function loadEventFeedbackRows(): Promise<void> {
+  if (!canReadEventFeedback.value) return
+  if (eventFeedbackLoading.value) return
+  eventFeedbackLoading.value = true
+  eventFeedbackError.value = ''
+  try {
+    const response = await api.get<{ data: EventFeedbackRow[] }>(
+      `/api/events/${id}/feedback`,
+    )
+    eventFeedbackRows.value = response.data ?? []
+    eventFeedbackLoaded.value = true
+  } catch (cause) {
+    eventFeedbackError.value =
+      cause instanceof ApiRequestError ? cause.message : 'Could not load feedback.'
+  } finally {
+    eventFeedbackLoading.value = false
+  }
+}
+
+const isAreaWideEvent = computed(() => !event.value?.branch)
+const branchFeedbackChecks = computed<BranchFeedbackCheck[]>(() => {
+  const list = (branches.data.value ?? []).filter(
+    (branch: BranchSummary) =>
+      !event.value?.branch || String(branch.id) === String(event.value.branch),
+  )
+  return list
+    .map((branch: BranchSummary) => {
+      const rows = eventFeedbackRows.value.filter(
+        (row: EventFeedbackRow) => String(row.branch ?? '') === String(branch.id),
+      )
+      const rated = rows
+        .map((row: EventFeedbackRow) => Number(row.rating ?? 0))
+        .filter((rating: number) => rating > 0)
+      const average =
+        rated.length > 0
+          ? Number(
+              (
+                rated.reduce((sum: number, value: number) => sum + value, 0) /
+                rated.length
+              ).toFixed(1),
+            )
+          : null
+      const last = rows
+        .map((row: EventFeedbackRow) => row.created_at)
+        .filter(Boolean)
+        .sort()
+        .at(-1)
+      return {
+        branch,
+        count: rows.length,
+        average,
+        last_at: last ?? null,
+      }
+    })
+    .sort((a: BranchFeedbackCheck, b: BranchFeedbackCheck) =>
+      a.branch.name.localeCompare(b.branch.name),
+    )
+})
+const branchFeedbackSubmitted = computed(() =>
+  branchFeedbackChecks.value.filter((check: BranchFeedbackCheck) => check.count > 0),
+)
+const branchFeedbackMissing = computed(() =>
+  branchFeedbackChecks.value.filter((check: BranchFeedbackCheck) => check.count === 0),
+)
+const branchFeedbackByBranch = computed(() => {
+  const map = new Map<string, BranchFeedbackCheck>()
+  for (const check of branchFeedbackChecks.value) {
+    map.set(String(check.branch.id), check)
+  }
+  return map
+})
+const unassignedFeedbackCount = computed(
+  () => eventFeedbackRows.value.filter((row: EventFeedbackRow) => !row.branch).length,
+)
+
+const combinedUnitReports = ref<UnitReportRow[]>([])
+const combinedLoading = ref(false)
+const combinedError = ref('')
+const combinedLoaded = ref(false)
+const combinedUnitFields = computed<UnitFieldDef[]>(() => {
+  const defs = (event.value as { report_fields?: unknown } | null)?.report_fields
+  return Array.isArray(defs) && defs.length > 0
+    ? (defs as UnitFieldDef[])
+    : DEFAULT_UNIT_REPORT_FIELDS.map((field) => ({ ...field }))
+})
+const combinedTotals = computed(() => {
+  const unitRows = combinedUnitReports.value
+  const feedback = eventFeedbackRows.value
+  const rated = feedback
+    .map((row: EventFeedbackRow) => Number(row.rating ?? 0))
+    .filter((rating: number) => rating > 0)
+  const visitorsRegistered = (event.value?.registrations ?? []).filter(
+    (registration: RegistrationRow) =>
+      registration.visitor === true && registration.registration_status !== 'cancelled',
+  ).length
+  const sessionAttendance = sessionAttendanceStats.value.reduce(
+    (sum: number, row: { total: number }) => sum + row.total,
+    0,
+  )
+  return {
+    unitReports: unitRows.length,
+    unitAttendance: unitRows.reduce(
+      (sum: number, row: UnitReportRow) => sum + Number(row.attendance ?? 0),
+      0,
+    ),
+    unitBlessings: unitRows.reduce(
+      (sum: number, row: UnitReportRow) => sum + Number(row.blessings ?? 0),
+      0,
+    ),
+    unitNewcomers: unitRows.reduce(
+      (sum: number, row: UnitReportRow) => sum + Number(row.newcomers ?? 0),
+      0,
+    ),
+    feedbackCount: feedback.length,
+    feedbackAverage:
+      rated.length > 0
+        ? (
+            rated.reduce((sum: number, value: number) => sum + value, 0) / rated.length
+          ).toFixed(1)
+        : null,
+    branchCoverage: branchFeedbackChecks.value.length,
+    branchSubmitted: branchFeedbackSubmitted.value.length,
+    sessionAttendance,
+    visitorsRegistered,
+  }
+})
+
+function combinedAnswerText(value: unknown): string {
+  if (Array.isArray(value)) return value.map(String).join(', ')
+  if (value === true) return 'Yes'
+  if (value === false) return 'No'
+  return value === null || value === undefined ? '' : String(value)
+}
+
+const combinedReportText = computed(() => {
+  const lines: string[] = []
+  lines.push(String(event.value?.title ?? 'Event'))
+  lines.push(
+    `Registered: ${event.value?.registered_count ?? 0} · Checked in: ${event.value?.attended_count ?? 0}`,
+  )
+  lines.push(
+    `Unit/department reports: ${combinedTotals.value.unitReports} · attendance ${combinedTotals.value.unitAttendance} · blessings ${combinedTotals.value.unitBlessings} · newcomers ${combinedTotals.value.unitNewcomers}`,
+  )
+  lines.push(
+    `Feedback: ${combinedTotals.value.feedbackCount} response(s) · branch coverage ${combinedTotals.value.branchSubmitted}/${combinedTotals.value.branchCoverage}`,
+  )
+  lines.push(
+    `Session attendance: ${combinedTotals.value.sessionAttendance} · visitors registered: ${combinedTotals.value.visitorsRegistered}`,
+  )
+  if (canExpenses.value) {
+    lines.push(
+      `Finance: income ${formatMoney(incomeTotal.value)} · spent ${formatMoney(spentTotal.value)} · balance ${formatMoney(financeBalance.value)} · budget planned ${formatMoney(budgetTotals.value.planned)}`,
+    )
+  }
+  lines.push('')
+  lines.push('UNIT / DEPARTMENT REPORTS')
+  if (combinedUnitReports.value.length === 0) lines.push('No unit reports recorded.')
+  for (const row of combinedUnitReports.value) {
+    lines.push(
+      `${formatDay(row.day)} · ${row.level} · ${row.unit_label} — attendance ${row.attendance}, blessings ${row.blessings}, newcomers ${row.newcomers}`,
+    )
+    for (const field of combinedUnitFields.value) {
+      const answer = combinedAnswerText(row.answers?.[field.key])
+      if (answer) lines.push(`  ${field.label}: ${answer}`)
+    }
+  }
+  lines.push('')
+  lines.push('BRANCH FEEDBACK SUBMISSIONS')
+  if (branchFeedbackChecks.value.length === 0) lines.push('No branch list available.')
+  for (const check of branchFeedbackChecks.value) {
+    lines.push(
+      `${check.branch.name}: ${check.count} response(s)${check.average ? ` · average ${check.average}/5` : ''}`,
+    )
+  }
+  if (branchFeedbackMissing.value.length > 0) {
+    lines.push(
+      `Yet to submit: ${branchFeedbackMissing.value.map((check: BranchFeedbackCheck) => check.branch.name).join(', ')}`,
+    )
+  }
+  if (eventFeedbackRows.value.length > 0) {
+    lines.push('')
+    lines.push('FEEDBACK RESPONSES')
+    for (const row of eventFeedbackRows.value) {
+      lines.push(
+        `${row.branch_name ?? 'No branch'} · ${row.name ?? 'Anonymous'}${row.rating ? ` · ${row.rating}/5` : ''} · ${row.created_at.slice(0, 10)}`,
+      )
+      if (row.message) lines.push(`  ${row.message}`)
+      for (const [key, value] of Object.entries(row.answers ?? {})) {
+        const answer = combinedAnswerText(value)
+        if (answer) lines.push(`  ${key}: ${answer}`)
+      }
+    }
+  }
+  return lines.join('\n')
+})
+
+async function loadCombinedReport(): Promise<void> {
+  if (combinedLoading.value) return
+  combinedLoading.value = true
+  combinedError.value = ''
+  try {
+    const tasks: Array<Promise<unknown>> = [
+      api
+        .get<{ data: UnitReportRow[] }>(`/api/events/${id}/unit-reports`)
+        .then((response) => {
+          combinedUnitReports.value = response.data ?? []
+        }),
+      loadEventFeedbackRows(),
+      loadCheckinSessions(),
+    ]
+    if (canAttendance.value) tasks.push(loadUnitData())
+    if (canExpenses.value) {
+      tasks.push(loadExpenses(), loadFinances(), loadBudgets())
+    }
+    await Promise.all(tasks.map((task) => task.catch(() => null)))
+    combinedLoaded.value = true
+  } catch (cause) {
+    combinedError.value =
+      cause instanceof ApiRequestError
+        ? cause.message
+        : 'Could not load the single report.'
+  } finally {
+    combinedLoading.value = false
+  }
+}
+
+async function copyCombinedReport(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(combinedReportText.value)
+  } catch {
+    /* visible on screen for manual copy */
+  }
+}
+
+function printCombinedReport(): void {
+  const win = window.open('', '_blank', 'width=900,height=700')
+  if (!win) return
+  win.document.write(
+    `<!doctype html><html><head><title>${escapeReportHtml(String(event.value?.title ?? 'Event'))} — single report</title><style>body{font-family:Arial,sans-serif;color:#111;margin:36px;line-height:1.5}pre{white-space:pre-wrap;font-family:Arial,sans-serif;font-size:13px}</style></head><body><pre>${escapeReportHtml(combinedReportText.value)}</pre></body></html>`,
+  )
+  win.document.close()
+  win.focus()
+  win.print()
+}
+
 onMounted(() => {
+  if (canReadEventFeedback.value) void loadEventFeedbackRows()
   void loadSeriesOccurrences()
   void loadRollups()
   void loadInviteStats()
@@ -4875,6 +5183,113 @@ watch(
             </ul>
           </UCard>
         </div>
+
+        <UCard
+          v-if="canReadEventFeedback && (isAreaWideEvent || eventFeedbackRows.length > 0)"
+          class="mt-4"
+        >
+          <template #header>
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">Branch feedback submissions</h2>
+                <p class="text-xs text-gray-500">
+                  Feedback attributed to each branch — for area-wide events held in every
+                  branch, this shows who has submitted and who is yet to submit.
+                </p>
+              </div>
+              <UBadge
+                :color="
+                  branchFeedbackChecks.length > 0 && branchFeedbackMissing.length === 0
+                    ? 'success'
+                    : 'warning'
+                "
+                variant="subtle"
+              >
+                {{ branchFeedbackSubmitted.length }} /
+                {{ branchFeedbackChecks.length }} branches
+              </UBadge>
+            </div>
+          </template>
+          <p
+            v-if="eventFeedbackLoading && !eventFeedbackLoaded"
+            class="text-sm text-gray-500"
+          >
+            Loading feedback submissions…
+          </p>
+          <UAlert
+            v-else-if="eventFeedbackError"
+            color="error"
+            variant="subtle"
+            :description="eventFeedbackError"
+          />
+          <template v-else>
+            <div
+              v-if="branchFeedbackMissing.length > 0"
+              class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30"
+            >
+              <p class="font-medium text-amber-800 dark:text-amber-200">
+                Branches yet to submit ({{ branchFeedbackMissing.length }})
+              </p>
+              <div class="mt-2 flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="check in branchFeedbackMissing"
+                  :key="`missing-${check.branch.id}`"
+                  color="warning"
+                  variant="subtle"
+                >
+                  {{ check.branch.name }}
+                </UBadge>
+              </div>
+            </div>
+            <p
+              v-else-if="branchFeedbackChecks.length > 0"
+              class="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/30 dark:text-green-200"
+            >
+              Every visible branch has submitted feedback.
+            </p>
+            <ul
+              v-if="branchFeedbackChecks.length > 0"
+              class="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
+            >
+              <li
+                v-for="check in branchFeedbackChecks"
+                :key="`overview-fb-${check.branch.id}`"
+                class="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+              >
+                <span class="min-w-0 flex-1 truncate font-medium">
+                  {{ check.branch.name }}
+                </span>
+                <span v-if="check.average !== null" class="text-xs text-amber-600">
+                  {{ check.average }}/5
+                </span>
+                <UBadge
+                  :color="check.count > 0 ? 'success' : 'neutral'"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{
+                    check.count > 0
+                      ? `${check.count} response${check.count === 1 ? '' : 's'}`
+                      : 'Yet to submit'
+                  }}
+                </UBadge>
+              </li>
+            </ul>
+            <p v-if="unassignedFeedbackCount > 0" class="mt-2 text-xs text-gray-500">
+              {{ unassignedFeedbackCount }} response(s) are not linked to a branch.
+            </p>
+            <div class="mt-3">
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-message-square-text"
+                label="Open Feedback tab"
+                @click="openEventFeedbackTab"
+              />
+            </div>
+          </template>
+        </UCard>
 
         <CollaboratorsCard :event-id="id" :can-manage="canEdit" class="mt-4" />
 
@@ -7182,6 +7597,321 @@ watch(
               </div>
             </div>
           </template>
+          <template v-else-if="reportSubtab === 'Single report'">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold">Single combined report</h3>
+                <p class="text-xs text-gray-500">
+                  One report collecting unit/department reports, branch feedback,
+                  attendance, newcomers, finance and session summaries.
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-refresh-cw"
+                  label="Refresh"
+                  :loading="combinedLoading"
+                  @click="loadCombinedReport()"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-copy"
+                  label="Copy report"
+                  @click="copyCombinedReport()"
+                />
+                <UButton
+                  size="sm"
+                  icon="i-lucide-printer"
+                  label="Print / PDF"
+                  @click="printCombinedReport()"
+                />
+              </div>
+            </div>
+            <UAlert
+              v-if="combinedError"
+              class="mt-3"
+              color="error"
+              variant="subtle"
+              :description="combinedError"
+            />
+            <div
+              v-if="combinedLoading && !combinedLoaded"
+              class="flex justify-center py-8"
+            >
+              <UIcon
+                name="i-lucide-loader-circle"
+                class="size-6 animate-spin text-gray-400"
+              />
+            </div>
+            <template v-else>
+              <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+                <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                  <p class="text-xl font-bold tabular-nums">
+                    {{ event?.registered_count ?? 0 }}
+                  </p>
+                  <p class="text-xs text-gray-500">Registered</p>
+                </div>
+                <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                  <p class="text-xl font-bold tabular-nums">
+                    {{ event?.attended_count ?? 0 }}
+                  </p>
+                  <p class="text-xs text-gray-500">Checked in</p>
+                </div>
+                <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                  <p class="text-xl font-bold tabular-nums">
+                    {{ combinedTotals.unitAttendance }}
+                  </p>
+                  <p class="text-xs text-gray-500">
+                    Unit report attendance ({{ combinedTotals.unitReports }} reports)
+                  </p>
+                </div>
+                <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                  <p class="text-xl font-bold tabular-nums">
+                    {{ combinedTotals.unitNewcomers }}
+                  </p>
+                  <p class="text-xs text-gray-500">
+                    Newcomers in unit reports · {{ combinedTotals.visitorsRegistered }}
+                    visitors registered
+                  </p>
+                </div>
+                <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                  <p class="text-xl font-bold tabular-nums">
+                    {{ combinedTotals.feedbackCount }}
+                    <span
+                      v-if="combinedTotals.feedbackAverage"
+                      class="text-sm text-gray-500"
+                      >({{ combinedTotals.feedbackAverage }}/5)</span
+                    >
+                  </p>
+                  <p class="text-xs text-gray-500">
+                    Feedback · branches {{ combinedTotals.branchSubmitted }}/{{
+                      combinedTotals.branchCoverage
+                    }}
+                  </p>
+                </div>
+                <div class="rounded-xl bg-gray-50 p-3 dark:bg-gray-900">
+                  <p class="text-xl font-bold tabular-nums">
+                    {{ combinedTotals.sessionAttendance }}
+                  </p>
+                  <p class="text-xs text-gray-500">
+                    Session headcounts · {{ combinedTotals.unitBlessings }} blessings in
+                    unit reports
+                  </p>
+                </div>
+              </div>
+
+              <div
+                v-if="canExpenses"
+                class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+              >
+                <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+                  <p class="text-xs uppercase tracking-wide text-gray-500">Income</p>
+                  <p class="mt-1 text-lg font-bold tabular-nums">
+                    {{ formatMoney(incomeTotal) }}
+                  </p>
+                </div>
+                <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+                  <p class="text-xs uppercase tracking-wide text-gray-500">Spent</p>
+                  <p class="mt-1 text-lg font-bold tabular-nums">
+                    {{ formatMoney(spentTotal) }}
+                  </p>
+                </div>
+                <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+                  <p class="text-xs uppercase tracking-wide text-gray-500">Balance</p>
+                  <p class="mt-1 text-lg font-bold tabular-nums">
+                    {{ formatMoney(financeBalance) }}
+                  </p>
+                </div>
+                <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+                  <p class="text-xs uppercase tracking-wide text-gray-500">
+                    Budget planned
+                  </p>
+                  <p class="mt-1 text-lg font-bold tabular-nums">
+                    {{ formatMoney(budgetTotals.planned) }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="mt-4 grid gap-4 xl:grid-cols-2">
+                <UCard>
+                  <template #header>
+                    <h4 class="text-sm font-semibold">
+                      Unit / department reports ({{ combinedUnitReports.length }})
+                    </h4>
+                  </template>
+                  <p
+                    v-if="combinedUnitReports.length === 0"
+                    class="text-sm text-gray-500"
+                  >
+                    No unit or department reports recorded yet.
+                  </p>
+                  <ul v-else class="max-h-96 space-y-2 overflow-y-auto pr-1">
+                    <li
+                      v-for="row in combinedUnitReports"
+                      :key="`combined-unit-${row.id}`"
+                      class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+                    >
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-medium">{{ row.unit_label }}</span>
+                        <UBadge color="neutral" variant="subtle" size="xs">
+                          {{ row.level }}
+                        </UBadge>
+                        <span class="text-xs text-gray-500">{{
+                          formatDay(row.day)
+                        }}</span>
+                        <span class="ml-auto text-xs text-gray-500">
+                          {{ row.attendance }} attendance · {{ row.blessings }} blessings
+                          · {{ row.newcomers }} newcomers
+                        </span>
+                      </div>
+                      <dl
+                        v-if="row.answers && Object.keys(row.answers).length > 0"
+                        class="mt-2 space-y-1 text-xs text-gray-600 dark:text-gray-300"
+                      >
+                        <div
+                          v-for="field in combinedUnitFields"
+                          :key="`${row.id}-${field.key}`"
+                        >
+                          <template
+                            v-if="combinedAnswerText(row.answers[field.key]) !== ''"
+                          >
+                            <dt class="font-medium">{{ field.label }}</dt>
+                            <dd class="whitespace-pre-wrap">
+                              {{ combinedAnswerText(row.answers[field.key]) }}
+                            </dd>
+                          </template>
+                        </div>
+                      </dl>
+                    </li>
+                  </ul>
+                </UCard>
+
+                <UCard>
+                  <template #header>
+                    <h4 class="text-sm font-semibold">Branch feedback submissions</h4>
+                  </template>
+                  <p
+                    v-if="branchFeedbackChecks.length === 0"
+                    class="text-sm text-gray-500"
+                  >
+                    No branch list available.
+                  </p>
+                  <template v-else>
+                    <p
+                      v-if="branchFeedbackMissing.length > 0"
+                      class="text-xs text-amber-700 dark:text-amber-300"
+                    >
+                      Yet to submit:
+                      {{
+                        branchFeedbackMissing
+                          .map((check: BranchFeedbackCheck) => check.branch.name)
+                          .join(', ')
+                      }}
+                    </p>
+                    <p v-else class="text-xs text-green-700 dark:text-green-300">
+                      All visible branches have submitted feedback.
+                    </p>
+                    <ul class="mt-2 max-h-64 space-y-1 overflow-y-auto text-sm">
+                      <li
+                        v-for="check in branchFeedbackChecks"
+                        :key="`combined-fb-${check.branch.id}`"
+                        class="flex items-center gap-2 rounded px-2 py-1 odd:bg-gray-50 dark:odd:bg-gray-900/50"
+                      >
+                        <span class="min-w-0 flex-1 truncate">{{
+                          check.branch.name
+                        }}</span>
+                        <span
+                          v-if="check.average !== null"
+                          class="text-xs text-amber-600"
+                        >
+                          {{ check.average }}/5
+                        </span>
+                        <UBadge
+                          :color="check.count > 0 ? 'success' : 'neutral'"
+                          variant="subtle"
+                          size="xs"
+                        >
+                          {{
+                            check.count > 0
+                              ? `${check.count} response${check.count === 1 ? '' : 's'}`
+                              : 'Yet to submit'
+                          }}
+                        </UBadge>
+                      </li>
+                    </ul>
+                  </template>
+                </UCard>
+              </div>
+
+              <UCard class="mt-4">
+                <template #header>
+                  <h4 class="text-sm font-semibold">
+                    Feedback responses ({{ eventFeedbackRows.length }})
+                  </h4>
+                </template>
+                <p v-if="eventFeedbackRows.length === 0" class="text-sm text-gray-500">
+                  No feedback responses yet.
+                </p>
+                <ul v-else class="max-h-96 space-y-2 overflow-y-auto pr-1">
+                  <li
+                    v-for="row in eventFeedbackRows"
+                    :key="`combined-fb-row-${row.id}`"
+                    class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-medium">{{ row.name ?? 'Anonymous' }}</span>
+                      <UBadge
+                        v-if="row.branch_name"
+                        color="neutral"
+                        variant="subtle"
+                        size="xs"
+                      >
+                        {{ row.branch_name }}
+                      </UBadge>
+                      <span v-if="row.rating" class="text-amber-500">
+                        {{ '★'.repeat(row.rating) }}
+                      </span>
+                      <span class="ml-auto text-xs text-gray-500">
+                        {{ row.created_at.slice(0, 10) }}
+                      </span>
+                    </div>
+                    <p
+                      v-if="row.message"
+                      class="mt-1 whitespace-pre-wrap text-gray-700 dark:text-gray-300"
+                    >
+                      {{ row.message }}
+                    </p>
+                    <dl
+                      v-if="row.answers && Object.keys(row.answers).length > 0"
+                      class="mt-1 space-y-0.5 text-xs text-gray-600 dark:text-gray-300"
+                    >
+                      <div
+                        v-for="(value, key) in row.answers"
+                        :key="`combined-ans-${row.id}-${String(key)}`"
+                        class="flex gap-1"
+                      >
+                        <dt class="font-medium">{{ String(key) }}:</dt>
+                        <dd>{{ combinedAnswerText(value) }}</dd>
+                      </div>
+                    </dl>
+                  </li>
+                </ul>
+              </UCard>
+
+              <div class="mt-4 rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
+                <h4 class="text-sm font-semibold">Combined report text</h4>
+                <pre class="mt-2 whitespace-pre-wrap font-sans text-sm">{{
+                  combinedReportText
+                }}</pre>
+              </div>
+            </template>
+          </template>
+
           <template v-else-if="reportSubtab === 'Unit reports'">
             <div class="flex flex-wrap items-end gap-3">
               <UFormField label="Day">
@@ -7202,7 +7932,7 @@ watch(
                 aria-label="Report level"
               >
                 <UButton
-                  v-for="level in ['area', 'zone', 'branch'] as const"
+                  v-for="level in ['area', 'zone', 'branch', 'department'] as const"
                   :key="level"
                   size="xs"
                   :color="unitReportLevel === level ? 'primary' : 'neutral'"
@@ -7210,7 +7940,7 @@ watch(
                   class="capitalize"
                   @click="unitReportLevel = level"
                 >
-                  {{ level }}
+                  {{ level === 'department' ? 'departments' : level }}
                 </UButton>
               </div>
               <p v-if="unitReportNotice !== ''" class="text-sm text-green-700">
@@ -7244,6 +7974,70 @@ watch(
                 <p class="text-xs text-gray-500">Blessings · newcomers</p>
               </div>
             </div>
+            <UCard
+              v-if="canReadEventFeedback && branchFeedbackChecks.length > 0"
+              class="mt-3"
+            >
+              <template #header>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 class="text-sm font-semibold">Branch feedback in unit reports</h4>
+                    <p class="text-xs text-gray-500">
+                      Feedback responses saved against each branch/zone for this event.
+                    </p>
+                  </div>
+                  <UBadge
+                    :color="branchFeedbackMissing.length === 0 ? 'success' : 'warning'"
+                    variant="subtle"
+                  >
+                    {{ branchFeedbackSubmitted.length }}/{{ branchFeedbackChecks.length }}
+                    branches submitted
+                  </UBadge>
+                </div>
+              </template>
+              <p
+                v-if="branchFeedbackMissing.length > 0"
+                class="text-xs text-amber-700 dark:text-amber-300"
+              >
+                Yet to submit:
+                {{
+                  branchFeedbackMissing
+                    .map((check: BranchFeedbackCheck) => check.branch.name)
+                    .join(', ')
+                }}
+              </p>
+              <p v-else class="text-xs text-green-700 dark:text-green-300">
+                All visible branches have submitted feedback.
+              </p>
+              <ul class="mt-2 grid gap-1.5 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                <li
+                  v-for="check in branchFeedbackChecks"
+                  :key="`unit-fb-${check.branch.id}`"
+                  class="flex items-center gap-2 rounded border border-gray-100 px-2 py-1.5 dark:border-gray-800"
+                >
+                  <span class="min-w-0 flex-1 truncate font-medium">
+                    {{ check.branch.name }}
+                  </span>
+                  <span v-if="check.average !== null" class="text-amber-600">
+                    {{ check.average }}/5
+                  </span>
+                  <span
+                    :class="
+                      check.count > 0
+                        ? 'text-green-700 dark:text-green-300'
+                        : 'text-gray-500'
+                    "
+                  >
+                    {{
+                      check.count > 0
+                        ? `${check.count} response${check.count === 1 ? '' : 's'}`
+                        : 'Yet to submit'
+                    }}
+                  </span>
+                </li>
+              </ul>
+            </UCard>
+
             <div
               class="mt-3 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
             >
@@ -7257,6 +8051,9 @@ watch(
                     <th class="px-3 py-2 font-medium">Attendance</th>
                     <th class="px-3 py-2 font-medium">Blessings</th>
                     <th class="px-3 py-2 font-medium">Newcomers</th>
+                    <th v-if="unitReportLevel === 'branch'" class="px-3 py-2 font-medium">
+                      Feedback
+                    </th>
                     <th class="px-3 py-2" />
                   </tr>
                 </thead>
@@ -7294,6 +8091,12 @@ watch(
                         unitReportByKey.get(unit.id ?? unitReportLevel)?.newcomers ?? '—'
                       }}
                     </td>
+                    <td
+                      v-if="unitReportLevel === 'branch'"
+                      class="px-3 py-2 tabular-nums"
+                    >
+                      {{ branchFeedbackByBranch.get(String(unit.id ?? ''))?.count ?? 0 }}
+                    </td>
                     <td class="px-3 py-2 text-right">
                       <UButton
                         size="xs"
@@ -7309,7 +8112,10 @@ watch(
                     </td>
                   </tr>
                   <tr v-if="unitReportUnits.length === 0">
-                    <td colspan="6" class="px-3 py-4 text-center text-gray-500">
+                    <td
+                      :colspan="unitReportLevel === 'branch' ? 7 : 6"
+                      class="px-3 py-4 text-center text-gray-500"
+                    >
                       {{ unitReportPending ? 'Loading…' : 'No units at this level.' }}
                     </td>
                   </tr>
@@ -7319,11 +8125,25 @@ watch(
 
             <UCard v-if="canEdit" class="mt-4">
               <template #header>
-                <h3 class="text-sm font-semibold">Report questions</h3>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-sm font-semibold">
+                    Unit / department report questions
+                  </h3>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-sparkles"
+                    label="Load unit report template"
+                    @click="loadUnitReportTemplate"
+                  />
+                </div>
               </template>
               <p class="text-xs text-gray-500">
-                Extra questions on every unit report form — attendance, blessings and
-                newcomers are always asked.
+                Extra questions on every unit/department report form — attendance,
+                blessings and newcomers are always asked. The template covers what the
+                unit did, what worked, what should improve, future suggestions and
+                collections; every field stays editable.
               </p>
               <div class="mt-3 space-y-3">
                 <div
@@ -7394,7 +8214,7 @@ watch(
               </div>
             </UCard>
 
-            <UModal v-model:open="showUnitReportForm" title="Unit report">
+            <UModal v-model:open="showUnitReportForm" title="Unit / department report">
               <template #body>
                 <p class="mb-3 text-sm text-gray-500">
                   {{ unitReportLevel }}: <strong>{{ unitReportForm.unitLabel }}</strong> ·

@@ -60,6 +60,7 @@ export default defineEventHandler(async (event) => {
     })
   }
   const form = parsed.data
+  const serverToken = String(config.directusServerToken ?? '')
 
   const eventRow = await directusFetch<{ data: Record<string, unknown>[] }>(
     event,
@@ -86,23 +87,55 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  let zone: string | null = null
-  const branch =
+  // Branch attribution: a branch event uses its own branch. An area-wide
+  // event (branch null) can ask a branch-selector question; the chosen branch
+  // is validated server-side and its zone is denormalised onto the feedback.
+  const eventBranch =
     typeof eventRow.branch === 'string' && eventRow.branch !== '' ? eventRow.branch : null
+  let branch: string | null = eventBranch
+  if (!branch) {
+    const questions = Array.isArray(eventRow.feedback_questions)
+      ? (eventRow.feedback_questions as Array<Record<string, unknown>>)
+      : []
+    for (const question of questions) {
+      if (question?.type !== 'branch') continue
+      const answer = form.answers?.[String(question.key ?? '')]
+      if (typeof answer === 'string' && answer.trim() !== '') {
+        branch = answer.trim()
+        break
+      }
+    }
+  }
+  let zone: string | null = null
   if (branch) {
-    const parent = await directusFetch<{ data: Array<{ zone: unknown }> }>(
-      event,
-      '/items/branches',
-      {
-        method: 'GET',
-        accessToken: publicToken,
-        query: { filter: { id: { _eq: branch } }, fields: 'zone', limit: 1 },
+    const parent = await directusFetch<{
+      data: Array<{ id: string; zone: unknown; status?: string }>
+    }>(event, '/items/branches', {
+      method: 'GET',
+      accessToken: serverToken || publicToken,
+      query: {
+        filter: { id: { _eq: branch }, status: { _eq: 'active' } },
+        fields: 'id,zone,status',
+        limit: 1,
       },
-    )
+    })
       .then((response) => response.data[0] ?? null)
       .catch(() => null)
-    const raw = parent?.zone
-    zone = typeof raw === 'string' && raw.length > 0 ? raw : null
+    if (!parent) {
+      if (eventBranch === branch) {
+        branch = eventBranch
+      } else {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'Choose a valid branch and submit again',
+          data: { code: 'invalid_branch', fields: { branch: 'Choose a valid branch' } },
+        })
+      }
+    } else {
+      branch = String(parent.id)
+      const raw = parent.zone
+      zone = typeof raw === 'string' && raw.length > 0 ? raw : null
+    }
   }
 
   // 0172: optional ticket linking + configured-question answers. The
@@ -116,7 +149,6 @@ export default defineEventHandler(async (event) => {
       // Narrow server-token read (id + names only, code+event filter):
       // the public role cannot read registrations, and linking is the
       // entire point of supplying the code. No other fields cross.
-      const serverToken = String(config.directusServerToken ?? '')
       const found = await directusFetch<{
         data: Array<{
           id: string

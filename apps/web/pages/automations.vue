@@ -3,6 +3,7 @@ import { COLLECTIONS, TASK_TEMPLATES, expandTaskTemplate } from '@afc/shared'
 import type { TriggerChainView } from '~/components/WorkflowTriggerChain.vue'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import WorkflowTriggerChain from '~/components/WorkflowTriggerChain.vue'
+import AutomationRulesPanel from '~/components/AutomationRulesPanel.vue'
 import { SAMPLE_TRIGGER_CHAIN } from '~/utils/workflow-sample'
 
 /**
@@ -42,8 +43,15 @@ const { branchOptions } = useBranchOptions()
 const canEditSteps = computed(() => permissions.can(COLLECTIONS.communications, 'create'))
 const canApplyTasks = computed(() => permissions.can(COLLECTIONS.tasks, 'create'))
 
-type StudioTab = 'journeys' | 'builder' | 'preview' | 'runs' | 'checklists'
-const TAB_IDS: StudioTab[] = ['journeys', 'builder', 'preview', 'runs', 'checklists']
+type StudioTab = 'journeys' | 'rules' | 'builder' | 'preview' | 'runs' | 'checklists'
+const TAB_IDS: StudioTab[] = [
+  'journeys',
+  'rules',
+  'builder',
+  'preview',
+  'runs',
+  'checklists',
+]
 
 function queryTab(): StudioTab {
   const value = route.query.tab
@@ -71,6 +79,12 @@ const studioTabs = [
     icon: 'i-lucide-workflow',
     slot: 'journeys' as const,
     value: 'journeys',
+  },
+  {
+    label: 'IF / ELSE rules',
+    icon: 'i-lucide-git-branch',
+    slot: 'rules' as const,
+    value: 'rules',
   },
   {
     label: 'Builder',
@@ -479,6 +493,11 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
             </table>
           </div>
         </UCard>
+      </template>
+
+      <!-- IF / ELSE rules: branching conditions + non-message actions -->
+      <template #rules>
+        <AutomationRulesPanel />
       </template>
 
       <!-- Builder: multi-step timeline editing on the shared registry -->

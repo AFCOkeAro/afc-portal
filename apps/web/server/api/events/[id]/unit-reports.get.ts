@@ -1,12 +1,11 @@
 import {
+  departmentScopeFilter,
   eventScopeFilter,
   findScopedItem,
   getPortalScope,
   listItems,
   requireCan,
-  scopeFilter,
   throwStoreUnavailable,
-  zoneScopeFilter,
   mergeFilters,
 } from '../../../utils/portal'
 
@@ -62,19 +61,37 @@ export default defineEventHandler(async (event) => {
         filter: mergeFilters(
           { event: { _eq: id } },
           day ? { day: { _eq: day } } : undefined,
-          scope.isArea
-            ? undefined
-            : scope.zoneIds.length > 0
-              ? zoneScopeFilter(scope)
-              : scopeFilter(scope),
         ),
         fields: FIELDS,
         sort: 'day,level,unit_label',
         limit: -1,
       },
     )
+    const rows = result.data ?? []
+    let visible = rows
+    if (!scope.isArea) {
+      let allowedDepartments = new Set<string>()
+      try {
+        const depts = await listItems<{ id: string }>(event, scope, 'departments', {
+          filter: departmentScopeFilter(scope),
+          fields: ['id'],
+          limit: -1,
+        })
+        allowedDepartments = new Set(depts.data.map((row) => String(row.id)))
+      } catch {
+        allowedDepartments = new Set()
+      }
+      visible = rows.filter((row) => {
+        const level = String(row.level)
+        const unitId = row.unit_id ? String(row.unit_id) : ''
+        if (level === 'branch') return scope.branchIds.includes(unitId)
+        if (level === 'zone') return scope.zoneIds.includes(unitId)
+        if (level === 'department') return allowedDepartments.has(unitId)
+        return false
+      })
+    }
     return {
-      data: (result.data ?? []).map((row) => ({ ...row, id: String(row.id) })),
+      data: visible.map((row) => ({ ...row, id: String(row.id) })),
     }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

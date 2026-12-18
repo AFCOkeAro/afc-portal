@@ -35,7 +35,7 @@ interface PublicEvent {
   feedback_questions?: Array<{
     key: string
     label: string
-    type: 'text' | 'textarea' | 'radio' | 'checkbox' | 'stars'
+    type: 'text' | 'textarea' | 'radio' | 'checkbox' | 'stars' | 'branch'
     options?: string[]
     required?: boolean
   }> | null

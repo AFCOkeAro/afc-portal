@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   can,
   createItem,
+  departmentScopeFilter,
   eventScopeFilter,
   findScopedItem,
   getPortalScope,
@@ -15,7 +16,7 @@ import { collaboratorHasArea } from '../../../utils/event-access'
 
 const submitSchema = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
-  level: z.enum(['area', 'zone', 'branch']),
+  level: z.enum(['area', 'zone', 'branch', 'department']),
   unit_id: z.string().uuid().nullable().optional(),
   unit_label: z.string().trim().min(1).max(200),
   attendance: z.coerce.number().int().min(0).max(1000000),
@@ -82,6 +83,41 @@ export default defineEventHandler(async (event) => {
           fields: { unit_id: 'Pick a zone you can see' },
         },
       })
+    }
+  } else if (form.level === 'department') {
+    if (!form.unit_id) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Choose a department in your scope',
+        data: {
+          code: 'unit_out_of_scope',
+          fields: { unit_id: 'Pick a department you can see' },
+        },
+      })
+    }
+    try {
+      await findScopedItem<Record<string, unknown>>(
+        event,
+        scope,
+        'departments',
+        form.unit_id,
+        {
+          fields: ['id'],
+          scope: departmentScopeFilter(scope),
+        },
+      )
+    } catch (error) {
+      if ((error as { statusCode?: number })?.statusCode === 404) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: 'You can only report for a department in your scope',
+          data: {
+            code: 'unit_out_of_scope',
+            fields: { unit_id: 'Pick a department you can see' },
+          },
+        })
+      }
+      throw error
     }
   } else if (!scope.isArea) {
     throw createError({
