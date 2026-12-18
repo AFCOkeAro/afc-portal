@@ -223,7 +223,7 @@ const detailPreview = computed(
 )
 
 const editingStepId = ref<string | null>(null)
-const stepForm = ref({ name: '', wait: '', channelOn: true, active: true })
+const stepForm = ref({ name: '', wait: '', active: true })
 const stepSaving = ref(false)
 const stepError = ref('')
 const stepDone = ref('')
@@ -233,7 +233,6 @@ function openStepEdit(step: BuilderStep): void {
   stepForm.value = {
     name: step.name,
     wait: step.delay_value ?? '',
-    channelOn: step.channel_enabled !== false,
     active: step.active,
   }
   stepError.value = ''
@@ -248,8 +247,7 @@ async function saveStep(): Promise<void> {
     const wait = stepForm.value.wait.trim()
     await api.patch(`/api/workflows/trigger-chain/steps/${editingStepId.value}`, {
       name: stepForm.value.name.trim() || undefined,
-      ...(wait === '' ? {} : { delay_value: wait }),
-      channel_enabled: stepForm.value.channelOn,
+      ...(wait === '' ? {} : { delay_type: 'delay_days', delay_value: wait }),
       active: stepForm.value.active,
     })
     stepDone.value = 'Step saved — catalogue, preview and tick read the same row.'
@@ -578,9 +576,11 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
                 <UFormField label="Wait (days, blank keeps current)">
                   <UInput v-model="stepForm.wait" inputmode="numeric" class="w-full" />
                 </UFormField>
-                <div class="flex items-center gap-4">
-                  <UCheckbox v-model="stepForm.channelOn" label="Channel on" />
+                <div class="flex items-center gap-3">
                   <UCheckbox v-model="stepForm.active" label="Step active" />
+                  <span class="text-xs text-gray-500">
+                    Channel: {{ step.channel_key }} (fixed per step)
+                  </span>
                 </div>
                 <div class="flex items-center gap-2">
                   <UButton

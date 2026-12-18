@@ -369,6 +369,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    // Dec 2026: branch churches quarterly report + submission checks.
+    label: 'Quarterly reports',
+    to: '/churches/quarterly-reports',
+    icon: 'i-lucide-clipboard-list',
+    requires: ['branches', 'read'],
+    group: 'worship',
+    inSidebar: true,
+  },
+  {
     // Groups / management teams are modelled as departments today.
     label: 'Groups',
     to: '/departments',
@@ -577,7 +586,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-square-pen',
     requires: ['communications', 'create'],
     group: 'communications',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
     label: 'Workflows',
@@ -585,7 +594,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-git-branch',
     requires: ['communications', 'read'],
     group: 'communications',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
     label: 'Campaigns',
@@ -593,7 +602,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-workflow',
     requires: ['communications', 'read'],
     group: 'communications',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
     label: 'Announcements',
@@ -624,11 +633,12 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    // System queue/health controls — admin tooling, not a communications tab.
     label: 'Hardening status',
     to: '/hardening/status',
     icon: 'i-lucide-shield-check',
     requires: ['communications', 'read'],
-    group: 'communications',
+    group: 'admin',
     inSidebar: true,
   },
 

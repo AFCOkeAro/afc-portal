@@ -116,7 +116,7 @@ async function pauseAll(): Promise<void> {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="communications" active="/hardening/status" />
+    <SectionHubTabs group="admin" active="/hardening/status" />
 
     <UAlert
       v-if="error"
