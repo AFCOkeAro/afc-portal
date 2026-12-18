@@ -9,7 +9,11 @@
  * item route (or 'dashboard'); navigation is plain route links and
  * capability-gating stays in `usePermissions`, never in this component.
  */
-import { NAVIGATION, type NavigationGroup } from '~/utils/navigation'
+import {
+  NAVIGATION,
+  navigationItemAllowed,
+  type NavigationGroup,
+} from '~/utils/navigation'
 
 const props = defineProps<{
   group: NavigationGroup
@@ -49,7 +53,7 @@ const tabs = computed(() => {
     .filter((item) => {
       if (seen.has(item.to)) return false
       seen.add(item.to)
-      return permissions.can(...item.requires)
+      return navigationItemAllowed(item, permissions.can)
     })
     .map((item) => ({ label: item.label, to: item.to, key: item.to }))
   return [

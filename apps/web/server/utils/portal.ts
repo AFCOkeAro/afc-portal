@@ -5,6 +5,7 @@ import { grantsForRoles, hiddenFieldsForRoles } from '@afc/shared/role-matrix'
 import { DirectusAuthError, directusFetch } from './directus'
 import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
 import { STUB_ACCESS_TOKEN, requireSession } from './session'
+import { resolveLiveUserScope, scopeHasValues } from './person-scope'
 
 /**
  * Branch-scoped access helpers for the staff-facing portal routes.
@@ -67,18 +68,18 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
   const roles = userStaffRoles(session.user)
   const role = session.user.staffRole ?? roles[0] ?? 'none'
   const isArea = roles.includes('area_admin') || roles.includes('super_admin')
-  const branchIds = [
+  let branchIds = [
     ...new Set(
       [session.user.branchId, ...session.user.branchIds].filter(
         (value): value is string => typeof value === 'string' && value.length > 0,
       ),
     ),
   ]
-  const areaId =
+  let areaId =
     typeof session.user.areaId === 'string' && session.user.areaId.length > 0
       ? session.user.areaId
       : null
-  const zoneIds = [
+  let zoneIds = [
     ...new Set(
       [session.user.zoneId, ...(session.user.zoneIds ?? [])].filter(
         (value): value is string => typeof value === 'string' && value.length > 0,
@@ -98,6 +99,25 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
       data: { code: 'directus_not_configured' },
     })
   }
+  const lookupToken = String(config.directusServerToken ?? '') || token
+
+  // Sessions issued before area scoping, or before an administrator set an
+  // area/zone/branch, still get the current scope: read the live user row and
+  // fall back to leadership/youth-officer placement for the linked person.
+  if (!isArea && branchIds.length === 0 && zoneIds.length === 0 && !areaId) {
+    const live = await resolveLiveUserScope(event, session.user).catch(() => null)
+    if (live && scopeHasValues(live)) {
+      branchIds = live.branchIds
+      zoneIds = live.zoneIds
+      areaId = live.areaId
+      if (live.branchId && !branchIds.includes(live.branchId)) {
+        branchIds.push(live.branchId)
+      }
+      if (live.zoneId && !zoneIds.includes(live.zoneId)) {
+        zoneIds.push(live.zoneId)
+      }
+    }
+  }
 
   // A zone admin holds a zone grant, not a branch list (data-model-expansion
   // §8.5/§11). Expand the zone set to its branches so every existing
@@ -109,7 +129,7 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
       event,
       '/items/branches',
       {
-        accessToken: token,
+        accessToken: lookupToken,
         query: {
           fields: 'id',
           limit: -1,
@@ -128,7 +148,7 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     const areaBranches = await directusFetch<{
       data: Array<{ id: string }>
     }>(event, '/items/branches', {
-      accessToken: token,
+      accessToken: lookupToken,
       query: { fields: 'id', limit: -1, filter: { area: { _eq: areaId } } },
     }).catch(() => ({ data: [] as Array<{ id: string }> }))
     branchIds.push(...areaBranches.data.map((row) => row.id))
@@ -142,7 +162,7 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
   if (!isArea && branchIds.length === 0 && zoneIds.length === 0 && !areaId) {
     throw createError({
       statusCode: 403,
-      statusMessage: 'Your account has no branch or zone scope',
+      statusMessage: 'Your account has no branch, zone or area scope',
       data: { code: 'unscoped_session' },
     })
   }

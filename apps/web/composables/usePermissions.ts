@@ -24,6 +24,7 @@ const EMPTY: CapabilitiesPayload = {
   writable: [],
   hiddenFields: {},
   scoped: false,
+  organiser: false,
 }
 
 export function usePermissions() {
@@ -54,6 +55,7 @@ export function usePermissions() {
   const readable = computed(() => payload.value?.readable ?? [])
   const writable = computed(() => payload.value?.writable ?? [])
   const scoped = computed(() => payload.value?.scoped ?? false)
+  const organiser = computed(() => payload.value?.organiser === true)
 
   function can(collection: CollectionName, action: PermissionAction): boolean {
     return hasCapability(grants.value, collection, action)
@@ -110,6 +112,7 @@ export function usePermissions() {
     readable,
     writable,
     scoped,
+    organiser,
     load,
     reset,
     can,

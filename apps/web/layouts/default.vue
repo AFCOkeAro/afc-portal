@@ -6,7 +6,11 @@
  * session's capabilities allow. A volunteer sees four links and no Welfare; an
  * area admin sees all six. Nothing in this file names a role.
  */
-import type { NavigationItem } from '~/utils/navigation'
+import {
+  navigationItemAllowed,
+  visibleNavigationSections,
+  type NavigationItem,
+} from '~/utils/navigation'
 
 const { user, logout } = useAuth()
 
@@ -48,28 +52,68 @@ function refreshPage(): void {
 const permissions = usePermissions()
 const route = useRoute()
 
-const items = computed(() =>
-  NAVIGATION.filter((item) => item.inSidebar !== false)
-    .map((item) => ({
-      ...item,
-      children: (item.children ?? []).filter((child) =>
-        permissions.can(...child.requires),
-      ),
-    }))
-    .filter((item) => permissions.can(...item.requires) || item.children.length > 0),
-)
-
 /**
  * Sidebar sections (AFC-549). Groups render in NAVIGATION_GROUPS order and
- * groups with no permitted items are dropped, so capability-gating stays
- * per item: a volunteer sees only the sections their grants allow.
+ * groups with no permitted module entry are dropped, so lookup grants such as
+ * branches:read do not conjure Worship/Office/Programs sections. An account
+ * with event-organiser assignments but no events module still gets a Programs
+ * link straight to its organiser workspace.
  */
-const sections = computed(() =>
-  NAVIGATION_GROUPS.map((group) => ({
-    ...group,
-    items: items.value.filter((item: NavigationItem) => item.group === group.key),
-  })).filter((section) => section.items.length > 0),
-)
+const sections = computed(() => {
+  const organiserOnly = permissions.organiser.value && !permissions.can('events', 'read')
+  const base = visibleNavigationSections(permissions.can).map((group) => {
+    if (group.key === 'events' && organiserOnly) {
+      const organiserItem = {
+        label: 'My programmes',
+        to: '/organiser',
+        icon: 'i-lucide-calendar-days',
+        requires: ['events', 'read'],
+        group: 'events',
+        inSidebar: true,
+      } as NavigationItem
+      return {
+        ...group,
+        to: '/organiser',
+        items: [
+          organiserItem,
+          ...group.items.filter((item) => item.groupTrigger !== false),
+        ],
+      }
+    }
+    return group
+  })
+  if (organiserOnly && !base.some((group) => group.key === 'events')) {
+    const group = NAVIGATION_GROUPS.find((entry) => entry.key === 'events')
+    if (group) {
+      base.push({
+        ...group,
+        to: '/organiser',
+        items: [
+          {
+            label: 'My programmes',
+            to: '/organiser',
+            icon: 'i-lucide-calendar-days',
+            requires: ['events', 'read'],
+            group: 'events',
+            inSidebar: true,
+          } as NavigationItem,
+        ],
+      })
+    }
+  }
+  return base.filter(
+    (section) =>
+      section.key === 'dashboard' ||
+      section.items.some(
+        (item) =>
+          item.groupTrigger !== false &&
+          (section.key === 'events' && organiserOnly && item.to === '/organiser'
+            ? true
+            : navigationItemAllowed(item, permissions.can)),
+      ) ||
+      (section.key === 'events' && organiserOnly),
+  )
+})
 
 /**
  * AFC-1460: the sidebar is a SINGLE link per section - the hub dashboard each
@@ -337,7 +381,7 @@ const menuItems = computed(() => [
           </div>
 
           <p
-            v-if="items.length === 0"
+            v-if="sections.length === 0"
             class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400"
           >
             No sections are available to this account yet.

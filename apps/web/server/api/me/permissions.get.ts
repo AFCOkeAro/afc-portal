@@ -15,6 +15,8 @@ import {
 } from '@afc/shared/role-matrix'
 import { requireSession } from '../../utils/session'
 import { intersectGrants } from '../../utils/impersonation'
+import { resolveLiveUserScope, scopeHasValues } from '../../utils/person-scope'
+import { loadOrganiserContext } from '../../utils/organiser'
 import {
   applyOverrides,
   customGrantsForRole,
@@ -39,13 +41,19 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     branchId: session.user.branchId,
     zoneId: session.user.zoneId ?? null,
     zoneIds: session.user.zoneIds ?? [],
+    areaId: session.user.areaId ?? null,
   })
 
-  const scoped =
+  let scoped =
     roles.some((role) => role === 'area_admin' || role === 'super_admin') ||
     session.user.branchId !== null ||
     (session.user.zoneId ?? null) !== null ||
-    (session.user.zoneIds ?? []).length > 0
+    (session.user.zoneIds ?? []).length > 0 ||
+    (typeof session.user.areaId === 'string' && session.user.areaId.length > 0)
+  if (!scoped) {
+    const live = await resolveLiveUserScope(event, session.user).catch(() => null)
+    if (live && scopeHasValues(live)) scoped = true
+  }
 
   let grants: Grant[]
   const merged = new Map<string, Grant>()
@@ -82,6 +90,20 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
   payload.grants = grants
   payload.grants = applyOverrides(payload.grants, [])
 
+  // Organiser workspace discovery: accounts without the events module can
+  // still be collaborators (or youth officers seeing their scoped events).
+  let organiser = false
+  if (
+    roles.length > 0 &&
+    !grants.some((grant) => grant.collection === 'events' && grant.action === 'read')
+  ) {
+    try {
+      organiser = (await loadOrganiserContext(event)).assignments.size > 0
+    } catch {
+      organiser = false
+    }
+  }
+
   // Ensure a single-role payload still exposes the same fields as before.
   const hiddenFields = hiddenFieldsForRoles(roles)
 
@@ -97,6 +119,7 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
       writable: writableCollections(effective),
       hiddenFields,
       scoped,
+      organiser,
     }
   }
 
@@ -106,5 +129,6 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     writable: writableCollections(payload.grants),
     hiddenFields,
     scoped,
+    organiser,
   }
 })

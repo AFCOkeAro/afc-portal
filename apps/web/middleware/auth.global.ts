@@ -38,6 +38,7 @@
  */
 import { isMemberOnlyStaffRoles, userStaffRoles } from '@afc/shared'
 import { isPublicKioskLeaf } from '~/utils/kiosk-public'
+import { navigationPathAllowed } from '~/utils/navigation'
 
 const PUBLIC_ROUTES = [
   '/',
@@ -134,7 +135,21 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // Load capabilities here rather than in each page: the guard and the
     // navigation then answer from the same payload, so a link can never appear
     // that the guard would immediately refuse.
-    await usePermissions().load()
+    const permissions = usePermissions()
+    const capabilities = await permissions.load()
+    if (
+      to.path !== '/no-access' &&
+      !isOrganiserRoute &&
+      (!capabilities.scoped || capabilities.grants.length === 0)
+    ) {
+      return navigateTo('/no-access', { replace: true })
+    }
+    if (!navigationPathAllowed(to.path, permissions.can)) {
+      if (to.path.startsWith('/events') && capabilities.organiser) {
+        return navigateTo('/organiser', { replace: true })
+      }
+      return navigateTo('/dashboard', { replace: true })
+    }
   } catch (cause) {
     // A broken session service must not present itself as "signed out" — that
     // would silently turn an outage into a logout for every user. Surface it.

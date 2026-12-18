@@ -26,6 +26,12 @@ export interface NavigationItem {
   group: NavigationGroup
   /** Shown in the sidebar only; the dashboard lists everything. */
   inSidebar?: boolean
+  /**
+   * False for lookup-backed entries (generic Documents, Churches): they stay
+   * visible when their section is open for a real module capability, but do
+   * not create a section on their own from a shared `branches: read` grant.
+   */
+  groupTrigger?: boolean
   /** Submenu entries (AFC-831). */
   children?: readonly NavigationChild[]
 }
@@ -292,6 +298,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-folder-open',
     requires: ['branches', 'read'],
     group: 'office',
+    groupTrigger: false,
     inSidebar: true,
   },
 
@@ -375,6 +382,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-church',
     requires: ['branches', 'read'],
     group: 'worship',
+    groupTrigger: false,
     inSidebar: true,
   },
   {
@@ -384,6 +392,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-clipboard-list',
     requires: ['branches', 'read'],
     group: 'worship',
+    groupTrigger: false,
     inSidebar: true,
   },
   {
@@ -504,6 +513,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-folder-open',
     requires: ['branches', 'read'],
     group: 'youth',
+    groupTrigger: false,
     inSidebar: true,
   },
   {
@@ -592,6 +602,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-folder-open',
     requires: ['branches', 'read'],
     group: 'events',
+    groupTrigger: false,
     inSidebar: true,
   },
 
@@ -723,3 +734,115 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
 ]
+
+export type CapabilityCheck = (
+  collection: CollectionName,
+  action: PermissionAction,
+) => boolean
+
+export function navigationItemAllowed(
+  item: Pick<NavigationItem, 'requires'>,
+  can: CapabilityCheck,
+): boolean {
+  return can(...item.requires)
+}
+
+/** Flat list of permitted sidebar entries (children filtered too). */
+export function visibleNavigationItems(can: CapabilityCheck): NavigationItem[] {
+  return NAVIGATION.filter((item) => item.inSidebar !== false)
+    .map((item) => ({
+      ...item,
+      children: (item.children ?? []).filter((child) => can(...child.requires)),
+    }))
+    .filter(
+      (item) => navigationItemAllowed(item, can) || (item.children ?? []).length > 0,
+    )
+}
+
+/**
+ * Whether a section has at least one real module entry (not merely a lookup
+ * entry such as Documents/Churches that rides `branches: read`). Dashboard is
+ * always the signed-in landing section.
+ */
+export function navigationGroupAllowed(
+  group: NavigationGroup,
+  can: CapabilityCheck,
+): boolean {
+  if (group === 'dashboard') return true
+  return visibleNavigationItems(can).some(
+    (item) => item.group === group && item.groupTrigger !== false,
+  )
+}
+
+export function visibleNavigationSections(can: CapabilityCheck) {
+  const items = visibleNavigationItems(can)
+  return NAVIGATION_GROUPS.map((group) => ({
+    ...group,
+    items: items.filter((item) => item.group === group.key),
+  })).filter(
+    (section) =>
+      section.key === 'dashboard' ||
+      (section.items.some((item) => item.groupTrigger !== false) &&
+        navigationGroupAllowed(section.key, can)),
+  )
+}
+
+const GROUP_ROUTE_PREFIXES: ReadonlyArray<readonly [string, NavigationGroup]> = [
+  ['/office', 'office'],
+  ['/family', 'family'],
+  ['/finance', 'finance'],
+  ['/outreach', 'outreach'],
+  ['/welfare', 'welfare'],
+  ['/worship', 'worship'],
+  ['/people', 'people'],
+  ['/youth', 'youth'],
+  ['/events', 'events'],
+  ['/communications', 'communications'],
+  ['/admin', 'admin'],
+]
+
+export interface NavigationPathMatch {
+  item?: NavigationItem
+  group?: NavigationGroup
+}
+
+/** Longest-prefix nav item match, then group-prefix fallback for hub routes. */
+export function navigationMatchForPath(path: string): NavigationPathMatch {
+  let best: NavigationItem | undefined
+  for (const item of NAVIGATION) {
+    if (item.inSidebar === false) continue
+    if (path === item.to || path.startsWith(`${item.to}/`)) {
+      if (!best || item.to.length > best.to.length) best = item
+    }
+  }
+  if (best) return { item: best, group: best.group }
+  let group: NavigationGroup | undefined
+  let bestPrefix = -1
+  for (const [prefix, key] of GROUP_ROUTE_PREFIXES) {
+    if (
+      (path === prefix || path.startsWith(`${prefix}/`)) &&
+      prefix.length > bestPrefix
+    ) {
+      group = key
+      bestPrefix = prefix.length
+    }
+  }
+  return { group }
+}
+
+/**
+ * Route-level capability gate: a page not reachable through the session's
+ * permitted navigation is never rendered (redirected instead of surfacing a
+ * raw API scope error). `/organiser` is checked by its own endpoints.
+ */
+export function navigationPathAllowed(path: string, can: CapabilityCheck): boolean {
+  if (path === '/organiser' || path.startsWith('/organiser/')) return true
+  if (path === '/no-access' || path === '/settings' || path === '/offline') return true
+  const match = navigationMatchForPath(path)
+  if (match.item) {
+    if (!navigationItemAllowed(match.item, can)) return false
+    return navigationGroupAllowed(match.item.group, can)
+  }
+  if (match.group) return navigationGroupAllowed(match.group, can)
+  return true
+}
