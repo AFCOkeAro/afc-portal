@@ -13,9 +13,11 @@ const props = withDefaults(
   defineProps<{
     name?: string | null
     photo?: string | null
+    /** Alias used by ProfileAvatar call sites; kept so either wire name works. */
+    photoUrl?: string | null
     size?: 'xs' | 'sm' | 'md'
   }>(),
-  { name: null, photo: null, size: 'xs' },
+  { name: null, photo: null, photoUrl: null, size: 'xs' },
 )
 
 function initialsFor(name: string | null | undefined): string {
@@ -29,13 +31,14 @@ function initialsFor(name: string | null | undefined): string {
 }
 
 const initials = computed(() => initialsFor(props.name))
+const photoSrc = computed(() => props.photo || props.photoUrl || null)
 </script>
 
 <template>
   <UAvatar
-    :src="photo ?? undefined"
+    :src="photoSrc ?? undefined"
     :alt="name ?? 'Team member'"
-    :text="photo ? undefined : initials"
+    :text="photoSrc ? undefined : initials"
     :size="size"
   />
 </template>

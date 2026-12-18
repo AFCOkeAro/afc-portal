@@ -536,6 +536,19 @@ function firstNameOf(name: string | null | undefined): string {
   return head || '—'
 }
 
+/**
+ * Household tiles label under the member's first name only. The household
+ * API's display_name is surname-first for tables, so read first_name directly
+ * instead of slicing display_name (which previously rendered the surname).
+ */
+function memberFirstName(member: {
+  first_name?: string | null
+  display_name?: string | null
+}): string {
+  const first = toProperName(member.first_name ?? '')
+  return first || firstNameOf(member.display_name)
+}
+
 function formatMonthYear(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
@@ -845,7 +858,7 @@ async function setPersonStatus(status: string): Promise<void> {
             <CollapsibleCard>
               <div class="flex items-start gap-3">
                 <div class="relative shrink-0">
-                  <PersonAvatar :name="displayName" :photo-url="photoUrl" size="md" />
+                  <PersonAvatar :name="displayName" :photo="photoUrl" size="md" />
                   <PermissionGate :collection="COLLECTIONS.people" action="update">
                     <input
                       ref="photoInput"
@@ -1166,14 +1179,22 @@ async function setPersonStatus(status: string): Promise<void> {
                     :key="member.id"
                     class="flex min-h-11 flex-col items-center gap-1"
                   >
+                    <img
+                      v-if="member.has_photo"
+                      :src="`/api/people/${member.id}/photo`"
+                      :alt="`${memberFirstName(member)} photo`"
+                      class="size-10 shrink-0 rounded-full border border-gray-100 object-cover dark:border-gray-800"
+                      loading="lazy"
+                    />
                     <span
+                      v-else
                       class="flex size-10 items-center justify-center rounded-full border border-gray-100 bg-primary-100 text-sm font-bold text-primary-700 dark:border-gray-800 dark:bg-primary-950 dark:text-primary-300"
                       aria-hidden="true"
                     >
                       {{ initialsFor(member.display_name).slice(0, 1) }}
                     </span>
                     <span class="text-xs font-semibold leading-tight"
-                      >{{ firstNameOf(member.display_name)
+                      >{{ memberFirstName(member)
                       }}<span v-if="member.is_minor" class="font-normal text-gray-500">
                         · minor</span
                       ></span

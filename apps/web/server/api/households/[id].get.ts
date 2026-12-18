@@ -53,11 +53,14 @@ const MEMBER_FIELDS = [
   'household_role',
   'membership_status',
   'status',
+  'photo_file',
 ]
 
 export interface HouseholdMemberRow {
   id: string
   display_name: string
+  first_name: string | null
+  has_photo: boolean
   household_role: string | null
   gender: string
   is_minor: boolean | null
@@ -199,6 +202,8 @@ export default defineEventHandler(async (event): Promise<HouseholdDetail> => {
       row.last_name as string | null,
       row.preferred_name as string | null | undefined,
     ),
+    first_name: (row.first_name as string | null) ?? null,
+    has_photo: typeof row.photo_file === 'string' && row.photo_file.length > 0,
     gender: String(row.gender ?? 'unspecified'),
     household_role: linkRoleByPerson.has(String(row.id))
       ? (linkRoleByPerson.get(String(row.id)) ?? null)
