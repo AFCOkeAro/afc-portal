@@ -34,6 +34,7 @@ export * from './impersonation'
 export * from './transfer-letters'
 export * from './youth-trackers'
 export * from './unit-report-template'
+export * from './media'
 
 /**
  * `role-matrix` is deliberately NOT re-exported from here.

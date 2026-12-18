@@ -139,6 +139,14 @@ function scopeLabel(row: ProgramRow): string {
   return row.area_name ?? 'Area'
 }
 
+const photosProgram = ref<ProgramRow | null>(null)
+const showPhotos = computed({
+  get: () => photosProgram.value !== null,
+  set: (open: boolean) => {
+    if (!open) photosProgram.value = null
+  },
+})
+
 const showForm = ref(false)
 const editing = ref<ProgramRow | null>(null)
 const saving = ref(false)
@@ -520,14 +528,24 @@ async function save(): Promise<void> {
                 </UBadge>
               </td>
               <td class="px-3 py-2">
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-pencil"
-                  label="Edit"
-                  @click="openEdit(r)"
-                />
+                <div class="flex flex-wrap gap-1">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    @click="openEdit(r)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-images"
+                    label="Photos"
+                    @click="photosProgram = r"
+                  />
+                </div>
               </td>
             </tr>
           </tbody>
@@ -673,6 +691,21 @@ async function save(): Promise<void> {
             @click="save"
           />
         </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="showPhotos"
+      :title="`Photos — ${photosProgram?.title ?? 'Special programme'}`"
+    >
+      <template #body>
+        <PhotoAttachments
+          v-if="photosProgram"
+          entity-type="youth_special_program"
+          :entity-id="photosProgram.id"
+          :can-manage="true"
+          heading="Special programme photos"
+        />
       </template>
     </UModal>
   </div>

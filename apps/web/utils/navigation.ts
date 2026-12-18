@@ -285,6 +285,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     group: 'office',
     inSidebar: true,
   },
+  {
+    // Dec 2026: Google Drive document library configured per module.
+    label: 'Documents',
+    to: '/documents',
+    icon: 'i-lucide-folder-open',
+    requires: ['branches', 'read'],
+    group: 'office',
+    inSidebar: true,
+  },
 
   // Outreach
   {

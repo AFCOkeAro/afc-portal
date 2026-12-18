@@ -4,6 +4,11 @@ import { directusAdminToken } from '../../utils/directus-admin'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
 import { applyPublicCors } from '../../utils/public-cors'
 import { verifyTurnstileIfConfigured } from '../../utils/turnstile'
+import {
+  PHOTO_MAX_BYTES,
+  PHOTO_MIME_TYPES,
+  uploadPhotoFiles,
+} from '../../utils/photo-attachments'
 
 const optional = (max: number) =>
   z
@@ -55,7 +60,70 @@ export default defineEventHandler(async (event) => {
       statusMessage: 'Too many attempts — try again shortly',
     })
   }
-  const raw = ((await readBody(event)) ?? {}) as Record<string, unknown>
+  const contentType = String(headers['content-type'] ?? '')
+  let raw: Record<string, unknown> = {}
+  let photos: Array<{ data: Buffer; type?: string; filename?: string }> = []
+  if (contentType.includes('multipart/form-data')) {
+    const parts = await readMultipartFormData(event).catch(() => null)
+    if (!parts) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Could not read the report upload',
+        data: { code: 'invalid_report' },
+      })
+    }
+    const payloadPart = parts.find((part) => part.name === 'payload')
+    try {
+      raw = JSON.parse(String(payloadPart?.data?.toString('utf8') ?? '{}')) as Record<
+        string,
+        unknown
+      >
+    } catch {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Could not read the report fields',
+        data: { code: 'invalid_report' },
+      })
+    }
+    photos = parts
+      .filter(
+        (part) => (part.name === 'photos' || part.name === 'file') && part.data?.length,
+      )
+      .map((part) => ({
+        data: part.data,
+        type: part.type,
+        filename: part.filename,
+      }))
+  } else {
+    raw = ((await readBody(event)) ?? {}) as Record<string, unknown>
+  }
+  if (photos.length > 6) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Attach at most 6 photos per quarterly report',
+      data: { code: 'too_many_photos', fields: { photos: 'Attach up to 6 photos' } },
+    })
+  }
+  for (const photo of photos) {
+    if (photo.data.length > PHOTO_MAX_BYTES) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Each photo must be 15 MB or smaller',
+        data: {
+          code: 'photo_too_large',
+          fields: { photos: 'Keep each photo under 15 MB' },
+        },
+      })
+    }
+    const mime = String(photo.type ?? '').toLowerCase()
+    if (!PHOTO_MIME_TYPES.has(mime)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Photos must be JPEG, PNG, WebP, GIF, HEIC or AVIF',
+        data: { code: 'invalid_photo_type', fields: { photos: 'Send image files only' } },
+      })
+    }
+  }
   const parsed = schema.safeParse(raw)
   if (!parsed.success) {
     throw createError({
@@ -127,26 +195,40 @@ export default defineEventHandler(async (event) => {
         },
       },
     )
+    let reportId = ''
     if (existing.data?.[0]) {
-      const id = String(existing.data[0].id)
-      await directusFetch(event, `/items/church_quarterly_reports/${id}`, {
+      reportId = String(existing.data[0].id)
+      await directusFetch(event, `/items/church_quarterly_reports/${reportId}`, {
         method: 'PATCH',
         accessToken: token,
         body,
       })
-      return { data: { id, branch: form.branch, quarter: form.quarter } }
+    } else {
+      const created = await directusFetch<{ data: { id: string } }>(
+        event,
+        '/items/church_quarterly_reports',
+        {
+          method: 'POST',
+          accessToken: token,
+          body: { ...body, created_at: now },
+        },
+      )
+      reportId = String(created.data.id)
     }
-    const created = await directusFetch<{ data: { id: string } }>(
-      event,
-      '/items/church_quarterly_reports',
-      {
-        method: 'POST',
-        accessToken: token,
-        body: { ...body, created_at: now },
-      },
-    )
+    if (photos.length > 0) {
+      await uploadPhotoFiles(event, photos, {
+        entityType: 'church_quarterly_report',
+        entityId: reportId,
+        uploadedBy: null,
+      })
+    }
     return {
-      data: { id: String(created.data.id), branch: form.branch, quarter: form.quarter },
+      data: {
+        id: reportId,
+        branch: form.branch,
+        quarter: form.quarter,
+        photos_uploaded: photos.length,
+      },
     }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

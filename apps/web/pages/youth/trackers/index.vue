@@ -155,9 +155,7 @@ const cards = computed(() => {
             label="YDD Youth website"
           />
           <UButton
-            to="https://drive.google.com/drive/folders/1a46VFMrOLtuE9z44-kfvXkl0gf4iETfk"
-            target="_blank"
-            external
+            to="/documents?module=youth"
             color="neutral"
             variant="outline"
             icon="i-lucide-folder-open"

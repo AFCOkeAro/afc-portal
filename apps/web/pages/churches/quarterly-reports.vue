@@ -366,6 +366,14 @@ async function copyPublicLink(): Promise<void> {
   }
 }
 
+const photosReport = ref<ReportRow | null>(null)
+const showPhotos = computed({
+  get: () => photosReport.value !== null,
+  set: (open: boolean) => {
+    if (!open) photosReport.value = null
+  },
+})
+
 const showForm = ref(false)
 const editing = ref<ReportRow | null>(null)
 const saving = ref(false)
@@ -783,15 +791,25 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
                   </span>
                 </td>
                 <td class="px-3 py-2">
-                  <UButton
-                    v-if="canSubmit"
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    icon="i-lucide-pencil"
-                    :label="row.status === 'draft' ? 'Continue' : 'Edit'"
-                    @click="openEdit(row)"
-                  />
+                  <div class="flex flex-wrap gap-1">
+                    <UButton
+                      v-if="canSubmit"
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-lucide-pencil"
+                      :label="row.status === 'draft' ? 'Continue' : 'Edit'"
+                      @click="openEdit(row)"
+                    />
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-lucide-images"
+                      label="Photos"
+                      @click="photosReport = row"
+                    />
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -1068,6 +1086,21 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
             />
           </div>
         </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="showPhotos"
+      :title="`Photos — ${photosReport?.branch_name ?? 'Branch'} · ${quarterLabel(photosReport?.quarter ?? '')}`"
+    >
+      <template #body>
+        <PhotoAttachments
+          v-if="photosReport"
+          entity-type="church_quarterly_report"
+          :entity-id="photosReport.id"
+          :can-manage="canSubmit"
+          heading="Quarterly report photos"
+        />
       </template>
     </UModal>
   </div>

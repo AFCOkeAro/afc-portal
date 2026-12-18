@@ -193,6 +193,14 @@ function focusReportCell(branchId: string, month: string): void {
   branchFilter.value = branchId
 }
 
+const photosReport = ref<ReportRow | null>(null)
+const showPhotos = computed({
+  get: () => photosReport.value !== null,
+  set: (open: boolean) => {
+    if (!open) photosReport.value = null
+  },
+})
+
 const showForm = ref(false)
 const editing = ref<ReportRow | null>(null)
 const saving = ref(false)
@@ -520,14 +528,24 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
                 </UBadge>
               </td>
               <td class="px-3 py-2">
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-pencil"
-                  label="Edit"
-                  @click="openEdit(r)"
-                />
+                <div class="flex flex-wrap gap-1">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    @click="openEdit(r)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-images"
+                    label="Photos"
+                    @click="photosReport = r"
+                  />
+                </div>
               </td>
             </tr>
           </tbody>
@@ -882,6 +900,21 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
             </template>
           </div>
         </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="showPhotos"
+      :title="`Photos — ${photosReport?.branch_name ?? 'Branch'} · ${formatMonth(photosReport?.report_month ?? '')}`"
+    >
+      <template #body>
+        <PhotoAttachments
+          v-if="photosReport"
+          entity-type="youth_monthly_report"
+          :entity-id="photosReport.id"
+          :can-manage="true"
+          heading="Monthly report photos"
+        />
       </template>
     </UModal>
   </div>
