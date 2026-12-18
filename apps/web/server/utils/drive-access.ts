@@ -13,6 +13,7 @@ export interface DriveLinkRow {
   description: string | null
   sort_order: number
   active: boolean
+  access_mode: 'private' | 'role_based'
   allowed_audiences: string[]
   created_by?: string | null
   created_at?: string | null
@@ -48,6 +49,7 @@ export function mapDriveLink(row: Record<string, unknown>): DriveLinkRow {
         : String(row.description),
     sort_order: Number(row.sort_order ?? 0),
     active: row.active !== false,
+    access_mode: row.access_mode === 'private' ? 'private' : 'role_based',
     allowed_audiences: audiences.length > 0 ? audiences : ['all_staff'],
     created_by: row.created_by ? String(row.created_by) : null,
     created_at: row.created_at ? String(row.created_at) : null,
@@ -179,10 +181,17 @@ export async function resolveDriveAudiences(
   return audiences
 }
 
+export function isDriveAdmin(scope: PortalScope): boolean {
+  return scope.role === 'super_admin' || scope.role === 'area_admin'
+}
+
 export function driveLinkAccessible(
-  link: Pick<DriveLinkRow, 'allowed_audiences'>,
+  link: Pick<DriveLinkRow, 'allowed_audiences' | 'access_mode'>,
   audiences: Set<string>,
+  isAdmin = false,
 ): boolean {
+  if (isAdmin) return true
+  if (link.access_mode === 'private') return false
   const allowed = Array.isArray(link.allowed_audiences) ? link.allowed_audiences : []
   if (allowed.length === 0 || allowed.includes('all_staff')) return true
   if (audiences.has('all_staff')) return true
@@ -273,7 +282,7 @@ export async function driveLinkForFolder(
     const link = await fetchDriveLink(event, tokenPayload.link_id)
     if (!link) return null
     if (!link.active && scope.session.user.staffRole !== 'super_admin') return null
-    if (!driveLinkAccessible(link, audiences)) return null
+    if (!driveLinkAccessible(link, audiences, isDriveAdmin(scope))) return null
     return link
   }
   const links = await listDriveLinks(event)
@@ -281,7 +290,7 @@ export async function driveLinkForFolder(
   const accessible = candidates.find(
     (link) =>
       (link.active || scope.session.user.staffRole === 'super_admin') &&
-      driveLinkAccessible(link, audiences),
+      driveLinkAccessible(link, audiences, isDriveAdmin(scope)),
   )
   return accessible ?? null
 }
@@ -298,6 +307,6 @@ export async function driveLinkForFile(
   const link = await fetchDriveLink(event, tokenPayload.link_id)
   if (!link) return null
   if (!link.active && scope.session.user.staffRole !== 'super_admin') return null
-  if (!driveLinkAccessible(link, audiences)) return null
+  if (!driveLinkAccessible(link, audiences, isDriveAdmin(scope))) return null
   return link
 }

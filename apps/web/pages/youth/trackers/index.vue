@@ -155,7 +155,7 @@ const cards = computed(() => {
             label="YDD Youth website"
           />
           <UButton
-            to="/documents?module=youth"
+            to="/youth/documents"
             color="neutral"
             variant="outline"
             icon="i-lucide-folder-open"

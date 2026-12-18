@@ -498,6 +498,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    // Dec 2026: Youth documents only — Drive folders configured for youth.
+    label: 'Documents',
+    to: '/youth/documents',
+    icon: 'i-lucide-folder-open',
+    requires: ['branches', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
     label: 'Candidate pipeline',
     to: '/youth/trackers/secondary',
     icon: 'i-lucide-school',
@@ -573,6 +582,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/events',
     icon: 'i-lucide-calendar-days',
     requires: ['events', 'read'],
+    group: 'events',
+    inSidebar: true,
+  },
+  {
+    // Dec 2026: event documents only — Drive folders configured for events.
+    label: 'Documents',
+    to: '/events/documents',
+    icon: 'i-lucide-folder-open',
+    requires: ['branches', 'read'],
     group: 'events',
     inSidebar: true,
   },

@@ -1,7 +1,25 @@
+import { YOUTH_OFFICER_ROLE_LABELS } from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
-import { getPortalScope, requireCan, throwStoreUnavailable } from '../../../utils/portal'
+import {
+  can,
+  getPortalScope,
+  requireCan,
+  throwStoreUnavailable,
+} from '../../../utils/portal'
 import { initiativeToken } from '../../../utils/youth-initiatives'
-import { loadPurseEntities, purseAccountInScope } from '../../../utils/youth-purse'
+import {
+  actorHasPurseOfficerRole,
+  fetchActivePurseOfficers,
+  isPurseAdmin,
+  loadPurseActor,
+  loadPurseEntities,
+  loadPursePersonNames,
+  loadPurseScopeContext,
+  officerCoversAccount,
+  purseAccountInScope,
+  PURSE_APPROVER_ROLES,
+  PURSE_SECRETARY_ROLE,
+} from '../../../utils/youth-purse'
 
 /** GET /api/youth/purse/transactions?account=<uuid> — account statement + monthly summary. */
 export default defineEventHandler(async (event) => {
@@ -48,17 +66,27 @@ export default defineEventHandler(async (event) => {
         },
       },
     )
+    const ctx = await loadPurseScopeContext(event, token, account)
+    const actor = await loadPurseActor(event, scope, token)
+    const [approverOfficers, secretaryOfficers] = await Promise.all([
+      fetchActivePurseOfficers(event, token, PURSE_APPROVER_ROLES),
+      fetchActivePurseOfficers(event, token, [PURSE_SECRETARY_ROLE]),
+    ])
     interface TxEntry {
       id: string
       entry_date?: string | null
       entry_type?: string | null
       amount: number
+      approver_person?: string | null
+      approval_status?: string | null
       [key: string]: unknown
     }
     const entries: TxEntry[] = (txRes.data ?? []).map((row) => ({
       ...row,
       id: String(row.id),
       amount: Number(row.amount || 0),
+      approver_person: row.approver_person ? String(row.approver_person) : null,
+      approval_status: row.approval_status ? String(row.approval_status) : 'pending',
     }))
     const byMonth = new Map<string, { month: string; inflow: number; outflow: number }>()
     for (const row of entries) {
@@ -96,8 +124,71 @@ export default defineEventHandler(async (event) => {
         : account.scope_level === 'zone'
           ? (entities.zones.find((z) => z.id === scopeId)?.name ?? 'Zone')
           : (entities.areas.find((a) => a.id === scopeId)?.name ?? 'Area')
+    const approverIds = [
+      ...new Set(
+        entries
+          .map((row) => row.approver_person ?? '')
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ]
+    const approverNames = await loadPursePersonNames(event, token, approverIds)
+    const rolesByPerson = new Map<string, Set<string>>()
+    for (const officer of approverOfficers) {
+      if (!officerCoversAccount(officer, ctx)) continue
+      const roles = rolesByPerson.get(officer.person) ?? new Set<string>()
+      roles.add(officer.role)
+      rolesByPerson.set(officer.person, roles)
+    }
+    const approverRoleByPerson = new Map<string, string>()
+    for (const [person, roles] of rolesByPerson) {
+      approverRoleByPerson.set(
+        person,
+        [...roles].map((role) => YOUTH_OFFICER_ROLE_LABELS[role] ?? role).join(' / '),
+      )
+    }
+    const isAdmin = isPurseAdmin(scope)
+    const canEditRole =
+      can(scope, 'youth_profiles', 'create') || can(scope, 'youth_profiles', 'update')
+    const isSecretary = actorHasPurseOfficerRole(
+      actor.personId,
+      secretaryOfficers,
+      [PURSE_SECRETARY_ROLE],
+      ctx,
+    )
+    const canDisburseRole = isAdmin || isSecretary
+    const isApproverOfficer = actorHasPurseOfficerRole(
+      actor.personId,
+      approverOfficers,
+      PURSE_APPROVER_ROLES,
+      ctx,
+    )
+    const enrichedEntries = entries.map((row) => {
+      const isOutflow = row.entry_type === 'outflow'
+      const status = String(row.approval_status ?? 'pending')
+      const approverPerson = row.approver_person ?? null
+      const assignedToActor = Boolean(
+        isOutflow && approverPerson && actor.personId === approverPerson,
+      )
+      const canApprove =
+        status === 'pending' &&
+        (isOutflow ? assignedToActor && isApproverOfficer : canEditRole || isAdmin)
+      return {
+        ...row,
+        approver_person: approverPerson,
+        approver_person_name: approverPerson
+          ? (approverNames.get(approverPerson) ?? null)
+          : null,
+        approver_role: approverPerson
+          ? (approverRoleByPerson.get(approverPerson) ?? null)
+          : null,
+        can_approve: canApprove,
+        can_reject: canApprove,
+        can_disburse: isOutflow && status === 'approved' && canDisburseRole,
+        can_reset: status === 'rejected' && (canDisburseRole || canEditRole),
+      }
+    })
     return {
-      data: entries,
+      data: enrichedEntries,
       meta: {
         account: {
           ...account,
@@ -108,6 +199,15 @@ export default defineEventHandler(async (event) => {
           balance: running,
         },
         summary,
+        actor: {
+          person_id: actor.personId,
+          name: actor.name,
+          is_admin: isAdmin,
+          is_secretary: isSecretary,
+          can_disburse: canDisburseRole,
+          can_edit: canEditRole || isAdmin,
+          is_approver_officer: isApproverOfficer,
+        },
       },
     }
   } catch (error) {

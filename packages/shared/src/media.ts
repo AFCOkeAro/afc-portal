@@ -75,3 +75,22 @@ export type DriveAudience = (typeof DRIVE_AUDIENCES)[number]['key']
 export function driveAudienceLabel(key: string): string {
   return DRIVE_AUDIENCES.find((audience) => audience.key === key)?.label ?? key
 }
+
+export const DRIVE_ACCESS_MODES = [
+  {
+    key: 'private',
+    label: 'Private',
+    hint: 'Only area administrators who manage Documents can open this folder.',
+  },
+  {
+    key: 'role_based',
+    label: 'Role based',
+    hint: 'Visible only to the selected roles/audiences below.',
+  },
+] as const
+
+export type DriveAccessMode = (typeof DRIVE_ACCESS_MODES)[number]['key']
+
+export function driveAccessModeLabel(key: string): string {
+  return DRIVE_ACCESS_MODES.find((mode) => mode.key === key)?.label ?? key
+}
