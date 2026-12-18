@@ -120,6 +120,8 @@ export const eventFormSchema = z
     /** 'none' means no registration list, but feedback and attendance still apply. */
     registration_mode: z.enum(['list', 'none']).default('list'),
     feedback_enabled: z.boolean().default(false),
+    /** Collect participant feedback through WhatsApp replies (Dec 2026). */
+    feedback_whatsapp_mode: z.boolean().default(false),
     /** Per-event feedback questions (0172); loose records like sections. */
     feedback_questions: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
     /** Per-day unit-report questions (0174); loose records like sections. */
@@ -280,6 +282,7 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     recurrence_until: form.recurrence_until ?? null,
     registration_mode: form.registration_mode,
     feedback_enabled: form.feedback_enabled,
+    feedback_whatsapp_mode: form.feedback_whatsapp_mode,
     ...(form.feedback_questions !== undefined
       ? { feedback_questions: form.feedback_questions }
       : {}),

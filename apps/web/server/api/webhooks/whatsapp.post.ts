@@ -2,6 +2,7 @@ import { createError, defineEventHandler, getHeader, getQuery, readRawBody } fro
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { directusFetch } from '../../utils/directus'
 import { mayAdvanceReceipt, receiptPatchForStatus } from '../../utils/whatsapp-receipts'
+import { recordWhatsappFeedbackReply } from '../../utils/event-feedback-whatsapp'
 
 interface TemplateStatusValue {
   event?: string
@@ -290,6 +291,27 @@ export default defineEventHandler(async (event) => {
           } catch {
             console.info(
               JSON.stringify({ event: 'whatsapp_attend_ack', outcome: 'failed' }),
+            )
+          }
+          try {
+            const feedback = await recordWhatsappFeedbackReply(
+              event,
+              serverToken,
+              inbound,
+            )
+            if (feedback.outcome === 'recorded') {
+              console.info(
+                JSON.stringify({
+                  event: 'whatsapp_feedback_reply',
+                  outcome: 'recorded',
+                  event_id: feedback.eventId ?? null,
+                  registration_id: feedback.registrationId ?? null,
+                }),
+              )
+            }
+          } catch {
+            console.info(
+              JSON.stringify({ event: 'whatsapp_feedback_reply', outcome: 'failed' }),
             )
           }
         }

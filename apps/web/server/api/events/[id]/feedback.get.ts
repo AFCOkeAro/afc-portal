@@ -21,6 +21,7 @@ const FIELDS = [
   'answers',
   'ticket_code',
   'registration',
+  'source',
   'created_at',
 ]
 

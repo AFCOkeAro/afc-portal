@@ -1,0 +1,128 @@
+/**
+ * Dec 18 batch 2 contract:
+ *  - member login policy includes member_person (tobsowo/member login fix)
+ *  - events collect feedback via WhatsApp replies while link form stays for
+ *    other channels
+ *  - Preview a scope Target picker loads branches/zones/users correctly
+ *  - Roles & permissions grants access from an existing profile
+ */
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const read = (rel) => readFileSync(path.join(root, rel), 'utf8')
+const codeOf = (rel) =>
+  read(rel)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*/g, '')
+
+describe('member login policy + existing profile access', () => {
+  it('migration 0217 appends member_person to the No Access directus_users read fields', () => {
+    const file =
+      'services/directus/schema/migrations/20261218_0217_member_login_whatsapp_feedback.sql'
+    assert.ok(existsSync(path.join(root, file)))
+    const sql = read(file)
+    assert.match(sql, /r\.name = 'No Access'/)
+    assert.match(sql, /fields = fields \|\| ',member_person'/)
+    assert.match(sql, /collection = 'directus_users'/)
+    assert.ok(
+      existsSync(path.join(root, 'tests/db/162_member_login_whatsapp_feedback.sql')),
+    )
+  })
+
+  it('login requests both person and member_person after the policy fix', () => {
+    const login = codeOf('apps/web/server/api/auth/login.post.ts')
+    assert.match(login, /'person'/)
+    assert.match(login, /'member_person'/)
+    assert.match(login, /me\.data\.person \?\? me\.data\.member_person/)
+  })
+})
+
+describe('WhatsApp feedback replies while form stays for other channels', () => {
+  it('events carry a feedback_whatsapp_mode switch with form default', () => {
+    const migration = read(
+      'services/directus/schema/migrations/20261218_0217_member_login_whatsapp_feedback.sql',
+    )
+    assert.match(
+      migration,
+      /ADD COLUMN IF NOT EXISTS feedback_whatsapp_mode boolean NOT NULL DEFAULT false/,
+    )
+    assert.match(
+      migration,
+      /ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'form'/,
+    )
+    assert.match(migration, /event_feedback_source_check/)
+    assert.match(
+      migration,
+      /GRANT INSERT \(source\), UPDATE \(source\) ON event_feedback/,
+    )
+    const schema = read('packages/shared/src/schemas/event.ts')
+    assert.match(schema, /feedback_whatsapp_mode: z\.boolean\(\)\.default\(false\)/)
+    assert.match(schema, /feedback_whatsapp_mode: form\.feedback_whatsapp_mode/)
+  })
+
+  it('the webhook captures inbound replies as event_feedback source=whatsapp', () => {
+    const webhook = read('apps/web/server/api/webhooks/whatsapp.post.ts')
+    assert.match(webhook, /recordWhatsappFeedbackReply/)
+    const util = read('apps/web/server/utils/event-feedback-whatsapp.ts')
+    assert.match(util, /source: 'whatsapp'/)
+    assert.match(util, /feedback_whatsapp_mode !== true/)
+    assert.match(util, /eventRow\.feedback_enabled !== true/)
+    assert.match(util, /parseFeedbackReply/)
+    assert.match(util, /whatsappPhoneCandidates/)
+    assert.match(util, /skipped_attend_or_stop/)
+    // no raw message/phone logging
+    assert.doesNotMatch(webhook, /console\.(info|log)\([^)]*inbound\./)
+    const feedbackList = read('apps/web/components/FeedbackList.vue')
+    assert.match(feedbackList, /Collect WhatsApp feedback via replies/)
+    assert.match(feedbackList, /feedback_whatsapp_mode/)
+    assert.match(feedbackList, /stays available for email, SMS and other channels/)
+    assert.match(feedbackList, /row\.source === 'whatsapp'/)
+  })
+
+  it('the public form still posts source=form for other channels', () => {
+    const route = codeOf('apps/web/server/api/public/events/[id]/feedback.post.ts')
+    assert.match(route, /source: 'form'/)
+    assert.match(route, /SUBMISSION_KEYS/)
+  })
+})
+
+describe('Preview a scope Target picker works for branch, zone and person', () => {
+  it('unwraps array branch/zone responses and searches admin users', () => {
+    const page = codeOf('apps/web/pages/admin/impersonate.vue')
+    assert.match(page, /unwrapList/)
+    assert.match(page, /Array\.isArray\(res\)/)
+    assert.match(page, /api\.get<BranchRow\[\] \| \{ data: BranchRow\[\] \}>/)
+    assert.match(page, /\/api\/admin\/users/)
+    assert.match(page, /userOptions/)
+    assert.match(page, /server-search/)
+    assert.match(page, /onUserSearch/)
+  })
+})
+
+describe('Roles & permissions grant access from an existing profile', () => {
+  it('UI replaces manual name/email creation with a people profile picker', () => {
+    const ui = read('apps/web/pages/admin/roles.vue')
+    assert.match(ui, /Existing person profile/)
+    assert.match(ui, /searchAddProfiles/)
+    assert.match(ui, /\/api\/people/)
+    assert.match(ui, /person_id/)
+    assert.doesNotMatch(ui, /v-model="addForm\.email"/)
+    assert.doesNotMatch(ui, /v-model="addForm\.first_name"/)
+    assert.doesNotMatch(ui, /v-model="addForm\.last_name"/)
+  })
+
+  it('API reads the existing people row and links the login to it', () => {
+    const post = codeOf('apps/web/server/api/admin/users/index.post.ts')
+    assert.match(post, /body\?\.person_id/)
+    assert.match(post, /\/items\/people\/\$\{personId\}/)
+    assert.match(post, /person: personId/)
+    assert.match(post, /MEMBER_NO_ACCESS_ROLE/)
+    assert.match(post, /upgraded: Boolean\(login\)/)
+    // never creates a people row
+    assert.doesNotMatch(post, /\/items\/people'\s*,\s*\{[\s\S]{0,60}method: 'POST'/)
+  })
+})

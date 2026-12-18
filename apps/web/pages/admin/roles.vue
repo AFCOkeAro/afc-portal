@@ -125,6 +125,16 @@ interface BranchRow {
   zone?: string | null
   area?: string | null
 }
+interface ProfileOption {
+  id: string
+  first_name: string | null
+  last_name: string | null
+  preferred_name?: string | null
+  email: string | null
+  phone: string | null
+  branch?: string | null
+  branch_name?: string | null
+}
 
 const ACTIONS = ['create', 'read', 'update', 'delete'] as const
 
@@ -359,15 +369,67 @@ const adding = ref(false)
 const savingNewUser = ref(false)
 const addError = ref('')
 const addForm = ref({
-  first_name: '',
-  last_name: '',
-  email: '',
+  person_id: '',
   staff_role: '',
   area: '',
   zone: '',
   branch: '',
   avs_location: '',
   bsc: '',
+})
+const addProfiles = ref<ProfileOption[]>([])
+const addProfilesLoading = ref(false)
+let addProfileSearchTimer: ReturnType<typeof setTimeout> | undefined
+
+function profileDisplayName(profile: ProfileOption): string {
+  return (
+    profile.preferred_name ||
+    [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim() ||
+    profile.email ||
+    profile.phone ||
+    'Unnamed person'
+  )
+}
+
+const addPersonOptions = computed(() =>
+  addProfiles.value.map((profile: ProfileOption) => ({
+    label: `${profileDisplayName(profile)} — ${
+      profile.email || profile.phone || 'no email'
+    }${profile.branch_name ? ` · ${profile.branch_name}` : ''}`,
+    value: profile.id,
+  })),
+)
+const selectedAddProfile = computed(
+  () =>
+    addProfiles.value.find(
+      (profile: ProfileOption) => profile.id === addForm.value.person_id,
+    ) ?? null,
+)
+
+async function searchAddProfiles(term = ''): Promise<void> {
+  addProfilesLoading.value = true
+  try {
+    const res = await api.get<{ data: ProfileOption[] }>('/api/people', {
+      query: { search: term.trim(), limit: 25 },
+    })
+    addProfiles.value = res.data ?? []
+  } catch {
+    addProfiles.value = []
+  } finally {
+    addProfilesLoading.value = false
+  }
+}
+
+function onAddProfileSearch(term: string): void {
+  clearTimeout(addProfileSearchTimer)
+  addProfileSearchTimer = setTimeout(() => {
+    void searchAddProfiles(term)
+  }, 250)
+}
+
+watch(selectedAddProfile, (profile: ProfileOption | null) => {
+  if (!profile) return
+  if (profile.branch) addForm.value.branch = profile.branch
 })
 
 const branchItems = computed(() => [
@@ -537,9 +599,7 @@ watch(tab, (next: TabId) => {
 function openAdder(): void {
   addError.value = ''
   addForm.value = {
-    first_name: '',
-    last_name: '',
-    email: '',
+    person_id: '',
     staff_role: pendingBundle.value?.staffRole ?? '',
     area: '',
     zone: '',
@@ -548,10 +608,15 @@ function openAdder(): void {
     bsc: '',
   }
   adding.value = true
+  if (addProfiles.value.length === 0) void searchAddProfiles('')
 }
 
 async function createUser(): Promise<void> {
   addError.value = ''
+  if (!addForm.value.person_id) {
+    addError.value = 'Choose an existing person profile'
+    return
+  }
   if (addCoverageConflict.value) {
     addError.value = 'Coverage branches disagree — pick one branch'
     return
@@ -559,11 +624,7 @@ async function createUser(): Promise<void> {
   savingNewUser.value = true
   try {
     await api.post('/api/admin/users', {
-      first_name:
-        addForm.value.first_name.trim() === '' ? null : addForm.value.first_name.trim(),
-      last_name:
-        addForm.value.last_name.trim() === '' ? null : addForm.value.last_name.trim(),
-      email: addForm.value.email.trim(),
+      person_id: addForm.value.person_id,
       staff_role: addForm.value.staff_role,
       branch: addForm.value.branch === '' ? null : addForm.value.branch,
       zone: addForm.value.zone === '' ? null : addForm.value.zone,
@@ -576,7 +637,8 @@ async function createUser(): Promise<void> {
     userSearch.value = ''
     await searchUsers()
   } catch (cause) {
-    addError.value = (cause as { message?: string }).message ?? 'Could not add the person'
+    addError.value =
+      (cause as { message?: string }).message ?? 'Could not grant access to that person'
   } finally {
     savingNewUser.value = false
   }
@@ -1142,7 +1204,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="font-semibold">People</h2>
             <UButton
-              label="Add person"
+              label="Grant access to person"
               icon="i-lucide-user-plus"
               size="xs"
               class="ml-auto"
@@ -1150,8 +1212,9 @@ if (tab.value === 'people') void ensurePeopleLookups()
             />
           </div>
           <p class="mt-1 text-sm text-gray-500">
-            To grant access: find the person (or Add person) → choose the role → choose
-            the branch/zone they cover → Save. Scope links decide which rows they see;
+            To grant access: choose an existing person profile → choose the role → choose
+            the branch/zone they cover → Save. Existing profiles are linked to their
+            login; no duplicate person is created. Scope links decide which rows they see;
             area and zone admins can only assign branches they cover.
           </p>
         </template>
@@ -1301,28 +1364,37 @@ if (tab.value === 'people') void ensurePeopleLookups()
       <UModal
         :dismissible="false"
         :open="adding"
-        title="Add person"
-        description="Invite a new person and decide their permission level and coverage. They receive a set-password email."
+        title="Grant access to an existing person"
+        description="Pick an existing people profile and assign a permission level and coverage. No new person record is created; they are linked to their portal login."
         @update:open="adding = $event"
       >
         <template #body>
           <div class="grid gap-3">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <UFormField label="First name">
-                <UInput v-model="addForm.first_name" placeholder="Ada" class="w-full" />
-              </UFormField>
-              <UFormField label="Last name">
-                <UInput v-model="addForm.last_name" placeholder="Okafor" class="w-full" />
-              </UFormField>
-            </div>
-            <UFormField label="Email">
-              <UInput
-                v-model="addForm.email"
-                type="email"
-                placeholder="ada@example.org"
+            <UFormField label="Existing person profile" required>
+              <EntitySelect
+                v-model="addForm.person_id"
+                :items="addPersonOptions"
+                :server-search="true"
+                :loading="addProfilesLoading"
+                placeholder="Search people by name, email or phone…"
                 class="w-full"
+                @update:search-term="onAddProfileSearch"
               />
             </UFormField>
+            <div
+              v-if="selectedAddProfile"
+              class="rounded-lg border border-gray-200 px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:text-gray-300"
+            >
+              <p class="font-medium text-gray-900 dark:text-white">
+                {{ profileDisplayName(selectedAddProfile) }}
+              </p>
+              <p>
+                {{ selectedAddProfile.email || 'No email on profile — add one first' }}
+                <span v-if="selectedAddProfile.branch_name">
+                  · {{ selectedAddProfile.branch_name }}</span
+                >
+              </p>
+            </div>
             <UFormField label="Permission level (staff role)">
               <USelect v-model="addForm.staff_role" :items="roleOptions" class="w-full" />
             </UFormField>
@@ -1405,10 +1477,10 @@ if (tab.value === 'people') void ensurePeopleLookups()
                 @click="adding = false"
               />
               <UButton
-                label="Send invite"
-                icon="i-lucide-mail-plus"
+                label="Grant access"
+                icon="i-lucide-user-check"
                 :loading="savingNewUser"
-                :disabled="addCoverageConflict"
+                :disabled="addCoverageConflict || !addForm.person_id"
                 @click="createUser()"
               />
             </div>

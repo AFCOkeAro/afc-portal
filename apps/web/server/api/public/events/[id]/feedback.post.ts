@@ -34,6 +34,7 @@ const SUBMISSION_KEYS = [
   'answers',
   'ticket_code',
   'registration',
+  'source',
 ] as const
 
 export default defineEventHandler(async (event) => {
@@ -200,6 +201,7 @@ export default defineEventHandler(async (event) => {
     answers: Object.keys(answers).length > 0 ? answers : null,
     ticket_code: ticketCode,
     registration: registrationId,
+    source: 'form',
   }
   for (const key of Object.keys(body)) {
     if (!(SUBMISSION_KEYS as readonly string[]).includes(key)) delete body[key]

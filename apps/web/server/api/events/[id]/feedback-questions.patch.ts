@@ -14,6 +14,7 @@ import { collaboratorHasArea } from '../../../utils/event-access'
 const patchSchema = z.object({
   feedback_questions: z.array(feedbackQuestionSchema).max(20),
   feedback_enabled: z.boolean().optional(),
+  feedback_whatsapp_mode: z.boolean().optional(),
 })
 
 /**
@@ -86,6 +87,11 @@ export default defineEventHandler(async (event) => {
         feedback_questions: questions,
         ...(parsed.data.feedback_enabled !== undefined
           ? { feedback_enabled: parsed.data.feedback_enabled }
+          : parsed.data.feedback_whatsapp_mode === true
+            ? { feedback_enabled: true }
+            : {}),
+        ...(parsed.data.feedback_whatsapp_mode !== undefined
+          ? { feedback_whatsapp_mode: parsed.data.feedback_whatsapp_mode }
           : {}),
       },
     )
