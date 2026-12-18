@@ -202,7 +202,7 @@ export function toPersonPayload(form: PersonForm): Record<string, unknown> {
     address_country: form.address_country ?? null,
     address_latitude: form.address_latitude ?? null,
     address_longitude: form.address_longitude ?? null,
-    member_origin: form.member_origin ?? null,
+    member_origin: form.member_origin ?? 'member',
     other_area: form.other_area ?? null,
     other_branch: form.other_branch ?? null,
   }
