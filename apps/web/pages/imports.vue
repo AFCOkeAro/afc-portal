@@ -5,16 +5,24 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 /**
  * Prior-year CSV import (AFC-485).
  *
- * One page for the four registers the server already validates: attendance,
- * blessings, people and finance. Each card downloads the exact template the
- * import endpoint checks against (same source constant on both sides), then
- * uploads a filled copy. Importing is create-gated per register; downloading a
+ * One page for every register the server validates: attendance, blessings,
+ * people, finance plus the newer households, visitors and group/department
+ * membership registers. Each card downloads the exact template the import
+ * endpoint checks against (same source constant on both sides), then uploads
+ * a filled copy. Importing is create-gated per register; downloading a
  * template only needs read.
  */
 definePageMeta({ middleware: ['staff'] })
 
 interface DomainCard {
-  key: 'attendance' | 'blessings' | 'people' | 'finance'
+  key:
+    | 'attendance'
+    | 'blessings'
+    | 'people'
+    | 'finance'
+    | 'households'
+    | 'visitors'
+    | 'department_members'
   label: string
   description: string
   collection: CollectionName
@@ -66,6 +74,33 @@ const DOMAINS: readonly DomainCard[] = [
       'Monthly branch income, intervention and Faith City figures. The branch + month key means a re-import updates the same record.',
     collection: COLLECTIONS.branchFinancialRecords,
     columns: 'branch_code, month, income, intervention, faith_city, currency',
+  },
+  {
+    key: 'households',
+    label: 'Households',
+    description:
+      'Family households by branch. Re-importing the same household name in the same branch updates its details instead of creating a duplicate.',
+    collection: COLLECTIONS.households,
+    columns:
+      'branch_code, household_name, address, phone, wedding_date, single_parent, notes',
+  },
+  {
+    key: 'visitors',
+    label: 'Visitors',
+    description:
+      'Visitor intake records with first-timer journey fields. Matched on branch + visit date + name + phone/email, so a re-import is a skip or an update.',
+    collection: COLLECTIONS.visitors,
+    columns:
+      'branch_code, visit_date, first_name, last_name, email, phone, age_group, source, status, address, notes',
+  },
+  {
+    key: 'department_members',
+    label: 'Group & department members',
+    description:
+      'Puts existing people into groups or departments by department code and phone/email. The pair (person, group) is unique, so re-importing updates the role instead of duplicating membership.',
+    collection: COLLECTIONS.peopleDepartments,
+    columns:
+      'branch_code, department_code, member_phone, member_email, role, joined_at, status',
   },
 ]
 
@@ -176,7 +211,8 @@ function resetResult(): void {
       <p class="mt-1 text-sm text-gray-500">
         Download the template for a register, fill it, then upload it. People uses an
         Excel workbook with required headers, branch and enum dropdowns and date checks;
-        the other registers use a CSV with a header and one example row.
+        the other registers — including newer Households, Visitors and Group &amp;
+        department members — use a CSV with a header and one example row.
       </p>
     </header>
 

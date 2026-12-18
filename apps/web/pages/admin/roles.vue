@@ -16,23 +16,26 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
  *   with a permission level and coverage (area/zone/branch/AVS/BSC; modules
  *   are derived from the role and previewed read-only).
  *
- * Data paths are area-admin-only server routes; the page itself stays behind
- * the staff middleware like every other staff page.
+ * Data paths are server-guarded: super/area admins may reshape roles and
+ * custom grants, while zone admins read roles and assign users only inside
+ * their covered zone branches. The page stays behind staff middleware.
  */
 
 const api = useApi()
 const { user: sessionUser } = useAuth()
-/** Super admins may reshape built-in roles; everyone else sees them read-only. */
-const isSuperAdmin = computed(() => sessionUser.value?.staffRole === 'super_admin')
+const sessionRole = computed(() => String(sessionUser.value?.staffRole ?? ''))
+/** Super admins may reshape built-in roles; area admins edit custom roles. */
+const isSuperAdmin = computed(() => sessionRole.value === 'super_admin')
+const canManageRoles = computed(
+  () => sessionRole.value === 'super_admin' || sessionRole.value === 'area_admin',
+)
 
-type TabId = 'modules' | 'bundles' | 'managers' | 'roles' | 'people'
-const tab = ref<TabId>('modules')
+type TabId = 'reference' | 'roles' | 'people'
+const tab = ref<TabId>('people')
 const TABS: { id: TabId; label: string; icon: string }[] = [
-  { id: 'modules', label: 'Modules', icon: 'i-lucide-layout-grid' },
-  { id: 'bundles', label: 'Bundles', icon: 'i-lucide-package' },
-  { id: 'managers', label: 'Module managers', icon: 'i-lucide-user-cog' },
-  { id: 'roles', label: 'Roles', icon: 'i-lucide-shield-check' },
-  { id: 'people', label: 'People', icon: 'i-lucide-users' },
+  { id: 'people', label: 'Assign access', icon: 'i-lucide-user-cog' },
+  { id: 'roles', label: 'Roles & permissions', icon: 'i-lucide-shield-check' },
+  { id: 'reference', label: 'Modules, bundles & managers', icon: 'i-lucide-layout-grid' },
 ]
 interface ManagerModule {
   key: string
@@ -71,6 +74,7 @@ interface AdminRole {
   id: string
   name: string
   description: string | null
+  staffRole?: string
   builtIn: boolean
 }
 interface RolePermission {
@@ -158,14 +162,19 @@ const collectionOptions = computed(() => [
  * accident. The server remains the control; this is convenience only. */
 const roleOptions = computed(() =>
   roles.value
-    .filter(
-      (role: AdminRole) =>
-        isSuperAdmin.value ||
-        (role.name !== 'super_admin' && role.name !== 'Administrator'),
-    )
+    .filter((role: AdminRole) => {
+      const key = role.staffRole ?? role.name
+      if (isSuperAdmin.value) return true
+      if (key === 'super_admin' || key === 'Administrator') return false
+      if (sessionRole.value === 'area_admin') return key !== 'area_admin'
+      if (sessionRole.value === 'zone_admin') {
+        return !['area_admin', 'zone_admin'].includes(key)
+      }
+      return true
+    })
     .map((role: AdminRole) => ({
       label: `${role.name}${role.builtIn ? ' (built-in)' : ''}`,
-      value: role.name,
+      value: role.staffRole ?? role.name,
     })),
 )
 
@@ -230,7 +239,10 @@ const grantTitle = (collection: string, action: string): string => {
   return `${action} ${collection} — granted${via}`
 }
 const canEditRole = computed(
-  () => !!selectedRole.value && (!selectedRole.value.builtIn || isSuperAdmin.value),
+  () =>
+    canManageRoles.value &&
+    !!selectedRole.value &&
+    (!selectedRole.value.builtIn || isSuperAdmin.value),
 )
 
 async function loadRolePermissions(): Promise<void> {
@@ -484,7 +496,7 @@ async function ensurePeopleLookups(): Promise<void> {
     if (areas.value.length === 0) {
       jobs.push(
         (async () => {
-          const res = await api.get<AreaRow[]>('/api/areas')
+          const res = await api.get<AreaRow[]>('/api/areas').catch(() => [] as AreaRow[])
           areas.value = Array.isArray(res) ? res : []
         })(),
       )
@@ -492,7 +504,9 @@ async function ensurePeopleLookups(): Promise<void> {
     if (avsLocations.value.length === 0) {
       jobs.push(
         (async () => {
-          const res = await api.get<{ data: AvsRow[] }>('/api/outreach-locations')
+          const res = await api
+            .get<{ data: AvsRow[] }>('/api/outreach-locations')
+            .catch(() => ({ data: [] as AvsRow[] }))
           avsLocations.value = Array.isArray(res)
             ? res
             : ((res as unknown as { data: AvsRow[] }).data ?? [])
@@ -502,7 +516,7 @@ async function ensurePeopleLookups(): Promise<void> {
     if (bscs.value.length === 0) {
       jobs.push(
         (async () => {
-          const res = await api.get<BscRow[]>('/api/bscs')
+          const res = await api.get<BscRow[]>('/api/bscs').catch(() => [] as BscRow[])
           bscs.value = Array.isArray(res) ? res : []
         })(),
       )
@@ -582,6 +596,10 @@ const ensuringBundle = ref(false)
 
 async function assignBundle(bundle: BundleRow): Promise<void> {
   actionError.value = ''
+  if (bundle.staffRole === 'registration_assistant' && !canManageRoles.value) {
+    actionError.value = 'Only area admins can prepare the registration assistant role'
+    return
+  }
   // The registration-assistant preset owns a dedicated Directus role. Create
   // it (and its least-privilege policy) on first use, so an area admin never
   // has to leave this page for the Directus Studio to make someone an
@@ -609,6 +627,10 @@ async function ensureModuleRole(
   level: ManagerLevel,
 ): Promise<void> {
   actionError.value = ''
+  if (!canManageRoles.value) {
+    actionError.value = 'Only area admins can create module manager roles'
+    return
+  }
   ensuringManagerKey.value = `${module.key}:${level.key}`
   try {
     const res = await api.post<{
@@ -667,6 +689,7 @@ await useAsyncData('admin-zones-branches', async () => {
     ? branchRes
     : ((branchRes as unknown as { data: BranchRow[] }).data ?? [])
 })
+if (tab.value === 'people') void ensurePeopleLookups()
 </script>
 
 <template>
@@ -707,6 +730,51 @@ await useAsyncData('admin-zones-branches', async () => {
         </div>
       </nav>
 
+      <UCard class="mb-4">
+        <template #header>
+          <h2 class="text-base font-semibold">How access works (plain English)</h2>
+        </template>
+        <dl class="grid gap-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt class="font-semibold">Modules</dt>
+            <dd class="text-gray-500">
+              The portal's sidebar sections (People, Youth, Finance, Programs…). A role
+              sees a module when it has permission on that module's records.
+            </dd>
+          </div>
+          <div>
+            <dt class="font-semibold">Bundles</dt>
+            <dd class="text-gray-500">
+              Ready-made access presets — a role plus its scope (for example Branch Admin
+              for one branch). Assign a bundle to start from a sensible setup.
+            </dd>
+          </div>
+          <div>
+            <dt class="font-semibold">Module managers</dt>
+            <dd class="text-gray-500">
+              Creates a custom role for one module only, with read-only, write-only or
+              read &amp; write access. Use this for a focused module user.
+            </dd>
+          </div>
+          <div>
+            <dt class="font-semibold">Roles</dt>
+            <dd class="text-gray-500">
+              Permission sets. Built-in roles are defined in code; custom roles can be
+              tailored collection by collection.
+            </dd>
+          </div>
+          <div class="sm:col-span-2">
+            <dt class="font-semibold">Preview scope</dt>
+            <dd class="text-gray-500">
+              A 30-minute audited preview from the Preview scope page that shows the
+              portal as a branch, zone or person — useful to confirm what someone can see
+              without changing their account. Area and zone admins can only assign people
+              inside branches they cover.
+            </dd>
+          </div>
+        </dl>
+      </UCard>
+
       <UAlert
         v-if="actionError !== ''"
         class="mb-4"
@@ -717,7 +785,7 @@ await useAsyncData('admin-zones-branches', async () => {
       />
 
       <!-- MODULES -->
-      <UCard v-if="tab === 'modules'">
+      <UCard v-if="tab === 'reference'">
         <template #header>
           <h2 class="font-semibold">Modules</h2>
           <p class="mt-1 text-sm text-gray-500">
@@ -770,7 +838,7 @@ await useAsyncData('admin-zones-branches', async () => {
       </UCard>
 
       <!-- BUNDLES -->
-      <div v-if="tab === 'bundles'" class="grid gap-3 md:grid-cols-2">
+      <div v-if="tab === 'reference'" class="grid gap-3 md:grid-cols-2">
         <UCard v-for="bundle in bundles" :key="bundle.id">
           <template #header>
             <div class="flex items-center gap-2">
@@ -811,7 +879,7 @@ await useAsyncData('admin-zones-branches', async () => {
       </div>
 
       <!-- MODULE MANAGERS -->
-      <UCard v-if="tab === 'managers'">
+      <UCard v-if="tab === 'reference'">
         <template #header>
           <h2 class="font-semibold">Module managers</h2>
           <p class="mt-1 text-sm text-gray-500">
@@ -858,6 +926,7 @@ await useAsyncData('admin-zones-branches', async () => {
                   mm_{{ module.key }}_{{ level.key }}
                 </p>
                 <UButton
+                  v-if="canManageRoles"
                   class="mt-2"
                   size="xs"
                   icon="i-lucide-user-cog"
@@ -865,6 +934,7 @@ await useAsyncData('admin-zones-branches', async () => {
                   :loading="ensuringManagerKey === `${module.key}:${level.key}`"
                   @click="ensureModuleRole(module, level)"
                 />
+                <p v-else class="mt-2 text-xs text-gray-500">Area admin only</p>
               </div>
             </div>
           </section>
@@ -900,7 +970,10 @@ await useAsyncData('admin-zones-branches', async () => {
               </button>
             </li>
           </ul>
-          <div class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800">
+          <div
+            v-if="canManageRoles"
+            class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"
+          >
             <h3 class="text-sm font-semibold">New custom role</h3>
             <UFormField label="Name (lowercase, digits, underscores)" class="mt-2">
               <UInput
@@ -939,7 +1012,7 @@ await useAsyncData('admin-zones-branches', async () => {
                 selectedRole?.builtIn
                   ? isSuperAdmin
                     ? 'Built-in role: the code matrix is the default; your changes are recorded as super-admin overrides (revoke wins) and mirrored to Directus.'
-                    : 'Built-in roles are governed by role-matrix.ts in code — read-only here. A super admin can adjust them.'
+                    : 'This role is read-only for your account. Built-in roles are governed by role-matrix.ts in code; only a super admin can adjust them.'
                   : 'Toggle a collection + action to grant or revoke it. Changes apply to the next request (60s grant cache).'
               }}
             </p>
@@ -1077,9 +1150,9 @@ await useAsyncData('admin-zones-branches', async () => {
             />
           </div>
           <p class="mt-1 text-sm text-gray-500">
-            Everyone holding a system role, plus an option to add a new person with a
-            permission level and coverage. Scope links (area / zone / branch) decide which
-            rows they see.
+            To grant access: find the person (or Add person) → choose the role → choose
+            the branch/zone they cover → Save. Scope links decide which rows they see;
+            area and zone admins can only assign branches they cover.
           </p>
         </template>
         <div

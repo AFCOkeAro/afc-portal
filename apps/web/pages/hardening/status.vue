@@ -6,6 +6,10 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const permissions = usePermissions()
+const { user } = useAuth()
+const isAreaAdmin = computed(() =>
+  ['super_admin', 'area_admin'].includes(String(user.value?.staffRole ?? '')),
+)
 
 interface HardeningCheck {
   key: string
@@ -55,7 +59,10 @@ interface TelegramStatus {
 }
 const { data: telegramStatus, refresh: refreshTelegram } = await useAsyncData(
   'hardening-telegram-status',
-  () => api.get<{ data: TelegramStatus }>('/api/admin/telegram-status'),
+  () =>
+    isAreaAdmin.value
+      ? api.get<{ data: TelegramStatus }>('/api/admin/telegram-status')
+      : Promise.resolve({ data: null as TelegramStatus | null }),
 )
 const telegramSending = ref(false)
 const telegramTestResult = ref<string | null>(null)
@@ -88,7 +95,8 @@ async function pauseAll(): Promise<void> {
   pauseResult.value = null
   try {
     pauseResult.value = await api.post('/api/hardening/pause-all', {
-      body: { reason: reason.value, disable_channels: disableChannels.value },
+      reason: reason.value,
+      disable_channels: disableChannels.value,
     })
     await refresh()
   } catch (err) {
@@ -202,6 +210,40 @@ async function pauseAll(): Promise<void> {
         </div>
       </UCard>
 
+      <UCard>
+        <template #header>
+          <h2 class="font-semibold">Channel rate card</h2>
+        </template>
+        <p v-if="!data.rates || data.rates.length === 0" class="text-sm text-gray-500">
+          No channel rates published yet. A missing rate is reported as unset, never as
+          zero.
+        </p>
+        <div v-else class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+            <thead>
+              <tr
+                class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+              >
+                <th class="px-3 py-2 font-medium">Channel</th>
+                <th class="px-3 py-2 font-medium">Unit cost</th>
+                <th class="px-3 py-2 font-medium">Currency</th>
+                <th class="px-3 py-2 font-medium">Effective from</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="rate in data.rates" :key="rate.channel">
+                <td class="px-3 py-2 font-medium capitalize">{{ rate.channel }}</td>
+                <td class="px-3 py-2 tabular-nums">
+                  {{ rate.unit_cost === null ? 'unset' : rate.unit_cost }}
+                </td>
+                <td class="px-3 py-2">{{ rate.currency }}</td>
+                <td class="px-3 py-2">{{ rate.effective_from || '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </UCard>
+
       <PermissionGate :collection="COLLECTIONS.communications" action="create">
         <UCard v-if="canPauseAll">
           <template #header>
@@ -245,7 +287,7 @@ async function pauseAll(): Promise<void> {
         </UCard>
       </PermissionGate>
 
-      <UCard class="mt-4">
+      <UCard v-if="isAreaAdmin" class="mt-4">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-base font-semibold" tabindex="-1">Telegram pastor report</h2>

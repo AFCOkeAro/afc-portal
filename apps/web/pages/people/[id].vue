@@ -709,14 +709,28 @@ function formatCommsDate(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
 }
 
-async function toggleStatus(): Promise<void> {
-  if (!person.value) return
+const personStatusOptions = [
+  { label: 'Active', value: 'active' },
+  { label: 'Deceased', value: 'deceased' },
+  { label: 'Unknown', value: 'unknown' },
+  { label: 'Disciplined', value: 'disciplined' },
+  { label: 'Left', value: 'left' },
+  { label: 'Archived', value: 'archived' },
+]
+const personStatusColor = computed(() => {
+  const status = person.value?.status
+  if (status === 'active') return 'success'
+  if (status === 'archived' || status === 'left') return 'neutral'
+  if (status === 'deceased') return 'info'
+  if (status === 'disciplined') return 'error'
+  return 'warning'
+})
+async function setPersonStatus(status: string): Promise<void> {
+  if (!person.value || person.value.status === status) return
   savingStatus.value = true
   actionError.value = ''
   try {
-    await api.patch(`/api/people/${person.value.id}`, {
-      status: person.value.status === 'active' ? 'archived' : 'active',
-    })
+    await api.patch(`/api/people/${person.value.id}`, { status })
     await refresh()
   } catch (cause) {
     actionError.value =
@@ -1163,19 +1177,25 @@ async function toggleStatus(): Promise<void> {
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
                 <h1 class="text-xl font-semibold leading-tight">{{ displayName }}</h1>
-                <p class="mt-0.5 text-sm text-gray-500 capitalize dark:text-gray-400">
+                <p
+                  class="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-gray-500 capitalize dark:text-gray-400"
+                >
                   {{ person.membership_status.replace(/_/g, ' ') }} ·
-                  {{ person.branch_name || 'No branch' }}
+                  {{ person.branch_name || 'No branch' }} ·
+                  <UBadge :color="personStatusColor" variant="subtle" size="xs">
+                    {{ person.status }}
+                  </UBadge>
                 </p>
               </div>
               <PermissionGate :collection="COLLECTIONS.people" action="update">
                 <div class="flex shrink-0 gap-2">
-                  <UButton
-                    color="neutral"
-                    variant="outline"
-                    :label="person.status === 'active' ? 'Archive' : 'Restore'"
+                  <USelect
+                    :model-value="person.status"
+                    :items="personStatusOptions"
                     :loading="savingStatus"
-                    @click="toggleStatus"
+                    class="w-40"
+                    aria-label="Person status"
+                    @update:model-value="(value: string) => setPersonStatus(value)"
                   />
                   <UButton
                     label="Edit person"

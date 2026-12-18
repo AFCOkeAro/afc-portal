@@ -440,12 +440,14 @@ const MATRIX: Readonly<
   },
   [COLLECTIONS.users]: {
     super_admin: [ALL, 'all'],
-    area_admin: [NONE, 'none'],
+    // Area and zone admins may open the Roles & permissions directory;
+    // actual assignment is route-scoped to their covered branches.
+    area_admin: [R, 'all', 'admin directory (covered branches)'],
     branch_admin: [NONE, 'none'],
     department_leader: [NONE, 'none'],
     volunteer: [NONE, 'none'],
     none: [NONE, 'none'],
-    zone_admin: [NONE, 'none'],
+    zone_admin: [R, 'own_zone', 'admin directory (covered zone branches)'],
   },
   [COLLECTIONS.eventDepartments]: {
     // Not in the §10 table. It is the events↔departments junction, reachable

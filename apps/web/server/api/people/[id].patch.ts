@@ -31,9 +31,18 @@ export default defineEventHandler(async (event) => {
 
   const body = (await readBody(event)) as Record<string, unknown>
 
+  const PERSON_STATUS_VALUES = [
+    'active',
+    'archived',
+    'deceased',
+    'left',
+    'unknown',
+    'disciplined',
+  ]
   if (
     Object.keys(body).length === 1 &&
-    (body.status === 'active' || body.status === 'archived')
+    typeof body.status === 'string' &&
+    PERSON_STATUS_VALUES.includes(body.status)
   ) {
     const updated = await updateItem<Record<string, unknown>>(
       event,

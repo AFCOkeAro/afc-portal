@@ -9,6 +9,7 @@ import {
 import { initiativeToken } from '../../../utils/youth-initiatives'
 import {
   DEPARTMENT_DISBURSE_ROLES,
+  ensureDepartmentFundsEnabled,
   getVisibleDepartment,
   loadDepartmentApprovers,
   loadDepartmentPurseActor,
@@ -78,6 +79,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    ensureDepartmentFundsEnabled(department)
     const actor = await loadDepartmentPurseActor(event, scope, token)
     const [approvers, secretaryIds] = await Promise.all([
       loadDepartmentApprovers(event, token, department),

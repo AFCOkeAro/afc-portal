@@ -1,4 +1,5 @@
-import { requireArea } from '../../../utils/admin-guard'
+import { requireAccessViewer } from '../../../utils/admin-guard'
+import { coverageAllowsUser, loadAccessCoverage } from '../../../utils/access-coverage'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 
@@ -13,7 +14,7 @@ import { directusAdminToken } from '../../../utils/directus-admin'
  * by name or email as before.
  */
 export default defineEventHandler(async (event) => {
-  await requireArea(event)
+  const scope = await requireAccessViewer(event)
   const adminToken = await directusAdminToken(event)
   const query = getQuery(event)
   const search = typeof query.search === 'string' ? query.search.trim() : ''
@@ -50,5 +51,22 @@ export default defineEventHandler(async (event) => {
             limit: 25,
           },
   })
-  return { data: users.data ?? [] }
+  const coverage = await loadAccessCoverage(event, scope, adminToken)
+  const data = (users.data ?? []).filter((user) => {
+    if (coverage.role === 'zone_admin') {
+      if (
+        ['super_admin', 'Administrator', 'area_admin', 'zone_admin'].includes(
+          String(user.staff_role ?? ''),
+        )
+      ) {
+        return false
+      }
+    }
+    return coverageAllowsUser(coverage, {
+      branch: user.branch,
+      zone: user.zone,
+      area: user.area,
+    })
+  })
+  return { data }
 })

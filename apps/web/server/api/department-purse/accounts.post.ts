@@ -7,7 +7,10 @@ import {
   throwValidation,
 } from '../../utils/portal'
 import { initiativeToken } from '../../utils/youth-initiatives'
-import { getVisibleDepartment } from '../../utils/department-purse'
+import {
+  ensureDepartmentFundsEnabled,
+  getVisibleDepartment,
+} from '../../utils/department-purse'
 
 const schema = z.object({
   department: z.string().uuid('Choose a group or department'),
@@ -45,6 +48,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    ensureDepartmentFundsEnabled(department)
     const now = new Date().toISOString()
     const existing = await directusFetch<{ data: Array<{ id: string }> }>(
       event,

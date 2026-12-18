@@ -240,6 +240,7 @@ export interface Department {
   leader_person: string | null
   description: string | null
   status: 'active' | 'inactive'
+  funds_enabled?: boolean
 }
 
 export type MembershipStatus =

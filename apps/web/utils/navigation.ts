@@ -209,15 +209,6 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    // Dec 2026: purse records for Groups and Departments, separate from finance.
-    label: 'Group & Department purse',
-    to: '/department-purse',
-    icon: 'i-lucide-wallet',
-    requires: ['departments', 'read'],
-    group: 'office',
-    inSidebar: true,
-  },
-  {
     // Weekly remittance, monthly report and deductions all live on the
     // finance records surface; formulas, returns and summary also have
     // sidebar entries (AFC-822).
