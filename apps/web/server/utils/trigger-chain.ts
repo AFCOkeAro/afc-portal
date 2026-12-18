@@ -32,6 +32,8 @@ export type ChainChannelIcon = 'chat' | 'sms' | 'email' | 'calendar'
 export type ChainNodeStatus = 'sendable' | 'held' | 'blocked'
 
 export interface ChainStepInput {
+  /** campaign_steps row id (present for live configured steps). */
+  id?: string
   sequence: number
   name: string
   delay_type: string
@@ -47,6 +49,10 @@ export interface ChainStepInput {
 }
 
 export interface ChainNode {
+  /** campaign_steps row id for in-place editing (absent on sample nodes). */
+  step_id?: string | null
+  /** Whether the stored step row is active (sample nodes omit this). */
+  active?: boolean
   sequence: number
   name: string
   /** Decision question for a conditional step; null means the step always runs. */
@@ -308,6 +314,8 @@ export function buildTriggerChain(input: BuildTriggerChainInput): TriggerChain {
       active: step.active,
     })
     return {
+      step_id: step.id ?? null,
+      active: step.active,
       sequence: step.sequence,
       name: step.name,
       condition_label,

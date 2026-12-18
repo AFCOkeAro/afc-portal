@@ -69,7 +69,7 @@ export default defineEventHandler(async (event) => {
     questionKeys.add(question.key)
     if (
       (question.type === 'radio' || question.type === 'checkbox') &&
-      !question.options?.length
+      !question.options?.some((option) => option.trim() !== '')
     ) {
       throw createError({
         statusCode: 400,

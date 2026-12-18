@@ -57,10 +57,13 @@ export default defineEventHandler(async (event) => {
       })
     }
     keys.add(question.key)
-    if (question.type === 'radio' && !question.options?.length) {
+    if (
+      (question.type === 'radio' || question.type === 'checkbox') &&
+      !question.options?.some((option) => option.trim() !== '')
+    ) {
       throw createError({
         statusCode: 400,
-        statusMessage: 'A one-choice question needs at least one option',
+        statusMessage: 'A choice question needs at least one option',
         data: {
           code: 'question_options_required',
           fields: { feedback_questions: `"${question.label}" needs options` },

@@ -1,5 +1,17 @@
 <script setup lang="ts">
 import type { FeedbackQuestion, FeedbackQuestionType } from '@afc/shared'
+import {
+  cloneFeedbackQuestions,
+  normalizeFeedbackQuestions,
+} from '~/utils/feedback-questions'
+
+interface FeedbackTemplate {
+  id: string
+  name: string
+  description: string | null
+  questions: FeedbackQuestion[]
+  builtin?: boolean
+}
 
 const props = withDefaults(
   defineProps<{
@@ -10,6 +22,7 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ 'update:modelValue': [value: FeedbackQuestion[]] }>()
 
+const api = useApi()
 const questions = computed(() => props.modelValue)
 const typeOptions: Array<{ label: string; value: FeedbackQuestionType }> = [
   { label: 'Short text', value: 'text' },
@@ -91,9 +104,50 @@ function removeOption(index: number, optionIndex: number): void {
   patch(index, { options: options.length > 0 ? options : ['Yes', 'No'] })
 }
 
-function applyPreset(kind: 'event' | 'retreat'): void {
-  if (kind === 'retreat') {
-    emitQuestions([
+/** Offline fallback presets; the server seeds editable copies (0202). */
+const builtinTemplates: FeedbackTemplate[] = [
+  {
+    id: 'builtin-event',
+    name: 'Event feedback',
+    description: 'General event feedback: blessings, highlight and improvement.',
+    builtin: true,
+    questions: [
+      {
+        key: 'event_blessings',
+        label: 'Blessings received (tap any you received)',
+        type: 'checkbox',
+        options: [
+          'Salvation',
+          'Sanctification',
+          'Holy Ghost baptism',
+          'Healing',
+          'Re-anointing',
+          'Other',
+        ],
+        required: false,
+      },
+      {
+        key: 'event_highlight',
+        label: 'Which part stood out most?',
+        type: 'checkbox',
+        options: ['Worship', 'Teaching', 'Fellowship', 'Outreach', 'Other'],
+        required: false,
+      },
+      {
+        key: 'event_improve',
+        label: 'What could have been better?',
+        type: 'textarea',
+        required: false,
+      },
+    ],
+  },
+  {
+    id: 'builtin-retreat',
+    name: 'Retreat feedback',
+    description:
+      'Detailed retreat review: punctuality, registration, accommodation, teaching, meals, review, altar call and remarks.',
+    builtin: true,
+    questions: [
       {
         key: 'retreat_punctuality',
         label: 'Punctuality of invitees',
@@ -169,54 +223,169 @@ function applyPreset(kind: 'event' | 'retreat'): void {
         type: 'textarea',
         required: false,
       },
-    ])
-    return
+    ],
+  },
+]
+
+const templates = ref<FeedbackTemplate[]>([])
+const templatesError = ref('')
+const activeTemplate = ref<FeedbackTemplate | null>(null)
+const templatePanel = ref<'' | 'new' | 'edit'>('')
+const templateForm = reactive({ name: '', description: '' })
+const templateSaving = ref(false)
+const templateError = ref('')
+const templateNotice = ref('')
+
+async function loadTemplates(): Promise<void> {
+  templatesError.value = ''
+  try {
+    const res = await api.get<{ data: FeedbackTemplate[] }>('/api/feedback-templates')
+    templates.value = (res.data ?? []).map((template) => ({
+      ...template,
+      description: template.description ?? null,
+      questions: Array.isArray(template.questions) ? template.questions : [],
+    }))
+  } catch (cause) {
+    templatesError.value =
+      (cause as { message?: string }).message ??
+      'Could not load saved templates — showing built-in presets.'
   }
-  emitQuestions([
+}
+onMounted(() => {
+  void loadTemplates()
+})
+
+const availableTemplates = computed<FeedbackTemplate[]>(() =>
+  templates.value.length > 0 ? templates.value : builtinTemplates,
+)
+
+const templateItems = computed(() => {
+  const loadItems = availableTemplates.value.map((template: FeedbackTemplate) => ({
+    label: template.name,
+    icon: 'i-lucide-layout-template',
+    onSelect: () => loadTemplate(template),
+  }))
+  const actions: Array<{
+    label: string
+    icon: string
+    onSelect: () => void
+  }> = [
     {
-      key: 'event_blessings',
-      label: 'Blessings received (tap any you received)',
-      type: 'checkbox',
-      options: [
-        'Salvation',
-        'Sanctification',
-        'Holy Ghost baptism',
-        'Healing',
-        'Re-anointing',
-        'Other',
-      ],
-      required: false,
+      label: 'Save current as new template…',
+      icon: 'i-lucide-plus',
+      onSelect: () => openTemplatePanel('new'),
     },
-    {
-      key: 'event_highlight',
-      label: 'Which part stood out most?',
-      type: 'checkbox',
-      options: ['Worship', 'Teaching', 'Fellowship', 'Outreach', 'Other'],
-      required: false,
-    },
-    {
-      key: 'event_improve',
-      label: 'What could have been better?',
-      type: 'textarea',
-      required: false,
-    },
-  ])
+  ]
+  if (activeTemplate.value) {
+    actions.push({
+      label: 'Edit loaded template…',
+      icon: 'i-lucide-pencil',
+      onSelect: () => openTemplatePanel('edit'),
+    })
+  }
+  return [loadItems, actions]
+})
+
+function loadTemplate(template: FeedbackTemplate): void {
+  emitQuestions(cloneFeedbackQuestions(template.questions))
+  activeTemplate.value = template.builtin ? null : template
+  templatePanel.value = ''
+  templateError.value = ''
+  templateNotice.value = template.builtin
+    ? `Loaded built-in template "${template.name}". Use Save as new template to make and edit your own copy.`
+    : `Loaded template "${template.name}". Edit the questions, then choose Edit loaded template to save changes.`
 }
 
-const presetItems = [
-  [
-    {
-      label: 'Event feedback preset',
-      icon: 'i-lucide-calendar-heart',
-      onSelect: () => applyPreset('event'),
-    },
-    {
-      label: 'Retreat feedback preset',
-      icon: 'i-lucide-list-checks',
-      onSelect: () => applyPreset('retreat'),
-    },
-  ],
-]
+function openTemplatePanel(mode: 'new' | 'edit'): void {
+  if (mode === 'edit' && !activeTemplate.value) return
+  templatePanel.value = mode
+  templateForm.name = mode === 'edit' ? (activeTemplate.value?.name ?? '') : ''
+  templateForm.description =
+    mode === 'edit' ? (activeTemplate.value?.description ?? '') : ''
+  templateError.value = ''
+  templateNotice.value = ''
+}
+
+async function saveTemplate(): Promise<void> {
+  templateError.value = ''
+  templateNotice.value = ''
+  const name = templateForm.name.trim()
+  if (!name) {
+    templateError.value = 'Give the template a name.'
+    return
+  }
+  if (questions.value.length === 0) {
+    templateError.value = 'Add at least one question before saving a template.'
+    return
+  }
+  templateSaving.value = true
+  try {
+    const payload = {
+      name,
+      description: templateForm.description.trim() || null,
+      questions: normalizeFeedbackQuestions(questions.value),
+    }
+    if (templatePanel.value === 'edit' && activeTemplate.value) {
+      const res = await api.patch<{ data: FeedbackTemplate }>(
+        `/api/feedback-templates/${activeTemplate.value.id}`,
+        payload,
+      )
+      const saved: FeedbackTemplate = { ...res.data, builtin: false }
+      templates.value = templates.value.map((template: FeedbackTemplate) =>
+        template.id === saved.id ? saved : template,
+      )
+      activeTemplate.value = saved
+      emitQuestions(cloneFeedbackQuestions(saved.questions))
+      templateNotice.value = `Template "${saved.name}" updated.`
+    } else {
+      const res = await api.post<{ data: FeedbackTemplate }>(
+        '/api/feedback-templates',
+        payload,
+      )
+      const saved: FeedbackTemplate = { ...res.data, builtin: false }
+      templates.value = [...templates.value, saved].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      )
+      activeTemplate.value = saved
+      emitQuestions(cloneFeedbackQuestions(saved.questions))
+      templateNotice.value = `Template "${saved.name}" saved.`
+    }
+    templatePanel.value = ''
+  } catch (cause) {
+    templateError.value =
+      (cause as { message?: string }).message ?? 'Could not save the template.'
+  } finally {
+    templateSaving.value = false
+  }
+}
+
+async function deleteActiveTemplate(): Promise<void> {
+  const template = activeTemplate.value
+  if (!template) return
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(`Delete the feedback template "${template.name}"?`)
+  ) {
+    return
+  }
+  templateSaving.value = true
+  templateError.value = ''
+  templateNotice.value = ''
+  try {
+    await api.remove(`/api/feedback-templates/${template.id}`)
+    templates.value = templates.value.filter(
+      (item: FeedbackTemplate) => item.id !== template.id,
+    )
+    templateNotice.value = `Template "${template.name}" deleted.`
+    activeTemplate.value = null
+    templatePanel.value = ''
+  } catch (cause) {
+    templateError.value =
+      (cause as { message?: string }).message ?? 'Could not delete the template.'
+  } finally {
+    templateSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -309,7 +478,7 @@ const presetItems = [
     </div>
 
     <p v-if="questions.length === 0" class="text-sm text-gray-500">
-      No feedback questions yet. Add tap-friendly questions or load a preset.
+      No feedback questions yet. Add tap-friendly questions or load a template.
     </p>
 
     <div class="flex flex-wrap gap-2">
@@ -322,18 +491,114 @@ const presetItems = [
         :disabled="questions.length >= max"
         @click="addQuestion"
       />
-      <UDropdownMenu :items="presetItems" :content="{ align: 'start' }">
+      <UDropdownMenu :items="templateItems" :content="{ align: 'start' }">
         <UButton
           size="sm"
           color="neutral"
           variant="outline"
-          icon="i-lucide-sparkles"
-          label="Load preset"
+          icon="i-lucide-layout-template"
+          label="Load template"
         />
       </UDropdownMenu>
-      <span class="self-center text-xs text-gray-400">
-        Presets replace the list below; everything stays editable.
-      </span>
+      <UButton
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-bookmark-plus"
+        label="Save as template"
+        @click="openTemplatePanel('new')"
+      />
+      <UButton
+        v-if="activeTemplate"
+        size="sm"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-pencil"
+        label="Edit loaded template"
+        @click="openTemplatePanel('edit')"
+      />
+      <UButton
+        v-if="activeTemplate"
+        size="sm"
+        color="error"
+        variant="ghost"
+        icon="i-lucide-trash-2"
+        label="Delete template"
+        @click="deleteActiveTemplate"
+      />
+    </div>
+
+    <div
+      v-if="activeTemplate"
+      class="rounded-lg border border-primary-200 bg-primary-50/60 px-3 py-2 text-xs text-primary-900 dark:border-primary-900 dark:bg-primary-950/30 dark:text-primary-100"
+    >
+      Loaded template: <span class="font-semibold">{{ activeTemplate.name }}</span
+      >. Edit the questions above, then use Edit loaded template to save changes to this
+      template, or Save as template to create a new one.
+    </div>
+
+    <p
+      v-if="templatesError"
+      class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+    >
+      {{ templatesError }}
+    </p>
+    <p v-if="templateNotice" class="text-sm text-green-700 dark:text-green-300">
+      {{ templateNotice }}
+    </p>
+    <p v-if="templateError" class="text-sm text-red-600 dark:text-red-400">
+      {{ templateError }}
+    </p>
+
+    <div
+      v-if="templatePanel !== ''"
+      class="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-900/50"
+    >
+      <p class="text-sm font-semibold">
+        {{
+          templatePanel === 'edit' ? 'Edit feedback template' : 'New feedback template'
+        }}
+      </p>
+      <p class="mt-0.5 text-xs text-gray-500">
+        Saves the current question list with this name and description. You can edit the
+        template again later.
+      </p>
+      <div class="mt-3 grid gap-2 sm:grid-cols-2">
+        <UFormField label="Template name" required>
+          <UInput
+            v-model="templateForm.name"
+            placeholder="e.g. Youth camp feedback"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField label="Description (optional)">
+          <UInput
+            v-model="templateForm.description"
+            placeholder="What this template is for"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <UButton
+          size="sm"
+          icon="i-lucide-save"
+          :label="templatePanel === 'edit' ? 'Save template changes' : 'Save template'"
+          :loading="templateSaving"
+          @click="saveTemplate"
+        />
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          label="Cancel"
+          :disabled="templateSaving"
+          @click="
+            templatePanel = ''
+            templateError = ''
+          "
+        />
+      </div>
     </div>
   </div>
 </template>

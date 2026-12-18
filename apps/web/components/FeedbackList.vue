@@ -5,6 +5,7 @@
  * stay in-staff (the public never lists feedback).
  */
 import type { FeedbackQuestion } from '@afc/shared'
+import { normalizeFeedbackQuestions } from '~/utils/feedback-questions'
 
 interface Props {
   eventId: string
@@ -64,12 +65,11 @@ const publicLink = computed(
 
 async function loadQuestions(): Promise<void> {
   try {
-    const res = await api.get<{ data: { feedback_questions?: FeedbackQuestion[] } }>(
+    // GET /api/events/:id returns the event object directly (no { data } envelope).
+    const res = await api.get<{ feedback_questions?: FeedbackQuestion[] }>(
       `/api/events/${props.eventId}`,
     )
-    questions.value = Array.isArray(res.data?.feedback_questions)
-      ? res.data.feedback_questions
-      : []
+    questions.value = Array.isArray(res.feedback_questions) ? res.feedback_questions : []
   } catch {
     questions.value = []
   }
@@ -80,16 +80,11 @@ async function saveQuestions(): Promise<void> {
   questionsError.value = ''
   questionsSaved.value = false
   try {
+    const normalized = normalizeFeedbackQuestions(questions.value)
     await api.patch(`/api/events/${props.eventId}/feedback-questions`, {
-      feedback_questions: questions.value.map((q: FeedbackQuestion, i: number) => ({
-        ...q,
-        key: q.key.trim() || `q${i + 1}`,
-        options:
-          q.type === 'radio' || q.type === 'checkbox'
-            ? (q.options ?? []).filter((o: string) => o.trim() !== '')
-            : undefined,
-      })),
+      feedback_questions: normalized,
     })
+    questions.value = normalized
     questionsSaved.value = true
   } catch (cause) {
     questionsError.value =

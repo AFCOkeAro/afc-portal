@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
-import type { TriggerChainView } from '~/components/WorkflowTriggerChain.vue'
+import type {
+  TriggerChainNodeView,
+  TriggerChainView,
+} from '~/components/WorkflowTriggerChain.vue'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import { SAMPLE_TRIGGER_CHAIN } from '~/utils/workflow-sample'
 
@@ -78,20 +81,21 @@ function applyFilters(): void {
 
 const permissions = usePermissions()
 const canEditChain = computed(() => permissions.can(COLLECTIONS.communications, 'create'))
-const editingStep = ref<Record<string, unknown> | null>(null)
-const stepForm = ref({ name: '', wait: '', channelOn: true, active: true })
+const editingStep = ref<TriggerChainNodeView | null>(null)
+const stepForm = ref({ name: '', wait: '', active: true })
 const stepSaving = ref(false)
 const stepError = ref('')
 const stepDone = ref('')
 
-function openStepEdit(node: Record<string, unknown>): void {
-  const wait = (node as { wait_days?: number | null }).wait_days
+function openStepEdit(node: TriggerChainNodeView): void {
   editingStep.value = node
   stepForm.value = {
-    name: String((node as { name?: unknown }).name ?? ''),
-    wait: wait === null || wait === undefined ? '' : String(wait),
-    channelOn: true,
-    active: true,
+    name: node.name,
+    wait:
+      node.wait_days === null || node.wait_days === undefined
+        ? ''
+        : String(node.wait_days),
+    active: node.active !== false,
   }
   stepError.value = ''
   stepDone.value = ''
@@ -103,20 +107,16 @@ async function saveStep(): Promise<void> {
   stepError.value = ''
   stepDone.value = ''
   try {
-    const id = String(
-      (editingStep.value as { step_id?: unknown; sequence?: unknown }).step_id ??
-        (editingStep.value as { sequence?: unknown }).sequence ??
-        '',
-    )
+    const id = editingStep.value.step_id ?? ''
     if (!id) {
-      stepError.value = 'This step has no id to save to.'
+      stepError.value =
+        'This preview node has no saved step id. Configure steps in Automations → Builder first.'
       return
     }
     const wait = stepForm.value.wait.trim()
     await api.patch(`/api/workflows/trigger-chain/steps/${id}`, {
       name: stepForm.value.name.trim() || undefined,
-      ...(wait === '' ? {} : { delay_value: wait }),
-      channel_enabled: stepForm.value.channelOn,
+      ...(wait === '' ? {} : { delay_type: 'delay_days', delay_value: wait }),
       active: stepForm.value.active,
     })
     stepDone.value = 'Step saved. Preview refreshes from the same registry.'
@@ -228,7 +228,7 @@ async function saveStep(): Promise<void> {
                 variant="ghost"
                 icon="i-lucide-pencil"
                 :aria-label="`Edit step ${node.sequence}`"
-                @click="openStepEdit(node as unknown as Record<string, unknown>)"
+                @click="openStepEdit(node)"
               />
             </li>
           </ul>
@@ -251,13 +251,11 @@ async function saveStep(): Promise<void> {
             <UFormField label="Wait (days)" hint="Blank keeps the current wait">
               <UInput v-model="stepForm.wait" inputmode="numeric" class="w-full" />
             </UFormField>
-            <UFormField label="Channel">
-              <UCheckbox
-                v-model="stepForm.channelOn"
-                label="Channel enabled"
-                name="step-channel"
-              />
-            </UFormField>
+            <p v-if="editingStep" class="text-xs text-gray-500">
+              Channel: <span class="font-medium">{{ editingStep.channel_key }}</span> —
+              the channel is fixed for this step; channel availability is managed in
+              Automations / Communications.
+            </p>
             <UFormField label="Active">
               <UCheckbox
                 v-model="stepForm.active"
