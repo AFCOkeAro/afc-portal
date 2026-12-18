@@ -31,7 +31,14 @@ async function submit() {
   submitting.value = true
   errorMessage.value = null
   try {
-    await auth.login({ email: email.value, password: password.value })
+    const session = await auth.login({ email: email.value, password: password.value })
+    const role = session.user.staffRole as string
+    const isMember =
+      (role === 'none' || role === 'member') && Boolean(session.user.personId)
+    if (!isMember) {
+      await navigateTo('/dashboard', { replace: true })
+      return
+    }
     let target = '/member'
     try {
       const organiser = await api.get<{

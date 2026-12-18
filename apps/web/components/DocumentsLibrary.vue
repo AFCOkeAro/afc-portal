@@ -112,6 +112,13 @@ const browseSource = ref('')
 const browseLoading = ref(false)
 const browseError = ref('')
 const entrySearch = ref('')
+type DriveViewMode = 'list' | 'box' | 'details'
+const viewMode = ref<DriveViewMode>('list')
+const viewModeOptions = [
+  { key: 'list', label: 'List', icon: 'i-lucide-list' },
+  { key: 'box', label: 'Box', icon: 'i-lucide-layout-grid' },
+  { key: 'details', label: 'Details', icon: 'i-lucide-table-2' },
+] as const
 
 const filteredEntries = computed(() => {
   const needle = entrySearch.value.trim().toLowerCase()
@@ -514,6 +521,23 @@ watch(visibleLinks, (rows: DriveLink[]) => {
                 filteredEntries.length === 1 ? '' : 's'
               }}
             </span>
+            <div
+              class="ml-auto flex items-center gap-0.5 rounded-lg border border-gray-200 p-0.5 dark:border-gray-800"
+              role="group"
+              aria-label="File view"
+            >
+              <UButton
+                v-for="mode in viewModeOptions"
+                :key="mode.key"
+                size="xs"
+                :icon="mode.icon"
+                :label="mode.label"
+                :variant="viewMode === mode.key ? 'soft' : 'ghost'"
+                :color="viewMode === mode.key ? 'primary' : 'neutral'"
+                :aria-pressed="viewMode === mode.key"
+                @click="viewMode = mode.key"
+              />
+            </div>
           </div>
 
           <UAlert
@@ -538,7 +562,10 @@ watch(visibleLinks, (rows: DriveLink[]) => {
                 : 'Add documents in Google Drive and refresh.'
             "
           />
-          <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+          <ul
+            v-else-if="viewMode === 'list'"
+            class="divide-y divide-gray-100 dark:divide-gray-800"
+          >
             <li
               v-for="entry in filteredEntries"
               :key="entry.id"
@@ -606,6 +633,181 @@ watch(visibleLinks, (rows: DriveLink[]) => {
               </div>
             </li>
           </ul>
+          <div
+            v-else-if="viewMode === 'box'"
+            class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+          >
+            <div
+              v-for="entry in filteredEntries"
+              :key="entry.id"
+              class="flex min-w-0 flex-col rounded-xl border border-gray-200 p-3 dark:border-gray-800"
+            >
+              <div class="flex min-w-0 items-start gap-2">
+                <UIcon
+                  :name="kindIcon(entry)"
+                  class="size-7 shrink-0"
+                  :class="entry.is_folder ? 'text-amber-500' : 'text-primary-600'"
+                />
+                <div class="min-w-0 flex-1">
+                  <button
+                    v-if="entry.is_folder"
+                    type="button"
+                    class="block w-full truncate text-left text-sm font-medium hover:underline"
+                    :title="entry.name"
+                    @click="openFolder(entry)"
+                  >
+                    {{ entry.name }}
+                  </button>
+                  <p v-else class="truncate text-sm font-medium" :title="entry.name">
+                    {{ entry.name }}
+                  </p>
+                  <p class="mt-0.5 text-xs text-gray-500">
+                    {{ kindLabel(entry) }}
+                    <template v-if="entry.modified"> · {{ entry.modified }}</template>
+                    <template v-if="entry.size"> · {{ formatSize(entry.size) }}</template>
+                  </p>
+                </div>
+              </div>
+              <div
+                class="mt-3 flex flex-wrap items-center gap-1 border-t border-gray-100 pt-2 dark:border-gray-800"
+              >
+                <template v-if="entry.is_folder">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-folder-open"
+                    label="Open"
+                    @click="openFolder(entry)"
+                  />
+                </template>
+                <template v-else>
+                  <UButton
+                    v-if="entry.view_url"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-eye"
+                    label="View"
+                    :to="entry.view_url"
+                    target="_blank"
+                  />
+                  <UButton
+                    v-if="entry.download_url"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-download"
+                    label="Download"
+                    :to="entry.download_url"
+                    target="_blank"
+                  />
+                  <UButton
+                    v-if="entry.google_url"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-external-link"
+                    aria-label="Open in Google Drive"
+                    :to="entry.google_url"
+                    target="_blank"
+                  />
+                </template>
+              </div>
+            </div>
+          </div>
+          <div v-else class="overflow-x-auto">
+            <table class="min-w-full text-left text-sm">
+              <thead>
+                <tr class="text-xs uppercase tracking-wide text-gray-500">
+                  <th class="px-3 py-2 font-medium">Name</th>
+                  <th class="px-3 py-2 font-medium">Type</th>
+                  <th class="px-3 py-2 font-medium">Modified</th>
+                  <th class="px-3 py-2 font-medium">Size</th>
+                  <th class="px-3 py-2 text-right font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="entry in filteredEntries" :key="entry.id">
+                  <td class="px-3 py-2">
+                    <button
+                      v-if="entry.is_folder"
+                      type="button"
+                      class="flex items-center gap-2 text-left font-medium hover:underline"
+                      @click="openFolder(entry)"
+                    >
+                      <UIcon
+                        :name="kindIcon(entry)"
+                        class="size-4 shrink-0 text-amber-500"
+                      />
+                      <span class="truncate">{{ entry.name }}</span>
+                    </button>
+                    <div v-else class="flex items-center gap-2">
+                      <UIcon
+                        :name="kindIcon(entry)"
+                        class="size-4 shrink-0 text-primary-600"
+                      />
+                      <span class="truncate font-medium">{{ entry.name }}</span>
+                    </div>
+                  </td>
+                  <td class="px-3 py-2 text-xs text-gray-500">
+                    {{ kindLabel(entry) }}
+                  </td>
+                  <td class="px-3 py-2 text-xs text-gray-500">
+                    {{ entry.modified || '—' }}
+                  </td>
+                  <td class="px-3 py-2 text-xs text-gray-500">
+                    {{ entry.size ? formatSize(entry.size) : '—' }}
+                  </td>
+                  <td class="px-3 py-2">
+                    <div class="flex flex-wrap justify-end gap-1">
+                      <UButton
+                        v-if="entry.is_folder"
+                        size="xs"
+                        color="neutral"
+                        variant="outline"
+                        icon="i-lucide-folder-open"
+                        label="Open"
+                        @click="openFolder(entry)"
+                      />
+                      <template v-else>
+                        <UButton
+                          v-if="entry.view_url"
+                          size="xs"
+                          color="neutral"
+                          variant="outline"
+                          icon="i-lucide-eye"
+                          label="View"
+                          :to="entry.view_url"
+                          target="_blank"
+                        />
+                        <UButton
+                          v-if="entry.download_url"
+                          size="xs"
+                          color="neutral"
+                          variant="outline"
+                          icon="i-lucide-download"
+                          label="Download"
+                          :to="entry.download_url"
+                          target="_blank"
+                        />
+                        <UButton
+                          v-if="entry.google_url"
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-external-link"
+                          aria-label="Open in Google Drive"
+                          :to="entry.google_url"
+                          target="_blank"
+                        />
+                      </template>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </UCard>
       </div>
 

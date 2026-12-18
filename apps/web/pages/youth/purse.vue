@@ -105,6 +105,11 @@ watch(
 
 const transactions = ref<TxRow[]>([])
 const summary = ref<MonthSummary[]>([])
+const actorMeta = ref<{
+  can_disburse?: boolean
+  is_admin?: boolean
+  is_secretary?: boolean
+} | null>(null)
 const statementAccount = ref<AccountRow | null>(null)
 const txPending = ref(false)
 const txError = ref('')
@@ -276,10 +281,17 @@ async function loadTransactions(): Promise<void> {
   try {
     const res = await api.get<{
       data: TxRow[]
-      meta?: { account?: AccountRow; summary?: MonthSummary[] }
-    }>('/api/youth/purse/transactions', { query: { account: selectedAccountId.value } })
+      meta?: {
+        account?: AccountRow
+        summary?: MonthSummary[]
+        actor?: { can_disburse?: boolean; is_admin?: boolean; is_secretary?: boolean }
+      }
+    }>('/api/youth/purse/transactions', {
+      query: { account: selectedAccountId.value },
+    })
     transactions.value = res.data ?? []
     summary.value = res.meta?.summary ?? []
+    actorMeta.value = res.meta?.actor ?? null
     statementAccount.value = res.meta?.account ?? selectedAccount.value
   } catch (cause) {
     txError.value =
@@ -987,6 +999,17 @@ function exportEntries(): void {
                         <span v-if="tx.approver_role"> · {{ tx.approver_role }}</span>
                       </template>
                       <template v-else>Approver not assigned</template>
+                    </p>
+                    <p
+                      v-if="
+                        actorMeta?.can_disburse &&
+                        tx.entry_type === 'outflow' &&
+                        (tx.approval_status ?? 'pending') === 'pending'
+                      "
+                      class="text-[11px] text-amber-600"
+                    >
+                      Awaiting linked approver — disburse becomes available after
+                      approval.
                     </p>
                     <p v-if="tx.approved_by_name" class="text-[11px] text-gray-500">
                       Approved by {{ tx.approved_by_name }}

@@ -66,32 +66,17 @@ export function useAuth() {
   }
 
   async function logout(): Promise<void> {
-    // Remember where the user was so the next sign-in returns here instead
-    // of the dashboard. Auth pages are excluded (a redirect to a login
-    // screen would loop), and only same-origin paths qualify.
-    let redirect: string | null = null
-    try {
-      const here = useRoute().fullPath
-      if (
-        here.startsWith('/') &&
-        !here.startsWith('//') &&
-        !here.startsWith('/login') &&
-        !here.startsWith('/member/')
-      ) {
-        redirect = here
-      }
-    } catch {
-      redirect = null
-    }
     try {
       await api.post('/api/auth/logout')
     } finally {
       // Clear the local projection even if the server call failed. Leaving a
       // logged-in shell on screen after a failed logout is worse than the
-      // opposite.
+      // opposite. Signing out always lands on the sign-in page without a
+      // redirect query: a fresh sign-in goes to the user's own home, never
+      // back to the page they were on before signing out.
       session.value = null
       impersonatedBy.value = null
-      await navigateTo(redirect ? { path: '/login', query: { redirect } } : '/login')
+      await navigateTo('/login', { replace: true })
     }
   }
 
