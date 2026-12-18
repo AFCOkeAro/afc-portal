@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import {
+  DRIVE_AUDIENCES,
   DRIVE_LIBRARY_MODULES,
   parseDriveFolderId,
+  toPostgresTextArray,
   type DriveLibraryModule,
 } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
@@ -10,6 +12,7 @@ import { requireArea } from '../../utils/admin-guard'
 import { throwValidation } from '../../utils/portal'
 
 const MODULE_KEYS = DRIVE_LIBRARY_MODULES.map((module) => module.key) as string[]
+const AUDIENCE_KEYS = DRIVE_AUDIENCES.map((audience) => audience.key) as string[]
 
 const schema = z.object({
   id: z.string().uuid().optional(),
@@ -19,6 +22,7 @@ const schema = z.object({
   description: z.string().trim().max(600).nullish(),
   sort_order: z.coerce.number().int().min(0).max(9999).default(0),
   active: z.boolean().default(true),
+  allowed_audiences: z.array(z.enum(AUDIENCE_KEYS as [string, ...string[]])).optional(),
 })
 
 /** POST /api/drive/links — add or update a configured Drive folder link (area admin). */
@@ -65,6 +69,10 @@ export default defineEventHandler(async (event) => {
     })
   }
   const now = new Date().toISOString()
+  let audiences = (input.allowed_audiences ?? ['all_staff']).filter(Boolean)
+  if (audiences.length === 0 || audiences.includes('all_staff')) {
+    audiences = ['all_staff']
+  }
   const body = {
     label: input.label.trim(),
     module: input.module,
@@ -72,6 +80,7 @@ export default defineEventHandler(async (event) => {
     description: input.description?.trim() || null,
     sort_order: input.sort_order,
     active: input.active,
+    allowed_audiences: toPostgresTextArray(audiences),
     updated_at: now,
   }
   if (input.id) {

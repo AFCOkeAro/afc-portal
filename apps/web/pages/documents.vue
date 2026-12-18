@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
+  DRIVE_AUDIENCES,
   DRIVE_LIBRARY_MODULES,
+  driveAudienceLabel,
   driveModuleLabel,
   type DriveLibraryModule,
 } from '@afc/shared'
@@ -26,6 +28,8 @@ interface DriveLink {
   description: string | null
   sort_order: number
   active: boolean
+  allowed_audiences: string[]
+  can_access: boolean
 }
 interface DriveEntry {
   id: string
@@ -38,6 +42,7 @@ interface DriveEntry {
   google_url: string | null
   view_url: string | null
   download_url: string | null
+  browse_token?: string
 }
 interface DriveMeta {
   can_configure: boolean
@@ -45,6 +50,7 @@ interface DriveMeta {
     drive: { configured: boolean; mode: string }
     photos: { configured: boolean; missing: string[] }
   }
+  audiences?: Array<{ key: string; label: string; hint: string }>
 }
 
 const { data, pending, error, refresh } = await useAsyncData('drive-library-links', () =>
@@ -73,7 +79,7 @@ const visibleLinks = computed(() =>
     .filter(
       (link: DriveLink) =>
         (moduleFilter.value === 'all' || link.module === moduleFilter.value) &&
-        (link.active || canConfigure.value),
+        (canConfigure.value || (link.active && link.can_access)),
     )
     .sort(
       (a: DriveLink, b: DriveLink) =>
@@ -88,8 +94,19 @@ watch(moduleFilter, (next: string) => {
   })
 })
 
+function audiencesLabel(link: DriveLink): string {
+  if (
+    !link.allowed_audiences ||
+    link.allowed_audiences.length === 0 ||
+    link.allowed_audiences.includes('all_staff')
+  ) {
+    return 'All staff'
+  }
+  return link.allowed_audiences.map(driveAudienceLabel).join(', ')
+}
+
 const selectedLink = ref<DriveLink | null>(null)
-const folderStack = ref<Array<{ id: string; name: string }>>([])
+const folderStack = ref<Array<{ id: string; name: string; access?: string }>>([])
 const browseEntries = ref<DriveEntry[]>([])
 const browseSource = ref('')
 const browseLoading = ref(false)
@@ -105,13 +122,15 @@ const filteredEntries = computed(() => {
   return rows.filter((entry) => entry.name.toLowerCase().includes(needle))
 })
 
-async function loadFolder(folderId: string): Promise<void> {
+async function loadFolder(folderId: string, access?: string): Promise<void> {
   browseLoading.value = true
   browseError.value = ''
   try {
     const res = await api.get<{
       data: { folder_id: string; entries: DriveEntry[]; source: string }
-    }>('/api/drive/browse', { query: { folder_id: folderId } })
+    }>('/api/drive/browse', {
+      query: { folder_id: folderId, ...(access ? { access } : {}) },
+    })
     browseEntries.value = res.data.entries ?? []
     browseSource.value = res.data.source
     entrySearch.value = ''
@@ -130,19 +149,22 @@ function openLink(link: DriveLink): void {
 }
 function openFolder(entry: DriveEntry): void {
   if (!entry.is_folder) return
-  folderStack.value = [...folderStack.value, { id: entry.id, name: entry.name }]
-  void loadFolder(entry.id)
+  folderStack.value = [
+    ...folderStack.value,
+    { id: entry.id, name: entry.name, access: entry.browse_token },
+  ]
+  void loadFolder(entry.id, entry.browse_token)
 }
 function openBreadcrumb(index: number): void {
   folderStack.value = folderStack.value.slice(0, index + 1)
   const current = folderStack.value[folderStack.value.length - 1]
-  if (current) void loadFolder(current.id)
+  if (current) void loadFolder(current.id, current.access)
 }
 function goUp(): void {
   if (folderStack.value.length <= 1) return
   folderStack.value = folderStack.value.slice(0, -1)
   const current = folderStack.value[folderStack.value.length - 1]
-  if (current) void loadFolder(current.id)
+  if (current) void loadFolder(current.id, current.access)
 }
 
 const KIND_ICONS: Record<string, string> = {
@@ -192,7 +214,27 @@ const form = reactive({
   description: '',
   sort_order: 0,
   active: true,
+  allowed_audiences: ['all_staff'] as string[],
 })
+const audienceChoices = DRIVE_AUDIENCES.map((audience) => ({
+  label: audience.label,
+  value: audience.key,
+  hint: audience.hint,
+}))
+function setAllStaff(): void {
+  form.allowed_audiences = ['all_staff']
+}
+function toggleAudience(key: string): void {
+  if (key === 'all_staff') {
+    setAllStaff()
+    return
+  }
+  const next = form.allowed_audiences.filter((value: string) => value !== 'all_staff')
+  form.allowed_audiences = next.includes(key)
+    ? next.filter((value: string) => value !== key)
+    : [...next, key]
+  if (form.allowed_audiences.length === 0) form.allowed_audiences = ['all_staff']
+}
 const moduleChoices = DRIVE_LIBRARY_MODULES.map((module) => ({
   label: module.label,
   value: module.key,
@@ -209,6 +251,7 @@ function openCreate(): void {
     description: '',
     sort_order: 0,
     active: true,
+    allowed_audiences: ['all_staff'],
   })
   showForm.value = true
 }
@@ -222,6 +265,10 @@ function openEdit(link: DriveLink): void {
     description: link.description ?? '',
     sort_order: link.sort_order ?? 0,
     active: link.active,
+    allowed_audiences:
+      link.allowed_audiences && link.allowed_audiences.length > 0
+        ? [...link.allowed_audiences]
+        : ['all_staff'],
   })
   showForm.value = true
 }
@@ -241,6 +288,8 @@ async function saveLink(): Promise<void> {
       description: form.description.trim() || null,
       sort_order: Number(form.sort_order) || 0,
       active: form.active,
+      allowed_audiences:
+        form.allowed_audiences.length > 0 ? form.allowed_audiences : ['all_staff'],
     })
     showForm.value = false
     await refresh()
@@ -385,6 +434,12 @@ watch(visibleLinks, (rows: DriveLink[]) => {
                 <p class="mt-0.5 text-xs text-gray-500">
                   {{ driveModuleLabel(link.module) }}
                   <span v-if="!link.active"> · inactive</span>
+                </p>
+                <p class="mt-0.5 text-xs text-gray-500">
+                  Access: {{ audiencesLabel(link) }}
+                  <span v-if="!link.can_access" class="text-amber-600">
+                    · not in your audiences
+                  </span>
                 </p>
                 <p
                   v-if="link.description"
@@ -601,6 +656,9 @@ watch(visibleLinks, (rows: DriveLink[]) => {
                 {{ driveModuleLabel(link.module) }} · folder
                 <span class="font-mono">{{ link.folder_id }}</span>
               </p>
+              <p class="truncate text-xs text-gray-500">
+                Access: {{ audiencesLabel(link) }}
+              </p>
             </div>
             <UBadge
               :color="link.active ? 'success' : 'neutral'"
@@ -673,6 +731,31 @@ watch(visibleLinks, (rows: DriveLink[]) => {
               placeholder="https://drive.google.com/drive/folders/…"
               class="w-full"
             />
+          </UFormField>
+          <UFormField
+            label="Who can see this folder?"
+            hint="Choose All staff, or specific audiences such as Pastors, All Youth Officers, Youth Leaders or Zonal Officers."
+          >
+            <div class="grid gap-2 sm:grid-cols-2">
+              <label
+                v-for="audience in audienceChoices"
+                :key="audience.value"
+                class="flex cursor-pointer items-start gap-2 rounded-lg border border-gray-200 p-2 text-sm dark:border-gray-800"
+              >
+                <input
+                  type="checkbox"
+                  class="mt-0.5 size-4 accent-primary-600"
+                  :checked="form.allowed_audiences.includes(audience.value)"
+                  @change="toggleAudience(audience.value)"
+                />
+                <span>
+                  <span class="block font-medium">{{ audience.label }}</span>
+                  <span class="block text-xs text-gray-500">
+                    {{ audience.hint }}
+                  </span>
+                </span>
+              </label>
+            </div>
           </UFormField>
           <UFormField label="Description (optional)">
             <UTextarea v-model="form.description" :rows="2" class="w-full" />

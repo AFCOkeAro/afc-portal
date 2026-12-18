@@ -1,4 +1,9 @@
 import { parseDriveFolderId } from '@afc/shared'
+import {
+  driveLinkForFile,
+  resolveDriveAudiences,
+  verifyDriveAccess,
+} from '../../../utils/drive-access'
 import { proxyDriveFile } from '../../../utils/google-drive'
 import { getPortalScope, requireCan } from '../../../utils/portal'
 
@@ -16,6 +21,24 @@ export default defineEventHandler(async (event) => {
     })
   }
   const query = getQuery(event)
+  const accessToken = typeof query.access === 'string' ? query.access : ''
+  const tokenPayload = accessToken ? verifyDriveAccess(event, accessToken) : null
+  if (!tokenPayload) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Open this file from the Documents page so access can be checked',
+      data: { code: 'drive_access_denied' },
+    })
+  }
+  const audiences = await resolveDriveAudiences(event, scope)
+  const link = await driveLinkForFile(event, id, tokenPayload, scope, audiences)
+  if (!link) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'You do not have access to this Drive file',
+      data: { code: 'drive_access_denied' },
+    })
+  }
   const mode = String(query.mode ?? 'view') === 'download' ? 'download' : 'view'
   const file = await proxyDriveFile(event, id, {
     mode,
