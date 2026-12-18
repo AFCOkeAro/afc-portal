@@ -326,7 +326,7 @@ export async function loadPersonLoginMap(
     const chunk = unique.slice(i, i + 100)
     const res = await directusFetch<{
       data: Array<{ person?: string | null; email?: string | null }>
-    }>(event, '/items/directus_users', {
+    }>(event, '/users', {
       accessToken: token,
       query: {
         filter: {

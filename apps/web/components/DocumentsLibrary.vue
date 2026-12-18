@@ -615,7 +615,7 @@ watch(visibleLinks, (rows: DriveLink[]) => {
             <div>
               <h2 class="text-base font-semibold">Configured Drive folders</h2>
               <p class="text-xs text-gray-500">
-                Area administrators can link folders for each portal module. Documents
+                Area administrators can link folders for {{ sectionLabel }}. Documents
                 stay in Google Drive.
               </p>
             </div>
@@ -629,12 +629,12 @@ watch(visibleLinks, (rows: DriveLink[]) => {
             />
           </div>
         </template>
-        <p v-if="links.length === 0" class="text-sm text-gray-500">
+        <p v-if="moduleLinks.length === 0" class="text-sm text-gray-500">
           No folders linked yet.
         </p>
         <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
           <li
-            v-for="link in links"
+            v-for="link in moduleLinks"
             :key="`config-${link.id}`"
             class="flex flex-wrap items-center gap-2 py-2 text-sm"
           >
