@@ -5,10 +5,16 @@
  * signed initData; the server verifies it before returning scoped data.
  */
 definePageMeta({ layout: false })
-useHead({
-  title: 'AFC Portal mini app',
-  script: [{ src: 'https://telegram.org/js/telegram-web-app.js', defer: true }],
-})
+useHead({ title: 'AFC Portal mini app' })
+
+interface TelegramWebApp {
+  ready?: () => void
+  expand?: () => void
+  initData?: string
+  initDataUnsafe?: {
+    user?: { id?: number | string; first_name?: string; last_name?: string }
+  }
+}
 
 interface MiniEvent {
   id: string
@@ -50,6 +56,63 @@ interface MiniData {
 const loading = ref(true)
 const errorMessage = ref('')
 const data = ref<MiniData | null>(null)
+const copied = ref(false)
+
+function telegramWindow(): { Telegram?: { WebApp?: TelegramWebApp } } {
+  return window as unknown as { Telegram?: { WebApp?: TelegramWebApp } }
+}
+
+function initDataFromUrl(): string {
+  try {
+    const hash = window.location.hash.replace(/^#/, '')
+    const fromHash = new URLSearchParams(hash).get('tgWebAppData')
+    if (fromHash) return fromHash
+    return new URLSearchParams(window.location.search).get('tgWebAppData') ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function loadTelegramSdk(): Promise<TelegramWebApp | null> {
+  return new Promise((resolve) => {
+    const existing = telegramWindow().Telegram?.WebApp
+    if (existing) {
+      resolve(existing)
+      return
+    }
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://telegram.org/js/telegram-web-app.js"]',
+    )
+    const finish = () => resolve(telegramWindow().Telegram?.WebApp ?? null)
+    if (existingScript) {
+      if (telegramWindow().Telegram?.WebApp) finish()
+      else {
+        existingScript.addEventListener('load', finish, { once: true })
+        existingScript.addEventListener('error', () => resolve(null), { once: true })
+        setTimeout(finish, 4000)
+      }
+      return
+    }
+    const script = document.createElement('script')
+    script.src = 'https://telegram.org/js/telegram-web-app.js'
+    script.async = true
+    script.onload = finish
+    script.onerror = () => resolve(null)
+    document.head.appendChild(script)
+    setTimeout(finish, 4000)
+  })
+}
+
+async function waitForInitData(tg: TelegramWebApp | null): Promise<string> {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const fromSdk = tg?.initData ?? telegramWindow().Telegram?.WebApp?.initData ?? ''
+    if (fromSdk) return fromSdk
+    const fromUrl = initDataFromUrl()
+    if (fromUrl) return fromUrl
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return ''
+}
 
 function formatDateTime(iso: string): string {
   const date = new Date(iso)
@@ -64,18 +127,42 @@ function formatDateTime(iso: string): string {
   })
 }
 
+async function copyChatId(): Promise<void> {
+  const chatId = data.value?.chatId ?? ''
+  if (!chatId) return
+  try {
+    await navigator.clipboard.writeText(chatId)
+  } catch {
+    try {
+      const el = document.getElementById('telegram-chat-id')
+      if (el) {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+        document.execCommand('copy')
+        selection?.removeAllRanges()
+      }
+    } catch {
+      // The number remains visible and selectable for manual copy.
+    }
+  }
+  copied.value = true
+  setTimeout(() => {
+    copied.value = false
+  }, 2200)
+}
+
 onMounted(async () => {
   try {
-    const tg = (
-      window as unknown as {
-        Telegram?: { WebApp?: { ready(): void; expand?(): void; initData?: string } }
-      }
-    ).Telegram?.WebApp
+    const tg = await loadTelegramSdk()
     tg?.ready?.()
     tg?.expand?.()
-    const initData = tg?.initData ?? ''
+    const initData = await waitForInitData(tg)
     if (!initData) {
-      errorMessage.value = 'Open this page from the church Telegram bot with /app.'
+      errorMessage.value =
+        'Open the mini app from the church Telegram bot: send /app and tap the Open portal mini app button, or tap the Open App menu button on the bot.'
       return
     }
     const fetcher = $fetch as unknown as (
@@ -131,19 +218,39 @@ onMounted(async () => {
         class="rounded-xl bg-white p-4 text-sm dark:bg-gray-900"
       >
         <p class="font-medium">This Telegram chat is not linked yet.</p>
-        <p class="mt-2 text-gray-600 dark:text-gray-300">Your Telegram chat ID is:</p>
-        <p class="mt-1 rounded-lg bg-gray-100 p-2 font-mono text-base dark:bg-gray-800">
+        <p class="mt-3 text-gray-600 dark:text-gray-300">Your chat ID:</p>
+        <button
+          id="telegram-chat-id"
+          type="button"
+          class="mt-2 w-full select-all rounded-lg bg-primary-50 px-3 py-3 text-center font-mono text-2xl font-bold text-primary-700 transition active:scale-[0.99] dark:bg-primary-950 dark:text-primary-200"
+          :aria-label="`Copy chat ID ${data.chatId}`"
+          @click="copyChatId"
+        >
           {{ data.chatId }}
+        </button>
+        <p class="mt-2 text-xs font-medium text-primary-700 dark:text-primary-300">
+          {{ copied ? 'Copied to clipboard ✓' : 'Tap the number above to copy' }}
         </p>
         <p class="mt-2 text-gray-600 dark:text-gray-300">
-          Ask the church office to add this ID to your person profile under Telegram
-          pastor report, then reopen this app.
+          Tap the above number to copy it and paste it in your profile, or send it to the
+          Area Admin Officer with your name and branch.
         </p>
       </div>
       <template v-else-if="data && data.attendance">
         <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
           <p class="text-sm font-semibold">{{ data.name }}</p>
           <p class="text-xs text-gray-500">📍 {{ data.scopeLabel }}</p>
+          <button
+            type="button"
+            class="mt-2 inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-1 font-mono text-xs text-gray-600 active:scale-[0.98] dark:bg-gray-800 dark:text-gray-300"
+            :aria-label="`Copy chat ID ${data.chatId}`"
+            @click="copyChatId"
+          >
+            Chat ID: {{ data.chatId }}
+            <span class="text-primary-600">{{
+              copied ? 'Copied ✓' : 'Tap to copy'
+            }}</span>
+          </button>
         </div>
 
         <div class="grid grid-cols-2 gap-3">

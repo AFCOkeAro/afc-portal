@@ -7,6 +7,7 @@ import {
   throwStoreUnavailable,
   throwValidation,
 } from '../../utils/portal'
+import { notifyTelegramEventPublished } from '../../utils/telegram-notify'
 
 const MAX_OCCURRENCES = 52
 
@@ -49,6 +50,16 @@ export default defineEventHandler(async (event) => {
         series_id: null,
         registration_open: registrationOpen,
       })
+      if (form.status === 'published') {
+        void notifyTelegramEventPublished(event, {
+          eventId: String(created.id),
+          title: form.title,
+          startAt: form.start_at,
+          location: form.location ?? null,
+          branchId: branch,
+          areaId: scope.areaId,
+        }).catch(() => undefined)
+      }
       return { data: { ...created, id: String(created.id) } }
     }
 
@@ -111,6 +122,16 @@ export default defineEventHandler(async (event) => {
       })
       created += 1
       cursor = addRecurrence(cursor, form.recurrence)
+    }
+    if (form.status === 'published') {
+      void notifyTelegramEventPublished(event, {
+        eventId: parentId,
+        title: form.title,
+        startAt: form.start_at,
+        location: form.location ?? null,
+        branchId: branch,
+        areaId: scope.areaId,
+      }).catch(() => undefined)
     }
     return {
       data: {
