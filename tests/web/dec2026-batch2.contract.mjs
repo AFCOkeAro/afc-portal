@@ -458,13 +458,13 @@ describe('youth 403 fix, zone branch expansion and Telegram bot/mini app', () =>
     assert.match(src, /rateLimitedRetries \+ 1/)
   })
 
-  it('pastor report adds branch names, upcoming events and caps lists with and N more', () => {
+  it('pastor report adds branch names, upcoming events and lists every item without a cap', () => {
     const src = read('apps/web/server/utils/pastor-report.ts')
     assert.match(src, /branchName\?: string \| null/)
     assert.match(src, /collectUpcomingEvents/)
     assert.match(src, /📅 Upcoming events \(next 7 days\)/)
     assert.match(src, /lines\.slice\(0, 5\)/)
-    assert.match(src, /…and \$\{lines\.length - shown\.length\} more/)
+    assert.doesNotMatch(src, /…and .*more/)
     assert.match(src, /line\.branchName/)
   })
 
@@ -879,7 +879,7 @@ describe('Telegram report mode, reminder idempotency and mini app hardening', ()
     assert.match(page, /No Telegram reports/)
   })
 
-  it('daily reminders combine per branch and are idempotent per day', () => {
+  it('daily reminders send separately per item and are idempotent per day', () => {
     assert.ok(
       existsSync(
         path.join(
@@ -891,10 +891,10 @@ describe('Telegram report mode, reminder idempotency and mini app hardening', ()
     assert.ok(existsSync(path.join(root, 'tests/db/171_daily_reminder_deliveries.sql')))
     const cron = read('apps/web/server/api/cron/daily-reminders.post.ts')
     assert.match(cron, /daily_reminder_deliveries/)
-    assert.match(cron, /deliveredBranches/)
+    assert.match(cron, /const delivered = new Set/)
     assert.match(cron, /already_sent_today/)
-    assert.match(cron, /Daily attendance and report reminders/)
-    assert.match(cron, /byBranch/)
+    assert.match(cron, /const key = `\$\{reminder\.branchId\}:\$\{reminder\.kind\}`/)
+    assert.match(cron, /item_key: reminder\.kind/)
   })
 
   it('submission copies fall back to email when Telegram chat is missing', () => {
