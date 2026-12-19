@@ -81,5 +81,6 @@ const blocking = computed(() => data.value?.profile_status.needs_update === true
         @saved="afterSave"
       />
     </UCard>
+    <TelegramChatIdCard />
   </div>
 </template>

@@ -63,6 +63,7 @@ describe('AFC-1429 security headers middleware', () => {
       /https:\/\/challenges\.cloudflare\.com/,
       'Turnstile script/frame/connect',
     )
+    assert.match(src, /https:\/\/telegram\.org/, 'Telegram WebApp SDK script')
     assert.match(src, /tile\.openstreetmap\.org/, 'Leaflet map tiles')
     assert.match(src, /api\.iconify\.design/, '@nuxt/icon client fetches')
     // No wildcard script sources beyond self + Turnstile.

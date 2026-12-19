@@ -57,6 +57,7 @@ const loading = ref(true)
 const errorMessage = ref('')
 const data = ref<MiniData | null>(null)
 const copied = ref(false)
+const initialUrlInitData = import.meta.client ? initDataFromUrl() : ''
 
 function telegramWindow(): { Telegram?: { WebApp?: TelegramWebApp } } {
   return window as unknown as { Telegram?: { WebApp?: TelegramWebApp } }
@@ -107,7 +108,7 @@ async function waitForInitData(tg: TelegramWebApp | null): Promise<string> {
   for (let attempt = 0; attempt < 30; attempt += 1) {
     const fromSdk = tg?.initData ?? telegramWindow().Telegram?.WebApp?.initData ?? ''
     if (fromSdk) return fromSdk
-    const fromUrl = initDataFromUrl()
+    const fromUrl = initialUrlInitData || initDataFromUrl()
     if (fromUrl) return fromUrl
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -130,25 +131,41 @@ function formatDateTime(iso: string): string {
 async function copyChatId(): Promise<void> {
   const chatId = data.value?.chatId ?? ''
   if (!chatId) return
+  let ok = false
   try {
-    await navigator.clipboard.writeText(chatId)
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(chatId)
+      ok = true
+    }
   } catch {
+    // Fall back to the legacy hidden-textarea copy below.
+  }
+  if (!ok) {
     try {
-      const el = document.getElementById('telegram-chat-id')
-      if (el) {
-        const range = document.createRange()
-        range.selectNodeContents(el)
-        const selection = window.getSelection()
-        selection?.removeAllRanges()
-        selection?.addRange(range)
-        document.execCommand('copy')
-        selection?.removeAllRanges()
-      }
+      const area = document.createElement('textarea')
+      area.value = chatId
+      area.setAttribute('readonly', '')
+      area.style.position = 'fixed'
+      area.style.top = '0'
+      area.style.left = '0'
+      area.style.width = '1px'
+      area.style.height = '1px'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.focus()
+      area.select()
+      area.setSelectionRange(0, chatId.length)
+      ok = document.execCommand('copy')
+      document.body.removeChild(area)
     } catch {
-      // The number remains visible and selectable for manual copy.
+      ok = false
     }
   }
-  copied.value = true
+  copied.value = ok
+  if (!ok) {
+    const el = document.getElementById('telegram-chat-id')
+    el?.focus()
+  }
   setTimeout(() => {
     copied.value = false
   }, 2200)
@@ -222,14 +239,21 @@ onMounted(async () => {
         <button
           id="telegram-chat-id"
           type="button"
-          class="mt-2 w-full select-all rounded-lg bg-primary-50 px-3 py-3 text-center font-mono text-2xl font-bold text-primary-700 transition active:scale-[0.99] dark:bg-primary-950 dark:text-primary-200"
+          class="mt-2 w-full select-all rounded-lg bg-primary-50 px-3 py-3 text-center transition active:scale-[0.99] dark:bg-primary-950"
           :aria-label="`Copy chat ID ${data.chatId}`"
           @click="copyChatId"
         >
-          {{ data.chatId }}
+          <code
+            class="font-mono text-2xl font-bold text-primary-700 dark:text-primary-200"
+            >`{{ data.chatId }}`</code
+          >
         </button>
         <p class="mt-2 text-xs font-medium text-primary-700 dark:text-primary-300">
-          {{ copied ? 'Copied to clipboard ✓' : 'Tap the number above to copy' }}
+          {{
+            copied
+              ? 'Copied to clipboard ✓'
+              : 'Tap the code above to copy (long-press if tap does not copy)'
+          }}
         </p>
         <p class="mt-2 text-gray-600 dark:text-gray-300">
           Tap the above number to copy it and paste it in your profile, or send it to the
