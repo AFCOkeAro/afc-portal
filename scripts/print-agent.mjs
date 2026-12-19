@@ -39,54 +39,187 @@ function tsplText(value) {
   return String(value ?? '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u2022\u00b7\u25cf]/g, '|')
+    .replace(/[\u2010-\u2015]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '')
     .replace(/[^\x20-\x7E]/g, ' ')
     .replace(/["\\]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
 }
 
-function wrapName(value) {
-  const text = tsplText(value) || 'Guest'
-  const useFont3 = text.length <= 28
-  const font = useFont3 ? '3' : '2'
-  const maxChars = useFont3 ? 14 : 18
-  const words = text.split(' ')
-  const lines = []
-  let line = ''
-  for (const word of words) {
-    if (!line) {
-      line = word.slice(0, maxChars)
-      while (word.length > line.length && lines.length < 2) {
-        lines.push(line)
-        line = word.slice(line.length, line.length + maxChars)
-      }
-      continue
-    }
-    if (`${line} ${word}`.length <= maxChars) line = `${line} ${word}`
-    else {
-      lines.push(line)
-      line = word.slice(0, maxChars)
-    }
-    if (lines.length >= 3) break
+const BADGE_TOKENS = [
+  'event_name',
+  'name',
+  'ticket_code',
+  'branch',
+  'team',
+  'category',
+  'room_code',
+  'room_name',
+]
+
+function badgeValues(job) {
+  return {
+    event_name: tsplText(job.event_name ?? ''),
+    name: tsplText(job.participant_name ?? ''),
+    ticket_code: String(job.ticket_code ?? '').replace(/["\\]/g, ''),
+    branch: tsplText(job.branch_name ?? ''),
+    team: tsplText(job.team_name ?? ''),
+    category: tsplText(job.category_name ?? ''),
+    room_code: tsplText(job.room_code ?? ''),
+    room_name: tsplText(job.room_name ?? ''),
   }
-  if (line && lines.length < 3) lines.push(line)
-  return { font, lines: lines.slice(0, 3) }
+}
+
+function expandBadgeText(template, values) {
+  const pattern = new RegExp(`\\{\\s*(${BADGE_TOKENS.join('|')})\\s*\\}`, 'g')
+  return String(template ?? '')
+    .replace(pattern, (_match, key) => String(values[key] ?? '').trim())
+    .replace(/\s*([•,|/])\s*(?=[•,|/]|$)/g, '')
+    .replace(/^\s*([•,|/]\s*)+/, '')
+    .replace(/[ \t]+/g, ' ')
+    .trim()
 }
 
 /** Replace placeholders in a custom TSPL template file. */
 export function renderTemplate(template, job) {
   const values = {
-    ticket_code: String(job.ticket_code ?? ''),
-    name: tsplText(job.participant_name),
-    event_name: tsplText(job.event_name ?? ''),
+    ...badgeValues(job),
     job_id: String(job.id ?? ''),
-    branch: tsplText(job.branch_name ?? ''),
-    team: tsplText(job.team_name ?? ''),
   }
   return String(template).replace(
-    /\{\{\s*(ticket_code|name|event_name|job_id|branch|team)\s*\}\}/g,
+    /\{\{\s*(ticket_code|name|event_name|job_id|branch|team|room_code|room_name)\s*\}\}/g,
     (_match, key) => values[key] ?? '',
   )
+}
+
+const TSPL_FONTS = {
+  1: { font: '1', width: 8, height: 12 },
+  2: { font: '2', width: 12, height: 20 },
+  3: { font: '3', width: 16, height: 24 },
+  4: { font: '4', width: 24, height: 32 },
+  5: { font: '5', width: 32, height: 48 },
+}
+
+const NAME_FONT_MM = { 1: 3, 2: 3.6, 3: 4.4, 4: 5.4, 5: 6.6 }
+
+function fontForSize(sizeMm) {
+  const value = Math.max(1, Number(sizeMm) || 3)
+  let key = '1'
+  if (value > 6.5) key = '5'
+  else if (value > 4.8) key = '4'
+  else if (value > 3.4) key = '3'
+  else if (value > 2.3) key = '2'
+  const base = TSPL_FONTS[key]
+  let scale = 1
+  if (value > 8) scale = Math.min(4, Math.max(2, Math.round(value / 6)))
+  return {
+    font: base.font,
+    width: base.width * scale,
+    height: base.height * scale,
+    xScale: scale,
+    yScale: scale,
+  }
+}
+
+function fontSpec(fontId) {
+  const base = TSPL_FONTS[String(fontId)] || TSPL_FONTS['3']
+  return { font: base.font, width: base.width, height: base.height, xScale: 1, yScale: 1 }
+}
+
+function wrapToWidth(value, maxChars, maxLines = 4) {
+  const text = tsplText(value)
+  if (!text) return []
+  const limit = Math.max(1, maxChars)
+  const words = text.split(' ')
+  const lines = []
+  let line = ''
+  const pushLine = (part) => {
+    if (lines.length < maxLines) lines.push(part)
+  }
+  for (const word of words) {
+    if (line === '') {
+      if (word.length <= limit) {
+        line = word
+      } else {
+        for (let i = 0; i < word.length && lines.length < maxLines; i += limit) {
+          const chunk = word.slice(i, i + limit)
+          if (i + limit >= word.length) line = chunk
+          else pushLine(chunk)
+        }
+      }
+      continue
+    }
+    if (`${line} ${word}`.length <= limit) {
+      line = `${line} ${word}`
+    } else {
+      pushLine(line)
+      if (word.length <= limit) {
+        line = word
+      } else {
+        line = ''
+        for (let i = 0; i < word.length && lines.length < maxLines; i += limit) {
+          const chunk = word.slice(i, i + limit)
+          if (i + limit >= word.length) line = chunk
+          else pushLine(chunk)
+        }
+      }
+    }
+    if (lines.length >= maxLines) break
+  }
+  if (line && lines.length < maxLines) lines.push(line)
+  if (lines.length === maxLines && line && !lines.includes(line)) {
+    // Keep the last complete line rather than silently overflowing the label.
+    const last = lines[lines.length - 1] ?? ''
+    if (last.length > limit && limit > 3) {
+      lines[lines.length - 1] = `${last.slice(0, limit - 3)}...`
+    }
+  }
+  return lines
+}
+
+function drawTextBlock(commands, input) {
+  const {
+    text,
+    xMm,
+    yMm,
+    widthMm,
+    sizeMm,
+    fontId,
+    align = 'left',
+    bold = false,
+    maxLines = 4,
+    lineGapDots = 0,
+  } = input
+  if (!text) return Math.round(Number(yMm) * 8)
+  const spec = fontId ? fontSpec(fontId) : fontForSize(sizeMm)
+  const charWidth = spec.width
+  const widthDots = Math.max(8, Math.round(Number(widthMm) * 8))
+  const maxChars = Math.max(1, Math.floor(widthDots / charWidth))
+  const lines = wrapToWidth(text, maxChars, maxLines)
+  const lineHeight = Math.max(12, Math.round(spec.height * 1.12) + (lineGapDots || 0))
+  let y = Math.max(0, Math.round(Number(yMm) * 8))
+  const left = Math.max(0, Math.round(Number(xMm) * 8))
+  for (const line of lines) {
+    const safe = line.replace(/["\\]/g, '').slice(0, Math.max(1, maxChars))
+    const textWidth = safe.length * charWidth
+    let x = left
+    if (align === 'center') x = left + Math.floor((widthDots - textWidth) / 2)
+    else if (align === 'right') x = left + Math.max(0, widthDots - textWidth)
+    x = Math.max(0, Math.floor(x))
+    commands.push(
+      `TEXT ${x},${y},"${spec.font}",0,${spec.xScale},${spec.yScale},"${safe}"`,
+    )
+    if (bold) {
+      commands.push(
+        `TEXT ${x + 1},${y},"${spec.font}",0,${spec.xScale},${spec.yScale},"${safe}"`,
+      )
+    }
+    y += lineHeight
+  }
+  return y
 }
 
 /** Build the TSPL label using the event template config (defaults 60x40mm). */
@@ -100,25 +233,22 @@ export function buildTspl(job, config = {}) {
     name_x_mm: 27,
     name_y_mm: 18,
     name_font: '3',
+    name_font_family: 'sans',
+    name_bold: true,
+    show_event: true,
+    show_name: true,
+    show_qr: true,
+    show_code: true,
     show_branch: true,
     show_team: true,
+    show_category: true,
+    extra_lines: [],
     ...(config || {}),
   }
+  const values = badgeValues(job)
   const widthMm = Number(cfg.label_width_mm) || 60
   const heightMm = Number(cfg.label_height_mm) || 40
-  const width = widthMm * 8
-  const ticket = String(job.ticket_code ?? '').replace(/["\\]/g, '')
-  const { font: autoFont, lines } = wrapName(job.participant_name)
-  const font = String(cfg.name_font || autoFont)
-  const charWidth =
-    font === '1' ? 8 : font === '2' ? 12 : font === '3' ? 16 : font === '4' ? 24 : 32
-  const lineHeight = Math.max(20, charWidth + 12)
-  const nameX = Math.round(Number(cfg.name_x_mm ?? 27) * 8)
-  const nameWidth = Math.max(40, width - nameX - 16)
-  const branchLine = cfg.show_branch && job.branch_name ? tsplText(job.branch_name) : ''
-  const teamLine =
-    cfg.show_team && job.team_name ? `Team: ${tsplText(job.team_name)}` : ''
-  let y = Math.round(Number(cfg.name_y_mm ?? 18) * 8)
+  const ticket = values.ticket_code
   const commands = [
     `SIZE ${widthMm} mm,${heightMm} mm`,
     'GAP 2 mm,0 mm',
@@ -126,24 +256,97 @@ export function buildTspl(job, config = {}) {
     'REFERENCE 0,0',
     'CLS',
   ]
-  if (ticket) {
-    const qrX = Math.round(Number(cfg.qr_x_mm ?? 3) * 8)
-    const qrY = Math.round(Number(cfg.qr_y_mm ?? 9) * 8)
+  if (cfg.show_event !== false && values.event_name) {
+    drawTextBlock(commands, {
+      text: values.event_name.toUpperCase(),
+      xMm: 1.5,
+      yMm: 1.2,
+      widthMm: Math.max(10, widthMm - 3),
+      sizeMm: Math.max(1.8, Math.min(2.8, widthMm / 24)),
+      align: 'center',
+      bold: true,
+      maxLines: 1,
+    })
+  }
+  const qrSizeMm = Math.max(8, (Number(cfg.qr_cell) || 6) * 3.2)
+  if (cfg.show_qr !== false && ticket) {
+    const qrX = Math.round((Number(cfg.qr_x_mm) || 0) * 8)
+    const qrY = Math.round((Number(cfg.qr_y_mm) || 0) * 8)
     commands.push(`QRCODE ${qrX},${qrY},M,${Number(cfg.qr_cell) || 6},A,0,"${ticket}"`)
   }
-  for (const line of lines) {
-    const lineWidth = line.length * charWidth
-    const x = Math.max(nameX, Math.floor(nameX + (nameWidth - lineWidth) / 2))
-    commands.push(`TEXT ${x},${y},"${font}",0,1,1,"${line}"`)
-    y += lineHeight
+  if (cfg.show_code !== false && ticket) {
+    drawTextBlock(commands, {
+      text: ticket,
+      xMm: Number(cfg.qr_x_mm) || 0,
+      yMm: (Number(cfg.qr_y_mm) || 0) + qrSizeMm + 0.6,
+      widthMm: qrSizeMm,
+      sizeMm: Math.max(1.4, Math.min(2, qrSizeMm / 10)),
+      align: 'center',
+      bold: true,
+      maxLines: 1,
+    })
   }
-  if (branchLine) {
-    commands.push(`TEXT ${nameX},${y},"2",0,1,1,"${branchLine.slice(0, 28)}"`)
-    y += 26
+  if (cfg.show_name !== false) {
+    const nameX = Math.max(0, Number(cfg.name_x_mm) || 0)
+    const nameY = Math.max(0, Number(cfg.name_y_mm) || 0)
+    const nameWidth = Math.max(8, widthMm - nameX - 1.5)
+    const nameFont = String(cfg.name_font || '3')
+    const nameSizeMm = NAME_FONT_MM[nameFont] ?? 4.4
+    let y = drawTextBlock(commands, {
+      text: values.name || 'Guest',
+      xMm: nameX,
+      yMm: nameY,
+      widthMm: nameWidth,
+      sizeMm: nameSizeMm,
+      align: 'center',
+      bold: cfg.name_bold !== false,
+      maxLines: 3,
+    })
+    const detailSizeMm = (NAME_FONT_MM[nameFont] ?? 4.4) * 0.72
+    const detailLines = []
+    if (cfg.show_branch !== false && values.branch) detailLines.push(values.branch)
+    if (cfg.show_team !== false && values.team) detailLines.push(`Team: ${values.team}`)
+    if (cfg.show_category !== false && values.category) detailLines.push(values.category)
+    for (const detail of detailLines) {
+      y += 6
+      y = drawTextBlock(commands, {
+        text: detail,
+        xMm: nameX,
+        yMm: y / 8,
+        widthMm: nameWidth,
+        sizeMm: detailSizeMm,
+        align: 'center',
+        bold: true,
+        maxLines: 2,
+      })
+    }
   }
-  if (teamLine) {
-    commands.push(`TEXT ${nameX},${y},"2",0,1,1,"${teamLine.slice(0, 28)}"`)
-    y += 26
+  const extraLines = Array.isArray(cfg.extra_lines)
+    ? cfg.extra_lines
+    : typeof cfg.extra_lines === 'string' && cfg.extra_lines.trim()
+      ? (() => {
+          try {
+            const parsed = JSON.parse(cfg.extra_lines)
+            return Array.isArray(parsed) ? parsed : []
+          } catch {
+            return []
+          }
+        })()
+      : []
+  for (const line of extraLines.slice(0, 40)) {
+    if (!line || typeof line !== 'object') continue
+    const text = expandBadgeText(line.text, values)
+    if (!text) continue
+    drawTextBlock(commands, {
+      text,
+      xMm: Number(line.x_mm) || 0,
+      yMm: Number(line.y_mm) || 0,
+      widthMm: Number(line.width_mm) || 32,
+      sizeMm: Number(line.font_size_mm) || 2.8,
+      align: line.align || 'left',
+      bold: line.bold === true,
+      maxLines: 4,
+    })
   }
   commands.push('PRINT 1,1')
   return commands.join('\r\n') + '\r\n'

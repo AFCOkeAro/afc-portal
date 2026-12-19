@@ -64,6 +64,7 @@ export interface RoomRow {
   id: string
   event: string
   name: string
+  room_code: string | null
   building: string | null
   gender: (typeof ROOM_GENDERS)[number]
   capacity: number
@@ -199,6 +200,7 @@ export async function loadAccommodation(
         'id',
         'event',
         'name',
+        'room_code',
         'building',
         'gender',
         'capacity',
@@ -310,6 +312,10 @@ export async function loadAccommodation(
       ...room,
       id: String(room.id),
       capacity: Number(room.capacity),
+      room_code:
+        typeof room.room_code === 'string' && room.room_code.trim()
+          ? room.room_code.trim()
+          : null,
       sort_order: Number(room.sort_order ?? 0),
       department: departmentIds[0] ?? null,
       department_ids: departmentIds,
@@ -349,7 +355,12 @@ export async function loadAccommodation(
 export async function roomForRegistration(
   event: H3Event,
   registrationId: string,
-): Promise<{ name: string; building: string | null; notes: string | null } | null> {
+): Promise<{
+  name: string
+  room_code: string | null
+  building: string | null
+  notes: string | null
+} | null> {
   const token = serverToken(event)
   if (!token) return null
   try {
@@ -366,14 +377,23 @@ export async function roomForRegistration(
     const roomId = allocation.data?.[0]?.room
     if (!roomId) return null
     const room = await directusFetch<{
-      data: { name: string; building: string | null; notes: string | null }
+      data: {
+        name: string
+        room_code: string | null
+        building: string | null
+        notes: string | null
+      }
     }>(event, `/items/event_rooms/${roomId}`, {
       accessToken: token,
-      query: { fields: 'name,building,notes' },
+      query: { fields: 'name,room_code,building,notes' },
     })
     if (!room.data) return null
     return {
       name: room.data.name,
+      room_code:
+        typeof room.data.room_code === 'string' && room.data.room_code.trim()
+          ? room.data.room_code.trim()
+          : null,
       building: room.data.building,
       notes: room.data.notes,
     }
@@ -385,6 +405,7 @@ export async function roomForRegistration(
 
 export const roomInputSchema = z.object({
   name: z.string().trim().min(1, 'Room name is required').max(120),
+  room_code: z.string().trim().max(24).optional().or(z.literal('')),
   building: z.string().trim().max(120).optional().or(z.literal('')),
   gender: z.enum(ROOM_GENDERS).default('mixed'),
   capacity: z.coerce.number().int().min(1, 'Capacity must be at least 1').max(500),
@@ -409,6 +430,7 @@ export function toRoomPayload(
   return {
     event: eventId,
     name: input.name,
+    room_code: input.room_code?.trim() || null,
     building: input.building?.trim() || null,
     gender: input.gender,
     capacity: input.capacity,

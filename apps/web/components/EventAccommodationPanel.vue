@@ -27,6 +27,7 @@ interface RoomOccupant {
 interface Room {
   id: string
   name: string
+  room_code: string | null
   building: string | null
   gender: string
   capacity: number
@@ -173,6 +174,7 @@ const editingRoomId = ref<string | null>(null)
 const roomError = ref('')
 const roomForm = reactive({
   name: '',
+  room_code: '',
   building: '',
   gender: 'mixed',
   capacity: '1',
@@ -189,6 +191,7 @@ function openCreateRoom(): void {
   roomError.value = ''
   Object.assign(roomForm, {
     name: '',
+    room_code: '',
     building: '',
     gender: 'mixed',
     capacity: '1',
@@ -207,6 +210,7 @@ function openEditRoom(room: Room): void {
   roomError.value = ''
   Object.assign(roomForm, {
     name: room.name,
+    room_code: room.room_code ?? '',
     building: room.building ?? '',
     gender: room.gender,
     capacity: String(room.capacity),
@@ -226,6 +230,7 @@ async function saveRoom(): Promise<void> {
   try {
     const payload = {
       name: roomForm.name,
+      room_code: roomForm.room_code,
       building: roomForm.building,
       gender: roomForm.gender,
       capacity: Number(roomForm.capacity),
@@ -371,6 +376,58 @@ async function moveOccupant(allocationId: string, roomId: string): Promise<void>
     notice.value =
       (cause as { message?: string }).message ?? 'Could not move that participant.'
     await load()
+  } finally {
+    busy.value = false
+  }
+}
+
+/* ---------- Mass move all occupants to another room ---------- */
+
+const moveAllOpen = ref(false)
+const moveAllSource = ref<Room | null>(null)
+const moveAllTarget = ref('')
+const moveAllError = ref('')
+
+function moveAllTargetOptions(room: Room): Array<{ label: string; value: string }> {
+  const required = room.occupants.length
+  return (data.value?.rooms ?? [])
+    .filter((candidate) => candidate.id !== room.id && candidate.status === 'active')
+    .map((candidate) => {
+      const free = Math.max(0, candidate.capacity - candidate.allocated_count)
+      return {
+        label: `${candidate.name}${candidate.room_code ? ` (${candidate.room_code})` : ''} — ${free} free`,
+        value: String(candidate.id),
+        free,
+      }
+    })
+    .filter((entry) => entry.free >= required)
+    .map(({ label, value }) => ({ label, value }))
+}
+
+function openMoveAll(room: Room): void {
+  moveAllSource.value = room
+  moveAllTarget.value = ''
+  moveAllError.value = ''
+  moveAllOpen.value = true
+}
+
+async function saveMoveAll(): Promise<void> {
+  const room = moveAllSource.value
+  if (!room || !moveAllTarget.value) return
+  busy.value = true
+  moveAllError.value = ''
+  try {
+    const result = await api.post<{
+      data: { moved: number; to_room: { name: string } }
+    }>(`/api/events/${props.eventId}/rooms/${room.id}/move-all`, {
+      target_room_id: moveAllTarget.value,
+    })
+    moveAllOpen.value = false
+    notice.value = `${result.data.moved} moved from ${room.name} to ${result.data.to_room.name}.`
+    await load()
+  } catch (cause) {
+    moveAllError.value =
+      (cause as { message?: string }).message ?? 'Could not move the room occupants.'
   } finally {
     busy.value = false
   }
@@ -530,6 +587,9 @@ async function notifyRooms(roomId?: string): Promise<void> {
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="text-base font-semibold">{{ room.name }}</h3>
+                <UBadge v-if="room.room_code" color="neutral" variant="subtle">
+                  Code {{ room.room_code }}
+                </UBadge>
                 <UBadge color="neutral" variant="subtle">
                   {{ genderLabel(room.gender) }} · {{ ageLabel(room.age_group) }}
                 </UBadge>
@@ -571,6 +631,17 @@ async function notifyRooms(roomId?: string): Promise<void> {
                   room.allocated_count >= room.capacity || room.status !== 'active'
                 "
                 @click="openAllocate(room)"
+              />
+              <UButton
+                size="sm"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-move"
+                label="Move all"
+                :disabled="
+                  room.occupants.length === 0 || moveAllTargetOptions(room).length === 0
+                "
+                @click="openMoveAll(room)"
               />
               <UButton
                 size="sm"
@@ -717,9 +788,26 @@ async function notifyRooms(roomId?: string): Promise<void> {
             variant="subtle"
             :description="roomError"
           />
-          <UFormField label="Room name" required>
-            <UInput v-model="roomForm.name" class="w-full" placeholder="e.g. Block A 1" />
-          </UFormField>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Room name" required>
+              <UInput
+                v-model="roomForm.name"
+                class="w-full"
+                placeholder="e.g. Block A 1"
+              />
+            </UFormField>
+            <UFormField
+              label="Room code"
+              hint="Short code printed on badges, e.g. A1 or Block-A."
+            >
+              <UInput
+                v-model="roomForm.room_code"
+                class="w-full font-mono"
+                placeholder="e.g. A1"
+                maxlength="24"
+              />
+            </UFormField>
+          </div>
           <div class="grid gap-3 sm:grid-cols-2">
             <UFormField label="Building / block">
               <UInput v-model="roomForm.building" class="w-full" />
@@ -788,6 +876,64 @@ async function notifyRooms(roomId?: string): Promise<void> {
             @click="roomOpen = false"
           />
           <UButton label="Save room" :loading="busy" @click="saveRoom" />
+        </div>
+      </template>
+    </UModal>
+
+    <!-- Mass move modal -->
+    <UModal
+      v-model:open="moveAllOpen"
+      :title="`Move all from ${moveAllSource?.name ?? 'room'}`"
+    >
+      <template #body>
+        <div class="space-y-3">
+          <UAlert
+            v-if="moveAllError"
+            color="error"
+            variant="subtle"
+            :description="moveAllError"
+          />
+          <p class="text-sm text-gray-500">
+            Move all {{ moveAllSource?.occupants.length ?? 0 }} occupant{{
+              (moveAllSource?.occupants.length ?? 0) === 1 ? '' : 's'
+            }}
+            of {{ moveAllSource?.name }} into another room on this event. Only rooms with
+            enough free beds are listed.
+          </p>
+          <UFormField label="Destination room" required>
+            <USelect
+              v-model="moveAllTarget"
+              :items="moveAllSource ? moveAllTargetOptions(moveAllSource) : []"
+              placeholder="Choose destination room"
+              class="w-full"
+            />
+          </UFormField>
+          <p
+            v-if="
+              moveAllSource &&
+              moveAllSource.occupants.length > 0 &&
+              moveAllTargetOptions(moveAllSource).length === 0
+            "
+            class="text-sm text-amber-700"
+          >
+            No other active room has enough free beds for all occupants.
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="moveAllOpen = false"
+          />
+          <UButton
+            label="Move all occupants"
+            :loading="busy"
+            :disabled="!moveAllTarget"
+            @click="saveMoveAll"
+          />
         </div>
       </template>
     </UModal>

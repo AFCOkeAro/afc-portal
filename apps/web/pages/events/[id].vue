@@ -118,6 +118,10 @@ const checkinBadge = ref<{
   ticket: string
   name: string
   category: string
+  branch: string
+  team: string
+  roomCode: string
+  roomName: string
   at: string
 } | null>(null)
 const queueingBadge = ref(false)
@@ -132,6 +136,10 @@ const checkinBadgeUrl = computed(() => {
       name: checkinBadge.value.name,
       event: event.value?.title ?? '',
       category: checkinBadge.value.category,
+      branch: checkinBadge.value.branch,
+      team: checkinBadge.value.team,
+      room_code: checkinBadge.value.roomCode,
+      room_name: checkinBadge.value.roomName,
       at: checkinBadge.value.at,
     },
   }
@@ -2527,11 +2535,18 @@ async function checkIn(): Promise<void> {
   }
   checkingIn.value = true
   try {
+    const sessionPayload =
+      checkinSession.value !== 'arrival' ? { session_id: checkinSession.value } : {}
     const result = await api.post<{
       data: Record<string, unknown>
       meta: {
         already: boolean
-        room?: { name: string; building: string | null; notes: string | null } | null
+        room?: {
+          name: string
+          room_code?: string | null
+          building: string | null
+          notes: string | null
+        } | null
       }
     }>(
       `/api/events/${id}/check-in`,
@@ -2539,11 +2554,13 @@ async function checkIn(): Promise<void> {
         ? {
             ticket_code: ticket,
             accommodation_needed: checkinAccommodation.value,
+            ...sessionPayload,
             ...(checkinStation.value ? { station: checkinStation.value } : {}),
           }
         : {
             name,
             accommodation_needed: checkinAccommodation.value,
+            ...sessionPayload,
             ...(checkinStation.value ? { station: checkinStation.value } : {}),
           },
     )
@@ -2561,7 +2578,7 @@ async function checkIn(): Promise<void> {
     }
     const room = result.meta.room
     const roomText = room
-      ? ` Room: ${room.name}${room.building ? ` · ${room.building}` : ''}.`
+      ? ` Room: ${room.name}${room.room_code ? ` (${room.room_code})` : ''}${room.building ? ` · ${room.building}` : ''}.`
       : ''
     checkinMessage.value =
       (result.meta.already
@@ -2572,6 +2589,10 @@ async function checkIn(): Promise<void> {
       ticket: String(result.data.ticket_code ?? ticket),
       name: String(display),
       category: String(result.data.participant_category ?? ''),
+      branch: String(result.data.branch_name ?? ''),
+      team: String(result.data.team_name ?? ''),
+      roomCode: room?.room_code ?? '',
+      roomName: room?.name ?? '',
       at: new Date().toISOString(),
     }
     checkinTicket.value = ''

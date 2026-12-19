@@ -1395,6 +1395,15 @@ onMounted(() => {
               @click="submitSessionModal"
             />
           </div>
+          <div class="mt-2 flex flex-wrap items-center gap-4 text-sm">
+            <UCheckbox
+              v-model="newSession.requires_checkout"
+              label="Outdoor / off-site — track return check-out"
+            />
+            <span class="text-xs text-gray-500">
+              Return check appears in the Check-in tab when this session is selected.
+            </span>
+          </div>
           <datalist id="schedule-venues">
             <option v-for="venue in venueOptions" :key="venue" :value="venue" />
           </datalist>

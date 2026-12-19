@@ -39,6 +39,7 @@ const CHECKIN_FIELDS = [
   'check_in_method',
   'check_in_device',
   'checked_in_by',
+  'accommodation_needed',
 ]
 
 /** Read one session of this event (server token: works for kiosk + staff). */
@@ -271,22 +272,46 @@ export default defineEventHandler(async (event) => {
   }
   // Residential events: the room travels with the check-in result so the
   // kiosk, the desk and the badge can tell the attendee where to go.
-  // Dec 2026: the operator confirms overnight need first
-  // (accommodation_needed=false suppresses the room entirely, so day
-  // attendees are never roomed by assumption).
+  // Dec 2026: the first check-in records whether accommodation was needed;
+  // a repeat scan reuses that stored answer instead of asking again.
+  const providedAccommodation =
+    typeof body.accommodation_needed === 'boolean' ? body.accommodation_needed : null
+  const storedAccommodation =
+    typeof row.accommodation_needed === 'boolean' ? row.accommodation_needed : null
+  const alreadyAttended = row.registration_status === 'attended'
+  const effectiveAccommodation = alreadyAttended
+    ? (storedAccommodation ?? (providedAccommodation === false ? false : null))
+    : (providedAccommodation ?? storedAccommodation)
   const room =
-    body.accommodation_needed === false
+    effectiveAccommodation === false
       ? null
       : await roomForRegistration(event, String(row.id))
-  if (row.registration_status === 'attended') {
+  if (body.preview === true || body.preview === 'true') {
+    return {
+      data: { ...row, id: String(row.id), room },
+      meta: {
+        preview: true,
+        already: alreadyAttended,
+        accommodation_needed: storedAccommodation,
+        room,
+      },
+    }
+  }
+  if (alreadyAttended) {
     const session =
       sessionId !== ''
         ? { ...(await recordSession()), id: sessionId, name: sessionName }
         : null
     return {
-      data: { ...row, id: String(row.id), room },
+      data: {
+        ...row,
+        id: String(row.id),
+        room,
+        accommodation_needed: storedAccommodation,
+      },
       meta: {
         already: true,
+        accommodation_needed: storedAccommodation,
         method: device ? 'kiosk' : 'staff',
         device: device?.label ?? null,
         room,
@@ -375,6 +400,9 @@ export default defineEventHandler(async (event) => {
         check_in_method: device ? 'kiosk' : 'staff',
         check_in_device: device ? device.id : (station?.id ?? null),
         checked_in_by: device ? null : scope.session.user.id,
+        ...(providedAccommodation !== null
+          ? { accommodation_needed: providedAccommodation }
+          : {}),
       },
     )
     if (station) await touchDevice(event, station.id)
