@@ -14,6 +14,12 @@ interface SheetHistoryRow {
   source: string | null
   created_at: string | null
   updated_at: string | null
+  salvation?: number | null
+  sanctification?: number | null
+  baptism_holy_ghost?: number | null
+  healing?: number | null
+  reanointing?: number | null
+  other_count?: number | null
 }
 
 /**
@@ -50,42 +56,107 @@ export default defineEventHandler(async (event) => {
         query: {
           filter: { branch: { _eq: branch } },
           fields:
-            'id,kind,service_date,special_program,special_note,source,created_at,updated_at',
+            'id,kind,service_date,special_program,special_note,source,created_at,updated_at,salvation,sanctification,baptism_holy_ghost,healing,reanointing,other_count',
           sort: '-service_date,-updated_at',
           limit,
         },
       },
     )
     const ids = rows.data.map((r) => String(r.id))
-    let servicesCount = new Map<string, number>()
+    const servicesCount = new Map<string, number>()
+    const totalAttendance = new Map<string, number>()
+    const sessionsBySheet = new Map<string, string[]>()
+    const sessionToSheet = new Map<string, string>()
     if (ids.length > 0) {
       const sessions = await weeklyFetch<{
-        data: Array<{ sheet_id: string | null }>
+        data: Array<{
+          id: string
+          sheet_id: string | null
+          headcount_total: number | null
+        }>
       }>(event, access.token, '/items/attendance_sessions', {
         query: {
           filter: { sheet_id: { _in: ids } },
-          fields: 'sheet_id',
+          fields: 'id,sheet_id,headcount_total',
           limit: -1,
         },
-      }).catch(() => ({ data: [] as Array<{ sheet_id: string | null }> }))
-      servicesCount = new Map<string, number>()
+      }).catch(() => ({
+        data: [] as Array<{
+          id: string
+          sheet_id: string | null
+          headcount_total: number | null
+        }>,
+      }))
       for (const session of sessions.data) {
         if (!session.sheet_id) continue
         const key = String(session.sheet_id)
         servicesCount.set(key, (servicesCount.get(key) ?? 0) + 1)
+        totalAttendance.set(
+          key,
+          (totalAttendance.get(key) ?? 0) + Number(session.headcount_total ?? 0),
+        )
+        const list = sessionsBySheet.get(key) ?? []
+        list.push(String(session.id))
+        sessionsBySheet.set(key, list)
+        sessionToSheet.set(String(session.id), key)
+      }
+    }
+    const newcomersBySheet = new Map<string, number>()
+    const allSessionIds = [...sessionToSheet.keys()]
+    if (allSessionIds.length > 0) {
+      const counts = await weeklyFetch<{
+        data: Array<{
+          session: string | null
+          category: string | null
+          count: number | null
+        }>
+      }>(event, access.token, '/items/attendance_counts', {
+        query: {
+          filter: { session: { _in: allSessionIds }, category: { _eq: 'newcomers' } },
+          fields: 'session,category,count',
+          limit: -1,
+        },
+      }).catch(() => ({
+        data: [] as Array<{
+          session: string | null
+          category: string | null
+          count: number | null
+        }>,
+      }))
+      for (const count of counts.data) {
+        if (!count.session) continue
+        const sheetId = sessionToSheet.get(String(count.session))
+        if (!sheetId) continue
+        newcomersBySheet.set(
+          sheetId,
+          (newcomersBySheet.get(sheetId) ?? 0) + Number(count.count ?? 0),
+        )
       }
     }
     return {
-      data: rows.data.map((row) => ({
-        id: String(row.id),
-        kind: row.kind,
-        service_date: row.service_date,
-        special_program: row.special_program,
-        special_note: row.special_note,
-        source: row.source,
-        services_count: servicesCount.get(String(row.id)) ?? 0,
-        updated_at: row.updated_at,
-      })),
+      data: rows.data.map((row) => {
+        const blessingsTotal =
+          Number(row.salvation ?? 0) +
+          Number(row.sanctification ?? 0) +
+          Number(row.baptism_holy_ghost ?? 0) +
+          Number(row.healing ?? 0) +
+          Number(row.reanointing ?? 0) +
+          Number(row.other_count ?? 0)
+        const key = String(row.id)
+        return {
+          id: key,
+          kind: row.kind,
+          service_date: row.service_date,
+          special_program: row.special_program,
+          special_note: row.special_note,
+          source: row.source,
+          services_count: servicesCount.get(key) ?? 0,
+          total_attendance: totalAttendance.get(key) ?? 0,
+          blessings_total: blessingsTotal,
+          newcomers_total: newcomersBySheet.get(key) ?? 0,
+          updated_at: row.updated_at,
+        }
+      }),
     }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

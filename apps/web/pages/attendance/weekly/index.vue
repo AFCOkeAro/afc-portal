@@ -249,8 +249,8 @@ function defaultServices(k: string): ServiceState[] {
     },
     capability('elementary', 'Elementary Service'),
     capability('devotional_adults', 'Adults Devotional Service'),
-    capability('youth', 'Young People Service', 'Youths', false),
-    capability('revival', 'Evening Revival and Evangelistic Service', 'Children', false),
+    capability('youth', 'Young People Service', 'Youths'),
+    capability('revival', 'Evening Revival and Evangelistic Service', 'Children'),
   ]
 }
 
@@ -536,11 +536,15 @@ interface HistoryRow {
   special_note: string | null
   source: string | null
   services_count: number
+  total_attendance: number
+  blessings_total: number
+  newcomers_total: number
   updated_at: string | null
 }
 const historyRows = ref<HistoryRow[]>([])
 const historyLoading = ref(false)
 const historyError = ref('')
+const lastAttendance = computed<HistoryRow | null>(() => historyRows.value[0] ?? null)
 
 interface RosterPerson {
   id: string
@@ -1249,6 +1253,55 @@ watch(kind, async (next: SheetKind) => {
         :title="saveMessage"
       />
 
+      <UCard v-if="lastAttendance" class="mb-4">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-semibold">Last attendance</h2>
+              <p class="text-xs text-gray-500">
+                {{ formatSheetDate(lastAttendance.service_date) }} ·
+                {{ kindLabel(lastAttendance.kind) }}
+              </p>
+            </div>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              label="Open last sheet"
+              @click="openHistoryRow(lastAttendance)"
+            />
+          </div>
+        </template>
+        <dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+          <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">
+              Total attendance
+            </dt>
+            <dd class="mt-0.5 text-lg font-semibold tabular-nums">
+              {{ lastAttendance.total_attendance }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">Blessings</dt>
+            <dd class="mt-0.5 text-lg font-semibold tabular-nums">
+              {{ lastAttendance.blessings_total }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">Newcomers</dt>
+            <dd class="mt-0.5 text-lg font-semibold tabular-nums">
+              {{ lastAttendance.newcomers_total }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">Services</dt>
+            <dd class="mt-0.5 text-lg font-semibold tabular-nums">
+              {{ lastAttendance.services_count }}
+            </dd>
+          </div>
+        </dl>
+      </UCard>
+
       <UCard class="mb-4">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1283,6 +1336,9 @@ watch(kind, async (next: SheetKind) => {
               >
                 <th class="px-2 py-1.5 font-medium">Date</th>
                 <th class="px-2 py-1.5 font-medium">Sheet</th>
+                <th class="px-2 py-1.5 font-medium">Total</th>
+                <th class="px-2 py-1.5 font-medium">Blessings</th>
+                <th class="px-2 py-1.5 font-medium">Newcomers</th>
                 <th class="px-2 py-1.5 font-medium">Details</th>
                 <th class="px-2 py-1.5 font-medium">Action</th>
               </tr>
@@ -1293,6 +1349,9 @@ watch(kind, async (next: SheetKind) => {
                   {{ formatSheetDate(row.service_date) }}
                 </td>
                 <td class="px-2 py-2">{{ kindLabel(row.kind) }}</td>
+                <td class="px-2 py-2 tabular-nums">{{ row.total_attendance }}</td>
+                <td class="px-2 py-2 tabular-nums">{{ row.blessings_total }}</td>
+                <td class="px-2 py-2 tabular-nums">{{ row.newcomers_total }}</td>
                 <td class="px-2 py-2 text-xs text-gray-500">
                   {{ historyDetail(row) }}
                 </td>

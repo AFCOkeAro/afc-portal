@@ -703,3 +703,71 @@ describe('Telegram /start link button, staff email linking and mini app candidat
     assert.match(mini, /x-telegram-debug/)
   })
 })
+
+describe('Weekly attendance last-attendance summary, submission copies, daily reminders and member youth details', () => {
+  it('weekly attendance history returns totals, blessings and newcomers with last-attendance card', () => {
+    const history = read('apps/web/server/api/attendance/sheets/history.get.ts')
+    assert.match(history, /total_attendance/)
+    assert.match(history, /blessings_total/)
+    assert.match(history, /newcomers_total/)
+    assert.match(history, /attendance_counts/)
+    const page = read('apps/web/pages/attendance/weekly/index.vue')
+    assert.match(page, /Last attendance/)
+    assert.match(page, /lastAttendance/)
+    assert.match(page, /Total attendance/)
+    assert.match(page, /Newcomers/)
+    assert.match(page, /capability\('youth', 'Young People Service', 'Youths'\)/)
+    const nav = read('apps/web/utils/navigation.ts')
+    assert.match(nav, /label: 'Weekly attendance'/)
+    assert.match(
+      read('apps/web/server/utils/attendance-weekly.ts'),
+      /attendance_sheets', 'update'/,
+    )
+  })
+
+  it('attendance and report submissions notify the branch pastor and zonal leaders', () => {
+    const notify = read('apps/web/server/utils/telegram-notify.ts')
+    assert.match(notify, /loadBranchSubmissionAudience/)
+    assert.match(notify, /notifyBranchSubmission/)
+    assert.match(notify, /branch\.pastor/)
+    assert.match(notify, /zoneRes\.data\?\.leader/)
+    assert.match(notify, /youth_officers/)
+    assert.match(notify, /\\\(Zone\\\)\$/)
+    for (const rel of [
+      'apps/web/server/api/attendance/sheets/index.put.ts',
+      'apps/web/server/api/youth/monthly-reports.post.ts',
+      'apps/web/server/api/public/youth-monthly-reports.post.ts',
+      'apps/web/server/api/church-quarterly-reports.post.ts',
+      'apps/web/server/api/public/church-quarterly-reports.post.ts',
+    ]) {
+      assert.match(read(rel), /notifyBranchSubmission/, rel)
+    }
+  })
+
+  it('daily reminders cron covers attendance, youth monthly and quarterly reports', () => {
+    const cron = read('apps/web/server/api/cron/daily-reminders.post.ts')
+    assert.match(cron, /weekly attendance/i)
+    assert.match(cron, /youth monthly report/i)
+    assert.match(cron, /church quarterly report/i)
+    assert.match(cron, /attendance_sheets/)
+    assert.match(cron, /youth_monthly_reports/)
+    assert.match(cron, /church_quarterly_reports/)
+    assert.match(cron, /isLoopback/)
+    assert.match(cron, /dry/)
+    assert.ok(existsSync(path.join(root, 'scripts/ops/afc-daily-reminder-cron.sh')))
+  })
+
+  it('member portal exposes the signed-in member youth details', () => {
+    const me = read('apps/web/server/api/member/me.get.ts')
+    assert.match(me, /youth_profiles/)
+    assert.match(me, /person_milestones/)
+    assert.match(me, /person_previous_branches/)
+    assert.match(me, /youth_profile: youthProfile/)
+    const types = read('apps/web/types/member-profile.ts')
+    assert.match(types, /MemberYouthProfile/)
+    assert.match(types, /youth_profile: MemberYouthProfile \| null/)
+    const page = read('apps/web/pages/member/index.vue')
+    assert.match(page, /Youth details/)
+    assert.match(page, /data\.youth_profile/)
+  })
+})

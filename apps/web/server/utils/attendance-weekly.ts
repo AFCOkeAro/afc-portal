@@ -219,7 +219,11 @@ export function clearBranchCookie(event: H3Event): void {
 export async function resolveWeeklyAccess(event: H3Event): Promise<WeeklyAccess | null> {
   try {
     const scope = await getPortalScope(event)
-    if (can(scope, 'attendance_sessions', 'create')) {
+    if (
+      can(scope, 'attendance_sessions', 'create') ||
+      can(scope, 'attendance_sheets', 'create') ||
+      can(scope, 'attendance_sheets', 'update')
+    ) {
       return {
         via: 'staff',
         scope,

@@ -7,6 +7,7 @@ import {
   throwValidation,
 } from '../../utils/portal'
 import { initiativeToken, sessionPersonProfile } from '../../utils/youth-initiatives'
+import { notifyBranchSubmission } from '../../utils/telegram-notify'
 
 const optional = (max: number) =>
   z
@@ -185,6 +186,19 @@ export default defineEventHandler(async (event) => {
         )
         existingId = String(created.data.id)
       }
+    }
+    if (form.status !== 'draft') {
+      await notifyBranchSubmission(event, {
+        branchId: form.branch,
+        title: 'Youth monthly report submitted',
+        lines: [
+          `Month: ${form.report_month.slice(0, 7)}`,
+          `Youth attendance: ${form.youth_attendance_total}`,
+          `Prayer attendance: ${form.prayer_attendance_total}`,
+          `Souls won: ${form.souls_won}`,
+        ],
+        path: '/youth/monthly-reports',
+      }).catch(() => 0)
     }
     return { data: { id: existingId } }
   } catch (error) {

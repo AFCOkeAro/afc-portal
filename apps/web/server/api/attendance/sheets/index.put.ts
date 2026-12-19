@@ -10,6 +10,7 @@ import {
 } from '../../../utils/attendance-weekly'
 import { assembleWeeklySheet } from './index.get'
 import { throwStoreUnavailable, throwValidation } from '../../../utils/portal'
+import { notifyBranchSubmission } from '../../../utils/telegram-notify'
 
 const SERVICE_BY_KEY = new Map(
   [...WEEKLY_SERVICES, ...CONFERENCE_CENTRE_SERVICES].map((s) => [s.key, s]),
@@ -406,6 +407,63 @@ export default defineEventHandler(async (event) => {
       token,
       `/items/attendance_sheets/${sheetId}`,
     )
+    const rowTotal = (row: {
+      male?: number | null
+      female?: number | null
+      total?: number | null
+    }) => {
+      if (row.male != null || row.female != null)
+        return (row.male ?? 0) + (row.female ?? 0)
+      return row.total ?? 0
+    }
+    const totalAttendance = form.services.reduce(
+      (sum, service) =>
+        service.held === false
+          ? sum
+          : sum +
+            service.rows.reduce(
+              (rowSum, row) =>
+                row.category === 'newcomers' ? rowSum : rowSum + rowTotal(row),
+              0,
+            ),
+      0,
+    )
+    const newcomersTotal = form.services.reduce(
+      (sum, service) =>
+        service.held === false
+          ? sum
+          : sum +
+            service.rows
+              .filter((row) => row.category === 'newcomers')
+              .reduce((rowSum, row) => rowSum + rowTotal(row), 0),
+      0,
+    )
+    const blessingsTotal =
+      Number(form.blessings?.salvation ?? 0) +
+      Number(form.blessings?.sanctification ?? 0) +
+      Number(form.blessings?.baptism_holy_ghost ?? 0) +
+      Number(form.blessings?.healing ?? 0) +
+      Number(form.blessings?.reanointing ?? 0) +
+      Number(form.blessings?.other_count ?? 0)
+    const kindLabel =
+      form.kind === 'bible_study'
+        ? 'Bible Study'
+        : form.kind === 'special'
+          ? 'Special program'
+          : form.kind === 'conference_centre'
+            ? 'Conference centre'
+            : 'Sunday'
+    await notifyBranchSubmission(event, {
+      branchId: form.branch,
+      title: `${kindLabel} attendance submitted`,
+      lines: [
+        `Date: ${form.service_date}`,
+        `Total attendance: ${totalAttendance}`,
+        `Blessings: ${blessingsTotal}`,
+        `Newcomers: ${newcomersTotal}`,
+      ],
+      path: `/attendance/weekly?branch=${form.branch}&date=${form.service_date}&kind=${form.kind}`,
+    }).catch(() => 0)
     return { data: await assembleWeeklySheet(event, access, fresh.data) }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
