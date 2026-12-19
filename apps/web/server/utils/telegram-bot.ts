@@ -1,4 +1,10 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import {
+  createHash,
+  createHmac,
+  createPublicKey,
+  timingSafeEqual,
+  verify as verifySignature,
+} from 'node:crypto'
 import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
 import { directusAdminToken } from './directus-admin'
@@ -113,6 +119,63 @@ export async function sendTelegramChatMessage(
   }
 }
 
+function telegramRawCheckString(initData: string, dropSignature: boolean): string {
+  const pairs: Array<[string, string]> = []
+  for (const part of initData.split('&')) {
+    if (!part) continue
+    const eq = part.indexOf('=')
+    const rawKey = eq === -1 ? part : part.slice(0, eq)
+    const rawValue = eq === -1 ? '' : part.slice(eq + 1)
+    let key = rawKey
+    try {
+      key = decodeURIComponent(rawKey)
+    } catch {
+      // keep raw key
+    }
+    if (key === 'hash') continue
+    if (dropSignature && key === 'signature') continue
+    pairs.push([key, rawValue])
+  }
+  return pairs
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, value]) => `${key}=${value}`)
+    .join('\n')
+}
+
+function telegramSignatureValid(
+  token: string,
+  checkString: string,
+  signature: string,
+): boolean {
+  const botId = token.split(':')[0] ?? ''
+  if (!botId || !signature) return false
+  const message = Buffer.from(`${botId}:WebAppData\n${checkString}`)
+  let sig: Buffer
+  try {
+    sig = Buffer.from(signature.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
+  } catch {
+    return false
+  }
+  const publicKeys = [
+    'e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d',
+    '40055058a4ee38156a06562e52eece92a771bcd8346a8c4615cb7376eddf72ec',
+  ]
+  const spkiPrefix = Buffer.from('302a300506032b6570032100', 'hex')
+  for (const hex of publicKeys) {
+    try {
+      const key = createPublicKey({
+        key: Buffer.concat([spkiPrefix, Buffer.from(hex, 'hex')]),
+        format: 'der',
+        type: 'spki',
+      })
+      if (verifySignature(null, message, key, sig)) return true
+    } catch {
+      // Try next key.
+    }
+  }
+  return false
+}
+
 export function verifyTelegramInitData(
   token: string,
   rawInitData: string,
@@ -124,21 +187,17 @@ export function verifyTelegramInitData(
   if (!token || !rawInitData) return { ok: false, error: 'Missing Telegram init data' }
   let initData = rawInitData.trim()
   if (initData.startsWith('?')) initData = initData.slice(1)
-  // A URL-hash fallback may be URL-encoded as a whole; decode once when the
-  // hash key is still percent-encoded.
   if (!initData.includes('hash=') && /%3D/i.test(initData)) {
     try {
       const decoded = decodeURIComponent(initData)
       if (decoded.includes('hash=')) initData = decoded
     } catch {
-      // Fall through to URLSearchParams below.
+      // Fall through.
     }
   }
   const params = new URLSearchParams(initData)
   const hash = (params.get('hash') ?? '').trim().toLowerCase()
-  if (!/^[0-9a-f]{64}$/.test(hash)) {
-    return { ok: false, error: 'Missing or malformed Telegram hash' }
-  }
+  const signature = (params.get('signature') ?? '').trim()
   const entries = [...params.entries()].filter(([key]) => key !== 'hash')
   const sortEntries = (list: Array<[string, string]>) =>
     [...list]
@@ -149,16 +208,36 @@ export function verifyTelegramInitData(
   const expectedFor = (checkString: string) =>
     createHmac('sha256', secretKey).update(checkString).digest('hex')
   const matches = (expected: string) => {
+    if (!/^[0-9a-f]{64}$/.test(hash)) return false
     const a = Buffer.from(hash, 'hex')
     const b = Buffer.from(expected, 'hex')
     return a.length === b.length && timingSafeEqual(a, b)
   }
-  const withSignature = expectedFor(sortEntries(entries))
-  const withoutSignature = expectedFor(
-    sortEntries(entries.filter(([key]) => key !== 'signature')),
-  )
-  if (!matches(withSignature) && !matches(withoutSignature)) {
-    return { ok: false, error: 'Invalid Telegram signature' }
+  let valid = false
+  if (/^[0-9a-f]{64}$/.test(hash)) {
+    valid =
+      matches(expectedFor(sortEntries(entries))) ||
+      matches(expectedFor(sortEntries(entries.filter(([key]) => key !== 'signature')))) ||
+      matches(expectedFor(telegramRawCheckString(initData, false))) ||
+      matches(expectedFor(telegramRawCheckString(initData, true)))
+  }
+  if (!valid && signature) {
+    valid =
+      telegramSignatureValid(
+        token,
+        sortEntries(entries.filter(([key]) => key !== 'signature')),
+        signature,
+      ) || telegramSignatureValid(token, sortEntries(entries), signature)
+  }
+  if (!valid) {
+    return {
+      ok: false,
+      error: signature
+        ? 'Invalid Telegram signature'
+        : hash
+          ? 'Invalid Telegram hash'
+          : 'Missing Telegram hash or signature',
+    }
   }
   const authDate = Number(params.get('auth_date') ?? 0)
   if (Number.isFinite(authDate) && authDate > 0) {

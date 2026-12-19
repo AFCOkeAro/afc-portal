@@ -28,10 +28,24 @@ export default defineEventHandler(async (event) => {
   const initData = String(getHeader(event, 'x-telegram-init-data') ?? '')
   const verified = verifyTelegramInitData(cfg.token, initData)
   if (!verified.ok || !verified.user) {
+    let keys: string[]
+    try {
+      keys = [...new URLSearchParams(initData).keys()]
+    } catch {
+      keys = []
+    }
+    console.warn('[telegram-mini] rejected initData', {
+      error: verified.error,
+      length: initData.length,
+      keys,
+      hasSignature: keys.includes('signature'),
+      hasHash: keys.includes('hash'),
+      percentEncoded: /%3D/i.test(initData) && !initData.includes('hash='),
+    })
     throw createError({
       statusCode: 401,
       statusMessage: verified.error ?? 'Open this mini app from Telegram',
-      data: { code: 'invalid_telegram_init_data' },
+      data: { code: 'invalid_telegram_init_data', reason: verified.error },
     })
   }
   const token = await telegramBotServerToken(event)

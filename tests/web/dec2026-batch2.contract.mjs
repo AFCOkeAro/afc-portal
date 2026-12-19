@@ -544,10 +544,21 @@ describe('Telegram bot menu, mini app copy and group leadership alerts', () => {
     assert.match(page, /Area Admin Officer/)
   })
 
+  it('Telegram initData supports HMAC variants and Ed25519 signature fallback', () => {
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.match(bot, /telegramRawCheckString/)
+    assert.match(bot, /telegramSignatureValid/)
+    assert.match(bot, /e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d/)
+    assert.match(
+      read('apps/web/server/api/telegram/mini.get.ts'),
+      /telegram-mini\] rejected/,
+    )
+  })
+
   it('Telegram initData accepts signature variants', () => {
     const bot = read('apps/web/server/utils/telegram-bot.ts')
-    assert.match(bot, /withSignature/)
-    assert.match(bot, /withoutSignature/)
+    assert.match(bot, /dropSignature/)
+    assert.match(bot, /telegramSignatureValid/)
     assert.match(bot, /signature/)
   })
 

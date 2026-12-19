@@ -191,10 +191,15 @@ onMounted(async () => {
     })
     data.value = res.data
   } catch (cause) {
+    const err = cause as {
+      message?: string
+      data?: { statusMessage?: string; data?: { reason?: string } }
+    }
     errorMessage.value =
-      cause instanceof Error
-        ? cause.message
-        : 'Could not load the mini app. Reopen it from Telegram.'
+      err.data?.data?.reason ??
+      err.data?.statusMessage ??
+      err.message ??
+      'Could not load the mini app. Reopen it from Telegram.'
   } finally {
     loading.value = false
   }
