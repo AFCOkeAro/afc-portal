@@ -112,41 +112,28 @@ describe('minutes edit — shared MinutesBodyEditor (AFC-912)', () => {
     assert.doesNotThrow(() => read(EDITOR), `${EDITOR} exists`)
   })
 
-  it('carries the whole renderer toolbar set', () => {
+  it('carries the rich editor controls and inline marks', () => {
     const src = codeOf(EDITOR)
-    for (const mark of [
-      "'**', '**'",
-      "'*', '*'",
-      "'++', '++'",
-      "'~~', '~~'",
-      "'# '",
-      "'## '",
-      "'### '",
-      "'- '",
-      "'1. '",
-      "'> '",
-      "'`', '`'",
-    ]) {
-      assert.ok(src.includes(mark), `toolbar inserts ${mark}`)
-    }
-    assert.match(src, /insertTable/, 'toolbar inserts tables')
-    assert.match(src, /insertLink/, 'toolbar inserts links')
-    assert.match(src, /role="toolbar"/, 'toolbar is labelled for AT')
+    assert.match(src, /contenteditable="true"/)
+    assert.match(src, /function undo/)
+    assert.match(src, /function redo/)
+    assert.match(src, /richToMarkdown/)
+    assert.match(src, /withInline/)
+    assert.match(src, /Show saved markdown/)
   })
 
-  it('toggles through an explicit Raw | Preview segmented control', () => {
+  it('keeps a single rich surface with saved markdown view', () => {
     const src = codeOf(EDITOR)
-    assert.match(src, /label="Raw"/, 'Raw segment present')
-    assert.match(src, /label="Preview"/, 'Preview segment present')
-    assert.match(src, /role="group"/, 'segments grouped as one control')
-    assert.match(src, /aria-pressed/, 'active segment is exposed')
+    assert.match(src, /contenteditable="true"/)
+    assert.match(src, /Show saved markdown/)
+    assert.doesNotMatch(src, /MODES/)
   })
 
-  it('previews through the shared XSS-safe renderer, never raw HTML', () => {
+  it('renders through the shared XSS-safe renderer, never raw HTML', () => {
     const src = codeOf(EDITOR)
-    assert.match(src, /renderMarkdownSafe\(props\.modelValue\)/, 'safe preview')
-    assert.match(src, /v-html="previewHtml"/, 'preview binds the rendered HTML')
-    assert.doesNotMatch(src, /v-html="modelValue"/, 'never renders the raw source')
+    assert.match(src, /renderMarkdownSafe\(props\.modelValue/)
+    assert.match(src, /richRef\.value\.innerHTML/)
+    assert.doesNotMatch(src, /v-html="modelValue"/)
   })
 
   it('is a controlled input: v-model in, update out, no store access', () => {

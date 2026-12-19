@@ -11,11 +11,11 @@ function codeOf(rel) {
 }
 
 describe('post-login redirect stays same-origin', () => {
-  it('rejects absolute and protocol-relative redirect targets', () => {
-    const src = codeOf('apps/web/middleware/auth.global.ts')
-    assert.match(src, /startsWith\('\/'\)/)
-    assert.match(src, /!requested\.startsWith\('\/\/'\)/)
-    assert.doesNotMatch(src, /typeof to\.query\.redirect === 'string'\s*\n?\s*\? to\.query\.redirect/)
+  it('never replays an untrusted redirect query after login or logout', () => {
+    const auth = codeOf('apps/web/middleware/auth.global.ts')
+    const useAuth = codeOf('apps/web/composables/useAuth.ts')
+    assert.doesNotMatch(auth, /to\.query\.redirect/)
+    assert.match(useAuth, /navigateTo\('\/login', \{ replace: true \}\)/)
   })
 })
 
@@ -25,7 +25,7 @@ describe('new tabs never inherit opener', () => {
     'apps/web/pages/funerals/[id].vue',
     'apps/web/pages/marriage-cases/[id].vue',
     'apps/web/pages/events/[id].vue',
-    'apps/web/pages/attendance/report.vue',
+    'apps/web/components/AttendanceReportView.vue',
     'apps/web/components/ResourceLibrary.vue',
   ]) {
     it(`${page} marks every _blank link noopener`, () => {

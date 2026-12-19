@@ -123,7 +123,7 @@ describe('rich editor: undo/redo, single rich mode', () => {
 
 describe('time-off rework: shared table, searchable, decision-visible', () => {
   it('requests and approvals share columns incl. requester search', () => {
-    const src = codeOf('apps/web/pages/time-off.vue')
+    const src = codeOf('apps/web/pages/leave.vue')
     assert.match(src, /requestSearch/)
     assert.match(src, /filteredRequests/)
     assert.match(src, /filteredApprovals/)
@@ -131,7 +131,7 @@ describe('time-off rework: shared table, searchable, decision-visible', () => {
 
   it('layout widens: filters in one row', () => {
     assert.match(
-      codeOf('apps/web/pages/time-off.vue'),
+      codeOf('apps/web/pages/leave.vue'),
       /lg:grid-cols-\[220px_220px_1fr_auto\]/,
     )
   })

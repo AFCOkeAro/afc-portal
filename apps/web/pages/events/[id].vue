@@ -9227,6 +9227,7 @@ watch(
               label="XLSX"
               :to="`/api/events/${id}/finance-report?format=xlsx`"
               target="_blank"
+              rel="noopener"
             />
             <UButton
               size="sm"
@@ -9236,6 +9237,7 @@ watch(
               label="DOC"
               :to="`/api/events/${id}/finance-report?format=doc`"
               target="_blank"
+              rel="noopener"
             />
             <UButton
               size="sm"
@@ -9245,6 +9247,7 @@ watch(
               label="PDF"
               :to="`/api/events/${id}/finance-report?format=pdf`"
               target="_blank"
+              rel="noopener"
             />
           </span>
         </div>

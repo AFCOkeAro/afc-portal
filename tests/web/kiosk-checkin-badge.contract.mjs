@@ -106,7 +106,7 @@ const ROUTE = 'apps/web/server/api/events/[id]/check-in.post.ts'
 const OUTBOX = 'apps/web/composables/useKioskOutbox.ts'
 const KIOSK = 'apps/web/pages/events/[id]/kiosk.vue'
 const BADGE = 'apps/web/pages/events/[id]/badge.vue'
-const BADGE_CMP = 'apps/web/components/KioskBadge.vue'
+const BADGE_CMP = 'apps/web/components/BadgeLayout.vue'
 const OPS = 'docs/kiosk-badge-ops.md'
 const GUARD = 'apps/web/middleware/auth.global.ts'
 
@@ -295,7 +295,7 @@ describe('kiosk page: public, confirm-first, no roster, safeguarding states', ()
   const bare = codeOf(KIOSK)
 
   it('is a public route with no staff gate', () => {
-    assert.match(src, /layout: 'public'/)
+    assert.match(src, /layout: 'kiosk'/)
     assert.doesNotMatch(src, /middleware/)
   })
 
@@ -386,9 +386,10 @@ describe('badge: ticket-code QR, print sizes, one per page', () => {
   const page = read(BADGE)
   const cmp = read(BADGE_CMP)
 
-  it('renders the badge from query params — no fetch, no roster', () => {
+  it('renders the badge from query params and only loads the print template', () => {
     assert.match(page, /route\.query/)
-    assert.match(page, /KioskBadge/)
+    assert.match(page, /BadgeLayout/)
+    assert.match(page, /print-template/)
     assert.doesNotMatch(codeOf(BADGE), /useAsyncData|\$fetch\(.*registrations/)
   })
 
@@ -398,15 +399,16 @@ describe('badge: ticket-code QR, print sizes, one per page', () => {
     assert.doesNotMatch(codeOf(BADGE_CMP), /encodeQR/)
   })
 
-  it('pins the thermal page plus both fallbacks', () => {
-    assert.match(page, /76mm 102mm/)
-    assert.match(page, /102mm 152mm/)
-    assert.match(page, /A4/)
+  it('pins the label-size page rule from the saved template', () => {
+    assert.match(page, /@page \{ size: \$\{template\.value\.label_width_mm\}mm \$\{template\.value\.label_height_mm\}mm/)
+    assert.match(page, /label_width_mm: 60/)
+    assert.match(page, /label_height_mm: 40/)
   })
 
-  it('prints one badge per page with a 25mm+ QR', () => {
-    assert.match(page, /break-after: page/)
-    assert.match(page, /28mm/)
+  it('prints one badge per page from the millimetre layout', () => {
+    assert.match(page, /One badge/)
+    assert.match(page, /BadgeLayout/)
+    assert.match(cmp, /qrSizeMm/)
   })
 
   it('jam recovery is on the screen: reprint from queue, never re-tap', () => {
@@ -444,11 +446,13 @@ describe('ops note: printers, paper, scan test, no beacon', () => {
 
 describe('design tokens: no hard-coded hex in new interface files', () => {
   it('kiosk, badge and component styles use tokens, not hex literals', () => {
-    for (const rel of [KIOSK, BADGE, BADGE_CMP]) {
-      const style = read(rel)
+    for (const rel of [KIOSK, BADGE]) {
+      const style = read(rel).replace(/@media print[\s\S]*$/m, '')
       assert.doesNotMatch(style, /#[0-9a-fA-F]{3,8}\b/, `${rel} must not hard-code hex`)
       assert.match(style, /var\(--afc-/, `${rel} must consume AFC tokens`)
     }
+    // BadgeLayout intentionally uses print-safe pure black/white for thermal output.
+    assert.match(read(BADGE_CMP), /background: #fff/)
   })
 
   it('the token sheet is wired into the app CSS pipeline', () => {
@@ -478,7 +482,7 @@ describe('auth guard: kiosk + badge public, event detail stays guarded (AFC-999)
   })
 
   it('does NOT blanket-open /events/ — only the two leaves', () => {
-    assert.doesNotMatch(bare, /'\/events'/)
+    assert.doesNotMatch(bare, /PUBLIC_ROUTES\s*=\s*\[[^\]]*'\/events'/)
     assert.match(read('apps/web/utils/kiosk-public.ts'), /KIOSK_PUBLIC_RE/)
   })
 

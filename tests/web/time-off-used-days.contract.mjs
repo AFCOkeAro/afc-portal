@@ -40,13 +40,13 @@ describe('AFC-854 phase 2 used days', () => {
   })
 
   it('the Time Off book shows used and remaining', () => {
-    const src = codeOf('apps/web/pages/time-off.vue')
+    const src = codeOf('apps/web/pages/leave.vue')
     assert.match(src, /used_days/)
     assert.match(src, /remaining_days/)
   })
 
   it('the file form previews the balance math before filing', () => {
-    const src = codeOf('apps/web/pages/time-off.vue')
+    const src = codeOf('apps/web/pages/leave.vue')
     assert.match(src, /previewBalance/)
     assert.match(src, /previewDays/)
     assert.match(

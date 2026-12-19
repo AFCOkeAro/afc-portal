@@ -13,7 +13,7 @@ function codeOf(rel) {
 const GROUP_DASHBOARDS = {
   office: 'apps/web/pages/office/dashboard.vue',
   family: 'apps/web/pages/family/dashboard.vue',
-  finance: 'apps/web/pages/finance/dashboard.vue',
+  finance: 'apps/web/pages/finance/index.vue',
   outreach: 'apps/web/pages/outreach/dashboard.vue',
   welfare: 'apps/web/pages/welfare/dashboard.vue',
   worship: 'apps/web/pages/worship/dashboard.vue',
@@ -61,8 +61,20 @@ describe('section hubs (every sidebar group works like PEOPLE)', () => {
       assert.ok(existsSync(path.join(root, page)), `${page} exists`)
       const src = codeOf(page)
       assert.match(src, /PageHeader/, `${page} has a header`)
-      assert.match(src, new RegExp(`group="${group}"`), `${page} marks its hub`)
-      assert.match(src, /api\.get/, `${page} reads live endpoints`)
+      if (group === 'youth') {
+        assert.match(src, /YouthHubTabs/, `${page} marks its hub`)
+      } else {
+        assert.match(src, new RegExp(`group="${group}"`), `${page} marks its hub`)
+      }
+      if (group === 'finance') {
+        assert.match(
+          codeOf('apps/web/components/FinanceDashboardView.vue'),
+          /api\.get/,
+          `${page} reads live endpoints`,
+        )
+      } else {
+        assert.match(src, /api\.get/, `${page} reads live endpoints`)
+      }
       assert.match(src, /definePageMeta/, `${page} is staff-gated`)
     })
   }
@@ -81,13 +93,13 @@ describe('section hub tabs on list pages', () => {
     ['apps/web/pages/tasks/index.vue', 'office', '/tasks'],
     ['apps/web/pages/marriage/index.vue', 'family', '/marriage'],
     ['apps/web/pages/funerals/index.vue', 'family', '/funerals'],
-    ['apps/web/pages/finance/records/index.vue', 'finance', '/finance/records'],
+    ['apps/web/pages/finance/index.vue', 'finance', '/finance'],
     ['apps/web/pages/avs.vue', 'outreach', '/avs'],
     ['apps/web/pages/visitors/index.vue', 'welfare', '/visitors'],
     ['apps/web/pages/welfare/index.vue', 'welfare', '/welfare'],
     ['apps/web/pages/sunday-school/index.vue', 'worship', '/sunday-school'],
     ['apps/web/pages/blessings/index.vue', 'worship', '/blessings'],
-    ['apps/web/pages/campus/index.vue', 'youth', '/campus'],
+    ['apps/web/pages/campus/attendance.vue', 'youth', '/campus'],
     ['apps/web/pages/youth/index.vue', 'youth', '/youth'],
     ['apps/web/pages/events/index.vue', 'events', '/events'],
     ['apps/web/pages/services/index.vue', 'worship', '/services'],
@@ -97,12 +109,16 @@ describe('section hub tabs on list pages', () => {
   ]) {
     it(`${page} sits under its hub tab`, () => {
       const src = codeOf(page)
-      assert.match(
-        src,
-        new RegExp(
-          `<SectionHubTabs group="${group}" active="${active.replaceAll('/', '\\/')}"`,
-        ),
-      )
+      if (group === 'youth') {
+        assert.match(src, /<YouthHubTabs/)
+      } else {
+        assert.match(
+          src,
+          new RegExp(
+            `<SectionHubTabs group="${group}" active="${active.replaceAll('/', '\\/')}"`,
+          ),
+        )
+      }
     })
   }
 

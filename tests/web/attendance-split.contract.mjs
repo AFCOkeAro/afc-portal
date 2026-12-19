@@ -41,7 +41,7 @@ const csvRoute = read('apps/web/server/api/attendance/report.csv.get.ts')
 const captureRoute = read('apps/web/server/api/attendance/capture.post.ts')
 const definitionsRoute = read('apps/web/server/api/attendance/service-types.get.ts')
 const form = read('apps/web/components/AttendanceFormModal.vue')
-const page = read('apps/web/pages/attendance/report.vue')
+const page = read('apps/web/components/AttendanceReportView.vue')
 
 describe('report query contract (US-A3)', () => {
   it('validates the query with attendanceReportQuerySchema', () => {
@@ -221,7 +221,7 @@ describe('report page convergence (US-A2..A4)', () => {
     assert.match(page, /row\.male/)
     assert.match(page, /row\.female/)
     assert.match(page, /row\.category/)
-    assert.match(page, /Prior year:/)
+    assert.match(page, /Prior year/)
   })
 
   it('exports the same filtered aggregate as CSV', () => {

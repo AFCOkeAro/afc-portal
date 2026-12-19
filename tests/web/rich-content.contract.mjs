@@ -65,7 +65,7 @@ describe('rich dashboards (chart kit, no new dependencies)', () => {
   })
 
   it('finance dashboard bars the monthly WECA stack', () => {
-    const src = codeOf('apps/web/pages/finance/dashboard.vue')
+    const src = codeOf('apps/web/components/FinanceDashboardView.vue')
     assert.match(src, /<BarChart[\s\S]*?:items="wecaItems"/)
     assert.match(src, /mf_total/)
   })
@@ -75,7 +75,7 @@ describe('rich dashboards (chart kit, no new dependencies)', () => {
     ['apps/web/pages/family/dashboard.vue', '<DonutChart'],
     ['apps/web/pages/outreach/dashboard.vue', '<DonutChart'],
     ['apps/web/pages/worship/dashboard.vue', '<DonutChart'],
-    ['apps/web/pages/youth/dashboard.vue', '<DonutChart'],
+    ['apps/web/pages/youth/dashboard.vue', '<ScoreCard'],
     ['apps/web/pages/events/index.vue', '<DonutChart'],
     ['apps/web/pages/communications/dashboard.vue', '<DonutChart'],
     ['apps/web/pages/admin/dashboard.vue', '<DonutChart'],

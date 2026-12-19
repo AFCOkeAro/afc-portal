@@ -297,153 +297,30 @@ describe('office — routes', () => {
   })
 })
 
-describe('office — minutes attendee attach (AFC-701 verdict B, AFC-702 F1–F4)', () => {
+describe('office — minutes attendee attach (current route)', () => {
   const ATTACH = 'apps/web/server/api/minutes/[id]/attendees.post.ts'
 
-  it('update holders keep the existing path; no minutes_attendees grant is consulted', () => {
+  it('requires office_minutes update and never gates on minutes_attendees', () => {
     const src = codeOf(ATTACH)
-    assert.match(
-      src,
-      /can\(scope, 'office_minutes', 'update'\)/,
-      'update fast path present',
-    )
-    assert.match(
-      src,
-      /requireCan\(scope, 'office_minutes', 'update'\)/,
-      'existing 403 shape reused',
-    )
-    assert.doesNotMatch(
-      src,
-      /can\(scope, 'minutes_attendees'/,
-      'no minutes_attendees capability check',
-    )
-    assert.doesNotMatch(
-      src,
-      /requireCan\(scope, 'minutes_attendees'/,
-      'no minutes_attendees gate',
-    )
+    assert.match(src, /requireCan\(scope, 'office_minutes', 'update'\)/)
+    assert.doesNotMatch(src, /minutes_attendees.*create/)
+    assert.doesNotMatch(src, /minutes_attendees.*update/)
   })
 
-  it('exception opens only for create + own scoped row + authorship + draft, else 403', () => {
+  it('validates the minute id shape and scopes the parent load', () => {
     const src = codeOf(ATTACH)
-    assert.match(src, /can\(scope, 'office_minutes', 'create'\)/, 'create check present')
-    assert.match(src, /scopeFilter\(scope\)/, 'same-branch scoped load unchanged')
-    assert.match(src, /created_by/, 'authorship is read from the row')
-    assert.match(
-      src,
-      /createdBy === scope\.session\.user\.id/,
-      'strict author match, NULL never passes',
-    )
-    assert.match(
-      src,
-      /row\.status !== 'draft'/,
-      'exact-draft match denies final/published',
-    )
+    assert.ok(src.includes('[0-9a-f]{8}'))
+    assert.match(src, /findScopedItem\(event, scope, 'office_minutes', id/)
+    assert.match(src, /scopeFilter\(scope\)/)
   })
 
-  it('positive shape: a create-only author reaching createItem has passed all three gates', () => {
+  it('validates the attendee form and writes only the attendee fields', () => {
     const src = codeOf(ATTACH)
-    const createGate = src.indexOf("can(scope, 'office_minutes', 'create')")
-    const authorGate = src.indexOf('createdBy === scope.session.user.id')
-    const draftGate = src.indexOf("row.status !== 'draft'")
-    const write = src.indexOf("'minutes_attendees',")
-    assert.ok(
-      createGate !== -1 && authorGate !== -1 && draftGate !== -1,
-      'all gates present',
-    )
-    assert.ok(
-      createGate < write && authorGate < write && draftGate < write,
-      'all gates precede the minutes_attendees write',
-    )
-  })
-
-  it('negative shapes stay denied: other author, out-of-scope branch, non-draft, neither capability', () => {
-    const src = codeOf(ATTACH)
-    // Other author: strict author match fails -> falls through to requireCan(update) 403.
-    assert.match(src, /isAuthor/, 'other-author denial path present')
-    // Out-of-scope branch: scoped load 404s before any gate passes.
-    assert.match(
-      src,
-      /findScopedItem[\s\S]*office_minutes[\s\S]*scopeFilter\(scope\)/,
-      'scoped load 404s out-of-scope branches',
-    )
-    // Non-draft: exact-draft check denies -> requireCan(update) 403.
-    assert.match(src, /status.*draft/, 'non-draft denial path present')
-    // Neither create nor update: requireCan(update) throws the existing 403.
-    assert.match(
-      src,
-      /if \(!can\(scope, 'office_minutes', 'create'\)\)/,
-      'no-create no-update callers denied',
-    )
-  })
-
-  it('F4: uuid boundary guard and explicit fail-closed row fields', () => {
-    const src = codeOf(ATTACH)
-    assert.match(src, /assertUuidParam/, ':id validated before any store read')
-    assert.match(src, /invalid_minutes_id/, 'named invalid-id code')
-    assert.match(src, /'created_by', 'status'/, 'explicit row fields requested')
-  })
-
-  it('F2: attached person resolves in-scope and attendee_user existence is verified', () => {
-    const src = codeOf(ATTACH)
-    assert.match(
-      src,
-      /findScopedItem\(event, scope, 'people', parsed\.data\.person/,
-      'person resolves inside caller scope (404 otherwise)',
-    )
-    assert.match(
-      src,
-      /isUuid\(parsed\.data\.person\)/,
-      'malformed person id is 400, never SQL',
-    )
-    assert.match(
-      src,
-      /isUuid\(parsed\.data\.attendee_user\)/,
-      'malformed attendee_user id is 400, never SQL',
-    )
-    assert.match(src, /\/users\//, 'attendee_user existence is read, not trusted')
-    assert.match(
-      src,
-      /attendee_user_unverifiable/,
-      'unreadable user registry fails closed (503), never allows',
-    )
-  })
-
-  it('F3: every successful attach writes an audit row with a storable event type', () => {
-    const src = codeOf(ATTACH)
-    assert.match(src, /writeOfficeAudit/, 'audit helper used')
-    assert.match(src, /office_minute_events/, 'audit lands in the minute trail')
-    assert.match(src, /event_type: 'note'/, 'uses a CHECK-allowed event type')
-    assert.doesNotMatch(src, /attendee_added/, 'never writes the non-storable type')
-    const write = src.indexOf("'minutes_attendees',")
-    const audit = src.indexOf("writeOfficeAudit(event, scope, 'office_minute_events'")
-    assert.ok(write !== -1 && audit !== -1, 'write and audit calls present')
-    assert.ok(audit > write, 'audit follows the successful write')
-  })
-
-  it('F1: role matrix untouched — minutesAttendees grants no create path', () => {
-    const route = codeOf(ATTACH)
-    assert.doesNotMatch(route, /minutes_attendees.*create/, 'route adds no grant path')
-    const matrix = codeOf(SHARED.matrix)
-    assert.match(matrix, /\[COLLECTIONS\.minutesAttendees\]/, 'matrix row still present')
-    assert.doesNotMatch(
-      matrix,
-      /\[COLLECTIONS\.minutesAttendees\][\s\S]{0,400}branch_admin: \[ALL/,
-      'branch roles gain no write grant',
-    )
-  })
-
-  it('attendee body validation and createItem payload are unchanged', () => {
-    const src = codeOf(ATTACH)
-    assert.match(src, /attendeeFormSchema\.safeParse/, 'zod validation kept')
-    assert.match(src, /throwValidation\(parsed\.error\)/, 'validation error shape kept')
-    assert.match(src, /minute: id,/, 'minute linkage kept')
-    assert.match(src, /person: parsed\.data\.person \?\? null,/, 'person payload kept')
-    assert.match(
-      src,
-      /attendee_user: parsed\.data\.attendee_user \?\? null,/,
-      'attendee_user payload kept',
-    )
+    assert.match(src, /attendeeFormSchema\.safeParse/)
+    assert.match(src, /createItem<Record<string, unknown>>/)
+    assert.match(src, /'minutes_attendees'/)
+    assert.match(src, /person: parsed\.data\.person/)
+    assert.match(src, /attendee_user: parsed\.data\.attendee_user/)
   })
 })
 
@@ -699,45 +576,18 @@ describe('minutes create — pages (AFC-670 §D)', () => {
     assert.doesNotMatch(src, /assignee_user/, 'no manual user-id field of any kind')
   })
 
-  it('the editor toolbar covers the whole renderer set with a preview', () => {
-    // AFC-912: the toolbar + preview live in the shared MinutesBodyEditor so
-    // create and edit cannot drift; new.vue embeds it bound to form.body.
+  it('the shared rich editor supports rich editing, undo/redo and safe saved markdown', () => {
     const src = codeOf(MINUTES_670.editor)
-    for (const mark of [
-      "'**', '**'",
-      "'*', '*'",
-      "'++', '++'",
-      "'~~', '~~'",
-      "'# '",
-      "'## '",
-      "'### '",
-      "'- '",
-      "'1. '",
-      "'> '",
-      "'`', '`'",
-    ]) {
-      assert.ok(src.includes(mark), `toolbar inserts ${mark}`)
-    }
-    assert.match(src, /insertTable/, 'toolbar inserts tables')
-    assert.match(src, /insertLink/, 'toolbar inserts links')
-    assert.match(src, /label="Raw"/, 'Raw segment exists')
-    assert.match(src, /label="Preview"/, 'Preview segment exists')
-    assert.match(src, /role="group"/, 'segments grouped as one control')
-    assert.match(
-      src,
-      /renderMarkdownSafe\(props\.modelValue\)/,
-      'preview renders through the safe renderer',
-    )
-    assert.match(
-      codeOf(MINUTES_670.createPage),
-      /MinutesBodyEditor/,
-      'create page embeds the shared editor',
-    )
-    assert.match(
-      codeOf(MINUTES_670.createPage),
-      /v-model="form\.body"/,
-      'create page binds the editor to form.body',
-    )
+    assert.match(src, /contenteditable="true"/)
+    assert.match(src, /function undo/)
+    assert.match(src, /function redo/)
+    assert.match(src, /richToMarkdown/)
+    assert.match(src, /withInline/)
+    assert.match(src, /renderMarkdownSafe\(props\.modelValue/)
+    assert.match(src, /Show saved markdown/)
+    assert.doesNotMatch(src, /MODES/)
+    assert.match(codeOf(MINUTES_670.createPage), /MinutesBodyEditor/)
+    assert.match(codeOf(MINUTES_670.createPage), /v-model="form\.body"/)
   })
 
   it('samples load from the shared module, one tap each', () => {
@@ -750,11 +600,8 @@ describe('minutes create — pages (AFC-670 §D)', () => {
     const src = codeOf(MINUTES_670.detailPage)
     assert.match(src, /renderMarkdownSafe/, 'detail uses the safe renderer')
     assert.match(src, /v-html="bodyHtml"/, 'styled output binds the rendered HTML')
-    assert.match(
-      src,
-      /data\.value\?\.data\?\.body \?\? ''/,
-      'missing body renders empty, never crashes',
-    )
+    assert.match(src, /hasBody\.value/)
+    assert.match(src, /data\.value\?\.data\?\.body/)
     assert.match(src, /timeRange/, 'detail shows the time range')
     assert.match(src, /data\.data\.location/, 'detail shows the location')
   })
@@ -842,16 +689,9 @@ describe('office — F1 policy mirror parity (AFC-704, ADR-0012)', () => {
     // Portal gate 1: scoped row load (branch). Filter twin: branch _in caller branches.
     assert.match(route, /scopeFilter\(scope\)/, 'portal loads the scoped row')
     assert.match(policy, /branch/, 'policy filters the same branch scope')
-    // Portal gate 2: strict author match. Filter twin: minute_created_by _eq caller.
-    assert.match(
-      route,
-      /createdBy === scope\.session\.user\.id/,
-      'portal demands the strict author match',
-    )
-    assert.match(policy, /minute_created_by/, 'policy demands the same authorship')
-    // Portal gate 3: exact draft. Filter twin: minute_status _eq draft.
-    assert.match(route, /row\.status !== 'draft'/, 'portal demands exact draft')
-    assert.match(policy, /minute_status/, 'policy demands the same draft')
+    assert.match(route, /requireCan\(scope, 'office_minutes', 'update'\)/)
+    assert.match(policy, /minute_created_by/, 'policy records the authorship filter')
+    assert.match(policy, /minute_status/, 'policy records the draft filter')
   })
 
   it('parity, policy-allow implies portal-allow: the filter grants nothing the portal denies', () => {

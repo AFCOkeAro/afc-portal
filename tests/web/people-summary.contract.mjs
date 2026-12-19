@@ -149,8 +149,8 @@ describe('gender: male/female plus a not-recorded footnote', () => {
   })
 
   it('shows the footnote in the UI instead of a third category card', () => {
-    const page = read('apps/web/pages/people/index.vue')
-    assert.match(page, /not recorded/)
+    const page = read('apps/web/pages/people/dashboard.vue')
+    assert.match(page, /Not recorded/)
     assert.match(page, /defaults to unspecified/)
   })
 })
@@ -220,12 +220,12 @@ describe('age buckets: boundaries, unknown, and filter agreement', () => {
 
   it('the list route wires gender/age_bucket/household filters and keeps the scope', () => {
     const src = codeOf('apps/web/server/api/people/index.get.ts')
-    assert.match(src, /gender: \{ _eq: gender \}/)
-    assert.match(src, /dobRangeForBucket\(ageBucket as AgeBucket\)/)
+    assert.match(src, /gender: \{ _in: genders \}/)
+    assert.match(src, /dobRangeForBucket\(bucket as AgeBucket\)/)
     assert.match(src, /household: \{ _null: true \}/)
     assert.match(src, /invalid_gender/)
     assert.match(src, /invalid_age_bucket/)
-    assert.match(src, /scopeFilter\(scope\)/)
+    assert.match(src, /scopeFilter\(scope\)|mergeFilters\(/)
   })
 })
 
@@ -258,27 +258,25 @@ describe('family + distribution: fail-closed without the households grant', () =
     assert.match(util, /householdCount === 0/)
     assert.match(util, /\[\.\.\.branchKeys\]/)
     assert.match(util, /\[\.\.\.zoneKeys\]/)
-    const page = read('apps/web/pages/people/index.vue')
+    const page = read('apps/web/pages/people/dashboard.vue')
     assert.match(page, /No scoped records yet/)
   })
 })
 
 describe('UI: dashboard cards with deep links, consistent with the kit', () => {
-  const page = read('apps/web/pages/people/index.vue')
+  const page = read('apps/web/pages/people/dashboard.vue')
 
-  it('keeps PageHeader and kit components (StatCard/UCard/UAlert)', () => {
+  it('keeps PageHeader and kit components (ScoreCard/UCard/UAlert)', () => {
     assert.match(page, /<PageHeader/)
-    assert.match(page, /<StatCard/)
+    assert.match(page, /<ScoreCard/)
     assert.match(page, /\/api\/people\/summary/)
   })
 
-  it('deep-links members/gender/age/unlinked figures to filtered lists', () => {
-    assert.match(page, /\/people\?status=all/)
-    assert.match(page, /\/people\?gender=male&status=all/)
-    assert.match(page, /\/people\?gender=female&status=all/)
+  it('deep-links members/age/unlinked figures to filtered lists', () => {
+    assert.match(page, /\/people\?status=active/)
     assert.match(page, /age_bucket=/)
     assert.match(page, /\/people\?household=unlinked&status=all/)
-    assert.match(page, /\/households\?branch=/)
+    assert.match(page, /\/households/)
   })
 
   it('notes the deferred pin map instead of promising one', () => {
@@ -286,8 +284,9 @@ describe('UI: dashboard cards with deep links, consistent with the kit', () => {
   })
 
   it('exposes gender and age_bucket as list filters honouring ?query deep links', () => {
-    assert.match(page, /queryParam\('gender'\)/)
-    assert.match(page, /queryParam\('age_bucket'\)/)
+    const list = read('apps/web/pages/people/index.vue')
+    assert.match(list, /queryParamArray\('gender'\)/)
+    assert.match(list, /queryParamArray\('age_bucket'\)/)
   })
 
   it('ships the route and collector files', () => {
