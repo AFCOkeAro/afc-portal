@@ -41,38 +41,43 @@ const branchScope = computed<string>(() => {
       description="Account details for the signed-in session. Read-only."
     />
 
-    <UCard>
-      <template #header>
-        <h2 class="text-base font-semibold">Account</h2>
-      </template>
+    <div class="space-y-6">
+      <UCard>
+        <template #header>
+          <h2 class="text-base font-semibold">Account</h2>
+        </template>
 
-      <dl class="grid gap-x-8 gap-y-4 sm:grid-cols-[160px_1fr]">
-        <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Name</dt>
-        <dd class="text-sm text-gray-900 dark:text-white">
-          {{ user?.firstName ?? '—' }}
-        </dd>
+        <dl class="grid gap-x-8 gap-y-4 sm:grid-cols-[160px_1fr]">
+          <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Name</dt>
+          <dd class="text-sm text-gray-900 dark:text-white">
+            {{ user?.firstName ?? '—' }}
+          </dd>
 
-        <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Email</dt>
-        <dd class="text-sm text-gray-900 dark:text-white">{{ user?.email ?? '—' }}</dd>
+          <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Email</dt>
+          <dd class="text-sm text-gray-900 dark:text-white">{{ user?.email ?? '—' }}</dd>
 
-        <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Role</dt>
-        <dd class="text-sm text-gray-900 dark:text-white">{{ roleLabel }}</dd>
+          <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Role</dt>
+          <dd class="text-sm text-gray-900 dark:text-white">{{ roleLabel }}</dd>
 
-        <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Branch scope</dt>
-        <dd class="break-all font-mono text-xs text-gray-600 dark:text-gray-300">
-          {{ branchScope }}
-        </dd>
-      </dl>
+          <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">
+            Branch scope
+          </dt>
+          <dd class="break-all font-mono text-xs text-gray-600 dark:text-gray-300">
+            {{ branchScope }}
+          </dd>
+        </dl>
 
-      <div class="mt-6">
-        <UButton
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-log-out"
-          label="Sign out"
-          @click="logout"
-        />
-      </div>
-    </UCard>
+        <div class="mt-6">
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-log-out"
+            label="Sign out"
+            @click="logout"
+          />
+        </div>
+      </UCard>
+      <TelegramChatIdCard />
+    </div>
   </div>
 </template>

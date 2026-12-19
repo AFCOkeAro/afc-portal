@@ -570,3 +570,38 @@ describe('Telegram bot menu, mini app copy and group leadership alerts', () => {
     }
   })
 })
+
+describe('Telegram CSP, tap-copy code and leader self-service chat ID', () => {
+  it('CSP allows the Telegram WebApp SDK script', () => {
+    const headers = read('apps/web/server/middleware/security-headers.ts')
+    assert.match(headers, /script-src[^\n]*https:\/\/telegram\.org/)
+    const page = read('apps/web/pages/telegram/app.vue')
+    assert.match(page, /telegram-web-app\.js/)
+  })
+
+  it('chat ID is quoted in backticks and tap copy has a hidden-textarea fallback', () => {
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.ok(bot.includes('`\\`${chatId}\\``'), 'bot quotes chat id in backticks')
+    assert.match(bot, /parse_mode: 'Markdown'/)
+    const page = read('apps/web/pages/telegram/app.vue')
+    assert.ok(page.includes('`{{ data.chatId }}`'), 'mini app shows chat id in backticks')
+    assert.match(page, /document\.createElement\('textarea'\)/)
+    assert.match(page, /document\.execCommand\('copy'\)/)
+  })
+
+  it('leaders can update their own chat id from settings or member profile', () => {
+    assert.ok(
+      existsSync(path.join(root, 'apps/web/server/api/me/telegram-chat-id.get.ts')),
+    )
+    assert.ok(
+      existsSync(path.join(root, 'apps/web/server/api/me/telegram-chat-id.patch.ts')),
+    )
+    const patch = read('apps/web/server/api/me/telegram-chat-id.patch.ts')
+    assert.match(patch, /session\.session\.user\.personId/)
+    assert.match(patch, /telegram_chat_id/)
+    const card = read('apps/web/components/TelegramChatIdCard.vue')
+    assert.match(card, /\/api\/me\/telegram-chat-id/)
+    assert.match(read('apps/web/pages/settings.vue'), /<TelegramChatIdCard/)
+    assert.match(read('apps/web/pages/member/profile.vue'), /<TelegramChatIdCard/)
+  })
+})

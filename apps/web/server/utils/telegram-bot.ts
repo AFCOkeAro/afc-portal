@@ -275,7 +275,7 @@ function chatIdText(chatId: string, linked: boolean): string {
       : 'ℹ️ This chat is not linked to a person profile yet.',
     '',
     'Your Telegram chat ID:',
-    chatId,
+    `\`${chatId}\``,
     '',
     'Tap the above number to copy it and paste it in your profile, or send it to the Area Admin Officer with your name and branch.',
   ].join('\n')
@@ -298,7 +298,7 @@ export function telegramBotHelpText(chatId: string, siteUrl: string): string {
   return [
     '⛪ Apostolic Faith Church Portal bot',
     '',
-    `Your chat ID: ${chatId}`,
+    `Your chat ID: \`${chatId}\``,
     '',
     'Commands:',
     '/id — show your Telegram chat ID to copy into your profile',
@@ -617,13 +617,17 @@ export async function handleTelegramMessage(
     return
   }
   if (command === 'help' || command === '') {
-    await sendTelegramChatMessage(token, chatId, telegramBotHelpText(chatId, siteUrl))
+    await sendTelegramChatMessage(token, chatId, telegramBotHelpText(chatId, siteUrl), {
+      parse_mode: 'Markdown',
+    })
     return
   }
   if (command === 'app') {
     const appUrl = siteUrl ? `${siteUrl}/telegram/app` : ''
     if (!appUrl) {
-      await sendTelegramChatMessage(token, chatId, chatIdText(chatId, linked))
+      await sendTelegramChatMessage(token, chatId, chatIdText(chatId, linked), {
+        parse_mode: 'Markdown',
+      })
       return
     }
     const result = await sendTelegramChatMessage(
@@ -633,6 +637,7 @@ export async function handleTelegramMessage(
         ? '📱 Open the portal mini app for weekly attendance, upcoming events and reports.'
         : chatIdText(chatId, linked),
       {
+        ...(linked ? {} : { parse_mode: 'Markdown' }),
         reply_markup: {
           inline_keyboard: [[{ text: 'Open portal mini app', web_app: { url: appUrl } }]],
         },
@@ -644,7 +649,9 @@ export async function handleTelegramMessage(
     return
   }
   if (!recipient) {
-    await sendTelegramChatMessage(token, chatId, chatIdText(chatId, false))
+    await sendTelegramChatMessage(token, chatId, chatIdText(chatId, false), {
+      parse_mode: 'Markdown',
+    })
     return
   }
   if (command === 'report' || command === 'weekly') {
