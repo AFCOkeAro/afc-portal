@@ -109,3 +109,36 @@ describe('staff member self-service and group role assignment', () => {
     assert.match(roles, /toggleAllVisible/)
   })
 })
+
+describe('zone-scoped staff branch visibility and coverage', () => {
+  it('map endpoint repeats portal scope on zones, branches and child collections', () => {
+    const map = read('apps/web/server/api/map/index.get.ts')
+    assert.match(map, /scopeZoneIds\(event, scope\)/)
+    assert.match(map, /branchCollectionScope\(scope\)/)
+    assert.match(map, /filter: zoneFilter/)
+    assert.match(map, /filter: branchScope/)
+    assert.match(map, /filter: childScope/)
+    assert.match(map, /filter: centreScope/)
+    assert.match(map, /scopeFilter\(scope\)/)
+    assert.match(map, /visibleAreas/)
+  })
+
+  it('zone admin coverage never widens to area-wide user matching', () => {
+    const coverage = read('apps/web/server/utils/access-coverage.ts')
+    assert.match(
+      coverage,
+      /coverage\.role === 'area_admin' && allowedAreaIds\(coverage\)\.has\(user\.area\)/,
+    )
+  })
+
+  it('roles branch picker follows the selected zone and login expands zone branches', () => {
+    const roles = read('apps/web/pages/admin/roles.vue')
+    assert.match(roles, /branchOptionsForZone/)
+    assert.match(roles, /editBranchItems/)
+    assert.match(roles, /addBranchItems/)
+    assert.match(roles, /Branch choices follow the selected zone/)
+    const login = read('apps/web/server/api/auth/login.post.ts')
+    assert.match(login, /zoneBranches/)
+    assert.match(login, /filter: \{ zone: \{ _in: zoneIds \} \}/)
+  })
+})

@@ -252,6 +252,26 @@ async function directusSession(
     branchIds.push(hints.branchId)
   const zoneIds = [...(me.data.zone_ids ?? [])]
   if (hints.zoneId && !zoneIds.includes(hints.zoneId)) zoneIds.push(hints.zoneId)
+  if (zoneIds.length > 0) {
+    const lookupToken =
+      String(useRuntimeConfig(event).directusServerToken ?? '') || auth.data.access_token
+    const zoneBranches = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/branches',
+      {
+        accessToken: lookupToken,
+        query: {
+          fields: 'id',
+          limit: -1,
+          filter: { zone: { _in: zoneIds } },
+        },
+      },
+    ).catch(() => ({ data: [] as Array<{ id: string }> }))
+    for (const row of zoneBranches.data ?? []) {
+      const id = String(row.id)
+      if (!branchIds.includes(id)) branchIds.push(id)
+    }
+  }
   return {
     accessToken: auth.data.access_token,
     refreshToken: auth.data.refresh_token,
