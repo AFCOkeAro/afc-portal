@@ -463,7 +463,7 @@ describe('youth 403 fix, zone branch expansion and Telegram bot/mini app', () =>
     assert.match(src, /branchName\?: string \| null/)
     assert.match(src, /collectUpcomingEvents/)
     assert.match(src, /📅 Upcoming events \(next 7 days\)/)
-    assert.match(src, /lines\.slice\(0, 5\)/)
+    assert.match(src, /const shown = lines\.map/)
     assert.doesNotMatch(src, /…and .*more/)
     assert.match(src, /line\.branchName/)
   })
