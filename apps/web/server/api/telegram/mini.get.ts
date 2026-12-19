@@ -243,6 +243,7 @@ export default defineEventHandler(async (event) => {
         canSubmitYouthReport: miniAccess?.canSubmitYouthReport ?? false,
         canSubmitQuarterlyReport: miniAccess?.canSubmitQuarterlyReport ?? false,
         canSubmitFeedback: miniAccess?.canSubmitFeedback ?? false,
+        canSubmitSundaySchool: miniAccess?.canSubmitSundaySchool ?? false,
         roles: miniAccess?.roles ?? [],
         roleLabel: miniAccess?.roleLabel ?? 'none',
       },
