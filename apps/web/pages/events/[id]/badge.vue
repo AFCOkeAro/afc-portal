@@ -115,9 +115,14 @@ watch(template, (next: BadgeTemplate) => {
   if (route.query.team === undefined) showTeam.value = next.show_team
 })
 
+/* Named page: the global app print reset in main.css declares an unnamed
+ * A4 @page with 18mm/15mm margins for marriage/print-sheet pages. Without a
+ * named page the thermal test print inherited those margins, which pushed
+ * the label off the left edge of 60x40mm stock and split it across pages. */
+const BADGE_PAGE_NAME = 'afc-badge-label'
 const pageCss = computed(
   () =>
-    `@page { size: ${template.value.label_width_mm}mm ${template.value.label_height_mm}mm; margin: 0; }`,
+    `@page ${BADGE_PAGE_NAME} { size: ${template.value.label_width_mm}mm ${template.value.label_height_mm}mm; margin: 0; }`,
 )
 
 function printBadge(): void {
@@ -251,6 +256,7 @@ function printBadge(): void {
     height: auto !important;
     min-height: 0 !important;
     background: #fff !important;
+    page: afc-badge-label !important;
   }
   .badge-print,
   .badge-print * {
@@ -267,6 +273,7 @@ function printBadge(): void {
     min-height: 0 !important;
     display: block !important;
     width: auto !important;
+    page: afc-badge-label !important;
   }
   .badge-print__sheet {
     display: block !important;
@@ -275,6 +282,7 @@ function printBadge(): void {
   }
   .badge-print__sheet .badge-layout {
     border: none !important;
+    margin: 0 !important;
     break-inside: avoid;
     page-break-inside: avoid;
   }
