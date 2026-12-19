@@ -66,3 +66,6 @@ export function logScopedQuery() {}
 export async function writeOfficeAudit(_event, _scope, _collection, row) {
   holder().audits.push(row)
 }
+
+export async function notifyTelegramUser() {}
+export function telegramPortalLink(_event, path) { return path }

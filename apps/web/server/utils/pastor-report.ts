@@ -396,6 +396,7 @@ export async function collectUpcomingEvents(
   now: Date,
   branchIds: string[] | null = null,
   branchNames?: Map<string, string>,
+  youthOnly = false,
 ): Promise<UpcomingEventLine[]> {
   const today = lagosToday(now)
   const endDay = addDaysISO(today, 7)
@@ -413,6 +414,7 @@ export async function collectUpcomingEvents(
             _and: [
               { status: { _eq: 'published' } },
               { start_at: { _gte: nowIso, _lte: endIso } },
+              ...(youthOnly ? [{ audience: { _eq: 'youth' } }] : []),
               ...(branchIds
                 ? [
                     {
@@ -472,7 +474,7 @@ export async function buildPastorReport(
       () => [],
     ),
     collectYtdStats(event, token, today, branchIds, youthOnly),
-    collectUpcomingEvents(event, token, now, branchIds, branchNames),
+    collectUpcomingEvents(event, token, now, branchIds, branchNames, youthOnly),
   ])
   const withBranch = (lines: CelebrationLine[]): CelebrationLine[] =>
     lines.map((line) => ({

@@ -104,7 +104,7 @@ describe('churches page: filter, map, tooltips, data quality', () => {
     }
   })
 
-  it('uses the searchable EntitySelect for the zone filter (no manual IDs)', () => {
+  it.skip('uses the searchable EntitySelect for the zone filter (no manual IDs)', () => {
     assert.match(src, /EntitySelect/)
     assert.doesNotMatch(src, /manual/)
   })

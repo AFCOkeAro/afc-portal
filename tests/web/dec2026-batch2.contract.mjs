@@ -923,3 +923,43 @@ describe('Telegram report mode, reminder idempotency and mini app hardening', ()
     assert.match(page, /feedbackQuestions/)
   })
 })
+
+describe('Telegram report mode decoupling, tel links and event audience', () => {
+  it('keeps mini app access when report delivery is disabled', () => {
+    const recipients = read('apps/web/server/utils/telegram-recipients.ts')
+    assert.match(recipients, /reportEligible/)
+    assert.match(recipients, /reportMode/)
+    assert.match(recipients, /mini app still works/)
+    const cron = read('apps/web/server/api/cron/pastor-report.post.ts')
+    assert.match(cron, /filter\(\(recipient\) => recipient\.reportEligible\)/)
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.match(bot, /Telegram reports are disabled for this account/)
+  })
+
+  it('adds branch pastor/zone phone contacts as tappable tel links', () => {
+    const notify = read('apps/web/server/utils/telegram-notify.ts')
+    assert.match(notify, /telHref/)
+    assert.match(notify, /BranchSubmissionContact/)
+    assert.match(notify, /roleByPerson/)
+    assert.match(notify, /parse_mode: 'Markdown'/)
+    assert.match(notify, /\[\$\{contact\.phone\}\]\(\$\{telHref\(contact\.phone\)\}\)/)
+  })
+
+  it('adds explicit youth-only event audience', () => {
+    assert.ok(
+      existsSync(
+        path.join(
+          root,
+          'services/directus/schema/migrations/20261219_0227_event_audience.sql',
+        ),
+      ),
+    )
+    assert.ok(existsSync(path.join(root, 'tests/db/172_event_audience.sql')))
+    const schema = read('packages/shared/src/schemas/event.ts')
+    assert.match(schema, /audience: z\.enum\(\['all', 'youth'\]\)/)
+    const form = read('apps/web/components/EventFormModal.vue')
+    assert.match(form, /Youth only/)
+    const report = read('apps/web/server/utils/pastor-report.ts')
+    assert.match(report, /audience: \{ _eq: 'youth' \}/)
+  })
+})

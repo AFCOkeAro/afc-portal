@@ -63,6 +63,7 @@ export const eventFormSchema = z
     guidelines_url: optionalText(500),
     guidelines_summary: optionalText(2000),
     event_type: z.enum(EVENT_TYPES).default('other'),
+    audience: z.enum(['all', 'youth']).default('all'),
     /** Physical events carry a venue; virtual events carry a meeting link. */
     event_mode: z.enum(['physical', 'virtual', 'hybrid']).default('physical'),
     /** Virtual meeting URL. Required when event_mode is virtual. */
@@ -246,6 +247,7 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     guidelines_url: form.guidelines_url ?? null,
     guidelines_summary: form.guidelines_summary ?? null,
     event_type: form.event_type,
+    audience: form.audience,
     event_mode: form.event_mode,
     meeting_link:
       form.event_mode === 'virtual' || form.event_mode === 'hybrid'

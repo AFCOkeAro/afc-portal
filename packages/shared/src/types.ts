@@ -381,6 +381,7 @@ export interface EventRecord {
   guidelines_summary: string | null
   event_type:
     'service' | 'summit' | 'camp' | 'training' | 'outreach' | 'social' | 'youth' | 'other'
+  audience?: 'all' | 'youth'
   /** Physical (venue), virtual (meeting link) or hybrid (venue + link). */
   event_mode: 'physical' | 'virtual' | 'hybrid'
   /** Virtual meeting URL; null for physical events. */

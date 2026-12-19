@@ -1200,6 +1200,14 @@ export async function handleTelegramMessage(
     return
   }
   if (command === 'report' || command === 'weekly') {
+    if (!recipient.reportEligible) {
+      await sendTelegramChatMessage(
+        token,
+        chatId,
+        'Telegram reports are disabled for this account (mode: staff). Ask the church office to set your Telegram report mode to youth-only or full.',
+      )
+      return
+    }
     const kind: PastorReportKind = command === 'weekly' ? 'weekly' : 'daily'
     const report = await buildPastorReport(event, serverToken, kind, new Date(), {
       branchIds: recipient.branchIds,
