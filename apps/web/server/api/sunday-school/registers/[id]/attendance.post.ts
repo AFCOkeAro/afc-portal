@@ -1,7 +1,6 @@
 import { sundaySchoolAttendanceMarkSchema } from '@afc/shared'
 import {
   createItem,
-  deleteItem,
   findScopedItem,
   getPortalScope,
   listItems,
@@ -10,14 +9,17 @@ import {
   scopeFilter,
   throwStoreUnavailable,
   throwValidation,
+  updateItem,
 } from '../../../../utils/portal'
 
 /**
  * POST /api/sunday-school/registers/:id/attendance — mark the present set
- * for one Sunday register. Replace semantics: existing marks are cleared
- * and the submitted present ids re-inserted (present-only storage), so
- * re-saving after corrections is exact. Every id must be enrolled in the
- * register's class (422 named otherwise).
+ * for one Sunday register. Replace semantics via upsert: submitted present
+ * ids are marked present and previously present ids are marked absent, so
+ * re-saving after corrections is exact without needing DELETE on the
+ * attendance rows (built-in branch/zone/volunteer grants are create/read/
+ * update). Every id must be enrolled in the register's class (422 named
+ * otherwise).
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -73,26 +75,43 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    const existing = await listItems<{ id: string | number }>(
-      event,
-      scope,
-      'sunday_school_attendance',
-      {
-        filter: { register: { _eq: id } },
-        fields: ['id'],
-        limit: -1,
-      },
+    const existing = await listItems<{
+      id: string | number
+      person: string | null
+      present: boolean | null
+    }>(event, scope, 'sunday_school_attendance', {
+      filter: { register: { _eq: id } },
+      fields: ['id', 'person', 'present'],
+      limit: -1,
+    })
+    const existingByPerson = new Map(
+      existing.data
+        .filter((row) => typeof row.person === 'string' && row.person.length > 0)
+        .map((row) => [String(row.person), row]),
     )
-    for (const row of existing.data) {
-      await deleteItem(event, scope, 'sunday_school_attendance', String(row.id))
-    }
+    const presentSet = new Set(presentIds)
     for (const personId of presentIds) {
-      await createItem(event, scope, 'sunday_school_attendance', {
-        register: id,
-        person: personId,
-        branch: register.branch ? String(register.branch) : null,
-        zone: register.zone ? String(register.zone) : null,
-        present: true,
+      const current = existingByPerson.get(personId)
+      if (current) {
+        if (current.present !== true) {
+          await updateItem(event, scope, 'sunday_school_attendance', String(current.id), {
+            present: true,
+          })
+        }
+      } else {
+        await createItem(event, scope, 'sunday_school_attendance', {
+          register: id,
+          person: personId,
+          branch: register.branch ? String(register.branch) : null,
+          zone: register.zone ? String(register.zone) : null,
+          present: true,
+        })
+      }
+    }
+    for (const [personId, current] of existingByPerson) {
+      if (presentSet.has(personId) || current.present === false) continue
+      await updateItem(event, scope, 'sunday_school_attendance', String(current.id), {
+        present: false,
       })
     }
     return {

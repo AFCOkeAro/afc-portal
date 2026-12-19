@@ -836,3 +836,16 @@ describe('Telegram mini app role-gated submissions for attendance, reports and f
     assert.match(page, /Send event feedback/)
   })
 })
+
+describe('Sunday School attendance marks upsert without DELETE permission', () => {
+  it('marks present/absent via create/update only', () => {
+    const route = read(
+      'apps/web/server/api/sunday-school/registers/[id]/attendance.post.ts',
+    )
+    assert.doesNotMatch(route, /deleteItem/)
+    assert.match(route, /updateItem/)
+    assert.match(route, /existingByPerson/)
+    assert.match(route, /present: false/)
+    assert.match(route, /sunday_school_attendance', 'create'/)
+  })
+})
