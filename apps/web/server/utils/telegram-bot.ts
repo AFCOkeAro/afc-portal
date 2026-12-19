@@ -115,26 +115,49 @@ export async function sendTelegramChatMessage(
 
 export function verifyTelegramInitData(
   token: string,
-  initData: string,
+  rawInitData: string,
 ): {
   ok: boolean
   user?: { id: string; first_name?: string; last_name?: string; username?: string }
   error?: string
 } {
-  if (!token || !initData) return { ok: false, error: 'Missing Telegram init data' }
+  if (!token || !rawInitData) return { ok: false, error: 'Missing Telegram init data' }
+  let initData = rawInitData.trim()
+  if (initData.startsWith('?')) initData = initData.slice(1)
+  // A URL-hash fallback may be URL-encoded as a whole; decode once when the
+  // hash key is still percent-encoded.
+  if (!initData.includes('hash=') && /%3D/i.test(initData)) {
+    try {
+      const decoded = decodeURIComponent(initData)
+      if (decoded.includes('hash=')) initData = decoded
+    } catch {
+      // Fall through to URLSearchParams below.
+    }
+  }
   const params = new URLSearchParams(initData)
-  const hash = params.get('hash')
-  if (!hash) return { ok: false, error: 'Missing Telegram hash' }
-  params.delete('hash')
-  const checkString = [...params.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, value]) => `${key}=${value}`)
-    .join('\n')
+  const hash = (params.get('hash') ?? '').trim().toLowerCase()
+  if (!/^[0-9a-f]{64}$/.test(hash)) {
+    return { ok: false, error: 'Missing or malformed Telegram hash' }
+  }
+  const entries = [...params.entries()].filter(([key]) => key !== 'hash')
+  const sortEntries = (list: Array<[string, string]>) =>
+    [...list]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, value]) => `${key}=${value}`)
+      .join('\n')
   const secretKey = createHmac('sha256', 'WebAppData').update(token).digest()
-  const expected = createHmac('sha256', secretKey).update(checkString).digest('hex')
-  const a = Buffer.from(hash, 'hex')
-  const b = Buffer.from(expected, 'hex')
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+  const expectedFor = (checkString: string) =>
+    createHmac('sha256', secretKey).update(checkString).digest('hex')
+  const matches = (expected: string) => {
+    const a = Buffer.from(hash, 'hex')
+    const b = Buffer.from(expected, 'hex')
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
+  const withSignature = expectedFor(sortEntries(entries))
+  const withoutSignature = expectedFor(
+    sortEntries(entries.filter(([key]) => key !== 'signature')),
+  )
+  if (!matches(withSignature) && !matches(withoutSignature)) {
     return { ok: false, error: 'Invalid Telegram signature' }
   }
   const authDate = Number(params.get('auth_date') ?? 0)
