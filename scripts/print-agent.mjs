@@ -105,8 +105,33 @@ const TSPL_FONTS = {
 
 const NAME_FONT_MM = { 1: 3, 2: 3.6, 3: 4.4, 4: 5.4, 5: 6.6 }
 
-function fontForSize(sizeMm) {
+function scalableFontSpec(font, pointSize, ratio, intrinsicBold) {
+  const pt = Math.max(4, Math.round(pointSize))
+  const height = Math.max(12, Math.round(pt * 2.82))
+  const width = Math.max(6, Math.round(height * ratio))
+  return {
+    font,
+    width,
+    height,
+    xScale: font === 'ROMAN.TTF' ? 1 : pt,
+    yScale: pt,
+    intrinsicBold,
+  }
+}
+
+function fontForSize(sizeMm, family = 'sans', bold = false, legacyFonts = false) {
   const value = Math.max(1, Number(sizeMm) || 3)
+  if (!legacyFonts) {
+    const pt = (value * 72) / 25.4
+    if (family === 'serif') {
+      // TSPL2 vector font; distinct face from the fixed-pitch sans fallback.
+      return scalableFontSpec('ROMAN.TTF', pt, 0.5, true)
+    }
+    if (family === 'sans' && bold) {
+      // TSPL2 font 0 = Monotype CG Triumvirate Bold Condensed, scalable.
+      return scalableFontSpec('0', pt, 0.52, true)
+    }
+  }
   let key = '1'
   if (value > 6.5) key = '5'
   else if (value > 4.8) key = '4'
@@ -121,12 +146,20 @@ function fontForSize(sizeMm) {
     height: base.height * scale,
     xScale: scale,
     yScale: scale,
+    intrinsicBold: false,
   }
 }
 
 function fontSpec(fontId) {
   const base = TSPL_FONTS[String(fontId)] || TSPL_FONTS['3']
-  return { font: base.font, width: base.width, height: base.height, xScale: 1, yScale: 1 }
+  return {
+    font: base.font,
+    width: base.width,
+    height: base.height,
+    xScale: 1,
+    yScale: 1,
+    intrinsicBold: false,
+  }
 }
 
 function wrapToWidth(value, maxChars, maxLines = 4) {
@@ -188,13 +221,15 @@ function drawTextBlock(commands, input) {
     widthMm,
     sizeMm,
     fontId,
+    family = 'sans',
     align = 'left',
     bold = false,
     maxLines = 4,
     lineGapDots = 0,
+    legacyFonts = false,
   } = input
   if (!text) return Math.round(Number(yMm) * 8)
-  const spec = fontId ? fontSpec(fontId) : fontForSize(sizeMm)
+  const spec = fontId ? fontSpec(fontId) : fontForSize(sizeMm, family, bold, legacyFonts)
   const charWidth = spec.width
   const widthDots = Math.max(8, Math.round(Number(widthMm) * 8))
   const maxChars = Math.max(1, Math.floor(widthDots / charWidth))
@@ -212,9 +247,11 @@ function drawTextBlock(commands, input) {
     commands.push(
       `TEXT ${x},${y},"${spec.font}",0,${spec.xScale},${spec.yScale},"${safe}"`,
     )
-    if (bold) {
+    if (bold && !spec.intrinsicBold) {
+      // Double-strike with a visible dot offset for fixed/bitmap fonts.
+      const offset = Math.max(1, Math.round(spec.width / 8))
       commands.push(
-        `TEXT ${x + 1},${y},"${spec.font}",0,${spec.xScale},${spec.yScale},"${safe}"`,
+        `TEXT ${x + offset},${y},"${spec.font}",0,${spec.xScale},${spec.yScale},"${safe}"`,
       )
     }
     y += lineHeight
@@ -243,6 +280,7 @@ export function buildTspl(job, config = {}) {
     show_team: true,
     show_category: true,
     extra_lines: [],
+    legacy_fonts: false,
     ...(config || {}),
   }
   const values = badgeValues(job)
@@ -263,6 +301,8 @@ export function buildTspl(job, config = {}) {
       yMm: 1.2,
       widthMm: Math.max(10, widthMm - 3),
       sizeMm: Math.max(1.8, Math.min(2.8, widthMm / 24)),
+      family: 'sans',
+      legacyFonts: cfg.legacy_fonts === true,
       align: 'center',
       bold: true,
       maxLines: 1,
@@ -281,6 +321,8 @@ export function buildTspl(job, config = {}) {
       yMm: (Number(cfg.qr_y_mm) || 0) + qrSizeMm + 0.6,
       widthMm: qrSizeMm,
       sizeMm: Math.max(1.4, Math.min(2, qrSizeMm / 10)),
+      family: 'mono',
+      legacyFonts: cfg.legacy_fonts === true,
       align: 'center',
       bold: true,
       maxLines: 1,
@@ -298,6 +340,8 @@ export function buildTspl(job, config = {}) {
       yMm: nameY,
       widthMm: nameWidth,
       sizeMm: nameSizeMm,
+      family: String(cfg.name_font_family || 'sans'),
+      legacyFonts: cfg.legacy_fonts === true,
       align: 'center',
       bold: cfg.name_bold !== false,
       maxLines: 3,
@@ -315,6 +359,8 @@ export function buildTspl(job, config = {}) {
         yMm: y / 8,
         widthMm: nameWidth,
         sizeMm: detailSizeMm,
+        family: String(cfg.name_font_family || 'sans'),
+        legacyFonts: cfg.legacy_fonts === true,
         align: 'center',
         bold: true,
         maxLines: 2,
@@ -343,6 +389,8 @@ export function buildTspl(job, config = {}) {
       yMm: Number(line.y_mm) || 0,
       widthMm: Number(line.width_mm) || 32,
       sizeMm: Number(line.font_size_mm) || 2.8,
+      family: line.font_family || 'sans',
+      legacyFonts: cfg.legacy_fonts === true,
       align: line.align || 'left',
       bold: line.bold === true,
       maxLines: 4,
@@ -503,7 +551,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   if (args.has('help')) {
     console.log(
-      'Usage: node scripts/print-agent.mjs --server URL --event UUID --token TOKEN [--printer dry|lan|usb] [--template custom.tspl] [--out dir] [--host ip] [--port 9100] [--device /dev/usb/lp0 | PRINTER_NAME] [--once]',
+      'Usage: node scripts/print-agent.mjs --server URL --event UUID --token TOKEN [--printer dry|lan|usb] [--legacy-fonts] [--template custom.tspl] [--out dir] [--host ip] [--port 9100] [--device /dev/usb/lp0 | PRINTER_NAME] [--once]',
     )
     return
   }
@@ -597,7 +645,11 @@ async function main() {
       try {
         const tspl = customTemplate
           ? renderTemplate(customTemplate, job)
-          : buildTspl(job, templateConfig)
+          : buildTspl(job, {
+              ...(templateConfig || {}),
+              legacy_fonts:
+                args.has('legacy-fonts') || templateConfig?.legacy_fonts === true,
+            })
         if (printer === 'dry') {
           const stamp = new Date().toISOString().replace(/[:.]/g, '-')
           const file = join(outDir, `job-${stamp}-${String(job.id).slice(0, 8)}.tspl`)

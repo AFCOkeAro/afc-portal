@@ -137,11 +137,89 @@ describe('flexible badge designer and print parity', () => {
       codeLines.length >= 2,
       'ticket code is printed bold (double strike) under the QR',
     )
-    const nameLines = tspl.match(/TEXT .*"Oluwatobi"/g) ?? []
-    assert.ok(nameLines.length >= 2, 'name is printed bold')
-    assert.match(tspl, /TEXT .*"Oluwatobi"[\s\S]*TEXT .*"Owolabi"/)
+    assert.match(tspl, /TEXT .*"0",0,\d+,\d+,"Oluwatobi"/)
+    assert.match(tspl, /TEXT .*"0",0,\d+,\d+,"Owolabi"/)
     assert.match(tspl, /Oke Aro, Youth \| A1/)
     assert.match(tspl, /PRINT 1,1/)
+  })
+
+  it('honours font family and bold through TSPL2 fonts and visible weight', () => {
+    const job = {
+      ticket_code: 'YSTC26-TEST',
+      participant_name: 'Oluwatobi Owolabi',
+      event_name: 'Test',
+      branch_name: 'Oke Aro',
+      team_name: 'Jasper',
+      category_name: 'Youth',
+    }
+    const serif = buildTspl(job, {
+      label_width_mm: 60,
+      label_height_mm: 40,
+      qr_x_mm: 3,
+      qr_y_mm: 9,
+      qr_cell: 6,
+      name_x_mm: 27,
+      name_y_mm: 18,
+      name_font: '3',
+      name_font_family: 'serif',
+      name_bold: true,
+      extra_lines: [
+        {
+          text: '{branch}',
+          x_mm: 27,
+          y_mm: 35,
+          width_mm: 31,
+          font_size_mm: 2.6,
+          align: 'center',
+          font_family: 'serif',
+          bold: false,
+        },
+      ],
+    })
+    assert.match(serif, /"ROMAN\.TTF"/)
+    const regularSans = buildTspl(job, {
+      label_width_mm: 60,
+      label_height_mm: 40,
+      qr_x_mm: 3,
+      qr_y_mm: 9,
+      qr_cell: 6,
+      name_x_mm: 27,
+      name_y_mm: 18,
+      name_font: '3',
+      name_font_family: 'sans',
+      name_bold: false,
+    })
+    assert.doesNotMatch(regularSans, /"0",0,\d+,\d+,"Oluwatobi"/)
+    assert.match(regularSans, /"3",0,1,1,"Oluwatobi/)
+    const monoBold = buildTspl(job, {
+      label_width_mm: 60,
+      label_height_mm: 40,
+      qr_x_mm: 3,
+      qr_y_mm: 9,
+      qr_cell: 6,
+      name_x_mm: 27,
+      name_y_mm: 18,
+      name_font: '2',
+      name_font_family: 'mono',
+      name_bold: true,
+    })
+    const monoName = monoBold.match(/TEXT .*"Oluwatobi"/g) ?? []
+    assert.ok(monoName.length >= 2, 'mono bold uses visible double-strike offset')
+    const legacy = buildTspl(job, {
+      label_width_mm: 60,
+      label_height_mm: 40,
+      qr_x_mm: 3,
+      qr_y_mm: 9,
+      qr_cell: 6,
+      name_x_mm: 27,
+      name_y_mm: 18,
+      name_font: '2',
+      name_bold: true,
+      legacy_fonts: true,
+    })
+    assert.doesNotMatch(legacy, /"0",0,\d+,\d+,"Oluwatobi"/)
+    const legacyName = legacy.match(/TEXT .*"Oluwatobi"/g) ?? []
+    assert.ok(legacyName.length >= 2)
   })
 
   it('print jobs and badge links carry room code and category', () => {
