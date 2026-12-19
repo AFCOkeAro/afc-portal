@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
 /**
  * Telegram mini app MVP: weekly attendance, upcoming events and latest branch
  * reports for the person linked to the Telegram chat. Telegram supplies
@@ -29,11 +30,29 @@ interface MiniReport {
   youthAttendance: number
   prayerAttendance: number
 }
+interface MiniFeedbackEvent {
+  id: string
+  title: string
+  startAt: string | null
+  location: string | null
+  branchName: string | null
+}
+interface MiniPermissions {
+  canSubmitAttendance: boolean
+  canSubmitYouthReport: boolean
+  canSubmitQuarterlyReport: boolean
+  canSubmitFeedback: boolean
+  roles: string[]
+  roleLabel: string
+}
 interface MiniData {
   linked: boolean
   chatId: string
   name: string
   scopeLabel: string | null
+  feedbackEvents: MiniFeedbackEvent[]
+  permissions: MiniPermissions
+  branches: Array<{ id: string; name: string }>
   attendance: {
     recent: Array<{
       id: string
@@ -55,6 +74,236 @@ const loading = ref(true)
 const errorMessage = ref('')
 const data = ref<MiniData | null>(null)
 const copied = ref(false)
+type MiniTab = 'overview' | 'attendance' | 'youth' | 'quarterly' | 'feedback'
+const activeTab = ref<MiniTab>('overview')
+const submitting = ref(false)
+const submitMessage = ref('')
+const submitError = ref('')
+const miniHeaders = ref<Record<string, string>>({})
+const inputClass =
+  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100'
+
+function lastSundayLocal(): string {
+  const now = new Date()
+  const date = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12),
+  )
+  date.setUTCDate(date.getUTCDate() - date.getUTCDay())
+  return date.toISOString().slice(0, 10)
+}
+function previousMonthValue(): string {
+  const now = new Date()
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
+  return date.toISOString().slice(0, 7)
+}
+function quarterOptions(): string[] {
+  const now = new Date()
+  const out: string[] = []
+  for (let i = 0; i < 6; i += 1) {
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i * 3, 1))
+    const q = Math.floor(date.getUTCMonth() / 3) + 1
+    out.push(`${date.getUTCFullYear()}-Q${q}`)
+  }
+  return [...new Set(out)]
+}
+const attendanceForm = reactive({
+  branch: '',
+  service_date: lastSundayLocal(),
+  service_key: 'sunday_school',
+  men: 0,
+  women: 0,
+  children: 0,
+  newcomers: 0,
+  salvation: 0,
+  sanctification: 0,
+  baptism_holy_ghost: 0,
+  healing: 0,
+  reanointing: 0,
+  other_count: 0,
+})
+const youthForm = reactive({
+  branch: '',
+  report_month: previousMonthValue(),
+  youth_service_held: true,
+  youth_services_count: 0,
+  youth_attendance_total: 0,
+  prayer_meeting_held: true,
+  prayer_meetings_count: 0,
+  prayer_attendance_total: 0,
+  outreach_held: false,
+  outreach_count: 0,
+  outreach_types: '',
+  souls_won: 0,
+  follow_ups: 0,
+  campuses_covered: '',
+  campus_fellowships_count: 0,
+  campus_student_attendance: 0,
+  major_activities: '',
+  revivals_count: 0,
+  special_programs: '',
+  youth_initiatives: '',
+  challenges: '',
+  achievements: '',
+  next_month_plans: '',
+})
+const quarterlyForm = reactive({
+  branch: '',
+  quarter: quarterOptions()[0] ?? '',
+  worship_activities: '',
+  special_programs: '',
+  outreach_evangelism: '',
+  welfare_followup: '',
+  member_care: '',
+  infrastructure_status: '',
+  ongoing_projects: '',
+  recent_projects: '',
+  challenges: '',
+  next_quarter_plan: '',
+  testimony: '',
+  other_notes: '',
+})
+const feedbackForm = reactive({
+  event: '',
+  rating: 5,
+  message: '',
+  contact: '',
+})
+const branches = computed<Array<{ id: string; name: string }>>(
+  () => data.value?.branches ?? [],
+)
+const feedbackEvents = computed<MiniFeedbackEvent[]>(
+  () => data.value?.feedbackEvents ?? [],
+)
+
+function ensureFormDefaults(): void {
+  const firstBranch = branches.value[0]?.id ?? ''
+  if (
+    !attendanceForm.branch ||
+    !branches.value.some((b) => b.id === attendanceForm.branch)
+  ) {
+    attendanceForm.branch = firstBranch
+  }
+  if (!youthForm.branch || !branches.value.some((b) => b.id === youthForm.branch)) {
+    youthForm.branch = firstBranch
+  }
+  if (
+    !quarterlyForm.branch ||
+    !branches.value.some((b) => b.id === quarterlyForm.branch)
+  ) {
+    quarterlyForm.branch = firstBranch
+  }
+  if (
+    !feedbackForm.event ||
+    !feedbackEvents.value.some((e) => e.id === feedbackForm.event)
+  ) {
+    feedbackForm.event = feedbackEvents.value[0]?.id ?? ''
+  }
+}
+
+function submitErrorText(cause: unknown): string {
+  const err = cause as {
+    message?: string
+    data?: { statusMessage?: string; data?: { reason?: string } }
+  }
+  return (
+    err.data?.data?.reason ??
+    err.data?.statusMessage ??
+    err.message ??
+    'Could not submit. Try again.'
+  )
+}
+
+async function refreshMini(): Promise<void> {
+  const fetcher = $fetch as unknown as (
+    url: string,
+    options: { headers: Record<string, string> },
+  ) => Promise<{ data: MiniData }>
+  const res = await fetcher('/api/telegram/mini', { headers: miniHeaders.value })
+  data.value = res.data
+  ensureFormDefaults()
+}
+
+async function postMini(path: string, body: Record<string, unknown>): Promise<void> {
+  await (
+    $fetch as unknown as (
+      url: string,
+      options: {
+        method: 'POST'
+        headers: Record<string, string>
+        body: Record<string, unknown>
+      },
+    ) => Promise<unknown>
+  )(path, {
+    method: 'POST',
+    headers: miniHeaders.value,
+    body,
+  })
+}
+
+async function submitAttendance(): Promise<void> {
+  submitting.value = true
+  submitMessage.value = ''
+  submitError.value = ''
+  try {
+    await postMini('/api/telegram/mini/attendance', { ...attendanceForm })
+    submitMessage.value = 'Attendance saved ✓'
+    await refreshMini()
+  } catch (cause) {
+    submitError.value = submitErrorText(cause)
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function submitYouthReport(): Promise<void> {
+  submitting.value = true
+  submitMessage.value = ''
+  submitError.value = ''
+  try {
+    await postMini('/api/telegram/mini/youth-report', { ...youthForm })
+    submitMessage.value = 'Youth monthly report submitted ✓'
+    await refreshMini()
+  } catch (cause) {
+    submitError.value = submitErrorText(cause)
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function submitQuarterlyReport(): Promise<void> {
+  submitting.value = true
+  submitMessage.value = ''
+  submitError.value = ''
+  try {
+    await postMini('/api/telegram/mini/quarterly-report', { ...quarterlyForm })
+    submitMessage.value = 'Church quarterly report submitted ✓'
+    await refreshMini()
+  } catch (cause) {
+    submitError.value = submitErrorText(cause)
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function submitFeedback(): Promise<void> {
+  submitting.value = true
+  submitMessage.value = ''
+  submitError.value = ''
+  try {
+    await postMini('/api/telegram/mini/feedback', {
+      ...feedbackForm,
+      rating: Number(feedbackForm.rating) || undefined,
+    })
+    submitMessage.value = 'Feedback sent ✓'
+    feedbackForm.message = ''
+    feedbackForm.contact = ''
+  } catch (cause) {
+    submitError.value = submitErrorText(cause)
+  } finally {
+    submitting.value = false
+  }
+}
+
 const initialLocation =
   import.meta.client && typeof window !== 'undefined'
     ? {
@@ -343,16 +592,18 @@ onMounted(async () => {
       url: string,
       options: { headers: Record<string, string> },
     ) => Promise<{ data: MiniData }>
+    miniHeaders.value = {
+      'x-telegram-init-data': initData,
+      'x-telegram-init-data-candidates': base64Url(
+        JSON.stringify(candidates.slice(0, 3)),
+      ),
+      'x-telegram-debug': telegramDebugPayload(tg, candidates),
+    }
     const res = await fetcher('/api/telegram/mini', {
-      headers: {
-        'x-telegram-init-data': initData,
-        'x-telegram-init-data-candidates': base64Url(
-          JSON.stringify(candidates.slice(0, 3)),
-        ),
-        'x-telegram-debug': telegramDebugPayload(tg, candidates),
-      },
+      headers: miniHeaders.value,
     })
     data.value = res.data
+    ensureFormDefaults()
   } catch (cause) {
     const err = cause as {
       message?: string
@@ -445,87 +696,648 @@ onMounted(async () => {
           </button>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-            <p class="text-xs text-gray-500">Last 7 days attendance</p>
-            <p class="mt-1 text-2xl font-bold tabular-nums">
-              {{ data.attendance.last7Total }}
-            </p>
-            <p class="text-xs text-gray-500">
-              {{ data.attendance.last7Sessions }} session(s)
-            </p>
-          </div>
-          <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-            <p class="text-xs text-gray-500">4-week average</p>
-            <p class="mt-1 text-2xl font-bold tabular-nums">
-              {{ data.attendance.average28 === null ? '—' : data.attendance.average28 }}
-            </p>
-            <p class="text-xs text-gray-500">
-              {{ data.attendance.sessions28 }} session(s)
-            </p>
-          </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            :class="
+              activeTab === 'overview'
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+            "
+            @click="activeTab = 'overview'"
+          >
+            Overview
+          </button>
+          <button
+            v-if="data.permissions.canSubmitAttendance"
+            type="button"
+            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            :class="
+              activeTab === 'attendance'
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+            "
+            @click="activeTab = 'attendance'"
+          >
+            Attendance
+          </button>
+          <button
+            v-if="data.permissions.canSubmitYouthReport"
+            type="button"
+            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            :class="
+              activeTab === 'youth'
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+            "
+            @click="activeTab = 'youth'"
+          >
+            Youth report
+          </button>
+          <button
+            v-if="data.permissions.canSubmitQuarterlyReport"
+            type="button"
+            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            :class="
+              activeTab === 'quarterly'
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+            "
+            @click="activeTab = 'quarterly'"
+          >
+            Quarterly
+          </button>
+          <button
+            v-if="data.permissions.canSubmitFeedback"
+            type="button"
+            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            :class="
+              activeTab === 'feedback'
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+            "
+            @click="activeTab = 'feedback'"
+          >
+            Feedback
+          </button>
         </div>
 
-        <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-          <h2 class="text-sm font-semibold">📅 Upcoming events</h2>
-          <ul v-if="data.events.length > 0" class="mt-3 space-y-2 text-sm">
-            <li
-              v-for="event in data.events"
-              :key="event.id"
-              class="border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800"
-            >
-              <p class="font-medium">{{ event.title }}</p>
-              <p class="text-xs text-gray-500">
-                {{ formatDateTime(event.startAt) }}
-                <span v-if="event.location"> · {{ event.location }}</span>
-                <span v-if="event.branchName"> · {{ event.branchName }}</span>
+        <div
+          v-if="submitMessage"
+          class="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200"
+        >
+          {{ submitMessage }}
+        </div>
+        <div
+          v-if="submitError"
+          class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+        >
+          {{ submitError }}
+        </div>
+
+        <template v-if="activeTab === 'overview'">
+          <div class="grid grid-cols-2 gap-3">
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <p class="text-xs text-gray-500">Last 7 days attendance</p>
+              <p class="mt-1 text-2xl font-bold tabular-nums">
+                {{ data.attendance.last7Total }}
               </p>
-            </li>
-          </ul>
-          <p v-else class="mt-2 text-sm text-gray-500">
-            No upcoming events in your scope.
-          </p>
-        </div>
+              <p class="text-xs text-gray-500">
+                {{ data.attendance.last7Sessions }} session(s)
+              </p>
+            </div>
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <p class="text-xs text-gray-500">4-week average</p>
+              <p class="mt-1 text-2xl font-bold tabular-nums">
+                {{ data.attendance.average28 === null ? '—' : data.attendance.average28 }}
+              </p>
+              <p class="text-xs text-gray-500">
+                {{ data.attendance.sessions28 }} session(s)
+              </p>
+            </div>
+          </div>
 
-        <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-          <h2 class="text-sm font-semibold">📊 Recent attendance</h2>
-          <ul v-if="data.attendance.recent.length > 0" class="mt-3 space-y-1 text-sm">
-            <li
-              v-for="row in data.attendance.recent"
-              :key="row.id"
-              class="flex justify-between gap-3"
-            >
-              <span class="truncate">{{ row.date }} · {{ row.title }}</span>
-              <span class="font-semibold tabular-nums">{{ row.headcount }}</span>
-            </li>
-          </ul>
-          <p v-else class="mt-2 text-sm text-gray-500">
-            No attendance sessions recorded recently.
-          </p>
-        </div>
+          <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+            <h2 class="text-sm font-semibold">📅 Upcoming events</h2>
+            <ul v-if="data.events.length > 0" class="mt-3 space-y-2 text-sm">
+              <li
+                v-for="event in data.events"
+                :key="event.id"
+                class="border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800"
+              >
+                <p class="font-medium">{{ event.title }}</p>
+                <p class="text-xs text-gray-500">
+                  {{ formatDateTime(event.startAt) }}
+                  <span v-if="event.location"> · {{ event.location }}</span>
+                  <span v-if="event.branchName"> · {{ event.branchName }}</span>
+                </p>
+              </li>
+            </ul>
+            <p v-else class="mt-2 text-sm text-gray-500">
+              No upcoming events in your scope.
+            </p>
+          </div>
 
-        <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-          <h2 class="text-sm font-semibold">📝 Recent branch reports</h2>
-          <ul v-if="data.reports.length > 0" class="mt-3 space-y-2 text-sm">
-            <li
-              v-for="report in data.reports"
-              :key="report.id"
-              class="border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-medium"
-                  >{{ report.month }} · {{ report.branchName }}</span
+          <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+            <h2 class="text-sm font-semibold">📊 Recent attendance</h2>
+            <ul v-if="data.attendance.recent.length > 0" class="mt-3 space-y-1 text-sm">
+              <li
+                v-for="row in data.attendance.recent"
+                :key="row.id"
+                class="flex justify-between gap-3"
+              >
+                <span class="truncate">{{ row.date }} · {{ row.title }}</span>
+                <span class="font-semibold tabular-nums">{{ row.headcount }}</span>
+              </li>
+            </ul>
+            <p v-else class="mt-2 text-sm text-gray-500">
+              No attendance sessions recorded recently.
+            </p>
+          </div>
+
+          <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+            <h2 class="text-sm font-semibold">📝 Recent branch reports</h2>
+            <ul v-if="data.reports.length > 0" class="mt-3 space-y-2 text-sm">
+              <li
+                v-for="report in data.reports"
+                :key="report.id"
+                class="border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium"
+                    >{{ report.month }} · {{ report.branchName }}</span
+                  >
+                  <span class="text-xs text-gray-500">{{ report.status }}</span>
+                </div>
+                <p class="text-xs text-gray-500">
+                  Youth attendance: {{ report.youthAttendance }} · Prayer:
+                  {{ report.prayerAttendance }}
+                </p>
+              </li>
+            </ul>
+            <p v-else class="mt-2 text-sm text-gray-500">No branch reports yet.</p>
+          </div>
+        </template>
+
+        <template v-else-if="activeTab === 'attendance'">
+          <form
+            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+            @submit.prevent="submitAttendance"
+          >
+            <h2 class="text-sm font-semibold">Record attendance</h2>
+            <p class="text-xs text-gray-500">
+              Signed in as {{ data.permissions.roleLabel }}. The branch pastor and zonal
+              leaders receive a copy after submission.
+            </p>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="text-xs text-gray-500">
+                Branch
+                <select v-model="attendanceForm.branch" :class="inputClass" class="mt-1">
+                  <option v-for="branch in branches" :key="branch.id" :value="branch.id">
+                    {{ branch.name }}
+                  </option>
+                </select>
+              </label>
+              <label class="text-xs text-gray-500">
+                Date
+                <input
+                  v-model="attendanceForm.service_date"
+                  type="date"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500 sm:col-span-2">
+                Service
+                <select
+                  v-model="attendanceForm.service_key"
+                  :class="inputClass"
+                  class="mt-1"
                 >
-                <span class="text-xs text-gray-500">{{ report.status }}</span>
-              </div>
-              <p class="text-xs text-gray-500">
-                Youth attendance: {{ report.youthAttendance }} · Prayer:
-                {{ report.prayerAttendance }}
+                  <option value="prayer_room">Prayer Room</option>
+                  <option value="sunday_school">Sunday School Service</option>
+                  <option value="elementary">Elementary Service</option>
+                  <option value="devotional_adults">Adults Devotional Service</option>
+                  <option value="youth">Young People Service</option>
+                  <option value="revival">Evening Revival & Evangelistic Service</option>
+                  <option value="bible_study">Bible Study</option>
+                  <option value="special">Special program</option>
+                </select>
+              </label>
+              <label class="text-xs text-gray-500">
+                Men
+                <input
+                  v-model.number="attendanceForm.men"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Women
+                <input
+                  v-model.number="attendanceForm.women"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Children
+                <input
+                  v-model.number="attendanceForm.children"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Newcomers
+                <input
+                  v-model.number="attendanceForm.newcomers"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+            </div>
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Blessings
               </p>
-            </li>
-          </ul>
-          <p v-else class="mt-2 text-sm text-gray-500">No branch reports yet.</p>
-        </div>
+              <div class="mt-2 grid gap-3 sm:grid-cols-3">
+                <label class="text-xs text-gray-500">
+                  Salvation
+                  <input
+                    v-model.number="attendanceForm.salvation"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Sanctification
+                  <input
+                    v-model.number="attendanceForm.sanctification"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Holy Ghost baptism
+                  <input
+                    v-model.number="attendanceForm.baptism_holy_ghost"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Healing
+                  <input
+                    v-model.number="attendanceForm.healing"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Re-anointing
+                  <input
+                    v-model.number="attendanceForm.reanointing"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Other
+                  <input
+                    v-model.number="attendanceForm.other_count"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+              </div>
+            </div>
+            <button
+              type="submit"
+              :disabled="submitting || !attendanceForm.branch"
+              class="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+            >
+              {{ submitting ? 'Saving…' : 'Save attendance' }}
+            </button>
+          </form>
+        </template>
+
+        <template v-else-if="activeTab === 'youth'">
+          <form
+            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+            @submit.prevent="submitYouthReport"
+          >
+            <h2 class="text-sm font-semibold">Submit youth monthly report</h2>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="text-xs text-gray-500">
+                Branch
+                <select v-model="youthForm.branch" :class="inputClass" class="mt-1">
+                  <option v-for="branch in branches" :key="branch.id" :value="branch.id">
+                    {{ branch.name }}
+                  </option>
+                </select>
+              </label>
+              <label class="text-xs text-gray-500">
+                Month
+                <input
+                  v-model="youthForm.report_month"
+                  type="month"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Youth services held
+                <input
+                  v-model.number="youthForm.youth_services_count"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Youth attendance total
+                <input
+                  v-model.number="youthForm.youth_attendance_total"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Prayer meetings held
+                <input
+                  v-model.number="youthForm.prayer_meetings_count"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Prayer attendance total
+                <input
+                  v-model.number="youthForm.prayer_attendance_total"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Outreach count
+                <input
+                  v-model.number="youthForm.outreach_count"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Souls won
+                <input
+                  v-model.number="youthForm.souls_won"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Follow-ups
+                <input
+                  v-model.number="youthForm.follow_ups"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Campus fellowships
+                <input
+                  v-model.number="youthForm.campus_fellowships_count"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Campus student attendance
+                <input
+                  v-model.number="youthForm.campus_student_attendance"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="text-xs text-gray-500">
+                Revivals count
+                <input
+                  v-model.number="youthForm.revivals_count"
+                  type="number"
+                  min="0"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+            </div>
+            <label class="block text-xs text-gray-500">
+              Major activities
+              <textarea
+                v-model="youthForm.major_activities"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <label class="block text-xs text-gray-500">
+              Challenges
+              <textarea
+                v-model="youthForm.challenges"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <label class="block text-xs text-gray-500">
+              Achievements
+              <textarea
+                v-model="youthForm.achievements"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <label class="block text-xs text-gray-500">
+              Next month plans
+              <textarea
+                v-model="youthForm.next_month_plans"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <button
+              type="submit"
+              :disabled="submitting || !youthForm.branch"
+              class="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+            >
+              {{ submitting ? 'Submitting…' : 'Submit youth report' }}
+            </button>
+          </form>
+        </template>
+
+        <template v-else-if="activeTab === 'quarterly'">
+          <form
+            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+            @submit.prevent="submitQuarterlyReport"
+          >
+            <h2 class="text-sm font-semibold">Submit church quarterly report</h2>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="text-xs text-gray-500">
+                Branch
+                <select v-model="quarterlyForm.branch" :class="inputClass" class="mt-1">
+                  <option v-for="branch in branches" :key="branch.id" :value="branch.id">
+                    {{ branch.name }}
+                  </option>
+                </select>
+              </label>
+              <label class="text-xs text-gray-500">
+                Quarter
+                <select v-model="quarterlyForm.quarter" :class="inputClass" class="mt-1">
+                  <option v-for="q in quarterOptions()" :key="q" :value="q">
+                    {{ q }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <label class="block text-xs text-gray-500">
+              Worship activities
+              <textarea
+                v-model="quarterlyForm.worship_activities"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <label class="block text-xs text-gray-500">
+              Special programs
+              <textarea
+                v-model="quarterlyForm.special_programs"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <label class="block text-xs text-gray-500">
+              Outreach / evangelism
+              <textarea
+                v-model="quarterlyForm.outreach_evangelism"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <label class="block text-xs text-gray-500">
+              Challenges
+              <textarea
+                v-model="quarterlyForm.challenges"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <label class="block text-xs text-gray-500">
+              Next quarter plan
+              <textarea
+                v-model="quarterlyForm.next_quarter_plan"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <label class="block text-xs text-gray-500">
+              Testimony
+              <textarea
+                v-model="quarterlyForm.testimony"
+                rows="2"
+                :class="inputClass"
+                class="mt-1"
+              />
+            </label>
+            <button
+              type="submit"
+              :disabled="submitting || !quarterlyForm.branch"
+              class="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+            >
+              {{ submitting ? 'Submitting…' : 'Submit quarterly report' }}
+            </button>
+          </form>
+        </template>
+
+        <template v-else-if="activeTab === 'feedback'">
+          <form
+            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+            @submit.prevent="submitFeedback"
+          >
+            <h2 class="text-sm font-semibold">Send event feedback</h2>
+            <p v-if="feedbackEvents.length === 0" class="text-sm text-gray-500">
+              No feedback-enabled events are available in your scope yet.
+            </p>
+            <template v-else>
+              <label class="block text-xs text-gray-500">
+                Event
+                <select v-model="feedbackForm.event" :class="inputClass" class="mt-1">
+                  <option v-for="item in feedbackEvents" :key="item.id" :value="item.id">
+                    {{ item.title
+                    }}{{ item.startAt ? ` · ${formatDateTime(item.startAt)}` : '' }}
+                  </option>
+                </select>
+              </label>
+              <label class="block text-xs text-gray-500">
+                Rating
+                <select
+                  v-model.number="feedbackForm.rating"
+                  :class="inputClass"
+                  class="mt-1"
+                >
+                  <option :value="5">5 — Excellent</option>
+                  <option :value="4">4 — Very good</option>
+                  <option :value="3">3 — Good</option>
+                  <option :value="2">2 — Fair</option>
+                  <option :value="1">1 — Poor</option>
+                </select>
+              </label>
+              <label class="block text-xs text-gray-500">
+                Message
+                <textarea
+                  v-model="feedbackForm.message"
+                  rows="3"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Contact (optional)
+                <input v-model="feedbackForm.contact" :class="inputClass" class="mt-1" />
+              </label>
+              <button
+                type="submit"
+                :disabled="submitting || !feedbackForm.event"
+                class="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {{ submitting ? 'Sending…' : 'Send feedback' }}
+              </button>
+            </template>
+          </form>
+        </template>
       </template>
     </div>
   </div>

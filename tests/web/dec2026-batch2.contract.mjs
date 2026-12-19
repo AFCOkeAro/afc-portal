@@ -771,3 +771,68 @@ describe('Weekly attendance last-attendance summary, submission copies, daily re
     assert.match(page, /data\.youth_profile/)
   })
 })
+
+describe('Telegram mini app role-gated submissions for attendance, reports and feedback', () => {
+  it('resolves mini app permissions from linked staff roles, custom grants and scope', () => {
+    const access = read('apps/web/server/utils/telegram-mini-access.ts')
+    assert.match(access, /verifyTelegramMiniRequest/)
+    assert.match(access, /resolveTelegramMiniAccess/)
+    assert.match(access, /userStaffRoles/)
+    assert.match(access, /customGrantsForRole/)
+    assert.match(access, /overridesForRole/)
+    assert.match(access, /canSubmitAttendance/)
+    assert.match(access, /canSubmitYouthReport/)
+    assert.match(access, /canSubmitQuarterlyReport/)
+    assert.match(access, /canSubmitFeedback/)
+    assert.match(access, /miniBranchInScope/)
+    const mini = read('apps/web/server/api/telegram/mini.get.ts')
+    assert.match(mini, /permissions:/)
+    assert.match(mini, /feedbackEvents/)
+    assert.match(mini, /branches: miniAccess/)
+  })
+
+  it('mini app write endpoints enforce initData, permissions and scope', () => {
+    const endpoints = [
+      'apps/web/server/api/telegram/mini/attendance.post.ts',
+      'apps/web/server/api/telegram/mini/youth-report.post.ts',
+      'apps/web/server/api/telegram/mini/quarterly-report.post.ts',
+      'apps/web/server/api/telegram/mini/feedback.post.ts',
+    ]
+    for (const rel of endpoints) {
+      const src = read(rel)
+      assert.match(src, /verifyTelegramMiniRequest/, rel)
+      assert.match(src, /resolveTelegramMiniAccess/, rel)
+      assert.match(src, /miniBranchInScope/, rel)
+    }
+    const attendance = read('apps/web/server/api/telegram/mini/attendance.post.ts')
+    assert.match(attendance, /attendance_sheets/)
+    assert.match(attendance, /attendance_sessions/)
+    assert.match(attendance, /attendance_counts/)
+    assert.match(attendance, /notifyBranchSubmission/)
+    const youth = read('apps/web/server/api/telegram/mini/youth-report.post.ts')
+    assert.match(youth, /youth_monthly_reports/)
+    assert.match(youth, /notifyBranchSubmission/)
+    const quarterly = read('apps/web/server/api/telegram/mini/quarterly-report.post.ts')
+    assert.match(quarterly, /church_quarterly_reports/)
+    assert.match(quarterly, /notifyBranchSubmission/)
+    const feedback = read('apps/web/server/api/telegram/mini/feedback.post.ts')
+    assert.match(feedback, /event_feedback/)
+    assert.match(feedback, /feedback_enabled/)
+  })
+
+  it('mini app shows submit tabs only for permitted actions', () => {
+    const page = read('apps/web/pages/telegram/app.vue')
+    assert.match(page, /canSubmitAttendance/)
+    assert.match(page, /canSubmitYouthReport/)
+    assert.match(page, /canSubmitQuarterlyReport/)
+    assert.match(page, /canSubmitFeedback/)
+    assert.match(page, /\/api\/telegram\/mini\/attendance/)
+    assert.match(page, /\/api\/telegram\/mini\/youth-report/)
+    assert.match(page, /\/api\/telegram\/mini\/quarterly-report/)
+    assert.match(page, /\/api\/telegram\/mini\/feedback/)
+    assert.match(page, /Record attendance/)
+    assert.match(page, /Submit youth monthly report/)
+    assert.match(page, /Submit church quarterly report/)
+    assert.match(page, /Send event feedback/)
+  })
+})
