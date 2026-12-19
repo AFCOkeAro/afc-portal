@@ -169,6 +169,7 @@ export async function loadTelegramRecipients(
         continue
       }
       const youthOnly = reportMode === 'youth_only'
+      const youthScopeBranch = youthOnly && person.branch ? String(person.branch) : null
       const name = personDisplay(person)
       const personOfficers = officers.data.filter((row) => row.person === personId)
       const areaOfficer = personOfficers.find(
@@ -182,7 +183,7 @@ export async function loadTelegramRecipients(
           chatId,
           name,
           scopeLabel: `${areaName} (Area)`,
-          branchIds: branchIdsForArea(areaId),
+          branchIds: youthScopeBranch ? [youthScopeBranch] : branchIdsForArea(areaId),
           source: 'profile',
           personId,
           userId: null,
@@ -202,7 +203,7 @@ export async function loadTelegramRecipients(
           chatId,
           name,
           scopeLabel: `${zoneName} (Zone)`,
-          branchIds: branchIdsForZone(zoneId),
+          branchIds: youthScopeBranch ? [youthScopeBranch] : branchIdsForZone(zoneId),
           source: 'profile',
           personId,
           userId: null,
@@ -224,7 +225,7 @@ export async function loadTelegramRecipients(
           chatId,
           name,
           scopeLabel: `${branchName} (Branch)`,
-          branchIds: [branchId],
+          branchIds: youthScopeBranch ? [youthScopeBranch] : [branchId],
           source: 'profile',
           personId,
           userId: null,

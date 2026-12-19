@@ -21,6 +21,7 @@ const EVENT_TYPES = [
   'training',
   'outreach',
   'social',
+  'youth',
   'other',
 ] as const
 

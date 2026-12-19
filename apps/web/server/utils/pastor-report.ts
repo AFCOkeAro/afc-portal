@@ -513,7 +513,7 @@ function celebrationBlock(
   emptyText: string,
 ): string {
   if (lines.length === 0) return `${title}\n${emptyText}`
-  const shown = lines.slice(0, 5).map((line) => {
+  const shown = lines.map((line) => {
     const turning =
       line.turning !== null && line.turning !== undefined
         ? line.kind === 'birthday'
@@ -523,9 +523,7 @@ function celebrationBlock(
     const branch = line.branchName ? ` · ${line.branchName}` : ''
     return `• ${fmtDay(line.date)} — ${line.title}${turning}${branch}`
   })
-  const more =
-    lines.length > shown.length ? [`…and ${lines.length - shown.length} more`] : []
-  return [`${title} (${lines.length})`, ...shown, ...more].join('\n')
+  return [`${title} (${lines.length})`, ...shown].join('\n')
 }
 
 function fmtEventTime(iso: string): string {
@@ -545,13 +543,11 @@ function upcomingEventsBlock(events: UpcomingEventLine[]): string {
   if (events.length === 0) {
     return '📅 Upcoming events (next 7 days)\nNo events scheduled in the next 7 days.'
   }
-  const shown = events.slice(0, 5).map((event) => {
+  const shown = events.map((event) => {
     const meta = [event.location, event.branchName].filter(Boolean).join(' · ')
     return `• ${fmtEventTime(event.startAt)} — ${event.title}${meta ? ` (${meta})` : ''}`
   })
-  const more =
-    events.length > shown.length ? [`…and ${events.length - shown.length} more`] : []
-  return [`📅 Upcoming events (next 7 days)`, ...shown, ...more].join('\n')
+  return [`📅 Upcoming events (next 7 days)`, ...shown].join('\n')
 }
 
 /** Plain-text report for Telegram (and dry-run preview). */
