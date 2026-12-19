@@ -1,7 +1,7 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from '../../utils/directus'
 import { directusAdminToken } from '../../utils/directus-admin'
-import { notifyBranchSubmission, telegramPortalLink } from '../../utils/telegram-notify'
+import { notifyBranchSubmission } from '../../utils/telegram-notify'
 
 function isLoopback(event: H3Event): boolean {
   const address = event.node.req.socket.remoteAddress ?? ''
