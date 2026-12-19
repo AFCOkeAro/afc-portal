@@ -1680,7 +1680,9 @@ if (tab.value === 'people') void ensurePeopleLookups()
             </UFormField>
             <p class="text-xs text-gray-500">
               Branch choices follow the selected zone (all covered branches when no zone
-              is picked). Area link follows the branch automatically
+              is picked). A zone grant gives access to every branch in that zone; leave
+              Zone empty for single-branch scope. Selecting both is allowed only when the
+              branch belongs to the zone. Area link follows the branch automatically
               <span v-if="editAreaPreview" class="font-mono">({{ editAreaPreview }})</span
               >. Area and super admins see everything regardless of links.
             </p>

@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import {
+  DROPOFF_OUTCOMES,
+  FOLLOW_UP_CHANNELS,
+  FOLLOW_UP_OUTCOMES,
+  JOURNEY_PACK_ITEMS,
+} from '@afc/shared'
 /**
  * Telegram mini app MVP: weekly attendance, upcoming events and latest branch
  * reports for the person linked to the Telegram chat. Telegram supplies
@@ -51,8 +57,81 @@ interface MiniPermissions {
   canSubmitQuarterlyReport: boolean
   canSubmitFeedback: boolean
   canSubmitSundaySchool: boolean
+  canViewCoverage: boolean
+  canManageNewcomers: boolean
+  canCreateNewcomer: boolean
+  canLogNewcomerFollowUp: boolean
+  canAdvanceNewcomerJourney: boolean
   roles: string[]
   roleLabel: string
+}
+interface MiniCoverageItem {
+  id: string
+  name: string
+  code: string | null
+  zone_name: string | null
+  area_name: string | null
+  officer_count: number
+  roles_covered: number
+  roles_total: number
+  role_ratio: string
+  roles_present: string[]
+  roles_missing: string[]
+  status: string
+  exemption?: { id: string; reason: string } | null
+}
+interface MiniCoverageSummary {
+  total: number
+  covered: number
+  exempted: number
+  missing: number
+  full: number
+  partial: number
+}
+interface MiniCoverage {
+  branches: MiniCoverageItem[]
+  zones: MiniCoverageItem[]
+  areas: MiniCoverageItem[]
+  summary: {
+    branches: MiniCoverageSummary
+    zones: MiniCoverageSummary
+    areas: MiniCoverageSummary
+  }
+}
+interface MiniJourneyStage {
+  id: string
+  key: string
+  name: string
+  sequence: number
+  target_days: number | null
+  requires_pack: boolean
+  requires_visit_outcome: boolean
+}
+interface MiniNewcomer {
+  id: string
+  branch: string | null
+  branch_name: string | null
+  visitor_first_name: string
+  visitor_last_name: string
+  phone: string | null
+  email: string | null
+  visit_date: string | null
+  age_group: string
+  status: string
+  next_follow_up_date: string | null
+  journey_stage_key: string | null
+  journey_stage_name: string | null
+  last_contact_at: string | null
+  notes: string | null
+}
+interface MiniNewcomersData {
+  rows: MiniNewcomer[]
+  branches: Array<{ id: string; name: string }>
+  stages: MiniJourneyStage[]
+  funnel: {
+    totals: { visitors: number; overdue: number; unassignedOver3d: number }
+    stages: Array<{ key: string; visitors: number; overdue: number }>
+  } | null
 }
 interface MiniData {
   linked: boolean
@@ -84,7 +163,14 @@ const errorMessage = ref('')
 const data = ref<MiniData | null>(null)
 const copied = ref(false)
 type MiniTab =
-  'overview' | 'attendance' | 'sunday_school' | 'youth' | 'quarterly' | 'feedback'
+  | 'overview'
+  | 'attendance'
+  | 'sunday_school'
+  | 'youth'
+  | 'quarterly'
+  | 'feedback'
+  | 'coverage'
+  | 'newcomers'
 const activeTab = ref<MiniTab>('overview')
 const submitting = ref(false)
 const submitMessage = ref('')
@@ -403,6 +489,198 @@ async function saveSundaySchool(): Promise<void> {
   }
 }
 
+const coverageLoading = ref(false)
+const coverageError = ref('')
+const coverage = ref<MiniCoverage | null>(null)
+async function loadCoverage(): Promise<void> {
+  coverageLoading.value = true
+  coverageError.value = ''
+  try {
+    const fetcher = $fetch as unknown as (
+      url: string,
+      options: { headers: Record<string, string> },
+    ) => Promise<{ data: MiniCoverage }>
+    const res = await fetcher('/api/telegram/mini/coverage', {
+      headers: miniHeaders.value,
+    })
+    coverage.value = res.data
+  } catch (cause) {
+    coverageError.value = submitErrorText(cause)
+  } finally {
+    coverageLoading.value = false
+  }
+}
+
+const newcomersLoading = ref(false)
+const newcomersError = ref('')
+const newcomers = ref<MiniNewcomersData | null>(null)
+const newcomerBranchFilter = ref('')
+const newcomerSaving = ref(false)
+const newcomerActionBusy = ref('')
+const newcomerActionMessage = ref('')
+const newcomerActionError = ref('')
+const selectedNewcomerId = ref('')
+function todayLocal(): string {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10)
+}
+const newcomerForm = reactive({
+  branch: '',
+  visitor_first_name: '',
+  visitor_last_name: '',
+  phone: '',
+  email: '',
+  visit_date: todayLocal(),
+  age_group: 'unknown',
+  source: '',
+  notes: '',
+})
+const followUpForm = reactive({
+  contact_channel: 'whatsapp',
+  outcome: 'reached',
+  notes: '',
+  next_follow_up_at: '',
+})
+const journeyForm = reactive({
+  note: '',
+  pack_checklist: [] as string[],
+  dropoff_outcome: 'address_confirmed',
+})
+const newcomerStages = computed<MiniJourneyStage[]>(() => newcomers.value?.stages ?? [])
+function nextStageFor(row: MiniNewcomer): MiniJourneyStage | null {
+  const stages = newcomerStages.value
+  if (!row.journey_stage_key)
+    return stages.find((stage) => stage.key === 'identify') ?? null
+  const index = stages.findIndex((stage) => stage.key === row.journey_stage_key)
+  return index >= 0 ? (stages[index + 1] ?? null) : null
+}
+async function loadNewcomers(): Promise<void> {
+  newcomersLoading.value = true
+  newcomersError.value = ''
+  try {
+    const fetcher = $fetch as unknown as (
+      url: string,
+      options: {
+        headers: Record<string, string>
+        query?: Record<string, string>
+      },
+    ) => Promise<{ data: MiniNewcomersData }>
+    const res = await fetcher('/api/telegram/mini/newcomers', {
+      headers: miniHeaders.value,
+      query: newcomerBranchFilter.value ? { branch: newcomerBranchFilter.value } : {},
+    })
+    newcomers.value = res.data
+    if (
+      !newcomerForm.branch ||
+      !(res.data.branches ?? []).some((b) => b.id === newcomerForm.branch)
+    ) {
+      newcomerForm.branch = res.data.branches?.[0]?.id ?? ''
+    }
+    if (
+      selectedNewcomerId.value &&
+      !res.data.rows.some((r) => r.id === selectedNewcomerId.value)
+    ) {
+      selectedNewcomerId.value = ''
+    }
+  } catch (cause) {
+    newcomersError.value = submitErrorText(cause)
+  } finally {
+    newcomersLoading.value = false
+  }
+}
+function selectNewcomer(row: MiniNewcomer): void {
+  selectedNewcomerId.value = selectedNewcomerId.value === row.id ? '' : row.id
+  followUpForm.contact_channel = 'whatsapp'
+  followUpForm.outcome = 'reached'
+  followUpForm.notes = ''
+  followUpForm.next_follow_up_at = ''
+  journeyForm.note = ''
+  journeyForm.pack_checklist = []
+  journeyForm.dropoff_outcome = 'address_confirmed'
+  newcomerActionMessage.value = ''
+  newcomerActionError.value = ''
+}
+async function addNewcomer(): Promise<void> {
+  newcomerSaving.value = true
+  newcomerActionMessage.value = ''
+  newcomerActionError.value = ''
+  try {
+    await postMini('/api/telegram/mini/newcomers', {
+      branch: newcomerForm.branch,
+      visitor_first_name: newcomerForm.visitor_first_name,
+      visitor_last_name: newcomerForm.visitor_last_name,
+      phone: newcomerForm.phone || undefined,
+      email: newcomerForm.email || undefined,
+      visit_date: newcomerForm.visit_date,
+      age_group: newcomerForm.age_group,
+      source: newcomerForm.source || undefined,
+      notes: newcomerForm.notes || undefined,
+      status: 'new',
+    })
+    newcomerActionMessage.value = 'Newcomer recorded ✓'
+    newcomerForm.visitor_first_name = ''
+    newcomerForm.visitor_last_name = ''
+    newcomerForm.phone = ''
+    newcomerForm.email = ''
+    newcomerForm.notes = ''
+    newcomerForm.source = ''
+    await loadNewcomers()
+  } catch (cause) {
+    newcomerActionError.value = submitErrorText(cause)
+  } finally {
+    newcomerSaving.value = false
+  }
+}
+async function logNewcomerFollowUp(row: MiniNewcomer): Promise<void> {
+  newcomerActionBusy.value = `follow:${row.id}`
+  newcomerActionMessage.value = ''
+  newcomerActionError.value = ''
+  try {
+    await postMini('/api/telegram/mini/newcomers/follow-up', {
+      visitor: row.id,
+      contact_channel: followUpForm.contact_channel,
+      outcome: followUpForm.outcome,
+      notes: followUpForm.notes || undefined,
+      next_follow_up_at: followUpForm.next_follow_up_at || undefined,
+    })
+    newcomerActionMessage.value = `Follow-up logged for ${row.visitor_first_name} ${row.visitor_last_name} ✓`
+    followUpForm.notes = ''
+    await loadNewcomers()
+  } catch (cause) {
+    newcomerActionError.value = submitErrorText(cause)
+  } finally {
+    newcomerActionBusy.value = ''
+  }
+}
+async function advanceNewcomer(row: MiniNewcomer): Promise<void> {
+  const next = nextStageFor(row)
+  if (!next) return
+  newcomerActionBusy.value = `journey:${row.id}`
+  newcomerActionMessage.value = ''
+  newcomerActionError.value = ''
+  try {
+    await postMini('/api/telegram/mini/newcomers/journey', {
+      id: row.id,
+      to_stage: next.key,
+      note: journeyForm.note || undefined,
+      ...(next.requires_pack ? { pack_checklist: [...journeyForm.pack_checklist] } : {}),
+      ...(next.requires_visit_outcome
+        ? { dropoff_outcome: journeyForm.dropoff_outcome }
+        : {}),
+    })
+    newcomerActionMessage.value = `${row.visitor_first_name} moved to ${next.name} ✓`
+    journeyForm.note = ''
+    journeyForm.pack_checklist = []
+    await loadNewcomers()
+  } catch (cause) {
+    newcomerActionError.value = submitErrorText(cause)
+  } finally {
+    newcomerActionBusy.value = ''
+  }
+}
+
 const initialLocation =
   import.meta.client && typeof window !== 'undefined'
     ? {
@@ -676,8 +954,10 @@ async function copyChatId(): Promise<void> {
 }
 
 watch(activeTab, (tab: MiniTab) => {
-  if (tab === 'sunday_school' && miniHeaders.value['x-telegram-init-data'])
-    void loadSundaySchool()
+  if (!miniHeaders.value['x-telegram-init-data']) return
+  if (tab === 'sunday_school') void loadSundaySchool()
+  if (tab === 'coverage') void loadCoverage()
+  if (tab === 'newcomers') void loadNewcomers()
 })
 
 onMounted(async () => {
@@ -877,6 +1157,32 @@ onMounted(async () => {
             @click="activeTab = 'feedback'"
           >
             Feedback
+          </button>
+          <button
+            v-if="data.permissions.canViewCoverage"
+            type="button"
+            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
+            :class="
+              activeTab === 'coverage'
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+            "
+            @click="activeTab = 'coverage'"
+          >
+            Coverage
+          </button>
+          <button
+            v-if="data.permissions.canManageNewcomers"
+            type="button"
+            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
+            :class="
+              activeTab === 'newcomers'
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+            "
+            @click="activeTab = 'newcomers'"
+          >
+            Newcomers
           </button>
         </div>
 
@@ -1539,6 +1845,509 @@ onMounted(async () => {
               </button>
             </template>
           </form>
+        </template>
+
+        <template v-else-if="activeTab === 'coverage'">
+          <div class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">Program coverage</h2>
+                <p class="text-xs text-gray-500">
+                  Youth officer coverage across your branches, zones and areas.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                @click="loadCoverage()"
+              >
+                Refresh
+              </button>
+            </div>
+            <p v-if="coverageLoading" class="text-sm text-gray-500">Loading coverage…</p>
+            <p v-else-if="coverageError" class="text-sm text-red-700 dark:text-red-300">
+              {{ coverageError }}
+            </p>
+            <template v-else-if="coverage">
+              <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-950">
+                  <p class="text-xs text-gray-500">Branches</p>
+                  <p class="text-xl font-bold tabular-nums">
+                    {{ coverage.summary.branches.covered }}/{{
+                      coverage.summary.branches.total
+                    }}
+                  </p>
+                  <p class="text-[11px] text-gray-500">covered</p>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-950">
+                  <p class="text-xs text-gray-500">Full teams</p>
+                  <p class="text-xl font-bold tabular-nums">
+                    {{ coverage.summary.branches.full }}
+                  </p>
+                  <p class="text-[11px] text-gray-500">all roles</p>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-950">
+                  <p class="text-xs text-gray-500">Missing</p>
+                  <p class="text-xl font-bold tabular-nums">
+                    {{ coverage.summary.branches.missing }}
+                  </p>
+                  <p class="text-[11px] text-gray-500">no officer</p>
+                </div>
+              </div>
+              <div v-if="coverage.zones.length > 0" class="space-y-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Zones
+                </h3>
+                <div
+                  v-for="zone in coverage.zones"
+                  :key="zone.id"
+                  class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-medium">{{ zone.name }}</span>
+                    <span class="text-xs text-gray-500">
+                      {{ zone.officer_count }} officer(s) · {{ zone.role_ratio }}
+                    </span>
+                  </div>
+                  <p class="mt-1 text-xs text-gray-500">
+                    {{ zone.branch_count || 0 }} branch(es) ·
+                    <span class="capitalize">{{ zone.status }}</span>
+                  </p>
+                </div>
+              </div>
+              <div class="space-y-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Branches
+                </h3>
+                <div
+                  v-for="branch in coverage.branches"
+                  :key="branch.id"
+                  class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-medium">{{ branch.name }}</span>
+                    <span
+                      class="rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize"
+                      :class="
+                        branch.status === 'covered'
+                          ? 'bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-200'
+                          : branch.status === 'exempted'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+                            : 'bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-200'
+                      "
+                    >
+                      {{ branch.status }}
+                    </span>
+                  </div>
+                  <p class="mt-1 text-xs text-gray-500">
+                    {{ branch.zone_name || 'No zone' }} ·
+                    {{ branch.officer_count }} officer(s) · roles {{ branch.role_ratio }}
+                  </p>
+                  <p
+                    v-if="branch.roles_missing.length > 0"
+                    class="mt-1 text-xs text-gray-500"
+                  >
+                    Missing: {{ branch.roles_missing.join(', ').replace(/_/g, ' ') }}
+                  </p>
+                  <p
+                    v-if="branch.exemption"
+                    class="mt-1 text-xs text-amber-700 dark:text-amber-300"
+                  >
+                    Exempt: {{ branch.exemption.reason }}
+                  </p>
+                </div>
+              </div>
+              <p v-if="coverage.branches.length === 0" class="text-sm text-gray-500">
+                No branches in your coverage scope.
+              </p>
+            </template>
+          </div>
+        </template>
+
+        <template v-else-if="activeTab === 'newcomers'">
+          <div class="space-y-4">
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">Newcomer management</h2>
+                  <p class="text-xs text-gray-500">
+                    Capture newcomers, log follow-ups and advance the journey.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                  @click="loadNewcomers()"
+                >
+                  Refresh
+                </button>
+              </div>
+              <label class="mt-3 block text-xs text-gray-500">
+                Filter by branch
+                <select
+                  v-model="newcomerBranchFilter"
+                  :class="inputClass"
+                  class="mt-1"
+                  @change="loadNewcomers()"
+                >
+                  <option value="">All branches in my scope</option>
+                  <option
+                    v-for="branch in data.branches"
+                    :key="branch.id"
+                    :value="branch.id"
+                  >
+                    {{ branch.name }}
+                  </option>
+                </select>
+              </label>
+              <p v-if="newcomersLoading" class="mt-3 text-sm text-gray-500">
+                Loading newcomers…
+              </p>
+              <p
+                v-else-if="newcomersError"
+                class="mt-3 text-sm text-red-700 dark:text-red-300"
+              >
+                {{ newcomersError }}
+              </p>
+              <div v-else-if="newcomers" class="mt-3 grid grid-cols-3 gap-2 text-center">
+                <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                  <p class="text-xs text-gray-500">Open</p>
+                  <p class="text-lg font-bold tabular-nums">
+                    {{ newcomers.funnel?.totals.visitors ?? newcomers.rows.length }}
+                  </p>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                  <p class="text-xs text-gray-500">Overdue</p>
+                  <p class="text-lg font-bold tabular-nums">
+                    {{ newcomers.funnel?.totals.overdue ?? 0 }}
+                  </p>
+                </div>
+                <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                  <p class="text-xs text-gray-500">Unassigned</p>
+                  <p class="text-lg font-bold tabular-nums">
+                    {{ newcomers.funnel?.totals.unassignedOver3d ?? 0 }}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div
+              v-if="newcomerActionMessage"
+              class="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200"
+            >
+              {{ newcomerActionMessage }}
+            </div>
+            <div
+              v-if="newcomerActionError"
+              class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+            >
+              {{ newcomerActionError }}
+            </div>
+
+            <form
+              v-if="data.permissions.canCreateNewcomer"
+              class="space-y-3 rounded-xl bg-white p-4 dark:bg-gray-900"
+              @submit.prevent="addNewcomer"
+            >
+              <h2 class="text-sm font-semibold">Record a newcomer</h2>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="text-xs text-gray-500">
+                  Branch
+                  <select v-model="newcomerForm.branch" :class="inputClass" class="mt-1">
+                    <option
+                      v-for="branch in branches"
+                      :key="branch.id"
+                      :value="branch.id"
+                    >
+                      {{ branch.name }}
+                    </option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Visit date
+                  <input
+                    v-model="newcomerForm.visit_date"
+                    type="date"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  First name
+                  <input
+                    v-model="newcomerForm.visitor_first_name"
+                    :class="inputClass"
+                    class="mt-1"
+                    required
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Last name
+                  <input
+                    v-model="newcomerForm.visitor_last_name"
+                    :class="inputClass"
+                    class="mt-1"
+                    required
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Phone
+                  <input
+                    v-model="newcomerForm.phone"
+                    type="tel"
+                    placeholder="08031234567"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Email
+                  <input
+                    v-model="newcomerForm.email"
+                    type="email"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Age group
+                  <select
+                    v-model="newcomerForm.age_group"
+                    :class="inputClass"
+                    class="mt-1"
+                  >
+                    <option value="adult">Adult</option>
+                    <option value="youth">Youth</option>
+                    <option value="teen">Teen</option>
+                    <option value="child">Child</option>
+                    <option value="unknown">Unknown</option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Source
+                  <select v-model="newcomerForm.source" :class="inputClass" class="mt-1">
+                    <option value="">Not recorded</option>
+                    <option value="outreach">Outreach</option>
+                    <option value="referral">Referral</option>
+                    <option value="social_media">Social media</option>
+                    <option value="event">Event</option>
+                    <option value="walk_in">Walk-in</option>
+                    <option value="website">Website</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
+              </div>
+              <label class="block text-xs text-gray-500">
+                Notes
+                <textarea
+                  v-model="newcomerForm.notes"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <button
+                type="submit"
+                :disabled="newcomerSaving || !newcomerForm.branch"
+                class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {{ newcomerSaving ? 'Saving…' : 'Add newcomer' }}
+              </button>
+            </form>
+
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <h2 class="text-sm font-semibold">Recent newcomers</h2>
+              <p
+                v-if="!newcomersLoading && (newcomers?.rows.length ?? 0) === 0"
+                class="mt-2 text-sm text-gray-500"
+              >
+                No newcomers in your scope yet.
+              </p>
+              <ul v-if="newcomers && newcomers.rows.length > 0" class="mt-3 space-y-3">
+                <li
+                  v-for="row in newcomers.rows"
+                  :key="row.id"
+                  class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="font-medium">
+                        {{ row.visitor_first_name }} {{ row.visitor_last_name }}
+                      </p>
+                      <p class="text-xs text-gray-500">
+                        {{ row.branch_name || 'No branch' }} ·
+                        {{ row.visit_date || '—' }} ·
+                        <span class="capitalize">{{
+                          row.status.replace(/_/g, ' ')
+                        }}</span>
+                      </p>
+                      <p class="mt-1 text-xs text-gray-500">
+                        Stage: {{ row.journey_stage_name || 'Not started' }}
+                        <span v-if="row.next_follow_up_date">
+                          · Next: {{ row.next_follow_up_date }}
+                        </span>
+                      </p>
+                      <p v-if="row.phone || row.email" class="mt-1 text-xs text-gray-500">
+                        {{ row.phone || '' }} {{ row.email ? `· ${row.email}` : '' }}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      class="min-h-11 shrink-0 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                      @click="selectNewcomer(row)"
+                    >
+                      {{ selectedNewcomerId === row.id ? 'Close' : 'Manage' }}
+                    </button>
+                  </div>
+                  <div
+                    v-if="selectedNewcomerId === row.id"
+                    class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-gray-800"
+                  >
+                    <div v-if="data.permissions.canLogNewcomerFollowUp" class="space-y-2">
+                      <p
+                        class="text-xs font-semibold uppercase tracking-wide text-gray-500"
+                      >
+                        Log follow-up
+                      </p>
+                      <div class="grid gap-2 sm:grid-cols-2">
+                        <label class="text-xs text-gray-500">
+                          Channel
+                          <select
+                            v-model="followUpForm.contact_channel"
+                            :class="inputClass"
+                            class="mt-1"
+                          >
+                            <option
+                              v-for="channel in FOLLOW_UP_CHANNELS"
+                              :key="channel"
+                              :value="channel"
+                            >
+                              {{ channel.replace(/_/g, ' ') }}
+                            </option>
+                          </select>
+                        </label>
+                        <label class="text-xs text-gray-500">
+                          Outcome
+                          <select
+                            v-model="followUpForm.outcome"
+                            :class="inputClass"
+                            class="mt-1"
+                          >
+                            <option
+                              v-for="outcome in FOLLOW_UP_OUTCOMES"
+                              :key="outcome"
+                              :value="outcome"
+                            >
+                              {{ outcome.replace(/_/g, ' ') }}
+                            </option>
+                          </select>
+                        </label>
+                        <label class="text-xs text-gray-500">
+                          Next follow-up
+                          <input
+                            v-model="followUpForm.next_follow_up_at"
+                            type="date"
+                            :class="inputClass"
+                            class="mt-1"
+                          />
+                        </label>
+                        <label class="text-xs text-gray-500 sm:col-span-2">
+                          Notes
+                          <input
+                            v-model="followUpForm.notes"
+                            :class="inputClass"
+                            class="mt-1"
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        :disabled="newcomerActionBusy === `follow:${row.id}`"
+                        class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                        @click="logNewcomerFollowUp(row)"
+                      >
+                        {{
+                          newcomerActionBusy === `follow:${row.id}`
+                            ? 'Saving…'
+                            : 'Save follow-up'
+                        }}
+                      </button>
+                    </div>
+
+                    <div
+                      v-if="
+                        data.permissions.canAdvanceNewcomerJourney && nextStageFor(row)
+                      "
+                      class="space-y-2 border-t border-gray-200 pt-3 dark:border-gray-800"
+                    >
+                      <p
+                        class="text-xs font-semibold uppercase tracking-wide text-gray-500"
+                      >
+                        Advance journey → {{ nextStageFor(row)?.name }}
+                      </p>
+                      <div
+                        v-if="nextStageFor(row)?.requires_pack"
+                        class="grid gap-2 sm:grid-cols-2"
+                      >
+                        <label
+                          v-for="item in JOURNEY_PACK_ITEMS"
+                          :key="item"
+                          class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs dark:border-gray-800"
+                        >
+                          <input
+                            v-model="journeyForm.pack_checklist"
+                            type="checkbox"
+                            class="size-4"
+                            :value="item"
+                          />
+                          {{ item.replace(/_/g, ' ') }}
+                        </label>
+                      </div>
+                      <label
+                        v-if="nextStageFor(row)?.requires_visit_outcome"
+                        class="block text-xs text-gray-500"
+                      >
+                        Drop-off outcome
+                        <select
+                          v-model="journeyForm.dropoff_outcome"
+                          :class="inputClass"
+                          class="mt-1"
+                        >
+                          <option
+                            v-for="outcome in DROPOFF_OUTCOMES"
+                            :key="outcome"
+                            :value="outcome"
+                          >
+                            {{ outcome.replace(/_/g, ' ') }}
+                          </option>
+                        </select>
+                      </label>
+                      <label class="block text-xs text-gray-500">
+                        Note (optional)
+                        <input
+                          v-model="journeyForm.note"
+                          :class="inputClass"
+                          class="mt-1"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        :disabled="newcomerActionBusy === `journey:${row.id}`"
+                        class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                        @click="advanceNewcomer(row)"
+                      >
+                        {{
+                          newcomerActionBusy === `journey:${row.id}`
+                            ? 'Saving…'
+                            : `Advance to ${nextStageFor(row)?.name}`
+                        }}
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
         </template>
       </template>
     </div>

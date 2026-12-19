@@ -239,7 +239,6 @@ export default defineEventHandler(async (event) => {
   }
 
   const bsc = asUuid(body?.bsc)
-  let bscZone: string | null = null
   if (bsc) {
     const row = await directusFetch<{
       data: { parent_branch: string | null; zone: string | null }
@@ -251,17 +250,19 @@ export default defineEventHandler(async (event) => {
       invalid('That BSC has no parent branch', { bsc: 'No branch' })
     }
     branchCandidates.push(row.data.parent_branch)
-    bscZone = row.data.zone
   }
 
   const uniqueBranches = [...new Set(branchCandidates)]
   if (uniqueBranches.length > 1) {
     invalid('Coverage branches disagree — pick one branch', { branch: 'Conflict' })
   }
-  const branch = uniqueBranches[0] ?? person.branch ?? null
-
-  let zone = asUuid(body?.zone) ?? bscZone
+  const zone = asUuid(body?.zone)
   let area = asUuid(body?.area)
+  const requestedBranch = uniqueBranches[0] ?? null
+  // Zone-only coverage stays zone-only (do not auto-fill the person's home
+  // branch); branch-only coverage stays branch-only (do not derive zone_ids
+  // from the branch, which would widen it to the whole zone).
+  const branch = requestedBranch ?? (zone ? null : (person.branch ?? null))
   if (branch) {
     const row = await directusFetch<{
       data: { zone: string | null; area: string | null }
@@ -269,7 +270,11 @@ export default defineEventHandler(async (event) => {
       accessToken: adminToken,
       query: { fields: 'zone,area' },
     })
-    zone = zone ?? row.data?.zone ?? null
+    if (zone && row.data?.zone && String(row.data.zone) !== zone) {
+      invalid('That branch is not in the selected zone', {
+        branch: 'Branch is not in the selected zone',
+      })
+    }
     area = area ?? row.data?.area ?? null
   } else if (zone && !area) {
     const row = await directusFetch<{ data: { area: string | null } }>(
