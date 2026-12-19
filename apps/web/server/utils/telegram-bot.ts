@@ -2,12 +2,14 @@ import {
   createHash,
   createHmac,
   createPublicKey,
+  randomInt,
   timingSafeEqual,
   verify as verifySignature,
 } from 'node:crypto'
 import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
 import { directusAdminToken } from './directus-admin'
+import { sendTelegramLinkCodeEmail } from './member-mail'
 import {
   buildPastorReport,
   renderPastorReport,
@@ -347,6 +349,171 @@ export async function resolveTelegramBotRecipient(
   }
 }
 
+interface ChatLinkRow {
+  id: string
+  link_step: string | null
+  link_email: string | null
+  link_person_id: string | null
+  link_code_hash: string | null
+  link_expires_at: string | null
+}
+
+async function getChatLinkRow(
+  event: H3Event,
+  token: string,
+  chatId: string,
+): Promise<ChatLinkRow | null> {
+  try {
+    const res = await directusFetch<{ data: ChatLinkRow[] }>(
+      event,
+      '/items/telegram_bot_chats',
+      {
+        accessToken: token,
+        query: {
+          filter: { chat_id: { _eq: chatId } },
+          fields: 'id,link_step,link_email,link_person_id,link_code_hash,link_expires_at',
+          limit: 1,
+        },
+      },
+    )
+    return res.data?.[0] ?? null
+  } catch {
+    return null
+  }
+}
+
+async function setChatLinkState(
+  event: H3Event,
+  token: string,
+  chatId: string,
+  fields: Record<string, unknown>,
+): Promise<void> {
+  try {
+    const row = await getChatLinkRow(event, token, chatId)
+    const now = new Date().toISOString()
+    if (row) {
+      await directusFetch(event, `/items/telegram_bot_chats/${row.id}`, {
+        method: 'PATCH',
+        accessToken: token,
+        body: { ...fields, updated_at: now },
+      })
+    } else {
+      await directusFetch(event, '/items/telegram_bot_chats', {
+        method: 'POST',
+        accessToken: token,
+        body: { chat_id: chatId, ...fields, created_at: now, updated_at: now },
+      })
+    }
+  } catch {
+    // Linking state is best-effort; the chat still receives a reply.
+  }
+}
+
+function normalizeEmail(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+async function findPersonForTelegramLink(
+  event: H3Event,
+  token: string,
+  email: string,
+): Promise<{
+  id: string
+  first_name?: string | null
+  last_name?: string | null
+  email?: string | null
+} | null> {
+  const normalized = normalizeEmail(email)
+  try {
+    const people = await directusFetch<{
+      data: Array<{
+        id: string
+        first_name?: string | null
+        last_name?: string | null
+        email?: string | null
+        status?: string | null
+      }>
+    }>(event, '/items/people', {
+      accessToken: token,
+      query: {
+        filter: { email: { _icontains: normalized } },
+        fields: 'id,first_name,last_name,email,status',
+        limit: 20,
+      },
+    })
+    const match = (people.data ?? []).find(
+      (row) =>
+        normalizeEmail(String(row.email ?? '')) === normalized &&
+        String(row.status ?? 'active') !== 'archived',
+    )
+    if (match) return match
+  } catch {
+    // Try Directus user email next.
+  }
+  try {
+    const users = await directusFetch<{
+      data: Array<{
+        id: string
+        email?: string | null
+        person?: string | null
+        member_person?: string | null
+      }>
+    }>(event, '/users', {
+      accessToken: token,
+      query: {
+        filter: { email: { _icontains: normalized } },
+        fields: 'id,email,person,member_person',
+        limit: 20,
+      },
+    })
+    const user = (users.data ?? []).find(
+      (row) => normalizeEmail(String(row.email ?? '')) === normalized,
+    )
+    const personId = user?.person ?? user?.member_person
+    if (!personId) return null
+    const person = await directusFetch<{
+      data: {
+        id: string
+        first_name?: string | null
+        last_name?: string | null
+        email?: string | null
+      } | null
+    }>(event, `/items/people/${personId}`, {
+      accessToken: token,
+      query: { fields: 'id,first_name,last_name,email' },
+    })
+    return person.data ?? null
+  } catch {
+    return null
+  }
+}
+
+function linkCodeHash(code: string, pepper: string): string {
+  return createHash('sha256').update(`${pepper}:${code}`).digest('hex')
+}
+
+function copyChatIdKeyboard(chatId: string) {
+  return {
+    inline_keyboard: [[{ text: 'Copy chat ID', copy_text: { text: chatId } }]],
+  }
+}
+
+async function sendChatIdReply(
+  token: string,
+  chatId: string,
+  text: string,
+  extra: Record<string, unknown> = {},
+): Promise<void> {
+  const result = await sendTelegramChatMessage(token, chatId, text, {
+    parse_mode: 'Markdown',
+    reply_markup: copyChatIdKeyboard(chatId),
+    ...extra,
+  })
+  if (!result.ok) {
+    await sendTelegramChatMessage(token, chatId, text, { parse_mode: 'Markdown' })
+  }
+}
+
 function chatIdText(chatId: string, linked: boolean): string {
   return [
     linked
@@ -369,6 +536,8 @@ export const TELEGRAM_BOT_COMMANDS = [
   { command: 'events', description: 'Upcoming events in my scope' },
   { command: 'attendance', description: 'Recent attendance summary' },
   { command: 'tasks', description: 'My open tasks' },
+  { command: 'link', description: 'Link this chat to my church record' },
+  { command: 'unlink', description: 'Remove this chat from my record' },
   { command: 'id', description: 'Show my Telegram chat ID' },
   { command: 'help', description: 'List bot commands' },
 ] as const
@@ -386,6 +555,8 @@ export function telegramBotHelpText(chatId: string, siteUrl: string): string {
     '/events — upcoming events in your scope',
     '/attendance — recent attendance summary for your scope',
     '/tasks — open tasks assigned to you',
+    '/link — link this Telegram chat to your church record by email code',
+    '/unlink — remove this Telegram chat from your record',
     '/app — open the portal mini app',
     '/help — show this list',
     '',
@@ -680,6 +851,197 @@ export async function handleTelegramMessage(
     ? await resolveTelegramBotRecipient(event, serverToken, chatId)
     : null
   const linked = Boolean(recipient)
+  const chatState =
+    serverToken && chatId ? await getChatLinkRow(event, serverToken, chatId) : null
+  const awaitingEmail = !command && chatState?.link_step === 'awaiting_email'
+  const awaitingCode = !command && chatState?.link_step === 'awaiting_code'
+
+  if (command === 'cancel') {
+    if (serverToken) {
+      await setChatLinkState(event, serverToken, chatId, {
+        link_step: null,
+        link_email: null,
+        link_person_id: null,
+        link_code_hash: null,
+        link_expires_at: null,
+      })
+    }
+    await sendTelegramChatMessage(token, chatId, 'Cancelled. Send /help for commands.')
+    return
+  }
+
+  if (command === 'link') {
+    if (serverToken) {
+      await setChatLinkState(event, serverToken, chatId, {
+        link_step: 'awaiting_email',
+        link_email: null,
+        link_person_id: null,
+        link_code_hash: null,
+        link_expires_at: null,
+      })
+    }
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      '🔗 Link this Telegram chat to your church record.\n\nReply with the email address on your church record. We will send a 6-digit code to that email to confirm it is yours. Send /cancel to stop.',
+    )
+    return
+  }
+
+  if (command === 'unlink') {
+    let unlinked = false
+    if (serverToken && recipient?.personId) {
+      try {
+        await directusFetch(event, `/items/people/${recipient.personId}`, {
+          method: 'PATCH',
+          accessToken: serverToken,
+          body: { telegram_chat_id: null },
+        })
+        unlinked = true
+      } catch {
+        unlinked = false
+      }
+    }
+    if (serverToken) {
+      await setChatLinkState(event, serverToken, chatId, {
+        link_step: null,
+        link_email: null,
+        link_person_id: null,
+        link_code_hash: null,
+        link_expires_at: null,
+      })
+    }
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      unlinked
+        ? '✅ This Telegram chat was removed from your church record.'
+        : 'This Telegram chat was not linked to a church record.',
+    )
+    return
+  }
+
+  if (awaitingEmail && serverToken) {
+    const email = text.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      await sendTelegramChatMessage(
+        token,
+        chatId,
+        'That does not look like an email address. Reply with the email on your church record, or send /cancel.',
+      )
+      return
+    }
+    const person = await findPersonForTelegramLink(event, serverToken, email)
+    if (!person) {
+      await sendTelegramChatMessage(
+        token,
+        chatId,
+        'No active church record was found for that email. Check the spelling and try again, or ask the church office to update your email. Send /cancel to stop.',
+      )
+      return
+    }
+    const code = String(randomInt(100000, 1000000))
+    const pepper = String(useRuntimeConfig(event).sessionSecret ?? '')
+    const expires = new Date(Date.now() + 15 * 60 * 1000).toISOString()
+    try {
+      await sendTelegramLinkCodeEmail(event, {
+        to: normalizeEmail(email),
+        firstName: String(person.first_name ?? ''),
+        code,
+      })
+    } catch {
+      await sendTelegramChatMessage(
+        token,
+        chatId,
+        'We could not send the verification email right now. Try again shortly or ask the church office.',
+      )
+      return
+    }
+    await setChatLinkState(event, serverToken, chatId, {
+      link_step: 'awaiting_code',
+      link_email: normalizeEmail(email),
+      link_person_id: String(person.id),
+      link_code_hash: linkCodeHash(code, pepper),
+      link_expires_at: expires,
+    })
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      '📧 We sent a 6-digit code to that email. Reply with the code to finish linking. It expires in 15 minutes. Send /cancel to stop.',
+    )
+    return
+  }
+
+  if (awaitingCode && serverToken && chatState) {
+    const code = text.trim()
+    const pepper = String(useRuntimeConfig(event).sessionSecret ?? '')
+    const expected = String(chatState.link_code_hash ?? '')
+    const expiresAt = chatState.link_expires_at
+      ? Date.parse(chatState.link_expires_at)
+      : 0
+    const valid =
+      /^\d{6}$/.test(code) &&
+      expiresAt > Date.now() &&
+      expected.length > 0 &&
+      (() => {
+        const actual = linkCodeHash(code, pepper)
+        const a = Buffer.from(actual, 'hex')
+        const b = Buffer.from(expected, 'hex')
+        return a.length === b.length && timingSafeEqual(a, b)
+      })()
+    if (!valid) {
+      await sendTelegramChatMessage(
+        token,
+        chatId,
+        'That code is not correct or has expired. Try again, or send /link to restart.',
+      )
+      return
+    }
+    try {
+      await directusFetch(event, `/items/people/${chatState.link_person_id}`, {
+        method: 'PATCH',
+        accessToken: serverToken,
+        body: { telegram_chat_id: chatId },
+      })
+    } catch {
+      await sendTelegramChatMessage(
+        token,
+        chatId,
+        'Could not save the link right now. Try again shortly.',
+      )
+      return
+    }
+    await setChatLinkState(event, serverToken, chatId, {
+      link_step: null,
+      link_email: null,
+      link_person_id: null,
+      link_code_hash: null,
+      link_expires_at: null,
+    })
+    const linkedRecipient = await resolveTelegramBotRecipient(event, serverToken, chatId)
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      [
+        '✅ Success! This Telegram chat is now linked to your church record.',
+        ...(linkedRecipient?.name ? [`Person: ${linkedRecipient.name}`] : []),
+        ...(linkedRecipient?.scopeLabel ? [`Scope: ${linkedRecipient.scopeLabel}`] : []),
+        '',
+        'You will now receive your scoped reports and alerts here. Send /help for commands.',
+      ].join('\n'),
+    )
+    return
+  }
+
+  if (command && chatState?.link_step && serverToken) {
+    await setChatLinkState(event, serverToken, chatId, {
+      link_step: null,
+      link_email: null,
+      link_person_id: null,
+      link_code_hash: null,
+      link_expires_at: null,
+    })
+  }
 
   if (command === 'start' || command === 'id' || command === 'chatid') {
     await sendTelegramChatMessage(
@@ -718,7 +1080,10 @@ export async function handleTelegramMessage(
       {
         ...(linked ? {} : { parse_mode: 'Markdown' }),
         reply_markup: {
-          inline_keyboard: [[{ text: 'Open portal mini app', web_app: { url: appUrl } }]],
+          inline_keyboard: [
+            ...(linked ? [] : [[{ text: 'Copy chat ID', copy_text: { text: chatId } }]]),
+            [{ text: 'Open portal mini app', web_app: { url: appUrl } }],
+          ],
         },
       },
     )
@@ -728,9 +1093,7 @@ export async function handleTelegramMessage(
     return
   }
   if (!recipient) {
-    await sendTelegramChatMessage(token, chatId, chatIdText(chatId, false), {
-      parse_mode: 'Markdown',
-    })
+    await sendChatIdReply(token, chatId, chatIdText(chatId, false))
     return
   }
   if (command === 'report' || command === 'weekly') {

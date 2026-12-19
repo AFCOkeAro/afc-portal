@@ -63,12 +63,31 @@ function telegramWindow(): { Telegram?: { WebApp?: TelegramWebApp } } {
   return window as unknown as { Telegram?: { WebApp?: TelegramWebApp } }
 }
 
+function extractLaunchData(raw: string): string {
+  if (!raw) return ''
+  const marker = 'tgWebAppData='
+  const idx = raw.indexOf(marker)
+  if (idx === -1) return ''
+  let rest = raw.slice(idx + marker.length)
+  // Launch parameters after initData are tgWebAppVersion/Platform/ThemeParams...
+  const next = rest.search(
+    /&tgWebApp(?:Version|Platform|ThemeParams|StartParam|BotInline|InitData)=/,
+  )
+  if (next !== -1) rest = rest.slice(0, next)
+  try {
+    return decodeURIComponent(rest)
+  } catch {
+    return rest
+  }
+}
+
 function initDataFromUrl(): string {
   try {
     const hash = window.location.hash.replace(/^#/, '')
-    const fromHash = new URLSearchParams(hash).get('tgWebAppData')
+    const fromHash = extractLaunchData(hash)
     if (fromHash) return fromHash
-    return new URLSearchParams(window.location.search).get('tgWebAppData') ?? ''
+    const search = window.location.search.replace(/^\?/, '')
+    return extractLaunchData(search)
   } catch {
     return ''
   }
@@ -105,14 +124,14 @@ function loadTelegramSdk(): Promise<TelegramWebApp | null> {
 }
 
 async function waitForInitData(tg: TelegramWebApp | null): Promise<string> {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  // Wait for the SDK's signed initData first — the URL hash can be partially
+  // encoded/truncated by some Telegram clients, so it is only a fallback.
+  for (let attempt = 0; attempt < 40; attempt += 1) {
     const fromSdk = tg?.initData ?? telegramWindow().Telegram?.WebApp?.initData ?? ''
     if (fromSdk) return fromSdk
-    const fromUrl = initialUrlInitData || initDataFromUrl()
-    if (fromUrl) return fromUrl
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  return ''
+  return initialUrlInitData || initDataFromUrl()
 }
 
 function formatDateTime(iso: string): string {

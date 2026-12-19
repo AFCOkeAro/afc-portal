@@ -197,3 +197,47 @@ export async function sendMemberWelcomeEmail(
     html: rendered.html,
   })
 }
+
+/** Send a 6-digit Telegram chat-linking code to the person's church email. */
+export async function sendTelegramLinkCodeEmail(
+  _event: H3Event,
+  email: { to: string; firstName: string; code: string },
+): Promise<void> {
+  if (!memberMailTransportConfigured()) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'The mail service is not configured',
+      data: { code: 'mail_not_configured' },
+    })
+  }
+  const from = String(
+    process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
+  )
+  const name = esc(email.firstName || 'there')
+  const transporter = nodemailer.createTransport({
+    host: String(process.env.NUXT_SMTP_HOST ?? ''),
+    port: Number(process.env.NUXT_SMTP_PORT ?? 587),
+    secure: String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() === 'true',
+    auth: {
+      user: String(process.env.NUXT_SMTP_USER ?? ''),
+      pass: String(process.env.NUXT_SMTP_PASSWORD ?? ''),
+    },
+  })
+  await transporter.sendMail({
+    from,
+    to: email.to,
+    subject: 'Your Apostolic Faith Church Telegram linking code',
+    text:
+      `Hello ${name},\n\n` +
+      `Your Telegram linking code is: ${email.code}\n\n` +
+      `Enter this code in the church Telegram bot to link your Telegram chat to your church record. It expires in 15 minutes.\n\n` +
+      `If you did not request this, ignore this email.\n`,
+    html: `<div style="font-family:Arial,sans-serif;padding:24px;color:#111827">
+      <p>Hello ${name},</p>
+      <p>Your Telegram linking code is:</p>
+      <p style="font-size:28px;font-weight:700;letter-spacing:6px;margin:16px 0">${esc(email.code)}</p>
+      <p>Enter this code in the church Telegram bot to link your Telegram chat to your church record. It expires in 15 minutes.</p>
+      <p style="color:#6b7280;font-size:13px">If you did not request this, ignore this email.</p>
+    </div>`,
+  })
+}
