@@ -220,7 +220,56 @@ export default defineEventHandler(async (event) => {
 
   const branch = asUuid(body?.branch)
   const zone = asUuid(body?.zone)
-  const area = asUuid(body?.area)
+  let area = asUuid(body?.area)
+
+  // Branch + zone semantics: a branch grant alone is single-branch scope;
+  // a zone grant is zone-wide; selecting both is valid only when the branch
+  // belongs to that zone (the zone then governs the effective scope). A
+  // mismatched pair is rejected rather than silently widening the union.
+  if (branch) {
+    const branchRow = await directusFetch<{
+      data: { zone: string | null; area: string | null } | null
+    }>(event, `/items/branches/${encodeURIComponent(branch)}`, {
+      accessToken: adminToken,
+      query: { fields: 'zone,area' },
+    }).catch(() => null)
+    if (!branchRow?.data) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Unknown branch',
+        data: { code: 'validation_error', fields: { branch: 'Unknown branch' } },
+      })
+    }
+    const branchZone = branchRow.data.zone ? String(branchRow.data.zone) : null
+    const branchArea = branchRow.data.area ? String(branchRow.data.area) : null
+    if (zone && branchZone && branchZone !== zone) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'That branch is not in the selected zone',
+        data: {
+          code: 'validation_error',
+          fields: { branch: 'Branch is not in the selected zone' },
+        },
+      })
+    }
+    if (!area) area = branchArea
+  }
+  if (zone && !branch) {
+    const zoneRow = await directusFetch<{
+      data: { area: string | null } | null
+    }>(event, `/items/zones/${encodeURIComponent(zone)}`, {
+      accessToken: adminToken,
+      query: { fields: 'area' },
+    }).catch(() => null)
+    if (!zoneRow?.data) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Unknown zone',
+        data: { code: 'validation_error', fields: { zone: 'Unknown zone' } },
+      })
+    }
+    if (!area) area = zoneRow.data.area ? String(zoneRow.data.area) : null
+  }
 
   // AFC-1427: scope containment, extended (Dec 2026) so zone admins may
   // assign users inside their covered zone branches while area admins stay

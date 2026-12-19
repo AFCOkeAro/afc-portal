@@ -142,3 +142,84 @@ describe('zone-scoped staff branch visibility and coverage', () => {
     assert.match(login, /filter: \{ zone: \{ _in: zoneIds \} \}/)
   })
 })
+
+describe('mini app program coverage and newcomer management', () => {
+  it('exposes role-gated coverage and newcomer permissions', () => {
+    const access = read('apps/web/server/utils/telegram-mini-access.ts')
+    for (const flag of [
+      'canViewCoverage',
+      'canManageNewcomers',
+      'canCreateNewcomer',
+      'canLogNewcomerFollowUp',
+      'canAdvanceNewcomerJourney',
+    ]) {
+      assert.match(access, new RegExp(flag))
+    }
+    const mini = read('apps/web/server/api/telegram/mini.get.ts')
+    assert.match(mini, /canViewCoverage: miniAccess\?\.canViewCoverage/)
+    assert.match(mini, /canManageNewcomers: miniAccess\?\.canManageNewcomers/)
+  })
+
+  it('shares youth coverage builder and adds mini coverage endpoint', () => {
+    assert.ok(existsSync(path.join(root, 'apps/web/server/utils/youth-coverage.ts')))
+    const util = read('apps/web/server/utils/youth-coverage.ts')
+    assert.match(util, /export async function buildYouthOfficerCoverage/)
+    const portalRoute = read('apps/web/server/api/youth/officers/coverage.get.ts')
+    assert.match(portalRoute, /buildYouthOfficerCoverage/)
+    const miniRoute = read('apps/web/server/api/telegram/mini/coverage.get.ts')
+    assert.match(miniRoute, /canViewCoverage/)
+    assert.match(miniRoute, /buildYouthOfficerCoverage/)
+  })
+
+  it('adds mini newcomer list, create, follow-up and journey endpoints', () => {
+    for (const file of [
+      'apps/web/server/api/telegram/mini/newcomers.get.ts',
+      'apps/web/server/api/telegram/mini/newcomers.post.ts',
+      'apps/web/server/api/telegram/mini/newcomers/follow-up.post.ts',
+      'apps/web/server/api/telegram/mini/newcomers/journey.post.ts',
+    ]) {
+      assert.ok(existsSync(path.join(root, file)), file)
+    }
+    const list = read('apps/web/server/api/telegram/mini/newcomers.get.ts')
+    assert.match(list, /canManageNewcomers/)
+    assert.match(list, /buildFunnelForScope/)
+    const create = read('apps/web/server/api/telegram/mini/newcomers.post.ts')
+    assert.match(create, /visitorFormSchema/)
+    assert.match(create, /canCreateNewcomer/)
+    assert.match(create, /miniBranchInScope/)
+    const follow = read('apps/web/server/api/telegram/mini/newcomers/follow-up.post.ts')
+    assert.match(follow, /followUpFormSchema/)
+    assert.match(follow, /canLogNewcomerFollowUp/)
+    const journey = read('apps/web/server/api/telegram/mini/newcomers/journey.post.ts')
+    assert.match(journey, /journeyAdvanceSchema/)
+    assert.match(journey, /canAdvanceNewcomerJourney/)
+  })
+
+  it('renders coverage and newcomer tabs with capture and follow-up actions', () => {
+    const page = read('apps/web/pages/telegram/app.vue')
+    assert.match(page, /activeTab === 'coverage'/)
+    assert.match(page, /activeTab === 'newcomers'/)
+    assert.match(page, /Program coverage/)
+    assert.match(page, /Newcomer management/)
+    assert.match(page, /Record a newcomer/)
+    assert.match(page, /Log follow-up/)
+    assert.match(page, /Advance journey/)
+    assert.match(page, /\/api\/telegram\/mini\/coverage/)
+    assert.match(page, /\/api\/telegram\/mini\/newcomers\/follow-up/)
+    assert.match(page, /\/api\/telegram\/mini\/newcomers\/journey/)
+  })
+})
+
+describe('branch + zone scope semantics', () => {
+  it('rejects a branch outside the selected zone and keeps branch-only scope single-branch', () => {
+    const patch = read('apps/web/server/api/admin/users/[id].patch.ts')
+    assert.match(patch, /That branch is not in the selected zone/)
+    assert.match(patch, /if \(!area\) area = branchArea/)
+    const post = read('apps/web/server/api/admin/users/index.post.ts')
+    assert.match(post, /That branch is not in the selected zone/)
+    assert.match(post, /Zone-only coverage stays zone-only/)
+    assert.match(post, /branch-only coverage stays branch-only/)
+    const roles = read('apps/web/pages/admin/roles.vue')
+    assert.match(roles, /A zone grant gives access to every branch in that zone/)
+  })
+})

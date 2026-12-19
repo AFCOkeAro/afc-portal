@@ -89,6 +89,11 @@ export interface TelegramMiniAccess {
   canSubmitQuarterlyReport: boolean
   canSubmitFeedback: boolean
   canSubmitSundaySchool: boolean
+  canViewCoverage: boolean
+  canManageNewcomers: boolean
+  canCreateNewcomer: boolean
+  canLogNewcomerFollowUp: boolean
+  canAdvanceNewcomerJourney: boolean
 }
 
 interface BranchRow {
@@ -260,6 +265,14 @@ export async function resolveTelegramMiniAccess(
     can(scope, 'sunday_school_enrolments', 'read') &&
     can(scope, 'sunday_school_classes', 'read') &&
     can(scope, 'people', 'read')
+  const canViewCoverage = can(scope, 'youth_officers', 'read')
+  const canManageNewcomers = can(scope, 'visitors', 'read')
+  const canCreateNewcomer = can(scope, 'visitors', 'create')
+  const canLogNewcomerFollowUp =
+    can(scope, 'visitor_follow_ups', 'create') && can(scope, 'visitors', 'update')
+  const canAdvanceNewcomerJourney =
+    can(scope, 'visitor_journey_transitions', 'create') &&
+    can(scope, 'visitors', 'update')
   const roleLabel = roles.length > 0 ? roles.join(', ') : 'none'
   return {
     recipient: {
@@ -282,6 +295,11 @@ export async function resolveTelegramMiniAccess(
     canSubmitQuarterlyReport,
     canSubmitFeedback,
     canSubmitSundaySchool,
+    canViewCoverage,
+    canManageNewcomers,
+    canCreateNewcomer,
+    canLogNewcomerFollowUp,
+    canAdvanceNewcomerJourney,
   }
 }
 
