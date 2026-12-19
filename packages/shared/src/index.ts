@@ -37,6 +37,7 @@ export * from './unit-report-template'
 export * from './media'
 export * from './proper-case'
 export * from './group-announcements'
+export * from './badge-layout'
 
 /**
  * `role-matrix` is deliberately NOT re-exported from here.

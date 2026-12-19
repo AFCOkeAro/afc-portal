@@ -44,7 +44,7 @@ import {
 
 definePageMeta({ layout: 'kiosk' })
 
-type Stage = 'idle' | 'confirm' | 'session' | 'sending' | 'done'
+type Stage = 'idle' | 'lookup' | 'confirm' | 'session' | 'sending' | 'done'
 type Tab = 'ticket' | 'name' | 'scan'
 
 interface DoneResult {
@@ -60,8 +60,14 @@ interface DoneResult {
   sessionName?: string | null
   branchName?: string | null
   teamName?: string | null
+  categoryName?: string | null
   /** Residential room for this registration, when allocated. */
-  room?: { name: string; building: string | null; notes: string | null } | null
+  room?: {
+    name: string
+    room_code?: string | null
+    building: string | null
+    notes: string | null
+  } | null
 }
 
 const route = useRoute()
@@ -72,6 +78,9 @@ const tab = ref<Tab>('ticket')
 /** Operator asks before any room is surfaced (Dec 2026): default off so
  *  day attendees are never roomed by assumption. */
 const accommodationNeeded = ref(false)
+const previewAlready = ref(false)
+const previewAccommodation = ref<boolean | null>(null)
+const previewChecked = ref(false)
 const ticketInput = ref('')
 const nameInput = ref('')
 const stage = ref<Stage>('idle')
@@ -282,6 +291,10 @@ function startOver(): void {
   result.value = null
   printNotice.value = ''
   printFailed.value = false
+  previewAlready.value = false
+  previewAccommodation.value = null
+  previewChecked.value = false
+  accommodationNeeded.value = false
   ticketInput.value = ''
   nameInput.value = ''
   candidates.value = []
@@ -654,13 +667,60 @@ function currentQuery(): {
   return null
 }
 
-function goConfirm(): void {
-  if (!currentQuery()) return
+async function previewCheckIn(query: {
+  ticket_code?: string
+  name?: string
+  registration_id?: string
+}): Promise<{ already: boolean; accommodation_needed: boolean | null } | null> {
+  if (!deviceToken.value) deviceToken.value = readDeviceToken()
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (deviceToken.value) headers['x-afc-device-token'] = deviceToken.value
+  const response = await fetch(`/api/events/${id}/check-in`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ ...query, preview: true, mode: 'kiosk' }),
+  })
+  if (!response.ok) return null
+  const body = (await response.json().catch(() => ({}))) as {
+    meta?: { already?: boolean; accommodation_needed?: boolean | null }
+  }
+  return {
+    already: Boolean(body.meta?.already),
+    accommodation_needed:
+      typeof body.meta?.accommodation_needed === 'boolean'
+        ? body.meta.accommodation_needed
+        : null,
+  }
+}
+
+/** Look up whether this person is already checked in BEFORE asking the
+ * accommodation question again. A repeat scan reuses the stored answer. */
+async function goConfirm(): Promise<void> {
+  const query = currentQuery()
+  if (!query) return
   deviceRefused.value = false
   result.value = null
   printNotice.value = ''
   printFailed.value = false
   candidates.value = []
+  previewAlready.value = false
+  previewAccommodation.value = null
+  previewChecked.value = false
+  accommodationNeeded.value = false
+  if (navigator.onLine) {
+    stage.value = 'lookup'
+    try {
+      const preview = await previewCheckIn(query)
+      if (preview) {
+        previewChecked.value = true
+        previewAlready.value = preview.already
+        previewAccommodation.value = preview.accommodation_needed
+        if (preview.accommodation_needed === true) accommodationNeeded.value = true
+      }
+    } catch {
+      // Offline / lookup failure: fall back to the explicit accommodation prompt.
+    }
+  }
   stage.value = 'confirm'
 }
 
@@ -728,13 +788,16 @@ async function postCheckIn(query: {
   if (!deviceToken.value) deviceToken.value = readDeviceToken()
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (deviceToken.value) headers['x-afc-device-token'] = deviceToken.value
+  const accommodationPayload = previewAlready.value
+    ? {}
+    : { accommodation_needed: previewAccommodation.value ?? accommodationNeeded.value }
   const response = await fetch(`/api/events/${id}/check-in`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
       ...query,
       mode: 'kiosk',
-      accommodation_needed: accommodationNeeded.value,
+      ...accommodationPayload,
     }),
   })
   const body = (await response.json().catch(() => ({}))) as {
@@ -834,19 +897,24 @@ async function confirmCheckIn(override?: {
     const job = outbox.queuePrintAfterCheckIn({ ticketCode: ticket, name })
     void job
     const rawRoom = data.room as
-      { name?: unknown; building?: unknown; notes?: unknown } | null | undefined
+      | { name?: unknown; room_code?: unknown; building?: unknown; notes?: unknown }
+      | null
+      | undefined
     result.value = {
       kind: already ? 'already' : 'success',
       name,
       ticketCode: ticket,
       branchName: typeof data.branch_name === 'string' ? data.branch_name : null,
       teamName: typeof data.team_name === 'string' ? data.team_name : null,
+      categoryName:
+        typeof data.participant_category === 'string' ? data.participant_category : null,
       at,
       sessionName: session?.name ?? null,
       room:
         rawRoom && typeof rawRoom.name === 'string'
           ? {
               name: rawRoom.name,
+              room_code: typeof rawRoom.room_code === 'string' ? rawRoom.room_code : null,
               building: typeof rawRoom.building === 'string' ? rawRoom.building : null,
               notes: typeof rawRoom.notes === 'string' ? rawRoom.notes : null,
             }
@@ -978,9 +1046,11 @@ function badgeLink(): string {
     ticket: row.ticketCode,
     name: row.name || row.ticketCode,
     event: eventTitle.value,
-    category: row.teamName ? `Team: ${row.teamName}` : (lastCategory.value ?? ''),
+    category: row.categoryName || lastCategory.value || '',
     branch: row.branchName ?? '',
     team: row.teamName ?? '',
+    room_code: row.room?.room_code ?? '',
+    room_name: row.room?.name ?? '',
     at: row.at,
   })
   return `/events/${id}/badge?${params.toString()}`
@@ -1235,6 +1305,11 @@ function handleOnline(): void {
       </button>
     </section>
 
+    <section v-else-if="stage === 'lookup'" class="kiosk__body" aria-live="polite">
+      <p class="kiosk__big">Looking up your check-in…</p>
+      <p class="kiosk__muted">One moment.</p>
+    </section>
+
     <!-- Confirm (Kiosk 2 analog): nothing is sent until confirmed. -->
     <section v-else-if="stage === 'confirm'" class="kiosk__body" aria-live="polite">
       <p class="kiosk__code">{{ ticketInput.trim() || nameInput.trim() }}</p>
@@ -1245,10 +1320,16 @@ function handleOnline(): void {
             : 'Name to look up for this event'
         }}
       </p>
-      <label class="kiosk__confirm-row">
+      <label
+        v-if="!previewChecked || (!previewAlready && previewAccommodation === null)"
+        class="kiosk__confirm-row"
+      >
         <input v-model="accommodationNeeded" type="checkbox" />
         I need accommodation tonight (only if you are staying overnight)
       </label>
+      <p v-else-if="previewAlready && previewAccommodation === true" class="kiosk__muted">
+        Accommodation is already recorded as needed — no need to ask again.
+      </p>
       <button
         type="button"
         class="kiosk__btn kiosk__btn--primary"
@@ -1322,6 +1403,7 @@ function handleOnline(): void {
           </p>
           <p v-if="result.room">
             Room <strong>{{ result.room.name }}</strong>
+            <span v-if="result.room.room_code"> ({{ result.room.room_code }})</span>
             <span v-if="result.room.building"> · {{ result.room.building }}</span>
           </p>
         </div>
@@ -1362,6 +1444,7 @@ function handleOnline(): void {
           <p>You are checked in. You do not need to do anything else.</p>
           <p v-if="result.room">
             Room <strong>{{ result.room.name }}</strong>
+            <span v-if="result.room.room_code"> ({{ result.room.room_code }})</span>
             <span v-if="result.room.building"> · {{ result.room.building }}</span>
           </p>
         </div>

@@ -52,10 +52,11 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const [registrations, checkouts] = await Promise.all([
+  const [registrations, checkouts, attendance] = await Promise.all([
     directusFetch<{
       data: Array<{
         id: string
+        person: string | null
         registrant_first_name: string
         registrant_last_name: string
         ticket_code: string | null
@@ -70,7 +71,7 @@ export default defineEventHandler(async (event) => {
           registration_status: { _eq: 'attended' },
         }),
         fields:
-          'id,registrant_first_name,registrant_last_name,ticket_code,phone,registration_status',
+          'id,person,registrant_first_name,registrant_last_name,ticket_code,phone,registration_status',
         sort: 'registrant_last_name,registrant_first_name',
         limit: -1,
       },
@@ -87,11 +88,41 @@ export default defineEventHandler(async (event) => {
         },
       },
     ),
+    directusFetch<{
+      data: Array<{ person: string | null; attendee_name: string | null }>
+    }>(event, '/items/attendance_records', {
+      accessToken: serverToken,
+      query: {
+        filter: JSON.stringify({ session: { _eq: sessionId } }),
+        fields: 'person,attendee_name',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{ person: string | null; attendee_name: string | null }>,
+    })),
   ])
 
   const checkedOut = new Set(checkouts.data.map((row) => String(row.registration)))
+  const sessionPeople = new Set(
+    (attendance.data ?? [])
+      .map((row) => (row.person ? String(row.person) : ''))
+      .filter(Boolean),
+  )
+  const sessionNames = new Set(
+    (attendance.data ?? [])
+      .map((row) => String(row.attendee_name ?? '').trim())
+      .filter(Boolean),
+  )
+  const sessionAttendanceKnown = (attendance.data ?? []).length > 0
   const notReturned = (registrations.data ?? [])
-    .filter((row) => !checkedOut.has(String(row.id)))
+    .filter((row) => {
+      if (checkedOut.has(String(row.id))) return false
+      if (!sessionAttendanceKnown) return true
+      if (row.person && sessionPeople.has(String(row.person))) return true
+      const fullName =
+        `${row.registrant_first_name ?? ''} ${row.registrant_last_name ?? ''}`.trim()
+      return sessionNames.has(fullName)
+    })
     .map((row) => ({
       id: String(row.id),
       name:

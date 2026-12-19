@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { expandBadgeTokens, type BadgeExtraLine } from '@afc/shared'
 import TicketQr from './TicketQr.vue'
 
 /**
@@ -14,6 +15,10 @@ const props = withDefaults(
     ticketCode: string
     branch?: string | null
     team?: string | null
+    roomCode?: string | null
+    roomName?: string | null
+    showEvent?: boolean
+    showName?: boolean
     showQr?: boolean
     showCode?: boolean
     showBranch?: boolean
@@ -27,8 +32,13 @@ const props = withDefaults(
     nameX?: number
     nameY?: number
     nameFont?: string
+    nameFontFamily?: string
+    nameBold?: boolean
+    extraLines?: BadgeExtraLine[]
   }>(),
   {
+    showEvent: true,
+    showName: true,
     showQr: true,
     showCode: true,
     showBranch: true,
@@ -42,6 +52,9 @@ const props = withDefaults(
     nameX: 27,
     nameY: 18,
     nameFont: '3',
+    nameFontFamily: 'sans',
+    nameBold: true,
+    extraLines: () => [],
   },
 )
 
@@ -52,6 +65,17 @@ const fontMm = computed(() => {
   const map: Record<string, number> = { '1': 3, '2': 3.6, '3': 4.4, '4': 5.4, '5': 6.6 }
   return map[String(props.nameFont)] ?? 4.4
 })
+const fontFamilyCss = computed(() => {
+  if (props.nameFontFamily === 'serif') return 'Georgia, "Times New Roman", serif'
+  if (props.nameFontFamily === 'mono')
+    return 'ui-monospace, SFMono-Regular, Menlo, monospace'
+  return 'Arial, Helvetica, sans-serif'
+})
+function familyFor(value?: string): string {
+  if (value === 'serif') return 'Georgia, "Times New Roman", serif'
+  if (value === 'mono') return 'ui-monospace, SFMono-Regular, Menlo, monospace'
+  return 'Arial, Helvetica, sans-serif'
+}
 
 const rootStyle = computed(() => ({
   width: `${widthMm.value}mm`,
@@ -77,6 +101,8 @@ const nameStyle = computed(() => ({
   top: `${Math.max(0, Number(props.nameY) || 0)}mm`,
   width: `${Math.max(8, widthMm.value - Math.max(0, Number(props.nameX) || 0) - 1.5)}mm`,
   fontSize: `${fontMm.value}mm`,
+  fontFamily: fontFamilyCss.value,
+  fontWeight: props.nameBold ? 700 : 400,
 }))
 const displayName = computed(() => props.registrantName.trim() || 'Guest')
 const branchText = computed(() =>
@@ -88,23 +114,60 @@ const teamText = computed(() =>
 const categoryText = computed(() =>
   props.showCategory && props.category ? String(props.category) : '',
 )
+const tokenValues = computed<Record<string, string>>(() => ({
+  event_name: props.eventName ?? '',
+  name: displayName.value,
+  ticket_code: props.ticketCode ?? '',
+  branch: props.branch ? String(props.branch) : '',
+  team: props.team ? String(props.team) : '',
+  category: props.category ? String(props.category) : '',
+  room_code: props.roomCode ? String(props.roomCode) : '',
+  room_name: props.roomName ? String(props.roomName) : '',
+}))
+const renderedExtraLines = computed(() =>
+  (props.extraLines ?? [])
+    .map((line, index) => ({
+      index,
+      text: expandBadgeTokens(line.text, tokenValues.value),
+      style: {
+        left: `${Math.max(0, Number(line.x_mm) || 0)}mm`,
+        top: `${Math.max(0, Number(line.y_mm) || 0)}mm`,
+        width: `${Math.max(1, Number(line.width_mm) || 32)}mm`,
+        fontSize: `${Math.max(1, Number(line.font_size_mm) || 2.8)}mm`,
+        textAlign: line.align || 'left',
+        fontFamily: familyFor(line.font_family),
+        fontWeight: line.bold ? 700 : 400,
+      },
+    }))
+    .filter((line) => line.text !== ''),
+)
 </script>
 
 <template>
   <div class="badge-layout" :style="rootStyle" aria-label="Badge label">
-    <p class="badge-layout__event" :style="eventStyle">{{ eventName }}</p>
+    <p v-if="showEvent && eventName" class="badge-layout__event" :style="eventStyle">
+      {{ eventName }}
+    </p>
     <div v-if="showQr && ticketCode" class="badge-layout__qr" :style="qrStyle">
       <TicketQr :value="ticketCode" />
     </div>
     <p v-if="showCode && ticketCode" class="badge-layout__code" :style="codeStyle">
       {{ ticketCode }}
     </p>
-    <div class="badge-layout__name" :style="nameStyle">
+    <div v-if="showName" class="badge-layout__name" :style="nameStyle">
       <p class="badge-layout__participant">{{ displayName }}</p>
       <p v-if="branchText" class="badge-layout__detail">{{ branchText }}</p>
       <p v-if="teamText" class="badge-layout__detail">{{ teamText }}</p>
       <p v-if="categoryText" class="badge-layout__detail">{{ categoryText }}</p>
     </div>
+    <p
+      v-for="line in renderedExtraLines"
+      :key="line.index"
+      class="badge-layout__extra"
+      :style="line.style"
+    >
+      {{ line.text }}
+    </p>
   </div>
 </template>
 
@@ -163,7 +226,6 @@ const categoryText = computed(() =>
 }
 .badge-layout__participant {
   margin: 0;
-  font-weight: 700;
   line-height: 1.08;
   word-break: break-word;
 }
@@ -172,6 +234,13 @@ const categoryText = computed(() =>
   font-size: 0.72em;
   font-weight: 600;
   line-height: 1.15;
+  word-break: break-word;
+}
+.badge-layout__extra {
+  position: absolute;
+  margin: 0;
+  line-height: 1.12;
+  white-space: pre-wrap;
   word-break: break-word;
 }
 </style>

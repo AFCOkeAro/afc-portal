@@ -4,6 +4,7 @@ import { directusFetch } from '../../../../utils/directus'
 import { directusAdminToken } from '../../../../utils/directus-admin'
 import { resolveDeviceForEvent } from '../../../../utils/device-auth'
 import { printJobFields, type PrintJobRow } from '../../../../utils/event-print'
+import { roomForRegistration } from '../../../../utils/accommodation'
 import { requireEventArea } from '../../../../utils/event-access'
 import {
   eventScopeFilter,
@@ -183,6 +184,7 @@ export default defineEventHandler(async (event) => {
     const name =
       `${String(reg.registrant_first_name ?? '').trim()} ${String(reg.registrant_last_name ?? '').trim()}`.trim() ||
       ticketCode
+    const room = await roomForRegistration(event, String(reg.id))
     const now = new Date().toISOString()
     const created = await directusFetch<{ data: PrintJobRow }>(
       event,
@@ -198,6 +200,8 @@ export default defineEventHandler(async (event) => {
           event_name: eventName,
           branch_name: branchName,
           team_name: teamName,
+          room_code: room?.room_code ?? null,
+          category_name: reg.participant_category ?? null,
           label_size: '60x40',
           template: 'badge_qr_name',
           status: 'queued',

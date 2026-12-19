@@ -1,10 +1,16 @@
 <script setup lang="ts">
 /**
  * Badge creator + layout designer + test print (Dec 2026).
- * Edits the event badge template (label size, QR/name positions, font,
- * branch/team visibility), previews at the actual label dimensions, saves
- * to the event template used by the print agent and browser badge page.
+ * Edits the event badge template (label size, QR/name positions, fonts,
+ * visibility toggles and tokenised extra lines), previews at the actual
+ * label dimensions, saves to the event template used by the print agent
+ * and browser badge page.
  */
+import {
+  DEFAULT_BADGE_TEMPLATE,
+  normalizeBadgeExtraLines,
+  type BadgeExtraLine,
+} from '@afc/shared'
 import BadgeLayout from '~/components/BadgeLayout.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -18,9 +24,8 @@ const ticket = ref('TEST-0000')
 const branch = ref('Oke Aro')
 const team = ref('Gold')
 const category = ref('Youth')
-const showQr = ref(true)
-const showCode = ref(true)
-const showCategory = ref(true)
+const roomCode = ref('A1')
+const roomName = ref('Flat A1')
 
 interface BadgeTemplate {
   label_width_mm: number
@@ -31,21 +36,21 @@ interface BadgeTemplate {
   name_x_mm: number
   name_y_mm: number
   name_font: string
+  name_font_family: string
+  name_bold: boolean
+  show_event: boolean
+  show_name: boolean
+  show_qr: boolean
+  show_code: boolean
   show_branch: boolean
   show_team: boolean
+  show_category: boolean
+  extra_lines: BadgeExtraLine[]
 }
 
 const template = reactive<BadgeTemplate>({
-  label_width_mm: 60,
-  label_height_mm: 40,
-  qr_x_mm: 3,
-  qr_y_mm: 9,
-  qr_cell: 6,
-  name_x_mm: 27,
-  name_y_mm: 18,
-  name_font: '3',
-  show_branch: true,
-  show_team: true,
+  ...DEFAULT_BADGE_TEMPLATE,
+  extra_lines: [],
 })
 const loading = ref(true)
 const saving = ref(false)
@@ -57,7 +62,9 @@ onMounted(async () => {
     const res = await api.get<{ data: Partial<BadgeTemplate> }>(
       `/api/events/${id}/print-template`,
     )
-    Object.assign(template, res.data ?? {})
+    const data = res.data ?? {}
+    Object.assign(template, data)
+    template.extra_lines = normalizeBadgeExtraLines(data.extra_lines)
   } catch (cause) {
     error.value =
       cause instanceof Error ? cause.message : 'Could not load the badge template'
@@ -73,6 +80,43 @@ const fontOptions = [
   { label: 'Large (4)', value: '4' },
   { label: 'Extra large (5)', value: '5' },
 ]
+const familyOptions = [
+  { label: 'Sans serif', value: 'sans' },
+  { label: 'Serif', value: 'serif' },
+  { label: 'Monospace', value: 'mono' },
+]
+const alignOptions = [
+  { label: 'Left', value: 'left' },
+  { label: 'Centre', value: 'center' },
+  { label: 'Right', value: 'right' },
+]
+const tokenList = [
+  '{event_name}',
+  '{name}',
+  '{ticket_code}',
+  '{branch}',
+  '{team}',
+  '{category}',
+  '{room_code}',
+  '{room_name}',
+]
+
+function addLine(): void {
+  template.extra_lines.push({
+    text: '{branch} • {team}',
+    x_mm: template.name_x_mm,
+    y_mm: Math.min(Math.max(0, template.label_height_mm - 4), template.name_y_mm + 18),
+    width_mm: Math.max(8, template.label_width_mm - template.name_x_mm - 1.5),
+    font_size_mm: 2.8,
+    align: 'center',
+    font_family: 'sans',
+    bold: true,
+  })
+}
+
+function removeLine(index: number): void {
+  template.extra_lines.splice(index, 1)
+}
 
 function layoutQuery(): Record<string, string> {
   return {
@@ -84,8 +128,16 @@ function layoutQuery(): Record<string, string> {
     nx: String(template.name_x_mm),
     ny: String(template.name_y_mm),
     nf: template.name_font,
+    nff: template.name_font_family,
+    nb: template.name_bold ? '1' : '0',
+    sq: template.show_qr ? '1' : '0',
+    sc: template.show_code ? '1' : '0',
     sb: template.show_branch ? '1' : '0',
     st: template.show_team ? '1' : '0',
+    se: template.show_event ? '1' : '0',
+    sn: template.show_name ? '1' : '0',
+    sk: template.show_category ? '1' : '0',
+    ln: JSON.stringify(template.extra_lines),
   }
 }
 
@@ -97,9 +149,8 @@ const badgeUrl = computed(() => {
     category: category.value,
     branch: branch.value,
     team: team.value,
-    qr: showQr.value ? '1' : '0',
-    code: showCode.value ? '1' : '0',
-    category_print: showCategory.value ? '1' : '0',
+    room_code: roomCode.value,
+    room_name: roomName.value,
     ...layoutQuery(),
   })
   return `/events/${id}/badge?${params.toString()}`
@@ -110,7 +161,10 @@ async function saveTemplate(): Promise<void> {
   notice.value = ''
   error.value = ''
   try {
-    await api.put(`/api/events/${id}/print-template`, { ...template })
+    await api.put(`/api/events/${id}/print-template`, {
+      ...template,
+      extra_lines: template.extra_lines,
+    })
     notice.value = 'Badge layout saved — the print agent and badge page will use it.'
   } catch (cause) {
     error.value =
@@ -129,7 +183,7 @@ function testPrint(): void {
   <div class="mx-auto max-w-6xl p-4">
     <PageHeader
       title="Badge designer — layout & test print"
-      description="Move the QR, name, branch and team, set the label size, preview at actual size and test print. Nothing is recorded."
+      description="Design the badge freely: move the QR and name, choose fonts and alignment, toggle sections and add custom tokenised lines. Test print uses the same layout. Nothing is recorded."
     >
       <template #actions>
         <UButton
@@ -192,15 +246,27 @@ function testPrint(): void {
             <UFormField label="Category (fallback line)">
               <UInput v-model="category" placeholder="e.g. Youth" class="w-full" />
             </UFormField>
+            <UFormField label="Room code">
+              <UInput v-model="roomCode" placeholder="e.g. A1" class="w-full" />
+            </UFormField>
+            <UFormField label="Room name">
+              <UInput v-model="roomName" placeholder="e.g. Flat A1" class="w-full" />
+            </UFormField>
           </div>
 
           <fieldset class="flex flex-wrap gap-4 text-sm">
-            <legend class="font-semibold">Include on badge</legend>
+            <legend class="font-semibold">Show on badge</legend>
             <label class="flex items-center gap-1.5">
-              <input v-model="showQr" type="checkbox" /> QR code
+              <input v-model="template.show_event" type="checkbox" /> Event title
             </label>
             <label class="flex items-center gap-1.5">
-              <input v-model="showCode" type="checkbox" /> Ticket code text
+              <input v-model="template.show_name" type="checkbox" /> Name block
+            </label>
+            <label class="flex items-center gap-1.5">
+              <input v-model="template.show_qr" type="checkbox" /> QR code
+            </label>
+            <label class="flex items-center gap-1.5">
+              <input v-model="template.show_code" type="checkbox" /> Ticket code
             </label>
             <label class="flex items-center gap-1.5">
               <input v-model="template.show_branch" type="checkbox" /> Branch
@@ -209,7 +275,7 @@ function testPrint(): void {
               <input v-model="template.show_team" type="checkbox" /> Team
             </label>
             <label class="flex items-center gap-1.5">
-              <input v-model="showCategory" type="checkbox" /> Category
+              <input v-model="template.show_category" type="checkbox" /> Category
             </label>
           </fieldset>
 
@@ -234,12 +300,22 @@ function testPrint(): void {
                   class="w-full"
                 />
               </UFormField>
-              <UFormField label="Name font">
+              <UFormField label="Name size">
                 <USelect
                   v-model="template.name_font"
                   :items="fontOptions"
                   class="w-full"
                 />
+              </UFormField>
+              <UFormField label="Name font style">
+                <USelect
+                  v-model="template.name_font_family"
+                  :items="familyOptions"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Name weight">
+                <UCheckbox v-model="template.name_bold" label="Bold" />
               </UFormField>
               <UFormField label="QR X">
                 <UInput
@@ -289,6 +365,113 @@ function testPrint(): void {
             </div>
           </div>
 
+          <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold">Custom lines — merge fields freely</h3>
+                <p class="mt-0.5 text-xs text-gray-500">
+                  Combine tokens with any text or separator, e.g.
+                  <code>{branch} • {team}</code> or
+                  <code>{branch}, {category} • {room_code}</code>.
+                </p>
+              </div>
+              <UButton size="xs" icon="i-lucide-plus" label="Add line" @click="addLine" />
+            </div>
+            <p class="mt-2 text-xs text-gray-500">
+              Tokens:
+              <code
+                v-for="token in tokenList"
+                :key="token"
+                class="mr-1.5 inline-block rounded bg-gray-100 px-1.5 py-0.5 dark:bg-gray-800"
+                >{{ token }}</code
+              >
+            </p>
+            <div
+              v-if="template.extra_lines.length === 0"
+              class="mt-3 text-xs text-gray-500"
+            >
+              No custom lines yet. Add one to place merged fields anywhere on the label.
+            </div>
+            <div v-else class="mt-3 space-y-3">
+              <div
+                v-for="(line, index) in template.extra_lines"
+                :key="index"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <div class="flex items-start gap-2">
+                  <UFormField label="Text / tokens" class="flex-1">
+                    <UInput
+                      v-model="line.text"
+                      class="w-full font-mono"
+                      placeholder="{branch} • {team}"
+                    />
+                  </UFormField>
+                  <UButton
+                    class="mt-6"
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    icon="i-lucide-trash-2"
+                    label="Remove"
+                    @click="removeLine(index)"
+                  />
+                </div>
+                <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <UFormField label="X (mm)">
+                    <UInput
+                      v-model.number="line.x_mm"
+                      type="number"
+                      min="0"
+                      max="145"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Y (mm)">
+                    <UInput
+                      v-model.number="line.y_mm"
+                      type="number"
+                      min="0"
+                      max="145"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Width (mm)">
+                    <UInput
+                      v-model.number="line.width_mm"
+                      type="number"
+                      min="1"
+                      max="150"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Font size (mm)">
+                    <UInput
+                      v-model.number="line.font_size_mm"
+                      type="number"
+                      min="1"
+                      max="20"
+                      step="0.2"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Align">
+                    <USelect v-model="line.align" :items="alignOptions" class="w-full" />
+                  </UFormField>
+                  <UFormField label="Font style">
+                    <USelect
+                      v-model="line.font_family"
+                      :items="familyOptions"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Weight">
+                    <UCheckbox v-model="line.bold" label="Bold" />
+                  </UFormField>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="flex flex-wrap gap-2">
             <UButton
               icon="i-lucide-save"
@@ -313,7 +496,7 @@ function testPrint(): void {
           <p class="text-xs text-gray-500">
             The preview shows the label at its real millimetre size (60×40mm default).
             Saving updates the print agent and browser badge print. Test print opens the
-            badge page with these unsaved positions.
+            badge page with these unsaved positions and custom lines.
           </p>
         </div>
       </UCard>
@@ -329,13 +512,17 @@ function testPrint(): void {
             <BadgeLayout
               event-name="Test print — badge designer"
               :registrant-name="name"
-              :category="showCategory ? category : ''"
+              :category="category"
               :ticket-code="ticket"
-              :branch="template.show_branch ? branch : null"
-              :team="template.show_team ? team : null"
-              :show-qr="showQr"
-              :show-code="showCode"
-              :show-category="showCategory"
+              :branch="branch"
+              :team="team"
+              :room-code="roomCode"
+              :room-name="roomName"
+              :show-event="template.show_event"
+              :show-name="template.show_name"
+              :show-qr="template.show_qr"
+              :show-code="template.show_code"
+              :show-category="template.show_category"
               :label-width-mm="template.label_width_mm"
               :label-height-mm="template.label_height_mm"
               :qr-x="template.qr_x_mm"
@@ -344,8 +531,11 @@ function testPrint(): void {
               :name-x="template.name_x_mm"
               :name-y="template.name_y_mm"
               :name-font="template.name_font"
+              :name-font-family="template.name_font_family"
+              :name-bold="template.name_bold"
               :show-branch="template.show_branch"
               :show-team="template.show_team"
+              :extra-lines="template.extra_lines"
             />
           </div>
         </div>

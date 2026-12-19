@@ -400,10 +400,14 @@ describe('badge: ticket-code QR, print sizes, one per page', () => {
   })
 
   it('pins the label-size page rule from the saved template', () => {
-    assert.match(page, /@page \$\{BADGE_PAGE_NAME\} \{ size: \$\{template\.value\.label_width_mm\}mm \$\{template\.value\.label_height_mm\}mm; margin: 0; \}/)
+    assert.match(
+      page,
+      /@page \$\{BADGE_PAGE_NAME\} \{ size: \$\{template\.value\.label_width_mm\}mm \$\{template\.value\.label_height_mm\}mm; margin: 0; \}/,
+    )
     assert.match(page, /page: afc-badge-label !important/)
-    assert.match(page, /label_width_mm: 60/)
-    assert.match(page, /label_height_mm: 40/)
+    assert.match(page, /DEFAULT_BADGE_TEMPLATE/)
+    assert.match(read('packages/shared/src/badge-layout.ts'), /label_width_mm: 60/)
+    assert.match(read('packages/shared/src/badge-layout.ts'), /label_height_mm: 40/)
   })
 
   it('prints one badge per page from the millimetre layout', () => {

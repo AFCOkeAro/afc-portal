@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {
+  DEFAULT_BADGE_TEMPLATE,
+  normalizeBadgeExtraLines,
+  type BadgeExtraLine,
+} from '@afc/shared'
 import BadgeLayout from '~/components/BadgeLayout.vue'
 
 definePageMeta({ middleware: 'staff' })
@@ -25,6 +30,8 @@ interface PrintJob {
   event_name: string | null
   branch_name?: string | null
   team_name?: string | null
+  room_code?: string | null
+  category_name?: string | null
   status: 'queued' | 'printing' | 'printed' | 'failed' | 'cancelled'
   is_reprint: boolean
   attempts: number
@@ -56,20 +63,20 @@ interface BadgeTemplate {
   name_x_mm: number
   name_y_mm: number
   name_font: string
+  name_font_family: string
+  name_bold: boolean
+  show_event: boolean
+  show_name: boolean
+  show_qr: boolean
+  show_code: boolean
   show_branch: boolean
   show_team: boolean
+  show_category: boolean
+  extra_lines: BadgeExtraLine[]
 }
 const badgeTemplate = reactive<BadgeTemplate>({
-  label_width_mm: 60,
-  label_height_mm: 40,
-  qr_x_mm: 3,
-  qr_y_mm: 9,
-  qr_cell: 6,
-  name_x_mm: 27,
-  name_y_mm: 18,
-  name_font: '3',
-  show_branch: true,
-  show_team: true,
+  ...DEFAULT_BADGE_TEMPLATE,
+  extra_lines: [],
 })
 const savingTemplate = ref(false)
 const fontOptions = [
@@ -84,7 +91,9 @@ async function loadTemplate(): Promise<void> {
     const res = await api.get<{ data: Partial<BadgeTemplate> }>(
       `/api/events/${id}/print-template`,
     )
-    Object.assign(badgeTemplate, res.data ?? {})
+    const data = res.data ?? {}
+    Object.assign(badgeTemplate, data)
+    badgeTemplate.extra_lines = normalizeBadgeExtraLines(data.extra_lines)
   } catch {
     // Defaults remain if the template store is unavailable.
   }
@@ -208,6 +217,8 @@ function badgeQrUrl(job: PrintJob): string {
     event: job.event_name ?? '',
     branch: job.branch_name ?? '',
     team: job.team_name ?? '',
+    room_code: job.room_code ?? '',
+    category: job.category_name ?? '',
   })
   return `/events/${id}/badge?${params.toString()}`
 }
@@ -510,6 +521,13 @@ onBeforeUnmount(() => {
               ticket-code="SAMPLE-TICKET"
               branch="Oke Aro"
               team="Gold"
+              room-code="A1"
+              room-name="Flat A1"
+              :show-event="badgeTemplate.show_event"
+              :show-name="badgeTemplate.show_name"
+              :show-qr="badgeTemplate.show_qr"
+              :show-code="badgeTemplate.show_code"
+              :show-category="badgeTemplate.show_category"
               :label-width-mm="badgeTemplate.label_width_mm"
               :label-height-mm="badgeTemplate.label_height_mm"
               :qr-x="badgeTemplate.qr_x_mm"
@@ -518,8 +536,11 @@ onBeforeUnmount(() => {
               :name-x="badgeTemplate.name_x_mm"
               :name-y="badgeTemplate.name_y_mm"
               :name-font="badgeTemplate.name_font"
+              :name-font-family="badgeTemplate.name_font_family"
+              :name-bold="badgeTemplate.name_bold"
               :show-branch="badgeTemplate.show_branch"
               :show-team="badgeTemplate.show_team"
+              :extra-lines="badgeTemplate.extra_lines"
             />
           </div>
         </div>
