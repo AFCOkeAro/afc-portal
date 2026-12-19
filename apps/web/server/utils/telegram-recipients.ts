@@ -8,8 +8,9 @@ export interface TelegramReportRecipient {
   name: string
   scopeLabel: string
   branchIds: string[] | null
-  source: 'profile' | 'env'
+  source: 'profile' | 'env' | 'user'
   personId: string | null
+  userId: string | null
 }
 
 interface PersonRow {
@@ -18,6 +19,19 @@ interface PersonRow {
   last_name: string | null
   telegram_chat_id: string | null
   branch: string | null
+}
+
+interface UserRow {
+  id: string
+  email: string | null
+  first_name: string | null
+  last_name: string | null
+  telegram_chat_id: string | null
+  person: string | null
+  member_person: string | null
+  staff_role: string | null
+  staff_roles: unknown
+  status: string | null
 }
 
 interface BranchRow {
@@ -70,7 +84,7 @@ export async function loadTelegramRecipients(
 ): Promise<TelegramReportRecipient[]> {
   const recipients: TelegramReportRecipient[] = []
   if (token) {
-    const [people, branches, zones, areas, officers] = await Promise.all([
+    const [people, users, branches, zones, areas, officers] = await Promise.all([
       directusFetch<{ data: PersonRow[] }>(event, '/items/people', {
         accessToken: token,
         query: {
@@ -81,6 +95,15 @@ export async function loadTelegramRecipients(
           limit: -1,
         },
       }).catch(() => ({ data: [] as PersonRow[] })),
+      directusFetch<{ data: UserRow[] }>(event, '/users', {
+        accessToken: token,
+        query: {
+          filter: { telegram_chat_id: { _nnull: true } },
+          fields:
+            'id,email,first_name,last_name,telegram_chat_id,person,member_person,staff_role,staff_roles,status',
+          limit: -1,
+        },
+      }).catch(() => ({ data: [] as UserRow[] })),
       directusFetch<{ data: BranchRow[] }>(event, '/items/branches', {
         accessToken: token,
         query: { fields: 'id,name,zone,area,pastor', limit: -1 },
@@ -128,6 +151,7 @@ export async function loadTelegramRecipients(
           branchIds: branchIdsForArea(areaId),
           source: 'profile',
           personId,
+          userId: null,
         })
         used.add(chatId)
         continue
@@ -146,6 +170,7 @@ export async function loadTelegramRecipients(
           branchIds: branchIdsForZone(zoneId),
           source: 'profile',
           personId,
+          userId: null,
         })
         used.add(chatId)
         continue
@@ -166,9 +191,38 @@ export async function loadTelegramRecipients(
           branchIds: [branchId],
           source: 'profile',
           personId,
+          userId: null,
         })
         used.add(chatId)
       }
+    }
+    for (const user of users.data ?? []) {
+      const chatId = String(user.telegram_chat_id ?? '').trim()
+      if (!/^-?\d{6,20}$/.test(chatId) || used.has(chatId)) continue
+      // Accounts with a person link are resolved from the people list above.
+      if (user.person || user.member_person) continue
+      if (user.status && !['active', 'published'].includes(String(user.status))) continue
+      const name =
+        [user.first_name, user.last_name].filter(Boolean).join(' ').trim() ||
+        String(user.email ?? '') ||
+        'Staff'
+      const roles = [
+        String(user.staff_role ?? ''),
+        ...(Array.isArray(user.staff_roles) ? user.staff_roles.map(String) : []),
+      ]
+        .map((role) => role.trim())
+        .filter(Boolean)
+      const isAdmin = roles.includes('super_admin') || roles.includes('admin')
+      recipients.push({
+        chatId,
+        name,
+        scopeLabel: isAdmin ? 'All branches' : 'Staff account (no branch linked)',
+        branchIds: isAdmin ? null : [],
+        source: 'user',
+        personId: null,
+        userId: String(user.id),
+      })
+      used.add(chatId)
     }
   }
   const envIds = [
@@ -186,6 +240,7 @@ export async function loadTelegramRecipients(
       branchIds: null,
       source: 'env',
       personId: null,
+      userId: null,
     })
   }
   return recipients

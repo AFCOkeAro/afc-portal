@@ -1,15 +1,34 @@
 import { directusFetch } from '../../utils/directus'
 import { readSession } from '../../utils/session'
 
-/** PATCH /api/me/telegram-chat-id — any signed-in person updates their own chat id. */
-export default defineEventHandler(async (event) => {
+async function resolveSessionTarget(
+  event: import('h3').H3Event,
+  token: string,
+): Promise<{ kind: 'person' | 'user'; id: string }> {
   const session = await readSession(event)
   if (!session) {
     throw createError({ statusCode: 401, statusMessage: 'Sign in to continue' })
   }
-  let personId = session.session.user.personId
-    ? String(session.session.user.personId)
-    : ''
+  if (session.session.user.personId) {
+    return { kind: 'person', id: String(session.session.user.personId) }
+  }
+  try {
+    const user = await directusFetch<{
+      data: { person?: string | null; member_person?: string | null } | null
+    }>(event, `/users/${session.session.user.id}`, {
+      accessToken: token,
+      query: { fields: 'person,member_person' },
+    })
+    const personId = user.data?.person ?? user.data?.member_person
+    if (personId) return { kind: 'person', id: String(personId) }
+  } catch {
+    // Fall back to the staff login row itself.
+  }
+  return { kind: 'user', id: String(session.session.user.id) }
+}
+
+/** PATCH /api/me/telegram-chat-id — any signed-in person/staff updates their own chat id. */
+export default defineEventHandler(async (event) => {
   const token = String(useRuntimeConfig(event).directusServerToken ?? '')
   if (!token) {
     throw createError({
@@ -18,27 +37,7 @@ export default defineEventHandler(async (event) => {
       data: { code: 'directus_not_configured' },
     })
   }
-  if (!personId) {
-    try {
-      const user = await directusFetch<{
-        data: { person?: string | null; member_person?: string | null } | null
-      }>(event, `/users/${session.session.user.id}`, {
-        accessToken: token,
-        query: { fields: 'person,member_person' },
-      })
-      personId = String(user.data?.person ?? user.data?.member_person ?? '')
-    } catch {
-      personId = ''
-    }
-  }
-  if (!personId) {
-    throw createError({
-      statusCode: 403,
-      statusMessage:
-        'This login is not linked to a person profile yet — contact the church office.',
-      data: { code: 'no_person_link' },
-    })
-  }
+  const target = await resolveSessionTarget(event, token)
   const body = (await readBody<Record<string, unknown>>(event)) ?? {}
   const raw = body.telegram_chat_id
   const value =
@@ -57,7 +56,9 @@ export default defineEventHandler(async (event) => {
       },
     })
   }
-  await directusFetch(event, `/items/people/${personId}`, {
+  const path =
+    target.kind === 'person' ? `/items/people/${target.id}` : `/users/${target.id}`
+  await directusFetch(event, path, {
     method: 'PATCH',
     accessToken: token,
     body: { telegram_chat_id: value === '' ? null : value },
