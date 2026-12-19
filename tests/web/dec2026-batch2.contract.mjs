@@ -557,8 +557,8 @@ describe('Telegram bot menu, mini app copy and group leadership alerts', () => {
 
   it('Telegram initData accepts signature variants', () => {
     const bot = read('apps/web/server/utils/telegram-bot.ts')
-    assert.match(bot, /withSignature/)
-    assert.match(bot, /withoutSignature/)
+    assert.match(bot, /dropSignature/)
+    assert.match(bot, /telegramSignatureValid/)
     assert.match(bot, /signature/)
   })
 
