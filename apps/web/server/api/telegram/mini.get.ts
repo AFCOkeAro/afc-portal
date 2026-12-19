@@ -25,22 +25,72 @@ export default defineEventHandler(async (event) => {
       data: { code: 'telegram_not_configured' },
     })
   }
-  const initData = String(getHeader(event, 'x-telegram-init-data') ?? '')
-  const verified = verifyTelegramInitData(cfg.token, initData)
+  const primary = String(getHeader(event, 'x-telegram-init-data') ?? '')
+  const candidatesRaw = String(getHeader(event, 'x-telegram-init-data-candidates') ?? '')
+  const candidates: string[] = []
+  if (primary) candidates.push(primary)
+  if (candidatesRaw) {
+    try {
+      const decoded = Buffer.from(candidatesRaw, 'base64url').toString('utf8')
+      const parsed = JSON.parse(decoded) as unknown
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item === 'string' && item && !candidates.includes(item)) {
+            candidates.push(item.slice(0, 8192))
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed candidate header.
+    }
+  }
+  let verified = verifyTelegramInitData(cfg.token, primary)
+  let verifiedFrom = primary
+  if (!verified.ok || !verified.user) {
+    for (const candidate of candidates.slice(0, 6)) {
+      if (candidate === primary) continue
+      const attempt = verifyTelegramInitData(cfg.token, candidate)
+      if (attempt.ok && attempt.user) {
+        verified = attempt
+        verifiedFrom = candidate
+        break
+      }
+    }
+  }
   if (!verified.ok || !verified.user) {
     let keys: string[]
     try {
-      keys = [...new URLSearchParams(initData).keys()]
+      keys = [...new URLSearchParams(verifiedFrom).keys()]
     } catch {
       keys = []
     }
+    let debug: unknown = null
+    const debugRaw = String(getHeader(event, 'x-telegram-debug') ?? '')
+    if (debugRaw) {
+      try {
+        debug = JSON.parse(decodeURIComponent(debugRaw))
+      } catch {
+        debug = null
+      }
+    }
     console.warn('[telegram-mini] rejected initData', {
       error: verified.error,
-      length: initData.length,
+      length: verifiedFrom.length,
       keys,
+      candidateCount: candidates.length,
+      candidateSummary: candidates.slice(0, 6).map((value) => {
+        let candidateKeys: string[]
+        try {
+          candidateKeys = [...new URLSearchParams(value).keys()]
+        } catch {
+          candidateKeys = []
+        }
+        return { length: value.length, keys: candidateKeys }
+      }),
       hasSignature: keys.includes('signature'),
       hasHash: keys.includes('hash'),
-      percentEncoded: /%3D/i.test(initData) && !initData.includes('hash='),
+      percentEncoded: /%3D/i.test(verifiedFrom) && !verifiedFrom.includes('hash='),
+      debug,
     })
     throw createError({
       statusCode: 401,

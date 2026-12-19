@@ -637,7 +637,7 @@ describe('Telegram launch-data extraction, copy button and email-code chat linki
     const bot = read('apps/web/server/utils/telegram-bot.ts')
     assert.match(bot, /command === 'link'/)
     assert.match(bot, /command === 'unlink'/)
-    assert.match(bot, /findPersonForTelegramLink/)
+    assert.match(bot, /findTelegramLinkTarget/)
     assert.match(bot, /sendTelegramLinkCodeEmail/)
     assert.match(bot, /linkCodeHash/)
     assert.match(bot, /timingSafeEqual/)
@@ -653,5 +653,53 @@ describe('Telegram launch-data extraction, copy button and email-code chat linki
       ),
     )
     assert.ok(existsSync(path.join(root, 'tests/db/168_telegram_chat_link_state.sql')))
+  })
+})
+
+describe('Telegram /start link button, staff email linking and mini app candidate diagnostics', () => {
+  it('/start welcome offers an inline Link my chat callback button', () => {
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.match(bot, /chatActionKeyboard/)
+    assert.match(bot, /text: '🔗 Link my chat', callback_data: 'link'/)
+    assert.match(bot, /callback_query/)
+    assert.match(bot, /answerCallbackQuery/)
+    assert.match(bot, /callback\.data === 'link'/)
+  })
+
+  it('/link supports staff login emails without a person record', () => {
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.match(bot, /findTelegramLinkTarget/)
+    assert.match(bot, /kind: 'person' \| 'user'/)
+    assert.match(bot, /link_user_id/)
+    assert.match(bot, /\/users\/\$\{chatState\.link_user_id\}/)
+    const recipients = read('apps/web/server/utils/telegram-recipients.ts')
+    assert.match(recipients, /telegram_chat_id: \{ _nnull: true \}/)
+    assert.match(recipients, /source: 'user'/)
+    assert.match(recipients, /userId: string \| null/)
+    const patch = read('apps/web/server/api/me/telegram-chat-id.patch.ts')
+    assert.match(patch, /kind: 'person' \| 'user'/)
+    assert.match(patch, /\/users\/\$\{target\.id\}/)
+    assert.ok(
+      existsSync(
+        path.join(
+          root,
+          'services/directus/schema/migrations/20261219_0224_telegram_user_link.sql',
+        ),
+      ),
+    )
+    assert.ok(existsSync(path.join(root, 'tests/db/169_telegram_user_link.sql')))
+  })
+
+  it('mini app sends candidate initData variants and safe diagnostics', () => {
+    const page = read('apps/web/pages/telegram/app.vue')
+    assert.match(page, /initDataCandidates/)
+    assert.match(page, /initDataFromUnsafe/)
+    assert.match(page, /x-telegram-init-data-candidates/)
+    assert.match(page, /x-telegram-debug/)
+    assert.match(page, /safeKeys/)
+    const mini = read('apps/web/server/api/telegram/mini.get.ts')
+    assert.match(mini, /base64url/)
+    assert.match(mini, /candidateSummary/)
+    assert.match(mini, /x-telegram-debug/)
   })
 })

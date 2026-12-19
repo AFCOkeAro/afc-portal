@@ -11,9 +11,7 @@ interface TelegramWebApp {
   ready?: () => void
   expand?: () => void
   initData?: string
-  initDataUnsafe?: {
-    user?: { id?: number | string; first_name?: string; last_name?: string }
-  }
+  initDataUnsafe?: Record<string, unknown>
 }
 
 interface MiniEvent {
@@ -57,10 +55,49 @@ const loading = ref(true)
 const errorMessage = ref('')
 const data = ref<MiniData | null>(null)
 const copied = ref(false)
-const initialUrlInitData = import.meta.client ? initDataFromUrl() : ''
+const initialLocation =
+  import.meta.client && typeof window !== 'undefined'
+    ? {
+        hash: window.location.hash,
+        search: window.location.search,
+        href: window.location.href,
+      }
+    : { hash: '', search: '', href: '' }
 
-function telegramWindow(): { Telegram?: { WebApp?: TelegramWebApp } } {
-  return window as unknown as { Telegram?: { WebApp?: TelegramWebApp } }
+function telegramWindow(): {
+  Telegram?: {
+    WebApp?: TelegramWebApp
+    WebView?: { initParams?: Record<string, string> }
+  }
+} {
+  return window as unknown as {
+    Telegram?: {
+      WebApp?: TelegramWebApp
+      WebView?: { initParams?: Record<string, string> }
+    }
+  }
+}
+
+function decodeInitData(value: string): string {
+  let current = value.trim()
+  if (current.startsWith('?') || current.startsWith('#')) current = current.slice(1)
+  for (
+    let pass = 0;
+    pass < 3 &&
+    !current.includes('hash=') &&
+    !current.includes('signature=') &&
+    /%3D|%26/i.test(current);
+    pass += 1
+  ) {
+    try {
+      const decoded = decodeURIComponent(current)
+      if (decoded === current) break
+      current = decoded
+    } catch {
+      break
+    }
+  }
+  return current
 }
 
 function extractLaunchData(raw: string): string {
@@ -74,23 +111,78 @@ function extractLaunchData(raw: string): string {
     /&tgWebApp(?:Version|Platform|ThemeParams|StartParam|BotInline|InitData)=/,
   )
   if (next !== -1) rest = rest.slice(0, next)
-  try {
-    return decodeURIComponent(rest)
-  } catch {
-    return rest
-  }
+  return decodeInitData(rest)
 }
 
-function initDataFromUrl(): string {
-  try {
-    const hash = window.location.hash.replace(/^#/, '')
-    const fromHash = extractLaunchData(hash)
-    if (fromHash) return fromHash
-    const search = window.location.search.replace(/^\?/, '')
-    return extractLaunchData(search)
-  } catch {
-    return ''
+function initDataFromUrlParts(hash: string, search: string): string[] {
+  const out: string[] = []
+  for (const raw of [hash.replace(/^#/, ''), search.replace(/^\?/, '')]) {
+    if (!raw) continue
+    try {
+      const fromParams = new URLSearchParams(raw).get('tgWebAppData')
+      if (fromParams) out.push(decodeInitData(fromParams))
+    } catch {
+      // Try raw marker extraction below.
+    }
+    const fromMarker = extractLaunchData(raw)
+    if (fromMarker) out.push(fromMarker)
   }
+  return out
+}
+
+function initDataFromUnsafe(unsafe: Record<string, unknown> | undefined): string {
+  if (!unsafe || typeof unsafe !== 'object') return ''
+  const hash = typeof unsafe.hash === 'string' ? unsafe.hash : ''
+  if (!hash) return ''
+  const pairs: string[] = []
+  for (const [key, value] of Object.entries(unsafe)) {
+    if (key === 'hash' || value === undefined || value === null) continue
+    const encoded =
+      typeof value === 'string'
+        ? value
+        : typeof value === 'number'
+          ? String(value)
+          : typeof value === 'object'
+            ? JSON.stringify(value)
+            : ''
+    if (!encoded) continue
+    pairs.push(`${encodeURIComponent(key)}=${encodeURIComponent(encoded)}`)
+  }
+  pairs.push(`hash=${encodeURIComponent(hash)}`)
+  return pairs.join('&')
+}
+
+function initDataCandidates(tg: TelegramWebApp | null): string[] {
+  const raw: string[] = []
+  if (tg?.initData) raw.push(tg.initData)
+  const fromSdkParams = telegramWindow().Telegram?.WebView?.initParams?.tgWebAppData
+  if (fromSdkParams) raw.push(fromSdkParams)
+  const fromUnsafe = initDataFromUnsafe(tg?.initDataUnsafe)
+  if (fromUnsafe) raw.push(fromUnsafe)
+  if (import.meta.client) {
+    raw.push(
+      ...initDataFromUrlParts(initialLocation.hash, initialLocation.search),
+      ...initDataFromUrlParts(window.location.hash, window.location.search),
+    )
+    const fromHref = extractLaunchData(initialLocation.href)
+    if (fromHref) raw.push(fromHref)
+    const fromCurrentHref = extractLaunchData(window.location.href)
+    if (fromCurrentHref) raw.push(fromCurrentHref)
+  }
+  const seen = new Set<string>()
+  const candidates: string[] = []
+  for (const item of raw) {
+    const normalized = decodeInitData(item)
+    if (!normalized || seen.has(normalized)) continue
+    seen.add(normalized)
+    candidates.push(normalized)
+  }
+  return candidates.sort((a, b) => {
+    const aValid = a.includes('hash=') || a.includes('signature=') ? 1 : 0
+    const bValid = b.includes('hash=') || b.includes('signature=') ? 1 : 0
+    if (aValid !== bValid) return bValid - aValid
+    return b.length - a.length
+  })
 }
 
 function loadTelegramSdk(): Promise<TelegramWebApp | null> {
@@ -123,15 +215,60 @@ function loadTelegramSdk(): Promise<TelegramWebApp | null> {
   })
 }
 
-async function waitForInitData(tg: TelegramWebApp | null): Promise<string> {
-  // Wait for the SDK's signed initData first — the URL hash can be partially
+async function waitForInitData(tg: TelegramWebApp | null): Promise<string[]> {
+  // Wait for the SDK's signed initData first; URL launch data can be partially
   // encoded/truncated by some Telegram clients, so it is only a fallback.
+  let best: string[] = []
   for (let attempt = 0; attempt < 40; attempt += 1) {
-    const fromSdk = tg?.initData ?? telegramWindow().Telegram?.WebApp?.initData ?? ''
-    if (fromSdk) return fromSdk
+    const candidates = initDataCandidates(tg)
+    if (candidates.length > 0) {
+      best = candidates
+      if (candidates[0]!.includes('hash=') || candidates[0]!.includes('signature=')) {
+        return candidates
+      }
+    }
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  return initialUrlInitData || initDataFromUrl()
+  return best.length > 0 ? best : initDataCandidates(tg)
+}
+
+function safeKeys(value: string): string[] {
+  try {
+    return [...new URLSearchParams(value).keys()].slice(0, 20)
+  } catch {
+    return []
+  }
+}
+
+function base64Url(value: string): string {
+  const bytes = new TextEncoder().encode(value)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function telegramDebugPayload(tg: TelegramWebApp | null, candidates: string[]): string {
+  const payload = {
+    hrefLen: initialLocation.href.length,
+    hashLen: initialLocation.hash.length,
+    searchLen: initialLocation.search.length,
+    hashParamKeys: safeKeys(initialLocation.hash.replace(/^#/, '')),
+    searchParamKeys: safeKeys(initialLocation.search.replace(/^\?/, '')),
+    sdkLoaded: Boolean(tg),
+    sdkInitLen: String(tg?.initData ?? '').length,
+    sdkInitKeys: safeKeys(String(tg?.initData ?? '')),
+    webViewInitParamKeys: Object.keys(
+      telegramWindow().Telegram?.WebView?.initParams ?? {},
+    ).slice(0, 20),
+    unsafeKeys: Object.keys(tg?.initDataUnsafe ?? {}).slice(0, 20),
+    candidates: candidates.slice(0, 6).map((value) => ({
+      length: value.length,
+      keys: safeKeys(value),
+      hasHash: value.includes('hash='),
+      hasSignature: value.includes('signature='),
+    })),
+  }
+  return encodeURIComponent(JSON.stringify(payload))
 }
 
 function formatDateTime(iso: string): string {
@@ -195,7 +332,8 @@ onMounted(async () => {
     const tg = await loadTelegramSdk()
     tg?.ready?.()
     tg?.expand?.()
-    const initData = await waitForInitData(tg)
+    const candidates = await waitForInitData(tg)
+    const initData = candidates[0] ?? ''
     if (!initData) {
       errorMessage.value =
         'Open the mini app from the church Telegram bot: send /app and tap the Open portal mini app button, or tap the Open App menu button on the bot.'
@@ -206,7 +344,13 @@ onMounted(async () => {
       options: { headers: Record<string, string> },
     ) => Promise<{ data: MiniData }>
     const res = await fetcher('/api/telegram/mini', {
-      headers: { 'x-telegram-init-data': initData },
+      headers: {
+        'x-telegram-init-data': initData,
+        'x-telegram-init-data-candidates': base64Url(
+          JSON.stringify(candidates.slice(0, 3)),
+        ),
+        'x-telegram-debug': telegramDebugPayload(tg, candidates),
+      },
     })
     data.value = res.data
   } catch (cause) {
