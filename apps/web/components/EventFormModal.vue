@@ -76,6 +76,7 @@ const typeOptions = [
   { label: 'Training', value: 'training' },
   { label: 'Outreach', value: 'outreach' },
   { label: 'Social', value: 'social' },
+  { label: 'Youth', value: 'youth' },
   { label: 'Other', value: 'other' },
 ]
 

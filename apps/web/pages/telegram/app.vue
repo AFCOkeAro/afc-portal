@@ -50,6 +50,7 @@ interface MiniPermissions {
   canSubmitYouthReport: boolean
   canSubmitQuarterlyReport: boolean
   canSubmitFeedback: boolean
+  canSubmitSundaySchool: boolean
   roles: string[]
   roleLabel: string
 }
@@ -82,7 +83,8 @@ const loading = ref(true)
 const errorMessage = ref('')
 const data = ref<MiniData | null>(null)
 const copied = ref(false)
-type MiniTab = 'overview' | 'attendance' | 'youth' | 'quarterly' | 'feedback'
+type MiniTab =
+  'overview' | 'attendance' | 'sunday_school' | 'youth' | 'quarterly' | 'feedback'
 const activeTab = ref<MiniTab>('overview')
 const submitting = ref(false)
 const submitMessage = ref('')
@@ -324,6 +326,80 @@ async function submitFeedback(): Promise<void> {
     submitError.value = submitErrorText(cause)
   } finally {
     submitting.value = false
+  }
+}
+
+const ssLoading = ref(false)
+const ssSaving = ref(false)
+const ssError = ref('')
+const ssBranch = ref('')
+const ssDate = ref(lastSundayLocal())
+const ssClasses = ref<
+  Array<{
+    id: string
+    name: string
+    level: string | null
+    registerId: string | null
+    students: Array<{ id: string; name: string; present: boolean }>
+  }>
+>([])
+const ssClassId = ref('')
+const ssPresent = ref<Record<string, boolean>>({})
+const ssSelectedClass = computed(
+  () => ssClasses.value.find((c) => c.id === ssClassId.value) ?? null,
+)
+async function loadSundaySchool(): Promise<void> {
+  ssLoading.value = true
+  ssError.value = ''
+  try {
+    if (!ssBranch.value) ssBranch.value = branches.value[0]?.id ?? ''
+    const fetcher = $fetch as unknown as (
+      url: string,
+      options: { headers: Record<string, string>; query: Record<string, string> },
+    ) => Promise<{ data: { classes: typeof ssClasses.value } }>
+    const res = await fetcher('/api/telegram/mini/sunday-school', {
+      headers: miniHeaders.value,
+      query: { branch: ssBranch.value, date: ssDate.value },
+    })
+    ssClasses.value = res.data.classes ?? []
+    if (!ssClasses.value.some((c) => c.id === ssClassId.value))
+      ssClassId.value = ssClasses.value[0]?.id ?? ''
+    const selected = ssClasses.value.find((c) => c.id === ssClassId.value)
+    const map: Record<string, boolean> = {}
+    for (const student of selected?.students ?? []) map[student.id] = student.present
+    ssPresent.value = map
+  } catch (cause) {
+    ssError.value = submitErrorText(cause)
+  } finally {
+    ssLoading.value = false
+  }
+}
+function chooseSundayClass(): void {
+  const selected = ssSelectedClass.value
+  const map: Record<string, boolean> = {}
+  for (const student of selected?.students ?? []) map[student.id] = student.present
+  ssPresent.value = map
+}
+async function saveSundaySchool(): Promise<void> {
+  if (!ssClassId.value) return
+  ssSaving.value = true
+  ssError.value = ''
+  submitMessage.value = ''
+  try {
+    const present = Object.entries(ssPresent.value)
+      .filter(([, v]) => v)
+      .map(([id]) => id)
+    await postMini('/api/telegram/mini/sunday-school', {
+      class: ssClassId.value,
+      service_date: ssDate.value,
+      present,
+    })
+    submitMessage.value = 'Sunday School attendance saved ✓'
+    await loadSundaySchool()
+  } catch (cause) {
+    ssError.value = submitErrorText(cause)
+  } finally {
+    ssSaving.value = false
   }
 }
 
@@ -599,6 +675,11 @@ async function copyChatId(): Promise<void> {
   }, 2200)
 }
 
+watch(activeTab, (tab: MiniTab) => {
+  if (tab === 'sunday_school' && miniHeaders.value['x-telegram-init-data'])
+    void loadSundaySchool()
+})
+
 onMounted(async () => {
   try {
     const tg = await loadTelegramSdk()
@@ -746,6 +827,19 @@ onMounted(async () => {
             Attendance
           </button>
           <button
+            v-if="data.permissions.canSubmitSundaySchool"
+            type="button"
+            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
+            :class="
+              activeTab === 'sunday_school'
+                ? 'bg-primary-600 text-white'
+                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
+            "
+            @click="activeTab = 'sunday_school'"
+          >
+            Sunday School
+          </button>
+          <button
             v-if="data.permissions.canSubmitYouthReport"
             type="button"
             class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
@@ -791,6 +885,12 @@ onMounted(async () => {
           class="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200"
         >
           {{ submitMessage }}
+        </div>
+        <div
+          v-if="ssError"
+          class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+        >
+          {{ ssError }}
         </div>
         <div
           v-if="submitError"
@@ -1043,6 +1143,85 @@ onMounted(async () => {
             >
               {{ submitting ? 'Saving…' : 'Save attendance' }}
             </button>
+          </form>
+        </template>
+
+        <template v-else-if="activeTab === 'sunday_school'">
+          <form
+            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+            @submit.prevent="saveSundaySchool"
+          >
+            <h2 class="text-sm font-semibold">Sunday School class register</h2>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="text-xs text-gray-500">
+                Branch
+                <select
+                  v-model="ssBranch"
+                  :class="inputClass"
+                  class="mt-1"
+                  @change="loadSundaySchool()"
+                >
+                  <option v-for="branch in branches" :key="branch.id" :value="branch.id">
+                    {{ branch.name }}
+                  </option>
+                </select>
+              </label>
+              <label class="text-xs text-gray-500">
+                Sunday date
+                <input
+                  v-model="ssDate"
+                  type="date"
+                  :class="inputClass"
+                  class="mt-1"
+                  @change="loadSundaySchool()"
+                />
+              </label>
+            </div>
+            <div v-if="ssLoading" class="text-sm text-gray-500">Loading classes…</div>
+            <div v-else-if="ssClasses.length === 0" class="text-sm text-gray-500">
+              No active Sunday School classes for this branch.
+            </div>
+            <template v-else>
+              <label class="block text-xs text-gray-500">
+                Class
+                <select
+                  v-model="ssClassId"
+                  :class="inputClass"
+                  class="mt-1"
+                  @change="chooseSundayClass()"
+                >
+                  <option v-for="cls in ssClasses" :key="cls.id" :value="cls.id">
+                    {{ cls.name }} · {{ cls.students.length }} enrolled
+                  </option>
+                </select>
+              </label>
+              <div
+                v-if="ssSelectedClass && ssSelectedClass.students.length > 0"
+                class="space-y-2"
+              >
+                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Mark present ({{ ssSelectedClass.students.length }} pupils)
+                </p>
+                <label
+                  v-for="student in ssSelectedClass.students"
+                  :key="student.id"
+                  class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+                >
+                  <input v-model="ssPresent[student.id]" type="checkbox" class="size-5" />
+                  {{ student.name }}
+                </label>
+              </div>
+              <p v-else class="text-sm text-gray-500">
+                No pupils enrolled in this class yet.
+              </p>
+              <button
+                type="submit"
+                :disabled="ssSaving || !ssClassId"
+                class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {{ ssSaving ? 'Saving…' : 'Save Sunday School attendance' }}
+              </button>
+            </template>
           </form>
         </template>
 

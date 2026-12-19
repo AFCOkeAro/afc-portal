@@ -1244,7 +1244,9 @@ if (tab.value === 'people') void ensurePeopleLookups()
           <div v-else ref="permTableRef" class="overflow-x-auto">
             <table class="min-w-full text-sm">
               <thead>
-                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                <tr
+                  class="sticky top-0 z-10 bg-white text-left text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900"
+                >
                   <th class="px-3 py-2 font-medium">Collection</th>
                   <th
                     v-for="action in ACTIONS"
