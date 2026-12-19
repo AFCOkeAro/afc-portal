@@ -506,6 +506,11 @@ describe('youth 403 fix, zone branch expansion and Telegram bot/mini app', () =>
     assert.match(updates, /telegram_bot_chats/)
   })
 
+  it('area-level purse visible to area-scoped custom role', () => {
+    const src = read('apps/web/server/utils/youth-purse.ts')
+    assert.match(src, /scope\.areaId\) allowedAreaIds\.add/)
+  })
+
   it('task, transfer, leave and purse actions push immediate Telegram notices', () => {
     const notify = read('apps/web/server/utils/telegram-notify.ts')
     assert.match(notify, /notifyTelegramScope/)

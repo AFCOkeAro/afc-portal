@@ -69,13 +69,18 @@ export async function loadPurseEntities(
       if (!scope.areaId || zone.area === scope.areaId) allowedZoneIds.add(String(zone.id))
     }
   }
-  const allowedAreaIds = new Set<string>(
-    scope.isArea
-      ? (areasRes.data ?? [])
-          .filter((area) => !scope.areaId || area.id === scope.areaId)
-          .map((area) => String(area.id))
-      : [],
-  )
+  // A custom youth role can hold an area scope without being area_admin
+  // (area youth officers). Include that area so its area-level purse account
+  // is visible alongside any zone/branch purses in scope.
+  const allowedAreaIds = new Set<string>()
+  if (scope.areaId) allowedAreaIds.add(String(scope.areaId))
+  if (scope.isArea) {
+    for (const area of areasRes.data ?? []) {
+      if (!scope.areaId || area.id === scope.areaId) {
+        allowedAreaIds.add(String(area.id))
+      }
+    }
+  }
   const entities: PurseEntities = {
     branches: allBranches
       .filter((b) => allowedBranchIds.has(String(b.id)))
