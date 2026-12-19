@@ -21,6 +21,45 @@ export const ROOM_CATEGORIES = [
 ] as const
 export const ROOM_STATUSES = ['active', 'closed'] as const
 
+/**
+ * Normalise the multi-department room list (0230). Accepts the stored jsonb
+ * array, an array/JSON string from an older client, or the legacy single
+ * department uuid, and returns unique department ids in stable order.
+ */
+export function normalizeDepartmentIds(value: unknown, legacy?: unknown): string[] {
+  const ids: string[] = []
+  const push = (entry: unknown): void => {
+    if (typeof entry !== 'string') return
+    const id = entry.trim()
+    if (id && !ids.includes(id)) ids.push(id)
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (typeof entry === 'string') push(entry)
+      else if (entry && typeof entry === 'object' && 'id' in entry) {
+        push((entry as { id?: unknown }).id)
+      }
+    }
+  } else if (typeof value === 'string' && value.trim()) {
+    const raw = value.trim()
+    if (raw.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) {
+          for (const entry of parsed) push(entry)
+        }
+      } catch {
+        // Fall through to treating it as a single id.
+        push(raw)
+      }
+    } else {
+      push(raw)
+    }
+  }
+  if (ids.length === 0) push(legacy)
+  return ids
+}
+
 export interface RoomRow {
   id: string
   event: string
@@ -30,8 +69,12 @@ export interface RoomRow {
   capacity: number
   age_group: (typeof ROOM_AGE_GROUPS)[number]
   participant_category: (typeof ROOM_CATEGORIES)[number]
+  /** Legacy single department (first entry of department_ids). */
   department: string | null
   department_name: string | null
+  /** One or more departments sharing this room (0230). */
+  department_ids: string[]
+  department_names: string[]
   notes: string | null
   status: (typeof ROOM_STATUSES)[number]
   sort_order: number
@@ -162,6 +205,7 @@ export async function loadAccommodation(
         'age_group',
         'participant_category',
         'department',
+        'department_ids',
         'notes',
         'status',
         'sort_order',
@@ -258,14 +302,19 @@ export async function loadAccommodation(
         }
       })
       .filter((row): row is NonNullable<typeof row> => row !== null)
+    const departmentIds = normalizeDepartmentIds(room.department_ids, room.department)
+    const resolvedDepartmentNames = departmentIds
+      .map((departmentId) => departmentNames.get(departmentId))
+      .filter((name): name is string => Boolean(name))
     return {
       ...room,
       id: String(room.id),
       capacity: Number(room.capacity),
       sort_order: Number(room.sort_order ?? 0),
-      department_name: room.department
-        ? (departmentNames.get(String(room.department)) ?? null)
-        : null,
+      department: departmentIds[0] ?? null,
+      department_ids: departmentIds,
+      department_names: resolvedDepartmentNames,
+      department_name: resolvedDepartmentNames[0] ?? null,
       allocated_count: occupants.length,
       checked_in_count: occupants.filter((row) => row.registration_status === 'attended')
         .length,
@@ -341,6 +390,9 @@ export const roomInputSchema = z.object({
   capacity: z.coerce.number().int().min(1, 'Capacity must be at least 1').max(500),
   age_group: z.enum(ROOM_AGE_GROUPS).default('mixed'),
   participant_category: z.enum(ROOM_CATEGORIES).default('any'),
+  /** Multiple departments may share one room (0230). */
+  department_ids: z.array(z.string().trim().uuid()).max(50).optional(),
+  /** Legacy single department field, still accepted for older clients. */
   department: z.string().trim().max(36).optional().or(z.literal('')),
   notes: z.string().trim().max(2000).optional().or(z.literal('')),
   status: z.enum(ROOM_STATUSES).default('active'),
@@ -353,6 +405,7 @@ export function toRoomPayload(
   input: RoomInput,
   eventId: string,
 ): Record<string, unknown> {
+  const departmentIds = normalizeDepartmentIds(input.department_ids, input.department)
   return {
     event: eventId,
     name: input.name,
@@ -361,7 +414,8 @@ export function toRoomPayload(
     capacity: input.capacity,
     age_group: input.age_group,
     participant_category: input.participant_category,
-    department: input.department?.trim() || null,
+    department_ids: departmentIds,
+    department: departmentIds[0] ?? null,
     notes: input.notes?.trim() || null,
     status: input.status,
     sort_order: input.sort_order,

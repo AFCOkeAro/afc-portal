@@ -34,6 +34,8 @@ interface Room {
   participant_category: string
   department: string | null
   department_name: string | null
+  department_ids?: string[]
+  department_names?: string[]
   notes: string | null
   status: string
   sort_order: number
@@ -139,6 +141,25 @@ function ageLabel(value: string): string {
   return ageOptions.find((entry) => entry.value === value)?.label ?? value
 }
 
+function roomDepartmentNames(room: Room): string[] {
+  if (room.department_names && room.department_names.length > 0) {
+    return room.department_names
+  }
+  if (room.department_name) return [room.department_name]
+  if (room.department) {
+    const match = departmentOptions.value.find((entry) => entry.value === room.department)
+    return match ? [match.label] : []
+  }
+  return []
+}
+
+function roomDepartmentIds(room: Room): string[] {
+  if (room.department_ids && room.department_ids.length > 0) {
+    return [...room.department_ids]
+  }
+  return room.department ? [room.department] : []
+}
+
 function occupancyPct(room: Room): number {
   return room.capacity <= 0
     ? 0
@@ -157,7 +178,7 @@ const roomForm = reactive({
   capacity: '1',
   age_group: 'mixed',
   participant_category: 'any',
-  department: '__none__',
+  department_ids: [] as string[],
   notes: '',
   status: 'active',
   sort_order: '0',
@@ -173,7 +194,7 @@ function openCreateRoom(): void {
     capacity: '1',
     age_group: 'mixed',
     participant_category: 'any',
-    department: '__none__',
+    department_ids: [],
     notes: '',
     status: 'active',
     sort_order: '0',
@@ -191,7 +212,7 @@ function openEditRoom(room: Room): void {
     capacity: String(room.capacity),
     age_group: room.age_group,
     participant_category: room.participant_category,
-    department: room.department ?? '__none__',
+    department_ids: roomDepartmentIds(room),
     notes: room.notes ?? '',
     status: room.status,
     sort_order: String(room.sort_order ?? 0),
@@ -210,7 +231,7 @@ async function saveRoom(): Promise<void> {
       capacity: Number(roomForm.capacity),
       age_group: roomForm.age_group,
       participant_category: roomForm.participant_category,
-      department: roomForm.department === '__none__' ? '' : roomForm.department,
+      department_ids: roomForm.department_ids,
       notes: roomForm.notes,
       status: roomForm.status,
       sort_order: Number(roomForm.sort_order || 0),
@@ -369,6 +390,43 @@ async function removeAllocation(allocationId: string): Promise<void> {
   }
 }
 
+/** Manual pre-event assignment: pick an eligible room straight from the
+ * unallocated list. The server still enforces one room per registration,
+ * room capacity and that the room belongs to this event. */
+function roomAssignOptions(person: Unallocated): Array<{ label: string; value: string }> {
+  return (data.value?.rooms ?? [])
+    .filter(
+      (room) =>
+        room.status === 'active' &&
+        room.allocated_count < room.capacity &&
+        matchesRoom(person, room),
+    )
+    .map((room) => ({
+      label: `${room.name} (${Math.max(0, room.capacity - room.allocated_count)} free)`,
+      value: String(room.id),
+    }))
+}
+
+async function assignRoomToPerson(registrationId: string, roomId: string): Promise<void> {
+  if (!roomId) return
+  busy.value = true
+  notice.value = ''
+  try {
+    await api.post(`/api/events/${props.eventId}/rooms/${roomId}/allocations`, {
+      registration_ids: [registrationId],
+    })
+    const room = data.value?.rooms.find((entry) => entry.id === roomId)
+    notice.value = room ? `Room assigned: ${room.name}.` : 'Room assigned.'
+    await load()
+  } catch (cause) {
+    notice.value =
+      (cause as { message?: string }).message ?? 'Could not assign that room.'
+    await load()
+  } finally {
+    busy.value = false
+  }
+}
+
 async function notifyRooms(roomId?: string): Promise<void> {
   busy.value = true
   notice.value = ''
@@ -481,8 +539,13 @@ async function notifyRooms(roomId?: string): Promise<void> {
                 <UBadge v-if="room.building" color="neutral" variant="subtle">
                   {{ room.building }}
                 </UBadge>
-                <UBadge v-if="room.department_name" color="primary" variant="subtle">
-                  {{ room.department_name }}
+                <UBadge
+                  v-for="departmentName in roomDepartmentNames(room)"
+                  :key="departmentName"
+                  color="primary"
+                  variant="subtle"
+                >
+                  {{ departmentName }}
                 </UBadge>
               </div>
               <p class="mt-1 text-sm text-gray-500">
@@ -594,7 +657,9 @@ async function notifyRooms(roomId?: string): Promise<void> {
             <div>
               <h2 class="text-sm font-semibold">Unallocated registrations</h2>
               <p class="text-xs text-gray-500">
-                {{ data.unallocated.length }} people still need a room.
+                {{ data.unallocated.length }} people still need a room. Assign a room
+                manually now — rooms can be allocated before the event, no check-in
+                needed.
               </p>
             </div>
           </div>
@@ -617,9 +682,25 @@ async function notifyRooms(roomId?: string): Promise<void> {
                   <span v-if="person.gender"> · {{ genderLabel(person.gender) }}</span>
                 </span>
               </span>
-              <span class="text-xs text-gray-500">{{
-                person.email || person.phone || ''
-              }}</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs text-gray-500">{{
+                  person.email || person.phone || ''
+                }}</span>
+                <USelect
+                  :model-value="''"
+                  :items="roomAssignOptions(person)"
+                  :placeholder="
+                    roomAssignOptions(person).length > 0
+                      ? 'Assign room…'
+                      : 'No matching room'
+                  "
+                  :disabled="roomAssignOptions(person).length === 0 || busy"
+                  size="xs"
+                  class="w-44"
+                  :aria-label="`Assign a room to ${person.name}`"
+                  @update:model-value="assignRoomToPerson(person.id, String($event))"
+                />
+              </div>
             </li>
           </ul>
         </div>
@@ -659,14 +740,19 @@ async function notifyRooms(roomId?: string): Promise<void> {
                 class="w-full"
               />
             </UFormField>
-            <UFormField label="Department (optional)">
-              <USelect
-                v-model="roomForm.department"
-                :items="[
-                  { label: 'Any department', value: '__none__' },
-                  ...departmentOptions,
-                ]"
-                class="w-full"
+            <UFormField
+              label="Departments sharing this room (optional)"
+              hint="Select one or more departments — every selected department shares this room."
+              class="sm:col-span-2"
+            >
+              <EntitySelect
+                v-model="roomForm.department_ids"
+                :items="departmentOptions"
+                multiple
+                placeholder="Any department"
+                search-placeholder="Search departments…"
+                empty-text="No departments match."
+                aria-label="Departments sharing this room"
               />
             </UFormField>
             <UFormField label="Status">
