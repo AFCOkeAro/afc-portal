@@ -457,17 +457,17 @@ describe('rollups route: aggregate query, same gates as the export', () => {
 describe('detail page: revenue rollups and check-in wired to the new routes', () => {
   const src = read('apps/web/pages/events/[id].vue')
 
-  it('consumes the rollups endpoint and renders expected/collected/outstanding', () => {
+  it('consumes the rollups endpoint for registration and check-in figures', () => {
     assert.match(src, /\/api\/events\/\$\{id\}\/rollups/)
-    assert.match(src, /Expected revenue/)
-    assert.match(src, /Outstanding/)
-    assert.match(src, /rollups\.expected/)
-    assert.match(src, /rollups\.collected/)
-    assert.match(src, /rollups\.outstanding/)
+    assert.match(src, /registered: number/)
+    assert.match(src, /confirmed: number/)
+    assert.match(src, /attended: number/)
+    assert.match(src, /rollups\.value = result\.data/)
   })
 
-  it('gates the revenue cards on the registrations read grant', () => {
-    assert.match(src, /canReadRegistrations && rollups/)
+  it('gates the rollups load on the registrations read grant', () => {
+    assert.match(src, /canReadRegistrations\.value/)
+    assert.match(src, /if \(!canReadRegistrations\.value\)/)
   })
 
   it('gates the check-in card on the update grant so ushers see it without the list', () => {
@@ -549,7 +549,7 @@ describe('detail page: manage and walk-in actions with capability gates', () => 
 
   it('opens the manage modal from a gated actions column', () => {
     assert.match(src, /canUpdateRegistrations/)
-    assert.match(src, /managingRegistration = registration/)
+    assert.match(src, /managingRegistration\.value = registration/)
     assert.match(src, /RegistrationManageModal/)
   })
 
@@ -574,7 +574,7 @@ describe('group modal: one code, N members, safe retry', () => {
   })
 
   it('caps the batch and maps server member errors to rows', () => {
-    assert.match(src, /members\.length < 50/)
+    assert.match(src, /members\.length >= 50/)
     assert.match(src, /members\.\$\{index\}\./)
   })
 

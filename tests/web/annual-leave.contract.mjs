@@ -28,7 +28,7 @@ const MIGRATION = 'services/directus/schema/migrations/20261028_0052_leave_reque
 const DOWN =
   'services/directus/schema/migrations/rollback/20261028_0052_leave_requests.down.sql'
 const NAV = 'apps/web/utils/navigation.ts'
-const PAGE = 'apps/web/pages/time-off.vue'
+const PAGE = 'apps/web/pages/leave.vue'
 
 function groupOf(src, to) {
   const needle = `to: '${to}',`
@@ -70,14 +70,14 @@ describe('AFC-842 leave register', () => {
 describe('AFC-842 leave page and nav (AFC-896 merged tabs)', () => {
   it('Time Off is the single Church Office entry; Annual Leave is gone', () => {
     const src = codeOf(NAV)
-    assert.equal(groupOf(src, '/time-off'), 'office')
+    assert.equal(groupOf(src, '/leave'), 'office')
     assert.match(src, /requires: \['leave_balances', 'read'\]/)
     assert.doesNotMatch(src, /label: 'Annual Leave'/)
   })
 
   it('the old /annual-leave route redirects to the Requests tab', () => {
     const src = codeOf('apps/web/pages/annual-leave.vue')
-    assert.match(src, /\/time-off/)
+    assert.match(src, /\/leave/)
     assert.match(src, /requests/)
     assert.match(src, /navigateTo/)
   })

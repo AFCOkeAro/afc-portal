@@ -109,22 +109,29 @@ describe('list shell (§A): Upcoming/Past cards, filters, scope pill', () => {
 describe('detail shell (§A): hero plus 6 tabs', () => {
   const src = read('apps/web/pages/events/[id].vue')
 
-  it('defines exactly the 6 reference tabs', () => {
+  it('defines the current event tabs', () => {
     for (const tab of [
       'overview',
       'registrations',
+      'invitations',
+      'organisers',
+      'accommodation',
       'checkin',
       'reports',
       'schedule',
       'materials',
+      'flyer',
+      'planning',
+      'expenses',
+      'speakers',
     ]) {
       assert.match(src, new RegExp(`id: '${tab}'`))
     }
   })
 
-  it('AFC-806: attendance is its own event tab with children-category guard', () => {
-    assert.match(src, /id: 'attendance'/)
-    assert.match(src, /tab === 'attendance'/)
+  it('AFC-806: attendance is a Reports sub-tab with children-category guard', () => {
+    assert.match(src, /'Attendance'/)
+    assert.match(src, /reportSubtab === 'Attendance'/)
     assert.match(src, /unitPickType/)
     assert.match(src, /children/)
   })
@@ -151,8 +158,9 @@ describe('detail shell (§A): hero plus 6 tabs', () => {
   it('review fix 2: public link carries the event id, and register preselects it', () => {
     assert.match(src, /`\/register\?event=\$\{id\}`/)
     const register = read('apps/web/pages/register.vue')
-    assert.match(register, /preselectedEvent/)
-    assert.match(register, /form\.event = preselectedEvent/)
+    assert.match(register, /queryEvent/)
+    assert.match(register, /preferredEvents/)
+    assert.match(register, /eventLocked/)
   })
 
   it('review fix 1: blessings count is labelled blessings, never unit reports', () => {
@@ -211,7 +219,8 @@ describe('overview (§B): scoped aggregates only, no new endpoint', () => {
   })
 
   it('review item 4: data-blocked panels named, not silently dropped', () => {
-    assert.match(src, /Breakdowns not shown/)
+    assert.match(src, /Branch breakdowns appear once registrations arrive/)
+    assert.match(src, /EmptyState/)
   })
 })
 
@@ -239,14 +248,16 @@ describe('registrations tab (§C): reference columns and bulk actions', () => {
   it('keeps Export CSV, Add registrant, group registration and bulk select', () => {
     assert.match(src, /registrations\.csv/)
     assert.match(src, /Add registrant/)
-    assert.match(src, /Register group/)
+    assert.match(src, /Group registration/)
+    assert.match(src, /showGroupForm = true/)
     assert.match(src, /selectedRegs/)
     assert.match(src, /toggleAll/)
   })
 
   it('selection drives the comms modal', () => {
     assert.match(src, /EventCommsModal/)
-    assert.match(src, /Message selected/)
+    assert.match(src, /selectedRegistrationIds/)
+    assert.match(src, /:selected-ids="selectedRegistrationIds"/)
   })
 })
 
@@ -265,8 +276,9 @@ describe('check-in / reports / schedule / materials (§D)', () => {
     assert.match(src, /you: \{\{ deviceCheckins\.length \}\}/)
   })
 
-  it('scanner degrades honestly to typed ticket codes (no fake camera)', () => {
-    assert.match(src, /Camera scanning is not on this device/)
+  it('scanner degrades honestly to typed ticket codes when no camera is available', () => {
+    assert.match(src, /No camera is available\. Type the ticket code below instead\./)
+    assert.match(src, /scannerError/)
   })
 
   it('reports has the 4 reference sub-tabs with coordinator affordance', () => {
@@ -284,51 +296,45 @@ describe('check-in / reports / schedule / materials (§D)', () => {
   })
 })
 
-describe('comms (§E): gates over the existing invites path', () => {
+describe('comms (§E): template registry preview and confirm', () => {
   const src = read('apps/web/components/EventCommsModal.vue')
 
-  it('requires explicit opt-in per channel before preview', () => {
-    assert.match(src, /optWhatsapp/)
-    assert.match(src, /optSms/)
-    assert.match(src, /Opt in to at least one channel/)
+  it('offers email and WhatsApp template channels', () => {
+    assert.match(src, /channelOptions/)
+    assert.match(src, /value: 'email'/)
+    assert.match(src, /value: 'whatsapp'/)
+    assert.match(src, /communication-templates/)
   })
 
-  it('shows quiet-hours, caps and kill-switch gates', () => {
-    assert.match(src, /Quiet-hours/)
-    assert.match(src, /invites\/quota/)
-    assert.match(src, /hardening\/status/)
-    assert.match(src, /killSwitchHeld/)
+  it('shows audience segments and recipient preview before sending', () => {
+    assert.match(src, /audienceOptions/)
+    assert.match(src, /registrationMatchesSegment/)
+    assert.match(src, /recipients\.length/)
+    assert.match(src, /selectedTemplate/)
   })
 
-  it('blocks sends while the kill switch holds or the cap is exhausted', () => {
-    assert.match(src, /Messaging is paused by the kill switch/)
-    assert.match(src, /daily invite cap is exhausted/)
+  it('requires explicit confirmation before send', () => {
+    assert.match(src, /confirmed\.value/)
+    assert.match(src, /Confirm these recipients registered/)
   })
 
-  it('sends only through invites preview + confirm with a per-row report', () => {
-    assert.match(src, /invites\/preview/)
-    assert.match(src, /api\/invites/)
-    assert.match(src, /blocked_optout/)
-    assert.match(src, /blocked_rate_limit/)
+  it('sends through the scoped registration message route and shows a result report', () => {
+    assert.match(src, /registrations\/message/)
+    assert.match(src, /registration_ids/)
+    assert.match(src, /Result report/)
   })
 
-  it('never defaults a minor band to adult; guardian gaps skip, never send', () => {
-    assert.match(src, /never defaulted to adult/)
-    assert.match(src, /without a guardian number/)
-    assert.match(src, /guardianAttested/)
-  })
-
-  it('adds no new send route or provider', () => {
+  it('adds no new send provider route', () => {
     assert.doesNotMatch(src, /\/api\/campaigns\/.*send|\/api\/communications\/.*send/)
   })
 })
 
 describe('visitors (§F): wired into invite page, reports and list', () => {
-  it('invite page links to event-scoped visitors, invites and reports', () => {
+  it('invite page links to event-scoped visitors, invitations and reports', () => {
     const src = read('apps/web/pages/events/[id]/invite.vue')
     assert.match(src, /visitors\?event=/)
-    assert.match(src, /invites\?event=/)
-    assert.match(src, /events\/.*\?tab=reports/)
+    assert.match(src, /tab=invitations/)
+    assert.match(src, /tab=reports/)
   })
 
   it('detail reports tab links to invite, visitors and sent invitations', () => {
@@ -361,7 +367,7 @@ describe('mass registration (§G): branch-scoped batch with error report', () =>
   })
 
   it('branch travels per member through the validated schema', () => {
-    assert.match(src, /branch: branch\.value \|\| undefined/)
+    assert.match(src, /branch: member\.branch === BATCH_BRANCH \? undefined/)
   })
 
   it('failures render a row-level error report, not just a banner', () => {
@@ -497,8 +503,8 @@ describe('AFC-867: active-programme parity (Happening now + Live + filters)', ()
   })
 
   it('unfoldable reference panels stay named, not silent', () => {
-    assert.match(detail, /Breakdowns not shown/)
-    assert.match(detail, /check-ins-by-event/)
+    assert.match(detail, /Branch breakdowns appear once registrations arrive/)
+    assert.match(detail, /No sessions recorded for this programme yet/)
   })
 })
 

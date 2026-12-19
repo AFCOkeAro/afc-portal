@@ -66,7 +66,7 @@ describe('schemas: household form and member-link validation', () => {
 
   it('validates the department link with the junction roles', () => {
     assert.match(department, /departmentMemberLinkSchema/)
-    assert.match(department, /'member', 'leader', 'assistant'/)
+    assert.match(department, /'member',\s*'leader',\s*'assistant',\s*'treasurer',\s*'secretary'/)
     assert.match(department, /departmentMemberUnlinkSchema/)
   })
 
@@ -246,15 +246,14 @@ describe('UI: two-way links behind capabilities, no role names', () => {
 
   it('filters the people list by department', () => {
     const src = codeOf('apps/web/pages/people/index.vue')
-    assert.match(src, /department\.value !== 'all'/)
+    assert.match(src, /departmentIds\.value\.length > 0/)
     assert.match(src, /departmentOptions/)
     assert.match(src, /\/api\/departments/)
   })
 
   it('adds Households and Departments to capability-driven navigation', () => {
     const src = codeOf('apps/web/utils/navigation.ts')
-    assert.match(src, /to: '\/households'/)
-    assert.match(src, /requires: \['households', 'read'\]/)
+    assert.match(codeOf('apps/web/components/PeopleHubTabs.vue'), /to: '\/households'/)
     assert.match(src, /to: '\/departments'/)
     assert.match(src, /requires: \['departments', 'read'\]/)
   })
@@ -361,7 +360,7 @@ describe('household/department routes: unreadable store fails named, never bare 
   it('household detail validates the id shape at the boundary (AFC-654)', () => {
     assert.match(
       householdDetail,
-      /assertUuidParam\(getRouterParam\(event, 'id'\), 'household', 'invalid_household_id'\)/,
+      /assertUuidParam\(\s*getRouterParam\(event, 'id'\),\s*'household',\s*'invalid_household_id',?\s*\)/,
     )
     assert.doesNotMatch(householdDetail, /A household id is required/)
   })

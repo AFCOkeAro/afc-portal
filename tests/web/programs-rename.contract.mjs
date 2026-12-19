@@ -25,7 +25,7 @@ const NAV = 'apps/web/utils/navigation.ts'
 describe('AFC-845 programs rename', () => {
   it('the nav group reads Programs on the stable events key', () => {
     const src = codeOf(NAV)
-    assert.match(src, /key: 'events', label: 'Programs'/)
+    assert.match(src, /key: 'events',[\s\S]{0,80}?label: 'Programs'/)
     assert.match(src, /to: '\/events'/)
   })
 })
