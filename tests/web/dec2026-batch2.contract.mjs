@@ -616,3 +616,42 @@ describe('Telegram CSP, tap-copy code and leader self-service chat ID', () => {
     assert.match(read('apps/web/pages/member/profile.vue'), /<TelegramChatIdCard/)
   })
 })
+
+describe('Telegram launch-data extraction, copy button and email-code chat linking', () => {
+  it('mini app waits for SDK initData before URL fallback and parses launch hash robustly', () => {
+    const page = read('apps/web/pages/telegram/app.vue')
+    assert.match(page, /extractLaunchData/)
+    assert.match(page, /tgWebAppVersion\/Platform\/ThemeParams|tgWebApp\(\?:Version/)
+    assert.match(page, /Wait for the SDK/)
+    assert.match(page, /attempt < 40/)
+  })
+
+  it('bot chat-id replies include a Telegram copy_text button', () => {
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.match(bot, /copy_text: \{ text: chatId \}/)
+    assert.match(bot, /sendChatIdReply/)
+    assert.match(bot, /Copy chat ID/)
+  })
+
+  it('bot /link verifies email with a 6-digit code before saving chat id', () => {
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.match(bot, /command === 'link'/)
+    assert.match(bot, /command === 'unlink'/)
+    assert.match(bot, /findPersonForTelegramLink/)
+    assert.match(bot, /sendTelegramLinkCodeEmail/)
+    assert.match(bot, /linkCodeHash/)
+    assert.match(bot, /timingSafeEqual/)
+    assert.match(bot, /telegram_chat_id: chatId/)
+    const mail = read('apps/web/server/utils/member-mail.ts')
+    assert.match(mail, /sendTelegramLinkCodeEmail/)
+    assert.ok(
+      existsSync(
+        path.join(
+          root,
+          'services/directus/schema/migrations/20261219_0223_telegram_chat_link_state.sql',
+        ),
+      ),
+    )
+    assert.ok(existsSync(path.join(root, 'tests/db/168_telegram_chat_link_state.sql')))
+  })
+})
