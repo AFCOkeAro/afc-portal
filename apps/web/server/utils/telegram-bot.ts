@@ -655,6 +655,7 @@ export async function loadBotAttendance(
   event: H3Event,
   token: string,
   branchIds: string[] | null,
+  youthOnly = false,
 ): Promise<{
   recent: Array<{
     id: string
@@ -696,6 +697,7 @@ export async function loadBotAttendance(
               { session_date: { _gte: since } },
               { held: { _eq: true } },
               ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+              ...(youthOnly ? [{ session_type: { _eq: 'youth_service' } }] : []),
             ],
           },
           fields: 'id,branch,session_date,session_name,session_type,headcount_total',
@@ -802,7 +804,12 @@ async function attendanceText(
   token: string,
   recipient: TelegramReportRecipient,
 ): Promise<string> {
-  const data = await loadBotAttendance(event, token, recipient.branchIds)
+  const data = await loadBotAttendance(
+    event,
+    token,
+    recipient.branchIds,
+    recipient.youthOnly,
+  )
   const lines = [
     '📊 Attendance summary',
     `📍 ${recipient.scopeLabel}`,
@@ -1197,6 +1204,7 @@ export async function handleTelegramMessage(
     const report = await buildPastorReport(event, serverToken, kind, new Date(), {
       branchIds: recipient.branchIds,
       label: recipient.scopeLabel,
+      youthOnly: recipient.youthOnly,
     }).catch(() => null)
     if (!report) {
       await sendTelegramChatMessage(

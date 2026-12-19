@@ -11,6 +11,8 @@ export interface TelegramReportRecipient {
   source: 'profile' | 'env' | 'user'
   personId: string | null
   userId: string | null
+  /** Youth-filtered report (option 2) instead of the full branch report. */
+  youthOnly: boolean
 }
 
 interface PersonRow {
@@ -18,6 +20,7 @@ interface PersonRow {
   first_name: string | null
   last_name: string | null
   telegram_chat_id: string | null
+  telegram_report_mode?: string | null
   branch: string | null
 }
 
@@ -31,6 +34,7 @@ interface UserRow {
   member_person: string | null
   staff_role: string | null
   staff_roles: unknown
+  telegram_report_mode?: string | null
   status: string | null
 }
 
@@ -69,6 +73,23 @@ function personDisplay(row: PersonRow): string {
   return [row.first_name, row.last_name].filter(Boolean).join(' ').trim() || 'Pastor'
 }
 
+function normalizeReportMode(value: unknown): 'staff' | 'full' | 'youth_only' | 'none' {
+  const mode = String(value ?? '').trim()
+  if (mode === 'full' || mode === 'youth_only' || mode === 'none') return mode
+  return 'staff'
+}
+
+function userHasStaffRole(row: UserRow | undefined): boolean {
+  if (!row) return false
+  const roles = [
+    String(row.staff_role ?? ''),
+    ...(Array.isArray(row.staff_roles) ? row.staff_roles.map(String) : []),
+  ]
+    .map((role) => role.trim())
+    .filter(Boolean)
+  return roles.some((role) => role !== 'none' && role !== 'member')
+}
+
 /**
  * Resolve every Telegram recipient and the branch scope their profile covers.
  *
@@ -91,16 +112,15 @@ export async function loadTelegramRecipients(
           filter: {
             _and: [{ status: { _eq: 'active' } }, { telegram_chat_id: { _nnull: true } }],
           },
-          fields: 'id,first_name,last_name,telegram_chat_id,branch',
+          fields: 'id,first_name,last_name,telegram_chat_id,telegram_report_mode,branch',
           limit: -1,
         },
       }).catch(() => ({ data: [] as PersonRow[] })),
       directusFetch<{ data: UserRow[] }>(event, '/users', {
         accessToken: token,
         query: {
-          filter: { telegram_chat_id: { _nnull: true } },
           fields:
-            'id,email,first_name,last_name,telegram_chat_id,person,member_person,staff_role,staff_roles,status',
+            'id,email,first_name,last_name,telegram_chat_id,telegram_report_mode,person,member_person,staff_role,staff_roles,status',
           limit: -1,
         },
       }).catch(() => ({ data: [] as UserRow[] })),
@@ -125,6 +145,14 @@ export async function loadTelegramRecipients(
         },
       }).catch(() => ({ data: [] as OfficerRow[] })),
     ])
+    const usersByPerson = new Map<string, UserRow>()
+    for (const user of users.data ?? []) {
+      for (const personId of [user.person, user.member_person]) {
+        if (personId && !usersByPerson.has(String(personId))) {
+          usersByPerson.set(String(personId), user)
+        }
+      }
+    }
     const branchesById = new Map(branches.data.map((b) => [String(b.id), b]))
     const branchIdsForArea = (areaId: string) =>
       branches.data.filter((b) => b.area === areaId).map((b) => String(b.id))
@@ -135,6 +163,12 @@ export async function loadTelegramRecipients(
       const chatId = String(person.telegram_chat_id ?? '').trim()
       if (!/^-?\d{6,20}$/.test(chatId) || used.has(chatId)) continue
       const personId = String(person.id)
+      const reportMode = normalizeReportMode(person.telegram_report_mode)
+      if (reportMode === 'none') continue
+      if (reportMode === 'staff' && !userHasStaffRole(usersByPerson.get(personId))) {
+        continue
+      }
+      const youthOnly = reportMode === 'youth_only'
       const name = personDisplay(person)
       const personOfficers = officers.data.filter((row) => row.person === personId)
       const areaOfficer = personOfficers.find(
@@ -152,6 +186,7 @@ export async function loadTelegramRecipients(
           source: 'profile',
           personId,
           userId: null,
+          youthOnly,
         })
         used.add(chatId)
         continue
@@ -171,6 +206,7 @@ export async function loadTelegramRecipients(
           source: 'profile',
           personId,
           userId: null,
+          youthOnly,
         })
         used.add(chatId)
         continue
@@ -192,6 +228,7 @@ export async function loadTelegramRecipients(
           source: 'profile',
           personId,
           userId: null,
+          youthOnly,
         })
         used.add(chatId)
       }
@@ -202,6 +239,10 @@ export async function loadTelegramRecipients(
       // Accounts with a person link are resolved from the people list above.
       if (user.person || user.member_person) continue
       if (user.status && !['active', 'published'].includes(String(user.status))) continue
+      const reportMode = normalizeReportMode(user.telegram_report_mode)
+      if (reportMode === 'none') continue
+      if (reportMode === 'staff' && !userHasStaffRole(user)) continue
+      const youthOnly = reportMode === 'youth_only'
       const name =
         [user.first_name, user.last_name].filter(Boolean).join(' ').trim() ||
         String(user.email ?? '') ||
@@ -221,6 +262,7 @@ export async function loadTelegramRecipients(
         source: 'user',
         personId: null,
         userId: String(user.id),
+        youthOnly,
       })
       used.add(chatId)
     }
@@ -241,6 +283,7 @@ export async function loadTelegramRecipients(
       source: 'env',
       personId: null,
       userId: null,
+      youthOnly: false,
     })
   }
   return recipients

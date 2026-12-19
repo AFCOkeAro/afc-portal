@@ -115,6 +115,7 @@ export default defineEventHandler(async (event) => {
     const report = await buildPastorReport(event, serverToken, kind, now, {
       branchIds: recipient.branchIds,
       label: recipient.scopeLabel,
+      youthOnly: recipient.youthOnly,
     })
     const sent = await sendTelegramText(
       { ...telegram, pastorChatIds: [recipient.chatId], chatId: '' },

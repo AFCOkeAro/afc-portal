@@ -14,20 +14,88 @@ import {
  * by design — a Telegram failure must never block or roll back the write.
  */
 
+export async function sendTelegramTextToChatIds(
+  event: H3Event,
+  chatIds: Iterable<string>,
+  text: string,
+): Promise<string[]> {
+  const cfg = telegramConfigFromRuntime(useRuntimeConfig(event))
+  if (!cfg.token) return []
+  const unique = [...new Set([...chatIds].filter((id) => /^-?\d{6,20}$/.test(id)))]
+  if (unique.length === 0) return []
+  const results = await Promise.allSettled(
+    unique.map((chatId) => sendTelegramChatMessage(cfg.token, chatId, text)),
+  )
+  return unique.filter((_chatId, index) => {
+    const result = results[index]
+    return result?.status === 'fulfilled' && result.value.ok
+  })
+}
+
 async function sendToChatIds(
   event: H3Event,
   chatIds: Iterable<string>,
   text: string,
 ): Promise<number> {
-  const cfg = telegramConfigFromRuntime(useRuntimeConfig(event))
-  if (!cfg.token) return 0
-  const unique = [...new Set([...chatIds].filter((id) => /^-?\d{6,20}$/.test(id)))]
-  if (unique.length === 0) return 0
-  const results = await Promise.allSettled(
-    unique.map((chatId) => sendTelegramChatMessage(cfg.token, chatId, text)),
+  return (await sendTelegramTextToChatIds(event, chatIds, text)).length
+}
+
+async function sendBranchSubmissionEmails(
+  event: H3Event,
+  emails: string[],
+  input: { title: string; branchName: string; lines: string[]; path: string },
+): Promise<number> {
+  const recipients = [
+    ...new Set(
+      emails
+        .map((email) => String(email ?? '').trim())
+        .filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),
+    ),
+  ]
+  if (recipients.length === 0) return 0
+  const host = String(process.env.NUXT_SMTP_HOST ?? '')
+  const port = Number(process.env.NUXT_SMTP_PORT ?? 587)
+  const user = String(process.env.NUXT_SMTP_USER ?? '')
+  const password = String(process.env.NUXT_SMTP_PASSWORD ?? '')
+  if (!host || !user || !password) return 0
+  const from = String(
+    process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
   )
-  return results.filter((result) => result.status === 'fulfilled' && result.value.ok)
-    .length
+  const link = telegramPortalLink(event, input.path)
+  const text = [
+    input.title,
+    `Branch: ${input.branchName}`,
+    '',
+    ...input.lines,
+    '',
+    `Open: ${link}`,
+  ].join('\n')
+  try {
+    const nodemailer = await import('nodemailer')
+    const transporter = nodemailer.default.createTransport({
+      host,
+      port,
+      secure: String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() === 'true',
+      auth: { user, pass: password },
+    })
+    await transporter.sendMail({
+      from,
+      to: recipients.join(', '),
+      subject: `${input.title} — ${input.branchName}`,
+      text,
+      html: `<div style="font-family:Arial,sans-serif;line-height:1.5;color:#111;max-width:680px;margin:0 auto"><h2>${input.title}</h2><p><strong>${input.branchName}</strong></p><p>${input.lines
+        .map((line) =>
+          String(line).replace(
+            /[&<>]/g,
+            (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c,
+          ),
+        )
+        .join('<br>')}</p><p><a href="${link}">Open in the portal</a></p></div>`,
+    })
+    return recipients.length
+  } catch {
+    return 0
+  }
 }
 
 export async function notifyTelegramPeople(
@@ -369,6 +437,8 @@ export interface BranchSubmissionAudience {
   branchName: string
   zoneName: string | null
   chatIds: string[]
+  /** People without a Telegram chat id, for the email fallback copy. */
+  emails: string[]
 }
 
 /**
@@ -392,7 +462,7 @@ export async function loadBranchSubmissionAudience(
     query: { fields: 'id,name,zone,pastor' },
   }).catch(() => ({ data: null }))
   const branch = branchRes.data
-  if (!branch) return { branchName: 'Branch', zoneName: null, chatIds: [] }
+  if (!branch) return { branchName: 'Branch', zoneName: null, chatIds: [], emails: [] }
   const zoneId = branch.zone ? String(branch.zone) : null
   const [zoneRes, officersRes] = await Promise.all([
     zoneId
@@ -451,22 +521,29 @@ export async function loadBranchSubmissionAudience(
     }
   }
   const chatIds = new Set<string>()
+  const emails = new Set<string>()
   if (personIds.size > 0) {
     const ids = [...personIds]
     for (let i = 0; i < ids.length; i += 100) {
       const chunk = ids.slice(i, i + 100)
       const people = await directusFetch<{
-        data: Array<{ telegram_chat_id: string | null }>
+        data: Array<{ telegram_chat_id: string | null; email?: string | null }>
       }>(event, '/items/people', {
         accessToken: token,
         query: {
-          filter: { id: { _in: chunk }, telegram_chat_id: { _nnull: true } },
-          fields: 'telegram_chat_id',
+          filter: { id: { _in: chunk } },
+          fields: 'telegram_chat_id,email',
           limit: 100,
         },
-      }).catch(() => ({ data: [] as Array<{ telegram_chat_id: string | null }> }))
+      }).catch(() => ({
+        data: [] as Array<{ telegram_chat_id: string | null; email?: string | null }>,
+      }))
       for (const row of people.data ?? []) {
-        if (row.telegram_chat_id) chatIds.add(String(row.telegram_chat_id).trim())
+        if (row.telegram_chat_id) {
+          chatIds.add(String(row.telegram_chat_id).trim())
+        } else if (row.email) {
+          emails.add(String(row.email).trim())
+        }
       }
     }
   }
@@ -484,6 +561,7 @@ export async function loadBranchSubmissionAudience(
     branchName: String(branch.name ?? 'Branch'),
     zoneName: zoneRes.data?.name ? String(zoneRes.data.name) : null,
     chatIds: [...chatIds],
+    emails: [...emails],
   }
 }
 
@@ -501,16 +579,27 @@ export async function notifyBranchSubmission(
     const token = await telegramBotServerToken(event)
     if (!token) return 0
     const audience = await loadBranchSubmissionAudience(event, token, input.branchId)
-    if (audience.chatIds.length === 0) return 0
-    const text = [
-      `📋 ${input.title}`,
-      `Branch: ${audience.branchName}${
-        audience.zoneName ? ` · ${audience.zoneName} Zone` : ''
-      }`,
-      ...(input.lines ?? []),
-      `Open: ${telegramPortalLink(event, input.path)}`,
-    ].join('\n')
-    return await sendToChatIds(event, audience.chatIds, text)
+    let sent = 0
+    if (audience.chatIds.length > 0) {
+      const text = [
+        `📋 ${input.title}`,
+        `Branch: ${audience.branchName}${
+          audience.zoneName ? ` · ${audience.zoneName} Zone` : ''
+        }`,
+        ...(input.lines ?? []),
+        `Open: ${telegramPortalLink(event, input.path)}`,
+      ].join('\n')
+      sent += (await sendTelegramTextToChatIds(event, audience.chatIds, text)).length
+    }
+    if (audience.emails.length > 0) {
+      sent += await sendBranchSubmissionEmails(event, audience.emails, {
+        title: input.title,
+        branchName: audience.branchName,
+        lines: input.lines ?? [],
+        path: input.path,
+      })
+    }
+    return sent
   } catch {
     return 0
   }

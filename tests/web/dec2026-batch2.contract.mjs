@@ -849,3 +849,77 @@ describe('Sunday School attendance marks upsert without DELETE permission', () =
     assert.match(route, /sunday_school_attendance', 'create'/)
   })
 })
+
+describe('Telegram report mode, reminder idempotency and mini app hardening', () => {
+  it('per-person Telegram report mode gates reports and supports youth-only mode', () => {
+    assert.ok(
+      existsSync(
+        path.join(
+          root,
+          'services/directus/schema/migrations/20261219_0225_telegram_report_mode.sql',
+        ),
+      ),
+    )
+    assert.ok(existsSync(path.join(root, 'tests/db/170_telegram_report_mode.sql')))
+    const recipients = read('apps/web/server/utils/telegram-recipients.ts')
+    assert.match(recipients, /normalizeReportMode/)
+    assert.match(recipients, /telegram_report_mode/)
+    assert.match(recipients, /youthOnly/)
+    assert.match(recipients, /userHasStaffRole/)
+    const report = read('apps/web/server/utils/pastor-report.ts')
+    assert.match(report, /youthPersonIds/)
+    assert.match(report, /youthOnly/)
+    assert.match(report, /youth_service/)
+    const patch = read('apps/web/server/api/people/[id].patch.ts')
+    assert.match(patch, /telegram_report_mode/)
+    assert.match(patch, /youth_only/)
+    const page = read('apps/web/pages/people/[id].vue')
+    assert.match(page, /telegramReportMode/)
+    assert.match(page, /Youth-only report/)
+    assert.match(page, /No Telegram reports/)
+  })
+
+  it('daily reminders combine per branch and are idempotent per day', () => {
+    assert.ok(
+      existsSync(
+        path.join(
+          root,
+          'services/directus/schema/migrations/20261219_0226_daily_reminder_deliveries.sql',
+        ),
+      ),
+    )
+    assert.ok(existsSync(path.join(root, 'tests/db/171_daily_reminder_deliveries.sql')))
+    const cron = read('apps/web/server/api/cron/daily-reminders.post.ts')
+    assert.match(cron, /daily_reminder_deliveries/)
+    assert.match(cron, /deliveredBranches/)
+    assert.match(cron, /already_sent_today/)
+    assert.match(cron, /Daily attendance and report reminders/)
+    assert.match(cron, /byBranch/)
+  })
+
+  it('submission copies fall back to email when Telegram chat is missing', () => {
+    const notify = read('apps/web/server/utils/telegram-notify.ts')
+    assert.match(notify, /sendBranchSubmissionEmails/)
+    assert.match(notify, /emails: string\[\]/)
+    assert.match(notify, /emails\.add/)
+    assert.match(notify, /NUXT_SMTP_HOST/)
+    assert.match(notify, /transporter\.sendMail/)
+  })
+
+  it('mini app preserves reporter phone, supports feedback questions/branch and touch targets', () => {
+    const youth = read('apps/web/server/api/telegram/mini/youth-report.post.ts')
+    assert.match(youth, /reporterPhone/)
+    assert.match(youth, /fields: \x27phone\x27/)
+    const feedback = read('apps/web/server/api/telegram/mini/feedback.post.ts')
+    assert.match(feedback, /answers/)
+    assert.match(feedback, /feedback_questions/)
+    assert.match(feedback, /feedback_already_submitted/)
+    const mini = read('apps/web/server/api/telegram/mini.get.ts')
+    assert.match(mini, /feedbackQuestions/)
+    assert.match(mini, /branchId/)
+    const page = read('apps/web/pages/telegram/app.vue')
+    assert.match(page, /min-h-11/)
+    assert.match(page, /selectedFeedbackEvent/)
+    assert.match(page, /feedbackQuestions/)
+  })
+})
