@@ -544,6 +544,13 @@ describe('Telegram bot menu, mini app copy and group leadership alerts', () => {
     assert.match(page, /Area Admin Officer/)
   })
 
+  it('Telegram initData accepts signature variants', () => {
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.match(bot, /withSignature/)
+    assert.match(bot, /withoutSignature/)
+    assert.match(bot, /signature/)
+  })
+
   it('group leadership gets Telegram updates for announcements, celebrations and events', () => {
     const notify = read('apps/web/server/utils/telegram-notify.ts')
     assert.match(notify, /loadDepartmentLeadershipIds/)
