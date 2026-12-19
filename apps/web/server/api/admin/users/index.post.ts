@@ -363,7 +363,7 @@ export default defineEventHandler(async (event) => {
   }
 
   let id: string
-  let setupEmailSent: boolean | null = null
+  let setupEmailSent: boolean | null
   if (login) {
     // Existing No-Access member login linked to this profile: upgrade it in
     // place instead of creating a duplicate login.
@@ -385,6 +385,18 @@ export default defineEventHandler(async (event) => {
       },
     })
     id = login.id
+    try {
+      await sendAccountSetupLink(event, {
+        personId,
+        userId: id,
+        email,
+        firstName: firstName ?? '',
+        adminToken,
+      })
+      setupEmailSent = true
+    } catch {
+      setupEmailSent = false
+    }
   } else {
     // Directus /users/invite rejects the seeded roles (Joi requires UUIDv4,
     // seeded role ids are UUIDv5). Create the login directly without a
@@ -413,6 +425,7 @@ export default defineEventHandler(async (event) => {
     try {
       await sendAccountSetupLink(event, {
         personId,
+        userId: id,
         email,
         firstName: firstName ?? '',
         adminToken,

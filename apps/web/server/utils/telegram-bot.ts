@@ -739,6 +739,7 @@ export async function loadBotUpcomingEvents(
   branchIds: string[] | null,
   days = 30,
   limit = 8,
+  youthOnly = false,
 ): Promise<
   Array<{
     id: string
@@ -760,6 +761,16 @@ export async function loadBotUpcomingEvents(
             _and: [
               { status: { _eq: 'published' } },
               { start_at: { _gte: nowIso, _lte: endIso } },
+              ...(youthOnly
+                ? [
+                    {
+                      _or: [
+                        { audience: { _eq: 'youth' } },
+                        { event_type: { _eq: 'youth' } },
+                      ],
+                    },
+                  ]
+                : []),
               ...(branchIds
                 ? [
                     {
@@ -835,7 +846,14 @@ async function eventsText(
   token: string,
   recipient: TelegramReportRecipient,
 ): Promise<string> {
-  const events = await loadBotUpcomingEvents(event, token, recipient.branchIds, 30, 10)
+  const events = await loadBotUpcomingEvents(
+    event,
+    token,
+    recipient.branchIds,
+    30,
+    10,
+    recipient.youthOnly,
+  )
   const lines = ['📅 Upcoming events (next 30 days)', `📍 ${recipient.scopeLabel}`, '']
   if (events.length === 0) {
     lines.push('No published events scheduled in your scope.')

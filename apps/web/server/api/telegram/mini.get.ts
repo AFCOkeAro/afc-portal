@@ -127,7 +127,7 @@ export default defineEventHandler(async (event) => {
   const miniAccess = await resolveTelegramMiniAccess(event, chatId)
   const [attendance, events, reportsRes, branchesRes, feedbackRes] = await Promise.all([
     loadBotAttendance(event, token, recipient.branchIds, recipient.youthOnly),
-    loadBotUpcomingEvents(event, token, recipient.branchIds, 30, 8),
+    loadBotUpcomingEvents(event, token, recipient.branchIds, 30, 8, recipient.youthOnly),
     directusFetch<{ data: Array<Record<string, unknown>> }>(
       event,
       '/items/youth_monthly_reports',
@@ -165,7 +165,16 @@ export default defineEventHandler(async (event) => {
           _and: [
             { status: { _eq: 'published' } },
             { feedback_enabled: { _eq: true } },
-            ...(recipient.youthOnly ? [{ audience: { _eq: 'youth' } }] : []),
+            ...(recipient.youthOnly
+              ? [
+                  {
+                    _or: [
+                      { audience: { _eq: 'youth' } },
+                      { event_type: { _eq: 'youth' } },
+                    ],
+                  },
+                ]
+              : []),
             ...(recipient.branchIds
               ? [
                   {

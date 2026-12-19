@@ -414,7 +414,16 @@ export async function collectUpcomingEvents(
             _and: [
               { status: { _eq: 'published' } },
               { start_at: { _gte: nowIso, _lte: endIso } },
-              ...(youthOnly ? [{ audience: { _eq: 'youth' } }] : []),
+              ...(youthOnly
+                ? [
+                    {
+                      _or: [
+                        { audience: { _eq: 'youth' } },
+                        { event_type: { _eq: 'youth' } },
+                      ],
+                    },
+                  ]
+                : []),
               ...(branchIds
                 ? [
                     {

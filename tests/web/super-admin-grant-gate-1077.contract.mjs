@@ -117,10 +117,14 @@ describe('AFC-1077 People-tab UI', () => {
     assert.match(src, /key === 'super_admin' \|\| key === 'Administrator'/)
   })
 
-  it('both staff-role selects share the filtered options', () => {
+  it('staff-role selects (edit, add, bulk) share the filtered options', () => {
     const src = codeOf(UI)
     const uses = src.match(/:items="roleOptions"/g) ?? []
-    assert.equal(uses.length, 2, 'edit + add selects both use the filtered roleOptions')
+    assert.equal(
+      uses.length,
+      3,
+      'edit + add + bulk selects all use the filtered roleOptions',
+    )
   })
 })
 

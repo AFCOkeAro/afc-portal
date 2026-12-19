@@ -51,6 +51,8 @@ export default defineEventHandler(async (event) => {
   interface UserRow {
     id: string
     email: string | null
+    first_name: string | null
+    last_name: string | null
     status: string | null
     staff_role: string | null
     person: string | null
@@ -62,7 +64,7 @@ export default defineEventHandler(async (event) => {
       accessToken: serverToken,
       query: {
         filter: { email: { _icontains: email } },
-        fields: 'id,email,status,staff_role,person,member_person',
+        fields: 'id,email,first_name,last_name,status,staff_role,person,member_person',
         limit: 20,
       },
     })
@@ -79,7 +81,7 @@ export default defineEventHandler(async (event) => {
   if (!user) return { message: STAFF_RESET_ACK }
 
   let personId = user.person || user.member_person || ''
-  let firstName = ''
+  let firstName = user.first_name ?? ''
   if (personId) {
     try {
       const person = await directusFetch<{
@@ -88,7 +90,7 @@ export default defineEventHandler(async (event) => {
         accessToken: serverToken,
         query: { fields: 'first_name' },
       })
-      firstName = person.data?.first_name ?? ''
+      firstName = person.data?.first_name ?? firstName
     } catch {
       // fall through to email lookup
     }
@@ -110,18 +112,18 @@ export default defineEventHandler(async (event) => {
       )
       if (match) {
         personId = match.id
-        firstName = match.first_name ?? ''
+        firstName = match.first_name ?? firstName
       }
     } catch {
-      return { message: STAFF_RESET_ACK }
+      // The user row alone is enough for a staff reset token.
     }
   }
-  if (!personId) return { message: STAFF_RESET_ACK }
 
   try {
     const adminToken = await directusAdminToken(event).catch(() => serverToken)
     await sendAccountSetupLink(event, {
-      personId,
+      personId: personId || null,
+      userId: user.id,
       email,
       firstName,
       adminToken,

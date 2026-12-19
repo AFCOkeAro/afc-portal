@@ -127,12 +127,21 @@ export default defineNuxtRouteMiddleware(async (to) => {
       return navigateTo(isMember ? '/member' : '/dashboard', { replace: true })
     }
 
+    // Signed-in users may still open public forms (membership update, event
+    // registration, feedback) without being bounced into a staff/member shell.
+    if (isPublic(to.path) && to.path !== '/') return
+
     if (isMember) {
       if (isMemberRoute || isOrganiserRoute) return
       return navigateTo('/member', { replace: true })
     }
 
-    if (isMemberRoute) return navigateTo('/dashboard', { replace: true })
+    // Staff accounts linked to a person record can use the member self-service
+    // pages (/member, /member/profile) to update their own record.
+    if (isMemberRoute) {
+      if (session.user.personId) return
+      return navigateTo('/dashboard', { replace: true })
+    }
 
     // Load capabilities here rather than in each page: the guard and the
     // navigation then answer from the same payload, so a link can never appear
