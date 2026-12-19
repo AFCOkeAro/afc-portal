@@ -1,4 +1,13 @@
-import { can, listItems, getPortalScope, requireCan } from '../../utils/portal'
+import {
+  branchCollectionScope,
+  can,
+  getPortalScope,
+  listItems,
+  mergeFilters,
+  requireCan,
+  scopeFilter,
+  scopeZoneIds,
+} from '../../utils/portal'
 
 interface MapNode {
   id: string
@@ -28,6 +37,36 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'branches', 'read')
 
+  // The map must repeat the portal scope on every collection, not rely on the
+  // Directus policy alone: zones/areas are readable collection-wide for some
+  // roles, and a zone admin with no home branch must still see all branches
+  // under their zone(s) while never seeing another zone's rows.
+  const visibleZoneIds = scope.isArea ? [] : await scopeZoneIds(event, scope)
+  const zoneFilter = scope.isArea
+    ? scope.areaId
+      ? { area: { _eq: scope.areaId } }
+      : undefined
+    : { id: { _in: visibleZoneIds } }
+  const branchScope = branchCollectionScope(scope)
+  const childScope = scope.isArea
+    ? undefined
+    : {
+        _or: [
+          ...(scope.branchIds.length > 0
+            ? [{ parent_branch: { _in: scope.branchIds } }]
+            : []),
+          ...(visibleZoneIds.length > 0 ? [{ zone: { _in: visibleZoneIds } }] : []),
+        ],
+      }
+  const centreScope = scope.isArea
+    ? undefined
+    : {
+        _or: [
+          ...(scope.branchIds.length > 0 ? [{ branch: { _in: scope.branchIds } }] : []),
+          ...(visibleZoneIds.length > 0 ? [{ zone: { _in: visibleZoneIds } }] : []),
+        ],
+      }
+
   const [areas, zones, branches, bscs, centres, households, people] = await Promise.all([
     listItems<{ id: string; name: string }>(event, scope, 'areas', {
       fields: ['id', 'name'],
@@ -35,6 +74,7 @@ export default defineEventHandler(async (event) => {
     }),
     listItems<Record<string, unknown>>(event, scope, 'zones', {
       fields: ['id', 'name', 'code', 'area', 'geo_lat', 'geo_lng'],
+      filter: zoneFilter,
       limit: -1,
     }),
     listItems<Record<string, unknown>>(event, scope, 'branches', {
@@ -48,17 +88,20 @@ export default defineEventHandler(async (event) => {
         'geo_lat',
         'geo_lng',
       ],
+      filter: branchScope,
       limit: -1,
     }),
     can(scope, 'bible_study_centres', 'read')
       ? listItems<Record<string, unknown>>(event, scope, 'bible_study_centres', {
           fields: ['id', 'name', 'code', 'parent_branch', 'zone', 'geo_lat', 'geo_lng'],
+          filter: childScope,
           limit: -1,
         })
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
     can(scope, 'conference_centres', 'read')
       ? listItems<Record<string, unknown>>(event, scope, 'conference_centres', {
           fields: ['id', 'name', 'code', 'zone', 'branch', 'geo_lat', 'geo_lng'],
+          filter: centreScope,
           limit: -1,
         })
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
@@ -73,6 +116,7 @@ export default defineEventHandler(async (event) => {
             'address_1',
             'address',
           ],
+          filter: scopeFilter(scope),
           limit: -1,
         })
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
@@ -88,13 +132,25 @@ export default defineEventHandler(async (event) => {
             'address_longitude',
             'address_city',
           ],
-          filter: { status: { _eq: 'active' } },
+          filter: mergeFilters({ status: { _eq: 'active' } }, scopeFilter(scope)),
           limit: -1,
         })
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
   ])
+  const visibleAreas = scope.isArea
+    ? scope.areaId
+      ? areas.data.filter((row) => String(row.id) === scope.areaId)
+      : areas.data
+    : areas.data.filter((row) => {
+        const id = String(row.id)
+        return (
+          scope.areaId === id ||
+          branches.data.some((branch) => String(branch.area ?? '') === id) ||
+          zones.data.some((zone) => String(zone.area ?? '') === id)
+        )
+      })
 
-  const areaName = new Map(areas.data.map((row) => [String(row.id), row.name]))
+  const areaName = new Map(visibleAreas.map((row) => [String(row.id), row.name]))
   const zoneRow = new Map(zones.data.map((row) => [String(row.id), row]))
   const branchRow = new Map(branches.data.map((row) => [String(row.id), row]))
   const householdRow = new Map(households.data.map((row) => [String(row.id), row]))
@@ -162,7 +218,7 @@ export default defineEventHandler(async (event) => {
     if (coord(branch.geo_lat) === null || coord(branch.geo_lng) === null) continue
     hqByArea.set(key, branch)
   }
-  for (const area of areas.data) {
+  for (const area of visibleAreas) {
     const hq = hqByArea.get(String(area.id))
     if (!hq) continue
     nodes.push({
@@ -249,7 +305,7 @@ export default defineEventHandler(async (event) => {
   }
   return {
     data: {
-      areas: areas.data.map((row) => ({ id: String(row.id), name: row.name })),
+      areas: visibleAreas.map((row) => ({ id: String(row.id), name: row.name })),
       nodes,
     },
   }

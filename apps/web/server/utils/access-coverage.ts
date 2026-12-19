@@ -146,7 +146,12 @@ export function coverageAllowsUser(
   if (user.zone && coverage.zoneIds.has(user.zone)) {
     if (!user.area || allowedAreaIds(coverage).has(user.area)) return true
   }
-  if (user.area) return allowedAreaIds(coverage).has(user.area)
+  // Area fallback is only for an area admin's own coverage. A zone admin's
+  // coverage is the zone/branch set; matching on area alone let them see or
+  // edit users in other zones of the same area.
+  if (user.area) {
+    return coverage.role === 'area_admin' && allowedAreaIds(coverage).has(user.area)
+  }
   return false
 }
 

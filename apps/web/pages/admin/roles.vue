@@ -499,11 +499,38 @@ watch(selectedAddProfile, (profile: ProfileOption | null) => {
   if (!profile) return
   if (profile.branch) addForm.value.branch = profile.branch
 })
+watch(
+  () => editForm.value.zone,
+  (zone: string) => {
+    if (!zone || !editForm.value.branch) return
+    const row = branchesFull.value.find(
+      (entry: BranchRow) => entry.id === editForm.value.branch,
+    )
+    if (row && String(row.zone ?? '') !== zone) editForm.value.branch = ''
+  },
+)
+watch(
+  () => addForm.value.zone,
+  (zone: string) => {
+    if (!zone || !addForm.value.branch) return
+    const row = branchesFull.value.find(
+      (entry: BranchRow) => entry.id === addForm.value.branch,
+    )
+    if (row && String(row.zone ?? '') !== zone) addForm.value.branch = ''
+  },
+)
 
-const branchItems = computed(() => [
-  { label: 'None', value: '' },
-  ...branchesFull.value.map((row: BranchRow) => ({ label: row.name, value: row.id })),
-])
+function branchOptionsForZone(zoneId: string) {
+  const rows = zoneId
+    ? branchesFull.value.filter((row: BranchRow) => String(row.zone ?? '') === zoneId)
+    : branchesFull.value
+  return [
+    { label: 'None', value: '' },
+    ...rows.map((row: BranchRow) => ({ label: row.name, value: row.id })),
+  ]
+}
+const editBranchItems = computed(() => branchOptionsForZone(editForm.value.zone))
+const addBranchItems = computed(() => branchOptionsForZone(addForm.value.zone))
 const zoneItems = computed(() => [
   { label: 'None', value: '' },
   ...zones.value.map((row: ZoneRow) => ({ label: row.name, value: row.id })),
@@ -1638,7 +1665,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
             <UFormField label="Branch">
               <EntitySelect
                 v-model="editForm.branch"
-                :items="branchItems"
+                :items="editBranchItems"
                 placeholder="No branch"
                 class="w-full"
               />
@@ -1652,7 +1679,8 @@ if (tab.value === 'people') void ensurePeopleLookups()
               />
             </UFormField>
             <p class="text-xs text-gray-500">
-              Area link follows the branch automatically
+              Branch choices follow the selected zone (all covered branches when no zone
+              is picked). Area link follows the branch automatically
               <span v-if="editAreaPreview" class="font-mono">({{ editAreaPreview }})</span
               >. Area and super admins see everything regardless of links.
             </p>
@@ -1754,7 +1782,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
             <UFormField label="Branch coverage">
               <EntitySelect
                 v-model="addForm.branch"
-                :items="branchItems"
+                :items="addBranchItems"
                 placeholder="No branch"
                 class="w-full"
               />
