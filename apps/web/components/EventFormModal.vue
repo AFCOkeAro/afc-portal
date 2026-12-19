@@ -28,6 +28,7 @@ function empty() {
     title: '',
     summary: '',
     event_type: 'other',
+    audience: 'all',
     event_mode: 'physical',
     meeting_link: '',
     guidelines_url: '',
@@ -139,6 +140,7 @@ watch(
         title: row.title,
         summary: row.summary ?? '',
         event_type: row.event_type,
+        audience: row.audience ?? 'all',
         event_mode: row.event_mode ?? 'physical',
         meeting_link: row.meeting_link ?? '',
         guidelines_url: row.guidelines_url ?? '',
@@ -269,6 +271,16 @@ async function submit(): Promise<void> {
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField label="Type" :error="fieldErrors.event_type">
             <USelect v-model="form.event_type" :items="typeOptions" class="w-full" />
+          </UFormField>
+          <UFormField label="Audience" :error="fieldErrors.audience">
+            <USelect
+              v-model="form.audience"
+              :items="[
+                { label: 'All audiences', value: 'all' },
+                { label: 'Youth only', value: 'youth' },
+              ]"
+              class="w-full"
+            />
           </UFormField>
           <UFormField label="Branch" :error="fieldErrors.branch">
             <EntitySelect

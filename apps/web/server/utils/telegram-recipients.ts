@@ -13,6 +13,9 @@ export interface TelegramReportRecipient {
   userId: string | null
   /** Youth-filtered report (option 2) instead of the full branch report. */
   youthOnly: boolean
+  reportMode: 'staff' | 'full' | 'youth_only' | 'none'
+  /** Report delivery allowed; mini app still works when false. */
+  reportEligible: boolean
 }
 
 interface PersonRow {
@@ -164,10 +167,10 @@ export async function loadTelegramRecipients(
       if (!/^-?\d{6,20}$/.test(chatId) || used.has(chatId)) continue
       const personId = String(person.id)
       const reportMode = normalizeReportMode(person.telegram_report_mode)
-      if (reportMode === 'none') continue
-      if (reportMode === 'staff' && !userHasStaffRole(usersByPerson.get(personId))) {
-        continue
-      }
+      const reportEligible =
+        reportMode === 'full' ||
+        reportMode === 'youth_only' ||
+        (reportMode === 'staff' && userHasStaffRole(usersByPerson.get(personId)))
       const youthOnly = reportMode === 'youth_only'
       const youthScopeBranch = youthOnly && person.branch ? String(person.branch) : null
       const name = personDisplay(person)
@@ -188,6 +191,8 @@ export async function loadTelegramRecipients(
           personId,
           userId: null,
           youthOnly,
+          reportMode,
+          reportEligible,
         })
         used.add(chatId)
         continue
@@ -208,6 +213,8 @@ export async function loadTelegramRecipients(
           personId,
           userId: null,
           youthOnly,
+          reportMode,
+          reportEligible,
         })
         used.add(chatId)
         continue
@@ -230,6 +237,8 @@ export async function loadTelegramRecipients(
           personId,
           userId: null,
           youthOnly,
+          reportMode,
+          reportEligible,
         })
         used.add(chatId)
       }
@@ -241,8 +250,10 @@ export async function loadTelegramRecipients(
       if (user.person || user.member_person) continue
       if (user.status && !['active', 'published'].includes(String(user.status))) continue
       const reportMode = normalizeReportMode(user.telegram_report_mode)
-      if (reportMode === 'none') continue
-      if (reportMode === 'staff' && !userHasStaffRole(user)) continue
+      const reportEligible =
+        reportMode === 'full' ||
+        reportMode === 'youth_only' ||
+        (reportMode === 'staff' && userHasStaffRole(user))
       const youthOnly = reportMode === 'youth_only'
       const name =
         [user.first_name, user.last_name].filter(Boolean).join(' ').trim() ||
@@ -264,6 +275,8 @@ export async function loadTelegramRecipients(
         personId: null,
         userId: String(user.id),
         youthOnly,
+        reportMode,
+        reportEligible,
       })
       used.add(chatId)
     }
@@ -285,6 +298,8 @@ export async function loadTelegramRecipients(
       personId: null,
       userId: null,
       youthOnly: false,
+      reportMode: 'full',
+      reportEligible: true,
     })
   }
   return recipients

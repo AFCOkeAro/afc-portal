@@ -165,6 +165,7 @@ export default defineEventHandler(async (event) => {
           _and: [
             { status: { _eq: 'published' } },
             { feedback_enabled: { _eq: true } },
+            ...(recipient.youthOnly ? [{ audience: { _eq: 'youth' } }] : []),
             ...(recipient.branchIds
               ? [
                   {

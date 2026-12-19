@@ -87,7 +87,8 @@ export default defineEventHandler(async (event) => {
       data: { code: 'telegram_not_configured' },
     })
   }
-  const recipients = await loadTelegramRecipients(event, serverToken, telegram)
+  const allRecipients = await loadTelegramRecipients(event, serverToken, telegram)
+  const recipients = allRecipients.filter((recipient) => recipient.reportEligible)
   if (dry) {
     const report = await buildPastorReport(event, serverToken, kind, now)
     return {

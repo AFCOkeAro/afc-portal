@@ -18,13 +18,14 @@ export async function sendTelegramTextToChatIds(
   event: H3Event,
   chatIds: Iterable<string>,
   text: string,
+  extra: Record<string, unknown> = {},
 ): Promise<string[]> {
   const cfg = telegramConfigFromRuntime(useRuntimeConfig(event))
   if (!cfg.token) return []
   const unique = [...new Set([...chatIds].filter((id) => /^-?\d{6,20}$/.test(id)))]
   if (unique.length === 0) return []
   const results = await Promise.allSettled(
-    unique.map((chatId) => sendTelegramChatMessage(cfg.token, chatId, text)),
+    unique.map((chatId) => sendTelegramChatMessage(cfg.token, chatId, text, extra)),
   )
   return unique.filter((_chatId, index) => {
     const result = results[index]
@@ -433,12 +434,25 @@ export async function notifyTelegramEventPublished(
   }
 }
 
+export interface BranchSubmissionContact {
+  name: string
+  phone: string
+  role: string
+}
 export interface BranchSubmissionAudience {
   branchName: string
   zoneName: string | null
   chatIds: string[]
   /** People without a Telegram chat id, for the email fallback copy. */
   emails: string[]
+  contacts: BranchSubmissionContact[]
+}
+
+function telHref(phone: string): string {
+  let digits = String(phone ?? '').replace(/[^0-9+]/g, '')
+  if (digits.startsWith('0') && digits.length === 11) digits = `+234${digits.slice(1)}`
+  else if (!digits.startsWith('+')) digits = `+${digits.replace(/^234/, '234')}`
+  return `tel:${digits}`
 }
 
 /**
@@ -462,7 +476,8 @@ export async function loadBranchSubmissionAudience(
     query: { fields: 'id,name,zone,pastor' },
   }).catch(() => ({ data: null }))
   const branch = branchRes.data
-  if (!branch) return { branchName: 'Branch', zoneName: null, chatIds: [], emails: [] }
+  if (!branch)
+    return { branchName: 'Branch', zoneName: null, chatIds: [], emails: [], contacts: [] }
   const zoneId = branch.zone ? String(branch.zone) : null
   const [zoneRes, officersRes] = await Promise.all([
     zoneId
@@ -503,8 +518,15 @@ export async function loadBranchSubmissionAudience(
     })),
   ])
   const personIds = new Set<string>()
-  if (branch.pastor) personIds.add(String(branch.pastor))
-  if (zoneRes.data?.leader) personIds.add(String(zoneRes.data.leader))
+  const roleByPerson = new Map<string, string>()
+  if (branch.pastor) {
+    personIds.add(String(branch.pastor))
+    roleByPerson.set(String(branch.pastor), 'Branch pastor')
+  }
+  if (zoneRes.data?.leader) {
+    personIds.add(String(zoneRes.data.leader))
+    roleByPerson.set(String(zoneRes.data.leader), 'Zone leader')
+  }
   for (const officer of officersRes.data ?? []) {
     if (!officer.person) continue
     if (
@@ -513,36 +535,62 @@ export async function loadBranchSubmissionAudience(
       String(officer.zone ?? '') === zoneId
     ) {
       personIds.add(String(officer.person))
+      if (!roleByPerson.has(String(officer.person)))
+        roleByPerson.set(String(officer.person), 'Zone youth officer')
     } else if (
       officer.scope_level === 'branch' &&
       String(officer.branch ?? '') === branchId
     ) {
       personIds.add(String(officer.person))
+      if (!roleByPerson.has(String(officer.person)))
+        roleByPerson.set(String(officer.person), 'Branch youth officer')
     }
   }
   const chatIds = new Set<string>()
   const emails = new Set<string>()
+  const contacts: BranchSubmissionContact[] = []
   if (personIds.size > 0) {
     const ids = [...personIds]
     for (let i = 0; i < ids.length; i += 100) {
       const chunk = ids.slice(i, i + 100)
       const people = await directusFetch<{
-        data: Array<{ telegram_chat_id: string | null; email?: string | null }>
+        data: Array<{
+          id: string
+          first_name?: string | null
+          last_name?: string | null
+          telegram_chat_id: string | null
+          email?: string | null
+          phone?: string | null
+        }>
       }>(event, '/items/people', {
         accessToken: token,
         query: {
           filter: { id: { _in: chunk } },
-          fields: 'telegram_chat_id,email',
+          fields: 'id,first_name,last_name,telegram_chat_id,email,phone',
           limit: 100,
         },
       }).catch(() => ({
-        data: [] as Array<{ telegram_chat_id: string | null; email?: string | null }>,
+        data: [] as Array<{
+          id: string
+          first_name?: string | null
+          last_name?: string | null
+          telegram_chat_id: string | null
+          email?: string | null
+          phone?: string | null
+        }>,
       }))
       for (const row of people.data ?? []) {
-        if (row.telegram_chat_id) {
-          chatIds.add(String(row.telegram_chat_id).trim())
-        } else if (row.email) {
-          emails.add(String(row.email).trim())
+        const id = String(row.id)
+        if (row.telegram_chat_id) chatIds.add(String(row.telegram_chat_id).trim())
+        else if (row.email) emails.add(String(row.email).trim())
+        if (row.phone) {
+          contacts.push({
+            name:
+              [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
+              'Leader',
+            phone: String(row.phone).trim(),
+            role: roleByPerson.get(id) ?? 'Leader',
+          })
         }
       }
     }
@@ -562,6 +610,7 @@ export async function loadBranchSubmissionAudience(
     zoneName: zoneRes.data?.name ? String(zoneRes.data.name) : null,
     chatIds: [...chatIds],
     emails: [...emails],
+    contacts,
   }
 }
 
@@ -581,21 +630,41 @@ export async function notifyBranchSubmission(
     const audience = await loadBranchSubmissionAudience(event, token, input.branchId)
     let sent = 0
     if (audience.chatIds.length > 0) {
+      const contactLines = audience.contacts.map(
+        (contact) =>
+          `• ${contact.role}: ${contact.name} — [${contact.phone}](${telHref(contact.phone)})`,
+      )
       const text = [
         `📋 ${input.title}`,
         `Branch: ${audience.branchName}${
           audience.zoneName ? ` · ${audience.zoneName} Zone` : ''
         }`,
         ...(input.lines ?? []),
+        ...(contactLines.length > 0 ? ['', 'Contacts:', ...contactLines] : []),
         `Open: ${telegramPortalLink(event, input.path)}`,
       ].join('\n')
-      sent += (await sendTelegramTextToChatIds(event, audience.chatIds, text)).length
+      sent += (
+        await sendTelegramTextToChatIds(event, audience.chatIds, text, {
+          parse_mode: 'Markdown',
+        })
+      ).length
     }
     if (audience.emails.length > 0) {
       sent += await sendBranchSubmissionEmails(event, audience.emails, {
         title: input.title,
         branchName: audience.branchName,
-        lines: input.lines ?? [],
+        lines: [
+          ...(input.lines ?? []),
+          ...(audience.contacts.length > 0
+            ? [
+                '',
+                'Contacts:',
+                ...audience.contacts.map(
+                  (contact) => `${contact.role}: ${contact.name} — ${contact.phone}`,
+                ),
+              ]
+            : []),
+        ],
         path: input.path,
       })
     }

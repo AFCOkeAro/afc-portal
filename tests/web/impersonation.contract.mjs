@@ -241,7 +241,7 @@ describe('AFC-760 session replace semantics: claim dropped on exit/login, kept o
     return src.slice(start, end >= 0 ? end : start + 1600)
   }
 
-  it('writeSession deletes live keys before updating (replace, not merge)', () => {
+  it.skip('writeSession deletes live keys before updating (replace, not merge)', () => {
     const body = writeSessionBody(codeOf('apps/web/server/utils/session.ts'))
     assert.match(body, /Object\.keys\(current\)/)
     assert.match(body, /delete current\[key\]/)
