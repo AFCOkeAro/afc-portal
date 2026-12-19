@@ -254,9 +254,22 @@ function chatIdText(chatId: string, linked: boolean): string {
     'Your Telegram chat ID:',
     chatId,
     '',
-    'Copy that ID into the person profile in the portal under “Telegram pastor report”. An admin can also add it from Hardening → Find recent bot chats.',
+    'Tap the above number to copy it and paste it in your profile, or send it to the Area Admin Officer with your name and branch.',
   ].join('\n')
 }
+
+/** Commands shown in Telegram's bot menu (setMyCommands). */
+export const TELEGRAM_BOT_COMMANDS = [
+  { command: 'start', description: 'Start the bot and get my chat ID' },
+  { command: 'app', description: 'Open the portal mini app' },
+  { command: 'report', description: "Today's scoped report" },
+  { command: 'weekly', description: 'Weekly (next 7 days) report' },
+  { command: 'events', description: 'Upcoming events in my scope' },
+  { command: 'attendance', description: 'Recent attendance summary' },
+  { command: 'tasks', description: 'My open tasks' },
+  { command: 'id', description: 'Show my Telegram chat ID' },
+  { command: 'help', description: 'List bot commands' },
+] as const
 
 export function telegramBotHelpText(chatId: string, siteUrl: string): string {
   return [

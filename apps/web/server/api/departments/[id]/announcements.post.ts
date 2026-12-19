@@ -18,6 +18,10 @@ import {
   canManageDepartmentAnnouncements,
   loadDepartmentMemberPeople,
 } from '../../../utils/department-engagement'
+import {
+  notifyTelegramDepartmentLeaders,
+  telegramPortalLink,
+} from '../../../utils/telegram-notify'
 
 const schema = z.object({
   template_key: z.enum(GROUP_ANNOUNCEMENT_TEMPLATE_KEYS),
@@ -95,6 +99,15 @@ export default defineEventHandler(async (event) => {
         },
       },
     )
+    void notifyTelegramDepartmentLeaders(event, {
+      departmentIds: [departmentId],
+      text: [
+        `📣 New announcement for ${departmentName}`,
+        String(created.data.title ?? template?.title ?? 'Group announcement'),
+        storedBody.slice(0, 600),
+        `Open: ${telegramPortalLink(event, `/departments/${departmentId}`)}`,
+      ].join('\n'),
+    }).catch(() => undefined)
     return {
       data: {
         ...created.data,

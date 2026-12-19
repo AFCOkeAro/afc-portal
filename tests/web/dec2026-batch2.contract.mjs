@@ -529,3 +529,37 @@ describe('youth 403 fix, zone branch expansion and Telegram bot/mini app', () =>
     }
   })
 })
+
+describe('Telegram bot menu, mini app copy and group leadership alerts', () => {
+  it('bot command menu + dynamic mini app initData loading + tap-to-copy chat id', () => {
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.match(bot, /TELEGRAM_BOT_COMMANDS/)
+    assert.match(bot, /command: 'app'/)
+    assert.match(bot, /Tap the above number to copy it and paste it in your profile/)
+    const page = read('apps/web/pages/telegram/app.vue')
+    assert.match(page, /telegram-web-app\.js/)
+    assert.match(page, /tgWebAppData/)
+    assert.match(page, /copyChatId/)
+    assert.match(page, /navigator\.clipboard\.writeText/)
+    assert.match(page, /Area Admin Officer/)
+  })
+
+  it('group leadership gets Telegram updates for announcements, celebrations and events', () => {
+    const notify = read('apps/web/server/utils/telegram-notify.ts')
+    assert.match(notify, /loadDepartmentLeadershipIds/)
+    assert.match(notify, /notifyTelegramDepartmentLeaders/)
+    assert.match(notify, /notifyTelegramPersonGroupLeaders/)
+    assert.match(notify, /notifyTelegramEventPublished/)
+    for (const rel of [
+      'apps/web/server/api/departments/[id]/announcements.post.ts',
+      'apps/web/server/api/celebrations/index.post.ts',
+      'apps/web/server/api/celebrations/[id]/transition.post.ts',
+      'apps/web/server/api/events/index.post.ts',
+      'apps/web/server/api/events/[id].patch.ts',
+      'apps/web/server/api/events/[id]/unit-reports.post.ts',
+      'apps/web/server/api/department-purse/transactions.post.ts',
+    ]) {
+      assert.match(read(rel), /telegram-notify/, rel)
+    }
+  })
+})

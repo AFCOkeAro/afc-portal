@@ -9,6 +9,10 @@ import {
   throwValidation,
 } from '../../utils/portal'
 import { readCelebrationPerson } from '../../utils/celebration-feed'
+import {
+  notifyTelegramPersonGroupLeaders,
+  telegramPortalLink,
+} from '../../utils/telegram-notify'
 
 /**
  * POST /api/celebrations — record a celebration or shout-out (US-Y2/US-Y3).
@@ -87,6 +91,18 @@ export default defineEventHandler(async (event) => {
     actor_user: scope.session.user.id,
     created_at: now,
   })
+
+  const personName = form.title || form.message?.slice(0, 80)?.trim() || 'A group member'
+  void notifyTelegramPersonGroupLeaders(event, form.person, {
+    text: ({ id, name }) =>
+      [
+        `🎉 New celebration in ${name}`,
+        `${personName} — ${String(form.type).replace(/_/g, ' ')} on ${form.event_date}`,
+        ...(form.title ? [form.title] : []),
+        ...(form.message ? [form.message.slice(0, 300)] : []),
+        `Open: ${telegramPortalLink(event, `/departments/${id}`)}`,
+      ].join('\n'),
+  }).catch(() => undefined)
 
   return { data: { ...created, id: String(created.id) } }
 })

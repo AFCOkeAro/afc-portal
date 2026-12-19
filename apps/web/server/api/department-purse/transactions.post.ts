@@ -12,6 +12,7 @@ import {
   getVisibleDepartment,
   resolveDepartmentApprover,
 } from '../../utils/department-purse'
+import { notifyTelegramPeople, telegramPortalLink } from '../../utils/telegram-notify'
 
 const optional = (max: number) =>
   z
@@ -183,6 +184,21 @@ export default defineEventHandler(async (event) => {
         `/items/department_purse_transactions/${form.id}`,
         { method: 'PATCH', accessToken: token, body },
       )
+      if (
+        form.entry_type === 'outflow' &&
+        approverPerson &&
+        String(body.approval_status ?? 'pending') === 'pending'
+      ) {
+        void notifyTelegramPeople(
+          event,
+          [approverPerson],
+          [
+            `💼 ${department.name} purse approval needed`,
+            `Outflow: ₦${Number(form.amount).toLocaleString('en-NG')} — ${form.category}${form.description ? ` (${form.description})` : ''}`,
+            `Open: ${telegramPortalLink(event, `/departments/${department.id}`)}`,
+          ].join('\n'),
+        ).catch(() => undefined)
+      }
       return { data: { ...updated.data, id: String(updated.data.id) } }
     }
     const created = await directusFetch<{ data: Record<string, unknown> }>(
@@ -194,6 +210,17 @@ export default defineEventHandler(async (event) => {
         body: { ...body, recorded_by: scope.session.user.id, created_at: now },
       },
     )
+    if (form.entry_type === 'outflow' && approverPerson) {
+      void notifyTelegramPeople(
+        event,
+        [approverPerson],
+        [
+          `💼 ${department.name} purse approval needed`,
+          `Outflow: ₦${Number(form.amount).toLocaleString('en-NG')} — ${form.category}${form.description ? ` (${form.description})` : ''}`,
+          `Open: ${telegramPortalLink(event, `/departments/${department.id}`)}`,
+        ].join('\n'),
+      ).catch(() => undefined)
+    }
     return { data: { ...created.data, id: String(created.data.id) } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

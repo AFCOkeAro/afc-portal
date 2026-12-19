@@ -13,6 +13,12 @@ import {
   updateItem,
 } from '../../../utils/portal'
 import { collaboratorHasArea } from '../../../utils/event-access'
+import {
+  notifyTelegramDepartmentLeaders,
+  telegramPortalLink,
+} from '../../../utils/telegram-notify'
+import { directusFetch } from '../../../utils/directus'
+import { telegramBotServerToken } from '../../../utils/telegram-bot'
 
 const submitSchema = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'),
@@ -175,6 +181,33 @@ export default defineEventHandler(async (event) => {
           submitted_by: payload.submitted_by,
         },
       )
+      if (form.level === 'department' && form.unit_id) {
+        void (async () => {
+          try {
+            const token = await telegramBotServerToken(event)
+            const ev = token
+              ? await directusFetch<{ data: { title?: string | null } | null }>(
+                  event,
+                  `/items/events/${id}`,
+                  { accessToken: token, query: { fields: 'title' } },
+                )
+                  .then((res) => res.data)
+                  .catch(() => null)
+              : null
+            await notifyTelegramDepartmentLeaders(event, {
+              departmentIds: [form.unit_id!],
+              text: [
+                `📊 Event report submitted for ${form.unit_label}`,
+                `${ev?.title ?? 'Event'} — ${form.day}`,
+                `Attendance: ${form.attendance} · Blessings: ${form.blessings} · Newcomers: ${form.newcomers}`,
+                `Open: ${telegramPortalLink(event, `/events/${id}`)}`,
+              ].join('\n'),
+            })
+          } catch {
+            // best-effort
+          }
+        })().catch(() => undefined)
+      }
       return { data: { ...updated, id: String(updated.id) } }
     }
     const created = await createItem<Record<string, unknown>>(
@@ -183,6 +216,33 @@ export default defineEventHandler(async (event) => {
       'event_unit_reports',
       payload,
     )
+    if (form.level === 'department' && form.unit_id) {
+      void (async () => {
+        try {
+          const token = await telegramBotServerToken(event)
+          const ev = token
+            ? await directusFetch<{ data: { title?: string | null } | null }>(
+                event,
+                `/items/events/${id}`,
+                { accessToken: token, query: { fields: 'title' } },
+              )
+                .then((res) => res.data)
+                .catch(() => null)
+            : null
+          await notifyTelegramDepartmentLeaders(event, {
+            departmentIds: [form.unit_id!],
+            text: [
+              `📊 Event report submitted for ${form.unit_label}`,
+              `${ev?.title ?? 'Event'} — ${form.day}`,
+              `Attendance: ${form.attendance} · Blessings: ${form.blessings} · Newcomers: ${form.newcomers}`,
+              `Open: ${telegramPortalLink(event, `/events/${id}`)}`,
+            ].join('\n'),
+          })
+        } catch {
+          // best-effort
+        }
+      })().catch(() => undefined)
+    }
     return { data: { ...created, id: String(created.id) } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

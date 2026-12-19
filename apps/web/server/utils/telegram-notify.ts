@@ -170,3 +170,197 @@ export function telegramPortalLink(event: H3Event, path: string): string {
   const base = telegramSiteUrl(event)
   return base ? `${base}${path.startsWith('/') ? path : `/${path}`}` : path
 }
+
+const DEPARTMENT_LEADERSHIP_ROLES = ['leader', 'assistant', 'treasurer', 'secretary']
+
+export async function loadDepartmentLeadershipIds(
+  event: H3Event,
+  token: string,
+  departmentIds: string[],
+): Promise<string[]> {
+  const ids = [...new Set(departmentIds.filter(Boolean))]
+  if (ids.length === 0) return []
+  const people = new Set<string>()
+  const departments = await directusFetch<{
+    data: Array<{ id: string; leader_person?: string | null }>
+  }>(event, '/items/departments', {
+    accessToken: token,
+    query: {
+      filter: { id: { _in: ids } },
+      fields: 'id,leader_person',
+      limit: 100,
+    },
+  }).catch(() => ({ data: [] as Array<{ id: string; leader_person?: string | null }> }))
+  for (const row of departments.data ?? []) {
+    if (row.leader_person) people.add(String(row.leader_person))
+  }
+  const links = await directusFetch<{
+    data: Array<{ people?: string | null }>
+  }>(event, '/items/people_departments', {
+    accessToken: token,
+    query: {
+      filter: {
+        departments: { _in: ids },
+        status: { _eq: 'active' },
+        role: { _in: DEPARTMENT_LEADERSHIP_ROLES },
+      },
+      fields: 'people',
+      limit: -1,
+    },
+  }).catch(() => ({ data: [] as Array<{ people?: string | null }> }))
+  for (const row of links.data ?? []) {
+    if (row.people) people.add(String(row.people))
+  }
+  return [...people]
+}
+
+/** Notify the leadership of one or more groups/departments by Telegram. */
+export async function notifyTelegramDepartmentLeaders(
+  event: H3Event,
+  input: {
+    departmentIds: Array<string | null | undefined>
+    extraPersonIds?: Array<string | null | undefined>
+    text: string
+  },
+): Promise<number> {
+  const departmentIds = [
+    ...new Set(
+      (input.departmentIds ?? []).filter(
+        (id): id is string => typeof id === 'string' && id.length > 0,
+      ),
+    ),
+  ]
+  if (departmentIds.length === 0) return 0
+  try {
+    const token = await telegramBotServerToken(event)
+    if (!token) return 0
+    const leaderIds = await loadDepartmentLeadershipIds(event, token, departmentIds)
+    return notifyTelegramPeople(
+      event,
+      [...leaderIds, ...(input.extraPersonIds ?? [])],
+      input.text,
+    )
+  } catch {
+    return 0
+  }
+}
+
+/** Notify group/department leaders for active groups attached to a person. */
+export async function notifyTelegramPersonGroupLeaders(
+  event: H3Event,
+  personId: string | null | undefined,
+  input: { text: (department: { id: string; name: string }) => string },
+): Promise<number> {
+  if (!personId) return 0
+  try {
+    const token = await telegramBotServerToken(event)
+    if (!token) return 0
+    const links = await directusFetch<{
+      data: Array<{ departments?: string | null }>
+    }>(event, '/items/people_departments', {
+      accessToken: token,
+      query: {
+        filter: { people: { _eq: personId }, status: { _eq: 'active' } },
+        fields: 'departments',
+        limit: -1,
+      },
+    }).catch(() => ({ data: [] as Array<{ departments?: string | null }> }))
+    const departmentIds = [
+      ...new Set(
+        (links.data ?? [])
+          .map((row) => (row.departments ? String(row.departments) : ''))
+          .filter(Boolean),
+      ),
+    ]
+    if (departmentIds.length === 0) return 0
+    const departments = await directusFetch<{
+      data: Array<{ id: string; name?: string | null }>
+    }>(event, '/items/departments', {
+      accessToken: token,
+      query: {
+        filter: { id: { _in: departmentIds } },
+        fields: 'id,name',
+        limit: 100,
+      },
+    }).catch(() => ({ data: [] as Array<{ id: string; name?: string | null }> }))
+    let sent = 0
+    for (const department of departments.data ?? []) {
+      const id = String(department.id)
+      const name = String(department.name ?? 'Group')
+      sent += await notifyTelegramDepartmentLeaders(event, {
+        departmentIds: [id],
+        text: input.text({ id, name }),
+      })
+    }
+    return sent
+  } catch {
+    return 0
+  }
+}
+
+/** Notify group/department leaders in an event's branch (or all in its area). */
+export async function notifyTelegramEventPublished(
+  event: H3Event,
+  input: {
+    eventId: string
+    title: string
+    startAt?: string | null
+    location?: string | null
+    branchId?: string | null
+    areaId?: string | null
+  },
+): Promise<number> {
+  try {
+    const token = await telegramBotServerToken(event)
+    if (!token) return 0
+    const departmentsRes = await directusFetch<{
+      data: Array<{ id: string; branch?: string | null; area?: string | null }>
+    }>(event, '/items/departments', {
+      accessToken: token,
+      query: {
+        filter: { status: { _eq: 'active' } },
+        fields: 'id,branch,area',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{ id: string; branch?: string | null; area?: string | null }>,
+    }))
+    const branch = input.branchId ?? null
+    const area = input.areaId ?? null
+    const departmentIds = (departmentsRes.data ?? [])
+      .filter((row) => {
+        if (branch) {
+          return (
+            String(row.branch ?? '') === branch ||
+            (!row.branch && (!area || !row.area || String(row.area) === area))
+          )
+        }
+        if (area) return !row.area || String(row.area) === area
+        return true
+      })
+      .map((row) => String(row.id))
+    if (departmentIds.length === 0) return 0
+    const when = input.startAt
+      ? new Date(input.startAt).toLocaleDateString('en-NG', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZone: 'Africa/Lagos',
+        })
+      : ''
+    return notifyTelegramDepartmentLeaders(event, {
+      departmentIds,
+      text: [
+        '📅 New event published',
+        input.title,
+        ...(when ? [`When: ${when}`] : []),
+        ...(input.location ? [`Venue: ${input.location}`] : []),
+        `Open: ${telegramPortalLink(event, `/events/${input.eventId}`)}`,
+      ].join('\\n'),
+    })
+  } catch {
+    return 0
+  }
+}
