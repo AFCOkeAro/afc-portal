@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from '../../utils/directus'
-import { notifyBranchSubmission } from '../../utils/telegram-notify'
+import { directusAdminToken } from '../../utils/directus-admin'
+import { notifyBranchSubmission, telegramPortalLink } from '../../utils/telegram-notify'
 
 function isLoopback(event: H3Event): boolean {
   const address = event.node.req.socket.remoteAddress ?? ''
@@ -205,12 +206,20 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const byBranch = new Map<string, Reminder[]>()
+  for (const reminder of reminders) {
+    const list = byBranch.get(reminder.branchId) ?? []
+    list.push(reminder)
+    byBranch.set(reminder.branchId, list)
+  }
+
   if (dry) {
     return {
       data: {
         date,
         dry: true,
         due: reminders.length,
+        branches: byBranch.size,
         reminders: reminders.map((r) => ({
           branch: r.branchName,
           kind: r.kind,
@@ -220,19 +229,67 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const results: Array<{ branchId: string; kind: string; sent: number }> = []
+  const adminToken = await directusAdminToken(event)
+  const already = await directusFetch<{ data: Array<{ branch: string }> }>(
+    event,
+    '/items/daily_reminder_deliveries',
+    {
+      accessToken: adminToken,
+      query: {
+        filter: {
+          reminder_date: { _eq: date },
+          item_key: { _eq: 'digest' },
+        },
+        fields: 'branch',
+        limit: -1,
+      },
+    },
+  ).catch(() => ({ data: [] as Array<{ branch: string }> }))
+  const deliveredBranches = new Set((already.data ?? []).map((row) => String(row.branch)))
+
+  const results: Array<{
+    branchId: string
+    kinds: string[]
+    sent: number
+    skipped?: string
+  }> = []
   let sent = 0
-  for (const reminder of reminders) {
+  for (const [branchId, branchReminders] of byBranch) {
+    if (deliveredBranches.has(branchId)) {
+      results.push({
+        branchId,
+        kinds: branchReminders.map((r) => r.kind),
+        sent: 0,
+        skipped: 'already_sent_today',
+      })
+      continue
+    }
+    const first = branchReminders[0]!
+    const lines = branchReminders.flatMap((reminder) => [
+      `• ${reminder.title}`,
+      ...reminder.lines.map((line) => `  ${line}`),
+      `  Open: ${telegramPortalLink(event, reminder.path)}`,
+    ])
     const count = await notifyBranchSubmission(event, {
-      branchId: reminder.branchId,
-      title: reminder.title,
-      lines: reminder.lines,
-      path: reminder.path,
+      branchId,
+      title: 'Daily attendance and report reminders',
+      lines,
+      path: first.path,
     })
+    await directusFetch(event, '/items/daily_reminder_deliveries', {
+      method: 'POST',
+      accessToken: adminToken,
+      body: {
+        reminder_date: date,
+        branch: branchId,
+        item_key: 'digest',
+        sent_count: count,
+      },
+    }).catch(() => null)
     sent += count
     results.push({
-      branchId: reminder.branchId,
-      kind: reminder.kind,
+      branchId,
+      kinds: branchReminders.map((r) => r.kind),
       sent: count,
     })
   }
@@ -240,6 +297,7 @@ export default defineEventHandler(async (event) => {
     data: {
       date,
       due: reminders.length,
+      branches: byBranch.size,
       sent,
       results,
     },

@@ -31,29 +31,50 @@ export default defineEventHandler(async (event) => {
 
   const body = (await readBody(event)) as Record<string, unknown>
 
+  const telegramKeys = Object.keys(body)
   if (
-    Object.keys(body).length === 1 &&
-    Object.prototype.hasOwnProperty.call(body, 'telegram_chat_id')
+    telegramKeys.length > 0 &&
+    telegramKeys.every(
+      (key) => key === 'telegram_chat_id' || key === 'telegram_report_mode',
+    )
   ) {
-    const raw = body.telegram_chat_id
-    const value = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null
-    if (value !== null && !/^-?\d{6,20}$/.test(value)) {
-      throw createError({
-        statusCode: 400,
-        statusMessage:
-          'Enter a valid Telegram chat id (digits, e.g. 123456789 or -1001234567890)',
-        data: {
-          code: 'validation_error',
-          fields: { telegram_chat_id: 'Invalid Telegram chat id' },
-        },
-      })
+    const patch: Record<string, unknown> = {}
+    if (Object.prototype.hasOwnProperty.call(body, 'telegram_chat_id')) {
+      const raw = body.telegram_chat_id
+      const value = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null
+      if (value !== null && !/^-?\d{6,20}$/.test(value)) {
+        throw createError({
+          statusCode: 400,
+          statusMessage:
+            'Enter a valid Telegram chat id (digits, e.g. 123456789 or -1001234567890)',
+          data: {
+            code: 'validation_error',
+            fields: { telegram_chat_id: 'Invalid Telegram chat id' },
+          },
+        })
+      }
+      patch.telegram_chat_id = value
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'telegram_report_mode')) {
+      const mode = String(body.telegram_report_mode ?? '').trim()
+      if (!['staff', 'full', 'youth_only', 'none'].includes(mode)) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'Choose a valid Telegram report mode',
+          data: {
+            code: 'validation_error',
+            fields: { telegram_report_mode: 'Invalid Telegram report mode' },
+          },
+        })
+      }
+      patch.telegram_report_mode = mode
     }
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,
       'people',
       id,
-      { telegram_chat_id: value },
+      patch,
     )
     return { data: updated }
   }

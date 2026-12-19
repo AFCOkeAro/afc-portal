@@ -50,6 +50,7 @@ const PERSON_FIELDS = [
   'email_verified_at',
   'phone_verified_at',
   'telegram_chat_id',
+  'telegram_report_mode',
   'alternate_phone',
   'address_house_number',
   'address_street',

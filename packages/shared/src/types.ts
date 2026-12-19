@@ -301,6 +301,7 @@ export interface Person {
   phone_verified_at?: string | null
   /** Telegram personal chat id for scoped pastor reports (Dec 2026). */
   telegram_chat_id?: string | null
+  telegram_report_mode?: 'staff' | 'full' | 'youth_only' | 'none' | null
   /** Membership profile (AFC-1355). Optional on old rows. */
   alternate_phone?: string | null
   address_house_number?: string | null

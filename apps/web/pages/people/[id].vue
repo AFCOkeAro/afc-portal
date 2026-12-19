@@ -74,6 +74,13 @@ const attendanceExpanded = ref(false)
 
 const canUpdatePeople = computed(() => permissions.can(COLLECTIONS.people, 'update'))
 const telegramChatId = ref(String(person.value?.telegram_chat_id ?? ''))
+const telegramReportMode = ref(String(person.value?.telegram_report_mode ?? 'staff'))
+const telegramModeOptions = [
+  { label: 'Staff/leadership only (requires staff role)', value: 'staff' },
+  { label: 'Youth-only report', value: 'youth_only' },
+  { label: 'Full report (explicit opt-in)', value: 'full' },
+  { label: 'No Telegram reports', value: 'none' },
+]
 const savingTelegram = ref(false)
 const telegramError = ref('')
 async function saveTelegramChatId(): Promise<void> {
@@ -85,7 +92,7 @@ async function saveTelegramChatId(): Promise<void> {
     })
     await refresh()
     actionNotice.value = telegramChatId.value.trim()
-      ? 'Telegram chat ID saved — this person will receive the scoped pastor report.'
+      ? `Telegram settings saved — report mode: ${telegramReportMode.value.replace(/_/g, ' ')}.`
       : 'Telegram chat ID cleared.'
   } catch (cause) {
     telegramError.value =
@@ -1093,8 +1100,9 @@ async function setPersonStatus(status: string): Promise<void> {
               <div class="space-y-2 text-sm">
                 <p class="text-xs text-gray-500 dark:text-gray-400">
                   Ask the person to send <code>/start</code> to the church Telegram bot,
-                  then paste their numeric chat ID here. The daily report is limited to
-                  their branch, zone or area.
+                  then paste their numeric chat ID here. Choose what report they receive:
+                  staff/leadership only, youth-only for youth officers, explicit full
+                  opt-in, or none.
                 </p>
                 <UFormField v-if="canUpdatePeople" label="Telegram chat ID">
                   <UInput
@@ -1104,8 +1112,16 @@ async function setPersonStatus(status: string): Promise<void> {
                     inputmode="numeric"
                   />
                 </UFormField>
+                <UFormField v-if="canUpdatePeople" label="Telegram report mode">
+                  <USelect
+                    v-model="telegramReportMode"
+                    :items="telegramModeOptions"
+                    class="w-full"
+                  />
+                </UFormField>
                 <p v-else class="text-gray-600 dark:text-gray-300">
-                  {{ person.telegram_chat_id || 'Not set' }}
+                  {{ person.telegram_chat_id || 'Not set' }} · mode:
+                  {{ String(person.telegram_report_mode || 'staff').replace(/_/g, ' ') }}
                 </p>
                 <p v-if="telegramError" class="text-xs text-red-600">
                   {{ telegramError }}
@@ -1114,7 +1130,7 @@ async function setPersonStatus(status: string): Promise<void> {
                   v-if="canUpdatePeople"
                   size="xs"
                   icon="i-lucide-save"
-                  label="Save Telegram chat ID"
+                  label="Save Telegram settings"
                   :loading="savingTelegram"
                   @click="saveTelegramChatId"
                 />

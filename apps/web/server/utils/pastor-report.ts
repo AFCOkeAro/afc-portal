@@ -100,20 +100,45 @@ async function fetchAll<T>(
 }
 
 /** Birthdays in [from,to] from the people register (server token read). */
+async function youthPersonIds(
+  event: H3Event,
+  token: string,
+  branchIds: string[] | null,
+): Promise<Set<string>> {
+  const rows = await fetchAll<Record<string, unknown>>(
+    event,
+    token,
+    '/items/youth_profiles',
+    {
+      filter: branchIds ? { branch: { _in: branchIds } } : undefined,
+      fields: 'person',
+    },
+  ).catch(() => [] as Array<Record<string, unknown>>)
+  return new Set(
+    rows
+      .map((row) => (row.person ? String(row.person) : ''))
+      .filter((id) => id.length > 0),
+  )
+}
+
 export async function collectReportBirthdays(
   event: H3Event,
   token: string,
   from: string,
   to: string,
   branchIds: string[] | null = null,
+  youthOnly = false,
 ): Promise<CelebrationLine[]> {
   if (branchIds && branchIds.length === 0) return []
+  const youthIds = youthOnly ? await youthPersonIds(event, token, branchIds) : null
+  if (youthOnly && (!youthIds || youthIds.size === 0)) return []
   const people = await fetchAll<Record<string, unknown>>(event, token, '/items/people', {
     filter: {
       _and: [
         { status: { _eq: 'active' } },
         { date_of_birth: { _nnull: true } },
         ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+        ...(youthIds ? [{ id: { _in: [...youthIds] } }] : []),
       ],
     },
     fields: 'id,first_name,last_name,preferred_name,date_of_birth,branch',
@@ -147,9 +172,12 @@ export async function collectReportAnniversaries(
   from: string,
   to: string,
   branchIds: string[] | null = null,
+  youthOnly = false,
 ): Promise<CelebrationLine[]> {
   const lines: CelebrationLine[] = []
   if (branchIds && branchIds.length === 0) return lines
+  const youthIds = youthOnly ? await youthPersonIds(event, token, branchIds) : null
+  if (youthOnly && (!youthIds || youthIds.size === 0)) return lines
   const cases = await fetchAll<Record<string, unknown>>(
     event,
     token,
@@ -164,7 +192,17 @@ export async function collectReportAnniversaries(
       fields: 'id,brother_person,sister_person,wedding_date,branch',
       meta: 'filter_count',
     },
-  ).catch(() => [] as Array<Record<string, unknown>>)
+  )
+    .then((rows) =>
+      youthOnly && youthIds
+        ? rows.filter(
+            (row) =>
+              (row.brother_person && youthIds.has(String(row.brother_person))) ||
+              (row.sister_person && youthIds.has(String(row.sister_person))),
+          )
+        : rows,
+    )
+    .catch(() => [] as Array<Record<string, unknown>>)
   const nameById = new Map<string, string>()
   const peopleNeeded = new Set<string>()
   for (const row of cases) {
@@ -202,21 +240,18 @@ export async function collectReportAnniversaries(
       })
     }
   }
-  const households = await fetchAll<Record<string, unknown>>(
-    event,
-    token,
-    '/items/households',
-    {
-      filter: {
-        _and: [
-          { wedding_date: { _nnull: true } },
-          ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
-        ],
-      },
-      fields: 'id,name,wedding_date,branch',
-      meta: 'filter_count',
-    },
-  ).catch(() => [] as Array<Record<string, unknown>>)
+  const households = youthOnly
+    ? []
+    : await fetchAll<Record<string, unknown>>(event, token, '/items/households', {
+        filter: {
+          _and: [
+            { wedding_date: { _nnull: true } },
+            ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+          ],
+        },
+        fields: 'id,name,wedding_date,branch',
+        meta: 'filter_count',
+      }).catch(() => [] as Array<Record<string, unknown>>)
   for (const row of households) {
     const raw = String(row.wedding_date ?? '')
     const month = Number(raw.slice(5, 7))
@@ -255,6 +290,7 @@ export async function collectYtdStats(
   token: string,
   today: string,
   branchIds: string[] | null = null,
+  youthOnly = false,
 ): Promise<{
   avgAttendance: number | null
   attendanceDays: number
@@ -283,6 +319,7 @@ export async function collectYtdStats(
             { session_date: { _gte: from } },
             { session_date: { _lte: today } },
             ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+            ...(youthOnly ? [{ session_type: { _eq: 'youth_service' } }] : []),
           ],
         },
         fields: 'session_date,headcount_total',
@@ -303,50 +340,52 @@ export async function collectYtdStats(
   } catch {
     avgAttendance = null
   }
-  let blessingsYtd: number | null
-  try {
-    const rows = await fetchAll<Record<string, unknown>>(
-      event,
-      token,
-      '/items/blessings',
-      {
-        filter: {
-          _and: [
-            { service_date: { _gte: from } },
-            ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
-          ],
-        },
-        fields: 'count',
-        meta: 'filter_count',
-      },
-    )
-    blessingsYtd = rows.reduce((sum, row) => sum + Number(row.count ?? 0), 0)
-  } catch {
-    blessingsYtd = null
-  }
-  let visitorsYtd: number | null
-  try {
-    const res = await directusFetch<{ data: Array<{ count?: unknown }> }>(
-      event,
-      '/items/visitors',
-      {
-        accessToken: token,
-        query: {
-          aggregate: { count: '*' },
+  let blessingsYtd: number | null = null
+  if (!youthOnly)
+    try {
+      const rows = await fetchAll<Record<string, unknown>>(
+        event,
+        token,
+        '/items/blessings',
+        {
           filter: {
             _and: [
-              { created_at: { _gte: `${from}T00:00:00Z` } },
+              { service_date: { _gte: from } },
               ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
             ],
           },
+          fields: 'count',
+          meta: 'filter_count',
         },
-      },
-    )
-    const counted = Number(res.data?.[0]?.count ?? 0)
-    visitorsYtd = Number.isFinite(counted) ? counted : null
-  } catch {
-    visitorsYtd = null
-  }
+      )
+      blessingsYtd = rows.reduce((sum, row) => sum + Number(row.count ?? 0), 0)
+    } catch {
+      blessingsYtd = null
+    }
+  let visitorsYtd: number | null = null
+  if (!youthOnly)
+    try {
+      const res = await directusFetch<{ data: Array<{ count?: unknown }> }>(
+        event,
+        '/items/visitors',
+        {
+          accessToken: token,
+          query: {
+            aggregate: { count: '*' },
+            filter: {
+              _and: [
+                { created_at: { _gte: `${from}T00:00:00Z` } },
+                ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+              ],
+            },
+          },
+        },
+      )
+      const counted = Number(res.data?.[0]?.count ?? 0)
+      visitorsYtd = Number.isFinite(counted) ? counted : null
+    } catch {
+      visitorsYtd = null
+    }
   return { avgAttendance, attendanceDays, blessingsYtd, visitorsYtd }
 }
 
@@ -411,7 +450,7 @@ export async function buildPastorReport(
   token: string,
   kind: PastorReportKind,
   now: Date = new Date(),
-  scope: { branchIds?: string[] | null; label?: string | null } = {},
+  scope: { branchIds?: string[] | null; label?: string | null; youthOnly?: boolean } = {},
 ): Promise<PastorReportData> {
   const today = lagosToday(now)
   const from = today
@@ -426,10 +465,13 @@ export async function buildPastorReport(
   const branchNames = new Map(
     (branchesRes.data ?? []).map((row) => [String(row.id), String(row.name ?? '')]),
   )
+  const youthOnly = scope.youthOnly === true
   const [birthdaysRaw, anniversariesRaw, stats, events] = await Promise.all([
-    collectReportBirthdays(event, token, from, to, branchIds).catch(() => []),
-    collectReportAnniversaries(event, token, from, to, branchIds).catch(() => []),
-    collectYtdStats(event, token, today, branchIds),
+    collectReportBirthdays(event, token, from, to, branchIds, youthOnly).catch(() => []),
+    collectReportAnniversaries(event, token, from, to, branchIds, youthOnly).catch(
+      () => [],
+    ),
+    collectYtdStats(event, token, today, branchIds, youthOnly),
     collectUpcomingEvents(event, token, now, branchIds, branchNames),
   ])
   const withBranch = (lines: CelebrationLine[]): CelebrationLine[] =>
@@ -446,7 +488,11 @@ export async function buildPastorReport(
     anniversaries: withBranch(anniversariesRaw),
     events,
     ...stats,
-    scopeLabel: scope.label ?? null,
+    scopeLabel: scope.label
+      ? `${scope.label}${youthOnly ? ' · Youth only' : ''}`
+      : youthOnly
+        ? 'Youth only'
+        : null,
   }
 }
 

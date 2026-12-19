@@ -126,7 +126,7 @@ export default defineEventHandler(async (event) => {
   }
   const miniAccess = await resolveTelegramMiniAccess(event, chatId)
   const [attendance, events, reportsRes, branchesRes, feedbackRes] = await Promise.all([
-    loadBotAttendance(event, token, recipient.branchIds),
+    loadBotAttendance(event, token, recipient.branchIds, recipient.youthOnly),
     loadBotUpcomingEvents(event, token, recipient.branchIds, 30, 8),
     directusFetch<{ data: Array<Record<string, unknown>> }>(
       event,
@@ -156,6 +156,7 @@ export default defineEventHandler(async (event) => {
         start_at?: string | null
         location?: string | null
         branch?: string | null
+        feedback_questions?: unknown
       }>
     }>(event, '/items/events', {
       accessToken: token,
@@ -176,7 +177,7 @@ export default defineEventHandler(async (event) => {
               : []),
           ],
         },
-        fields: 'id,title,start_at,location,branch',
+        fields: 'id,title,start_at,location,branch,feedback_questions',
         sort: '-start_at',
         limit: 20,
       },
@@ -187,6 +188,7 @@ export default defineEventHandler(async (event) => {
         start_at?: string | null
         location?: string | null
         branch?: string | null
+        feedback_questions?: unknown
       }>,
     })),
   ])
@@ -208,9 +210,23 @@ export default defineEventHandler(async (event) => {
     title: String(row.title ?? 'Event'),
     startAt: row.start_at ? String(row.start_at) : null,
     location: row.location ? String(row.location) : null,
+    branchId: row.branch ? String(row.branch) : null,
     branchName: row.branch
       ? (branchNames.get(String(row.branch)) ?? null)
       : 'All branches',
+    feedbackQuestions: (Array.isArray(row.feedback_questions)
+      ? (row.feedback_questions as Array<Record<string, unknown>>)
+      : []
+    )
+      .filter((question) => question?.key)
+      .map((question) => ({
+        key: String(question.key),
+        label: String(question.label ?? question.key),
+        type: String(question.type ?? 'text'),
+        options: Array.isArray(question.options)
+          ? question.options.map((option) => String(option))
+          : [],
+      })),
   }))
   return {
     data: {

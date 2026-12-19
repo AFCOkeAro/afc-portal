@@ -89,12 +89,22 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 404, statusMessage: 'Branch not found' })
     }
     const now = new Date().toISOString()
+    let reporterPhone: string | null = null
+    if (access.personId) {
+      const personRow = await directusFetch<{
+        data: { phone?: string | null } | null
+      }>(event, `/items/people/${access.personId}`, {
+        accessToken: token,
+        query: { fields: 'phone' },
+      }).catch(() => ({ data: null }))
+      reporterPhone = personRow.data?.phone ? String(personRow.data.phone) : null
+    }
     const body: Record<string, unknown> = {
       branch: form.branch,
       zone: branch.zone ? String(branch.zone) : null,
       report_month: form.report_month,
       reporter_name: access.recipient.name,
-      reporter_phone: null,
+      reporter_phone: reporterPhone,
       youth_service_held: form.youth_service_held,
       youth_services_count: form.youth_services_count,
       youth_attendance_total: form.youth_attendance_total,

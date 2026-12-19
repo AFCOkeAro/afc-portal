@@ -30,12 +30,20 @@ interface MiniReport {
   youthAttendance: number
   prayerAttendance: number
 }
+interface MiniFeedbackQuestion {
+  key: string
+  label: string
+  type: string
+  options: string[]
+}
 interface MiniFeedbackEvent {
   id: string
   title: string
   startAt: string | null
   location: string | null
+  branchId: string | null
   branchName: string | null
+  feedbackQuestions: MiniFeedbackQuestion[]
 }
 interface MiniPermissions {
   canSubmitAttendance: boolean
@@ -81,7 +89,7 @@ const submitMessage = ref('')
 const submitError = ref('')
 const miniHeaders = ref<Record<string, string>>({})
 const inputClass =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100'
+  'min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100'
 
 function lastSundayLocal(): string {
   const now = new Date()
@@ -164,9 +172,11 @@ const quarterlyForm = reactive({
 })
 const feedbackForm = reactive({
   event: '',
+  branch: '',
   rating: 5,
   message: '',
   contact: '',
+  answers: {} as Record<string, string>,
 })
 const branches = computed<Array<{ id: string; name: string }>>(
   () => data.value?.branches ?? [],
@@ -197,8 +207,16 @@ function ensureFormDefaults(): void {
     !feedbackEvents.value.some((e) => e.id === feedbackForm.event)
   ) {
     feedbackForm.event = feedbackEvents.value[0]?.id ?? ''
+    feedbackForm.answers = {}
+  }
+  if (!feedbackForm.branch || !branches.value.some((b) => b.id === feedbackForm.branch)) {
+    feedbackForm.branch = firstBranch
   }
 }
+
+const selectedFeedbackEvent = computed<MiniFeedbackEvent | null>(
+  () => feedbackEvents.value.find((e) => e.id === feedbackForm.event) ?? null,
+)
 
 function submitErrorText(cause: unknown): string {
   const err = cause as {
@@ -291,12 +309,17 @@ async function submitFeedback(): Promise<void> {
   submitError.value = ''
   try {
     await postMini('/api/telegram/mini/feedback', {
-      ...feedbackForm,
+      event: feedbackForm.event,
+      branch: selectedFeedbackEvent.value?.branchId ? undefined : feedbackForm.branch,
       rating: Number(feedbackForm.rating) || undefined,
+      message: feedbackForm.message,
+      contact: feedbackForm.contact,
+      answers: feedbackForm.answers,
     })
     submitMessage.value = 'Feedback sent ✓'
     feedbackForm.message = ''
     feedbackForm.contact = ''
+    feedbackForm.answers = {}
   } catch (cause) {
     submitError.value = submitErrorText(cause)
   } finally {
@@ -699,7 +722,7 @@ onMounted(async () => {
         <div class="flex flex-wrap gap-2">
           <button
             type="button"
-            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
             :class="
               activeTab === 'overview'
                 ? 'bg-primary-600 text-white'
@@ -712,7 +735,7 @@ onMounted(async () => {
           <button
             v-if="data.permissions.canSubmitAttendance"
             type="button"
-            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
             :class="
               activeTab === 'attendance'
                 ? 'bg-primary-600 text-white'
@@ -725,7 +748,7 @@ onMounted(async () => {
           <button
             v-if="data.permissions.canSubmitYouthReport"
             type="button"
-            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
             :class="
               activeTab === 'youth'
                 ? 'bg-primary-600 text-white'
@@ -738,7 +761,7 @@ onMounted(async () => {
           <button
             v-if="data.permissions.canSubmitQuarterlyReport"
             type="button"
-            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
             :class="
               activeTab === 'quarterly'
                 ? 'bg-primary-600 text-white'
@@ -751,7 +774,7 @@ onMounted(async () => {
           <button
             v-if="data.permissions.canSubmitFeedback"
             type="button"
-            class="rounded-full px-3 py-1.5 text-xs font-semibold"
+            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
             :class="
               activeTab === 'feedback'
                 ? 'bg-primary-600 text-white'
@@ -1016,7 +1039,7 @@ onMounted(async () => {
             <button
               type="submit"
               :disabled="submitting || !attendanceForm.branch"
-              class="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
             >
               {{ submitting ? 'Saving…' : 'Save attendance' }}
             </button>
@@ -1187,7 +1210,7 @@ onMounted(async () => {
             <button
               type="submit"
               :disabled="submitting || !youthForm.branch"
-              class="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
             >
               {{ submitting ? 'Submitting…' : 'Submit youth report' }}
             </button>
@@ -1275,7 +1298,7 @@ onMounted(async () => {
             <button
               type="submit"
               :disabled="submitting || !quarterlyForm.branch"
-              class="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
             >
               {{ submitting ? 'Submitting…' : 'Submit quarterly report' }}
             </button>
@@ -1331,7 +1354,7 @@ onMounted(async () => {
               <button
                 type="submit"
                 :disabled="submitting || !feedbackForm.event"
-                class="w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
                 {{ submitting ? 'Sending…' : 'Send feedback' }}
               </button>
