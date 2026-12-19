@@ -29,6 +29,15 @@ export interface CelebrationLine {
   turning: number | null
   kind: 'birthday' | 'anniversary'
   branchId: string | null
+  branchName?: string | null
+}
+
+export interface UpcomingEventLine {
+  date: string
+  startAt: string
+  title: string
+  location: string | null
+  branchName: string | null
 }
 
 export interface PastorReportData {
@@ -38,6 +47,7 @@ export interface PastorReportData {
   to: string
   birthdays: CelebrationLine[]
   anniversaries: CelebrationLine[]
+  events: UpcomingEventLine[]
   /** Average headcount per service day, year to date (all sessions). */
   avgAttendance: number | null
   attendanceDays: number
@@ -340,6 +350,62 @@ export async function collectYtdStats(
   return { avgAttendance, attendanceDays, blessingsYtd, visitorsYtd }
 }
 
+/** Published events in the next 7 days, scoped to the recipient's branches. */
+export async function collectUpcomingEvents(
+  event: H3Event,
+  token: string,
+  now: Date,
+  branchIds: string[] | null = null,
+  branchNames?: Map<string, string>,
+): Promise<UpcomingEventLine[]> {
+  const today = lagosToday(now)
+  const endDay = addDaysISO(today, 7)
+  if (branchIds && branchIds.length === 0) return []
+  const nowIso = now.toISOString()
+  const endIso = `${endDay}T23:59:59.999Z`
+  try {
+    const res = await directusFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/events',
+      {
+        accessToken: token,
+        query: {
+          filter: {
+            _and: [
+              { status: { _eq: 'published' } },
+              { start_at: { _gte: nowIso, _lte: endIso } },
+              ...(branchIds
+                ? [
+                    {
+                      _or: [{ branch: { _in: branchIds } }, { branch: { _null: true } }],
+                    },
+                  ]
+                : []),
+            ],
+          },
+          fields: 'id,title,start_at,location,address,branch,event_type',
+          sort: 'start_at',
+          limit: 25,
+        },
+      },
+    )
+    return (res.data ?? []).map((row) => {
+      const startAt = String(row.start_at ?? '')
+      const branchId = row.branch ? String(row.branch) : null
+      return {
+        date: startAt.slice(0, 10),
+        startAt,
+        title: String(row.title ?? 'Untitled event'),
+        location:
+          (row.location as string | null) ?? (row.address as string | null) ?? null,
+        branchName: branchId ? (branchNames?.get(branchId) ?? null) : 'All branches',
+      }
+    })
+  } catch {
+    return []
+  }
+}
+
 export async function buildPastorReport(
   event: H3Event,
   token: string,
@@ -351,18 +417,34 @@ export async function buildPastorReport(
   const from = today
   const to = kind === 'weekly' ? addDaysISO(today, 6) : today
   const branchIds = scope.branchIds ?? null
-  const [birthdays, anniversaries, stats] = await Promise.all([
+  const branchesRes = await directusFetch<{
+    data: Array<{ id: string; name: string }>
+  }>(event, '/items/branches', {
+    accessToken: token,
+    query: { fields: 'id,name', limit: -1 },
+  }).catch(() => ({ data: [] as Array<{ id: string; name: string }> }))
+  const branchNames = new Map(
+    (branchesRes.data ?? []).map((row) => [String(row.id), String(row.name ?? '')]),
+  )
+  const [birthdaysRaw, anniversariesRaw, stats, events] = await Promise.all([
     collectReportBirthdays(event, token, from, to, branchIds).catch(() => []),
     collectReportAnniversaries(event, token, from, to, branchIds).catch(() => []),
     collectYtdStats(event, token, today, branchIds),
+    collectUpcomingEvents(event, token, now, branchIds, branchNames),
   ])
+  const withBranch = (lines: CelebrationLine[]): CelebrationLine[] =>
+    lines.map((line) => ({
+      ...line,
+      branchName: line.branchId ? (branchNames.get(line.branchId) ?? null) : null,
+    }))
   return {
     kind,
     today,
     from,
     to,
-    birthdays,
-    anniversaries,
+    birthdays: withBranch(birthdaysRaw),
+    anniversaries: withBranch(anniversariesRaw),
+    events,
     ...stats,
     scopeLabel: scope.label ?? null,
   }
@@ -385,18 +467,45 @@ function celebrationBlock(
   emptyText: string,
 ): string {
   if (lines.length === 0) return `${title}\n${emptyText}`
-  const shown = lines.slice(0, 12).map((line) => {
+  const shown = lines.slice(0, 5).map((line) => {
     const turning =
       line.turning !== null && line.turning !== undefined
         ? line.kind === 'birthday'
           ? ` (turns ${line.turning})`
           : ` (${line.turning} year${line.turning === 1 ? '' : 's'})`
         : ''
-    return `• ${fmtDay(line.date)} — ${line.title}${turning}`
+    const branch = line.branchName ? ` · ${line.branchName}` : ''
+    return `• ${fmtDay(line.date)} — ${line.title}${turning}${branch}`
   })
   const more =
     lines.length > shown.length ? [`…and ${lines.length - shown.length} more`] : []
   return [`${title} (${lines.length})`, ...shown, ...more].join('\n')
+}
+
+function fmtEventTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleDateString('en-NG', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Africa/Lagos',
+  })
+}
+
+function upcomingEventsBlock(events: UpcomingEventLine[]): string {
+  if (events.length === 0) {
+    return '📅 Upcoming events (next 7 days)\nNo events scheduled in the next 7 days.'
+  }
+  const shown = events.slice(0, 5).map((event) => {
+    const meta = [event.location, event.branchName].filter(Boolean).join(' · ')
+    return `• ${fmtEventTime(event.startAt)} — ${event.title}${meta ? ` (${meta})` : ''}`
+  })
+  const more =
+    events.length > shown.length ? [`…and ${events.length - shown.length} more`] : []
+  return [`📅 Upcoming events (next 7 days)`, ...shown, ...more].join('\n')
 }
 
 /** Plain-text report for Telegram (and dry-run preview). */
@@ -437,6 +546,8 @@ export function renderPastorReport(report: PastorReportData): string {
       report.anniversaries,
       weekly ? 'None in the next 7 days.' : 'None today.',
     ),
+    '',
+    upcomingEventsBlock(report.events ?? []),
     '',
     prompt,
     '',

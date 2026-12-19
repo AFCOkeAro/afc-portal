@@ -1,5 +1,8 @@
 import type { H3Event } from 'h3'
 import type { YouthProfile } from '@afc/shared'
+import { directusFetch } from './directus'
+import { directusAdminToken } from './directus-admin'
+import { CELEBRATION_PERSON_FIELDS } from './celebration-feed'
 import {
   branchNames,
   csvEscape,
@@ -13,7 +16,12 @@ import {
   zoneScopeFilter,
   type PortalScope,
 } from './portal'
-import { CELEBRATION_PERSON_FIELDS } from './celebration-feed'
+
+async function derivedReadToken(event: H3Event, fallback: string): Promise<string> {
+  const server = String(useRuntimeConfig(event).directusServerToken ?? '')
+  if (server) return server
+  return (await directusAdminToken(event).catch(() => '')) || fallback
+}
 
 const YOUTH_FIELDS = [
   'id',
@@ -107,7 +115,14 @@ export async function youthScopeFilter(
     scope.isArea
       ? undefined
       : scope.zoneIds.length > 0
-        ? zoneScopeFilter(scope)
+        ? {
+            _or: [
+              zoneScopeFilter(scope),
+              ...(scope.branchIds.length > 0
+                ? [{ branch: { _in: scope.branchIds } }]
+                : []),
+            ],
+          }
         : { branch: { _in: scope.branchIds } },
   )
 }
@@ -180,14 +195,32 @@ export async function collectYouth(
     ...new Set(rows.map((row) => String(row.person ?? '')).filter(Boolean)),
   ]
   const directory = new Map<string, Record<string, unknown>>()
+  // Derived name lookup only (never contact detail): the youth role may not
+  // have Directus people:read, so use the server token and return only the
+  // name fields from CELEBRATION_PERSON_FIELDS after the portal gate passed.
+  const lookupToken = await derivedReadToken(event, scope.token)
+  const nameFields = CELEBRATION_PERSON_FIELDS.filter((field) =>
+    ['id', 'first_name', 'last_name', 'preferred_name', 'branch'].includes(field),
+  )
   for (let i = 0; i < personIds.length; i += 100) {
     const chunk = personIds.slice(i, i + 100)
-    const result = await listItems<Record<string, unknown>>(event, scope, 'people', {
-      filter: { id: { _in: chunk } },
-      fields: CELEBRATION_PERSON_FIELDS,
-      limit: 100,
-    })
-    for (const row of result.data) directory.set(String(row.id), row)
+    try {
+      const result = await directusFetch<{ data: Array<Record<string, unknown>> }>(
+        event,
+        '/items/people',
+        {
+          accessToken: lookupToken,
+          query: {
+            filter: { id: { _in: chunk } },
+            fields: (nameFields.length > 0 ? nameFields : ['id', 'first_name']).join(','),
+            limit: 100,
+          },
+        },
+      )
+      for (const row of result.data ?? []) directory.set(String(row.id), row)
+    } catch {
+      // Names stay null; rows still render.
+    }
   }
 
   const names = await branchNames(event, scope)

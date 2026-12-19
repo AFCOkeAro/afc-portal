@@ -84,6 +84,7 @@ export async function directusFetch<T>(
     userToken,
     false,
     false,
+    0,
   )
 }
 
@@ -141,10 +142,37 @@ async function attemptRequest<T>(
   userToken: string | null,
   retried: boolean,
   staleRetried: boolean,
+  rateLimitedRetries = 0,
 ): Promise<T> {
   try {
     return await performDirectusRequest<T>(url, options, token)
   } catch (cause) {
+    const status = readDirectusStatus(cause)
+    if (status === 429) {
+      const method = (options.method ?? 'GET').toUpperCase()
+      if (method === 'GET' && rateLimitedRetries < 2) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, 350 * (rateLimitedRetries + 1)),
+        )
+        return attemptRequest<T>(
+          event,
+          url,
+          path,
+          options,
+          token,
+          session,
+          userToken,
+          retried,
+          staleRetried,
+          rateLimitedRetries + 1,
+        )
+      }
+      throw createError({
+        statusCode: 429,
+        statusMessage: 'The register is busy — try again shortly',
+        data: { code: 'rate_limited', retryAfterMs: 500 },
+      })
+    }
     const mapped = mapDirectusError(cause, path)
     if (!(mapped instanceof DirectusAuthError)) {
       throw mapped
@@ -168,6 +196,7 @@ async function attemptRequest<T>(
           liveToken,
           retried,
           true,
+          rateLimitedRetries,
         )
       }
     }
@@ -194,6 +223,7 @@ async function attemptRequest<T>(
           userToken,
           true,
           staleRetried,
+          rateLimitedRetries,
         )
       }
     }

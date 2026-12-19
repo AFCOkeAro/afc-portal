@@ -1,8 +1,7 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
 import { directusAdminToken } from './directus-admin'
-import { listItems, mergeFilters, scopeFilter, type PortalScope } from './portal'
-import { fetchAllScoped } from './youth-trackers'
+import { mergeFilters, scopeFilter, type PortalScope } from './portal'
 
 const EDUCATION_MAP: Record<string, string> = {
   primary: 'primary',
@@ -86,24 +85,29 @@ export async function syncYouthProfilesFromPeople(
 ): Promise<void> {
   try {
     const token = await profileToken(event)
-    const people = await fetchAllScoped(
-      event,
-      scope,
-      'people',
-      mergeFilters(scopeFilter(scope), { status: { _neq: 'archived' } }),
-      [
-        'id',
-        'membership_status',
-        'education_level',
-        'institution',
-        'course_of_study',
-        'undergraduate_level',
-        'secondary_level',
-        'secondary_department',
-        'branch',
-        'status',
-      ],
-    )
+    // Derived sync read: the caller already passed the youth_profiles route
+    // gate, but its custom role may lack Directus people:read. Read the narrow
+    // fields with the server/admin token and keep the same branch scope.
+    const people: Array<Record<string, unknown>> = []
+    for (let page = 1; page <= 20; page += 1) {
+      const res = await directusFetch<{
+        data: Array<Record<string, unknown>>
+        meta?: { total?: number }
+      }>(event, '/items/people', {
+        accessToken: token,
+        query: {
+          filter: mergeFilters(scopeFilter(scope), { status: { _neq: 'archived' } }),
+          fields:
+            'id,membership_status,education_level,institution,course_of_study,undergraduate_level,secondary_level,secondary_department,branch,status',
+          page,
+          limit: 500,
+        },
+      })
+      const rows = res.data ?? []
+      people.push(...rows)
+      if (rows.length < 500) break
+      if (typeof res.meta?.total === 'number' && people.length >= res.meta.total) break
+    }
     const candidates = people.filter((row) => {
       const education = String(row.education_level ?? '')
       return (
@@ -126,23 +130,20 @@ export async function syncYouthProfilesFromPeople(
     )
     const missing = candidates.filter((row) => !existing.has(String(row.id)))
     if (missing.length === 0) return
-    const branchRes = await listItems<{ id: string; zone: string | null }>(
-      event,
-      scope,
-      'branches',
-      {
+    const branchRes = await directusFetch<{
+      data: Array<{ id: string; zone: string | null }>
+    }>(event, '/items/branches', {
+      accessToken: token,
+      query: {
         filter: {
           id: {
             _in: [...new Set(missing.map((r) => String(r.branch ?? '')).filter(Boolean))],
           },
         },
-        fields: ['id', 'zone'],
+        fields: 'id,zone',
         limit: -1,
       },
-    ).catch(() => ({
-      data: [] as Array<{ id: string; zone: string | null }>,
-      meta: { total: 0, page: 1, limit: -1 },
-    }))
+    }).catch(() => ({ data: [] as Array<{ id: string; zone: string | null }> }))
     const zoneByBranch = new Map(
       branchRes.data.map((row) => [String(row.id), row.zone ? String(row.zone) : null]),
     )

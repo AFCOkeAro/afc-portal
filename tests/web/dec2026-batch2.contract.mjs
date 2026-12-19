@@ -428,3 +428,99 @@ describe('staff login policy exposes member_person', () => {
     }
   })
 })
+
+describe('youth 403 fix, zone branch expansion and Telegram bot/mini app', () => {
+  it('zone scope merges branches under the zone even with a home branch', () => {
+    const portal = read('apps/web/server/utils/portal.ts')
+    assert.match(portal, /if \(!isArea && zoneIds\.length > 0\) \{/)
+    assert.match(portal, /if \(!branchIds\.includes\(id\)\) branchIds\.push\(id\)/)
+    const feed = read('apps/web/server/utils/youth-feed.ts')
+    assert.match(feed, /zoneScopeFilter\(scope\)/)
+    assert.match(feed, /branch: \{ _in: scope\.branchIds \}/)
+  })
+
+  it('youth profile reads resolve names with the server token, not the user people grant', () => {
+    const feed = read('apps/web/server/utils/youth-feed.ts')
+    assert.match(feed, /derivedReadToken/)
+    assert.match(feed, /const lookupToken = await derivedReadToken/)
+    assert.match(feed, /directusFetch<\{ data: Array<Record<string, unknown>> \}>/)
+    const sync = read('apps/web/server/utils/youth-profile-sync.ts')
+    assert.match(sync, /accessToken: token/)
+    assert.doesNotMatch(sync, /fetchAllScoped\(/)
+    const trackers = read('apps/web/server/utils/youth-trackers.ts')
+    assert.match(trackers, /lookupToken/)
+  })
+
+  it('directusFetch retries GET rate limits instead of reporting 403', () => {
+    const src = read('apps/web/server/utils/directus.ts')
+    assert.match(src, /status === 429/)
+    assert.match(src, /rateLimitedRetries < 2/)
+    assert.match(src, /rateLimitedRetries \+ 1/)
+  })
+
+  it('pastor report adds branch names, upcoming events and caps lists with and N more', () => {
+    const src = read('apps/web/server/utils/pastor-report.ts')
+    assert.match(src, /branchName\?: string \| null/)
+    assert.match(src, /collectUpcomingEvents/)
+    assert.match(src, /📅 Upcoming events \(next 7 days\)/)
+    assert.match(src, /lines\.slice\(0, 5\)/)
+    assert.match(src, /…and \$\{lines\.length - shown\.length\} more/)
+    assert.match(src, /line\.branchName/)
+  })
+
+  it('migration 0222 adds telegram_bot_chats and webhook/commands exist', () => {
+    assert.ok(
+      existsSync(
+        path.join(
+          root,
+          'services/directus/schema/migrations/20261219_0222_telegram_bot_chats.sql',
+        ),
+      ),
+    )
+    assert.ok(existsSync(path.join(root, 'tests/db/167_telegram_bot_chats.sql')))
+    const bot = read('apps/web/server/utils/telegram-bot.ts')
+    assert.match(bot, /telegramWebhookSecret/)
+    assert.match(bot, /verifyTelegramInitData/)
+    for (const cmd of [
+      "'report'",
+      "'weekly'",
+      "'events'",
+      "'attendance'",
+      "'tasks'",
+      "'app'",
+    ]) {
+      assert.match(bot, new RegExp(cmd))
+    }
+    const webhook = read('apps/web/server/api/telegram/webhook.post.ts')
+    assert.match(webhook, /x-telegram-bot-api-secret-token/)
+    assert.match(webhook, /handleTelegramUpdate/)
+    const mini = read('apps/web/server/api/telegram/mini.get.ts')
+    assert.match(mini, /verifyTelegramInitData/)
+    assert.match(mini, /attendance/)
+    assert.match(mini, /events/)
+    assert.match(mini, /youth_monthly_reports/)
+    assert.ok(existsSync(path.join(root, 'apps/web/pages/telegram/app.vue')))
+    const guard = read('apps/web/middleware/auth.global.ts')
+    assert.match(guard, /'\/telegram\/app'/)
+    const updates = read('apps/web/server/api/admin/telegram-updates.get.ts')
+    assert.match(updates, /telegram_bot_chats/)
+  })
+
+  it('task, transfer, leave and purse actions push immediate Telegram notices', () => {
+    const notify = read('apps/web/server/utils/telegram-notify.ts')
+    assert.match(notify, /notifyTelegramScope/)
+    assert.match(notify, /notifyTelegramPeople/)
+    assert.match(notify, /notifyTelegramUser/)
+    for (const rel of [
+      'apps/web/server/api/tasks/index.post.ts',
+      'apps/web/server/api/tasks/from-template.post.ts',
+      'apps/web/server/api/transfers/index.post.ts',
+      'apps/web/server/api/transfers/[id].patch.ts',
+      'apps/web/server/api/leave-requests/index.post.ts',
+      'apps/web/server/api/leave-requests/[id].patch.ts',
+      'apps/web/server/api/youth/purse/transactions.post.ts',
+    ]) {
+      assert.match(read(rel), /telegram-notify/, rel)
+    }
+  })
+})

@@ -9,6 +9,7 @@ export interface TelegramReportRecipient {
   scopeLabel: string
   branchIds: string[] | null
   source: 'profile' | 'env'
+  personId: string | null
 }
 
 interface PersonRow {
@@ -126,6 +127,7 @@ export async function loadTelegramRecipients(
           scopeLabel: `${areaName} (Area)`,
           branchIds: branchIdsForArea(areaId),
           source: 'profile',
+          personId,
         })
         used.add(chatId)
         continue
@@ -143,6 +145,7 @@ export async function loadTelegramRecipients(
           scopeLabel: `${zoneName} (Zone)`,
           branchIds: branchIdsForZone(zoneId),
           source: 'profile',
+          personId,
         })
         used.add(chatId)
         continue
@@ -162,6 +165,7 @@ export async function loadTelegramRecipients(
           scopeLabel: `${branchName} (Branch)`,
           branchIds: [branchId],
           source: 'profile',
+          personId,
         })
         used.add(chatId)
       }
@@ -181,6 +185,7 @@ export async function loadTelegramRecipients(
       scopeLabel: 'All branches',
       branchIds: null,
       source: 'env',
+      personId: null,
     })
   }
   return recipients

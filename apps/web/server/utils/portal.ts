@@ -119,12 +119,13 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     }
   }
 
-  // A zone admin holds a zone grant, not a branch list (data-model-expansion
-  // §8.5/§11). Expand the zone set to its branches so every existing
-  // branch-scoped helper and Directus filter keeps working, and so the
-  // fail-closed rule below sees real values. One read of `branches`, bounded
-  // by the explicit zone grant.
-  if (!isArea && branchIds.length === 0 && zoneIds.length > 0) {
+  // A zone grant is a hierarchy scope, not a single branch (data-model-
+  // expansion §8.5/§11). Expand every granted zone to its branches and merge
+  // them with any home-branch scope, so branch-row collections (people,
+  // youth profiles, tasks…) include every branch under the zone. Previously
+  // this only ran when branchIds was empty, so a zone added while a home
+  // branch remained linked returned only the zone's own rows.
+  if (!isArea && zoneIds.length > 0) {
     const rows = await directusFetch<{ data: Array<{ id: string }> }>(
       event,
       '/items/branches',
@@ -136,8 +137,11 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
           filter: { zone: { _in: zoneIds } },
         },
       },
-    )
-    branchIds.push(...rows.data.map((row) => row.id))
+    ).catch(() => ({ data: [] as Array<{ id: string }> }))
+    for (const row of rows.data) {
+      const id = String(row.id)
+      if (!branchIds.includes(id)) branchIds.push(id)
+    }
   }
 
   // An area-scoped custom/module role (area youth officer, area module

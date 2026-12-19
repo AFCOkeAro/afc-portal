@@ -77,6 +77,9 @@ services:
       ACCESS_TOKEN_TTL: "60m"
       REFRESH_TOKEN_TTL: "30d"
       RATE_LIMITER_ENABLED: "true"
+      # Bursty dashboard/first-load reads can exceed the 50-point default;
+      # keep the limiter on with headroom so staff do not need refreshes.
+      RATE_LIMITER_POINTS: "500"
       TELEMETRY: "false"
       EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-smtp}
       EMAIL_FROM: ${EMAIL_FROM:-events@afcokearo.org}

@@ -9,6 +9,7 @@ import {
   throwValidation,
 } from '../../utils/portal'
 import { logScopedQuery, writeOfficeAudit } from '../../utils/office'
+import { notifyTelegramScope, telegramPortalLink } from '../../utils/telegram-notify'
 
 /**
  * POST /api/leave-requests — file a leave request (AFC-1058 cutover over
@@ -108,5 +109,15 @@ export default defineEventHandler(async (event) => {
     created_at: now,
   })
   logScopedQuery(scope, 'leave-requests.create', { id: String(created.id) })
+  void notifyTelegramScope(event, {
+    branchIds: [branch],
+    extraPersonIds: [form.requester_person, scope.session.user.personId],
+    text: [
+      '📝 New leave request — awaiting approval',
+      `Requester: ${scope.session.user.firstName || scope.session.user.email}`,
+      `Dates: ${form.start_date} to ${form.end_date} (${form.leave_type})`,
+      `Open: ${telegramPortalLink(event, '/leave')}`,
+    ].join('\n'),
+  }).catch(() => undefined)
   return { data: { ...created, id: String(created.id) } }
 })
