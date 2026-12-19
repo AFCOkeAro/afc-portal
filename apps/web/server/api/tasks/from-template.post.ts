@@ -12,6 +12,10 @@ import {
   throwValidation,
 } from '../../utils/portal'
 import { officeZoneScope, writeOfficeAudit } from '../../utils/office'
+import {
+  notifyTelegramPersonOrUser,
+  telegramPortalLink,
+} from '../../utils/telegram-notify'
 
 /**
  * POST /api/tasks/from-template — apply a recurring checklist template
@@ -124,6 +128,23 @@ export default defineEventHandler(async (event) => {
     actor_user: scope.session.user.id,
     created_at: now,
   })
+
+  if (ids.length > 0) {
+    const assigneePerson = form.assignee_person ?? null
+    const assigneeUser = form.assignee_user ?? scope.session.user.id
+    void notifyTelegramPersonOrUser(
+      event,
+      { personId: assigneePerson, userId: assigneeUser },
+      [
+        `📋 ${ids.length} new task${ids.length === 1 ? '' : 's'} from template: ${template.label}`,
+        ...steps
+          .slice(0, 4)
+          .map((step) => `• ${step.title} — due ${step.due_date ?? '—'}`),
+        ...(steps.length > 4 ? [`…and ${steps.length - 4} more`] : []),
+        `Open: ${telegramPortalLink(event, '/tasks')}`,
+      ].join('\n'),
+    ).catch(() => undefined)
+  }
 
   return { data: { created: ids.length, ids } }
 })

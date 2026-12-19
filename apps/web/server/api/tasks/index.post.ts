@@ -8,6 +8,10 @@ import {
   throwValidation,
 } from '../../utils/portal'
 import { writeOfficeAudit } from '../../utils/office'
+import {
+  notifyTelegramPersonOrUser,
+  telegramPortalLink,
+} from '../../utils/telegram-notify'
 
 /** POST /api/tasks — create a task with assignee, due date, status (US-E3 AC1). */
 export default defineEventHandler(async (event) => {
@@ -52,6 +56,20 @@ export default defineEventHandler(async (event) => {
     actor_user: scope.session.user.id,
     created_at: now,
   })
+
+  void notifyTelegramPersonOrUser(
+    event,
+    {
+      personId: form.assignee_person ?? null,
+      userId: form.assignee_user ?? null,
+    },
+    [
+      '📋 New task assigned',
+      form.title,
+      `Due: ${form.due_date ?? 'no due date'} · Priority: ${form.priority}`,
+      `Open: ${telegramPortalLink(event, `/tasks/${String(created.id)}`)}`,
+    ].join('\n'),
+  ).catch(() => undefined)
 
   return { data: { ...created, id: String(created.id) } }
 })

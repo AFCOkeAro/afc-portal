@@ -1,0 +1,678 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import type { H3Event } from 'h3'
+import { directusFetch } from './directus'
+import { directusAdminToken } from './directus-admin'
+import {
+  buildPastorReport,
+  renderPastorReport,
+  type PastorReportKind,
+} from './pastor-report'
+import {
+  loadTelegramRecipients,
+  type TelegramReportRecipient,
+} from './telegram-recipients'
+import { splitForTelegram, telegramConfigFromRuntime } from './telegram'
+
+export interface TelegramBotChat {
+  id: string
+  type?: string
+  title?: string
+  username?: string
+  first_name?: string
+  last_name?: string
+}
+
+export interface TelegramBotUpdate {
+  update_id?: number
+  message?: {
+    chat?: TelegramBotChat
+    from?: TelegramBotChat
+    text?: string
+  }
+}
+
+export interface TelegramBotReply {
+  ok: boolean
+  error?: string
+}
+
+export async function telegramBotServerToken(event: H3Event): Promise<string> {
+  const server = String(useRuntimeConfig(event).directusServerToken ?? '')
+  if (server) return server
+  return directusAdminToken(event).catch(() => '')
+}
+
+export function telegramSiteUrl(event: H3Event): string {
+  const config = useRuntimeConfig(event)
+  return String(
+    config.public?.siteUrl ?? config.siteUrl ?? process.env.NUXT_PUBLIC_SITE_URL ?? '',
+  )
+    .trim()
+    .replace(/\/+$/, '')
+}
+
+export function telegramWebhookSecret(token: string, sessionSecret: string): string {
+  return createHash('sha256').update(`${token}:${sessionSecret}`).digest('hex')
+}
+
+export async function telegramBotApi(
+  token: string,
+  method: string,
+  body: Record<string, unknown>,
+): Promise<{ ok: boolean; result?: unknown; description?: string }> {
+  if (!token) return { ok: false, description: 'Telegram bot token is not configured' }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const parsed = (await res.json().catch(() => null)) as {
+      ok?: boolean
+      result?: unknown
+      description?: string
+    } | null
+    return {
+      ok: Boolean(parsed?.ok && res.ok),
+      result: parsed?.result,
+      description: parsed?.description,
+    }
+  } catch (cause) {
+    return {
+      ok: false,
+      description: cause instanceof Error ? cause.message : String(cause),
+    }
+  }
+}
+
+export async function sendTelegramChatMessage(
+  token: string,
+  chatId: string,
+  text: string,
+  extra: Record<string, unknown> = {},
+): Promise<TelegramBotReply> {
+  const chunks = splitForTelegram(text)
+  try {
+    for (let index = 0; index < chunks.length; index += 1) {
+      const isLast = index === chunks.length - 1
+      const result = await telegramBotApi(token, 'sendMessage', {
+        chat_id: chatId,
+        text: chunks[index],
+        ...(isLast ? extra : {}),
+      })
+      if (!result.ok) {
+        return { ok: false, error: result.description ?? 'Telegram rejected the message' }
+      }
+    }
+    return { ok: true }
+  } catch (cause) {
+    return {
+      ok: false,
+      error: cause instanceof Error ? cause.message : String(cause),
+    }
+  }
+}
+
+export function verifyTelegramInitData(
+  token: string,
+  initData: string,
+): {
+  ok: boolean
+  user?: { id: string; first_name?: string; last_name?: string; username?: string }
+  error?: string
+} {
+  if (!token || !initData) return { ok: false, error: 'Missing Telegram init data' }
+  const params = new URLSearchParams(initData)
+  const hash = params.get('hash')
+  if (!hash) return { ok: false, error: 'Missing Telegram hash' }
+  params.delete('hash')
+  const checkString = [...params.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}=${value}`)
+    .join('\n')
+  const secretKey = createHmac('sha256', 'WebAppData').update(token).digest()
+  const expected = createHmac('sha256', secretKey).update(checkString).digest('hex')
+  const a = Buffer.from(hash, 'hex')
+  const b = Buffer.from(expected, 'hex')
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    return { ok: false, error: 'Invalid Telegram signature' }
+  }
+  const authDate = Number(params.get('auth_date') ?? 0)
+  if (Number.isFinite(authDate) && authDate > 0) {
+    const ageMs = Date.now() - authDate * 1000
+    if (ageMs > 7 * 24 * 60 * 60 * 1000) {
+      return { ok: false, error: 'Telegram session expired' }
+    }
+  }
+  try {
+    const user = JSON.parse(params.get('user') ?? '{}') as {
+      id?: number | string
+      first_name?: string
+      last_name?: string
+      username?: string
+    }
+    if (user.id === undefined || user.id === null) {
+      return { ok: false, error: 'Telegram user missing' }
+    }
+    return {
+      ok: true,
+      user: {
+        id: String(user.id),
+        first_name: user.first_name,
+        last_name: user.last_name,
+        username: user.username,
+      },
+    }
+  } catch {
+    return { ok: false, error: 'Invalid Telegram user payload' }
+  }
+}
+
+/** Best-effort chat register write (used by the webhook for chat discovery). */
+export async function upsertTelegramBotChat(
+  event: H3Event,
+  chat: TelegramBotChat,
+  command: string,
+): Promise<void> {
+  const chatId = chat.id ? String(chat.id) : ''
+  if (!chatId) return
+  try {
+    const token = await telegramBotServerToken(event)
+    if (!token) return
+    const label =
+      chat.title ||
+      [chat.first_name, chat.last_name].filter(Boolean).join(' ').trim() ||
+      chat.username ||
+      'Telegram chat'
+    const now = new Date().toISOString()
+    const existing = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/telegram_bot_chats',
+      {
+        accessToken: token,
+        query: {
+          filter: { chat_id: { _eq: chatId } },
+          fields: 'id',
+          limit: 1,
+        },
+      },
+    )
+    const row = existing.data?.[0]
+    if (row) {
+      await directusFetch(event, `/items/telegram_bot_chats/${row.id}`, {
+        method: 'PATCH',
+        accessToken: token,
+        body: {
+          label,
+          username: chat.username ?? null,
+          last_command: command.slice(0, 80),
+          updated_at: now,
+        },
+      })
+    } else {
+      await directusFetch(event, '/items/telegram_bot_chats', {
+        method: 'POST',
+        accessToken: token,
+        body: {
+          chat_id: chatId,
+          label,
+          username: chat.username ?? null,
+          last_command: command.slice(0, 80),
+          created_at: now,
+          updated_at: now,
+        },
+      })
+    }
+  } catch {
+    // Chat discovery is best-effort; bot replies still work.
+  }
+}
+
+export async function resolveTelegramBotRecipient(
+  event: H3Event,
+  token: string,
+  chatId: string,
+): Promise<TelegramReportRecipient | null> {
+  try {
+    const recipients = await loadTelegramRecipients(event, token, {
+      token: '',
+      pastorChatIds: [],
+      chatId: '',
+    })
+    return recipients.find((row) => row.chatId === chatId) ?? null
+  } catch {
+    return null
+  }
+}
+
+function chatIdText(chatId: string, linked: boolean): string {
+  return [
+    linked
+      ? '✅ This chat is linked to a person profile.'
+      : 'ℹ️ This chat is not linked to a person profile yet.',
+    '',
+    'Your Telegram chat ID:',
+    chatId,
+    '',
+    'Copy that ID into the person profile in the portal under “Telegram pastor report”. An admin can also add it from Hardening → Find recent bot chats.',
+  ].join('\n')
+}
+
+export function telegramBotHelpText(chatId: string, siteUrl: string): string {
+  return [
+    '⛪ Apostolic Faith Church Portal bot',
+    '',
+    `Your chat ID: ${chatId}`,
+    '',
+    'Commands:',
+    '/id — show your Telegram chat ID to copy into your profile',
+    '/report — send today’s scoped pastor report',
+    '/weekly — send the weekly (next 7 days) report',
+    '/events — upcoming events in your scope',
+    '/attendance — recent attendance summary for your scope',
+    '/tasks — open tasks assigned to you',
+    '/app — open the portal mini app',
+    '/help — show this list',
+    '',
+    'Link this chat on your person profile first so the bot knows your branch,',
+    'zone or area scope.',
+    ...(siteUrl ? [`Portal: ${siteUrl}`] : []),
+  ].join('\n')
+}
+
+function fmtBotDateTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleDateString('en-NG', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Africa/Lagos',
+  })
+}
+
+function fmtBotDate(iso: string): string {
+  const date = new Date(`${iso}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleDateString('en-NG', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Africa/Lagos',
+  })
+}
+
+/** Attendance summary shared by the bot and the mini app. */
+export async function loadBotAttendance(
+  event: H3Event,
+  token: string,
+  branchIds: string[] | null,
+): Promise<{
+  recent: Array<{
+    id: string
+    date: string
+    title: string
+    headcount: number
+    sessionType: string
+  }>
+  last7Total: number
+  last7Sessions: number
+  average28: number | null
+  sessions28: number
+}> {
+  const now = new Date()
+  const since = new Date(now.getTime() - 27 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10)
+  const weekAgo = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10)
+  if (branchIds && branchIds.length === 0) {
+    return {
+      recent: [],
+      last7Total: 0,
+      last7Sessions: 0,
+      average28: null,
+      sessions28: 0,
+    }
+  }
+  try {
+    const res = await directusFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/attendance_sessions',
+      {
+        accessToken: token,
+        query: {
+          filter: {
+            _and: [
+              { session_date: { _gte: since } },
+              { held: { _eq: true } },
+              ...(branchIds ? [{ branch: { _in: branchIds } }] : []),
+            ],
+          },
+          fields: 'id,branch,session_date,session_name,session_type,headcount_total',
+          sort: '-session_date',
+          limit: 200,
+        },
+      },
+    )
+    const rows = (res.data ?? []).map((row) => ({
+      id: String(row.id),
+      date: String(row.session_date ?? '').slice(0, 10),
+      title: String(row.session_name ?? row.session_type ?? 'Service'),
+      headcount: Number(row.headcount_total ?? 0),
+      sessionType: String(row.session_type ?? ''),
+    }))
+    const week = rows.filter((row) => row.date >= weekAgo)
+    const total28 = rows.reduce((sum, row) => sum + row.headcount, 0)
+    return {
+      recent: rows.slice(0, 8),
+      last7Total: week.reduce((sum, row) => sum + row.headcount, 0),
+      last7Sessions: week.length,
+      average28: rows.length > 0 ? Math.round((total28 / rows.length) * 10) / 10 : null,
+      sessions28: rows.length,
+    }
+  } catch {
+    return {
+      recent: [],
+      last7Total: 0,
+      last7Sessions: 0,
+      average28: null,
+      sessions28: 0,
+    }
+  }
+}
+
+export async function loadBotUpcomingEvents(
+  event: H3Event,
+  token: string,
+  branchIds: string[] | null,
+  days = 30,
+  limit = 8,
+): Promise<
+  Array<{
+    id: string
+    title: string
+    startAt: string
+    location: string | null
+    branchName: string | null
+  }>
+> {
+  if (branchIds && branchIds.length === 0) return []
+  const nowIso = new Date().toISOString()
+  const endIso = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+  try {
+    const [eventsRes, branchesRes] = await Promise.all([
+      directusFetch<{ data: Array<Record<string, unknown>> }>(event, '/items/events', {
+        accessToken: token,
+        query: {
+          filter: {
+            _and: [
+              { status: { _eq: 'published' } },
+              { start_at: { _gte: nowIso, _lte: endIso } },
+              ...(branchIds
+                ? [
+                    {
+                      _or: [{ branch: { _in: branchIds } }, { branch: { _null: true } }],
+                    },
+                  ]
+                : []),
+            ],
+          },
+          fields: 'id,title,start_at,location,address,branch',
+          sort: 'start_at',
+          limit,
+        },
+      }),
+      directusFetch<{ data: Array<{ id: string; name: string }> }>(
+        event,
+        '/items/branches',
+        { accessToken: token, query: { fields: 'id,name', limit: -1 } },
+      ).catch(() => ({ data: [] as Array<{ id: string; name: string }> })),
+    ])
+    const names = new Map(
+      (branchesRes.data ?? []).map((row) => [String(row.id), String(row.name ?? '')]),
+    )
+    return (eventsRes.data ?? []).map((row) => {
+      const branchId = row.branch ? String(row.branch) : null
+      return {
+        id: String(row.id),
+        title: String(row.title ?? 'Untitled event'),
+        startAt: String(row.start_at ?? ''),
+        location:
+          (row.location as string | null) ?? (row.address as string | null) ?? null,
+        branchName: branchId ? (names.get(branchId) ?? null) : 'All branches',
+      }
+    })
+  } catch {
+    return []
+  }
+}
+
+async function attendanceText(
+  event: H3Event,
+  token: string,
+  recipient: TelegramReportRecipient,
+): Promise<string> {
+  const data = await loadBotAttendance(event, token, recipient.branchIds)
+  const lines = [
+    '📊 Attendance summary',
+    `📍 ${recipient.scopeLabel}`,
+    '',
+    `Last 7 days: ${data.last7Total} across ${data.last7Sessions} session${data.last7Sessions === 1 ? '' : 's'}`,
+    `4-week average: ${
+      data.average28 === null
+        ? 'unavailable'
+        : `${data.average28} over ${data.sessions28} session${data.sessions28 === 1 ? '' : 's'}`
+    }`,
+  ]
+  if (data.recent.length > 0) {
+    lines.push('', 'Recent sessions:')
+    for (const row of data.recent.slice(0, 6)) {
+      lines.push(`• ${fmtBotDate(row.date)} — ${row.title}: ${row.headcount}`)
+    }
+  }
+  return lines.join('\n')
+}
+
+async function eventsText(
+  event: H3Event,
+  token: string,
+  recipient: TelegramReportRecipient,
+): Promise<string> {
+  const events = await loadBotUpcomingEvents(event, token, recipient.branchIds, 30, 10)
+  const lines = ['📅 Upcoming events (next 30 days)', `📍 ${recipient.scopeLabel}`, '']
+  if (events.length === 0) {
+    lines.push('No published events scheduled in your scope.')
+  } else {
+    for (const row of events) {
+      const meta = [row.location, row.branchName].filter(Boolean).join(' · ')
+      lines.push(
+        `• ${fmtBotDateTime(row.startAt)} — ${row.title}${meta ? ` (${meta})` : ''}`,
+      )
+    }
+  }
+  return lines.join('\n')
+}
+
+async function tasksText(
+  event: H3Event,
+  token: string,
+  recipient: TelegramReportRecipient,
+): Promise<string> {
+  if (!recipient.personId) {
+    return 'Your profile is not linked to a person record yet, so I cannot list tasks. Ask the church office to link your staff login person.'
+  }
+  try {
+    const users = await directusFetch<{ data: Array<{ id: string }> }>(event, '/users', {
+      accessToken: token,
+      query: {
+        filter: { person: { _eq: recipient.personId } },
+        fields: 'id',
+        limit: 20,
+      },
+    })
+    const userIds = (users.data ?? []).map((row) => String(row.id))
+    const or: Array<Record<string, unknown>> = [
+      { assignee_person: { _eq: recipient.personId } },
+    ]
+    if (userIds.length > 0) or.push({ assignee_user: { _in: userIds } })
+    const res = await directusFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/tasks',
+      {
+        accessToken: token,
+        query: {
+          filter: {
+            _and: [{ status: { _nin: ['done', 'cancelled'] } }, { _or: or }],
+          },
+          fields: 'id,title,due_date,status,priority,branch',
+          sort: 'due_date',
+          limit: 10,
+        },
+      },
+    )
+    const rows = res.data ?? []
+    const lines = ['📋 Open tasks assigned to you', '']
+    if (rows.length === 0) lines.push('No open tasks assigned to you. 🎉')
+    else {
+      for (const row of rows) {
+        lines.push(
+          `• ${String(row.title ?? 'Task')} — due ${row.due_date ? String(row.due_date) : 'no date'} · ${String(row.status ?? 'todo')} · ${String(row.priority ?? 'normal')}`,
+        )
+      }
+    }
+    return lines.join('\n')
+  } catch {
+    return 'Could not load tasks right now. Try again shortly.'
+  }
+}
+
+export async function handleTelegramMessage(
+  event: H3Event,
+  token: string,
+  chatId: string,
+  text: string,
+): Promise<void> {
+  const siteUrl = telegramSiteUrl(event)
+  const trimmed = text.trim()
+  const first = trimmed.split(/\s+/)[0] ?? ''
+  const command = first.startsWith('/') ? first.slice(1).split('@')[0]!.toLowerCase() : ''
+  const serverToken = await telegramBotServerToken(event)
+  const recipient = serverToken
+    ? await resolveTelegramBotRecipient(event, serverToken, chatId)
+    : null
+  const linked = Boolean(recipient)
+
+  if (command === 'start' || command === 'id' || command === 'chatid') {
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      [
+        '👋 Welcome to the Apostolic Faith Church Portal bot.',
+        '',
+        chatIdText(chatId, linked),
+        '',
+        'Send /help to see all commands.',
+      ].join('\n'),
+    )
+    return
+  }
+  if (command === 'help' || command === '') {
+    await sendTelegramChatMessage(token, chatId, telegramBotHelpText(chatId, siteUrl))
+    return
+  }
+  if (command === 'app') {
+    const appUrl = siteUrl ? `${siteUrl}/telegram/app` : ''
+    if (!appUrl) {
+      await sendTelegramChatMessage(token, chatId, chatIdText(chatId, linked))
+      return
+    }
+    const result = await sendTelegramChatMessage(
+      token,
+      chatId,
+      linked
+        ? '📱 Open the portal mini app for weekly attendance, upcoming events and reports.'
+        : chatIdText(chatId, linked),
+      {
+        reply_markup: {
+          inline_keyboard: [[{ text: 'Open portal mini app', web_app: { url: appUrl } }]],
+        },
+      },
+    )
+    if (!result.ok) {
+      await sendTelegramChatMessage(token, chatId, `Open the mini app: ${appUrl}`)
+    }
+    return
+  }
+  if (!recipient) {
+    await sendTelegramChatMessage(token, chatId, chatIdText(chatId, false))
+    return
+  }
+  if (command === 'report' || command === 'weekly') {
+    const kind: PastorReportKind = command === 'weekly' ? 'weekly' : 'daily'
+    const report = await buildPastorReport(event, serverToken, kind, new Date(), {
+      branchIds: recipient.branchIds,
+      label: recipient.scopeLabel,
+    }).catch(() => null)
+    if (!report) {
+      await sendTelegramChatMessage(
+        token,
+        chatId,
+        'Could not build the report right now.',
+      )
+      return
+    }
+    await sendTelegramChatMessage(token, chatId, renderPastorReport(report))
+    return
+  }
+  if (command === 'events') {
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      await eventsText(event, serverToken, recipient),
+    )
+    return
+  }
+  if (command === 'attendance') {
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      await attendanceText(event, serverToken, recipient),
+    )
+    return
+  }
+  if (command === 'tasks') {
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      await tasksText(event, serverToken, recipient),
+    )
+    return
+  }
+  await sendTelegramChatMessage(
+    token,
+    chatId,
+    [`Unknown command: /${command}`, '', telegramBotHelpText(chatId, siteUrl)].join('\n'),
+  )
+}
+
+export async function handleTelegramUpdate(
+  event: H3Event,
+  update: TelegramBotUpdate,
+): Promise<void> {
+  const message = update.message
+  const chat = message?.chat
+  if (!chat?.id) return
+  const chatId = String(chat.id)
+  const text = String(message?.text ?? '').trim()
+  const first = text.split(/\s+/)[0] ?? ''
+  await upsertTelegramBotChat(event, chat, first || '(message)')
+  if (!text) return
+  const config = useRuntimeConfig(event)
+  const cfg = telegramConfigFromRuntime(config)
+  if (!cfg.token) return
+  await handleTelegramMessage(event, cfg.token, chatId, text)
+}

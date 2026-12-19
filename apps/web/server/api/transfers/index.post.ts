@@ -7,6 +7,9 @@ import {
   throwValidation,
 } from '../../utils/portal'
 import { writeOfficeAudit } from '../../utils/office'
+import { directusFetch } from '../../utils/directus'
+import { notifyTelegramScope, telegramPortalLink } from '../../utils/telegram-notify'
+import { telegramBotServerToken } from '../../utils/telegram-bot'
 
 /**
  * POST /api/transfers — record a branch transfer (US-E4 AC1).
@@ -74,6 +77,48 @@ export default defineEventHandler(async (event) => {
     actor_user: scope.session.user.id,
     created_at: now,
   })
+
+  void (async () => {
+    try {
+      const token = await telegramBotServerToken(event)
+      if (!token) return
+      const person = await directusFetch<{
+        data: { first_name?: string | null; last_name?: string | null } | null
+      }>(event, `/items/people/${form.person}`, {
+        accessToken: token,
+        query: { fields: 'first_name,last_name' },
+      }).then((res) => res.data)
+      const personName =
+        [person?.first_name, person?.last_name].filter(Boolean).join(' ').trim() ||
+        'A member'
+      const branchIds = [form.from_branch, form.to_branch ?? null]
+      const branchName = async (id: string | null | undefined) => {
+        if (!id) return form.other_branch || 'Outside area'
+        const row = await directusFetch<{ data: { name?: string | null } | null }>(
+          event,
+          `/items/branches/${id}`,
+          { accessToken: token, query: { fields: 'name' } },
+        ).catch(() => ({ data: null }))
+        return row.data?.name ?? 'Branch'
+      }
+      const [fromName, toName] = await Promise.all([
+        branchName(form.from_branch),
+        branchName(form.to_branch),
+      ])
+      await notifyTelegramScope(event, {
+        branchIds,
+        text: [
+          '🔄 New transfer request — awaiting approval',
+          `Member: ${personName}`,
+          `From: ${fromName}`,
+          `To: ${toName}`,
+          `Open: ${telegramPortalLink(event, '/transfers')}`,
+        ].join('\n'),
+      })
+    } catch {
+      // Notifications are best-effort.
+    }
+  })().catch(() => undefined)
 
   return { data: { ...created, id: String(created.id) } }
 })

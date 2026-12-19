@@ -124,6 +124,9 @@ services:
       EMAIL_SMTP_PASSWORD: ${EMAIL_SMTP_PASSWORD}
       EMAIL_SMTP_SECURE: ${EMAIL_SMTP_SECURE:-true}
       RATE_LIMITER_ENABLED: 'true'
+      # Bursty dashboard/first-load reads can exceed the 50-point default;
+      # keep the limiter on with headroom so staff do not need refreshes.
+      RATE_LIMITER_POINTS: '500'
     # AFC-1299: the web service depends_on directus with
     # condition: service_healthy, but this service had no healthcheck, so
     # `docker compose up web` failed with "dependency failed to start:

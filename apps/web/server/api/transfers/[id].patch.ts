@@ -7,6 +7,7 @@ import {
   updateItem,
 } from '../../utils/portal'
 import { transferScope, writeOfficeAudit } from '../../utils/office'
+import { notifyTelegramUser, telegramPortalLink } from '../../utils/telegram-notify'
 
 /**
  * PATCH /api/transfers/:id { status } — lifecycle move (US-E4 AC1).
@@ -65,6 +66,17 @@ export default defineEventHandler(async (event) => {
     actor_user: scope.session.user.id,
     created_at: now,
   })
+
+  if (['approved', 'rejected', 'completed'].includes(parsed.data.status)) {
+    void notifyTelegramUser(
+      event,
+      row.requested_by ? String(row.requested_by) : null,
+      [
+        `🔄 Transfer request ${parsed.data.status}`,
+        `Open: ${telegramPortalLink(event, '/transfers')}`,
+      ].join('\n'),
+    ).catch(() => undefined)
+  }
 
   return { data: updated }
 })

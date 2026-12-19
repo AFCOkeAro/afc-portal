@@ -1,5 +1,7 @@
 import type { H3Event } from 'h3'
 import { AFCF_PORTAL_URL } from '@afc/shared'
+import { directusFetch } from './directus'
+import { directusAdminToken } from './directus-admin'
 import {
   branchNames,
   listItems,
@@ -88,15 +90,21 @@ export async function resolvePeopleMap(
     'phone',
   ])
   if (!fields.includes('id')) fields.unshift('id')
+  const serverToken = String(useRuntimeConfig(event).directusServerToken ?? '')
+  const lookupToken =
+    serverToken || (await directusAdminToken(event).catch(() => '')) || scope.token
   for (let i = 0; i < unique.length; i += 100) {
     const chunk = unique.slice(i, i + 100)
     try {
-      const res = await listItems<Record<string, unknown>>(event, scope, 'people', {
-        filter: { id: { _in: chunk } },
-        fields,
-        limit: 100,
-      })
-      for (const row of res.data) {
+      const res = await directusFetch<{ data: Array<Record<string, unknown>> }>(
+        event,
+        '/items/people',
+        {
+          accessToken: lookupToken,
+          query: { filter: { id: { _in: chunk } }, fields: fields.join(','), limit: 100 },
+        },
+      )
+      for (const row of res.data ?? []) {
         const first = typeof row.first_name === 'string' ? row.first_name.trim() : ''
         const preferred =
           typeof row.preferred_name === 'string' ? row.preferred_name.trim() : ''

@@ -46,6 +46,8 @@ const PUBLIC_ROUTES = [
   // AFC-1454: the staff entrance lives beside the member default.
   '/staff/login',
   '/staff/forgot',
+  // Telegram mini app: authenticated by Telegram Web App initData, not a cookie.
+  '/telegram/app',
   '/member/login',
   '/member/forgot',
   '/member/reset',
