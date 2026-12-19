@@ -415,6 +415,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Weekly attendance',
+    to: '/attendance/weekly',
+    icon: 'i-lucide-clipboard-list',
+    requires: ['attendance_sheets', 'read'],
+    group: 'worship',
+    inSidebar: true,
+  },
+  {
     // Bulk entry + individual mapping (AFC-671); reports live on the page.
     label: 'Blessings',
     to: '/blessings',

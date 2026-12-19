@@ -264,7 +264,15 @@
     "tests/db/168_telegram_chat_link_state.sql",
     "apps/web/server/utils/member-mail.ts",
     "services/directus/schema/migrations/20261219_0224_telegram_user_link.sql",
-    "tests/db/169_telegram_user_link.sql"
+    "tests/db/169_telegram_user_link.sql",
+    "apps/web/server/api/cron/daily-reminders.post.ts",
+    "scripts/ops/afc-daily-reminder-cron.sh",
+    "apps/web/pages/attendance/weekly/index.vue",
+    "apps/web/server/api/attendance/sheets/history.get.ts",
+    "apps/web/server/api/attendance/sheets/index.put.ts",
+    "apps/web/server/api/member/me.get.ts",
+    "apps/web/types/member-profile.ts",
+    "apps/web/pages/member/index.vue"
   ],
   "scopeOfTheClaim": "R1 only: authorship of the compliance-path migration below (0148 widens the people_departments role check to the shared enum member/leader/assistant/treasurer/secretary). Correctness is for CI (R4) and the board review named in the commit trailer (R2). A companion code change in the same commit fixes the profile filter intersection, conference/AVS table scoping, compare-year windows and the people-summary households BSC-filter 403; those paths are not compliance paths and are not claimed here. Also covers 0149 (Sunday School class placement fields + weekly registers/attendance collections with scoped policy rows).",
   "whatTheChangeActuallyDoes": "0148 drops people_departments_role_check and re-adds it including treasurer and secretary, matching DEPARTMENT_MEMBER_ROLES in @afc/shared which the departments UI already offered. Verified on prod and staging: constraint definition updated and a treasurer assignment succeeds inside a rolled-back transaction.",

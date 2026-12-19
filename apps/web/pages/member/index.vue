@@ -97,6 +97,13 @@ function formatDate(value: string | null): string {
 function statusLabel(value: string | null): string {
   return value ? value.replace(/_/g, ' ') : 'Pending'
 }
+
+function labelValue(value: string | null | undefined): string {
+  return value ? value.replace(/_/g, ' ') : '—'
+}
+function youthName(milestone: { milestone_type: string | null }): string {
+  return labelValue(milestone.milestone_type)
+}
 </script>
 
 <template>
@@ -171,6 +178,124 @@ function statusLabel(value: string | null): string {
             <dd class="mt-1 truncate text-sm font-mono">{{ data.profile.id }}</dd>
           </div>
         </dl>
+      </UCard>
+
+      <UCard v-if="data.youth_profile">
+        <template #header>
+          <div>
+            <h2 class="text-base font-semibold">Youth details</h2>
+            <p class="mt-1 text-sm text-gray-500">
+              Your youth profile, milestones and previous branches.
+            </p>
+          </div>
+        </template>
+        <dl class="grid gap-4 sm:grid-cols-3 text-sm">
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Education
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.education_level) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Institution
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.institution || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Course
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.course || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Study level
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.study_level) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Secondary class
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.secondary_class || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Secondary department
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.secondary_department || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Candidate status
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.candidate_status) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Employment
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.employment_status) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Profession
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.professional_status || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Entrepreneur
+            </dt>
+            <dd class="mt-1">{{ data.youth_profile.is_entrepreneur ? 'Yes' : 'No' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Youth leadership
+            </dt>
+            <dd class="mt-1">
+              {{ labelValue(data.youth_profile.youth_leadership_role) }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-xs font-medium uppercase tracking-wide text-gray-500">
+              Youth status
+            </dt>
+            <dd class="mt-1">{{ labelValue(data.youth_profile.status) }}</dd>
+          </div>
+        </dl>
+        <div v-if="data.youth_profile.milestones.length > 0" class="mt-6">
+          <h3 class="text-sm font-semibold">Milestones</h3>
+          <ul class="mt-2 space-y-2 text-sm">
+            <li v-for="milestone in data.youth_profile.milestones" :key="milestone.id">
+              <span class="font-medium">{{ youthName(milestone) }}</span>
+              <span class="text-gray-500">
+                ·
+                {{
+                  milestone.milestone_date
+                    ? formatDate(milestone.milestone_date)
+                    : milestone.milestone_year || '—'
+                }}
+              </span>
+              <p v-if="milestone.notes" class="text-xs text-gray-500">
+                {{ milestone.notes }}
+              </p>
+            </li>
+          </ul>
+        </div>
+        <div v-if="data.youth_profile.previous_branches.length > 0" class="mt-6">
+          <h3 class="text-sm font-semibold">Previous branches</h3>
+          <ul class="mt-2 space-y-2 text-sm">
+            <li v-for="item in data.youth_profile.previous_branches" :key="item.id">
+              <span class="font-medium">{{ item.branch_name || 'Unknown branch' }}</span>
+              <span v-if="item.role" class="text-gray-500"> · {{ item.role }}</span>
+              <span class="text-gray-500">
+                · {{ item.from_year ?? '—' }}–{{ item.to_year ?? '—' }}
+              </span>
+            </li>
+          </ul>
+        </div>
       </UCard>
 
       <UCard v-if="data.open_events.length > 0">

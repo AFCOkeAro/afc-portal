@@ -9,6 +9,7 @@ import {
   PHOTO_MIME_TYPES,
   uploadPhotoFiles,
 } from '../../utils/photo-attachments'
+import { notifyBranchSubmission } from '../../utils/telegram-notify'
 
 const optional = (max: number) =>
   z
@@ -222,6 +223,12 @@ export default defineEventHandler(async (event) => {
         uploadedBy: null,
       })
     }
+    await notifyBranchSubmission(event, {
+      branchId: form.branch,
+      title: 'Church quarterly report submitted',
+      lines: [`Quarter: ${form.quarter}`],
+      path: '/churches/quarterly-reports',
+    }).catch(() => 0)
     return {
       data: {
         id: reportId,

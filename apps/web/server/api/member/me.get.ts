@@ -209,6 +209,83 @@ export default defineEventHandler(async (event) => {
     (row) => !registeredIds.has(row.id),
   )
 
+  const [youthRes, milestonesRes, previousRes] = await Promise.all([
+    directusFetch<{ data: Record<string, unknown> | null }>(
+      event,
+      '/items/youth_profiles',
+      {
+        accessToken: serverToken,
+        query: {
+          filter: { person: { _eq: personId } },
+          fields:
+            'id,education_level,institution,course,study_level,employment_status,professional_status,is_entrepreneur,youth_leadership_role,secondary_class,secondary_department,candidate_status,checklist,branch,status,updated_at',
+          limit: 1,
+        },
+      },
+    ).catch(() => ({ data: null })),
+    directusFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/person_milestones',
+      {
+        accessToken: serverToken,
+        query: {
+          filter: { person: { _eq: personId } },
+          fields: 'id,milestone_type,milestone_date,milestone_year,church,branch,notes',
+          sort: '-milestone_year,-milestone_date',
+          limit: 100,
+        },
+      },
+    ).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
+    directusFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/person_previous_branches',
+      {
+        accessToken: serverToken,
+        query: {
+          filter: { person: { _eq: personId } },
+          fields: 'id,branch_name,branch,role,from_year,to_year',
+          sort: '-from_year',
+          limit: 100,
+        },
+      },
+    ).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
+  ])
+  const youthRow = youthRes.data
+  const youthProfile = youthRow
+    ? {
+        id: String(youthRow.id),
+        education_level: (youthRow.education_level as string | null) ?? null,
+        institution: (youthRow.institution as string | null) ?? null,
+        course: (youthRow.course as string | null) ?? null,
+        study_level: (youthRow.study_level as string | null) ?? null,
+        employment_status: (youthRow.employment_status as string | null) ?? null,
+        professional_status: (youthRow.professional_status as string | null) ?? null,
+        is_entrepreneur: (youthRow.is_entrepreneur as boolean | null) ?? null,
+        youth_leadership_role: (youthRow.youth_leadership_role as string | null) ?? null,
+        secondary_class: (youthRow.secondary_class as string | null) ?? null,
+        secondary_department: (youthRow.secondary_department as string | null) ?? null,
+        candidate_status: (youthRow.candidate_status as string | null) ?? null,
+        checklist: youthRow.checklist ?? null,
+        status: (youthRow.status as string | null) ?? null,
+        updated_at: (youthRow.updated_at as string | null) ?? null,
+        milestones: (milestonesRes.data ?? []).map((row) => ({
+          id: String(row.id),
+          milestone_type: (row.milestone_type as string | null) ?? null,
+          milestone_date: (row.milestone_date as string | null) ?? null,
+          milestone_year: (row.milestone_year as number | null) ?? null,
+          church: (row.church as string | null) ?? null,
+          notes: (row.notes as string | null) ?? null,
+        })),
+        previous_branches: (previousRes.data ?? []).map((row) => ({
+          id: String(row.id),
+          branch_name: (row.branch_name as string | null) ?? null,
+          role: (row.role as string | null) ?? null,
+          from_year: (row.from_year as number | null) ?? null,
+          to_year: (row.to_year as number | null) ?? null,
+        })),
+      }
+    : null
+
   return {
     profile: {
       id: person.id,
@@ -252,6 +329,7 @@ export default defineEventHandler(async (event) => {
       end_at: row.end_at,
       location: row.location,
     })),
+    youth_profile: youthProfile,
     registrations: registrations.map((row) => {
       const eventRow = row.event ? eventsById.get(row.event) : undefined
       return {

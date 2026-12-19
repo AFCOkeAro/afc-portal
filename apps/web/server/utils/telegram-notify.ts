@@ -364,3 +364,154 @@ export async function notifyTelegramEventPublished(
     return 0
   }
 }
+
+export interface BranchSubmissionAudience {
+  branchName: string
+  zoneName: string | null
+  chatIds: string[]
+}
+
+/**
+ * Who gets a copy of a branch submission: the branch pastor, the zone leader,
+ * active zone/branch youth officers, and Telegram-linked zone-scope staff.
+ */
+export async function loadBranchSubmissionAudience(
+  event: H3Event,
+  token: string,
+  branchId: string,
+): Promise<BranchSubmissionAudience> {
+  const branchRes = await directusFetch<{
+    data: {
+      id: string
+      name?: string | null
+      zone?: string | null
+      pastor?: string | null
+    } | null
+  }>(event, `/items/branches/${branchId}`, {
+    accessToken: token,
+    query: { fields: 'id,name,zone,pastor' },
+  }).catch(() => ({ data: null }))
+  const branch = branchRes.data
+  if (!branch) return { branchName: 'Branch', zoneName: null, chatIds: [] }
+  const zoneId = branch.zone ? String(branch.zone) : null
+  const [zoneRes, officersRes] = await Promise.all([
+    zoneId
+      ? directusFetch<{
+          data: { id: string; name?: string | null; leader?: string | null } | null
+        }>(event, `/items/zones/${zoneId}`, {
+          accessToken: token,
+          query: { fields: 'id,name,leader' },
+        }).catch(() => ({ data: null }))
+      : Promise.resolve({
+          data: null as {
+            id: string
+            name?: string | null
+            leader?: string | null
+          } | null,
+        }),
+    directusFetch<{
+      data: Array<{
+        person?: string | null
+        scope_level?: string | null
+        zone?: string | null
+        branch?: string | null
+      }>
+    }>(event, '/items/youth_officers', {
+      accessToken: token,
+      query: {
+        filter: { status: { _eq: 'active' } },
+        fields: 'person,scope_level,zone,branch',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{
+        person?: string | null
+        scope_level?: string | null
+        zone?: string | null
+        branch?: string | null
+      }>,
+    })),
+  ])
+  const personIds = new Set<string>()
+  if (branch.pastor) personIds.add(String(branch.pastor))
+  if (zoneRes.data?.leader) personIds.add(String(zoneRes.data.leader))
+  for (const officer of officersRes.data ?? []) {
+    if (!officer.person) continue
+    if (
+      officer.scope_level === 'zone' &&
+      zoneId &&
+      String(officer.zone ?? '') === zoneId
+    ) {
+      personIds.add(String(officer.person))
+    } else if (
+      officer.scope_level === 'branch' &&
+      String(officer.branch ?? '') === branchId
+    ) {
+      personIds.add(String(officer.person))
+    }
+  }
+  const chatIds = new Set<string>()
+  if (personIds.size > 0) {
+    const ids = [...personIds]
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100)
+      const people = await directusFetch<{
+        data: Array<{ telegram_chat_id: string | null }>
+      }>(event, '/items/people', {
+        accessToken: token,
+        query: {
+          filter: { id: { _in: chunk }, telegram_chat_id: { _nnull: true } },
+          fields: 'telegram_chat_id',
+          limit: 100,
+        },
+      }).catch(() => ({ data: [] as Array<{ telegram_chat_id: string | null }> }))
+      for (const row of people.data ?? []) {
+        if (row.telegram_chat_id) chatIds.add(String(row.telegram_chat_id).trim())
+      }
+    }
+  }
+  const cfg = telegramConfigFromRuntime(useRuntimeConfig(event))
+  if (cfg.token) {
+    const recipients = await loadTelegramRecipients(event, token, cfg).catch(() => [])
+    for (const recipient of recipients) {
+      if (recipient.source !== 'profile') continue
+      if (!recipient.branchIds || !recipient.branchIds.includes(branchId)) continue
+      if (!/\(Zone\)$/.test(recipient.scopeLabel)) continue
+      chatIds.add(recipient.chatId)
+    }
+  }
+  return {
+    branchName: String(branch.name ?? 'Branch'),
+    zoneName: zoneRes.data?.name ? String(zoneRes.data.name) : null,
+    chatIds: [...chatIds],
+  }
+}
+
+/** Best-effort Telegram copy to the branch pastor and zonal leaders. */
+export async function notifyBranchSubmission(
+  event: H3Event,
+  input: {
+    branchId: string
+    title: string
+    lines?: string[]
+    path: string
+  },
+): Promise<number> {
+  try {
+    const token = await telegramBotServerToken(event)
+    if (!token) return 0
+    const audience = await loadBranchSubmissionAudience(event, token, input.branchId)
+    if (audience.chatIds.length === 0) return 0
+    const text = [
+      `📋 ${input.title}`,
+      `Branch: ${audience.branchName}${
+        audience.zoneName ? ` · ${audience.zoneName} Zone` : ''
+      }`,
+      ...(input.lines ?? []),
+      `Open: ${telegramPortalLink(event, input.path)}`,
+    ].join('\n')
+    return await sendToChatIds(event, audience.chatIds, text)
+  } catch {
+    return 0
+  }
+}
