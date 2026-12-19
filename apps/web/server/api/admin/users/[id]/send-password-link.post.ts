@@ -65,7 +65,7 @@ export default defineEventHandler(async (event) => {
         'Add an email address to this account before sending a password link',
     })
   }
-  let personId = user.person || user.member_person || null
+  const personId = user.person || user.member_person || null
   let firstName = user.first_name ?? ''
   if (personId) {
     const person = await directusFetch<{
