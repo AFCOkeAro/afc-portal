@@ -2,11 +2,11 @@
 /**
  * Minimal account settings (AFC-574).
  *
- * Read-only account section plus a Sign out action. No password change, no
- * profile editing, no new API routes — all explicitly out of scope. Branch
- * scope renders the IDs already exposed by `useAuth` (home branch,
- * multi-branch scope, area/zone when present) because no branch-name lookup
- * endpoint is in scope for this page.
+ * Account section plus a Sign out action. Staff linked to a person record
+ * get a shortcut to /member/profile, where the existing member self-service
+ * form updates their own church record. Branch scope renders the IDs already
+ * exposed by `useAuth` (home branch, multi-branch scope, area/zone when
+ * present) because no branch-name lookup endpoint is in scope for this page.
  */
 definePageMeta({ middleware: 'staff' })
 
@@ -38,13 +38,23 @@ const branchScope = computed<string>(() => {
   <div>
     <PageHeader
       title="Settings"
-      description="Account details for the signed-in session. Read-only."
+      description="Account details for the signed-in session."
     />
 
     <div class="space-y-6">
       <UCard>
         <template #header>
-          <h2 class="text-base font-semibold">Account</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-semibold">Account</h2>
+            <UButton
+              v-if="user?.personId"
+              size="sm"
+              variant="outline"
+              icon="i-lucide-id-card"
+              label="Update my church record"
+              to="/member/profile"
+            />
+          </div>
         </template>
 
         <dl class="grid gap-x-8 gap-y-4 sm:grid-cols-[160px_1fr]">

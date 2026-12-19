@@ -147,6 +147,11 @@ async function submit() {
         <NuxtLink to="/member/forgot" class="text-primary">Set your password</NuxtLink>
         — we email you a link.
       </p>
+      <p class="text-gray-500 dark:text-gray-400">
+        Existing record and need to update your details?
+        <NuxtLink to="/membership" class="text-primary">Use the membership form</NuxtLink>
+        — it updates your record and sets up your login.
+      </p>
       <p v-if="props.staffLink" class="text-gray-500 dark:text-gray-400">
         Church staff?
         <NuxtLink to="/staff/login" class="text-primary">Use the staff entrance</NuxtLink>

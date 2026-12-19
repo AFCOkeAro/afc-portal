@@ -46,7 +46,8 @@ import { directusFetch } from '../../../utils/directus'
 
 interface ResetTokenRow {
   id: string
-  person: string
+  person: string | null
+  directus_user?: string | null
   token_hash: string
   expires_at: string
   purpose?: string | null
@@ -121,7 +122,7 @@ export default defineEventHandler(async (event) => {
         accessToken: serverToken,
         query: {
           filter: JSON.stringify({ token_hash: { _eq: tokenHash } }),
-          fields: 'id,person,token_hash,expires_at,purpose',
+          fields: 'id,person,directus_user,token_hash,expires_at,purpose',
           limit: 1,
         },
       },
@@ -134,71 +135,130 @@ export default defineEventHandler(async (event) => {
     throwInvalidToken()
   }
 
-  // The person row, read fresh: the email on it is the account's email at
-  // claim time, and the names feed the created login.
-  let person: PersonRow | null
-  try {
-    const personResponse = await directusFetch<{ data: PersonRow }>(
-      event,
-      `/items/people/${encodeURIComponent(row.person)}`,
-      {
-        accessToken: serverToken,
-        query: { fields: 'id,first_name,last_name,email' },
-      },
-    )
-    person = personResponse.data ?? null
-  } catch {
-    person = null
-  }
-  if (!person || !person.email) throwInvalidToken()
-  const email = normalizeMemberEmail(person.email)
-
-  // 2. Staff-collision check, BEFORE the consume: refuse and touch nothing.
-  // The lookup mirrors ensureMemberUser (_icontains catches stored case,
-  // the exact normalized match is enforced in code).
-  let user: UserRow | null
-  try {
-    const users = await directusFetch<{ data: UserRow[] }>(event, '/users', {
-      accessToken: serverToken,
-      query: {
-        filter: JSON.stringify({
-          _or: [{ email: { _icontains: email } }, { member_person: { _eq: row.person } }],
-        }),
-        fields: 'id,email,role,staff_role,member_person',
-        limit: 20,
-      },
-    })
-    user =
-      (users.data ?? []).find(
-        (candidate) =>
-          candidate.member_person === row.person ||
-          normalizeMemberEmail(candidate.email) === email,
-      ) ?? null
-  } catch {
-    // Fail closed: if the collision check cannot run, nothing is consumed.
-    throw createError({
-      statusCode: 502,
-      statusMessage:
-        'The member service could not check this account. Try again shortly.',
-      data: { code: 'reset_check_failed' },
-    })
+  // The person row, read fresh when the token is person-bound. Staff tokens
+  // can be user-bound only (admin@afcokearo.org has no people row).
+  let person: PersonRow | null = null
+  if (row.person) {
+    try {
+      const personResponse = await directusFetch<{ data: PersonRow }>(
+        event,
+        `/items/people/${encodeURIComponent(row.person)}`,
+        {
+          accessToken: serverToken,
+          query: { fields: 'id,first_name,last_name,email' },
+        },
+      )
+      person = personResponse.data ?? null
+    } catch {
+      person = null
+    }
   }
   const tokenPurpose = String(row.purpose ?? 'member')
-  if (tokenPurpose === 'staff' && !user) {
-    throwInvalidToken()
+  let email = normalizeMemberEmail(person?.email ?? '')
+
+  let user: UserRow | null = null
+  if (tokenPurpose === 'staff' && row.directus_user) {
+    try {
+      const direct = await directusFetch<{ data: UserRow | null }>(
+        event,
+        `/users/${encodeURIComponent(row.directus_user)}`,
+        {
+          accessToken: serverToken,
+          query: { fields: 'id,email,role,staff_role,member_person' },
+        },
+      )
+      user = direct.data ?? null
+    } catch {
+      user = null
+    }
   }
-  if (
-    tokenPurpose !== 'staff' &&
-    user &&
-    (String(user.staff_role ?? 'none') !== 'none' ||
-      String(user.role ?? '') !== MEMBER_NO_ACCESS_ROLE)
-  ) {
-    throw createError({
-      statusCode: 409,
-      statusMessage:
-        'This email already belongs to a staff account. Contact the church office to complete set-up.',
-      data: { code: 'account_exists_contact_office' },
-    })
+  if (tokenPurpose === 'staff' && !user && row.person) {
+    try {
+      const users = await directusFetch<{ data: UserRow[] }>(event, '/users', {
+        accessToken: serverToken,
+        query: {
+          filter: JSON.stringify({
+            _or: [
+              { person: { _eq: row.person } },
+              { member_person: { _eq: row.person } },
+            ],
+          }),
+          fields: 'id,email,role,staff_role,member_person',
+          limit: 20,
+        },
+      })
+      user = users.data?.[0] ?? null
+    } catch {
+      user = null
+    }
+  }
+  if (tokenPurpose === 'staff' && !user && email) {
+    try {
+      const users = await directusFetch<{ data: UserRow[] }>(event, '/users', {
+        accessToken: serverToken,
+        query: {
+          filter: JSON.stringify({ email: { _icontains: email } }),
+          fields: 'id,email,role,staff_role,member_person',
+          limit: 20,
+        },
+      })
+      user =
+        (users.data ?? []).find(
+          (candidate) => normalizeMemberEmail(candidate.email) === email,
+        ) ?? null
+    } catch {
+      user = null
+    }
+  }
+  if (tokenPurpose === 'staff') {
+    if (!user) throwInvalidToken()
+  } else {
+    if (!person || !person.email) throwInvalidToken()
+    email = normalizeMemberEmail(person.email)
+    // 2. Staff-collision check, BEFORE the consume: refuse and touch nothing.
+    // The lookup mirrors ensureMemberUser (_icontains catches stored case,
+    // the exact normalized match is enforced in code).
+    try {
+      const users = await directusFetch<{ data: UserRow[] }>(event, '/users', {
+        accessToken: serverToken,
+        query: {
+          filter: JSON.stringify({
+            _or: [
+              { email: { _icontains: email } },
+              { member_person: { _eq: row.person } },
+            ],
+          }),
+          fields: 'id,email,role,staff_role,member_person',
+          limit: 20,
+        },
+      })
+      user =
+        (users.data ?? []).find(
+          (candidate) =>
+            candidate.member_person === row.person ||
+            normalizeMemberEmail(candidate.email) === email,
+        ) ?? null
+    } catch {
+      // Fail closed: if the collision check cannot run, nothing is consumed.
+      throw createError({
+        statusCode: 502,
+        statusMessage:
+          'The member service could not check this account. Try again shortly.',
+        data: { code: 'reset_check_failed' },
+      })
+    }
+    if (
+      user &&
+      (String(user.staff_role ?? 'none') !== 'none' ||
+        String(user.role ?? '') !== MEMBER_NO_ACCESS_ROLE)
+    ) {
+      throw createError({
+        statusCode: 409,
+        statusMessage:
+          'This email already belongs to a staff account. Contact the church office to complete set-up.',
+        data: { code: 'account_exists_contact_office' },
+      })
+    }
   }
 
   // 3. Atomic single-use consume with the expiry in the same filter: the
@@ -266,6 +326,7 @@ export default defineEventHandler(async (event) => {
   // 4b. No user yet: provision the login exactly per ensureMemberUser
   // semantics in membership.post.ts (No Access role, staff_role none,
   // person link). This is the branch-assisted claim path (ADR-0014).
+  if (!person) throwInvalidToken()
   try {
     await directusFetch(event, '/users', {
       method: 'POST',

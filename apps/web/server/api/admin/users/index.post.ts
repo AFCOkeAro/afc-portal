@@ -385,6 +385,18 @@ export default defineEventHandler(async (event) => {
       },
     })
     id = login.id
+    try {
+      await sendAccountSetupLink(event, {
+        personId,
+        userId: id,
+        email,
+        firstName: firstName ?? '',
+        adminToken,
+      })
+      setupEmailSent = true
+    } catch {
+      setupEmailSent = false
+    }
   } else {
     // Directus /users/invite rejects the seeded roles (Joi requires UUIDv4,
     // seeded role ids are UUIDv5). Create the login directly without a

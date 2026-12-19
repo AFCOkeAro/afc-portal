@@ -418,6 +418,13 @@ const editing = ref<AdminUser | null>(null)
 const editForm = ref({ staff_roles: [] as string[], branch: '', zone: '' })
 const editError = ref('')
 const savingUser = ref(false)
+const selectedUserIds = ref<string[]>([])
+const bulkRole = ref('')
+const bulkAssigning = ref(false)
+const bulkMessage = ref('')
+const sendingUserLinkId = ref('')
+const userLinkMessage = ref('')
+const userLinkError = ref('')
 const zones = ref<ZoneRow[]>([])
 const branchesFull = ref<BranchRow[]>([])
 /* AFC-914: coverage lookups loaded lazily on first People visit. */
@@ -727,6 +734,8 @@ async function createUser(): Promise<void> {
 function openEditor(user: AdminUser): void {
   editing.value = user
   editError.value = ''
+  userLinkMessage.value = ''
+  userLinkError.value = ''
   editForm.value = {
     staff_roles: pendingBundle.value?.staffRole
       ? [pendingBundle.value.staffRole]
@@ -824,6 +833,89 @@ async function saveUser(): Promise<void> {
     editError.value = (cause as { message?: string }).message ?? 'Could not save the user'
   } finally {
     savingUser.value = false
+  }
+}
+
+function toggleUserSelection(id: string): void {
+  const index = selectedUserIds.value.indexOf(id)
+  if (index >= 0) selectedUserIds.value.splice(index, 1)
+  else selectedUserIds.value.push(id)
+}
+
+const allVisibleSelected = computed(
+  () =>
+    users.value.length > 0 &&
+    users.value.every((user: AdminUser) => selectedUserIds.value.includes(user.id)),
+)
+
+function toggleAllVisible(): void {
+  if (allVisibleSelected.value) {
+    selectedUserIds.value = []
+  } else {
+    selectedUserIds.value = users.value.map((user: AdminUser) => user.id)
+  }
+}
+
+async function applyBulkRole(): Promise<void> {
+  actionError.value = ''
+  bulkMessage.value = ''
+  if (!bulkRole.value) {
+    actionError.value = 'Choose a role to apply'
+    return
+  }
+  const targets = users.value.filter((user: AdminUser) =>
+    selectedUserIds.value.includes(user.id),
+  )
+  if (targets.length === 0) {
+    actionError.value = 'Select at least one person'
+    return
+  }
+  const roleName = bulkRole.value
+  bulkAssigning.value = true
+  let updated = 0
+  const failures: string[] = []
+  for (const user of targets) {
+    const nextRoles = [...new Set([...userRoleList(user), roleName])]
+    const branchRow = branchesFull.value.find((row: BranchRow) => row.id === user.branch)
+    try {
+      await api.patch(`/api/admin/users/${user.id}`, {
+        staff_roles: nextRoles,
+        branch: user.branch ?? null,
+        zone: user.zone ?? null,
+        area: branchRow?.area ?? user.area ?? null,
+      })
+      updated += 1
+    } catch (cause) {
+      failures.push(
+        `${displayName(user)}: ${
+          (cause as { message?: string }).message ?? 'could not update'
+        }`,
+      )
+    }
+  }
+  bulkAssigning.value = false
+  bulkRole.value = ''
+  selectedUserIds.value = []
+  bulkMessage.value = `Applied ${roleName} to ${updated} of ${targets.length} selected ${targets.length === 1 ? 'person' : 'people'}.`
+  if (failures.length > 0) actionError.value = failures.join(' · ')
+  await searchUsers()
+}
+
+async function sendUserPasswordLink(user: AdminUser): Promise<void> {
+  userLinkMessage.value = ''
+  userLinkError.value = ''
+  sendingUserLinkId.value = user.id
+  try {
+    const res = await api.post<{ data: { sent: boolean; email: string } }>(
+      `/api/admin/users/${user.id}/send-password-link`,
+      {},
+    )
+    userLinkMessage.value = `Set-password link sent to ${res.data?.email ?? user.email}.`
+  } catch (cause) {
+    userLinkError.value =
+      (cause as { message?: string }).message ?? 'Could not send the password link'
+  } finally {
+    sendingUserLinkId.value = ''
   }
 }
 
@@ -1369,9 +1461,11 @@ if (tab.value === 'people') void ensurePeopleLookups()
           <p class="mt-1 text-sm text-gray-500">
             To grant access: choose an existing person profile → choose the role → choose
             the branch/zone they cover → Save. A person can hold several staff roles at
-            once; their permissions are the union of those roles. Existing profiles are
-            linked to their login; no duplicate person is created. Scope links decide
-            which rows they see; area and zone admins can only assign branches they cover.
+            once; their permissions are the union of those roles. To give the same role to
+            a group, tick several people below, choose a role in the bulk bar, and click
+            Apply. Existing profiles are linked to their login; no duplicate person is
+            created. Scope links decide which rows they see; area and zone admins can only
+            assign branches they cover.
           </p>
         </template>
         <div
@@ -1403,6 +1497,40 @@ if (tab.value === 'people') void ensurePeopleLookups()
           />
           <UButton label="Search" icon="i-lucide-search" @click="searchUsers()" />
         </div>
+        <div
+          v-if="selectedUserIds.length > 0"
+          class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm dark:border-primary-900 dark:bg-primary-950/40"
+        >
+          <span>
+            Apply a role to <strong>{{ selectedUserIds.length }}</strong> selected
+            {{ selectedUserIds.length === 1 ? 'person' : 'people' }}
+          </span>
+          <USelect
+            v-model="bulkRole"
+            :items="roleOptions"
+            placeholder="Choose role"
+            class="w-56"
+          />
+          <UButton
+            size="xs"
+            icon="i-lucide-users"
+            label="Apply to selected"
+            :loading="bulkAssigning"
+            :disabled="!bulkRole"
+            @click="applyBulkRole()"
+          />
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            label="Clear"
+            class="ml-auto"
+            @click="selectedUserIds = []"
+          />
+        </div>
+        <p v-if="bulkMessage" class="mt-2 text-xs text-green-700 dark:text-green-300">
+          {{ bulkMessage }}
+        </p>
         <div v-if="usersPending || peopleLookupsPending" class="flex justify-center py-8">
           <UIcon
             name="i-lucide-loader-circle"
@@ -1424,6 +1552,15 @@ if (tab.value === 'people') void ensurePeopleLookups()
           <table class="min-w-full text-sm">
             <thead>
               <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                <th class="px-3 py-2">
+                  <input
+                    type="checkbox"
+                    class="size-4 accent-primary-600"
+                    :checked="allVisibleSelected"
+                    aria-label="Select all people on this list"
+                    @change="toggleAllVisible()"
+                  />
+                </th>
                 <th class="px-3 py-2 font-medium">Person</th>
                 <th class="px-3 py-2 font-medium">Role</th>
                 <th class="px-3 py-2 font-medium">Coverage</th>
@@ -1433,6 +1570,15 @@ if (tab.value === 'people') void ensurePeopleLookups()
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr v-for="user in users" :key="user.id">
+                <td class="px-3 py-2">
+                  <input
+                    type="checkbox"
+                    class="size-4 accent-primary-600"
+                    :checked="selectedUserIds.includes(user.id)"
+                    :aria-label="`Select ${displayName(user)}`"
+                    @change="toggleUserSelection(user.id)"
+                  />
+                </td>
                 <td class="px-3 py-2">
                   <p class="font-medium text-gray-900 dark:text-white">
                     {{ displayName(user) }}
@@ -1511,7 +1657,22 @@ if (tab.value === 'people') void ensurePeopleLookups()
               >. Area and super admins see everything regardless of links.
             </p>
             <p v-if="editError !== ''" class="text-xs text-red-600">{{ editError }}</p>
-            <div class="flex justify-end gap-2">
+            <p v-if="userLinkMessage" class="text-xs text-green-700 dark:text-green-300">
+              {{ userLinkMessage }}
+            </p>
+            <p v-if="userLinkError" class="text-xs text-red-600">
+              {{ userLinkError }}
+            </p>
+            <div class="flex flex-wrap justify-end gap-2">
+              <UButton
+                v-if="editing"
+                label="Send password link"
+                icon="i-lucide-key-round"
+                color="neutral"
+                variant="outline"
+                :loading="sendingUserLinkId === editing.id"
+                @click="sendUserPasswordLink(editing)"
+              />
               <UButton
                 label="Cancel"
                 color="neutral"

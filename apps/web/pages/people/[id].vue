@@ -83,22 +83,45 @@ const telegramModeOptions = [
 ]
 const savingTelegram = ref(false)
 const telegramError = ref('')
+const canSendPasswordLink = computed(() => permissions.can(COLLECTIONS.users, 'read'))
+const sendingPasswordLink = ref(false)
+const passwordLinkMessage = ref('')
+const passwordLinkError = ref('')
 async function saveTelegramChatId(): Promise<void> {
   telegramError.value = ''
   savingTelegram.value = true
   try {
     await api.patch(`/api/people/${id}`, {
       telegram_chat_id: telegramChatId.value.trim() || null,
+      telegram_report_mode: telegramReportMode.value,
     })
     await refresh()
     actionNotice.value = telegramChatId.value.trim()
       ? `Telegram settings saved — report mode: ${telegramReportMode.value.replace(/_/g, ' ')}.`
-      : 'Telegram chat ID cleared.'
+      : `Telegram chat ID cleared — report mode: ${telegramReportMode.value.replace(/_/g, ' ')}.`
   } catch (cause) {
     telegramError.value =
-      (cause as { message?: string }).message ?? 'Could not save the Telegram chat ID'
+      (cause as { message?: string }).message ?? 'Could not save the Telegram settings'
   } finally {
     savingTelegram.value = false
+  }
+}
+async function sendPasswordLink(): Promise<void> {
+  passwordLinkMessage.value = ''
+  passwordLinkError.value = ''
+  sendingPasswordLink.value = true
+  try {
+    const res = await api.post<{
+      data: { sent: boolean; email: string; created_login?: boolean }
+    }>(`/api/people/${id}/send-password-link`, {})
+    passwordLinkMessage.value = res.data?.created_login
+      ? `Portal login created and set-password link sent to ${res.data.email}.`
+      : `Set-password link sent to ${res.data?.email ?? person.value?.email ?? 'the person email'}.`
+  } catch (cause) {
+    passwordLinkError.value =
+      (cause as { message?: string }).message ?? 'Could not send the password link'
+  } finally {
+    sendingPasswordLink.value = false
   }
 }
 
@@ -1133,6 +1156,45 @@ async function setPersonStatus(status: string): Promise<void> {
                   label="Save Telegram settings"
                   :loading="savingTelegram"
                   @click="saveTelegramChatId"
+                />
+              </div>
+            </CollapsibleCard>
+
+            <CollapsibleCard v-if="canSendPasswordLink && canUpdatePeople">
+              <template #header>
+                <div>
+                  <h2 class="text-base font-semibold" tabindex="-1">
+                    Portal login &amp; password
+                  </h2>
+                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                    Send a secure set-password link
+                  </p>
+                </div>
+              </template>
+              <div class="space-y-2 text-sm">
+                <p class="text-xs text-gray-500 dark:text-gray-400">
+                  Send a one-time link to
+                  <span class="font-medium">{{ person.email || 'the person email' }}</span
+                  >. If this record has no portal login yet, one is created first so
+                  existing members and workers can set their own password and update their
+                  details.
+                </p>
+                <p
+                  v-if="passwordLinkMessage"
+                  class="text-xs text-green-700 dark:text-green-300"
+                >
+                  {{ passwordLinkMessage }}
+                </p>
+                <p v-if="passwordLinkError" class="text-xs text-red-600">
+                  {{ passwordLinkError }}
+                </p>
+                <UButton
+                  size="xs"
+                  icon="i-lucide-key-round"
+                  label="Send set-password link"
+                  :loading="sendingPasswordLink"
+                  :disabled="!person.email"
+                  @click="sendPasswordLink()"
                 />
               </div>
             </CollapsibleCard>

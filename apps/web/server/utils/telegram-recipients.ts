@@ -186,7 +186,13 @@ export async function loadTelegramRecipients(
           chatId,
           name,
           scopeLabel: `${areaName} (Area)`,
-          branchIds: youthScopeBranch ? [youthScopeBranch] : branchIdsForArea(areaId),
+          // youth_only never widens to an area: use the home branch, or no
+          // branch scope when the officer has no home branch.
+          branchIds: youthScopeBranch
+            ? [youthScopeBranch]
+            : youthOnly
+              ? []
+              : branchIdsForArea(areaId),
           source: 'profile',
           personId,
           userId: null,
