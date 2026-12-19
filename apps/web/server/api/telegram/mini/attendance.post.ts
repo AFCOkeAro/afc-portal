@@ -1,0 +1,361 @@
+import { z } from 'zod'
+import { directusFetch } from '../../../utils/directus'
+import { notifyBranchSubmission } from '../../../utils/telegram-notify'
+import {
+  miniBranchInScope,
+  resolveTelegramMiniAccess,
+  verifyTelegramMiniRequest,
+} from '../../../utils/telegram-mini-access'
+
+const countField = z.coerce.number().int().min(0).max(100000).optional()
+
+const schema = z.object({
+  branch: z.string().uuid('Choose a branch'),
+  service_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the service date'),
+  service_key: z.enum([
+    'prayer_room',
+    'sunday_school',
+    'elementary',
+    'devotional_adults',
+    'youth',
+    'revival',
+    'bible_study',
+    'special',
+  ]),
+  men: countField,
+  women: countField,
+  children: countField,
+  newcomers: countField,
+  total: countField,
+  salvation: countField,
+  sanctification: countField,
+  baptism_holy_ghost: countField,
+  healing: countField,
+  reanointing: countField,
+  other_count: countField,
+  special_note: z.string().trim().max(500).optional(),
+})
+
+const SERVICE_CONFIG: Record<
+  string,
+  { kind: string; sessionType: string; sessionName: string; label: string }
+> = {
+  prayer_room: {
+    kind: 'sunday',
+    sessionType: 'prayer_room',
+    sessionName: 'Prayer Room',
+    label: 'Sunday',
+  },
+  sunday_school: {
+    kind: 'sunday',
+    sessionType: 'sunday_school',
+    sessionName: 'Sunday School Service',
+    label: 'Sunday',
+  },
+  elementary: {
+    kind: 'sunday',
+    sessionType: 'elementary',
+    sessionName: 'Elementary Service',
+    label: 'Sunday',
+  },
+  devotional_adults: {
+    kind: 'sunday',
+    sessionType: 'devotional',
+    sessionName: 'Adults Devotional Service',
+    label: 'Sunday',
+  },
+  youth: {
+    kind: 'sunday',
+    sessionType: 'youth_service',
+    sessionName: 'Young People Service',
+    label: 'Sunday',
+  },
+  revival: {
+    kind: 'sunday',
+    sessionType: 'revival_service',
+    sessionName: 'Evening Revival and Evangelistic Service',
+    label: 'Sunday',
+  },
+  bible_study: {
+    kind: 'bible_study',
+    sessionType: 'bible_study',
+    sessionName: 'Bible Study',
+    label: 'Bible Study',
+  },
+  special: {
+    kind: 'special',
+    sessionType: 'special',
+    sessionName: 'Special Program',
+    label: 'Special program',
+  },
+}
+
+/** POST /api/telegram/mini/attendance — quick attendance from the mini app. */
+export default defineEventHandler(async (event) => {
+  const { chatId } = verifyTelegramMiniRequest(event)
+  const access = await resolveTelegramMiniAccess(event, chatId)
+  if (!access) {
+    throw createError({ statusCode: 401, statusMessage: 'Link this chat first' })
+  }
+  if (!access.canSubmitAttendance) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Your role cannot submit attendance',
+      data: { code: 'forbidden' },
+    })
+  }
+  const parsed = schema.safeParse(await readBody(event))
+  if (!parsed.success) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Check the attendance figures',
+      data: { code: 'validation_error' },
+    })
+  }
+  const form = parsed.data
+  if (!miniBranchInScope(access, form.branch)) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'That branch is outside your scope',
+      data: { code: 'branch_out_of_scope' },
+    })
+  }
+  const token = access.scope.token
+  const cfg = SERVICE_CONFIG[form.service_key]!
+  const branchRow = await directusFetch<{
+    data: { id: string; name: string; zone?: string | null } | null
+  }>(event, `/items/branches/${form.branch}`, {
+    accessToken: token,
+    query: { fields: 'id,name,zone' },
+  })
+  const branch = branchRow.data
+  if (!branch) {
+    throw createError({ statusCode: 404, statusMessage: 'Branch not found' })
+  }
+  const zone = branch.zone ? String(branch.zone) : null
+  const now = new Date().toISOString()
+  const men = Number(form.men ?? 0)
+  const women = Number(form.women ?? 0)
+  const children = Number(form.children ?? 0)
+  const newcomers = Number(form.newcomers ?? 0)
+  const total = Number(form.total ?? men + women + children)
+  try {
+    const existingSheets = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/attendance_sheets',
+      {
+        accessToken: token,
+        query: {
+          filter: {
+            branch: { _eq: form.branch },
+            service_date: { _eq: form.service_date },
+            kind: { _eq: cfg.kind },
+          },
+          fields: 'id',
+          sort: '-updated_at',
+          limit: 1,
+        },
+      },
+    )
+    const blessingFields: Record<string, number | null | undefined> = {
+      salvation: form.salvation,
+      sanctification: form.sanctification,
+      baptism_holy_ghost: form.baptism_holy_ghost,
+      healing: form.healing,
+      reanointing: form.reanointing,
+      other_count: form.other_count,
+    }
+    const sheetBody: Record<string, unknown> = {
+      branch: form.branch,
+      zone,
+      kind: cfg.kind,
+      service_date: form.service_date,
+      special_program: cfg.kind === 'special' ? 'other' : null,
+      special_note: form.special_note ?? null,
+      source: 'telegram',
+      submitted_by: access.userId,
+      updated_at: now,
+    }
+    for (const [key, value] of Object.entries(blessingFields)) {
+      if (value !== undefined) sheetBody[key] = value
+    }
+    let sheetId = existingSheets.data?.[0]?.id ? String(existingSheets.data[0].id) : ''
+    if (sheetId) {
+      await directusFetch(event, `/items/attendance_sheets/${sheetId}`, {
+        method: 'PATCH',
+        accessToken: token,
+        body: sheetBody,
+      })
+    } else {
+      const created = await directusFetch<{ data: { id: string } }>(
+        event,
+        '/items/attendance_sheets',
+        {
+          method: 'POST',
+          accessToken: token,
+          body: {
+            ...sheetBody,
+            salvation: form.salvation ?? null,
+            sanctification: form.sanctification ?? null,
+            baptism_holy_ghost: form.baptism_holy_ghost ?? null,
+            healing: form.healing ?? null,
+            reanointing: form.reanointing ?? null,
+            other_count: form.other_count ?? null,
+          },
+        },
+      )
+      sheetId = String(created.data.id)
+    }
+    const existingSessions = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/attendance_sessions',
+      {
+        accessToken: token,
+        query: {
+          filter: {
+            sheet_id: { _eq: sheetId },
+            sheet_service_key: { _eq: form.service_key },
+          },
+          fields: 'id',
+          limit: 1,
+        },
+      },
+    )
+    const sessionBody: Record<string, unknown> = {
+      branch: form.branch,
+      zone,
+      session_date: form.service_date,
+      session_type: cfg.sessionType,
+      session_name: cfg.sessionName,
+      sheet_id: sheetId,
+      sheet_service_key: form.service_key,
+      held: true,
+      is_special: cfg.kind === 'special',
+      special_note: form.special_note ?? null,
+      public_visible: false,
+      requires_checkout: false,
+      recorded_at: now,
+      recorded_by: access.userId,
+      headcount_men: form.men ?? null,
+      headcount_women: form.women ?? null,
+      headcount_children: form.children ?? null,
+      headcount_total: total,
+    }
+    let sessionId = existingSessions.data?.[0]?.id
+      ? String(existingSessions.data[0].id)
+      : ''
+    if (sessionId) {
+      await directusFetch(event, `/items/attendance_sessions/${sessionId}`, {
+        method: 'PATCH',
+        accessToken: token,
+        body: sessionBody,
+      })
+    } else {
+      const created = await directusFetch<{ data: { id: string } }>(
+        event,
+        '/items/attendance_sessions',
+        { method: 'POST', accessToken: token, body: sessionBody },
+      )
+      sessionId = String(created.data.id)
+    }
+    const oldCounts = await directusFetch<{
+      data: Array<{
+        id: string
+        category: string
+        category_other_label: string | null
+        sex: string | null
+      }>
+    }>(event, '/items/attendance_counts', {
+      accessToken: token,
+      query: {
+        filter: { session: { _eq: sessionId } },
+        fields: 'id,category,category_other_label,sex',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{
+        id: string
+        category: string
+        category_other_label: string | null
+        sex: string | null
+      }>,
+    }))
+    const oldByKey = new Map(
+      oldCounts.data.map((row) => [
+        `${row.category}|${row.category_other_label ?? ''}|${row.sex ?? ''}`,
+        String(row.id),
+      ]),
+    )
+    const submittedKeys = new Set<string>()
+    const upsertCount = async (
+      category: string,
+      sex: 'male' | 'female' | 'unspecified',
+      count: number,
+      label: string | null = null,
+    ) => {
+      const key = `${category}|${label ?? ''}|${sex}`
+      submittedKeys.add(key)
+      const existingId = oldByKey.get(key)
+      if (existingId) {
+        await directusFetch(event, `/items/attendance_counts/${existingId}`, {
+          method: 'PATCH',
+          accessToken: token,
+          body: { count },
+        })
+      } else {
+        await directusFetch(event, '/items/attendance_counts', {
+          method: 'POST',
+          accessToken: token,
+          body: {
+            session: sessionId,
+            category,
+            category_other_label: label,
+            sex,
+            count,
+            branch: form.branch,
+            zone,
+          },
+        })
+      }
+    }
+    await upsertCount('adults', 'male', men)
+    await upsertCount('adults', 'female', women)
+    await upsertCount('children', 'unspecified', children)
+    await upsertCount('newcomers', 'unspecified', newcomers)
+    for (const [key, id] of oldByKey) {
+      if (submittedKeys.has(key)) continue
+      await directusFetch(event, `/items/attendance_counts/${id}`, {
+        method: 'PATCH',
+        accessToken: token,
+        body: { count: 0 },
+      }).catch(() => undefined)
+    }
+    const blessingsTotal =
+      Number(form.salvation ?? 0) +
+      Number(form.sanctification ?? 0) +
+      Number(form.baptism_holy_ghost ?? 0) +
+      Number(form.healing ?? 0) +
+      Number(form.reanointing ?? 0) +
+      Number(form.other_count ?? 0)
+    await notifyBranchSubmission(event, {
+      branchId: form.branch,
+      title: `${cfg.label} attendance submitted from Telegram`,
+      lines: [
+        `Date: ${form.service_date}`,
+        `Service: ${cfg.sessionName}`,
+        `Total attendance: ${total}`,
+        `Newcomers: ${newcomers}`,
+        `Blessings: ${blessingsTotal}`,
+      ],
+      path: `/attendance/weekly?branch=${form.branch}&date=${form.service_date}&kind=${cfg.kind}`,
+    }).catch(() => 0)
+    return { data: { sheet_id: sheetId, session_id: sessionId, total } }
+  } catch (error) {
+    if ((error as { statusCode?: number })?.statusCode) throw error
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Attendance storage is temporarily unavailable',
+      data: { code: 'store_unavailable' },
+    })
+  }
+})

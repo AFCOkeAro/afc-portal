@@ -1,0 +1,280 @@
+import type { H3Event } from 'h3'
+import { userStaffRoles, type Grant, type StaffRole } from '@afc/shared'
+import { directusFetch } from './directus'
+import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
+import { can, type PortalScope } from './portal'
+import { telegramConfigFromRuntime } from './telegram'
+import { loadTelegramRecipients } from './telegram-recipients'
+import { telegramBotServerToken, verifyTelegramInitData } from './telegram-bot'
+
+export interface TelegramMiniVerified {
+  chatId: string
+  user: {
+    id: string
+    first_name?: string
+    last_name?: string
+    username?: string
+  }
+}
+
+/** Verify the signed Telegram WebApp initData for a mini-app write route. */
+export function verifyTelegramMiniRequest(event: H3Event): TelegramMiniVerified {
+  const config = useRuntimeConfig(event)
+  const cfg = telegramConfigFromRuntime(config)
+  if (!cfg.token) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Telegram is not configured',
+      data: { code: 'telegram_not_configured' },
+    })
+  }
+  const primary = String(getHeader(event, 'x-telegram-init-data') ?? '')
+  const candidates: string[] = []
+  if (primary) candidates.push(primary)
+  const candidatesRaw = String(getHeader(event, 'x-telegram-init-data-candidates') ?? '')
+  if (candidatesRaw) {
+    try {
+      const decoded = Buffer.from(candidatesRaw, 'base64url').toString('utf8')
+      const parsed = JSON.parse(decoded) as unknown
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item === 'string' && item && !candidates.includes(item)) {
+            candidates.push(item.slice(0, 8192))
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed candidate header.
+    }
+  }
+  let verified = verifyTelegramInitData(cfg.token, primary)
+  if (!verified.ok || !verified.user) {
+    for (const candidate of candidates.slice(0, 6)) {
+      if (candidate === primary) continue
+      const attempt = verifyTelegramInitData(cfg.token, candidate)
+      if (attempt.ok && attempt.user) {
+        verified = attempt
+        break
+      }
+    }
+  }
+  if (!verified.ok || !verified.user) {
+    throw createError({
+      statusCode: 401,
+      statusMessage: verified.error ?? 'Open this mini app from Telegram',
+      data: { code: 'invalid_telegram_init_data', reason: verified.error },
+    })
+  }
+  return { chatId: verified.user.id, user: verified.user }
+}
+
+export interface TelegramMiniAccess {
+  recipient: {
+    chatId: string
+    name: string
+    scopeLabel: string
+    branchIds: string[] | null
+    personId: string | null
+    userId: string | null
+  }
+  userId: string | null
+  personId: string | null
+  roles: string[]
+  roleLabel: string
+  scope: PortalScope
+  allBranches: boolean
+  branches: Array<{ id: string; name: string }>
+  canSubmitAttendance: boolean
+  canSubmitYouthReport: boolean
+  canSubmitQuarterlyReport: boolean
+  canSubmitFeedback: boolean
+}
+
+interface BranchRow {
+  id: string
+  name: string
+  zone: string | null
+  area: string | null
+  status?: string | null
+}
+
+interface MiniUserRow {
+  id: string
+  email?: string | null
+  first_name?: string | null
+  last_name?: string | null
+  staff_role?: string | null
+  staff_roles?: string[] | null
+  person?: string | null
+  member_person?: string | null
+}
+
+/** Resolve the portal scope/permissions of the person linked to a Telegram chat. */
+export async function resolveTelegramMiniAccess(
+  event: H3Event,
+  chatId: string,
+): Promise<TelegramMiniAccess | null> {
+  const token = await telegramBotServerToken(event)
+  if (!token) return null
+  const recipients = await loadTelegramRecipients(event, token, {
+    token: '',
+    pastorChatIds: [],
+    chatId: '',
+  }).catch(() => [])
+  const recipient = recipients.find((row) => row.chatId === chatId)
+  if (!recipient) return null
+
+  let userRow: MiniUserRow | null = null
+  if (recipient.userId) {
+    userRow = await directusFetch<{ data: MiniUserRow | null }>(
+      event,
+      `/users/${recipient.userId}`,
+      {
+        accessToken: token,
+        query: {
+          fields:
+            'id,email,first_name,last_name,staff_role,staff_roles,person,member_person',
+        },
+      },
+    )
+      .then((res) => res.data)
+      .catch(() => null)
+  } else if (recipient.personId) {
+    const users = await directusFetch<{ data: MiniUserRow[] }>(event, '/users', {
+      accessToken: token,
+      query: {
+        filter: {
+          _or: [
+            { person: { _eq: recipient.personId } },
+            { member_person: { _eq: recipient.personId } },
+          ],
+        },
+        fields:
+          'id,email,first_name,last_name,staff_role,staff_roles,person,member_person',
+        limit: 1,
+      },
+    }).catch(() => ({ data: [] as MiniUserRow[] }))
+    userRow = users.data?.[0] ?? null
+  }
+  const roles = userRow
+    ? userStaffRoles({
+        staffRole: userRow.staff_role ?? 'none',
+        staffRoles: userRow.staff_roles ?? undefined,
+      })
+    : (['none'] as StaffRole[])
+  const role = (roles[0] ?? 'none') as StaffRole
+
+  const customGrants: Grant[] = []
+  const overrides: RoleOverride[] = []
+  for (const entry of roles) {
+    customGrants.push(
+      ...(await customGrantsForRole(event, String(entry)).catch(() => [])),
+    )
+    overrides.push(...(await overridesForRole(event, String(entry)).catch(() => [])))
+  }
+
+  const allBranches = recipient.branchIds === null
+  const branchRows = await directusFetch<{ data: BranchRow[] }>(
+    event,
+    '/items/branches',
+    {
+      accessToken: token,
+      query: {
+        filter: { status: { _eq: 'active' } },
+        fields: 'id,name,zone,area,status',
+        sort: 'name',
+        limit: -1,
+      },
+    },
+  ).catch(() => ({ data: [] as BranchRow[] }))
+  const branchIds = allBranches
+    ? branchRows.data.map((row) => String(row.id))
+    : (recipient.branchIds ?? [])
+  const branches = branchRows.data
+    .filter((row) => allBranches || branchIds.includes(String(row.id)))
+    .map((row) => ({ id: String(row.id), name: String(row.name ?? 'Branch') }))
+  const zoneIds = [
+    ...new Set(
+      branchRows.data
+        .filter((row) => branchIds.includes(String(row.id)))
+        .map((row) => (row.zone ? String(row.zone) : ''))
+        .filter(Boolean),
+    ),
+  ]
+  const isArea =
+    roles.includes('area_admin') ||
+    roles.includes('super_admin') ||
+    /\(Area\)$/.test(recipient.scopeLabel)
+  const areaId = isArea
+    ? (branchRows.data.find((row) => branchIds.includes(String(row.id)))?.area ?? null)
+    : null
+  const sessionUser = {
+    id: userRow?.id ?? '00000000-0000-0000-0000-000000000000',
+    email: userRow?.email ?? '',
+    firstName: userRow?.first_name ?? null,
+    staffRole: role,
+    staffRoles: roles as StaffRole[],
+    branchId: branchIds[0] ?? null,
+    branchIds,
+    departmentIds: [] as string[],
+    personId: recipient.personId,
+    areaId,
+    zoneId: null,
+    zoneIds,
+  }
+  const scope: PortalScope = {
+    session: {
+      user: sessionUser,
+      issuedAt: new Date(0).toISOString(),
+      expiresAt: new Date(0).toISOString(),
+    },
+    role,
+    roles: roles as StaffRole[],
+    isArea,
+    branchIds,
+    areaId,
+    zoneIds,
+    hiddenFields: {},
+    token,
+    customGrants,
+    overrides,
+  }
+  const canSubmitYouthReport =
+    can(scope, 'youth_profiles', 'create') || can(scope, 'youth_profiles', 'update')
+  const canSubmitAttendance =
+    can(scope, 'attendance_sessions', 'create') ||
+    can(scope, 'attendance_sheets', 'create') ||
+    can(scope, 'attendance_sheets', 'update')
+  const canSubmitQuarterlyReport =
+    can(scope, 'events', 'create') ||
+    can(scope, 'events', 'update') ||
+    canSubmitYouthReport
+  const canSubmitFeedback = Boolean(recipient.personId || recipient.userId)
+  const roleLabel = roles.length > 0 ? roles.join(', ') : 'none'
+  return {
+    recipient: {
+      chatId: recipient.chatId,
+      name: recipient.name,
+      scopeLabel: recipient.scopeLabel,
+      branchIds: recipient.branchIds,
+      personId: recipient.personId,
+      userId: recipient.userId,
+    },
+    userId: userRow?.id ?? recipient.userId ?? null,
+    personId: recipient.personId,
+    roles: roles.map(String),
+    roleLabel,
+    scope,
+    allBranches,
+    branches,
+    canSubmitAttendance,
+    canSubmitYouthReport,
+    canSubmitQuarterlyReport,
+    canSubmitFeedback,
+  }
+}
+
+export function miniBranchInScope(access: TelegramMiniAccess, branchId: string): boolean {
+  if (access.allBranches) return true
+  return access.scope.branchIds.includes(branchId)
+}

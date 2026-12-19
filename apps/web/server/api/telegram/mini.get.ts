@@ -8,6 +8,7 @@ import {
   telegramBotServerToken,
   verifyTelegramInitData,
 } from '../../utils/telegram-bot'
+import { resolveTelegramMiniAccess } from '../../utils/telegram-mini-access'
 
 /**
  * GET /api/telegram/mini — data for the Telegram mini app.
@@ -123,7 +124,8 @@ export default defineEventHandler(async (event) => {
       },
     }
   }
-  const [attendance, events, reportsRes, branchesRes] = await Promise.all([
+  const miniAccess = await resolveTelegramMiniAccess(event, chatId)
+  const [attendance, events, reportsRes, branchesRes, feedbackRes] = await Promise.all([
     loadBotAttendance(event, token, recipient.branchIds),
     loadBotUpcomingEvents(event, token, recipient.branchIds, 30, 8),
     directusFetch<{ data: Array<Record<string, unknown>> }>(
@@ -147,6 +149,46 @@ export default defineEventHandler(async (event) => {
       '/items/branches',
       { accessToken: token, query: { fields: 'id,name', limit: -1 } },
     ).catch(() => ({ data: [] as Array<{ id: string; name: string }> })),
+    directusFetch<{
+      data: Array<{
+        id: string
+        title?: string | null
+        start_at?: string | null
+        location?: string | null
+        branch?: string | null
+      }>
+    }>(event, '/items/events', {
+      accessToken: token,
+      query: {
+        filter: {
+          _and: [
+            { status: { _eq: 'published' } },
+            { feedback_enabled: { _eq: true } },
+            ...(recipient.branchIds
+              ? [
+                  {
+                    _or: [
+                      { branch: { _in: recipient.branchIds } },
+                      { branch: { _null: true } },
+                    ],
+                  },
+                ]
+              : []),
+          ],
+        },
+        fields: 'id,title,start_at,location,branch',
+        sort: '-start_at',
+        limit: 20,
+      },
+    }).catch(() => ({
+      data: [] as Array<{
+        id: string
+        title?: string | null
+        start_at?: string | null
+        location?: string | null
+        branch?: string | null
+      }>,
+    })),
   ])
   const branchNames = new Map(
     (branchesRes.data ?? []).map((row) => [String(row.id), String(row.name ?? '')]),
@@ -161,6 +203,15 @@ export default defineEventHandler(async (event) => {
     youthAttendance: Number(row.youth_attendance_total ?? 0),
     prayerAttendance: Number(row.prayer_attendance_total ?? 0),
   }))
+  const feedbackEvents = (feedbackRes.data ?? []).map((row) => ({
+    id: String(row.id),
+    title: String(row.title ?? 'Event'),
+    startAt: row.start_at ? String(row.start_at) : null,
+    location: row.location ? String(row.location) : null,
+    branchName: row.branch
+      ? (branchNames.get(String(row.branch)) ?? null)
+      : 'All branches',
+  }))
   return {
     data: {
       linked: true,
@@ -170,6 +221,16 @@ export default defineEventHandler(async (event) => {
       attendance,
       events,
       reports,
+      feedbackEvents,
+      permissions: {
+        canSubmitAttendance: miniAccess?.canSubmitAttendance ?? false,
+        canSubmitYouthReport: miniAccess?.canSubmitYouthReport ?? false,
+        canSubmitQuarterlyReport: miniAccess?.canSubmitQuarterlyReport ?? false,
+        canSubmitFeedback: miniAccess?.canSubmitFeedback ?? false,
+        roles: miniAccess?.roles ?? [],
+        roleLabel: miniAccess?.roleLabel ?? 'none',
+      },
+      branches: miniAccess?.branches ?? [],
     },
   }
 })
