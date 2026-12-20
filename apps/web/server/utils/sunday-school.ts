@@ -183,6 +183,30 @@ export function assertEnrolmentEligible(
   return age
 }
 
+/** Person ids currently enrolled in ANY class (join table, 0151, one row per person). */
+export async function allEnrolledPersonIds(
+  event: H3Event,
+  scope: PortalScope,
+): Promise<string[]> {
+  const rows = await listItems<{ person: string | null }>(
+    event,
+    scope,
+    'sunday_school_enrolments',
+    {
+      filter: {},
+      fields: ['person'],
+      limit: -1,
+    },
+  )
+  return [
+    ...new Set(
+      rows.data
+        .map((r) => r.person)
+        .filter((v): v is string => typeof v === 'string' && v.length > 0),
+    ),
+  ]
+}
+
 /** Person ids currently enrolled in a class (join table, 0151). */
 export async function enrolledPersonIds(
   event: H3Event,

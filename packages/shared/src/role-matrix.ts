@@ -1012,7 +1012,8 @@ const MATRIX: Readonly<
   },
   [COLLECTIONS.leadershipPositions]: {
     super_admin: [ALL, 'all'],
-    area_admin: [R, 'all'],
+    // 0238: area team configures the office list (add/rename/retire roles).
+    area_admin: [CRU, 'all'],
     branch_admin: [R, 'all'],
     department_leader: [R, 'all'],
     volunteer: [R, 'all'],
@@ -1022,11 +1023,13 @@ const MATRIX: Readonly<
   [COLLECTIONS.leadershipAppointments]: {
     super_admin: [ALL, 'all'],
     area_admin: [ALL, 'all'],
-    branch_admin: [RU, 'own_branch'],
+    // 0238: branch/zone admins can assign roles in their own scope. The
+    // Directus policy rows were already shipped by 0146.
+    branch_admin: [CRU, 'own_branch'],
     department_leader: [R, 'own_branch'],
     volunteer: [NONE, 'none'],
     none: [NONE, 'none'],
-    zone_admin: [RU, 'own_zone'],
+    zone_admin: [CRU, 'own_zone'],
   },
   // "R/C own": volunteers create tasks assigned to themselves and read their
   // own; household reads its own. Assignee-scoped views are route-enforced

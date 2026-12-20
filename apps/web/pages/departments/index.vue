@@ -22,6 +22,7 @@ const area = ref(queryParam('area') ?? 'all')
 const statusFilter = ref(queryParam('status') ?? 'active')
 const typeFilter = ref(queryParam('department_type') ?? 'all')
 const page = ref(Number(queryParam('page')) || 1)
+const viewMode = ref<'table' | 'tree'>(route.query.view === 'tree' ? 'tree' : 'table')
 const PAGE_SIZES = [10, 25, 50, 100] as const
 type PageSize = (typeof PAGE_SIZES)[number]
 function initialPageSize(): PageSize {
@@ -83,6 +84,72 @@ const {
 
 const rows = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta.total ?? 0)
+
+/** Tree view loads every department matching the active filters so
+ *  parent -> child links are never cut off by pagination. */
+const {
+  data: treeData,
+  pending: treePending,
+  error: treeError,
+} = await useAsyncData(
+  'departments-tree',
+  async () => {
+    if (viewMode.value !== 'tree') return [] as DepartmentRow[]
+    return await fetchAllPages<DepartmentRow>((treePage) =>
+      api.get<Paginated<DepartmentRow>>('/api/departments', {
+        query: { ...query.value, page: treePage, limit: 200 },
+      }),
+    )
+  },
+  { watch: [query, viewMode] },
+)
+
+interface DepartmentTreeItem {
+  row: DepartmentRow
+  depth: number
+}
+function departmentLevelRank(row: DepartmentRow): number {
+  return row.branch ? 2 : row.zone ? 1 : 0
+}
+const treeRows = computed<DepartmentTreeItem[]>(() => {
+  const all = treeData.value ?? []
+  if (all.length === 0) return []
+  const byId = new Map(all.map((row) => [row.id, row]))
+  const children = new Map<string, DepartmentRow[]>()
+  const roots: DepartmentRow[] = []
+  for (const row of all) {
+    const parentId =
+      row.parent_department &&
+      row.parent_department !== row.id &&
+      byId.has(row.parent_department)
+        ? row.parent_department
+        : null
+    if (parentId) {
+      const list = children.get(parentId) ?? []
+      list.push(row)
+      children.set(parentId, list)
+    } else {
+      roots.push(row)
+    }
+  }
+  const sortRows = (a: DepartmentRow, b: DepartmentRow) =>
+    departmentLevelRank(a) - departmentLevelRank(b) || a.name.localeCompare(b.name)
+  roots.sort(sortRows)
+  for (const list of children.values()) list.sort(sortRows)
+  const out: DepartmentTreeItem[] = []
+  const visited = new Set<string>()
+  const walk = (row: DepartmentRow, depth: number): void => {
+    if (visited.has(row.id)) return
+    visited.add(row.id)
+    out.push({ row, depth })
+    for (const child of children.get(row.id) ?? []) walk(child, depth + 1)
+  }
+  for (const root of roots) walk(root, 0)
+  for (const row of all) {
+    if (!visited.has(row.id)) out.push({ row, depth: 0 })
+  }
+  return out
+})
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit.value)))
 const pageSizeOptions = computed(() =>
   PAGE_SIZES.map((size) => ({ label: String(size), value: size })),
@@ -469,6 +536,28 @@ const createBranchOptions = computed(() => [
           v-model="departmentVisibleKeys"
           :columns="departmentColumns"
         />
+        <div
+          class="inline-flex rounded-lg border border-gray-200 p-0.5 dark:border-gray-800"
+          role="group"
+          aria-label="Department view"
+        >
+          <UButton
+            size="xs"
+            :color="viewMode === 'table' ? 'primary' : 'neutral'"
+            :variant="viewMode === 'table' ? 'solid' : 'ghost'"
+            icon="i-lucide-table"
+            label="Table"
+            @click="viewMode = 'table'"
+          />
+          <UButton
+            size="xs"
+            :color="viewMode === 'tree' ? 'primary' : 'neutral'"
+            :variant="viewMode === 'tree' ? 'solid' : 'ghost'"
+            icon="i-lucide-list-tree"
+            label="Tree"
+            @click="viewMode = 'tree'"
+          />
+        </div>
         <UButton
           color="neutral"
           variant="outline"
@@ -706,15 +795,89 @@ const createBranchOptions = computed(() => [
         :description="error.message"
       />
 
-      <div v-if="pending" class="mt-8 flex justify-center py-10">
+      <UAlert
+        v-if="viewMode === 'tree' && treeError"
+        class="mt-4"
+        color="error"
+        variant="subtle"
+        title="Could not load the department tree"
+        :description="treeError.message"
+      />
+
+      <div
+        v-if="viewMode === 'table' ? pending : treePending"
+        class="mt-8 flex justify-center py-10"
+      >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
 
       <EmptyState
-        v-else-if="rows.length === 0"
+        v-else-if="viewMode === 'table' ? rows.length === 0 : treeRows.length === 0"
         title="No departments match these filters"
         description="Clear a filter. Departments themselves are board-shaped data — membership is managed on the department page."
       />
+
+      <div
+        v-else-if="viewMode === 'tree'"
+        class="mt-4 rounded-xl border border-gray-200 p-3 dark:border-gray-800"
+        role="tree"
+        aria-label="Department hierarchy tree"
+      >
+        <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">
+          Hierarchy tree — departments nested under their linked level above (Area → Zone
+          → Branch), with placement shown on each row.
+        </p>
+        <ul class="space-y-1">
+          <li
+            v-for="item in treeRows"
+            :key="item.row.id"
+            role="treeitem"
+            :aria-level="item.depth + 1"
+            :aria-expanded="true"
+          >
+            <div
+              class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg py-1.5 pr-2 hover:bg-gray-50 dark:hover:bg-gray-900/60"
+              :style="{ paddingLeft: `${8 + item.depth * 24}px` }"
+            >
+              <UIcon
+                :name="
+                  item.depth > 0 ? 'i-lucide-corner-down-right' : 'i-lucide-building-2'
+                "
+                class="size-3.5 shrink-0 text-gray-400"
+              />
+              <NuxtLink
+                :to="`/departments/${item.row.id}`"
+                class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+              >
+                {{ item.row.name }}
+              </NuxtLink>
+              <UBadge color="neutral" variant="subtle" size="xs" class="capitalize">
+                {{ item.row.department_type }}
+              </UBadge>
+              <span class="text-xs text-gray-500 dark:text-gray-400">
+                {{ departmentScopeLabel(item.row) }}
+              </span>
+              <span
+                v-if="item.row.leader_name"
+                class="text-xs text-gray-500 dark:text-gray-400"
+              >
+                · Leader: {{ item.row.leader_name }}
+              </span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">
+                · {{ item.row.member_count }} member{{
+                  item.row.member_count === 1 ? '' : 's'
+                }}
+              </span>
+              <span
+                v-if="item.row.status !== 'active'"
+                class="text-xs capitalize text-amber-600 dark:text-amber-400"
+              >
+                · {{ item.row.status }}
+              </span>
+            </div>
+          </li>
+        </ul>
+      </div>
 
       <div v-else class="mt-4 overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
@@ -845,7 +1008,7 @@ const createBranchOptions = computed(() => [
         </table>
       </div>
       <div
-        v-if="total > limit"
+        v-if="viewMode === 'table' && total > limit"
         class="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm"
       >
         <p class="text-gray-500 dark:text-gray-400">

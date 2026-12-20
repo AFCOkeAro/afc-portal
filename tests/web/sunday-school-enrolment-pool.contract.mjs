@@ -2,10 +2,10 @@
  * Sunday School enrolment pool contract (Dec 2026).
  *
  * Gender-restricted classes only show eligible students (female-only shows
- * females, male-only shows males), already-enrolled students are excluded
- * from the pool until unenrolled, the pool is paginated over the eligible
- * set with a larger page size, and enrolled rows display names rather than
- * raw person ids.
+ * females, male-only shows males), students enrolled in ANY class are
+ * excluded from every other class's pool until unenrolled, the pool is
+ * paginated over the eligible set with a larger page size, and enrolled rows
+ * display names rather than raw person ids.
  *
  * Run: node --test tests/web/sunday-school-enrolment-pool.contract.mjs
  */
@@ -58,7 +58,7 @@ describe('sunday school eligible pool route', () => {
     assert.match(src, /requireCan\(scope, \x27sunday_school_classes\x27, \x27read\x27\)/)
     assert.match(src, /requireCan\(scope, \x27people\x27, \x27read\x27\)/)
     assert.match(src, /findSundayClass\(event, scope, id\)/)
-    assert.match(src, /enrolledPersonIds\(event, scope, id\)/)
+    assert.match(src, /allEnrolledPersonIds\(event, scope\)/)
   })
 
   it('filters gender-restricted classes to the eligible gender', () => {
@@ -67,9 +67,19 @@ describe('sunday school eligible pool route', () => {
     assert.match(src, /if \(gender && personGender !== gender\) return false/)
   })
 
-  it('excludes already-enrolled students until unenrolled', () => {
+  it('excludes students already enrolled in any class until unenrolled', () => {
     assert.match(src, /id: \{ _nin: \[\.\.\.enrolledIds\] \}/)
     assert.match(src, /if \(!personId \|\| enrolledIds\.has\(personId\)\) return false/)
+    const utils = codeOf(UTILS)
+    assert.match(utils, /export async function allEnrolledPersonIds/)
+    assert.match(utils, /'sunday_school_enrolments'/)
+    assert.match(utils, /filter: \{\}/)
+  })
+
+  it('enrolling prevents silently stealing a student from another class', () => {
+    const enrol = codeOf('apps/web/server/api/sunday-school/[id]/enrol.post.ts')
+    assert.match(enrol, /already_enrolled/)
+    assert.match(enrol, /existing && existing\.class !== id/)
   })
 
   it('applies the strict age band and paginates the eligible set at 50', () => {

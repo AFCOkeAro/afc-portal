@@ -1,4 +1,5 @@
 import { directusFetch } from '../../../utils/directus'
+import { isTeachingWorker } from '../../../utils/teaching-workers'
 import {
   miniBranchInScope,
   resolveTelegramMiniAccess,
@@ -10,6 +11,15 @@ interface ClassRow {
   class_name?: string | null
   branch?: string | null
   level?: string | null
+}
+interface TeacherPersonRow {
+  id: string
+  first_name?: string | null
+  last_name?: string | null
+  preferred_name?: string | null
+  branch?: string | null
+  worker_roles?: unknown
+  status?: string | null
 }
 
 function lagosToday(): string {
@@ -73,7 +83,7 @@ export default defineEventHandler(async (event) => {
   const classes = classesRes.data ?? []
   const classIds = classes.map((row) => String(row.id))
   if (classIds.length === 0) {
-    return { data: { branch, date, classes: [] } }
+    return { data: { branch, date, classes: [], teachers: [] } }
   }
   const [enrolmentsRes, registersRes] = await Promise.all([
     directusFetch<{
@@ -111,6 +121,43 @@ export default defineEventHandler(async (event) => {
       }>,
     })),
   ])
+  const teacherRows = await directusFetch<{ data: TeacherPersonRow[] }>(
+    event,
+    '/items/people',
+    {
+      accessToken: token,
+      query: {
+        filter: {
+          _and: [{ branch: { _eq: branch } }, { status: { _neq: 'archived' } }],
+        },
+        fields: 'id,first_name,last_name,preferred_name,branch,worker_roles,status',
+        sort: 'last_name,first_name',
+        limit: -1,
+      },
+    },
+  )
+    .then((res) => res)
+    .catch(() => ({ data: [] as TeacherPersonRow[] }))
+  // Filter branch in JS as well as the query for policy-safe branch scoping.
+  const teachers = (teacherRows.data ?? [])
+    .filter(
+      (row) =>
+        String(row.branch ?? '') === branch &&
+        row.status !== 'archived' &&
+        isTeachingWorker(row),
+    )
+    .map((row) => ({
+      id: String(row.id),
+      name:
+        String(row.preferred_name ?? '') ||
+        [row.first_name, row.last_name].filter(Boolean).join(' ') ||
+        'Unnamed',
+      worker_roles: Array.isArray(row.worker_roles)
+        ? row.worker_roles.map((role) => String(role))
+        : [],
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+
   const registersByClass = new Map(
     (registersRes.data ?? [])
       .filter((row) => row.class)
@@ -245,10 +292,12 @@ export default defineEventHandler(async (event) => {
       name: String(cls.class_name ?? 'Class'),
       level: cls.level ? String(cls.level) : null,
       registerId,
+      teacher_person: register?.teacher_person ?? null,
+      teacher_assistant_person: register?.teacher_assistant_person ?? null,
       teacher_name: teacherName,
       assistant_name: assistantName,
       students,
     }
   })
-  return { data: { branch, date, classes: result } }
+  return { data: { branch, date, classes: result, teachers } }
 })

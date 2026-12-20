@@ -26,3 +26,41 @@ export const branchLeadershipPatchSchema = z.object({
 export type AreaLeadershipPatch = z.infer<typeof areaLeadershipPatchSchema>
 export type ZoneLeadershipPatch = z.infer<typeof zoneLeadershipPatchSchema>
 export type BranchLeadershipPatch = z.infer<typeof branchLeadershipPatchSchema>
+
+/**
+ * Configurable Branch / Zone / Area leadership roles (0238). Built on the
+ * 0146 leadership registry so all non-primary offices share one table.
+ */
+export const leadershipScopeTypeSchema = z.enum(['branch', 'zone', 'area'])
+
+export const leadershipRoleAssignmentSchema = z.object({
+  scope_type: leadershipScopeTypeSchema,
+  scope_id: uuidSchema,
+  position_key: z.string().trim().min(1).max(60),
+  /** Null clears the current holder for this office at this scope. */
+  person: uuidSchema.nullable(),
+  acting: z.boolean().optional(),
+})
+
+export const leadershipPositionCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Name the role').max(80),
+  key: z
+    .string()
+    .trim()
+    .max(40)
+    .regex(/^[a-z0-9][a-z0-9_]*$/, 'Key uses lowercase letters, digits and underscores')
+    .optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  sort_order: z.number().int().min(0).max(9999).optional(),
+})
+
+export const leadershipPositionPatchSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  sort_order: z.number().int().min(0).max(9999).optional(),
+  is_active: z.boolean().optional(),
+})
+
+export type LeadershipRoleAssignment = z.infer<typeof leadershipRoleAssignmentSchema>
+export type LeadershipPositionCreate = z.infer<typeof leadershipPositionCreateSchema>
+export type LeadershipPositionPatch = z.infer<typeof leadershipPositionPatchSchema>

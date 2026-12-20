@@ -576,10 +576,10 @@ const ROLE_ORDER: Record<string, number> = {
 }
 const leadershipMembers = computed(() =>
   (department.value?.members ?? [])
-    .filter((member) => member.role !== 'member')
+    .filter((member) => member.role != null && member.role !== 'member')
     .sort(
       (a, b) =>
-        (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9) ||
+        (ROLE_ORDER[a.role ?? ''] ?? 9) - (ROLE_ORDER[b.role ?? ''] ?? 9) ||
         a.display_name.localeCompare(b.display_name),
     ),
 )
@@ -589,11 +589,14 @@ const roleChanging = ref<string | null>(null)
  *  The server demotes/promotes leader rows and syncs leader_person. */
 async function changeMemberRole(personId: string, role: string): Promise<void> {
   const member = (department.value?.members ?? []).find((m) => m.id === personId)
-  if (!member || member.role === role) return
+  if (!member || (member.role ?? '') === role) return
   roleChanging.value = personId
   actionError.value = ''
   try {
-    await api.post(`/api/departments/${departmentId}/members`, { person: personId, role })
+    await api.post(`/api/departments/${departmentId}/members`, {
+      person: personId,
+      role: role === '' ? null : role,
+    })
     await refresh()
   } catch (cause) {
     actionError.value =
@@ -607,13 +610,72 @@ const linkSearch = ref('')
 const linkResults = ref<PersonRow[]>([])
 const linkPending = ref(false)
 const linkRole = ref('member')
-const roleOptions = [
-  { label: 'Member', value: 'member' },
+const roleOptions = computed(() => [
+  { label: 'No role', value: '' },
   { label: 'Leader', value: 'leader' },
   { label: 'Assistant', value: 'assistant' },
   { label: 'Treasurer', value: 'treasurer' },
   { label: 'Secretary', value: 'secretary' },
-]
+  { label: 'Member', value: 'member' },
+  ...(department.value?.custom_roles ?? []).map((role) => ({
+    label: role,
+    value: role,
+  })),
+])
+
+const newCustomRole = ref('')
+const customRoleBusy = ref(false)
+const customRoleError = ref('')
+const customRoleMessage = ref('')
+async function addCustomRole(): Promise<void> {
+  const name = newCustomRole.value.trim().replace(/\s+/g, ' ')
+  customRoleError.value = ''
+  customRoleMessage.value = ''
+  if (!name) return
+  const existing = department.value?.custom_roles ?? []
+  if (
+    ['member', 'leader', 'assistant', 'treasurer', 'secretary'].includes(
+      name.toLowerCase(),
+    ) ||
+    existing.some((role) => role.toLowerCase() === name.toLowerCase())
+  ) {
+    customRoleError.value = 'That role already exists for this department.'
+    return
+  }
+  customRoleBusy.value = true
+  try {
+    await api.patch(`/api/departments/${departmentId}`, {
+      custom_roles: [...existing, name],
+    })
+    newCustomRole.value = ''
+    customRoleMessage.value = 'Role added.'
+    await refresh()
+  } catch (cause) {
+    customRoleError.value =
+      (cause as { message?: string }).message ?? 'Could not add that role.'
+  } finally {
+    customRoleBusy.value = false
+  }
+}
+async function removeCustomRole(role: string): Promise<void> {
+  customRoleError.value = ''
+  customRoleMessage.value = ''
+  customRoleBusy.value = true
+  try {
+    await api.patch(`/api/departments/${departmentId}`, {
+      custom_roles: (department.value?.custom_roles ?? []).filter(
+        (entry) => entry !== role,
+      ),
+    })
+    customRoleMessage.value = 'Role removed.'
+    await refresh()
+  } catch (cause) {
+    customRoleError.value =
+      (cause as { message?: string }).message ?? 'Could not remove that role.'
+  } finally {
+    customRoleBusy.value = false
+  }
+}
 let linkTimer: ReturnType<typeof setTimeout> | undefined
 watch(linkSearch, (value: string) => {
   clearTimeout(linkTimer)
@@ -642,7 +704,7 @@ async function linkMember(personId: string): Promise<void> {
   try {
     await api.post(`/api/departments/${departmentId}/members`, {
       person: personId,
-      role: linkRole.value,
+      role: linkRole.value === '' ? null : linkRole.value,
     })
     showLink.value = false
     linkSearch.value = ''
@@ -1210,6 +1272,73 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                     />
                   </div>
                 </template>
+                <div
+                  class="mb-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                >
+                  <p class="text-sm font-medium">Department roles</p>
+                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    Standard roles are Leader, Assistant, Treasurer, Secretary and Member.
+                    Add extra roles for this department; members may also have no role.
+                  </p>
+                  <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span
+                      v-for="role in department.custom_roles ?? []"
+                      :key="role"
+                      class="inline-flex items-center gap-1 rounded-full bg-afc-50 px-2.5 py-1 text-xs font-medium text-afc-800 ring-1 ring-afc-200 dark:bg-afc-900 dark:text-afc-200"
+                    >
+                      {{ role }}
+                      <button
+                        v-if="canManageDept"
+                        type="button"
+                        class="rounded-full p-0.5 hover:bg-afc-100 dark:hover:bg-afc-800"
+                        :aria-label="`Remove role ${role}`"
+                        :disabled="customRoleBusy"
+                        @click="removeCustomRole(role)"
+                      >
+                        <UIcon name="i-lucide-x" class="size-3" />
+                      </button>
+                    </span>
+                    <span
+                      v-if="(department.custom_roles ?? []).length === 0"
+                      class="text-xs text-gray-500 dark:text-gray-400"
+                    >
+                      No additional roles configured yet.
+                    </span>
+                  </div>
+                  <div
+                    v-if="canManageDept"
+                    class="mt-3 flex flex-wrap items-center gap-2"
+                  >
+                    <UInput
+                      v-model="newCustomRole"
+                      size="sm"
+                      placeholder="Add a role (e.g. Group Coordinator)"
+                      aria-label="New department role"
+                      class="w-64 max-w-full"
+                      @keyup.enter="addCustomRole"
+                    />
+                    <UButton
+                      size="sm"
+                      label="Add role"
+                      icon="i-lucide-plus"
+                      :loading="customRoleBusy"
+                      :disabled="newCustomRole.trim() === ''"
+                      @click="addCustomRole"
+                    />
+                  </div>
+                  <p
+                    v-if="customRoleError"
+                    class="mt-2 text-xs text-red-600 dark:text-red-400"
+                  >
+                    {{ customRoleError }}
+                  </p>
+                  <p
+                    v-else-if="customRoleMessage"
+                    class="mt-2 text-xs text-green-700 dark:text-green-300"
+                  >
+                    {{ customRoleMessage }}
+                  </p>
+                </div>
                 <EmptyState
                   v-if="department.members.length === 0"
                   title="No members linked yet"
@@ -1241,10 +1370,10 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                     <div class="flex shrink-0 items-center gap-2">
                       <USelect
                         v-if="canEdit"
-                        :model-value="member.role"
+                        :model-value="member.role ?? ''"
                         :items="roleOptions"
                         size="xs"
-                        class="w-36"
+                        class="w-40"
                         :loading="roleChanging === member.id"
                         :aria-label="`Change role for ${member.display_name}`"
                         @update:model-value="
@@ -1257,7 +1386,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         variant="subtle"
                         class="capitalize"
                       >
-                        {{ member.role }}
+                        {{ member.role || 'No role' }}
                       </UBadge>
                       <UButton
                         v-if="canUnlink"

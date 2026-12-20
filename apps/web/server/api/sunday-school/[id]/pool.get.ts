@@ -8,7 +8,7 @@ import {
   scopeFilter,
   throwStoreUnavailable,
 } from '../../../utils/portal'
-import { enrolledPersonIds, findSundayClass } from '../../../utils/sunday-school'
+import { allEnrolledPersonIds, findSundayClass } from '../../../utils/sunday-school'
 
 const POOL_FIELDS = [
   'id',
@@ -33,7 +33,7 @@ const POOL_FIELDS = [
  * Returns only people the class can actually enrol: active, in the class
  * branch (when the class is branch-based), matching the class gender when
  * male-only/female-only, inside the class age band (strictly by DOB), and
- * NOT already enrolled in this class. Unenrolling a student puts them back
+ * NOT already enrolled in ANY class. Unenrolling a student puts them back
  * in this pool on the next refresh.
  *
  * Search + pagination run over the eligible set so the page count and
@@ -56,7 +56,7 @@ export default defineEventHandler(async (event) => {
 
   try {
     const cls = await findSundayClass(event, scope, id)
-    const enrolledIds = new Set(await enrolledPersonIds(event, scope, id))
+    const enrolledIds = new Set(await allEnrolledPersonIds(event, scope))
     const gender = cls.gender === 'male' || cls.gender === 'female' ? cls.gender : null
     const hasAgeBand = cls.age_min != null || cls.age_max != null
 

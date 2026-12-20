@@ -13,7 +13,7 @@ import {
  * Teacher, Minister or Pastor label in people.worker_roles may be mapped
  * as a class teacher/assistant or marked at a Teacher's Conference.
  */
-export function isTeachingWorker(row: Record<string, unknown>): boolean {
+export function isTeachingWorker(row: { worker_roles?: unknown }): boolean {
   const raw = row.worker_roles
   const roles = Array.isArray(raw)
     ? raw.map((entry) => String(entry ?? ''))

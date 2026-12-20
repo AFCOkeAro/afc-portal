@@ -6,6 +6,8 @@
  * no create/edit form for departments themselves — that stays a board action.
  * Membership is the `people_departments` junction (§2.4): one row per
  * (person, department), unique on the pair, with a `role` and a `status`.
+ * A member may have no role (null); additional per-department roles are
+ * configured in departments.custom_roles (0239) and validated in the route.
  *
  * Unlink sets the junction row to `inactive` rather than deleting it, so the
  * assignment history survives. Re-linking the same person reactivates the row
@@ -26,6 +28,15 @@ export const DEPARTMENT_MEMBER_ROLES = [
   'treasurer',
   'secretary',
 ] as const
+
+/** Human labels for the shared member roles + the explicit no-role option. */
+export const DEPARTMENT_MEMBER_ROLE_LABELS: Record<string, string> = {
+  leader: 'Leader',
+  assistant: 'Assistant',
+  treasurer: 'Treasurer',
+  secretary: 'Secretary',
+  member: 'Member',
+}
 
 /** Board-managed ministry types from data-model §2.2. Ministries are created
  *  once by the area team and then edited freely in the app (name,
@@ -50,7 +61,9 @@ export const DEPARTMENT_MINISTRY_TYPES = [
  */
 export const departmentMemberLinkSchema = z.object({
   person: uuidSchema,
-  role: z.enum(DEPARTMENT_MEMBER_ROLES).default('member'),
+  /** Free role string validated against standard + department.custom_roles;
+   *  null (or omitted) means the member has no role. */
+  role: z.string().trim().max(60).nullable().optional(),
 })
 export type DepartmentMemberLink = z.infer<typeof departmentMemberLinkSchema>
 
@@ -130,6 +143,8 @@ export const departmentGroupPatchSchema = z.object({
   leader_person: uuidSchema.nullable().optional(),
   leader_acting: z.boolean().optional(),
   funds_enabled: z.boolean().optional(),
+  /** Additional role names configured for this department (0239). */
+  custom_roles: z.array(z.string().trim().min(1).max(60)).max(60).optional(),
 })
 export type DepartmentGroupPatch = z.infer<typeof departmentGroupPatchSchema>
 

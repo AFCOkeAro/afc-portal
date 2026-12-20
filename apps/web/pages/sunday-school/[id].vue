@@ -80,7 +80,7 @@ async function linkParent(): Promise<void> {
  *   shown by display name, never by raw person id.
  * - Eligible pool comes from GET /api/sunday-school/:id/pool: active branch
  *   members matching the class age band and gender, excluding anyone
- *   already enrolled in this class. Unenrolling puts them back in the pool.
+ *   already enrolled in any class. Unenrolling puts them back in the pool.
  * - Events rail = recent sunday_school attendance sessions for the
  *   class branch (existing helper, read-only).
  * - Birthdays rail = month/day and name only (no DOB, year, or age leaves
@@ -481,7 +481,7 @@ function formatDate(value: string | null | undefined): string {
                   classRow.gender === 'female' ? 'females' : 'males'
                 }}
                 only)</template
-              >. Already-enrolled students are hidden from the pool until unenrolled.
+              >. Students enrolled in any class are hidden from the pool until unenrolled.
             </p>
             <UAlert
               v-if="actionError"
@@ -557,7 +557,8 @@ function formatDate(value: string | null | undefined): string {
               Branch pool — {{ studentTotal }} eligible people{{
                 classRow.branch_name ? ` at ${classRow.branch_name}` : ''
               }}
-              not already enrolled.
+              not already enrolled in any class. Unenrol a student above to return them to
+              the pool.
             </p>
             <UInput
               v-model="studentSearchInput"

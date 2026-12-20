@@ -23,8 +23,10 @@ import {
  * must sit inside the class age band, and gender-split classes match by
  * recorded gender. Branch classes take only members of that branch.
  * Membership lives in sunday_school_enrolments (0151; one current class
- * per person — enrolling elsewhere moves the row). people.sunday_school_
- * class remains the legacy level tag and is not touched.
+ * per person). A person already enrolled in another class must be unenrolled
+ * there first — the pool hides them and this route rejects the move, so a
+ * class can never silently steal another class's student. people.sunday_
+ * school_class remains the legacy level tag and is not touched.
  */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -82,7 +84,17 @@ export default defineEventHandler(async (event) => {
     const enrolZone = classRow.zone ?? placed.zone
 
     const existing = await findEnrolment(event, scope, personId)
-    const previousClass = existing && existing.class !== id ? existing.class : null
+    if (existing && existing.class !== id) {
+      throw createError({
+        statusCode: 422,
+        statusMessage:
+          'This person is already enrolled in another class — unenrol them first',
+        data: {
+          code: 'already_enrolled',
+          fields: { person: 'Already enrolled in another class' },
+        },
+      })
+    }
     if (existing) {
       await updateItem(event, scope, 'sunday_school_enrolments', existing.id, {
         class: id,
@@ -99,7 +111,6 @@ export default defineEventHandler(async (event) => {
       })
     }
     await syncSundayStudentsCount(event, scope, id)
-    if (previousClass) await syncSundayStudentsCount(event, scope, previousClass)
     return { data: { person: personId, class: id, age } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

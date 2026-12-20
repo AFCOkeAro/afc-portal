@@ -134,7 +134,7 @@ const {
             </div>
             <div class="col-span-2">
               <dt class="text-gray-500">Address</dt>
-              <dd>{{ data.address ?? data.location ?? 'No address on file' }}</dd>
+              <dd>{{ data.address || 'No address on file' }}</dd>
             </div>
           </dl>
         </UCard>

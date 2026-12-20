@@ -246,6 +246,8 @@ export interface Department {
   leader_person: string | null
   /** True when the linked Department/Group Leader is acting in the office. */
   leader_acting?: boolean
+  /** Additional member role names configured for this department (0239). */
+  custom_roles?: string[] | null
   description: string | null
   status: 'active' | 'inactive'
   funds_enabled?: boolean

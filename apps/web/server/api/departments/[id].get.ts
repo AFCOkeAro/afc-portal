@@ -1,4 +1,5 @@
 import type { Department } from '@afc/shared'
+import { normalizeCustomRoles } from '../../utils/department-roles'
 import {
   branchNames,
   departmentScopeFilter,
@@ -23,6 +24,7 @@ const DEPARTMENT_FIELDS = [
   'area',
   'leader_person',
   'leader_acting',
+  'custom_roles',
   'description',
   'status',
   'funds_enabled',
@@ -43,7 +45,7 @@ const MEMBER_FIELDS = [
 export interface DepartmentMemberRow {
   id: string
   display_name: string
-  role: string
+  role: string | null
   phone: string | null
   branch_name: string | null
   /** The member's placement in this department (junction branch/zone). */
@@ -181,7 +183,8 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
         person.last_name as string | null,
         person.preferred_name as string | null | undefined,
       ),
-      role: String(link.role ?? 'member'),
+      role:
+        link.role != null && String(link.role).trim() !== '' ? String(link.role) : null,
       phone: (person.phone as string | null) ?? null,
       branch_name: person.branch ? (names.get(String(person.branch)) ?? null) : null,
       membership_status: String(person.membership_status ?? ''),
@@ -283,6 +286,7 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
   return {
     ...(department as unknown as Department),
     id: String(department.id),
+    custom_roles: normalizeCustomRoles(department.custom_roles),
     branch_name: department.branch
       ? (names.get(String(department.branch)) ?? null)
       : null,
