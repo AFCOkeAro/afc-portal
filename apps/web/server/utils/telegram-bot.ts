@@ -1303,7 +1303,9 @@ export async function handleTelegramMessage(
       )
       return
     }
-    await sendTelegramChatMessage(token, chatId, renderPastorReport(report))
+    await sendTelegramChatMessage(token, chatId, renderPastorReport(report), {
+      parse_mode: 'HTML',
+    })
     return
   }
   if (command === 'events') {

@@ -518,12 +518,22 @@ function fmtDay(iso: string): string {
   })
 }
 
+function escapeTelegramHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function telegramBold(value: string): string {
+  return `<b>${escapeTelegramHtml(value)}</b>`
+}
+
 function celebrationBlock(
   title: string,
   lines: CelebrationLine[],
   emptyText: string,
 ): string {
-  if (lines.length === 0) return `${title}\n${emptyText}`
+  if (lines.length === 0) {
+    return `${telegramBold(title)}\n${escapeTelegramHtml(emptyText)}`
+  }
   const shown = lines.map((line) => {
     const turning =
       line.turning !== null && line.turning !== undefined
@@ -531,10 +541,10 @@ function celebrationBlock(
           ? ` (turns ${line.turning})`
           : ` (${line.turning} year${line.turning === 1 ? '' : 's'})`
         : ''
-    const branch = line.branchName ? ` · ${line.branchName}` : ''
-    return `• ${fmtDay(line.date)} — ${line.title}${turning}${branch}`
+    const branch = line.branchName ? ` · ${escapeTelegramHtml(line.branchName)}` : ''
+    return `• ${fmtDay(line.date)} — ${escapeTelegramHtml(`${line.title}${turning}`)}${branch}`
   })
-  return [`${title} (${lines.length})`, ...shown].join('\n')
+  return [telegramBold(`${title} (${lines.length})`), ...shown].join('\n')
 }
 
 function fmtEventTime(iso: string): string {
@@ -551,23 +561,28 @@ function fmtEventTime(iso: string): string {
 }
 
 function upcomingEventsBlock(events: UpcomingEventLine[]): string {
+  const heading = telegramBold('📅 Upcoming events (next 7 days)')
   if (events.length === 0) {
-    return '📅 Upcoming events (next 7 days)\nNo events scheduled in the next 7 days.'
+    return `${heading}\nNo events scheduled in the next 7 days.`
   }
   const shown = events.map((event) => {
     const meta = [event.location, event.branchName].filter(Boolean).join(' · ')
-    return `• ${fmtEventTime(event.startAt)} — ${event.title}${meta ? ` (${meta})` : ''}`
+    return `• ${fmtEventTime(event.startAt)} — ${escapeTelegramHtml(event.title)}${meta ? ` (${escapeTelegramHtml(meta)})` : ''}`
   })
-  return [`📅 Upcoming events (next 7 days)`, ...shown].join('\n')
+  return [heading, ...shown].join('\n')
 }
 
-/** Plain-text report for Telegram (and dry-run preview). */
+/** Telegram report text — HTML headings for bold rendering (also used by dry-run preview). */
 export function renderPastorReport(report: PastorReportData): string {
   const weekly = report.kind === 'weekly'
-  const head = weekly
-    ? `🙏 Weekly celebrations — ${fmtDay(report.from)} to ${fmtDay(report.to)}`
-    : `🙏 Today's celebrations — ${fmtDay(report.today)}`
-  const scopeLine = report.scopeLabel ? `📍 ${report.scopeLabel}` : null
+  const head = telegramBold(
+    weekly
+      ? `🙏 Weekly celebrations — ${fmtDay(report.from)} to ${fmtDay(report.to)}`
+      : `🙏 Today's celebrations — ${fmtDay(report.today)}`,
+  )
+  const scopeLine = report.scopeLabel
+    ? `📍 ${escapeTelegramHtml(report.scopeLabel)}`
+    : null
   const stats = [
     `Average attendance (last 12 months, per service day): ${
       report.avgAttendance === null
@@ -595,7 +610,7 @@ export function renderPastorReport(report: PastorReportData): string {
     ),
     '',
     celebrationBlock(
-      '💍 Wedding anniversaries',
+      '❤️ Wedding anniversaries',
       report.anniversaries,
       weekly ? 'None in the next 7 days.' : 'None today.',
     ),
@@ -604,7 +619,7 @@ export function renderPastorReport(report: PastorReportData): string {
     '',
     prompt,
     '',
-    '📊 Last 12 months',
+    telegramBold('📊 Last 12 months'),
     ...stats,
     '',
     '— Apostolic Faith Church, Lagos North (portal pastor report)',

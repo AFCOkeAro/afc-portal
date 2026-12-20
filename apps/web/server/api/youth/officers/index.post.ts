@@ -3,6 +3,7 @@ import {
   YOUTH_OFFICER_ROLES,
   YOUTH_OFFICER_SCOPE_ROLES,
   YOUTH_OFFICER_SCOPES,
+  YOUTH_OFFICER_STATUSES,
 } from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
 import { getPortalScope, requireCan, throwValidation } from '../../../utils/portal'
@@ -22,7 +23,7 @@ const schema = z.object({
   zone: z.string().uuid().nullish(),
   branch: z.string().uuid().nullish(),
   is_zone_officer: z.boolean().default(false),
-  status: z.enum(['active', 'inactive']).default('active'),
+  status: z.enum(YOUTH_OFFICER_STATUSES).default('active'),
   notes: z.string().trim().max(1000).nullish(),
 })
 

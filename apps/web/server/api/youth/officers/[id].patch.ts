@@ -3,6 +3,7 @@ import {
   YOUTH_OFFICER_ROLES,
   YOUTH_OFFICER_SCOPE_ROLES,
   YOUTH_OFFICER_SCOPES,
+  YOUTH_OFFICER_STATUSES,
 } from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
 import { getPortalScope, requireCan, throwValidation } from '../../../utils/portal'
@@ -23,7 +24,7 @@ const schema = z.object({
   zone: z.string().uuid().nullish(),
   branch: z.string().uuid().nullish(),
   is_zone_officer: z.boolean().optional(),
-  status: z.enum(['active', 'inactive', '']).optional(),
+  status: z.enum(YOUTH_OFFICER_STATUSES).or(z.literal('')).optional(),
   notes: z.string().trim().max(1000).nullish(),
 })
 
@@ -75,7 +76,7 @@ export default defineEventHandler(async (event) => {
     branch: form.branch ?? (existing.branch ? String(existing.branch) : null),
     is_zone_officer: nextIsZone,
   })
-  if ((form.status ?? existing.status ?? 'active') === 'active') {
+  if ((form.status ?? existing.status ?? 'active') !== 'inactive') {
     await assertOfficerConflict(event, scope, placement, id)
   }
   const token = await officerToken(event)

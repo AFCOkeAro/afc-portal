@@ -27,7 +27,7 @@ export const GROUP_ANNOUNCEMENT_TEMPLATES = [
     key: 'anniversary',
     label: 'Anniversary',
     title: 'Wedding anniversary greeting',
-    body: '💍 *Happy Wedding Anniversary!*\n\nDear {{name}}, happy anniversary from {{group_name}}! May God continue to bless your home with love, peace and joy.\n\n{{details}}\n\n— {{group_name}}',
+    body: '❤️ *Happy Wedding Anniversary!*\n\nDear {{name}}, happy anniversary from {{group_name}}! May God continue to bless your home with love, peace and joy.\n\n{{details}}\n\n— {{group_name}}',
   },
   {
     key: 'thanksgiving',

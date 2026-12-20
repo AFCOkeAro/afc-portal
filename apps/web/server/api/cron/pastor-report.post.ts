@@ -121,6 +121,8 @@ export default defineEventHandler(async (event) => {
     const sent = await sendTelegramText(
       { ...telegram, pastorChatIds: [recipient.chatId], chatId: '' },
       renderPastorReport(report),
+      fetch,
+      { parse_mode: 'HTML' },
     )
     const result = sent[0]
     results.push({
