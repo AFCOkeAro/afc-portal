@@ -7,6 +7,7 @@ import {
   listItems,
   requireCan,
 } from '../../../utils/portal'
+import { logSessionAttendanceEvent } from '../../../utils/session-attendance-log'
 
 /**
  * Record a return from an outdoor/off-site session (AFC-1360).
@@ -62,6 +63,7 @@ export default defineEventHandler(async (event) => {
   let registrationRow:
     | {
         id: string
+        person: string | null
         registrant_first_name: string
         registrant_last_name: string
         ticket_code: string | null
@@ -71,6 +73,7 @@ export default defineEventHandler(async (event) => {
   if (registrationId) {
     const found = await listItems<{
       id: string
+      person: string | null
       registrant_first_name: string
       registrant_last_name: string
       ticket_code: string | null
@@ -79,6 +82,7 @@ export default defineEventHandler(async (event) => {
       filter: { id: { _eq: registrationId }, event: { _eq: id } },
       fields: [
         'id',
+        'person',
         'registrant_first_name',
         'registrant_last_name',
         'ticket_code',
@@ -90,6 +94,7 @@ export default defineEventHandler(async (event) => {
   } else {
     const found = await listItems<{
       id: string
+      person: string | null
       registrant_first_name: string
       registrant_last_name: string
       ticket_code: string | null
@@ -98,6 +103,7 @@ export default defineEventHandler(async (event) => {
       filter: { ticket_code: { _eq: ticketCode }, event: { _eq: id } },
       fields: [
         'id',
+        'person',
         'registrant_first_name',
         'registrant_last_name',
         'ticket_code',
@@ -119,25 +125,43 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const existing = await directusFetch<{ data: Array<{ id: string }> }>(
-    event,
-    '/items/attendance_session_checkouts',
-    {
-      accessToken: serverToken,
-      query: {
-        filter: JSON.stringify({
-          session: { _eq: sessionId },
-          registration: { _eq: registrationRow.id },
-        }),
-        fields: 'id',
-        limit: 1,
-      },
+  const existing = await directusFetch<{
+    data: Array<{ id: string; checked_out_at: string | null }>
+  }>(event, '/items/attendance_session_checkouts', {
+    accessToken: serverToken,
+    query: {
+      filter: JSON.stringify({
+        session: { _eq: sessionId },
+        registration: { _eq: registrationRow.id },
+      }),
+      fields: 'id,checked_out_at',
+      limit: 1,
     },
-  ).catch(() => null)
+  }).catch(() => null)
   if (existing?.data?.[0]) {
-    return { data: { ...registrationRow, already: true, session_id: sessionId } }
+    const occurredAt = new Date().toISOString()
+    await logSessionAttendanceEvent(event, serverToken, {
+      sessionId,
+      eventId: id,
+      registrationId: registrationRow.id,
+      personId: registrationRow.person,
+      action: 'check_out_duplicate',
+      occurredAt,
+      recordedBy: scope.session.user.id,
+      source: 'staff',
+      detail: { checked_out_at: existing.data[0].checked_out_at },
+    })
+    return {
+      data: {
+        ...registrationRow,
+        already: true,
+        session_id: sessionId,
+        checked_out_at: existing.data[0].checked_out_at,
+      },
+    }
   }
 
+  const checkedOutAt = new Date().toISOString()
   const created = await directusFetch<{ data: { id: string } }>(
     event,
     '/items/attendance_session_checkouts',
@@ -147,15 +171,27 @@ export default defineEventHandler(async (event) => {
       body: {
         session: sessionId,
         registration: registrationRow.id,
+        checked_out_at: checkedOutAt,
         recorded_by: scope.session.user.id,
       },
     },
   )
+  await logSessionAttendanceEvent(event, serverToken, {
+    sessionId,
+    eventId: id,
+    registrationId: registrationRow.id,
+    personId: registrationRow.person,
+    action: 'check_out',
+    occurredAt: checkedOutAt,
+    recordedBy: scope.session.user.id,
+    source: 'staff',
+  })
   return {
     data: {
       ...registrationRow,
       check_out_id: created.data.id,
       session_id: sessionId,
+      checked_out_at: checkedOutAt,
       already: false,
     },
   }

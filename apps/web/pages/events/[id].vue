@@ -644,7 +644,31 @@ interface ReturnCheckData {
     name: string
     ticket_code: string | null
     phone: string | null
+    checked_in_at?: string | null
+    session_checked_in_at?: string | null
   }>
+  returned: Array<{
+    id: string
+    name: string
+    ticket_code: string | null
+    checked_in_at: string | null
+    session_checked_in_at: string | null
+    checked_out_at: string | null
+    recorded_by: string | null
+    rapid_movement: boolean
+  }>
+  activity: Array<{
+    id: string
+    registration: string | null
+    name: string
+    ticket_code: string | null
+    action: string
+    occurred_at: string | null
+    recorded_by: string | null
+    source: string
+    suspicious: boolean
+  }>
+  suspicious_count: number
 }
 const returnCheck = ref<ReturnCheckData | null>(null)
 const returnCheckLoading = ref(false)
@@ -652,6 +676,31 @@ const returnCheckTicket = ref('')
 const returnCheckSaving = ref(false)
 const returnCheckMessage = ref('')
 const returnCheckError = ref(false)
+
+const RETURN_ACTION_LABELS: Record<string, string> = {
+  check_in: 'Session check-in',
+  check_in_duplicate: 'Already in session (repeat scan)',
+  check_out: 'Return recorded',
+  check_out_duplicate: 'Return repeated',
+  check_in_after_checkout: 'Checked in again after return',
+}
+
+function returnActionLabel(action: string): string {
+  return RETURN_ACTION_LABELS[action] ?? action.replace(/_/g, ' ')
+}
+
+function formatCheckTime(value: string | null | undefined): string {
+  if (!value) return 'time not recorded'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+}
 
 async function loadReturnCheck(): Promise<void> {
   if (!checkinRequiresCheckout.value) {
@@ -676,18 +725,33 @@ async function loadReturnCheck(): Promise<void> {
   }
 }
 
-async function submitReturnCheck(): Promise<void> {
+async function submitReturnCheck(person?: {
+  id: string
+  name?: string
+  ticket_code?: string | null
+}): Promise<void> {
   const ticket = returnCheckTicket.value.trim()
-  if (ticket === '') return
+  const payload = person
+    ? { registration_id: person.id }
+    : ticket !== ''
+      ? { ticket_code: ticket }
+      : null
+  if (!payload) return
   returnCheckSaving.value = true
   returnCheckMessage.value = ''
   try {
-    await api.post(`/api/events/${id}/checkout`, {
+    const response = await api.post<{
+      data?: { already?: boolean; checked_out_at?: string | null }
+    }>(`/api/events/${id}/checkout`, {
       session: checkinSession.value,
-      ticket_code: ticket,
+      ...payload,
     })
+    const stamp = response.data?.checked_out_at ?? new Date().toISOString()
+    const who = person?.name ? `${person.name} — ` : ''
+    returnCheckMessage.value = response.data?.already
+      ? `${who}already marked returned at ${formatCheckTime(response.data.checked_out_at)}.`
+      : `${who}return recorded at ${formatCheckTime(stamp)}.`
     returnCheckTicket.value = ''
-    returnCheckMessage.value = 'Return recorded.'
     returnCheckError.value = false
     await loadReturnCheck()
   } catch (cause) {
@@ -6547,15 +6611,22 @@ watch(
             <template #header>
               <div class="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h2 class="text-sm font-semibold">Return check</h2>
+                  <h2 class="text-sm font-semibold">Return check &amp; time log</h2>
                   <p class="text-xs text-gray-500">
                     {{ selectedCheckinSession?.session_name }} — mark attendees back from
-                    this outdoor / off-site session.
+                    this outdoor / off-site session. Check-in and return times are logged
+                    so rapid gate-bypass patterns are visible.
                   </p>
                 </div>
                 <UBadge color="warning" variant="subtle">Check-out</UBadge>
               </div>
             </template>
+            <UAlert
+              v-if="returnCheckError && !returnCheck"
+              color="error"
+              variant="subtle"
+              :description="returnCheckMessage || 'Could not load the return check.'"
+            />
             <div v-if="returnCheckLoading" class="py-4 text-center text-sm text-gray-500">
               Loading return check…
             </div>
@@ -6580,6 +6651,14 @@ watch(
                   <p class="text-xs text-gray-500">Not returned</p>
                 </div>
               </div>
+              <p
+                v-if="(returnCheck.suspicious_count ?? 0) > 0"
+                class="mt-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300"
+              >
+                <UBadge color="warning" variant="subtle">Review</UBadge>
+                Rapid check-out / check-in pattern detected (
+                {{ returnCheck.suspicious_count }}) — see the time log below.
+              </p>
               <div class="mt-3 flex flex-col gap-2 sm:flex-row">
                 <UInput
                   v-model="returnCheckTicket"
@@ -6609,20 +6688,88 @@ watch(
                 <li
                   v-for="person in returnCheck.not_returned"
                   :key="person.id"
-                  class="flex justify-between gap-2 py-2"
+                  class="flex items-center justify-between gap-2 py-2"
                 >
                   <span class="min-w-0">
                     <span class="block truncate font-medium">{{ person.name }}</span>
                     <span class="block truncate text-xs text-gray-500">
-                      {{ person.ticket_code || 'No ticket code' }}
+                      {{ person.ticket_code || 'No ticket code' }} · Checked in
+                      {{
+                        formatCheckTime(
+                          person.session_checked_in_at || person.checked_in_at,
+                        )
+                      }}
                     </span>
                   </span>
-                  <UBadge color="warning" variant="subtle">Out</UBadge>
+                  <span class="flex shrink-0 items-center gap-2">
+                    <UBadge color="warning" variant="subtle">Out</UBadge>
+                    <UButton
+                      size="xs"
+                      label="Mark returned"
+                      icon="i-lucide-log-in"
+                      :loading="returnCheckSaving"
+                      @click="submitReturnCheck(person)"
+                    />
+                  </span>
                 </li>
               </ul>
               <p v-else class="mt-3 text-sm text-green-700">
                 Everyone is back from this session.
               </p>
+              <div v-if="(returnCheck.returned?.length ?? 0) > 0" class="mt-4">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Returned
+                </h3>
+                <ul
+                  class="mt-1 max-h-40 divide-y divide-gray-100 overflow-y-auto text-sm dark:divide-gray-800"
+                >
+                  <li
+                    v-for="entry in returnCheck.returned"
+                    :key="entry.id"
+                    class="flex items-start justify-between gap-2 py-2"
+                  >
+                    <span class="min-w-0">
+                      <span class="block truncate font-medium">{{ entry.name }}</span>
+                      <span class="block text-xs text-gray-500">
+                        {{ entry.ticket_code || 'No ticket code' }} · Returned
+                        {{ formatCheckTime(entry.checked_out_at) }}
+                        <template v-if="entry.session_checked_in_at">
+                          · Session check-in
+                          {{ formatCheckTime(entry.session_checked_in_at) }}
+                        </template>
+                      </span>
+                    </span>
+                    <UBadge v-if="entry.rapid_movement" color="warning" variant="subtle">
+                      Rapid check-in/out
+                    </UBadge>
+                  </li>
+                </ul>
+              </div>
+              <div v-if="(returnCheck.activity?.length ?? 0) > 0" class="mt-4">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Session time log
+                </h3>
+                <ul
+                  class="mt-1 max-h-48 divide-y divide-gray-100 overflow-y-auto text-sm dark:divide-gray-800"
+                >
+                  <li
+                    v-for="entry in returnCheck.activity"
+                    :key="entry.id"
+                    class="flex items-start justify-between gap-2 py-2"
+                  >
+                    <span class="min-w-0">
+                      <span class="block truncate font-medium">{{ entry.name }}</span>
+                      <span class="block text-xs text-gray-500">
+                        {{ returnActionLabel(entry.action) }} ·
+                        {{ formatCheckTime(entry.occurred_at) }} · {{ entry.source }}
+                      </span>
+                    </span>
+                    <UBadge v-if="entry.suspicious" color="warning" variant="subtle">
+                      Rapid check-in/out
+                    </UBadge>
+                  </li>
+                </ul>
+              </div>
             </div>
           </UCard>
 

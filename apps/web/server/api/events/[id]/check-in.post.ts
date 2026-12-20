@@ -17,6 +17,10 @@ import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
 import { resolveDeviceForEvent, touchDevice } from '../../../utils/device-auth'
 import { roomForRegistration } from '../../../utils/accommodation'
+import {
+  logSessionAttendanceEvent,
+  type SessionAttendanceSource,
+} from '../../../utils/session-attendance-log'
 
 const CHECKIN_FIELDS = [
   'id',
@@ -65,40 +69,96 @@ async function readEventSession(
   }
 }
 
+interface SessionAttendanceResult {
+  recorded: boolean
+  already: boolean
+  recordedAt: string | null
+  afterCheckout: boolean
+  checkoutAt: string | null
+}
+
 /**
- * Drop the attendance row linking this check-in to its session. Idempotent:
- * a replayed or second-session tap for the same person+session writes once.
- * Best-effort by design — a session-link failure must never fail a check-in
- * that already happened, so callers surface recorded:false in meta.
+ * Link this check-in to its session in attendance_records. Idempotent:
+ * the same person+session writes one attendance row and reports `already`
+ * so the kiosk can tell them they are already in that session. Every attempt
+ * (including repeated scans and post-return re-scans) appends a timestamped
+ * attendance_session_events row for the gate audit trail.
  */
 async function recordSessionAttendance(
   event: Parameters<typeof directusFetch>[0],
   input: {
+    eventId: string
     sessionId: string
     registration: Record<string, unknown>
     recordedBy: string | null
+    source: SessionAttendanceSource
   },
-): Promise<boolean> {
+): Promise<SessionAttendanceResult> {
   const personId = input.registration.person ? String(input.registration.person) : null
+  const registrationId = input.registration.id ? String(input.registration.id) : null
   const attendeeName =
     `${String(input.registration.registrant_first_name ?? '').trim()} ${String(input.registration.registrant_last_name ?? '').trim()}`.trim()
   try {
     const accessToken = await directusAdminToken(event)
-    const existing = await directusFetch<{ data: Array<{ id: string }> }>(
-      event,
-      '/items/attendance_records',
-      {
+    const existing = await directusFetch<{
+      data: Array<{ id: string; recorded_at: string | null }>
+    }>(event, '/items/attendance_records', {
+      accessToken,
+      query: {
+        filter: personId
+          ? { session: { _eq: input.sessionId }, person: { _eq: personId } }
+          : { session: { _eq: input.sessionId }, attendee_name: { _eq: attendeeName } },
+        fields: 'id,recorded_at',
+        limit: 1,
+      },
+    })
+    let checkoutAt: string | null = null
+    if (registrationId) {
+      const checkout = await directusFetch<{
+        data: Array<{ checked_out_at: string | null }>
+      }>(event, '/items/attendance_session_checkouts', {
         accessToken,
         query: {
-          filter: personId
-            ? { session: { _eq: input.sessionId }, person: { _eq: personId } }
-            : { session: { _eq: input.sessionId }, attendee_name: { _eq: attendeeName } },
-          fields: 'id',
+          filter: {
+            session: { _eq: input.sessionId },
+            registration: { _eq: registrationId },
+          },
+          fields: 'checked_out_at',
+          sort: ['-checked_out_at'],
           limit: 1,
         },
-      },
-    )
-    if ((existing.data ?? []).length > 0) return true
+      }).catch(() => ({ data: [] as Array<{ checked_out_at: string | null }> }))
+      checkoutAt = checkout.data?.[0]?.checked_out_at ?? null
+    }
+    const logBase = {
+      sessionId: input.sessionId,
+      eventId: input.eventId,
+      registrationId,
+      personId,
+      recordedBy: input.recordedBy,
+      source: input.source,
+    }
+    const existingRow = existing.data?.[0]
+    if (existingRow) {
+      const occurredAt = new Date().toISOString()
+      await logSessionAttendanceEvent(event, accessToken, {
+        ...logBase,
+        action: checkoutAt ? 'check_in_after_checkout' : 'check_in_duplicate',
+        occurredAt,
+        detail: {
+          recorded_at: existingRow.recorded_at,
+          checked_out_at: checkoutAt,
+        },
+      })
+      return {
+        recorded: true,
+        already: true,
+        recordedAt: existingRow.recorded_at ?? null,
+        afterCheckout: Boolean(checkoutAt),
+        checkoutAt,
+      }
+    }
+    const recordedAt = new Date().toISOString()
     await directusFetch(event, '/items/attendance_records', {
       method: 'POST',
       accessToken,
@@ -108,12 +168,30 @@ async function recordSessionAttendance(
         attendee_name: attendeeName || null,
         attendance_category: 'member',
         recorded_by: input.recordedBy,
-        recorded_at: new Date().toISOString(),
+        recorded_at: recordedAt,
       },
     })
-    return true
+    await logSessionAttendanceEvent(event, accessToken, {
+      ...logBase,
+      action: checkoutAt ? 'check_in_after_checkout' : 'check_in',
+      occurredAt: recordedAt,
+      detail: { checked_out_at: checkoutAt },
+    })
+    return {
+      recorded: true,
+      already: false,
+      recordedAt,
+      afterCheckout: Boolean(checkoutAt),
+      checkoutAt,
+    }
   } catch {
-    return false
+    return {
+      recorded: false,
+      already: false,
+      recordedAt: null,
+      afterCheckout: false,
+      checkoutAt: null,
+    }
   }
 }
 
@@ -259,16 +337,25 @@ export default defineEventHandler(async (event) => {
     }
     sessionName = sessionRow.session_name
   }
-  const recordSession = async (): Promise<{ recorded: boolean }> => {
-    if (sessionId === '') return { recorded: false }
-    const recorded = await recordSessionAttendance(event, {
+  const recordSession = async (): Promise<SessionAttendanceResult> => {
+    if (sessionId === '') {
+      return {
+        recorded: false,
+        already: false,
+        recordedAt: null,
+        afterCheckout: false,
+        checkoutAt: null,
+      }
+    }
+    return recordSessionAttendance(event, {
+      eventId: id,
       sessionId,
       registration: row,
       recordedBy: device
         ? null
         : ((scope as { session?: { user?: { id?: string } } }).session?.user?.id ?? null),
+      source: device ? 'kiosk' : 'staff',
     })
-    return { recorded }
   }
   // Residential events: the room travels with the check-in result so the
   // kiosk, the desk and the badge can tell the attendee where to go.
