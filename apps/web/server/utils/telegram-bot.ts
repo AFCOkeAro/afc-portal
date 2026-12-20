@@ -921,6 +921,85 @@ async function tasksText(
   }
 }
 
+const TELEGRAM_LINK_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+async function beginTelegramLinkEmail(
+  event: H3Event,
+  token: string,
+  serverToken: string,
+  chatId: string,
+  emailInput: string,
+): Promise<void> {
+  const email = normalizeEmail(emailInput)
+  const target = await findTelegramLinkTarget(event, serverToken, email)
+  if (!target) {
+    console.info(
+      JSON.stringify({
+        event: 'telegram_link',
+        stage: 'email_submitted',
+        target: 'none',
+      }),
+    )
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      'No active church record or staff login was found for that email. Check the spelling and try again, or ask the church office to update your email. Send /cancel to stop.',
+    )
+    return
+  }
+  const code = String(randomInt(100000, 1000000))
+  const pepper = String(useRuntimeConfig(event).sessionSecret ?? '')
+  const expires = new Date(Date.now() + 15 * 60 * 1000).toISOString()
+  console.info(
+    JSON.stringify({
+      event: 'telegram_link',
+      stage: 'email_submitted',
+      target: target.kind,
+    }),
+  )
+  try {
+    await sendTelegramLinkCodeEmail(event, {
+      to: email,
+      firstName: String(target.first_name ?? ''),
+      code,
+    })
+    console.info(
+      JSON.stringify({
+        event: 'telegram_link',
+        stage: 'code_email',
+        outcome: 'sent',
+      }),
+    )
+  } catch {
+    console.info(
+      JSON.stringify({
+        event: 'telegram_link',
+        stage: 'code_email',
+        outcome: 'failed',
+      }),
+    )
+    await sendTelegramChatMessage(
+      token,
+      chatId,
+      'We could not send the verification email right now. Try again shortly or ask the church office.',
+    )
+    return
+  }
+  await setChatLinkState(event, serverToken, chatId, {
+    link_step: 'awaiting_code',
+    link_email: email,
+    link_person_id: target.kind === 'person' ? target.id : null,
+    link_user_id: target.kind === 'user' ? target.id : null,
+    link_code_hash: linkCodeHash(code, pepper),
+    link_expires_at: expires,
+  })
+  await sendTelegramChatMessage(
+    token,
+    chatId,
+    '📧 We sent a 6-digit code to that email. Reply with the code to finish linking. It expires in 15 minutes. Send /cancel to stop.',
+  )
+}
+
 export async function handleTelegramMessage(
   event: H3Event,
   token: string,
@@ -957,6 +1036,21 @@ export async function handleTelegramMessage(
   }
 
   if (command === 'link') {
+    const linkArg = trimmed.slice(first.length).trim()
+    if (linkArg !== '') {
+      if (!TELEGRAM_LINK_EMAIL_RE.test(linkArg)) {
+        await sendTelegramChatMessage(
+          token,
+          chatId,
+          'That does not look like an email address. Send /link you@example.com with the email on your church record, or send /cancel.',
+        )
+        return
+      }
+      if (serverToken) {
+        await beginTelegramLinkEmail(event, token, serverToken, chatId, linkArg)
+      }
+      return
+    }
     if (serverToken) {
       await setChatLinkState(event, serverToken, chatId, {
         link_step: 'awaiting_email',
@@ -970,7 +1064,14 @@ export async function handleTelegramMessage(
     await sendTelegramChatMessage(
       token,
       chatId,
-      '🔗 Link this Telegram chat to your church account.\n\nReply with your email address (your church person record email or your staff login email). We will send a 6-digit code to that email to confirm it is yours. Send /cancel to stop.',
+      '🔗 Link this Telegram chat to your church account.\n\nSend your email address as the next message — use the email on your church person record or your staff login email. We will send a 6-digit code to that email. You can also send /link you@example.com in one message. Send /cancel to stop.',
+      {
+        reply_markup: {
+          force_reply: true,
+          selective: true,
+          input_field_placeholder: 'Your email address',
+        },
+      },
     )
     return
   }
@@ -1017,7 +1118,7 @@ export async function handleTelegramMessage(
 
   if (awaitingEmail && serverToken) {
     const email = text.trim()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!TELEGRAM_LINK_EMAIL_RE.test(email)) {
       await sendTelegramChatMessage(
         token,
         chatId,
@@ -1025,45 +1126,7 @@ export async function handleTelegramMessage(
       )
       return
     }
-    const target = await findTelegramLinkTarget(event, serverToken, email)
-    if (!target) {
-      await sendTelegramChatMessage(
-        token,
-        chatId,
-        'No active church record or staff login was found for that email. Check the spelling and try again, or ask the church office to update your email. Send /cancel to stop.',
-      )
-      return
-    }
-    const code = String(randomInt(100000, 1000000))
-    const pepper = String(useRuntimeConfig(event).sessionSecret ?? '')
-    const expires = new Date(Date.now() + 15 * 60 * 1000).toISOString()
-    try {
-      await sendTelegramLinkCodeEmail(event, {
-        to: normalizeEmail(email),
-        firstName: String(target.first_name ?? ''),
-        code,
-      })
-    } catch {
-      await sendTelegramChatMessage(
-        token,
-        chatId,
-        'We could not send the verification email right now. Try again shortly or ask the church office.',
-      )
-      return
-    }
-    await setChatLinkState(event, serverToken, chatId, {
-      link_step: 'awaiting_code',
-      link_email: normalizeEmail(email),
-      link_person_id: target.kind === 'person' ? target.id : null,
-      link_user_id: target.kind === 'user' ? target.id : null,
-      link_code_hash: linkCodeHash(code, pepper),
-      link_expires_at: expires,
-    })
-    await sendTelegramChatMessage(
-      token,
-      chatId,
-      '📧 We sent a 6-digit code to that email. Reply with the code to finish linking. It expires in 15 minutes. Send /cancel to stop.',
-    )
+    await beginTelegramLinkEmail(event, token, serverToken, chatId, email)
     return
   }
 
