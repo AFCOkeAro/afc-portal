@@ -62,6 +62,10 @@ interface DoneResult {
   sessionAlready?: boolean
   /** Time the session attendance was first recorded (or attempt logged). */
   sessionTime?: string | null
+  /** True when this scan recorded the return from an outdoor session. */
+  sessionReturned?: boolean
+  /** Time the return was recorded. */
+  sessionReturnedAt?: string | null
   /** A post-return re-scan was recorded for the audit trail. */
   sessionAfterCheckout?: boolean
   branchName?: string | null
@@ -794,6 +798,8 @@ async function postCheckIn(query: CheckInQuery): Promise<{
     recorded: boolean
     already?: boolean
     recordedAt?: string | null
+    returned?: boolean
+    returnedAt?: string | null
     afterCheckout?: boolean
     checkoutAt?: string | null
   } | null
@@ -832,6 +838,8 @@ async function postCheckIn(query: CheckInQuery): Promise<{
         recorded: boolean
         already?: boolean
         recordedAt?: string | null
+        returned?: boolean
+        returnedAt?: string | null
         afterCheckout?: boolean
         checkoutAt?: string | null
       } | null
@@ -958,7 +966,11 @@ async function confirmCheckIn(override?: CheckInQuery): Promise<void> {
       sessionTime: session?.recordedAt
         ? new Date(session.recordedAt).toLocaleTimeString()
         : null,
-      sessionAfterCheckout: session?.afterCheckout === true,
+      sessionReturned: session?.returned === true,
+      sessionReturnedAt: session?.returnedAt
+        ? new Date(session.returnedAt).toLocaleTimeString()
+        : null,
+      sessionAfterCheckout: session?.afterCheckout === true && session?.returned !== true,
       room:
         rawRoom && typeof rawRoom.name === 'string'
           ? {
@@ -1523,14 +1535,24 @@ function handleOnline(): void {
 
       <template v-else-if="result?.kind === 'already'">
         <div class="kiosk__state kiosk__state--ok">
-          <h2 v-if="result.sessionAlready">
+          <h2 v-if="result.sessionReturned">
+            <span aria-hidden="true">✓ </span>Welcome back — return recorded
+          </h2>
+          <h2 v-else-if="result.sessionAlready">
             <span aria-hidden="true">✓ </span>Already in this session
           </h2>
           <h2 v-else><span aria-hidden="true">✓ </span>Already checked in</h2>
           <p>
             <strong>{{ result.name }}</strong>
           </p>
-          <p v-if="result.sessionAlready">
+          <p v-if="result.sessionReturned">
+            You have checked back in from
+            <strong>{{ result.sessionName }}</strong
+            ><template v-if="result.sessionReturnedAt">
+              at <strong>{{ result.sessionReturnedAt }}</strong></template
+            >. Welcome back!
+          </p>
+          <p v-else-if="result.sessionAlready">
             You are already in <strong>{{ result.sessionName }}</strong
             >. No duplicate attendance was recorded.
           </p>

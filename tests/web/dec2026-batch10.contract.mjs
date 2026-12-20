@@ -3,8 +3,7 @@
  * - workers with an office but no appointment year are flagged in the person
  *   profile, people list and worker-claim review
  * - /print-queue collapses the badge designer by default
- * - staffed outdoor-session repeat scan records the return; kiosk repeat scan
- *   still only reports already in session
+ * - outdoor-session repeat scan records the return from staffed desk and kiosk
  */
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
@@ -89,12 +88,11 @@ describe('staffed outdoor repeat scan records the return', () => {
     assert.match(checkin, /action: 'check_out'/)
   })
 
-  it('kiosk never auto-returns on a repeat scan', () => {
-    assert.match(
-      checkin,
-      /!device &&\s*\n?\s*String\(body\.mode \?\? ''\) !== 'kiosk' &&\s*\n?\s*sessionRequiresCheckout/,
-    )
-    assert.doesNotMatch(kiosk, /autoReturn/)
+  it('kiosk repeat scan of an outdoor session also records the return', () => {
+    assert.match(checkin, /autoReturn: sessionRequiresCheckout/)
+    assert.match(checkin, /source: kioskMode \? 'kiosk' : 'staff'/)
+    assert.match(kiosk, /sessionReturned/)
+    assert.match(kiosk, /Welcome back — return recorded/)
   })
 
   it('event check-in messages distinguish return, already returned and session add', () => {
