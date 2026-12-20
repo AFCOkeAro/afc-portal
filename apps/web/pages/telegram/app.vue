@@ -426,6 +426,8 @@ const ssClasses = ref<
     name: string
     level: string | null
     registerId: string | null
+    teacher_name: string | null
+    assistant_name: string | null
     students: Array<{ id: string; name: string; present: boolean }>
   }>
 >([])
@@ -1501,6 +1503,16 @@ onMounted(async () => {
                   </option>
                 </select>
               </label>
+              <p
+                v-if="ssSelectedClass"
+                class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+              >
+                Teacher for this Sunday:
+                <strong>{{ ssSelectedClass.teacher_name || 'Not mapped yet' }}</strong>
+                <span v-if="ssSelectedClass.assistant_name">
+                  · Assistant: <strong>{{ ssSelectedClass.assistant_name }}</strong>
+                </span>
+              </p>
               <div
                 v-if="ssSelectedClass && ssSelectedClass.students.length > 0"
                 class="space-y-2"

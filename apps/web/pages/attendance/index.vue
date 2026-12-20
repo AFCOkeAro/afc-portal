@@ -336,6 +336,7 @@ const typeOptions = [
   { label: 'Bible Study', value: 'bible_study' },
   { label: 'Prayer Room', value: 'prayer_room' },
   { label: 'Conference Centre (Prayer / AVS / Conference)', value: 'conference_centre' },
+  { label: 'Meal (breakfast / lunch / dinner)', value: 'meal' },
 ]
 
 const branchOptions = computed(() => [

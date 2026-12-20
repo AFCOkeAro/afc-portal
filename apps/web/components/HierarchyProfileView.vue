@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { COLLECTIONS } from '@afc/shared'
 import type { HierarchyProfile } from '~/server/utils/hierarchy-profile'
 import { formatInt, formatMoney } from '~/utils/format'
 
@@ -121,6 +122,7 @@ const {
   data: profile,
   pending,
   error: loadError,
+  refresh: refreshProfile,
 } = await useAsyncData(
   `profile-${kind.value}-${id.value}-${year.value ?? 'auto'}`,
   () =>
@@ -129,6 +131,75 @@ const {
     }),
   { watch: [id, profileQuery] },
 )
+
+/* ---- Leadership pointer (area overseer / zonal pastor / branch pastor) ---- */
+const leadershipCollection = computed(() =>
+  kind.value === 'area'
+    ? COLLECTIONS.areas
+    : kind.value === 'zone'
+      ? COLLECTIONS.zones
+      : COLLECTIONS.branches,
+)
+const canEditLeadership = computed(() =>
+  permissions.can(leadershipCollection.value, 'update'),
+)
+const showLeadership = ref(false)
+const leaderPick = ref('')
+const leaderActing = ref(false)
+const leadershipSaving = ref(false)
+const leadershipError = ref('')
+const { personOptions, personPending, onPersonSearch } = usePersonSearch()
+const leadershipItems = computed(() => {
+  const items = [...personOptions.value]
+  const current = profile.value?.leadership
+  if (
+    current?.personId &&
+    current.personName &&
+    !items.some((option) => option.value === current.personId)
+  ) {
+    items.unshift({ label: current.personName, value: current.personId })
+  }
+  return items
+})
+function openLeadership(): void {
+  const current = profile.value?.leadership
+  leaderPick.value = current?.personId ?? ''
+  leaderActing.value = current?.acting === true
+  leadershipError.value = ''
+  showLeadership.value = true
+}
+async function saveLeadership(): Promise<void> {
+  leadershipSaving.value = true
+  leadershipError.value = ''
+  try {
+    const personId = leaderPick.value.trim() || null
+    const path =
+      kind.value === 'area'
+        ? `/api/areas/${id.value}`
+        : kind.value === 'zone'
+          ? `/api/zones/${id.value}`
+          : `/api/branches/${id.value}`
+    const payload =
+      kind.value === 'area'
+        ? { overseer: personId, overseer_acting: personId ? leaderActing.value : false }
+        : kind.value === 'zone'
+          ? { leader: personId, leader_acting: personId ? leaderActing.value : false }
+          : { pastor: personId, pastor_acting: personId ? leaderActing.value : false }
+    await api.patch(path, payload)
+    showLeadership.value = false
+    await refreshProfile()
+  } catch (cause) {
+    leadershipError.value =
+      cause instanceof Error ? cause.message : 'Could not update leadership'
+  } finally {
+    leadershipSaving.value = false
+  }
+}
+async function clearLeadership(): Promise<void> {
+  leaderPick.value = ''
+  leaderActing.value = false
+  await saveLeadership()
+}
 
 /** Preset the filter scope to this unit once (first profile load only).
  * immediate: the awaited fetch has already resolved by registration, so
@@ -362,6 +433,41 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           </div>
         </div>
       </div>
+
+      <UCard class="mt-4 print:hidden">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-semibold">{{ profile.leadership.roleLabel }}</h3>
+            <UButton
+              v-if="canEditLeadership"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-user-round-cog"
+              :label="profile.leadership.personId ? 'Change' : 'Assign'"
+              @click="openLeadership"
+            />
+          </div>
+        </template>
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+          <NuxtLink
+            v-if="profile.leadership.personId"
+            :to="`/people/${profile.leadership.personId}`"
+            class="font-medium text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+          >
+            {{ profile.leadership.personName || 'Linked person' }}
+          </NuxtLink>
+          <span v-else class="text-gray-500 dark:text-gray-400">Not assigned yet</span>
+          <UBadge
+            v-if="profile.leadership.acting"
+            color="warning"
+            variant="subtle"
+            size="xs"
+          >
+            Acting
+          </UBadge>
+        </div>
+      </UCard>
 
       <!-- Filter bar (board Dec 2026): the shared location + period filters,
            preset to this unit; the server intersects every pick. -->
@@ -1277,6 +1383,68 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           </ol>
         </section>
       </div>
+
+      <UModal
+        v-model:open="showLeadership"
+        :title="`${profile.leadership.roleLabel} — ${profile.name}`"
+        :dismissible="false"
+      >
+        <template #body>
+          <UAlert
+            v-if="leadershipError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not update leadership"
+            :description="leadershipError"
+          />
+          <UFormField :label="profile.leadership.roleLabel">
+            <EntitySelect
+              v-model="leaderPick"
+              :items="leadershipItems"
+              server-search
+              :loading="personPending"
+              placeholder="Type a name or worker ID to search…"
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UCheckbox
+            v-model="leaderActing"
+            class="mt-4"
+            label="Acting in this office (temporary holder)"
+          />
+          <p class="mt-2 text-xs text-gray-500">
+            Leadership is stored on this {{ kind }} and used by profiles and role-scoped
+            reminders. Youth officers are configured separately under Youth → Trackers →
+            Officers.
+          </p>
+        </template>
+        <template #footer>
+          <div class="flex w-full flex-wrap justify-end gap-2">
+            <UButton
+              v-if="profile.leadership.personId"
+              color="error"
+              variant="ghost"
+              label="Clear"
+              :loading="leadershipSaving"
+              @click="clearLeadership"
+            />
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showLeadership = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save leadership"
+              :loading="leadershipSaving"
+              @click="saveLeadership"
+            />
+          </div>
+        </template>
+      </UModal>
 
       <!-- warnings -->
       <UAlert

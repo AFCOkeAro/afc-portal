@@ -56,6 +56,7 @@ interface Reminder {
   title: string
   lines: string[]
   path: string
+  includeYouthOfficers?: boolean
 }
 
 async function submittedBranches(
@@ -180,6 +181,7 @@ export default defineEventHandler(async (event) => {
           `The youth monthly report for ${monthLabel(reportMonth)} has not been submitted.`,
         ],
         path: '/youth/monthly-reports',
+        includeYouthOfficers: true,
       })
     }
   }
@@ -259,6 +261,7 @@ export default defineEventHandler(async (event) => {
       title: reminder.title,
       lines: reminder.lines,
       path: reminder.path,
+      ...(reminder.includeYouthOfficers ? { includeYouthOfficers: true } : {}),
     })
     await directusFetch(event, '/items/daily_reminder_deliveries', {
       method: 'POST',

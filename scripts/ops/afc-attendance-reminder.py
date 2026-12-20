@@ -32,7 +32,7 @@ from pathlib import Path
 
 ENV_PATH = "/opt/afc-production-spec/services/directus/.env"
 DB = ["docker", "exec", "afc-production-postgres-1", "psql", "-U", "afc_portal", "-d", "afc_portal", "-tAc"]
-BASE_URL = "https://afc.afcokearo.org"
+BASE_URL = "https://office.afcokearo.org"
 TEMPLATE_KEY = "branch_attendance_wa"
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 

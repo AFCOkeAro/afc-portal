@@ -88,25 +88,44 @@ export default defineEventHandler(async (event) => {
     }).catch(() => ({
       data: [] as Array<{ person: string | null; class: string | null }>,
     })),
-    directusFetch<{ data: Array<{ id: string; class: string | null }> }>(
-      event,
-      '/items/sunday_school_registers',
-      {
-        accessToken: token,
-        query: {
-          filter: { class: { _in: classIds }, service_date: { _eq: date } },
-          fields: 'id,class',
-          limit: -1,
-        },
+    directusFetch<{
+      data: Array<{
+        id: string
+        class: string | null
+        teacher_person?: string | null
+        teacher_assistant_person?: string | null
+      }>
+    }>(event, '/items/sunday_school_registers', {
+      accessToken: token,
+      query: {
+        filter: { class: { _in: classIds }, service_date: { _eq: date } },
+        fields: 'id,class,teacher_person,teacher_assistant_person',
+        limit: -1,
       },
-    ).catch(() => ({ data: [] as Array<{ id: string; class: string | null }> })),
+    }).catch(() => ({
+      data: [] as Array<{
+        id: string
+        class: string | null
+        teacher_person?: string | null
+        teacher_assistant_person?: string | null
+      }>,
+    })),
   ])
   const registersByClass = new Map(
     (registersRes.data ?? [])
       .filter((row) => row.class)
-      .map((row) => [String(row.class), String(row.id)]),
+      .map((row) => [
+        String(row.class),
+        {
+          id: String(row.id),
+          teacher_person: row.teacher_person ? String(row.teacher_person) : null,
+          teacher_assistant_person: row.teacher_assistant_person
+            ? String(row.teacher_assistant_person)
+            : null,
+        },
+      ]),
   )
-  const registerIds = [...registersByClass.values()]
+  const registerIds = [...registersByClass.values()].map((row) => row.id)
   const marksRes =
     registerIds.length > 0
       ? await directusFetch<{
@@ -143,12 +162,22 @@ export default defineEventHandler(async (event) => {
     set.add(String(mark.person))
     presentByRegister.set(String(mark.register), set)
   }
-  const personIds = [
+  const staffPersonIds = [
     ...new Set(
-      (enrolmentsRes.data ?? [])
+      [...registersByClass.values()]
+        .flatMap((row) => [row.teacher_person, row.teacher_assistant_person])
+        .filter(
+          (value): value is string => typeof value === 'string' && value.length > 0,
+        ),
+    ),
+  ]
+  const personIds = [
+    ...new Set([
+      ...(enrolmentsRes.data ?? [])
         .map((row) => (row.person ? String(row.person) : ''))
         .filter(Boolean),
-    ),
+      ...staffPersonIds,
+    ]),
   ]
   const peopleRes =
     personIds.length > 0
@@ -192,10 +221,17 @@ export default defineEventHandler(async (event) => {
   )
   const result = classes.map((cls) => {
     const id = String(cls.id)
-    const registerId = registersByClass.get(id) ?? null
+    const register = registersByClass.get(id) ?? null
+    const registerId = register?.id ?? null
     const presentSet = registerId
       ? (presentByRegister.get(registerId) ?? new Set<string>())
       : new Set<string>()
+    const teacherName = register?.teacher_person
+      ? (names.get(register.teacher_person) ?? null)
+      : null
+    const assistantName = register?.teacher_assistant_person
+      ? (names.get(register.teacher_assistant_person) ?? null)
+      : null
     const students = (enrolmentsRes.data ?? [])
       .filter((row) => String(row.class ?? '') === id && row.person)
       .map((row) => ({
@@ -209,6 +245,8 @@ export default defineEventHandler(async (event) => {
       name: String(cls.class_name ?? 'Class'),
       level: cls.level ? String(cls.level) : null,
       registerId,
+      teacher_name: teacherName,
+      assistant_name: assistantName,
       students,
     }
   })

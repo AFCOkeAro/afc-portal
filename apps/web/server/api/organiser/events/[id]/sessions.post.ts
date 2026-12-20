@@ -19,6 +19,7 @@ const SESSION_TYPES = [
   'prayer_session',
   'keynote',
   'movie',
+  'meal',
   'other',
 ] as const
 

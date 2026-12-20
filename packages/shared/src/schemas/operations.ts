@@ -36,6 +36,8 @@ const SESSION_TYPES = [
   'prayer_session',
   'keynote',
   'movie',
+  // Meal/refreshment session (event meal check-in).
+  'meal',
 ] as const
 
 /**

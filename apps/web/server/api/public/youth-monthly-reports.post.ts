@@ -253,6 +253,7 @@ export default defineEventHandler(async (event) => {
     }
     await notifyBranchSubmission(event, {
       branchId: form.branch,
+      includeYouthOfficers: true,
       title: 'Youth monthly report submitted',
       lines: [
         `Month: ${form.report_month.slice(0, 7)}`,

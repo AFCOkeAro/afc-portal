@@ -29,12 +29,13 @@ describe('daily reminder email contact resolution', () => {
     assert.match(script, /set sent_at = now\(\), sent_to = %s/)
   })
 
-  it('branch submission audience resolves phone-matched branch contact and acting youth officers', () => {
+  it('branch submission audience resolves phone-matched branch contact and gates acting youth officers', () => {
     assert.match(notify, /function branchPhoneMatchKey/)
-    assert.match(notify, /fields: 'id,name,zone,pastor,phone'/)
+    assert.match(notify, /fields: 'id,name,zone,pastor,pastor_acting,phone'/)
     assert.match(notify, /filter: \{ status: \{ _in: \['active', 'acting'\] \} \}/)
     assert.match(notify, /!branch\.pastor && branchPhoneMatchKey\(branch\.phone\)/)
     assert.match(notify, /roleByPerson\.set\(id, 'Branch contact'\)/)
+    assert.match(notify, /includeYouthOfficers\?: boolean/)
   })
 })
 
