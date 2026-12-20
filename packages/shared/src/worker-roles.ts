@@ -27,6 +27,18 @@ export function formatWorkerRoleLabel(role: string, yearCell: string): string {
   return /^\d{4}$/.test(year) ? `${role} (${year})` : role
 }
 
+/**
+ * Worker-role labels that have no four-digit appointment year attached,
+ * e.g. ['Teacher', 'Usher (2019)'] -> ['Teacher']. Used to flag incomplete
+ * worker offices on profiles, lists and claim review.
+ */
+export function workerRoleLabelsWithoutYear(labels: unknown): string[] {
+  if (!Array.isArray(labels)) return []
+  return labels
+    .map((label) => String(label ?? '').trim())
+    .filter((label) => label !== '' && parseWorkerRoleLabel(label).year === null)
+}
+
 /** Split a stored label back into office + appointment year (null when bare). */
 export function parseWorkerRoleLabel(label: string): {
   role: string

@@ -2615,6 +2615,17 @@ async function checkIn(): Promise<void> {
           building: string | null
           notes: string | null
         } | null
+        session?: {
+          id: string
+          name: string | null
+          recorded?: boolean
+          already?: boolean
+          recordedAt?: string | null
+          returned?: boolean
+          returnedAt?: string | null
+          afterCheckout?: boolean
+          checkoutAt?: string | null
+        } | null
       }
     }>(
       `/api/events/${id}/check-in`,
@@ -2654,10 +2665,20 @@ async function checkIn(): Promise<void> {
     const roomText = room
       ? ` Room: ${room.name}${room.room_code ? ` (${room.room_code})` : ''}${room.building ? ` · ${room.building}` : ''}.`
       : ''
-    checkinMessage.value =
-      (result.meta.already
-        ? 'Already checked in — no change made.'
-        : 'Checked in and marked attended.') + roomText
+    const sessionInfo = result.meta.session
+    let checkinSummary = result.meta.already
+      ? 'Already checked in — no change made.'
+      : 'Checked in and marked attended.'
+    if (sessionInfo?.returned) {
+      checkinSummary = `Return recorded — ${String(display)} marked back from ${sessionInfo.name ?? 'session'} at ${formatCheckTime(sessionInfo.returnedAt)}.`
+    } else if (sessionInfo?.afterCheckout) {
+      checkinSummary = `Already returned from ${sessionInfo.name ?? 'session'} — repeat scan logged for the audit trail.`
+    } else if (sessionInfo?.recorded && sessionInfo?.already) {
+      checkinSummary = `Already in ${sessionInfo.name ?? 'session'} — no duplicate attendance recorded.`
+    } else if (sessionInfo?.recorded) {
+      checkinSummary = `${result.meta.already ? 'Already checked in — added to ' : 'Checked in — added to '}${sessionInfo.name ?? 'session'}${sessionInfo.recordedAt ? ` at ${formatCheckTime(sessionInfo.recordedAt)}` : ''}.`
+    }
+    checkinMessage.value = checkinSummary + roomText
     checkinBadge.value = {
       registrationId: String(result.data.id ?? ''),
       ticket: String(result.data.ticket_code ?? ticket),
