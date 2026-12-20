@@ -1,5 +1,5 @@
 import { createError, defineEventHandler, readBody } from 'h3'
-import { missingProfileFields } from '@afc/shared'
+import { ageGroupFromAge, ageInYearsFromDob, missingProfileFields } from '@afc/shared'
 import { directusFetch } from '../../../../utils/directus'
 import { assignImmediateTeam } from '../../../../utils/immediate-team'
 import { readSession } from '../../../../utils/session'
@@ -48,24 +48,6 @@ interface RegistrationRow {
   ticket_code: string | null
   registration_status: string
   event: string
-}
-
-function ageFromDob(value: string | null): number | null {
-  if (!value) return null
-  const born = new Date(`${value}T00:00:00Z`)
-  if (Number.isNaN(born.getTime())) return null
-  const now = new Date()
-  let age = now.getUTCFullYear() - born.getUTCFullYear()
-  const month = now.getUTCMonth() - born.getUTCMonth()
-  if (month < 0 || (month === 0 && now.getUTCDate() < born.getUTCDate())) age -= 1
-  return age >= 0 && age <= 120 ? age : null
-}
-
-function ageGroup(age: number): 'child' | 'teen' | 'youth' | 'adult' {
-  if (age < 13) return 'child'
-  if (age < 18) return 'teen'
-  if (age <= 35) return 'youth'
-  return 'adult'
 }
 
 /**
@@ -192,8 +174,8 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const age = ageFromDob(person.date_of_birth)
-  const group = age === null ? 'unknown' : ageGroup(age)
+  const age = ageInYearsFromDob(person.date_of_birth)
+  const group = ageGroupFromAge(age)
   const minor = age !== null && age < 18
   let guardianName: string | null = null
   let guardianPhone: string | null = null

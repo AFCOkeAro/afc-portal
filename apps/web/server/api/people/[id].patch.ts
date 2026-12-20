@@ -1,4 +1,10 @@
-import { personFormNeedsGuardian, personFormSchema, toPersonPayload } from '@afc/shared'
+import {
+  normalizeWorkerRoleLabels,
+  personFormNeedsGuardian,
+  personFormSchema,
+  toPersonPayload,
+  toPostgresTextArray,
+} from '@afc/shared'
 import {
   ageFromDob,
   can,
@@ -86,6 +92,7 @@ export default defineEventHandler(async (event) => {
     'left',
     'unknown',
     'disciplined',
+    'retired',
   ]
   if (
     Object.keys(body).length === 1 &&
@@ -100,6 +107,38 @@ export default defineEventHandler(async (event) => {
       { status: body.status },
     )
     return { data: updated }
+  }
+
+  // Admin edit of the worker register offices (role + appointment year).
+  // Only this field may be sent: a malformed role list is refused rather than
+  // silently dropping an office. Labels are stored in the canonical
+  // 'Teacher (2019)' / 'Usher' shape shared with the sheet import.
+  if (
+    Object.keys(body).length === 1 &&
+    Object.prototype.hasOwnProperty.call(body, 'worker_roles')
+  ) {
+    const normalized = normalizeWorkerRoleLabels(body.worker_roles)
+    if (normalized === null) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Enter a valid worker office and appointment year',
+        data: {
+          code: 'validation_error',
+          fields: {
+            worker_roles:
+              'Use standard offices with an optional four-digit year (for example Teacher (2019)).',
+          },
+        },
+      })
+    }
+    const updated = await updateItem<Record<string, unknown>>(
+      event,
+      scope,
+      'people',
+      id,
+      { worker_roles: toPostgresTextArray(normalized) },
+    )
+    return { data: { ...updated, worker_roles: normalized } }
   }
 
   // Clearing the member-supplied review flag after the office has checked

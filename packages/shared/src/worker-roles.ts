@@ -9,6 +9,18 @@
  * backfill and the person-profile section all agree on the shape.
  */
 
+/** Standard church register offices seeded from the worker sheet columns. */
+export const STANDARD_WORKER_ROLES = [
+  'Pastor',
+  'Minister',
+  'Teacher',
+  'Chorister',
+  'Usher',
+  'AVS',
+  'Altar Worker',
+] as const
+export type StandardWorkerRole = (typeof STANDARD_WORKER_ROLES)[number]
+
 /** Build the stored label for one office: 'Teacher (2019)', or 'Usher' with no usable year. */
 export function formatWorkerRoleLabel(role: string, yearCell: string): string {
   const year = yearCell.trim()
@@ -38,4 +50,37 @@ export function toPostgresTextArray(values: string[]): string {
   const cell = (value: string): string =>
     `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
   return `{${values.map(cell).join(',')}}`
+}
+
+const WORKER_ROLE_TEXT = /^[A-Za-z][A-Za-z0-9 &/'-]{0,39}$/
+
+/**
+ * Validate and canonicalise admin-supplied worker offices. Accepts an array of
+ * labels like 'Teacher (2019)' or bare 'Usher'; returns null on any bad entry.
+ */
+export function normalizeWorkerRoleLabels(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null
+  if (raw.length > 20) return null
+  const maxYear = new Date().getFullYear() + 1
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'string') return null
+    const parsed = parseWorkerRoleLabel(entry.trim().replace(/\s+/g, ' '))
+    const text = parsed.role.trim()
+    const canonical =
+      STANDARD_WORKER_ROLES.find((role) => role.toLowerCase() === text.toLowerCase()) ??
+      text
+    if (!WORKER_ROLE_TEXT.test(canonical)) return null
+    if (parsed.year !== null && (parsed.year < 1900 || parsed.year > maxYear)) return null
+    const label = formatWorkerRoleLabel(
+      canonical,
+      parsed.year === null ? '' : String(parsed.year),
+    )
+    if (!seen.has(label)) {
+      seen.add(label)
+      out.push(label)
+    }
+  }
+  return out
 }

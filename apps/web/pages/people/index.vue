@@ -393,6 +393,7 @@ const membershipOptions = [
 
 const statusOptions = [
   { label: 'Active', value: 'active' },
+  { label: 'Retired', value: 'retired' },
   { label: 'Archived', value: 'archived' },
   { label: 'Deceased', value: 'deceased' },
   { label: 'Left', value: 'left' },

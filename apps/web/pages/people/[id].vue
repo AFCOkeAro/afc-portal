@@ -12,7 +12,9 @@ import {
   PRIMARY_LEVEL_LABELS,
   SECONDARY_DEPARTMENT_LABELS,
   SECONDARY_LEVEL_LABELS,
+  STANDARD_WORKER_ROLES,
   SUNDAY_SCHOOL_CLASS_LABELS,
+  formatWorkerRoleLabel,
   parseWorkerRoleLabel,
   type EducationLevel,
   type MaritalStatus,
@@ -350,9 +352,117 @@ const tagError = ref('')
 const tagSuggestions = ref<string[]>([])
 
 /** Register offices (role + appointment year) parsed from stored labels. */
-const workerDepartments = computed(() =>
+const workerDepartments = computed<Array<{ role: string; year: number | null }>>(() =>
   (person.value?.worker_roles ?? []).map((label) => parseWorkerRoleLabel(String(label))),
 )
+const workerRoleEditing = ref<number | 'new' | null>(null)
+const workerRoleSaving = ref(false)
+const workerRoleError = ref('')
+const workerRoleForm = reactive({ role: '', year: '' })
+const workerRoleOptions = computed(() => {
+  const roles = new Set<string>(STANDARD_WORKER_ROLES)
+  for (const office of workerDepartments.value) {
+    if (office.role) roles.add(office.role)
+  }
+  return [...roles].map((role) => ({ label: role, value: role }))
+})
+const currentYear = new Date().getFullYear()
+
+function startAddWorkerRole(): void {
+  workerRoleEditing.value = 'new'
+  workerRoleForm.role = ''
+  workerRoleForm.year = ''
+  workerRoleError.value = ''
+  actionNotice.value = ''
+}
+
+function startEditWorkerRole(index: number): void {
+  const office = workerDepartments.value[index]
+  if (!office) return
+  workerRoleEditing.value = index
+  workerRoleForm.role = office.role
+  workerRoleForm.year = office.year == null ? '' : String(office.year)
+  workerRoleError.value = ''
+  actionNotice.value = ''
+}
+
+function cancelWorkerRoleEdit(): void {
+  workerRoleEditing.value = null
+  workerRoleError.value = ''
+}
+
+async function saveWorkerRoles(roles: string[], notice: string): Promise<void> {
+  if (!person.value) return
+  workerRoleSaving.value = true
+  workerRoleError.value = ''
+  actionError.value = ''
+  actionNotice.value = ''
+  try {
+    await api.patch(`/api/people/${person.value.id}`, { worker_roles: roles })
+    await refresh()
+    workerRoleEditing.value = null
+    actionNotice.value = notice
+  } catch (cause) {
+    const error = cause as {
+      message?: string
+      fields?: Record<string, string>
+      data?: { fields?: Record<string, string> }
+    }
+    workerRoleError.value =
+      error.fields?.worker_roles ??
+      error.data?.fields?.worker_roles ??
+      error.message ??
+      'Could not save the worker office'
+  } finally {
+    workerRoleSaving.value = false
+  }
+}
+
+async function saveWorkerRole(): Promise<void> {
+  if (!person.value) return
+  const role = workerRoleForm.role.trim()
+  const yearText = workerRoleForm.year.trim()
+  if (!role) {
+    workerRoleError.value = 'Choose the worker office'
+    return
+  }
+  const year = yearText === '' ? null : Number(yearText)
+  if (
+    year !== null &&
+    (!Number.isInteger(year) || year < 1900 || year > currentYear + 1)
+  ) {
+    workerRoleError.value = `Enter a year between 1900 and ${currentYear + 1}, or leave it blank`
+    return
+  }
+  const labels: string[] = workerDepartments.value.map(
+    (office: { role: string; year: number | null }): string =>
+      String(
+        formatWorkerRoleLabel(
+          office.role,
+          office.year == null ? '' : String(office.year),
+        ),
+      ),
+  )
+  const label = formatWorkerRoleLabel(role, year == null ? '' : String(year))
+  if (workerRoleEditing.value === 'new') labels.push(label)
+  else if (typeof workerRoleEditing.value === 'number') {
+    labels[workerRoleEditing.value] = label
+  }
+  await saveWorkerRoles([...new Set(labels)], `Worker office saved: ${label}.`)
+}
+
+async function removeWorkerRole(index: number): Promise<void> {
+  const office = workerDepartments.value[index]
+  if (!office) return
+  const labels: string[] = workerDepartments.value
+    .filter((_: { role: string; year: number | null }, at: number) => at !== index)
+    .map((entry: { role: string; year: number | null }): string =>
+      String(
+        formatWorkerRoleLabel(entry.role, entry.year == null ? '' : String(entry.year)),
+      ),
+    )
+  await saveWorkerRoles(labels, `Removed worker office: ${office.role}.`)
+}
 
 async function loadTagSuggestions(): Promise<void> {
   if (!canUpdatePeople.value) return
@@ -775,6 +885,7 @@ function formatCommsDate(value: string): string {
 
 const personStatusOptions = [
   { label: 'Active', value: 'active' },
+  { label: 'Retired', value: 'retired' },
   { label: 'Deceased', value: 'deceased' },
   { label: 'Unknown', value: 'unknown' },
   { label: 'Disciplined', value: 'disciplined' },
@@ -785,7 +896,7 @@ const personStatusColor = computed(() => {
   const status = person.value?.status
   if (status === 'active') return 'success'
   if (status === 'archived' || status === 'left') return 'neutral'
-  if (status === 'deceased') return 'info'
+  if (status === 'deceased' || status === 'retired') return 'info'
   if (status === 'disciplined') return 'error'
   return 'warning'
 })
@@ -1490,42 +1601,127 @@ async function setPersonStatus(status: string): Promise<void> {
             </section>
 
             <section id="worker-departments" class="scroll-mt-28">
-              <CollapsibleCard :empty="workerDepartments.length === 0">
+              <CollapsibleCard
+                :empty="workerDepartments.length === 0 && workerRoleEditing === null"
+              >
                 <template #header>
-                  <div class="flex items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 class="text-base font-semibold">Worker departments</h2>
                       <p class="text-xs text-gray-500 dark:text-gray-400">
-                        Offices from the church register with appointment year.
+                        Church register offices with appointment year. Admins can add,
+                        change the year, or remove an office.
                       </p>
                     </div>
-                    <span class="text-xs text-gray-500 dark:text-gray-400">
-                      {{ workerDepartments.length }} office{{
-                        workerDepartments.length === 1 ? '' : 's'
-                      }}
-                    </span>
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs text-gray-500 dark:text-gray-400">
+                        {{ workerDepartments.length }} office{{
+                          workerDepartments.length === 1 ? '' : 's'
+                        }}
+                      </span>
+                      <UButton
+                        v-if="canUpdatePeople && workerRoleEditing === null"
+                        size="xs"
+                        variant="outline"
+                        icon="i-lucide-plus"
+                        label="Add office"
+                        :disabled="workerRoleSaving"
+                        @click="startAddWorkerRole"
+                      />
+                    </div>
                   </div>
                 </template>
+                <UAlert
+                  v-if="workerRoleError"
+                  class="mb-3"
+                  color="error"
+                  variant="subtle"
+                  :description="workerRoleError"
+                />
+                <div
+                  v-if="workerRoleEditing !== null"
+                  class="mb-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                >
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <UFormField label="Worker office" required>
+                      <USelect
+                        v-model="workerRoleForm.role"
+                        :items="workerRoleOptions"
+                        placeholder="Choose office"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UFormField
+                      label="Year appointed"
+                      hint="Optional. Leave blank if the year is not recorded."
+                    >
+                      <UInput
+                        v-model="workerRoleForm.year"
+                        type="number"
+                        min="1900"
+                        :max="currentYear + 1"
+                        placeholder="e.g. 2019"
+                        class="w-full"
+                      />
+                    </UFormField>
+                  </div>
+                  <div class="mt-3 flex justify-end gap-2">
+                    <UButton
+                      color="neutral"
+                      variant="ghost"
+                      label="Cancel"
+                      :disabled="workerRoleSaving"
+                      @click="cancelWorkerRoleEdit"
+                    />
+                    <UButton
+                      :label="workerRoleEditing === 'new' ? 'Add office' : 'Save office'"
+                      :loading="workerRoleSaving"
+                      @click="saveWorkerRole"
+                    />
+                  </div>
+                </div>
                 <EmptyState
                   v-if="workerDepartments.length === 0"
                   title="No register offices recorded"
-                  description="Stamped from the church register when a worker claim is approved."
+                  description="Stamped from the church register when a worker claim is approved, or added by an admin here."
                 />
                 <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
                   <li
-                    v-for="office in workerDepartments"
-                    :key="office.role"
-                    class="flex items-center justify-between gap-3 py-2"
+                    v-for="(office, index) in workerDepartments"
+                    :key="`${office.role}-${office.year ?? 'none'}-${index}`"
+                    class="flex flex-wrap items-center justify-between gap-3 py-2"
                   >
                     <span class="text-sm font-medium text-gray-900 dark:text-white">
                       {{ office.role }}
                     </span>
-                    <span class="text-xs text-gray-500 dark:text-gray-400">
-                      {{
-                        office.year == null
-                          ? 'year not recorded'
-                          : `appointed ${office.year}`
-                      }}
+                    <span class="flex items-center gap-2">
+                      <span class="text-xs text-gray-500 dark:text-gray-400">
+                        {{
+                          office.year == null
+                            ? 'year not recorded'
+                            : `appointed ${office.year}`
+                        }}
+                      </span>
+                      <template v-if="canUpdatePeople">
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          icon="i-lucide-pencil"
+                          :aria-label="`Edit ${office.role}`"
+                          :disabled="workerRoleSaving"
+                          @click="startEditWorkerRole(index)"
+                        />
+                        <UButton
+                          size="xs"
+                          color="error"
+                          variant="ghost"
+                          icon="i-lucide-trash-2"
+                          :aria-label="`Remove ${office.role}`"
+                          :disabled="workerRoleSaving"
+                          @click="removeWorkerRole(index)"
+                        />
+                      </template>
                     </span>
                   </li>
                 </ul>

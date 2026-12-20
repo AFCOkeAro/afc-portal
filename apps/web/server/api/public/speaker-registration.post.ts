@@ -302,6 +302,7 @@ export default defineEventHandler(async (event) => {
         logComms: whatsappEnv
           ? { serverToken, messageRef: TICKET_WHATSAPP_TEMPLATE_KEY, eventId: row.id }
           : undefined,
+        serverToken: whatsappEnv ? serverToken : undefined,
       })
       whatsapp = { outcome: sent.outcome, reason: sent.reason }
     } catch {

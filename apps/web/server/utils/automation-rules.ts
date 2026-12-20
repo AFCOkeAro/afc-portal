@@ -22,6 +22,7 @@ export const AUTOMATION_PERSON_STATUSES = [
   'left',
   'unknown',
   'disciplined',
+  'retired',
 ] as const
 export const AUTOMATION_MEMBERSHIP_STATUSES = [
   'member',

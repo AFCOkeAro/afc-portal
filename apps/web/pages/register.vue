@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import type { RegistrationForm, RegistrationFormInput } from '@afc/shared'
-import { registrationFormSchema, toRegistrationPayload } from '@afc/shared'
+import {
+  ageGroupFromDob,
+  registrationFormSchema,
+  toRegistrationPayload,
+} from '@afc/shared'
 
 /**
  * Public event registration.
@@ -146,11 +150,15 @@ const identityColor = computed(() => {
 const errorMessage = ref<string | null>(null)
 const fieldErrors = ref<Record<string, string>>({})
 
+const derivedAgeGroup = computed<string | null>(() => ageGroupFromDob(form.date_of_birth))
 const ageGroup = computed({
-  get: () => form.age_group,
+  get: () => derivedAgeGroup.value ?? form.age_group,
   set: (value: RegistrationFormInput['age_group']) => {
-    form.age_group = value
+    if (!derivedAgeGroup.value) form.age_group = value
   },
+})
+watch(derivedAgeGroup, (derived: string | null) => {
+  if (derived) form.age_group = derived
 })
 
 const isMinor = computed(() => ageGroup.value === 'child' || ageGroup.value === 'teen')
@@ -651,18 +659,19 @@ async function postRegistration(
             <USelect
               v-model="ageGroup"
               :items="[
-                { label: 'Adult', value: 'adult' },
-                { label: 'Youth', value: 'youth' },
-                { label: 'Teen', value: 'teen' },
-                { label: 'Child', value: 'child' },
+                { label: 'Adult (36+)', value: 'adult' },
+                { label: 'Youth (18–35)', value: 'youth' },
+                { label: 'Teen (13–17)', value: 'teen' },
+                { label: 'Child (under 13)', value: 'child' },
               ]"
+              :disabled="derivedAgeGroup !== null"
               class="w-full"
             />
           </UFormField>
           <UFormField
             label="Date of birth"
             name="date_of_birth"
-            hint="Used only to check the age group and to ask for guardian consent."
+            hint="Age group is calculated from this date; it also decides guardian consent."
             :error="fieldErrors.date_of_birth"
           >
             <UInput v-model="form.date_of_birth" type="date" class="w-full" />
@@ -815,7 +824,7 @@ async function postRegistration(
             </div>
             <div>
               <dt class="text-gray-500">Age group</dt>
-              <dd>{{ form.age_group }}</dd>
+              <dd>{{ ageGroup }}</dd>
             </div>
             <div>
               <dt class="text-gray-500">Guardian consent</dt>

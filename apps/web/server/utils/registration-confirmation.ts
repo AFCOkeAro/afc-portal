@@ -68,6 +68,7 @@
 
 import type { H3Event } from 'h3'
 import { logCommsSend } from './communication-log'
+import { directusFetch } from './directus'
 import {
   resolveTicketChannel,
   type TicketBlockReason,
@@ -607,6 +608,12 @@ export async function sendTicketWhatsappHook(input: {
    * the returned outcome.
    */
   logComms?: { serverToken: string; messageRef: string; eventId?: string }
+  /**
+   * Server token used to stamp event_registrations.ticket_whatsapp_sent_at on
+   * an accepted live send. Callers pass it only when a live WhatsApp seam is
+   * configured, so the recording stub can never mark a ticket as sent.
+   */
+  serverToken?: string
 }): Promise<{ outcome: 'sent' | 'failed' | 'skipped'; reason: string | null }> {
   const emit = input.log ?? (() => {})
   ticketWhatsappMetrics.attempted += 1
@@ -681,6 +688,19 @@ export async function sendTicketWhatsappHook(input: {
     }
   }
   if (result.accepted) {
+    if (input.serverToken) {
+      // Same marker the manual ticket resend writes: the event roster uses it
+      // to show which registrations already received their WhatsApp ticket.
+      await directusFetch(
+        input.event,
+        `/items/event_registrations/${input.registrationId}`,
+        {
+          method: 'PATCH',
+          accessToken: input.serverToken,
+          body: { ticket_whatsapp_sent_at: new Date().toISOString() },
+        },
+      ).catch(() => null)
+    }
     ticketWhatsappMinuteWindow.count += 1
     ticketWhatsappMetrics.sent += 1
     emit(

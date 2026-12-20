@@ -17,6 +17,7 @@
  * failure returns the ids already written and the same payload retried skips
  * them instead of duplicating (group_partial_failure 502).
  */
+import { ageGroupFromDob } from '@afc/shared'
 import type { BranchSummary } from '~/types/portal'
 
 const props = defineProps<{
@@ -345,19 +346,14 @@ function displayName(row: Record<string, unknown>): string {
   return preferred || full || 'Unnamed member'
 }
 
+function setMemberDob(member: GroupMember, value: string): void {
+  member.date_of_birth = value
+  const derived = ageGroupFromDob(value)
+  if (derived) member.age_group = derived
+}
+
 function ageGroupForDob(value: string): string {
-  if (!value) return 'unknown'
-  const born = new Date(`${value}T00:00:00Z`)
-  if (Number.isNaN(born.getTime())) return 'unknown'
-  const now = new Date()
-  let age = now.getUTCFullYear() - born.getUTCFullYear()
-  const month = now.getUTCMonth() - born.getUTCMonth()
-  if (month < 0 || (month === 0 && now.getUTCDate() < born.getUTCDate())) age -= 1
-  if (age < 0 || age > 120) return 'unknown'
-  if (age < 13) return 'child'
-  if (age < 18) return 'teen'
-  if (age <= 35) return 'youth'
-  return 'adult'
+  return ageGroupFromDob(value) ?? 'unknown'
 }
 
 const filteredBranchMembers = computed(() => {
@@ -765,8 +761,16 @@ async function submit(): Promise<void> {
               </UFormField>
             </div>
             <div class="grid gap-3 sm:grid-cols-3">
-              <UFormField label="Date of birth">
-                <UInput v-model="member.date_of_birth" type="date" class="w-full" />
+              <UFormField
+                label="Date of birth"
+                hint="Age group is calculated from the date of birth when given."
+              >
+                <UInput
+                  :model-value="member.date_of_birth"
+                  type="date"
+                  class="w-full"
+                  @update:model-value="(value: string) => setMemberDob(member, value)"
+                />
               </UFormField>
               <UFormField label="Age group">
                 <USelect
