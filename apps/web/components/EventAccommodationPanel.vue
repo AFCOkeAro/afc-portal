@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import { roomEligibilityIssues } from '@afc/shared'
 
 /**
  * Residential accommodation panel (AFC-1369).
@@ -18,8 +19,12 @@ interface RoomOccupant {
   email: string | null
   phone: string | null
   age_group: string
+  stored_age_group?: string
+  age?: number | null
+  date_of_birth?: string | null
   gender: string | null
   participant_category: string
+  extra_categories?: string[]
   registration_status: string
   ticket_code: string | null
 }
@@ -29,10 +34,12 @@ interface Room {
   name: string
   room_code: string | null
   building: string | null
+  leader: string | null
   gender: string
   capacity: number
   age_group: string
   participant_category: string
+  participant_categories: string[]
   department: string | null
   department_name: string | null
   department_ids?: string[]
@@ -52,14 +59,23 @@ interface Unallocated {
   email: string | null
   phone: string | null
   age_group: string
+  stored_age_group?: string
+  age?: number | null
+  date_of_birth?: string | null
   gender: string | null
   participant_category: string
+  extra_categories?: string[]
   registration_status: string
   ticket_code: string | null
 }
 
 interface AccommodationResponse {
-  event: { id: string; title: string; is_residential: boolean }
+  event: {
+    id: string
+    title: string
+    is_residential: boolean
+    start_at: string | null
+  }
   rooms: Room[]
   unallocated: Unallocated[]
   summary: {
@@ -117,6 +133,7 @@ const categoryOptions = [
   { label: 'Senior friend', value: 'senior_friend' },
   { label: 'Volunteer', value: 'volunteer' },
 ]
+const registrationTypeOptions = categoryOptions.filter((entry) => entry.value !== 'any')
 const departmentOptions = ref<Array<{ label: string; value: string }>>([])
 api
   .get<{ data: Array<{ id: string; name: string }> }>('/api/departments')
@@ -140,6 +157,67 @@ function genderLabel(value: string): string {
 
 function ageLabel(value: string): string {
   return ageOptions.find((entry) => entry.value === value)?.label ?? value
+}
+
+function ageWithYears(row: { age_group: string; age?: number | null }): string {
+  const label = ageLabel(row.age_group)
+  return row.age !== null && row.age !== undefined ? `${label} (${row.age})` : label
+}
+
+function personCategoryLabel(row: {
+  participant_category: string
+  extra_categories?: string[]
+}): string {
+  const tags = [row.participant_category, ...(row.extra_categories ?? [])].filter(Boolean)
+  return [...new Set(tags)].map(categoryLabel).join(' • ')
+}
+
+function roomParticipantCategories(room: Room): string[] {
+  const list = Array.isArray(room.participant_categories)
+    ? room.participant_categories.filter(Boolean)
+    : []
+  if (list.length > 0) return list
+  if (room.participant_category && room.participant_category !== 'any') {
+    return [room.participant_category]
+  }
+  return []
+}
+
+function roomCategoryLabel(room: Room): string {
+  const list = roomParticipantCategories(room)
+  return list.length > 0 ? list.map(categoryLabel).join(' • ') : 'Any registration type'
+}
+
+function roomDepartmentText(room: Room): string {
+  const names = roomDepartmentNames(room)
+  return names.length > 0 ? names.join(', ') : '—'
+}
+
+function matchesRoom(
+  person: Pick<
+    RoomOccupant,
+    'gender' | 'date_of_birth' | 'age_group' | 'participant_category' | 'extra_categories'
+  >,
+  room: Room,
+): boolean {
+  return (
+    roomEligibilityIssues({
+      room: {
+        gender: room.gender,
+        age_group: room.age_group,
+        participant_category: room.participant_category,
+        participant_categories: room.participant_categories,
+      },
+      person: {
+        gender: person.gender,
+        date_of_birth: person.date_of_birth,
+        age_group: person.age_group,
+        participant_category: person.participant_category,
+        extra_categories: person.extra_categories,
+      },
+      at: data.value?.event.start_at ?? new Date(),
+    }).length === 0
+  )
 }
 
 function roomDepartmentNames(room: Room): string[] {
@@ -170,16 +248,18 @@ function occupancyPct(room: Room): number {
 /* ---------- Room form ---------- */
 
 const roomOpen = ref(false)
+const roomView = ref<'cards' | 'table'>('cards')
 const editingRoomId = ref<string | null>(null)
 const roomError = ref('')
 const roomForm = reactive({
   name: '',
   room_code: '',
   building: '',
+  leader: '',
   gender: 'mixed',
   capacity: '1',
   age_group: 'mixed',
-  participant_category: 'any',
+  participant_categories: [] as string[],
   department_ids: [] as string[],
   notes: '',
   status: 'active',
@@ -193,10 +273,11 @@ function openCreateRoom(): void {
     name: '',
     room_code: '',
     building: '',
+    leader: '',
     gender: 'mixed',
     capacity: '1',
     age_group: 'mixed',
-    participant_category: 'any',
+    participant_categories: [],
     department_ids: [],
     notes: '',
     status: 'active',
@@ -212,10 +293,11 @@ function openEditRoom(room: Room): void {
     name: room.name,
     room_code: room.room_code ?? '',
     building: room.building ?? '',
+    leader: room.leader ?? '',
     gender: room.gender,
     capacity: String(room.capacity),
     age_group: room.age_group,
-    participant_category: room.participant_category,
+    participant_categories: roomParticipantCategories(room),
     department_ids: roomDepartmentIds(room),
     notes: room.notes ?? '',
     status: room.status,
@@ -232,10 +314,12 @@ async function saveRoom(): Promise<void> {
       name: roomForm.name,
       room_code: roomForm.room_code,
       building: roomForm.building,
+      leader: roomForm.leader,
       gender: roomForm.gender,
       capacity: Number(roomForm.capacity),
       age_group: roomForm.age_group,
-      participant_category: roomForm.participant_category,
+      participant_categories: roomForm.participant_categories,
+      participant_category: roomForm.participant_categories[0] ?? 'any',
       department_ids: roomForm.department_ids,
       notes: roomForm.notes,
       status: roomForm.status,
@@ -284,15 +368,6 @@ const allocateRoom = ref<Room | null>(null)
 const allocateSearch = ref('')
 const allocateSelected = ref<string[]>([])
 const allocateError = ref('')
-
-function matchesRoom(person: Unallocated, room: Room): boolean {
-  const genderOk = room.gender === 'mixed' || person.gender === room.gender
-  const ageOk = room.age_group === 'mixed' || person.age_group === room.age_group
-  const categoryOk =
-    room.participant_category === 'any' ||
-    person.participant_category === room.participant_category
-  return genderOk && ageOk && categoryOk
-}
 
 const allocateCandidates = computed(() => {
   const room = allocateRoom.value
@@ -354,11 +429,20 @@ async function saveAllocations(): Promise<void> {
   }
 }
 
-function roomMoveOptions(currentRoom: Room): Array<{ label: string; value: string }> {
+function roomMoveOptions(
+  currentRoom: Room,
+  occupant: RoomOccupant,
+): Array<{ label: string; value: string }> {
   return (data.value?.rooms ?? [])
-    .filter((r: Room) => r.id !== currentRoom.id)
+    .filter(
+      (r: Room) =>
+        r.id !== currentRoom.id &&
+        r.status === 'active' &&
+        r.allocated_count < r.capacity &&
+        matchesRoom(occupant, r),
+    )
     .map((r: Room) => ({
-      label: `${r.name} (${Math.max(0, r.capacity - r.allocated_count)} free)`,
+      label: `${r.name}${r.room_code ? ` (${r.room_code})` : ''} — ${Math.max(0, r.capacity - r.allocated_count)} free`,
       value: String(r.id),
     }))
 }
@@ -391,7 +475,12 @@ const moveAllError = ref('')
 function moveAllTargetOptions(room: Room): Array<{ label: string; value: string }> {
   const required = room.occupants.length
   return (data.value?.rooms ?? [])
-    .filter((candidate) => candidate.id !== room.id && candidate.status === 'active')
+    .filter(
+      (candidate) =>
+        candidate.id !== room.id &&
+        candidate.status === 'active' &&
+        room.occupants.every((occupant) => matchesRoom(occupant, candidate)),
+    )
     .map((candidate) => {
       const free = Math.max(0, candidate.capacity - candidate.allocated_count)
       return {
@@ -459,7 +548,7 @@ function roomAssignOptions(person: Unallocated): Array<{ label: string; value: s
         matchesRoom(person, room),
     )
     .map((room) => ({
-      label: `${room.name} (${Math.max(0, room.capacity - room.allocated_count)} free)`,
+      label: `${room.name}${room.room_code ? ` (${room.room_code})` : ''} — ${Math.max(0, room.capacity - room.allocated_count)} free`,
       value: String(room.id),
     }))
 }
@@ -581,146 +670,240 @@ async function notifyRooms(roomId?: string): Promise<void> {
         <UButton class="mt-4" label="Add room" @click="openCreateRoom()" />
       </EmptyState>
 
-      <div v-else class="space-y-3">
-        <UCard v-for="room in data.rooms" :key="room.id">
-          <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-base font-semibold">{{ room.name }}</h3>
-                <UBadge v-if="room.room_code" color="neutral" variant="subtle">
-                  Code {{ room.room_code }}
-                </UBadge>
-                <UBadge color="neutral" variant="subtle">
-                  {{ genderLabel(room.gender) }} · {{ ageLabel(room.age_group) }}
-                </UBadge>
-                <UBadge color="neutral" variant="subtle">
-                  {{ categoryLabel(room.participant_category) }}
-                </UBadge>
-                <UBadge v-if="room.building" color="neutral" variant="subtle">
-                  {{ room.building }}
-                </UBadge>
-                <UBadge
-                  v-for="departmentName in roomDepartmentNames(room)"
-                  :key="departmentName"
-                  color="primary"
-                  variant="subtle"
-                >
-                  {{ departmentName }}
-                </UBadge>
-              </div>
-              <p class="mt-1 text-sm text-gray-500">
-                {{ room.allocated_count }} of {{ room.capacity }} beds allocated ·
-                {{ room.checked_in_count }} checked in
-              </p>
-              <div class="mt-2 h-2 w-full max-w-sm rounded bg-gray-100 dark:bg-gray-800">
+      <template v-else>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div
+            class="inline-flex rounded-lg border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+            role="group"
+            aria-label="Room view"
+          >
+            <UButton
+              size="xs"
+              :color="roomView === 'cards' ? 'primary' : 'neutral'"
+              :variant="roomView === 'cards' ? 'solid' : 'ghost'"
+              icon="i-lucide-layout-grid"
+              label="Cards"
+              @click="roomView = 'cards'"
+            />
+            <UButton
+              size="xs"
+              :color="roomView === 'table' ? 'primary' : 'neutral'"
+              :variant="roomView === 'table' ? 'solid' : 'ghost'"
+              icon="i-lucide-table"
+              label="Table"
+              @click="roomView = 'table'"
+            />
+          </div>
+          <UButton label="Add room" icon="i-lucide-plus" @click="openCreateRoom()" />
+        </div>
+
+        <div v-if="roomView === 'cards'" class="space-y-3">
+          <UCard v-for="room in data.rooms" :key="room.id">
+            <div
+              class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between"
+            >
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="text-base font-semibold">{{ room.name }}</h3>
+                  <UBadge v-if="room.room_code" color="neutral" variant="subtle">
+                    Code {{ room.room_code }}
+                  </UBadge>
+                  <UBadge color="neutral" variant="subtle">
+                    {{ genderLabel(room.gender) }} · {{ ageLabel(room.age_group) }}
+                  </UBadge>
+                  <UBadge color="neutral" variant="subtle">
+                    {{ roomCategoryLabel(room) }}
+                  </UBadge>
+                  <UBadge v-if="room.building" color="neutral" variant="subtle">
+                    {{ room.building }}
+                  </UBadge>
+                  <UBadge
+                    v-for="departmentName in roomDepartmentNames(room)"
+                    :key="departmentName"
+                    color="primary"
+                    variant="subtle"
+                  >
+                    {{ departmentName }}
+                  </UBadge>
+                </div>
+                <p class="mt-1 text-sm text-gray-500">
+                  {{ room.allocated_count }} of {{ room.capacity }} beds allocated ·
+                  {{ room.checked_in_count }} checked in
+                  <span v-if="room.leader"> · Leader: {{ room.leader }}</span>
+                </p>
                 <div
-                  class="h-2 rounded bg-primary-700"
-                  :style="{ width: `${occupancyPct(room)}%` }"
+                  class="mt-2 h-2 w-full max-w-sm rounded bg-gray-100 dark:bg-gray-800"
+                >
+                  <div
+                    class="h-2 rounded bg-primary-700"
+                    :style="{ width: `${occupancyPct(room)}%` }"
+                  />
+                </div>
+                <p v-if="room.notes" class="mt-2 text-xs text-gray-500">
+                  Guide: {{ room.notes }}
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <UButton
+                  size="sm"
+                  label="Allocate"
+                  icon="i-lucide-user-plus"
+                  :disabled="
+                    room.allocated_count >= room.capacity || room.status !== 'active'
+                  "
+                  @click="openAllocate(room)"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-move"
+                  label="Move all"
+                  :disabled="
+                    room.occupants.length === 0 || moveAllTargetOptions(room).length === 0
+                  "
+                  @click="openMoveAll(room)"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  label="Edit"
+                  @click="openEditRoom(room)"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="ghost"
+                  label="Delete"
+                  :disabled="room.allocated_count > 0"
+                  @click="removeRoom(room)"
                 />
               </div>
-              <p v-if="room.notes" class="mt-2 text-xs text-gray-500">
-                Guide: {{ room.notes }}
-              </p>
             </div>
-            <div class="flex flex-wrap gap-2">
-              <UButton
-                size="sm"
-                label="Allocate"
-                icon="i-lucide-user-plus"
-                :disabled="
-                  room.allocated_count >= room.capacity || room.status !== 'active'
-                "
-                @click="openAllocate(room)"
-              />
-              <UButton
-                size="sm"
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-move"
-                label="Move all"
-                :disabled="
-                  room.occupants.length === 0 || moveAllTargetOptions(room).length === 0
-                "
-                @click="openMoveAll(room)"
-              />
-              <UButton
-                size="sm"
-                color="neutral"
-                variant="outline"
-                label="Edit"
-                @click="openEditRoom(room)"
-              />
-              <UButton
-                size="sm"
-                color="neutral"
-                variant="ghost"
-                label="Delete"
-                :disabled="room.allocated_count > 0"
-                @click="removeRoom(room)"
-              />
-            </div>
-          </div>
 
-          <details v-if="room.occupants.length > 0" class="mt-3">
-            <summary
-              class="cursor-pointer text-sm font-medium text-gray-600 dark:text-gray-300"
-            >
-              Occupants ({{ room.occupants.length }})
-            </summary>
-            <div class="mt-2 overflow-x-auto">
-              <table
-                class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            <details v-if="room.occupants.length > 0" class="mt-3">
+              <summary
+                class="cursor-pointer text-sm font-medium text-gray-600 dark:text-gray-300"
               >
-                <thead>
-                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                    <th class="px-3 py-2 font-medium">Name</th>
-                    <th class="px-3 py-2 font-medium">Type</th>
-                    <th class="px-3 py-2 font-medium">Age</th>
-                    <th class="px-3 py-2 font-medium">Gender</th>
-                    <th class="px-3 py-2 font-medium">Status</th>
-                    <th class="px-3 py-2"><span class="sr-only">Remove</span></th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr v-for="occupant in room.occupants" :key="occupant.allocation_id">
-                    <td class="px-3 py-2">{{ occupant.name }}</td>
-                    <td class="px-3 py-2">
-                      {{ categoryLabel(occupant.participant_category) }}
-                    </td>
-                    <td class="px-3 py-2">{{ ageLabel(occupant.age_group) }}</td>
-                    <td class="px-3 py-2">
-                      {{ occupant.gender ? genderLabel(occupant.gender) : '—' }}
-                    </td>
-                    <td class="px-3 py-2">{{ occupant.registration_status }}</td>
-                    <td class="px-3 py-2 text-right">
-                      <div class="flex items-center justify-end gap-1">
-                        <USelect
-                          :model-value="''"
-                          :items="roomMoveOptions(room)"
-                          placeholder="Move to…"
-                          size="xs"
-                          class="w-36"
-                          :aria-label="`Move ${occupant.name} to another room`"
-                          @update:model-value="
-                            moveOccupant(occupant.allocation_id, String($event))
-                          "
-                        />
-                        <UButton
-                          size="xs"
-                          color="neutral"
-                          variant="ghost"
-                          label="Remove"
-                          @click="removeAllocation(occupant.allocation_id)"
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </details>
-        </UCard>
-      </div>
+                Occupants ({{ room.occupants.length }})
+              </summary>
+              <div class="mt-2 overflow-x-auto">
+                <table
+                  class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+                >
+                  <thead>
+                    <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                      <th class="px-3 py-2 font-medium">Name</th>
+                      <th class="px-3 py-2 font-medium">Type</th>
+                      <th class="px-3 py-2 font-medium">Age</th>
+                      <th class="px-3 py-2 font-medium">Gender</th>
+                      <th class="px-3 py-2 font-medium">Status</th>
+                      <th class="px-3 py-2"><span class="sr-only">Remove</span></th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <tr v-for="occupant in room.occupants" :key="occupant.allocation_id">
+                      <td class="px-3 py-2">{{ occupant.name }}</td>
+                      <td class="px-3 py-2">
+                        {{ personCategoryLabel(occupant) }}
+                      </td>
+                      <td class="px-3 py-2">{{ ageWithYears(occupant) }}</td>
+                      <td class="px-3 py-2">
+                        {{ occupant.gender ? genderLabel(occupant.gender) : '—' }}
+                      </td>
+                      <td class="px-3 py-2">{{ occupant.registration_status }}</td>
+                      <td class="px-3 py-2 text-right">
+                        <div class="flex items-center justify-end gap-1">
+                          <USelect
+                            :model-value="''"
+                            :items="roomMoveOptions(room, occupant)"
+                            placeholder="Move to…"
+                            size="xs"
+                            class="w-36"
+                            :aria-label="`Move ${occupant.name} to another room`"
+                            @update:model-value="
+                              moveOccupant(occupant.allocation_id, String($event))
+                            "
+                          />
+                          <UButton
+                            size="xs"
+                            color="neutral"
+                            variant="ghost"
+                            label="Remove"
+                            @click="removeAllocation(occupant.allocation_id)"
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </UCard>
+        </div>
+
+        <div
+          v-else
+          class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800"
+        >
+          <table class="min-w-full text-left text-sm">
+            <thead
+              class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900"
+            >
+              <tr>
+                <th class="px-3 py-2.5 font-medium">Room (name + building)</th>
+                <th class="px-3 py-2.5 font-medium">Code</th>
+                <th class="px-3 py-2.5 font-medium">Leader</th>
+                <th class="px-3 py-2.5 font-medium">Capacity / fill</th>
+                <th class="px-3 py-2.5 font-medium">Gender</th>
+                <th class="px-3 py-2.5 font-medium">Age</th>
+                <th class="px-3 py-2.5 font-medium">Dept.</th>
+                <th class="px-3 py-2.5 text-right font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="room in data.rooms" :key="`table-${room.id}`" class="align-top">
+                <td class="px-3 py-3">
+                  <p class="font-medium">{{ room.name }}</p>
+                  <p class="mt-0.5 text-xs text-gray-500">{{ room.building || '—' }}</p>
+                </td>
+                <td class="px-3 py-3 font-mono text-xs">{{ room.room_code || '—' }}</td>
+                <td class="px-3 py-3">{{ room.leader || '—' }}</td>
+                <td class="min-w-36 px-3 py-3">
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <span class="font-medium tabular-nums">
+                      {{ room.allocated_count }} / {{ room.capacity }}
+                    </span>
+                    <span class="text-gray-500">
+                      {{ Math.max(0, room.capacity - room.allocated_count) }} free
+                    </span>
+                  </div>
+                  <div class="mt-1.5 h-1.5 w-full rounded bg-gray-100 dark:bg-gray-800">
+                    <div
+                      class="h-1.5 rounded bg-primary-700"
+                      :style="{ width: `${occupancyPct(room)}%` }"
+                    />
+                  </div>
+                </td>
+                <td class="px-3 py-3">{{ genderLabel(room.gender) }}</td>
+                <td class="px-3 py-3">{{ ageLabel(room.age_group) }}</td>
+                <td class="px-3 py-3">{{ roomDepartmentText(room) }}</td>
+                <td class="px-3 py-3 text-right">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-pencil"
+                    label="Edit room"
+                    @click="openEditRoom(room)"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
 
       <UCard>
         <template #header>
@@ -748,8 +931,8 @@ async function notifyRooms(roomId?: string): Promise<void> {
               <span>
                 <strong>{{ person.name }}</strong>
                 <span class="text-gray-500">
-                  · {{ categoryLabel(person.participant_category) }} ·
-                  {{ ageLabel(person.age_group) }}
+                  · {{ personCategoryLabel(person) }} ·
+                  {{ ageWithYears(person) }}
                   <span v-if="person.gender"> · {{ genderLabel(person.gender) }}</span>
                 </span>
               </span>
@@ -812,6 +995,14 @@ async function notifyRooms(roomId?: string): Promise<void> {
             <UFormField label="Building / block">
               <UInput v-model="roomForm.building" class="w-full" />
             </UFormField>
+            <UFormField label="Room leader / house parent">
+              <UInput
+                v-model="roomForm.leader"
+                class="w-full"
+                placeholder="e.g. Sister Grace"
+                maxlength="120"
+              />
+            </UFormField>
             <UFormField label="Capacity" required>
               <UInput v-model="roomForm.capacity" type="number" min="1" class="w-full" />
             </UFormField>
@@ -821,11 +1012,18 @@ async function notifyRooms(roomId?: string): Promise<void> {
             <UFormField label="Age group">
               <USelect v-model="roomForm.age_group" :items="ageOptions" class="w-full" />
             </UFormField>
-            <UFormField label="Registration type">
-              <USelect
-                v-model="roomForm.participant_category"
-                :items="categoryOptions"
-                class="w-full"
+            <UFormField
+              label="Registration types (optional)"
+              hint="Select one or more registration types; leave blank to allow any type."
+              class="sm:col-span-2"
+            >
+              <EntitySelect
+                v-model="roomForm.participant_categories"
+                :items="registrationTypeOptions"
+                multiple
+                placeholder="Any registration type"
+                search-placeholder="Search registration types…"
+                aria-label="Registration types allowed in this room"
               />
             </UFormField>
             <UFormField
@@ -977,8 +1175,8 @@ async function notifyRooms(roomId?: string): Promise<void> {
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-sm font-medium">{{ person.name }}</span>
                 <span class="block truncate text-xs text-gray-500">
-                  {{ categoryLabel(person.participant_category) }} ·
-                  {{ ageLabel(person.age_group) }}
+                  {{ personCategoryLabel(person) }} ·
+                  {{ ageWithYears(person) }}
                   <span v-if="person.gender"> · {{ genderLabel(person.gender) }}</span>
                 </span>
               </span>

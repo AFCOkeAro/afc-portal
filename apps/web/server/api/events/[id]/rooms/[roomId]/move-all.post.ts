@@ -1,6 +1,11 @@
 import { directusFetch } from '../../../../../utils/directus'
 import { getPortalScope } from '../../../../../utils/portal'
 import { requireAccommodationAccess } from '../../../../../utils/accommodation'
+import {
+  eligibilityIssuesForRoom,
+  eventEligibilityDate,
+  loadEligibilityRegistrations,
+} from '../../../../../utils/accommodation-eligibility'
 
 /**
  * POST /api/events/:id/rooms/:roomId/move-all
@@ -58,10 +63,17 @@ export default defineEventHandler(async (event) => {
         name: string
         capacity: number | null
         status: string
+        gender: string | null
+        age_group: string | null
+        participant_category: string | null
+        participant_categories: unknown
       } | null
     }>(event, `/items/event_rooms/${targetRoomId}`, {
       accessToken: token,
-      query: { fields: 'id,event,name,capacity,status' },
+      query: {
+        fields:
+          'id,event,name,capacity,status,gender,age_group,participant_category,participant_categories',
+      },
     }).catch(() => null),
   ])
   if (!source?.data || String(source.data.event) !== id) {
@@ -85,18 +97,20 @@ export default defineEventHandler(async (event) => {
   }
 
   const [sourceAllocations, targetAllocations] = await Promise.all([
-    directusFetch<{ data: Array<{ id: string }> }>(
+    directusFetch<{ data: Array<{ id: string; registration: string | null }> }>(
       event,
       '/items/event_room_allocations',
       {
         accessToken: token,
         query: {
           filter: { event: { _eq: id }, room: { _eq: roomId } },
-          fields: 'id',
+          fields: 'id,registration',
           limit: -1,
         },
       },
-    ).catch(() => ({ data: [] as Array<{ id: string }> })),
+    ).catch(() => ({
+      data: [] as Array<{ id: string; registration: string | null }>,
+    })),
     directusFetch<{ data: Array<{ id: string }> }>(
       event,
       '/items/event_room_allocations',
@@ -117,6 +131,30 @@ export default defineEventHandler(async (event) => {
       statusCode: 409,
       statusMessage: 'This room has no occupants to move',
       data: { code: 'no_occupants' },
+    })
+  }
+  const registrationIds = moving
+    .map((row) => (row.registration ? String(row.registration) : ''))
+    .filter(Boolean)
+  const [referenceDate, eligibilityMap] = await Promise.all([
+    eventEligibilityDate(event, token, id),
+    loadEligibilityRegistrations(event, token, id, registrationIds),
+  ])
+  const ineligible: Array<{ id: string; name: string; reasons: string[] }> = []
+  for (const registrationId of registrationIds) {
+    const person = eligibilityMap.get(registrationId)
+    if (!person) continue
+    const reasons = eligibilityIssuesForRoom(target.data, person, referenceDate)
+    if (reasons.length > 0) {
+      ineligible.push({ id: person.id, name: person.name, reasons })
+    }
+  }
+  if (ineligible.length > 0) {
+    const first = ineligible[0]!
+    throw createError({
+      statusCode: 422,
+      statusMessage: `${first.name} cannot enter ${target.data.name}: ${first.reasons.join('; ')}${ineligible.length > 1 ? ` (+${ineligible.length - 1} more)` : ''}`,
+      data: { code: 'room_ineligible', ineligible },
     })
   }
   const capacity = Number(target.data.capacity ?? 0)
