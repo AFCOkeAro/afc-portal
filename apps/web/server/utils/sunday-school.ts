@@ -72,7 +72,14 @@ export async function findSundayClass(
     scope,
     'sunday_school_classes',
     id,
-    { fields: SUNDAY_SCHOOL_CLASS_FIELDS },
+    {
+      fields: SUNDAY_SCHOOL_CLASS_FIELDS,
+      scope: scope.isArea
+        ? {}
+        : {
+            _or: [{ branch: { _in: scope.branchIds } }, { branch: { _null: true } }],
+          },
+    },
   )
   const branch = row.branch ? String(row.branch) : null
   assertSundayClassVisible(scope, { branch })
