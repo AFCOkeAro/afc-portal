@@ -119,6 +119,16 @@ export interface PersonTimelineItem {
   at: string | null
 }
 
+export interface PersonLeadershipRole {
+  key: string
+  label: string
+  scope_level: 'area' | 'zone' | 'branch' | 'bsc' | 'conference_centre'
+  scope_id: string
+  scope_name: string
+  href: string
+  acting: boolean
+}
+
 export interface PersonDetail extends PersonRow {
   sundaySchoolAttendance?: {
     presentCount: number
@@ -133,12 +143,13 @@ export interface PersonDetail extends PersonRow {
   household_name: string | null
   household_links?: Array<{ id: string; name: string | null; role: string }>
   departments: PersonDepartmentMembership[]
+  leadership_roles?: PersonLeadershipRole[]
 }
 
 export interface PersonDepartmentMembership {
   id: string
   name: string
-  role: string
+  role: string | null
   joined_at: string | null
   /** Placement of the department row itself (differentiation by level). */
   branch: string | null

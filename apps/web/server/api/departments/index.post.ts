@@ -7,6 +7,7 @@ import {
 import { directusAdminToken } from '../../utils/directus-admin'
 import { directusFetch } from '../../utils/directus'
 import { isUniqueViolation } from '../../utils/event-invites'
+import { syncLeadershipFromDepartment } from '../../utils/leadership-sync'
 import {
   createItem,
   findScopedItem,
@@ -242,6 +243,12 @@ export default defineEventHandler(async (event) => {
         zone,
       })
     }
+    await syncLeadershipFromDepartment(
+      event,
+      scope,
+      departmentId,
+      form.leader_person,
+    ).catch(() => {})
   }
 
   // Tag Manager auto-tag: a new group registers its name as a governed

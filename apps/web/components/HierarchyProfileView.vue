@@ -146,6 +146,7 @@ const canEditLeadership = computed(() =>
 const showLeadership = ref(false)
 const leaderPick = ref('')
 const leaderActing = ref(false)
+const leaderExtraScopes = ref<string[]>([])
 const leadershipSaving = ref(false)
 const leadershipError = ref('')
 const { personOptions, personPending, onPersonSearch } = usePersonSearch()
@@ -165,6 +166,7 @@ function openLeadership(): void {
   const current = profile.value?.leadership
   leaderPick.value = current?.personId ?? ''
   leaderActing.value = current?.acting === true
+  leaderExtraScopes.value = []
   leadershipError.value = ''
   showLeadership.value = true
 }
@@ -186,8 +188,25 @@ async function saveLeadership(): Promise<void> {
           ? { leader: personId, leader_acting: personId ? leaderActing.value : false }
           : { pastor: personId, pastor_acting: personId ? leaderActing.value : false }
     await api.patch(path, payload)
+    if (personId) {
+      for (const target of leaderExtraScopes.value) {
+        const [scopeType, scopeId] = target.split(':')
+        if (!scopeId) continue
+        if (scopeType === 'zone') {
+          await api.patch(`/api/zones/${scopeId}`, {
+            leader: personId,
+            leader_acting: leaderActing.value,
+          })
+        } else if (scopeType === 'area') {
+          await api.patch(`/api/areas/${scopeId}`, {
+            overseer: personId,
+            overseer_acting: leaderActing.value,
+          })
+        }
+      }
+    }
     showLeadership.value = false
-    await refreshProfile()
+    await Promise.all([refreshProfile(), refreshLeadershipRoles()])
   } catch (cause) {
     leadershipError.value =
       cause instanceof Error ? cause.message : 'Could not update leadership'
@@ -198,6 +217,7 @@ async function saveLeadership(): Promise<void> {
 async function clearLeadership(): Promise<void> {
   leaderPick.value = ''
   leaderActing.value = false
+  leaderExtraScopes.value = []
   await saveLeadership()
 }
 
@@ -213,6 +233,7 @@ interface LeadershipRoleRow {
   person_name: string | null
   acting: boolean
   started_at: string | null
+  linked_departments?: Array<{ id: string; name: string }>
 }
 interface LeadershipRoleList {
   scope_type: 'branch' | 'zone' | 'area'
@@ -225,6 +246,12 @@ interface LeadershipRoleList {
     role: string
     role_label: string
     status: string
+    is_zone_officer?: boolean
+  }>
+  related_scopes?: Array<{
+    scope_type: 'branch' | 'zone' | 'area'
+    scope_id: string
+    name: string
   }>
 }
 interface LeadershipPositionRow {
@@ -264,6 +291,7 @@ const showRoleModal = ref(false)
 const roleTarget = ref<LeadershipRoleRow | null>(null)
 const rolePersonPick = ref('')
 const roleActing = ref(false)
+const roleExtraScopes = ref<string[]>([])
 const roleSaving = ref(false)
 const roleError = ref('')
 const {
@@ -272,17 +300,20 @@ const {
   onPersonSearch: onRolePersonSearch,
 } = usePersonSearch()
 const rolePersonItems = computed(() => {
+  const items: Array<{ label: string; value: string }> = []
   if (roleTarget.value?.key === 'youth_leader') {
-    return (leadershipRolesData.value?.youth_leader_candidates ?? []).map(
-      (candidate) => ({
+    for (const candidate of leadershipRolesData.value?.youth_leader_candidates ?? []) {
+      items.push({
         label: `${candidate.person_name} · ${candidate.role_label}${
           candidate.status === 'acting' ? ' (Acting)' : ''
-        }`,
+        }${candidate.is_zone_officer ? ' · zone double' : ''} — current Youth Official`,
         value: candidate.person,
-      }),
-    )
+      })
+    }
   }
-  const items = [...rolePersonOptions.value]
+  for (const option of rolePersonOptions.value) {
+    if (!items.some((item) => item.value === option.value)) items.push(option)
+  }
   const current = roleTarget.value
   if (
     current?.person &&
@@ -294,13 +325,13 @@ const rolePersonItems = computed(() => {
   return items
 })
 function onRoleSearch(term: string): void {
-  if (roleTarget.value?.key === 'youth_leader') return
   onRolePersonSearch(term)
 }
 function openRoleModal(role: LeadershipRoleRow): void {
   roleTarget.value = role
   rolePersonPick.value = role.person ?? ''
   roleActing.value = role.acting === true
+  roleExtraScopes.value = []
   roleError.value = ''
   showRoleModal.value = true
 }
@@ -315,6 +346,20 @@ async function saveRole(): Promise<void> {
       position_key: roleTarget.value.key,
       person: rolePersonPick.value.trim() || null,
       acting: rolePersonPick.value.trim() ? roleActing.value : false,
+      extra_scopes: roleExtraScopes.value.flatMap(
+        (
+          target: string,
+        ): Array<{ scope_type: 'branch' | 'zone' | 'area'; scope_id: string }> => {
+          const [scopeType, scopeId] = target.split(':')
+          if (
+            (scopeType === 'branch' || scopeType === 'zone' || scopeType === 'area') &&
+            scopeId
+          ) {
+            return [{ scope_type: scopeType, scope_id: scopeId }]
+          }
+          return []
+        },
+      ),
     })
     showRoleModal.value = false
     await refreshLeadershipRoles()
@@ -778,7 +823,21 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
                 v-if="role.key === 'youth_leader'"
                 class="text-xs text-gray-500 dark:text-gray-400"
               >
-                Chosen from Youth Officials
+                Syncs to Youth Officials when changed
+              </p>
+              <p
+                v-if="(role.linked_departments ?? []).length > 0"
+                class="text-xs text-gray-500 dark:text-gray-400"
+              >
+                Linked department:
+                <NuxtLink
+                  v-for="(department, index) in role.linked_departments ?? []"
+                  :key="department.id"
+                  :to="`/departments/${department.id}`"
+                  class="text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                >
+                  {{ index > 0 ? ', ' : '' }}{{ department.name }}
+                </NuxtLink>
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -1763,10 +1822,38 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
             class="mt-4"
             label="Acting in this office (temporary holder)"
           />
+          <div
+            v-if="leaderPick && (leadershipRolesData?.related_scopes ?? []).length > 0"
+            class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          >
+            <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Also apply this person at related levels
+            </p>
+            <label
+              v-for="scope in leadershipRolesData?.related_scopes ?? []"
+              :key="`${scope.scope_type}:${scope.scope_id}`"
+              class="mt-2 flex items-center gap-2 text-sm"
+            >
+              <input
+                v-model="leaderExtraScopes"
+                type="checkbox"
+                class="size-4 accent-primary-600"
+                :value="`${scope.scope_type}:${scope.scope_id}`"
+              />
+              <span>
+                {{
+                  scope.scope_type === 'zone'
+                    ? `Also Zonal Pastor at ${scope.name}`
+                    : `Also Area Overseer at ${scope.name}`
+                }}
+              </span>
+            </label>
+          </div>
           <p class="mt-2 text-xs text-gray-500">
             Leadership is stored on this {{ kind }} and used by profiles and role-scoped
-            reminders. Youth officers are configured separately under Youth → Trackers →
-            Officers.
+            reminders. Tick the parent levels above when the same person holds the
+            equivalent office there. Youth Leader changes update Youth Officials
+            automatically.
           </p>
         </template>
         <template #footer>
@@ -1809,28 +1896,13 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
             title="Could not update leadership role"
             :description="roleError"
           />
-          <UAlert
-            v-if="
-              roleTarget?.key === 'youth_leader' &&
-              (leadershipRolesData?.youth_leader_candidates ?? []).length === 0
-            "
-            class="mb-3"
-            color="warning"
-            variant="subtle"
-            title="No active Youth Leader in Youth Officials for this scope"
-            description="Add or activate a Youth Leader under Youth → Trackers → Officers, then return here to pick them."
-          />
           <UFormField :label="roleTarget?.name ?? 'Person'">
             <EntitySelect
               v-model="rolePersonPick"
               :items="rolePersonItems"
-              :server-search="roleTarget?.key !== 'youth_leader'"
+              server-search
               :loading="rolePersonPending"
-              :placeholder="
-                roleTarget?.key === 'youth_leader'
-                  ? 'Pick from Youth Officials for this scope…'
-                  : 'Type a name or worker ID to search…'
-              "
+              placeholder="Type a name or worker ID to search (current Youth Officials listed first for Youth Leader)…"
               class="w-full"
               @update:search-term="onRoleSearch"
             />
@@ -1840,9 +1912,36 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
             class="mt-4"
             label="Acting in this office (temporary holder)"
           />
+          <div
+            v-if="
+              rolePersonPick && (leadershipRolesData?.related_scopes ?? []).length > 0
+            "
+            class="mt-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          >
+            <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Also assign this role at related levels
+            </p>
+            <label
+              v-for="scope in leadershipRolesData?.related_scopes ?? []"
+              :key="`${scope.scope_type}:${scope.scope_id}`"
+              class="mt-2 flex items-center gap-2 text-sm"
+            >
+              <input
+                v-model="roleExtraScopes"
+                type="checkbox"
+                class="size-4 accent-primary-600"
+                :value="`${scope.scope_type}:${scope.scope_id}`"
+              />
+              <span>
+                Also {{ roleTarget?.name }} at {{ scope.name }} ({{ scope.scope_type }})
+              </span>
+            </label>
+          </div>
           <p class="mt-2 text-xs text-gray-500">
             Leaving the person empty and saving clears the role. This {{ kind }} role is
-            stored on the leadership registry (0238).
+            stored on the leadership registry (0238). Youth Leader changes update the
+            Youth Officials register; roles like AVS/Outreach Head update their linked
+            department.
           </p>
         </template>
         <template #footer>

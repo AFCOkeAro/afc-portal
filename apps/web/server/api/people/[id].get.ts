@@ -1,5 +1,6 @@
 import type { PersonDetail, PersonTimelineItem } from '../../../types/portal'
 import { listHouseholdLinks } from '../../utils/household-links'
+import { loadPersonLeadershipRoles } from '../../utils/person-leadership'
 import {
   ageFromDob,
   branchNames,
@@ -524,6 +525,10 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
       : ageFromDob(record.date_of_birth as string | null | undefined),
   })
 
+  const leadershipRoles = await loadPersonLeadershipRoles(event, scope, id).catch(
+    () => [],
+  )
+
   return {
     ...(row as unknown as PersonDetail),
     timeline,
@@ -531,6 +536,7 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
     household_name: householdRows.data[0]?.name ?? null,
     household_links: householdLinkRows,
     sundaySchoolAttendance,
+    leadership_roles: leadershipRoles,
     departments: memberships.data.flatMap((link) => {
       if (!link.departments) return []
       const department = membershipDepartments.get(String(link.departments))
@@ -539,7 +545,10 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
         {
           id: String(link.departments),
           name: department.name,
-          role: String(link.role ?? 'member'),
+          role:
+            link.role != null && String(link.role).trim() !== ''
+              ? String(link.role)
+              : null,
           joined_at: link.joined_at,
           branch: department.branch,
           zone: department.zone,
