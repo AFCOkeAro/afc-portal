@@ -29,6 +29,12 @@ export interface KioskCheckInIntent {
   eventId: string
   ticket_code?: string
   name?: string
+  /** Exact registration picked from the masked candidate list. */
+  registration_id?: string
+  /** Session chosen before the check-in was queued offline. */
+  session_id?: string
+  /** First-check-in accommodation answer, replayed with the intent. */
+  accommodation_needed?: boolean
   createdAt: string
   attempts: number
   outcome: KioskIntentOutcome
@@ -92,7 +98,13 @@ export function newIntentKey(): string {
 
 export function buildIntent(
   eventId: string,
-  query: { ticket_code?: string; name?: string },
+  query: {
+    ticket_code?: string
+    name?: string
+    registration_id?: string
+    session_id?: string
+    accommodation_needed?: boolean
+  },
   key: string = newIntentKey(),
   createdAt: string = new Date().toISOString(),
 ): KioskCheckInIntent {
@@ -101,6 +113,11 @@ export function buildIntent(
     eventId,
     ticket_code: query.ticket_code,
     name: query.name,
+    ...(query.registration_id ? { registration_id: query.registration_id } : {}),
+    ...(query.session_id ? { session_id: query.session_id } : {}),
+    ...(typeof query.accommodation_needed === 'boolean'
+      ? { accommodation_needed: query.accommodation_needed }
+      : {}),
     createdAt,
     attempts: 0,
     outcome: 'pending',
@@ -313,6 +330,10 @@ export interface KioskReplayPost {
   }>
 }
 
+export interface KioskReplayPrint {
+  (job: KioskPrintJob): Promise<void>
+}
+
 export function useKioskOutbox(eventId: string) {
   const storageKey = outboxStorageKey(eventId)
   const state = ref<KioskOutboxState>(emptyOutbox())
@@ -342,6 +363,9 @@ export function useKioskOutbox(eventId: string) {
   function saveCheckInLocalFirst(query: {
     ticket_code?: string
     name?: string
+    registration_id?: string
+    session_id?: string
+    accommodation_needed?: boolean
   }): KioskCheckInIntent {
     const intent = buildIntent(eventId, query)
     persist(enqueueIntent(readStored(), intent))
@@ -382,20 +406,37 @@ export function useKioskOutbox(eventId: string) {
    * network must not stall the rest: each intent settles independently.
    * Already-attended answers count as success (idempotent replay).
    */
-  async function replayQueue(post: KioskReplayPost): Promise<{
+  async function replayQueue(
+    post: KioskReplayPost,
+    postPrint?: KioskReplayPrint,
+  ): Promise<{
     synced: number
     already: number
     needsDesk: number
     stillPending: number
+    printsSynced: number
+    printsPending: number
   }> {
     if (replaying.value) {
       const pending = pendingIntents(state.value).length
-      return { synced: 0, already: 0, needsDesk: 0, stillPending: pending }
+      const printsPending = state.value.prints.filter(
+        (job: KioskPrintJob) => job.status === 'queued',
+      ).length
+      return {
+        synced: 0,
+        already: 0,
+        needsDesk: 0,
+        stillPending: pending,
+        printsSynced: 0,
+        printsPending,
+      }
     }
     replaying.value = true
     let synced = 0
     let already = 0
     let needsDesk = 0
+    let printsSynced = 0
+    let printsPending = 0
     try {
       for (const intent of pendingIntents(readStored())) {
         try {
@@ -419,6 +460,20 @@ export function useKioskOutbox(eventId: string) {
           }
         }
       }
+      const queuedPrints = readStored().prints.filter((job) => job.status === 'queued')
+      if (postPrint) {
+        for (const job of queuedPrints) {
+          try {
+            await postPrint(job)
+            printsSynced += 1
+            persist(markPrintDone(readStored(), job.key))
+          } catch {
+            printsPending += 1
+          }
+        }
+      } else {
+        printsPending = queuedPrints.length
+      }
     } finally {
       replaying.value = false
     }
@@ -427,6 +482,8 @@ export function useKioskOutbox(eventId: string) {
       already,
       needsDesk,
       stillPending: pendingIntents(readStored()).length,
+      printsSynced,
+      printsPending,
     }
   }
 

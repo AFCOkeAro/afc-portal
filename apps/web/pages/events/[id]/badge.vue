@@ -196,10 +196,7 @@ function printBadge(): void {
       <button type="button" class="badge-print__button" @click="printBadge">
         ⎙ Print badge
       </button>
-      <NuxtLink
-        :to="`/events/${route.params.id}/badge-creator`"
-        class="badge-print__back"
-      >
+      <NuxtLink :to="`/events/${route.params.id}/print-queue`" class="badge-print__back">
         Badge designer / layout
       </NuxtLink>
       <fieldset class="badge-print__designer">

@@ -276,11 +276,38 @@ export default defineEventHandler(async (event) => {
   // a repeat scan reuses that stored answer instead of asking again.
   const providedAccommodation =
     typeof body.accommodation_needed === 'boolean' ? body.accommodation_needed : null
-  const storedAccommodation =
+  let storedAccommodation =
     typeof row.accommodation_needed === 'boolean' ? row.accommodation_needed : null
   const alreadyAttended = row.registration_status === 'attended'
+  // Kiosks never override a recorded answer after first check-in. A staffed
+  // desk may explicitly change it; if the first check-in selected no
+  // accommodation, later changes must come through the desk officers.
+  const staffAccommodationOverride =
+    !device &&
+    String(body.mode ?? '') !== 'kiosk' &&
+    body.accommodation_override === true &&
+    providedAccommodation !== null
+  if (
+    alreadyAttended &&
+    staffAccommodationOverride &&
+    providedAccommodation !== storedAccommodation
+  ) {
+    try {
+      await updateItem<Record<string, unknown>>(
+        event,
+        scope,
+        'event_registrations',
+        String(row.id),
+        { accommodation_needed: providedAccommodation },
+      )
+      storedAccommodation = providedAccommodation
+    } catch (error) {
+      if ((error as { statusCode?: number })?.statusCode) throw error
+      throwStoreUnavailable(error, 'event_store', '0021')
+    }
+  }
   const effectiveAccommodation = alreadyAttended
-    ? (storedAccommodation ?? (providedAccommodation === false ? false : null))
+    ? storedAccommodation === true
     : (providedAccommodation ?? storedAccommodation)
   const room =
     effectiveAccommodation === false
