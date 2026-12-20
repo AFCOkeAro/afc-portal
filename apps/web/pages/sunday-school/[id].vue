@@ -1,7 +1,22 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
-import type { Paginated, PersonRow } from '~/types/portal'
+import type { Paginated } from '~/types/portal'
 import type { SundaySchoolClassDetail } from '~/server/api/sunday-school/[id].get'
+
+interface PoolPerson {
+  id: string
+  first_name: string
+  last_name: string
+  preferred_name: string | null
+  display_name: string
+  gender: string | null
+  age: number | null
+  branch: string | null
+  branch_name: string | null
+  membership_status: string | null
+  status: string | null
+  guardian: string | null
+}
 
 definePageMeta({ middleware: 'staff' })
 
@@ -60,15 +75,16 @@ async function linkParent(): Promise<void> {
 /**
  * Sunday School class page (AFC-870, ChurchCRM English-Adult shape).
  *
- * The model holds no enrolment join, so this page does not invent one:
  * - Stat cards come from the class row (Enrolled = students_count).
- * - Students = the existing scoped /api/people pool for the class branch
- *   with a searchable select (EntitySelect server-search pattern, no new
- *   endpoint, no new privilege).
+ * - Enrolled students come from the class detail (join table, 0151) and are
+ *   shown by display name, never by raw person id.
+ * - Eligible pool comes from GET /api/sunday-school/:id/pool: active branch
+ *   members matching the class age band and gender, excluding anyone
+ *   already enrolled in this class. Unenrolling puts them back in the pool.
  * - Events rail = recent sunday_school attendance sessions for the
  *   class branch (existing helper, read-only).
- * - Birthdays rail = month counts only (no DOB, year, or age leaves the
- *   server — see the route comment).
+ * - Birthdays rail = month/day and name only (no DOB, year, or age leaves
+ *   the server — see the route comment).
  */
 const {
   data: classRow,
@@ -81,7 +97,7 @@ const {
 
 const studentSearch = ref('')
 const studentPage = ref(1)
-const studentLimit = 10
+const studentLimit = 50
 
 let studentTimer: ReturnType<typeof setTimeout> | undefined
 const studentSearchInput = ref('')
@@ -96,8 +112,6 @@ watch(studentSearchInput, (value: string) => {
 const studentQuery = computed(() => ({
   page: studentPage.value,
   limit: studentLimit,
-  status: 'active',
-  ...(classRow.value?.branch ? { branch: classRow.value.branch } : {}),
   ...(studentSearch.value ? { search: studentSearch.value } : {}),
 }))
 
@@ -109,32 +123,38 @@ const {
   `sunday-school-${id}-students`,
   () =>
     classRow.value
-      ? api.get<Paginated<PersonRow>>('/api/people', { query: studentQuery.value })
+      ? api.get<Paginated<PoolPerson>>(`/api/sunday-school/${id}/pool`, {
+          query: studentQuery.value,
+        })
       : Promise.resolve(null),
   { watch: [studentQuery, classRow] },
 )
 
-const studentRows = computed(() => students.value?.data ?? [])
-
-/** Pool shows only students whose age matches this class's band. */
-const poolRows = computed(() =>
-  studentRows.value.filter((person: PersonRow) => {
-    const cls = classRow.value
-    if (!cls || (cls.age_min == null && cls.age_max == null)) return true
-    if (person.age == null) return false
-    if (cls.age_min != null && person.age < cls.age_min) return false
-    if (cls.age_max != null && person.age > cls.age_max) return false
-    return true
-  }),
-)
-
 /** Enrolled students come from the class detail (join table, 0151). */
 const enrolledRows = computed(() => classRow.value?.enrolled ?? [])
+const enrolledIds = computed(
+  () =>
+    new Set(
+      enrolledRows.value.map(
+        (row: SundaySchoolClassDetail['enrolled'][number]) => row.id,
+      ),
+    ),
+)
+
+const studentRows = computed(() => students.value?.data ?? [])
+
+/** Server already filters age/gender/enrolment; keep a client guard for races. */
+const poolRows = computed(() =>
+  studentRows.value.filter((person: PoolPerson) => {
+    if (enrolledIds.value.has(person.id)) return false
+    return enrolBlockReason(person) === null
+  }),
+)
 
 const actionBusy = ref('')
 const actionError = ref('')
 
-function enrolBlockReason(person: PersonRow): string | null {
+function enrolBlockReason(person: PoolPerson): string | null {
   const cls = classRow.value
   if (!cls) return null
   if (cls.age_min != null || cls.age_max != null) {
@@ -278,6 +298,12 @@ async function saveClass(): Promise<void> {
   }
 }
 const studentTotal = computed(() => students.value?.meta.total ?? 0)
+const studentPageCount = computed(() =>
+  Math.max(1, Math.ceil(studentTotal.value / studentLimit)),
+)
+watch(studentPageCount, (count: number) => {
+  if (studentPage.value > count) studentPage.value = count
+})
 
 const MONTHS = [
   'Jan',
@@ -332,8 +358,9 @@ function formatMonthDay(month: number, day: number): string {
   return `${day} ${MONTHS[month - 1] ?? month}`
 }
 
-function personName(row: PersonRow): string {
+function personName(row: PoolPerson): string {
   return (
+    row.display_name ||
     row.preferred_name ||
     [row.first_name, row.last_name].filter(Boolean).join(' ') ||
     row.id
@@ -442,12 +469,19 @@ function formatDate(value: string | null | undefined): string {
               <h2 class="font-semibold">Students</h2>
             </template>
             <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
-              Enrolled students below; search the branch pool to enrol more. Enrolment is
-              strictly by age{{
+              Enrolled students below; search the eligible branch pool to enrol more.
+              Enrolment is strictly by age{{
                 classRow.age_min != null || classRow.age_max != null
                   ? ` (${classRow.age_min ?? '0'}–${classRow.age_max ?? '+'})`
                   : ''
-              }}.
+              }}<template
+                v-if="classRow.gender === 'male' || classRow.gender === 'female'"
+              >
+                and audience ({{
+                  classRow.gender === 'female' ? 'females' : 'males'
+                }}
+                only)</template
+              >. Already-enrolled students are hidden from the pool until unenrolled.
             </p>
             <UAlert
               v-if="actionError"
@@ -471,7 +505,7 @@ function formatDate(value: string | null | undefined): string {
                     :to="`/people/${student.id}`"
                     class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
                   >
-                    {{ personName(student) }}
+                    {{ student.display_name }}
                   </NuxtLink>
                   <p
                     v-if="classRow.level === 'elementary'"
@@ -520,9 +554,10 @@ function formatDate(value: string | null | undefined): string {
               </li>
             </ul>
             <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
-              Branch pool — {{ studentTotal }} matching people{{
+              Branch pool — {{ studentTotal }} eligible people{{
                 classRow.branch_name ? ` at ${classRow.branch_name}` : ''
-              }}.
+              }}
+              not already enrolled.
             </p>
             <UInput
               v-model="studentSearchInput"
@@ -573,13 +608,17 @@ function formatDate(value: string | null | undefined): string {
               </li>
             </ul>
             <p v-else class="text-sm text-gray-500">
-              No age-matching people in this branch for this class band.
+              No eligible people in this branch for this class. Unenrol a student above to
+              return them to the pool.
             </p>
             <div
               v-if="studentTotal > studentLimit"
               class="mt-3 flex items-center justify-between text-sm"
             >
-              <p class="text-gray-500 dark:text-gray-400">Page {{ studentPage }}</p>
+              <p class="text-gray-500 dark:text-gray-400">
+                Page {{ studentPage }} of {{ studentPageCount }} · {{ studentTotal }}
+                eligible
+              </p>
               <div class="flex gap-2">
                 <UButton
                   color="neutral"
@@ -594,6 +633,7 @@ function formatDate(value: string | null | undefined): string {
                   variant="outline"
                   size="xs"
                   label="Next"
+                  :disabled="studentPage >= studentPageCount"
                   @click="studentPage += 1"
                 />
               </div>

@@ -35,7 +35,11 @@ describe('kiosk repeat scan goes straight to sessions and reports already in ses
   it('skips the confirm tap when preview shows the person is already checked in', () => {
     assert.match(
       kiosk,
-      /if \(preview\.already && pickableSessions\.value\.length > 0\) \{\s*\n\s*stage\.value = 'session'\s*\n\s*return/,
+      /if \(preview\.already && pickableSessions\.value\.length > 0\) \{[\s\S]{0,500}stage\.value = 'session'[\s\S]{0,80}return/,
+    )
+    assert.match(
+      kiosk,
+      /if \(preview\.already && pickableSessions\.value\.length > 0\) \{[\s\S]{0,220}if \(lockedSession\.value\)/,
     )
     assert.match(kiosk, /You are already checked in — choose your session/)
   })

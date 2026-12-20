@@ -23,6 +23,7 @@ import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
 import { verifySpeakerLink } from '../../utils/speaker-link'
 import { verifyTurnstileIfConfigured } from '../../utils/turnstile'
+import { notifySpeakerRegistration } from '../../utils/telegram-notify'
 
 interface EventRow {
   id: string
@@ -247,6 +248,18 @@ export default defineEventHandler(async (event) => {
       registration: created.data.id,
     },
   })
+
+  // Best-effort notification to the programme team / branch leadership.
+  // A Telegram or email failure must never block or roll back a registration.
+  await notifySpeakerRegistration(event, {
+    eventId: row.id,
+    eventTitle: row.title,
+    branchId: row.branch ?? null,
+    speakerName: name,
+    sex,
+    email,
+    phone,
+  }).catch(() => 0)
 
   // WhatsApp ticket leg (opt-in only): the same approved-template seam as
   // ordinary registrations — same gates (template approval, consent,

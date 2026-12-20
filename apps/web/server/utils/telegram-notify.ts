@@ -709,3 +709,83 @@ export async function notifyBranchSubmission(
     return 0
   }
 }
+
+/**
+ * Best-effort notification for a new private speaker registration.
+ * Branch programmes use the same audience as other branch submissions
+ * (pastor, zone leader, branch contact, youth officers, zone staff) with
+ * the email fallback. Area-wide programmes (no branch) notify event
+ * collaborators holding the speakers area; if none are assigned, Telegram
+ * profiles with area-wide scope (branchIds === null) are notified.
+ */
+export async function notifySpeakerRegistration(
+  event: H3Event,
+  input: {
+    eventId: string
+    eventTitle: string
+    branchId?: string | null
+    speakerName: string
+    sex: string
+    email: string
+    phone: string
+  },
+): Promise<number> {
+  const lines = [
+    `Event: ${input.eventTitle}`,
+    `Speaker: ${input.speakerName}`,
+    `Sex: ${input.sex === 'male' ? 'Male' : 'Female'}`,
+    `Phone: ${input.phone}`,
+    `Email: ${input.email}`,
+    'Status: pending — review and book in the Speakers tab',
+  ]
+  const path = `/events/${input.eventId}?tab=speakers`
+  if (input.branchId) {
+    return notifyBranchSubmission(event, {
+      branchId: input.branchId,
+      title: 'New speaker registration',
+      lines,
+      path,
+    })
+  }
+  try {
+    const token = await telegramBotServerToken(event)
+    if (!token) return 0
+    const collaborators = await directusFetch<{
+      data: Array<{ person?: string | null; areas?: unknown }>
+    }>(event, '/items/event_collaborators', {
+      accessToken: token,
+      query: {
+        filter: { event: { _eq: input.eventId } },
+        fields: 'person,areas',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{ person?: string | null; areas?: unknown }>,
+    }))
+    const personIds = collaborators.data
+      .filter(
+        (row) => Array.isArray(row.areas) && row.areas.map(String).includes('speakers'),
+      )
+      .map((row) => row.person)
+      .filter((value): value is string => typeof value === 'string' && value.length > 0)
+    const text = [
+      '🎤 New speaker registration',
+      ...lines,
+      `Open: ${telegramPortalLink(event, path)}`,
+    ].join('\n')
+    if (personIds.length > 0) {
+      return notifyTelegramPeople(event, personIds, text)
+    }
+    const cfg = telegramConfigFromRuntime(useRuntimeConfig(event))
+    if (!cfg.token) return 0
+    const recipients = await loadTelegramRecipients(event, token, cfg).catch(() => [])
+    const chatIds = recipients
+      .filter(
+        (recipient) => recipient.source === 'profile' && recipient.branchIds === null,
+      )
+      .map((recipient) => recipient.chatId)
+    return (await sendTelegramTextToChatIds(event, chatIds, text)).length
+  } catch {
+    return 0
+  }
+}

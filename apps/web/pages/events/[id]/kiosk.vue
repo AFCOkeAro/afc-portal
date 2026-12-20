@@ -44,7 +44,7 @@ import {
 
 definePageMeta({ layout: 'kiosk' })
 
-type Stage = 'idle' | 'lookup' | 'confirm' | 'session' | 'sending' | 'done'
+type Stage = 'idle' | 'lookup' | 'confirm' | 'session' | 'lock' | 'sending' | 'done'
 type Tab = 'ticket' | 'name' | 'scan'
 
 interface DoneResult {
@@ -85,6 +85,8 @@ const id = String(route.params.id ?? '')
 const outbox = useKioskOutbox(id)
 
 const tab = ref<Tab>('ticket')
+/** Session this kiosk is locked to (chosen on the first arrival scan). */
+const lockedSession = ref<KioskSession | null>(null)
 /** Operator asks before any room is surfaced (Dec 2026): default off so
  *  day attendees are never roomed by assumption. */
 const accommodationNeeded = ref(false)
@@ -177,6 +179,7 @@ function applyScheduleRows(
     sessionsToday.value = todays
     upcomingSessions.value = todays
     sessionsLookahead.value = false
+    reconcileLockedSession()
     return
   }
   if (normalized === 'all_upcoming') {
@@ -191,6 +194,7 @@ function applyScheduleRows(
     sessionsToday.value = []
     upcomingSessions.value = all
     sessionsLookahead.value = todays.length === 0 && all.length > 0
+    reconcileLockedSession()
     return
   }
   // Nothing scheduled today (rehearsals, early arrivals, testing): fall
@@ -210,6 +214,7 @@ function applyScheduleRows(
   sessionsToday.value = todays
   upcomingSessions.value = upcoming
   sessionsLookahead.value = todays.length === 0 && upcoming.length > 0
+  reconcileLockedSession()
 }
 
 async function loadEventTitle(): Promise<void> {
@@ -291,6 +296,73 @@ const kioskScope = ref('today_or_upcoming')
 const pickableSessions = computed(() =>
   sessionsToday.value.length > 0 ? sessionsToday.value : upcomingSessions.value,
 )
+
+const SESSION_LOCK_KEY = `afc.kiosk.session.v1.${id}`
+
+function readLockedSession(): KioskSession | null {
+  try {
+    const raw = localStorage.getItem(SESSION_LOCK_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<KioskSession>
+    if (!parsed || typeof parsed.id !== 'string' || parsed.id === '') return null
+    return {
+      id: parsed.id,
+      date: String(parsed.date ?? ''),
+      name: String(parsed.name ?? 'Session'),
+      time: String(parsed.time ?? ''),
+      venue: String(parsed.venue ?? ''),
+    }
+  } catch {
+    return null
+  }
+}
+
+function persistLockedSession(session: KioskSession | null): void {
+  try {
+    if (session) localStorage.setItem(SESSION_LOCK_KEY, JSON.stringify(session))
+    else localStorage.removeItem(SESSION_LOCK_KEY)
+  } catch {
+    /* Private mode: the lock still holds for this page load. */
+  }
+}
+
+function lockSession(session: KioskSession): void {
+  lockedSession.value = session
+  persistLockedSession(session)
+}
+
+function unlockSession(): void {
+  lockedSession.value = null
+  persistLockedSession(null)
+}
+
+/** Drop a saved lock that no longer exists in the loaded session list. */
+function reconcileLockedSession(): void {
+  if (!lockedSession.value) return
+  if (pickableSessions.value.length === 0) return
+  if (
+    !pickableSessions.value.some(
+      (session: KioskSession) => session.id === lockedSession.value?.id,
+    )
+  ) {
+    unlockSession()
+  }
+}
+
+function openSessionLockPicker(): void {
+  if (pickableSessions.value.length === 0) return
+  stage.value = 'lock'
+}
+
+function chooseLockedSession(session: KioskSession): void {
+  lockSession(session)
+  startOver()
+}
+
+function unlockAndBack(): void {
+  unlockSession()
+  startOver()
+}
 
 function startOver(): void {
   if (clearTimer) {
@@ -568,7 +640,11 @@ async function pickCandidate(candidate: GapCandidate): Promise<void> {
   // Auto-populate the visible name field, then check in by exact id.
   nameInput.value = candidate.name
   tab.value = 'name'
-  await confirmCheckIn({ registration_id: candidate.id, name: candidate.name })
+  await confirmCheckIn({
+    registration_id: candidate.id,
+    name: candidate.name,
+    ...(lockedSession.value ? { session_id: lockedSession.value.id } : {}),
+  })
 }
 
 /* ---- Ticket-QR scan tab: same camera engine as pairing, feeding check-in. */
@@ -730,7 +806,12 @@ async function goConfirm(): Promise<void> {
         if (preview.accommodation_needed === true) accommodationNeeded.value = true
         // Repeat scan: the event check-in already exists, so skip the confirm
         // tap and go straight to the session list to record the session.
+        // When the kiosk is already locked to a session, use it directly.
         if (preview.already && pickableSessions.value.length > 0) {
+          if (lockedSession.value) {
+            void confirmCheckIn({ ...query, session_id: lockedSession.value.id })
+            return
+          }
           stage.value = 'session'
           return
         }
@@ -742,10 +823,16 @@ async function goConfirm(): Promise<void> {
   stage.value = 'confirm'
 }
 
-/** After identity is confirmed: pick a session first when the event runs
- * sessions today, otherwise check straight in. */
+/** After identity is confirmed: use the locked session when one is set;
+ * otherwise pick a session first when the event runs sessions today, and
+ * check straight in when there are none. */
 function proceedFromConfirm(): void {
-  if (!currentQuery()) return
+  const query = currentQuery()
+  if (!query) return
+  if (lockedSession.value) {
+    void confirmCheckIn({ ...query, session_id: lockedSession.value.id })
+    return
+  }
   if (pickableSessions.value.length > 0 && navigator.onLine) {
     stage.value = 'session'
     return
@@ -768,6 +855,10 @@ async function pickSession(session: KioskSession): Promise<void> {
   const base = currentQuery()
   if (!base) return
   await confirmCheckIn({ ...base, session_id: session.id })
+  const outcome = result.value?.kind
+  if (outcome === 'success' || outcome === 'already' || outcome === 'queued') {
+    lockSession(session)
+  }
 }
 
 /**
@@ -1154,6 +1245,7 @@ function badgeLink(): string {
 const lastCategory = ref<string | null>(null)
 
 onMounted(() => {
+  lockedSession.value = readLockedSession()
   loadEventTitle()
   outbox.refresh()
   // Opportunistic replay: a tablet coming back online drains its own queue.
@@ -1205,6 +1297,29 @@ function handleOnline(): void {
     <p v-if="syncMessage" class="kiosk__syncmsg" role="status">
       {{ syncMessage }}
     </p>
+
+    <!-- Session lock: chosen once on the first arrival scan, then reused. -->
+    <div
+      v-if="pairState === 'ready' && pickableSessions.length > 0"
+      class="kiosk__sessionlock"
+      role="status"
+    >
+      <span class="kiosk__sessionlock-text">
+        <template v-if="lockedSession">
+          <span class="kiosk__sessionlock-label">Session locked</span>
+          <strong>{{ lockedSession.name }}</strong>
+          <span v-if="lockedSession.time" class="kiosk__muted">
+            · {{ lockedSession.time }}</span
+          >
+        </template>
+        <span v-else class="kiosk__muted">
+          No session locked yet — choose once on the first scan.
+        </span>
+      </span>
+      <button type="button" class="kiosk__sessionbtn" @click="openSessionLockPicker">
+        {{ lockedSession ? 'Change session' : 'Lock a session' }}
+      </button>
+    </div>
 
     <!-- Pairing: no credential on this tablet yet. -->
     <section v-if="pairState === 'checking'" class="kiosk__body" aria-live="polite">
@@ -1297,6 +1412,9 @@ function handleOnline(): void {
       <div class="kiosk__prompt">
         <p class="kiosk__big">Check yourself in</p>
         <p class="kiosk__muted">Scan your ticket, type the code, or search your name</p>
+        <p v-if="lockedSession" class="kiosk__muted">
+          Checking in to <strong>{{ lockedSession.name }}</strong>
+        </p>
       </div>
       <div class="kiosk__tabs" role="tablist" aria-label="Find your registration">
         <button
@@ -1437,6 +1555,48 @@ function handleOnline(): void {
       </button>
     </section>
 
+    <!-- Session lock picker (no attendee needed): choose once, reuse. -->
+    <section v-else-if="stage === 'lock'" class="kiosk__body" aria-live="polite">
+      <p class="kiosk__big">Lock this kiosk to a session</p>
+      <p class="kiosk__muted">
+        Every scan on this tablet will record attendance in the chosen session. You can
+        change or unlock it here at any time.
+      </p>
+      <ul v-if="pickableSessions.length > 0" class="kiosk__pick">
+        <li v-for="session in pickableSessions" :key="session.id">
+          <button
+            type="button"
+            class="kiosk__btn kiosk__btn--ghost kiosk__pick-btn"
+            :data-locked="lockedSession?.id === session.id"
+            @click="chooseLockedSession(session)"
+          >
+            <strong>
+              {{ session.name }}
+              <span v-if="lockedSession?.id === session.id"> ✓ current</span>
+            </strong>
+            <span v-if="sessionsLookahead" class="kiosk__muted">{{
+              sessionDayLabel(session.date)
+            }}</span>
+            <span v-if="session.time || session.venue" class="kiosk__muted"
+              >{{ session.time }}<span v-if="session.time && session.venue"> · </span
+              >{{ session.venue }}</span
+            >
+          </button>
+        </li>
+      </ul>
+      <button
+        v-if="lockedSession"
+        type="button"
+        class="kiosk__btn kiosk__btn--ghost"
+        @click="unlockAndBack"
+      >
+        Unlock session
+      </button>
+      <button type="button" class="kiosk__btn kiosk__btn--ghost" @click="stage = 'idle'">
+        Cancel
+      </button>
+    </section>
+
     <!-- Session pick: every self check-in lands on a session. -->
     <section v-else-if="stage === 'session'" class="kiosk__body" aria-live="polite">
       <p class="kiosk__big">Which session are you attending?</p>
@@ -1447,7 +1607,7 @@ function handleOnline(): void {
         {{
           sessionsLookahead
             ? 'Nothing runs today — pick an upcoming session.'
-            : 'Tap yours — the check-in goes to that session.'
+            : 'Tap yours — the kiosk will lock to that session for later scans.'
         }}
       </p>
       <ul v-if="pickableSessions.length > 0" class="kiosk__pick">
@@ -1826,6 +1986,44 @@ function handleOnline(): void {
   color: var(--ui-color-error-700, var(--afc-status-danger));
   font-size: var(--afc-text-sm);
 }
+.kiosk__sessionlock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--afc-space-2);
+  padding: var(--afc-space-3) var(--afc-space-4);
+  font-size: var(--afc-text-sm);
+  background: var(--afc-paper-0);
+  border: 1px solid var(--afc-ink-50);
+  border-radius: var(--afc-radius-md);
+  box-shadow: 0 1px 2px rgb(9 11 25 / 0.05);
+}
+.kiosk__sessionlock-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  text-align: left;
+}
+.kiosk__sessionlock-label {
+  font-size: var(--afc-text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--afc-ink-400);
+}
+.kiosk__sessionbtn {
+  flex-shrink: 0;
+  border-radius: var(--afc-radius-pill);
+  border: 1px solid var(--ui-primary, var(--afc-action-600));
+  color: var(--ui-primary, var(--afc-action-600));
+  background: transparent;
+  min-height: var(--afc-control-min);
+  padding: 0 var(--afc-space-4);
+  font-weight: 600;
+  cursor: pointer;
+}
 .kiosk__pick {
   margin: 0;
   padding: 0;
@@ -1840,6 +2038,14 @@ function handleOnline(): void {
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
+}
+.kiosk__pick-btn[data-locked='true'] {
+  border-color: var(--ui-primary, var(--afc-action-600));
+  background: color-mix(
+    in srgb,
+    var(--ui-primary, var(--afc-action-600)) 10%,
+    transparent
+  );
 }
 .kiosk__code {
   font-size: 26px;
@@ -1916,7 +2122,8 @@ function handleOnline(): void {
 .kiosk__btn:focus-visible,
 .kiosk__input:focus-visible,
 .kiosk__tab:focus-visible,
-.kiosk__sync:focus-visible {
+.kiosk__sync:focus-visible,
+.kiosk__sessionbtn:focus-visible {
   outline: 2px solid var(--ui-primary, var(--afc-action-600));
   outline-offset: 2px;
 }
