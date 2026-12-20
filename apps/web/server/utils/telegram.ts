@@ -71,6 +71,7 @@ export async function sendTelegramText(
   cfg: TelegramConfig,
   text: string,
   fetchFn: typeof fetch = fetch,
+  extra: Record<string, unknown> = {},
 ): Promise<TelegramSendResult[]> {
   const destinations = telegramDestinations(cfg)
   const results: TelegramSendResult[] = []
@@ -84,7 +85,7 @@ export async function sendTelegramText(
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: chatId, text: chunk }),
+            body: JSON.stringify({ chat_id: chatId, text: chunk, ...extra }),
           },
         )
         if (!res.ok) {
