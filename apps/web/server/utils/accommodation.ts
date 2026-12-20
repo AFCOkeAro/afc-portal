@@ -10,16 +10,18 @@ import {
 } from './portal'
 import { requireEventArea } from './event-access'
 
-export const ROOM_GENDERS = ['male', 'female', 'mixed'] as const
-export const ROOM_AGE_GROUPS = ['child', 'teen', 'youth', 'adult', 'mixed'] as const
-export const ROOM_CATEGORIES = [
-  'any',
-  'participant',
-  'speaker',
-  'senior_friend',
-  'volunteer',
-] as const
-export const ROOM_STATUSES = ['active', 'closed'] as const
+import {
+  ROOM_AGE_GROUPS,
+  ROOM_CATEGORIES,
+  ROOM_GENDERS,
+  ROOM_REGISTRATION_TYPES,
+  ROOM_STATUSES,
+  ageInYearsFromDob,
+  effectiveAgeGroup,
+  normalizeRoomParticipantCategories,
+} from '@afc/shared'
+
+export { ROOM_AGE_GROUPS, ROOM_CATEGORIES, ROOM_GENDERS, ROOM_STATUSES }
 
 /**
  * Normalise the multi-department room list (0230). Accepts the stored jsonb
@@ -66,10 +68,12 @@ export interface RoomRow {
   name: string
   room_code: string | null
   building: string | null
+  leader: string | null
   gender: (typeof ROOM_GENDERS)[number]
   capacity: number
   age_group: (typeof ROOM_AGE_GROUPS)[number]
   participant_category: (typeof ROOM_CATEGORIES)[number]
+  participant_categories: string[]
   /** Legacy single department (first entry of department_ids). */
   department: string | null
   department_name: string | null
@@ -97,9 +101,14 @@ export interface AccommodationRegistration {
   name: string
   email: string | null
   phone: string | null
+  /** Effective age group derived from DOB when present, else stored value. */
   age_group: string
+  stored_age_group?: string
+  age: number | null
+  date_of_birth: string | null
   gender: string | null
   participant_category: string
+  extra_categories: string[]
   registration_status: string
   ticket_code: string | null
 }
@@ -113,7 +122,12 @@ export interface AccommodationRoom extends RoomRow {
 }
 
 export interface AccommodationPayload {
-  event: { id: string; title: string; is_residential: boolean }
+  event: {
+    id: string
+    title: string
+    is_residential: boolean
+    start_at: string | null
+  }
   rooms: AccommodationRoom[]
   unallocated: AccommodationRegistration[]
   summary: {
@@ -188,10 +202,15 @@ export async function loadAccommodation(
     id: string
     title: string
     is_residential: boolean
+    start_at?: string | null
   }>(event, { ...scope, token }, 'events', eventId, {
-    fields: ['id', 'title', 'is_residential'],
+    fields: ['id', 'title', 'is_residential', 'start_at'],
     scope: eventScopeFilter(scope),
   })
+  const referenceDate =
+    typeof eventRow.start_at === 'string' && !Number.isNaN(Date.parse(eventRow.start_at))
+      ? new Date(eventRow.start_at)
+      : new Date()
 
   const [rooms, allocations, registrations, departments] = await Promise.all([
     listAll<RoomRow>(event, 'event_rooms', {
@@ -202,10 +221,12 @@ export async function loadAccommodation(
         'name',
         'room_code',
         'building',
+        'leader',
         'gender',
         'capacity',
         'age_group',
         'participant_category',
+        'participant_categories',
         'department',
         'department_ids',
         'notes',
@@ -228,8 +249,10 @@ export async function loadAccommodation(
         'registrant_last_name',
         'email',
         'phone',
+        'date_of_birth',
         'age_group',
         'participant_category',
+        'extra_categories',
         'registration_status',
         'ticket_code',
       ],
@@ -261,24 +284,40 @@ export async function loadAccommodation(
     (departments.data ?? []).map((row) => [String(row.id), row.name]),
   )
   const registrationsById = new Map(
-    registrations.map((row) => [
-      String(row.id),
-      {
-        id: String(row.id),
-        person: typeof row.person === 'string' ? row.person : null,
-        name:
-          `${String(row.registrant_first_name ?? '').trim()} ${String(
-            row.registrant_last_name ?? '',
-          ).trim()}`.trim() || 'Unnamed',
-        email: typeof row.email === 'string' ? row.email : null,
-        phone: typeof row.phone === 'string' ? row.phone : null,
-        age_group: String(row.age_group ?? 'unknown'),
-        gender: typeof row.person === 'string' ? (genders.get(row.person) ?? null) : null,
-        participant_category: String(row.participant_category ?? 'participant'),
-        registration_status: String(row.registration_status ?? 'pending'),
-        ticket_code: typeof row.ticket_code === 'string' ? row.ticket_code : null,
-      } satisfies AccommodationRegistration,
-    ]),
+    registrations.map((row) => {
+      const storedAge = String(row.age_group ?? 'unknown')
+      const dateOfBirth =
+        typeof row.date_of_birth === 'string' && row.date_of_birth.trim()
+          ? row.date_of_birth.trim()
+          : null
+      const age = ageInYearsFromDob(dateOfBirth, referenceDate)
+      const effectiveAge = effectiveAgeGroup(dateOfBirth, storedAge, referenceDate)
+      return [
+        String(row.id),
+        {
+          id: String(row.id),
+          person: typeof row.person === 'string' ? row.person : null,
+          name:
+            `${String(row.registrant_first_name ?? '').trim()} ${String(
+              row.registrant_last_name ?? '',
+            ).trim()}`.trim() || 'Unnamed',
+          email: typeof row.email === 'string' ? row.email : null,
+          phone: typeof row.phone === 'string' ? row.phone : null,
+          age_group: effectiveAge,
+          stored_age_group: storedAge,
+          age,
+          date_of_birth: dateOfBirth,
+          gender:
+            typeof row.person === 'string' ? (genders.get(row.person) ?? null) : null,
+          participant_category: String(row.participant_category ?? 'participant'),
+          extra_categories: Array.isArray(row.extra_categories)
+            ? row.extra_categories.map(String)
+            : [],
+          registration_status: String(row.registration_status ?? 'pending'),
+          ticket_code: typeof row.ticket_code === 'string' ? row.ticket_code : null,
+        } satisfies AccommodationRegistration,
+      ]
+    }),
   )
 
   const allocationsByRoom = new Map<string, AllocationRow[]>()
@@ -308,6 +347,10 @@ export async function loadAccommodation(
     const resolvedDepartmentNames = departmentIds
       .map((departmentId) => departmentNames.get(departmentId))
       .filter((name): name is string => Boolean(name))
+    const participantCategories = normalizeRoomParticipantCategories(
+      room.participant_categories,
+      room.participant_category,
+    )
     return {
       ...room,
       id: String(room.id),
@@ -316,6 +359,10 @@ export async function loadAccommodation(
         typeof room.room_code === 'string' && room.room_code.trim()
           ? room.room_code.trim()
           : null,
+      leader:
+        typeof room.leader === 'string' && room.leader.trim() ? room.leader.trim() : null,
+      participant_categories: participantCategories,
+      participant_category: participantCategories[0] ?? 'any',
       sort_order: Number(room.sort_order ?? 0),
       department: departmentIds[0] ?? null,
       department_ids: departmentIds,
@@ -338,6 +385,7 @@ export async function loadAccommodation(
       id: String(eventRow.id),
       title: String(eventRow.title ?? ''),
       is_residential: Boolean(eventRow.is_residential),
+      start_at: typeof eventRow.start_at === 'string' ? eventRow.start_at : null,
     },
     rooms: roomRows,
     unallocated,
@@ -407,9 +455,11 @@ export const roomInputSchema = z.object({
   name: z.string().trim().min(1, 'Room name is required').max(120),
   room_code: z.string().trim().max(24).optional().or(z.literal('')),
   building: z.string().trim().max(120).optional().or(z.literal('')),
+  leader: z.string().trim().max(120).optional().or(z.literal('')),
   gender: z.enum(ROOM_GENDERS).default('mixed'),
   capacity: z.coerce.number().int().min(1, 'Capacity must be at least 1').max(500),
   age_group: z.enum(ROOM_AGE_GROUPS).default('mixed'),
+  participant_categories: z.array(z.enum(ROOM_REGISTRATION_TYPES)).max(10).optional(),
   participant_category: z.enum(ROOM_CATEGORIES).default('any'),
   /** Multiple departments may share one room (0230). */
   department_ids: z.array(z.string().trim().uuid()).max(50).optional(),
@@ -427,15 +477,21 @@ export function toRoomPayload(
   eventId: string,
 ): Record<string, unknown> {
   const departmentIds = normalizeDepartmentIds(input.department_ids, input.department)
+  const participantCategories = normalizeRoomParticipantCategories(
+    input.participant_categories,
+    input.participant_category,
+  )
   return {
     event: eventId,
     name: input.name,
     room_code: input.room_code?.trim() || null,
     building: input.building?.trim() || null,
+    leader: input.leader?.trim() || null,
     gender: input.gender,
     capacity: input.capacity,
     age_group: input.age_group,
-    participant_category: input.participant_category,
+    participant_category: participantCategories[0] ?? 'any',
+    participant_categories: participantCategories,
     department_ids: departmentIds,
     department: departmentIds[0] ?? null,
     notes: input.notes?.trim() || null,

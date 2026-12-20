@@ -1,6 +1,11 @@
 import { directusFetch } from '../../../../utils/directus'
 import { getPortalScope } from '../../../../utils/portal'
 import { requireAccommodationAccess } from '../../../../utils/accommodation'
+import {
+  eligibilityIssuesForRoom,
+  eventEligibilityDate,
+  loadEligibilityRegistrations,
+} from '../../../../utils/accommodation-eligibility'
 
 /**
  * PATCH /api/events/:id/allocations/:allocationId — move a participant
@@ -37,10 +42,15 @@ export default defineEventHandler(async (event) => {
   }
 
   const allocation = await directusFetch<{
-    data: { id: string; event: string | null; room: string | null } | null
+    data: {
+      id: string
+      event: string | null
+      room: string | null
+      registration: string | null
+    } | null
   }>(event, `/items/event_room_allocations/${allocationId}`, {
     accessToken: token,
-    query: { fields: 'id,event,room' },
+    query: { fields: 'id,event,room,registration' },
   }).catch(() => null)
   if (!allocation?.data || String(allocation.data.event) !== id) {
     throw createError({ statusCode: 404, statusMessage: 'Allocation not found' })
@@ -55,13 +65,51 @@ export default defineEventHandler(async (event) => {
       event: string | null
       capacity: number | null
       name: string
+      status: string | null
+      gender: string | null
+      age_group: string | null
+      participant_category: string | null
+      participant_categories: unknown
     } | null
   }>(event, `/items/event_rooms/${roomId}`, {
     accessToken: token,
-    query: { fields: 'id,event,capacity,name' },
+    query: {
+      fields:
+        'id,event,capacity,name,status,gender,age_group,participant_category,participant_categories',
+    },
   }).catch(() => null)
   if (!room?.data || String(room.data.event) !== id) {
     throw createError({ statusCode: 404, statusMessage: 'Room not found on this event' })
+  }
+  if (room.data.status && room.data.status !== 'active') {
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'That room is closed for allocation',
+      data: { code: 'room_closed' },
+    })
+  }
+  const registrationId = allocation.data.registration
+    ? String(allocation.data.registration)
+    : ''
+  if (registrationId) {
+    const [referenceDate, eligibilityMap] = await Promise.all([
+      eventEligibilityDate(event, token, id),
+      loadEligibilityRegistrations(event, token, id, [registrationId]),
+    ])
+    const person = eligibilityMap.get(registrationId)
+    if (person) {
+      const reasons = eligibilityIssuesForRoom(room.data, person, referenceDate)
+      if (reasons.length > 0) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: `${person.name}: ${reasons.join('; ')}`,
+          data: {
+            code: 'room_ineligible',
+            ineligible: [{ id: person.id, name: person.name, reasons }],
+          },
+        })
+      }
+    }
   }
   const occupants = await directusFetch<{ data: Array<{ id: string }> }>(
     event,

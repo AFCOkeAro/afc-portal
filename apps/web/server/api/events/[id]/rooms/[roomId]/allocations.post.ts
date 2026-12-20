@@ -1,6 +1,11 @@
 import { directusFetch } from '../../../../../utils/directus'
 import { getPortalScope } from '../../../../../utils/portal'
 import { requireAccommodationAccess } from '../../../../../utils/accommodation'
+import {
+  eligibilityIssuesForRoom,
+  eventEligibilityDate,
+  loadEligibilityRegistrations,
+} from '../../../../../utils/accommodation-eligibility'
 
 const MAX_ALLOCATIONS = 100
 
@@ -54,10 +59,17 @@ export default defineEventHandler(async (event) => {
       capacity: number
       status: string
       name: string
+      gender: string | null
+      age_group: string | null
+      participant_category: string | null
+      participant_categories: unknown
     } | null
   }>(event, `/items/event_rooms/${roomId}`, {
     accessToken: token,
-    query: { fields: 'id,event,capacity,status,name' },
+    query: {
+      fields:
+        'id,event,capacity,status,name,gender,age_group,participant_category,participant_categories',
+    },
   }).catch(() => null)
   if (!room?.data || String(room.data.event) !== id) {
     throw createError({ statusCode: 404, statusMessage: 'Room not found' })
@@ -120,7 +132,6 @@ export default defineEventHandler(async (event) => {
   const eligible = (registrations.data ?? []).filter(
     (row) => !already.has(String(row.id)),
   )
-  const remaining = Math.max(0, Number(room.data.capacity) - (current.data ?? []).length)
   if (eligible.length === 0) {
     throw createError({
       statusCode: 409,
@@ -128,6 +139,35 @@ export default defineEventHandler(async (event) => {
       data: { code: 'already_allocated' },
     })
   }
+  const [referenceDate, eligibilityMap] = await Promise.all([
+    eventEligibilityDate(event, token, id),
+    loadEligibilityRegistrations(
+      event,
+      token,
+      id,
+      eligible.map((row) => String(row.id)),
+    ),
+  ])
+  const ineligible: Array<{ id: string; name: string; reasons: string[] }> = []
+  for (const row of eligible) {
+    const person = eligibilityMap.get(String(row.id))
+    if (!person) continue
+    const reasons = eligibilityIssuesForRoom(room.data, person, referenceDate)
+    if (reasons.length > 0) {
+      ineligible.push({ id: person.id, name: person.name, reasons })
+    }
+  }
+  if (ineligible.length > 0) {
+    const first = ineligible[0]!
+    throw createError({
+      statusCode: 422,
+      statusMessage:
+        `${first.name}: ${first.reasons.join('; ')}` +
+        (ineligible.length > 1 ? ` (+${ineligible.length - 1} more)` : ''),
+      data: { code: 'room_ineligible', ineligible },
+    })
+  }
+  const remaining = Math.max(0, Number(room.data.capacity) - (current.data ?? []).length)
   if (eligible.length > remaining) {
     throw createError({
       statusCode: 409,

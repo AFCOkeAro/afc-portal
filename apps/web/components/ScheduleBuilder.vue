@@ -787,6 +787,7 @@ onMounted(() => {
               <th class="px-3 py-2">Type</th>
               <th class="px-3 py-2">Venue</th>
               <th class="px-3 py-2">Speakers</th>
+              <th v-if="props.canEdit" class="px-3 py-2 text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -815,6 +816,16 @@ onMounted(() => {
               </td>
               <td class="px-3 py-2">{{ session.venue || '—' }}</td>
               <td class="px-3 py-2">{{ sessionSpeakerNames(session) || '—' }}</td>
+              <td v-if="props.canEdit" class="whitespace-nowrap px-3 py-2 text-right">
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-pencil"
+                  label="Edit"
+                  @click="beginEdit(session)"
+                />
+              </td>
             </tr>
           </tbody>
         </table>
@@ -828,27 +839,45 @@ onMounted(() => {
           >
             <p class="px-1 py-1 text-sm font-semibold">{{ venue }}</p>
             <div class="space-y-2">
-              <button
+              <div
                 v-for="session in venueSessions"
                 :key="session.id"
-                type="button"
-                class="block w-full rounded-lg border border-gray-200 bg-white p-2 text-left dark:border-gray-700 dark:bg-gray-800"
-                @click="toggleSession(session.id)"
+                class="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800"
               >
-                <p class="text-sm font-medium">{{ session.session_name }}</p>
-                <p class="mt-0.5 text-xs text-gray-500">
-                  {{ scheduleDayLabel(session.session_date) }} · {{ timeRange(session) }}
-                </p>
-                <p class="text-xs text-gray-500">
-                  {{ sessionTypeLabel(session.session_type) }}
-                </p>
-                <p
-                  v-if="speakerNamesOf(session.speakers).length > 0"
-                  class="mt-0.5 text-xs font-medium text-primary-700"
+                <button
+                  type="button"
+                  class="block w-full p-2 text-left"
+                  @click="toggleSession(session.id)"
                 >
-                  {{ speakerNamesOf(session.speakers) }}
-                </p>
-              </button>
+                  <p class="text-sm font-medium">{{ session.session_name }}</p>
+                  <p class="mt-0.5 text-xs text-gray-500">
+                    {{ scheduleDayLabel(session.session_date) }} ·
+                    {{ timeRange(session) }}
+                  </p>
+                  <p class="text-xs text-gray-500">
+                    {{ sessionTypeLabel(session.session_type) }}
+                  </p>
+                  <p
+                    v-if="speakerNamesOf(session.speakers).length > 0"
+                    class="mt-0.5 text-xs font-medium text-primary-700"
+                  >
+                    {{ speakerNamesOf(session.speakers) }}
+                  </p>
+                </button>
+                <div
+                  v-if="props.canEdit"
+                  class="flex justify-end border-t border-gray-100 px-2 py-1.5 dark:border-gray-700"
+                >
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    @click="beginEdit(session)"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -915,6 +944,16 @@ onMounted(() => {
                       >
                         Check-out
                       </UBadge>
+                      <UButton
+                        v-if="props.canEdit"
+                        class="ml-auto"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-pencil"
+                        label="Edit"
+                        @click="beginEdit(session)"
+                      />
                     </div>
                     <div
                       v-if="session.venue || session.join_url"
@@ -1039,103 +1078,6 @@ onMounted(() => {
                   />
                 </div>
               </template>
-              <div
-                v-if="editingSession === session.id"
-                class="mb-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-              >
-                <div class="grid gap-2 sm:grid-cols-2">
-                  <UFormField label="Date">
-                    <UInput v-model="editForm.session_date" type="date" class="w-full" />
-                  </UFormField>
-                  <UFormField label="Type">
-                    <USelect
-                      v-model="editForm.session_type"
-                      :items="
-                        SESSION_TYPE_OPTIONS.map((type: string) => ({
-                          label: sessionTypeLabel(type),
-                          value: type,
-                        }))
-                      "
-                      class="w-full"
-                    />
-                  </UFormField>
-                  <UFormField label="Name" class="sm:col-span-2">
-                    <UInput v-model="editForm.session_name" class="w-full" />
-                  </UFormField>
-                  <UFormField label="Starts">
-                    <UInput v-model="editForm.start_time" type="time" class="w-full" />
-                  </UFormField>
-                  <UFormField label="Ends">
-                    <UInput v-model="editForm.end_time" type="time" class="w-full" />
-                  </UFormField>
-                  <UFormField label="Venue / room">
-                    <UInput
-                      v-model="editForm.venue"
-                      list="schedule-venues"
-                      placeholder="e.g. Main hall"
-                      class="w-full"
-                    />
-                  </UFormField>
-                  <UFormField
-                    label="Join link"
-                    hint="Hybrid breakout only; leave blank for a single hall."
-                  >
-                    <UInput v-model="editForm.join_url" type="url" class="w-full" />
-                  </UFormField>
-                  <UFormField label="Speakers" hint="A panel can carry several.">
-                    <USelectMenu
-                      v-model="editForm.speakers"
-                      :items="speakerMultiOptions"
-                      value-key="value"
-                      multiple
-                      placeholder="Add a person…"
-                      class="w-full"
-                    />
-                  </UFormField>
-                </div>
-                <div class="mt-2 grid gap-2 sm:grid-cols-2">
-                  <UCheckbox
-                    v-model="editForm.public_visible"
-                    label="Show on the public schedule"
-                  />
-                  <UCheckbox
-                    v-model="editForm.requires_checkout"
-                    label="Outdoor / off-site — track return check-out"
-                  />
-                </div>
-                <UFormField
-                  label="Session summary"
-                  hint="Used by Reports → Summary and the combined event report."
-                  class="mt-2"
-                >
-                  <UTextarea
-                    v-model="editForm.summary"
-                    :rows="3"
-                    maxlength="4000"
-                    placeholder="What happened in this session?"
-                    class="w-full"
-                  />
-                </UFormField>
-                <div class="mt-2 flex flex-wrap items-center gap-2">
-                  <UButton
-                    size="sm"
-                    label="Save session"
-                    icon="i-lucide-save"
-                    :loading="editSaving"
-                    @click="saveSession(session.id)"
-                  />
-                  <UButton
-                    size="sm"
-                    color="neutral"
-                    variant="ghost"
-                    label="Cancel"
-                    @click="cancelEdit"
-                  />
-                  <p v-if="editError !== ''" class="text-sm text-red-600">
-                    {{ editError }}
-                  </p>
-                </div>
-              </div>
               <div v-if="openSession === session.id">
                 <ul v-if="(activities[session.id] ?? []).length > 0" class="space-y-1.5">
                   <li
@@ -1323,6 +1265,105 @@ onMounted(() => {
         @click="showSessionForm = true"
       />
     </div>
+
+    <UModal
+      v-if="props.canEdit"
+      :open="editingSession !== null"
+      title="Edit session"
+      @update:open="!$event && cancelEdit()"
+    >
+      <template #body>
+        <div class="space-y-3">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Date">
+              <UInput v-model="editForm.session_date" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Type">
+              <USelect
+                v-model="editForm.session_type"
+                :items="
+                  SESSION_TYPE_OPTIONS.map((type: string) => ({
+                    label: sessionTypeLabel(type),
+                    value: type,
+                  }))
+                "
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Name" class="sm:col-span-2">
+              <UInput v-model="editForm.session_name" class="w-full" />
+            </UFormField>
+            <UFormField label="Starts">
+              <UInput v-model="editForm.start_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Ends">
+              <UInput v-model="editForm.end_time" type="time" class="w-full" />
+            </UFormField>
+            <UFormField label="Venue / room">
+              <UInput
+                v-model="editForm.venue"
+                list="schedule-venues"
+                placeholder="e.g. Main hall"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Join link"
+              hint="Hybrid breakout only; leave blank for a single hall."
+            >
+              <UInput v-model="editForm.join_url" type="url" class="w-full" />
+            </UFormField>
+            <UFormField label="Speakers" hint="A panel can carry several.">
+              <USelectMenu
+                v-model="editForm.speakers"
+                :items="speakerMultiOptions"
+                value-key="value"
+                multiple
+                placeholder="Add a person…"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UCheckbox
+              v-model="editForm.public_visible"
+              label="Show on the public schedule"
+            />
+            <UCheckbox
+              v-model="editForm.requires_checkout"
+              label="Outdoor / off-site — track return check-out"
+            />
+          </div>
+          <UFormField
+            label="Session summary"
+            hint="Used by Reports → Summary and the combined event report."
+          >
+            <UTextarea
+              v-model="editForm.summary"
+              :rows="3"
+              maxlength="4000"
+              placeholder="What happened in this session?"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full items-center justify-end gap-2">
+          <p v-if="editError !== ''" class="mr-auto text-sm text-red-600">
+            {{ editError }}
+          </p>
+          <UButton color="neutral" variant="ghost" label="Cancel" @click="cancelEdit()" />
+          <UButton
+            label="Save session"
+            icon="i-lucide-save"
+            :loading="editSaving"
+            :disabled="editingSession === null"
+            @click="editingSession && saveSession(editingSession)"
+          />
+        </div>
+      </template>
+    </UModal>
 
     <UModal v-if="props.canEdit" v-model:open="showSessionForm" title="Add a session">
       <template #body>

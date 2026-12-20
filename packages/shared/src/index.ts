@@ -38,6 +38,7 @@ export * from './media'
 export * from './proper-case'
 export * from './group-announcements'
 export * from './badge-layout'
+export * from './accommodation'
 
 /**
  * `role-matrix` is deliberately NOT re-exported from here.
