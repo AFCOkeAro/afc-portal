@@ -1,11 +1,4 @@
 <script setup lang="ts">
-import {
-  DEFAULT_BADGE_TEMPLATE,
-  normalizeBadgeExtraLines,
-  type BadgeExtraLine,
-} from '@afc/shared'
-import BadgeLayout from '~/components/BadgeLayout.vue'
-
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
@@ -53,65 +46,6 @@ const creating = ref(false)
 const createdToken = ref('')
 const createdLabel = ref('')
 const reprintingId = ref('')
-
-interface BadgeTemplate {
-  label_width_mm: number
-  label_height_mm: number
-  qr_x_mm: number
-  qr_y_mm: number
-  qr_cell: number
-  name_x_mm: number
-  name_y_mm: number
-  name_font: string
-  name_font_family: string
-  name_bold: boolean
-  show_event: boolean
-  show_name: boolean
-  show_qr: boolean
-  show_code: boolean
-  show_branch: boolean
-  show_team: boolean
-  show_category: boolean
-  extra_lines: BadgeExtraLine[]
-}
-const badgeTemplate = reactive<BadgeTemplate>({
-  ...DEFAULT_BADGE_TEMPLATE,
-  extra_lines: [],
-})
-const savingTemplate = ref(false)
-const fontOptions = [
-  { label: 'Small (1)', value: '1' },
-  { label: 'Compact (2)', value: '2' },
-  { label: 'Normal (3)', value: '3' },
-  { label: 'Large (4)', value: '4' },
-  { label: 'Extra large (5)', value: '5' },
-]
-async function loadTemplate(): Promise<void> {
-  try {
-    const res = await api.get<{ data: Partial<BadgeTemplate> }>(
-      `/api/events/${id}/print-template`,
-    )
-    const data = res.data ?? {}
-    Object.assign(badgeTemplate, data)
-    badgeTemplate.extra_lines = normalizeBadgeExtraLines(data.extra_lines)
-  } catch {
-    // Defaults remain if the template store is unavailable.
-  }
-}
-async function saveTemplate(): Promise<void> {
-  savingTemplate.value = true
-  error.value = ''
-  notice.value = ''
-  try {
-    await api.put(`/api/events/${id}/print-template`, { ...badgeTemplate })
-    notice.value = 'Badge layout saved — the print agent and badge page now use it.'
-  } catch (cause) {
-    error.value =
-      cause instanceof Error ? cause.message : 'Could not save the badge layout'
-  } finally {
-    savingTemplate.value = false
-  }
-}
 
 async function refresh(): Promise<void> {
   try {
@@ -241,7 +175,7 @@ function statusColor(
 let timer: ReturnType<typeof setInterval> | null = null
 onMounted(async () => {
   loading.value = true
-  await Promise.all([refresh(), loadTemplate()])
+  await refresh()
   loading.value = false
   timer = setInterval(() => {
     void refresh()
@@ -274,13 +208,6 @@ onBeforeUnmount(() => {
           label="Kiosk"
           target="_blank"
         />
-        <UButton
-          :to="`/events/${id}/badge-creator`"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          label="Badge designer"
-        />
       </template>
     </PageHeader>
 
@@ -294,8 +221,8 @@ onBeforeUnmount(() => {
     />
     <UAlert v-if="notice" class="mb-3" color="success" variant="subtle" :title="notice" />
 
-    <div class="grid gap-4 lg:grid-cols-3">
-      <UCard class="lg:col-span-2">
+    <div class="grid gap-4">
+      <UCard>
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -494,166 +421,15 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </UCard>
+    </div>
 
-      <UCard>
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="font-semibold">
-              Badge layout — {{ badgeTemplate.label_width_mm }}×{{
-                badgeTemplate.label_height_mm
-              }}mm
-            </h2>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              label="Open designer"
-              :to="`/events/${id}/badge-creator`"
-            />
-          </div>
-        </template>
-        <div class="overflow-auto rounded-lg bg-gray-100 p-3 dark:bg-gray-950">
-          <div class="mx-auto w-max">
-            <BadgeLayout
-              event-name="Event badge"
-              registrant-name="Participant Name"
-              category="Youth"
-              ticket-code="SAMPLE-TICKET"
-              branch="Oke Aro"
-              team="Gold"
-              room-code="A1"
-              room-name="Flat A1"
-              :show-event="badgeTemplate.show_event"
-              :show-name="badgeTemplate.show_name"
-              :show-qr="badgeTemplate.show_qr"
-              :show-code="badgeTemplate.show_code"
-              :show-category="badgeTemplate.show_category"
-              :label-width-mm="badgeTemplate.label_width_mm"
-              :label-height-mm="badgeTemplate.label_height_mm"
-              :qr-x="badgeTemplate.qr_x_mm"
-              :qr-y="badgeTemplate.qr_y_mm"
-              :qr-cell="badgeTemplate.qr_cell"
-              :name-x="badgeTemplate.name_x_mm"
-              :name-y="badgeTemplate.name_y_mm"
-              :name-font="badgeTemplate.name_font"
-              :name-font-family="badgeTemplate.name_font_family"
-              :name-bold="badgeTemplate.name_bold"
-              :show-branch="badgeTemplate.show_branch"
-              :show-team="badgeTemplate.show_team"
-              :extra-lines="badgeTemplate.extra_lines"
-            />
-          </div>
-        </div>
-        <div class="mt-3 grid grid-cols-2 gap-2 text-xs">
-          <UFormField label="Width (mm)">
-            <UInput
-              v-model.number="badgeTemplate.label_width_mm"
-              type="number"
-              min="20"
-              max="150"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Height (mm)">
-            <UInput
-              v-model.number="badgeTemplate.label_height_mm"
-              type="number"
-              min="15"
-              max="150"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="QR X (mm)">
-            <UInput
-              v-model.number="badgeTemplate.qr_x_mm"
-              type="number"
-              min="0"
-              max="145"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="QR Y (mm)">
-            <UInput
-              v-model.number="badgeTemplate.qr_y_mm"
-              type="number"
-              min="0"
-              max="145"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="QR size (cell)">
-            <UInput
-              v-model.number="badgeTemplate.qr_cell"
-              type="number"
-              min="2"
-              max="12"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Name font">
-            <USelect
-              v-model="badgeTemplate.name_font"
-              :items="fontOptions"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Name X (mm)">
-            <UInput
-              v-model.number="badgeTemplate.name_x_mm"
-              type="number"
-              min="0"
-              max="145"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Name Y (mm)">
-            <UInput
-              v-model.number="badgeTemplate.name_y_mm"
-              type="number"
-              min="0"
-              max="145"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-        <div class="mt-3 flex flex-wrap items-center gap-4 text-sm">
-          <label class="flex items-center gap-1.5">
-            <input v-model="badgeTemplate.show_branch" type="checkbox" /> Branch
-          </label>
-          <label class="flex items-center gap-1.5">
-            <input v-model="badgeTemplate.show_team" type="checkbox" /> Team
-          </label>
-          <UButton
-            size="xs"
-            icon="i-lucide-save"
-            label="Save layout"
-            :loading="savingTemplate"
-            @click="saveTemplate"
-          />
-        </div>
-        <p class="mt-2 text-xs text-gray-500">
-          203dpi direct thermal label. Positions and size are in millimetres and apply to
-          both the browser badge print and the local print agent (TSPL).
-        </p>
-        <div class="mt-3 grid grid-cols-2 gap-2 text-center text-sm">
-          <div class="rounded-lg bg-amber-50 p-2 dark:bg-amber-950/30">
-            <p class="text-lg font-bold tabular-nums">{{ counts.queued }}</p>
-            <p class="text-xs text-gray-500">Queued</p>
-          </div>
-          <div class="rounded-lg bg-blue-50 p-2 dark:bg-blue-950/30">
-            <p class="text-lg font-bold tabular-nums">{{ counts.printing }}</p>
-            <p class="text-xs text-gray-500">Printing</p>
-          </div>
-          <div class="rounded-lg bg-green-50 p-2 dark:bg-green-950/30">
-            <p class="text-lg font-bold tabular-nums">{{ counts.printed }}</p>
-            <p class="text-xs text-gray-500">Printed</p>
-          </div>
-          <div class="rounded-lg bg-red-50 p-2 dark:bg-red-950/30">
-            <p class="text-lg font-bold tabular-nums">{{ counts.failed }}</p>
-            <p class="text-xs text-gray-500">Failed</p>
-          </div>
-        </div>
-      </UCard>
+    <div class="mt-6">
+      <h2 class="mb-1 text-base font-semibold">Badge layout & test print</h2>
+      <p class="mb-3 text-xs text-gray-500">
+        Edit the layout once for the badge page and local print agent, then test print
+        from the same screen.
+      </p>
+      <EventBadgeDesigner :event-id="id" />
     </div>
 
     <UCard class="mt-4">

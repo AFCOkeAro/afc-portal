@@ -652,14 +652,18 @@ async function startTicketScan(): Promise<void> {
   }
 }
 
-/** The one-row query the confirm screen sends. registration_id comes from the
- * candidate picker (name disambiguation); the outbox intent still records
- * the human-readable ticket/name for the print trail and offline replay. */
-function currentQuery(): {
+interface CheckInQuery {
   ticket_code?: string
   name?: string
   registration_id?: string
-} | null {
+  session_id?: string
+  accommodation_needed?: boolean
+}
+
+/** The one-row query the confirm screen sends. registration_id comes from the
+ * candidate picker (name disambiguation); the outbox intent still records
+ * the human-readable ticket/name for the print trail and offline replay. */
+function currentQuery(): CheckInQuery | null {
   const ticket = ticketInput.value.trim()
   const name = nameInput.value.trim()
   if (tab.value === 'ticket' && ticket) return { ticket_code: ticket }
@@ -667,11 +671,9 @@ function currentQuery(): {
   return null
 }
 
-async function previewCheckIn(query: {
-  ticket_code?: string
-  name?: string
-  registration_id?: string
-}): Promise<{ already: boolean; accommodation_needed: boolean | null } | null> {
+async function previewCheckIn(
+  query: CheckInQuery,
+): Promise<{ already: boolean; accommodation_needed: boolean | null } | null> {
   if (!deviceToken.value) deviceToken.value = readDeviceToken()
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (deviceToken.value) headers['x-afc-device-token'] = deviceToken.value
@@ -771,12 +773,7 @@ function refusalFor(code: string, serverName: string): DoneResult {
   return { kind: 'refusal', code, name: '', ticketCode: '', at }
 }
 
-async function postCheckIn(query: {
-  ticket_code?: string
-  name?: string
-  registration_id?: string
-  session_id?: string
-}): Promise<{
+async function postCheckIn(query: CheckInQuery): Promise<{
   data: Record<string, unknown>
   already: boolean
   session?: { id: string; name: string | null; recorded: boolean } | null
@@ -788,9 +785,14 @@ async function postCheckIn(query: {
   if (!deviceToken.value) deviceToken.value = readDeviceToken()
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (deviceToken.value) headers['x-afc-device-token'] = deviceToken.value
-  const accommodationPayload = previewAlready.value
-    ? {}
-    : { accommodation_needed: previewAccommodation.value ?? accommodationNeeded.value }
+  const accommodationPayload =
+    query.accommodation_needed !== undefined
+      ? {}
+      : previewAlready.value
+        ? {}
+        : {
+            accommodation_needed: previewAccommodation.value ?? accommodationNeeded.value,
+          }
   const response = await fetch(`/api/events/${id}/check-in`, {
     method: 'POST',
     headers,
@@ -846,14 +848,21 @@ function failureStatus(cause: unknown): number {
   return 0
 }
 
-async function confirmCheckIn(override?: {
-  ticket_code?: string
-  name?: string
-  registration_id?: string
-  session_id?: string
-}): Promise<void> {
-  const query = override ?? currentQuery()
-  if (!query) return
+async function confirmCheckIn(override?: CheckInQuery): Promise<void> {
+  const baseQuery: CheckInQuery | null = override ?? currentQuery()
+  if (!baseQuery) return
+  const query: CheckInQuery =
+    baseQuery.accommodation_needed !== undefined
+      ? baseQuery
+      : {
+          ...baseQuery,
+          ...(previewAlready.value
+            ? {}
+            : {
+                accommodation_needed:
+                  previewAccommodation.value ?? accommodationNeeded.value,
+              }),
+        }
   stage.value = 'sending'
   syncMessage.value = ''
   candidates.value = []
@@ -864,6 +873,11 @@ async function confirmCheckIn(override?: {
   const intent = outbox.saveCheckInLocalFirst({
     ticket_code: query.ticket_code,
     name: query.name,
+    registration_id: query.registration_id,
+    session_id: query.session_id,
+    ...(query.accommodation_needed !== undefined
+      ? { accommodation_needed: query.accommodation_needed }
+      : {}),
   })
   const ticketForPrint = query.ticket_code || ticketInput.value.trim() || intent.key
 
@@ -894,8 +908,10 @@ async function confirmCheckIn(override?: {
     lastCategory.value = AGE_LABELS[ageGroup] ?? ageGroup
     outbox.markIntentSettled(intent.key, already ? 'already' : 'synced')
     // SECOND: the print job queues only after the check-in is recorded.
+    // A direct online check-in uses the explicit "Print my badge" action, so
+    // mark this local print marker settled to keep the sync counter truthful.
     const job = outbox.queuePrintAfterCheckIn({ ticketCode: ticket, name })
-    void job
+    outbox.markPrintRecordDone(job.key)
     const rawRoom = data.room as
       | { name?: unknown; room_code?: unknown; building?: unknown; notes?: unknown }
       | null
@@ -974,16 +990,37 @@ async function confirmCheckIn(override?: {
 
 async function syncNow(): Promise<void> {
   syncMessage.value = ''
-  const outcome = await outbox.replayQueue(async (intent) => {
-    const query =
-      intent.ticket_code !== undefined && intent.ticket_code !== ''
-        ? { ticket_code: intent.ticket_code }
-        : { name: intent.name ?? '' }
-    return postCheckIn(query)
-  })
-  if (outcome.stillPending > 0) {
-    syncMessage.value = `${outcome.stillPending} still waiting — the connection dropped again. They stay queued.`
-  } else if (outcome.synced + outcome.already + outcome.needsDesk === 0) {
+  if (!navigator.onLine) {
+    syncMessage.value =
+      'Still offline — queued check-ins will sync when the connection returns.'
+    return
+  }
+  const outcome = await outbox.replayQueue(
+    async (intent) => {
+      const query =
+        intent.ticket_code !== undefined && intent.ticket_code !== ''
+          ? { ticket_code: intent.ticket_code }
+          : { name: intent.name ?? '' }
+      return postCheckIn({
+        ...query,
+        ...(intent.registration_id ? { registration_id: intent.registration_id } : {}),
+        ...(intent.session_id ? { session_id: intent.session_id } : {}),
+        ...(intent.accommodation_needed !== undefined
+          ? { accommodation_needed: intent.accommodation_needed }
+          : {}),
+      })
+    },
+    async (printJob) => {
+      await sendBadgePrintJob(printJob.ticketCode, false)
+    },
+  )
+  const waiting = outcome.stillPending + outcome.printsPending
+  if (waiting > 0) {
+    syncMessage.value = `${waiting} still waiting — the connection dropped again. They stay queued.`
+  } else if (
+    outcome.synced + outcome.already + outcome.needsDesk + outcome.printsSynced ===
+    0
+  ) {
     syncMessage.value = 'Nothing queued. The kiosk is up to date.'
   } else {
     const parts: string[] = []
@@ -992,8 +1029,39 @@ async function syncNow(): Promise<void> {
     if (outcome.needsDesk > 0) {
       parts.push(`${outcome.needsDesk} need the welcome desk`)
     }
+    if (outcome.printsSynced > 0) {
+      parts.push(
+        `${outcome.printsSynced} badge print${outcome.printsSynced === 1 ? '' : 's'} queued`,
+      )
+    }
     syncMessage.value = `Synced: ${parts.join(' · ')}.`
   }
+}
+
+async function sendBadgePrintJob(
+  ticketCode: string,
+  reprint = false,
+): Promise<{ status?: string; duplicate?: boolean }> {
+  if (!deviceToken.value) deviceToken.value = readDeviceToken()
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (deviceToken.value) headers['x-afc-device-token'] = deviceToken.value
+  const response = await fetch(`/api/events/${id}/print-jobs`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ ticket_code: ticketCode, reprint }),
+  })
+  const body = (await response.json().catch(() => ({}))) as {
+    data?: { status?: string }
+    meta?: { duplicate?: boolean }
+    statusMessage?: string
+    message?: string
+  }
+  if (!response.ok) {
+    throw new Error(
+      body.statusMessage || body.message || 'Could not send the badge to the printer',
+    )
+  }
+  return { status: body.data?.status, duplicate: body.meta?.duplicate }
 }
 
 async function queueBadgePrint(reprint = false): Promise<void> {
@@ -1003,28 +1071,10 @@ async function queueBadgePrint(reprint = false): Promise<void> {
   printNotice.value = ''
   printFailed.value = false
   try {
-    if (!deviceToken.value) deviceToken.value = readDeviceToken()
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-    if (deviceToken.value) headers['x-afc-device-token'] = deviceToken.value
-    const response = await fetch(`/api/events/${id}/print-jobs`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ ticket_code: row.ticketCode, reprint }),
-    })
-    const body = (await response.json().catch(() => ({}))) as {
-      data?: { status?: string }
-      meta?: { duplicate?: boolean }
-      statusMessage?: string
-      message?: string
-    }
-    if (!response.ok) {
-      throw new Error(
-        body.statusMessage || body.message || 'Could not send the badge to the printer',
-      )
-    }
-    if (body.meta?.duplicate) {
+    const outcome = await sendBadgePrintJob(row.ticketCode, reprint)
+    if (outcome.duplicate) {
       printNotice.value =
-        body.data?.status === 'printed'
+        outcome.status === 'printed'
           ? 'This badge was already printed — use Reprint if you need another copy.'
           : 'This badge is already in the print queue.'
     } else {
@@ -1079,11 +1129,11 @@ function handleOnline(): void {
 </script>
 
 <template>
-  <main class="kiosk">
-    <header class="kiosk__bar">
+  <div class="kiosk">
+    <div class="kiosk__bar">
       <span class="kiosk__event">{{ eventTitle }}</span>
-      <span>Kiosk self check-in</span>
-    </header>
+      <span class="kiosk__muted">Self check-in</span>
+    </div>
 
     <!-- Queued/unsynced strip: always visible, even on the idle screen. -->
     <div class="kiosk__queue" role="status" :data-online="online ? 'yes' : 'no'">
@@ -1565,36 +1615,27 @@ function handleOnline(): void {
         Start over
       </button>
     </section>
-
-    <footer class="kiosk__foot">
-      <span>{{ deviceToken ? 'Enrolled kiosk' : 'No staff login on this device' }}</span>
-      <span>No bulk roster on this screen</span>
-    </footer>
-  </main>
+  </div>
 </template>
 
 <style scoped>
 .kiosk {
-  min-height: 100vh;
-  max-width: 480px;
-  margin: 0 auto;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--afc-bg-surface);
+  gap: var(--afc-space-4);
+  background: transparent;
   color: var(--afc-ink-900);
 }
 .kiosk__bar {
-  background: var(--afc-paper-0);
-  color: var(--afc-ink-900);
-  border-bottom: 1px solid var(--afc-ink-50);
-  padding: var(--afc-space-3) var(--afc-space-3);
-  font-size: var(--afc-text-sm);
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: var(--afc-space-2);
+  padding-bottom: var(--afc-space-1);
 }
 .kiosk__event {
+  font-size: var(--afc-text-xl);
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1604,10 +1645,12 @@ function handleOnline(): void {
   display: flex;
   align-items: center;
   gap: var(--afc-space-2);
-  padding: var(--afc-space-2) var(--afc-space-3);
+  padding: var(--afc-space-3) var(--afc-space-4);
   font-size: var(--afc-text-sm);
-  background: var(--afc-paper-200);
-  border-bottom: 1px solid var(--afc-ink-50);
+  background: var(--afc-paper-0);
+  border: 1px solid var(--afc-ink-50);
+  border-radius: var(--afc-radius-md);
+  box-shadow: 0 1px 2px rgb(9 11 25 / 0.05);
 }
 .kiosk__queue-dot {
   font-size: var(--afc-text-xs);
@@ -1629,25 +1672,25 @@ function handleOnline(): void {
 }
 .kiosk__syncmsg {
   margin: 0;
-  padding: var(--afc-space-1) var(--afc-space-3);
+  padding: var(--afc-space-1) var(--afc-space-2);
   font-size: var(--afc-text-xs);
   color: var(--afc-ink-400);
 }
 .kiosk__body {
-  padding: var(--afc-space-4);
+  padding: var(--afc-space-5);
   display: flex;
   flex-direction: column;
   gap: var(--afc-space-3);
   flex: 1;
   justify-content: flex-start;
+  background: var(--afc-paper-0);
+  border: 1px solid var(--afc-ink-50);
+  border-radius: var(--afc-radius-lg, 12px);
+  box-shadow: 0 1px 3px rgb(9 11 25 / 0.06);
 }
 .kiosk__prompt {
   text-align: center;
-  padding: var(--afc-space-6) var(--afc-space-3);
-  border: 1px solid var(--afc-ink-50);
-  border-radius: var(--afc-radius-md);
-  background: var(--afc-paper-0);
-  box-shadow: 0 1px 2px rgb(9 11 25 / 0.06);
+  padding: var(--afc-space-4) var(--afc-space-3);
 }
 .kiosk__big {
   font-size: var(--afc-text-2xl);
@@ -1793,16 +1836,6 @@ function handleOnline(): void {
 }
 .kiosk__state--stop p {
   color: var(--afc-status-danger);
-}
-.kiosk__foot {
-  background: var(--afc-paper-200);
-  border-top: 1px solid var(--afc-ink-50);
-  padding: var(--afc-space-2) var(--afc-space-3);
-  font-size: var(--afc-text-xs);
-  color: var(--afc-ink-400);
-  display: flex;
-  justify-content: space-between;
-  gap: var(--afc-space-2);
 }
 .kiosk__btn:focus-visible,
 .kiosk__input:focus-visible,

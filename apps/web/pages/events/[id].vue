@@ -145,6 +145,10 @@ const checkinBadgeUrl = computed(() => {
   }
 })
 const checkinSession = ref('arrival')
+/** Desk-only accommodation correction for an already checked-in attendee. */
+const checkinAccommodationOverride = ref(false)
+/** Registered desk check-ins appear in the return check immediately. */
+const checkinRefreshTick = ref(0)
 /* Kiosk picker width (migration 0137): which sessions the kiosk offers. */
 const kioskScopeOptions = [
   { label: 'Today only', value: 'today' },
@@ -695,7 +699,7 @@ async function submitReturnCheck(): Promise<void> {
   }
 }
 
-watch(checkinSession, () => {
+watch([checkinSession, checkinRefreshTick], () => {
   void loadReturnCheck()
 })
 
@@ -2554,12 +2558,18 @@ async function checkIn(): Promise<void> {
         ? {
             ticket_code: ticket,
             accommodation_needed: checkinAccommodation.value,
+            ...(checkinAccommodationOverride.value
+              ? { accommodation_override: true }
+              : {}),
             ...sessionPayload,
             ...(checkinStation.value ? { station: checkinStation.value } : {}),
           }
         : {
             name,
             accommodation_needed: checkinAccommodation.value,
+            ...(checkinAccommodationOverride.value
+              ? { accommodation_override: true }
+              : {}),
             ...sessionPayload,
             ...(checkinStation.value ? { station: checkinStation.value } : {}),
           },
@@ -2597,6 +2607,8 @@ async function checkIn(): Promise<void> {
     }
     checkinTicket.value = ''
     checkinName.value = ''
+    checkinAccommodationOverride.value = false
+    checkinRefreshTick.value += 1
     await Promise.all([refresh(), loadRollups()])
   } catch (cause) {
     checkinIsError.value = true
@@ -6451,15 +6463,7 @@ watch(
                   color="neutral"
                   variant="outline"
                   icon="i-lucide-badge"
-                  label="Badge designer / test print"
-                  :to="`/events/${id}/badge-creator`"
-                />
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-printer"
-                  label="Badge print queue"
+                  label="Badge designer & print queue"
                   :to="`/events/${id}/print-queue`"
                 />
               </div>
@@ -6468,6 +6472,12 @@ watch(
                 label="Needs accommodation tonight"
                 hint="Only tick for overnight guests — day attendees stay unroomed."
                 class="mt-3"
+              />
+              <UCheckbox
+                v-model="checkinAccommodationOverride"
+                label="Update accommodation for an already checked-in person"
+                hint="Desk officers only. Leave off for normal repeat scans — the first answer is kept."
+                class="mt-2"
               />
               <UFormField
                 v-if="activeStations.length > 0"

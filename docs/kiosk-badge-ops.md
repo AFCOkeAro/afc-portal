@@ -49,6 +49,49 @@ All names in examples are synthetic fixtures, never real registrants.
 7. **Amber screen (tablet refused):** the tablet holds no check-in grant.
    Send attendees to the usherer's desk and get the tablet re-authorised.
 
+## Offline check-in + LAN printing (internet down)
+
+Check-in already survives a dropped internet link: the kiosk saves each intent
+in `localStorage` first, then queues the badge print. **Sync now** now replays
+both the check-in intents and any queued print records through the badge print
+queue. What does **not** work while the internet is down is automatic cloud
+printing, because the print agent runs at the desk and polls the portal over the
+internet (`/api/events/<id>/print-agent/next`). If the venue cannot reach the
+portal, the portal cannot hand the agent a job.
+
+Practical options, in order of effort:
+
+1. **Local LAN print bridge on the badge desk (recommended for a mostly-online
+   venue).** Run `scripts/print-agent.mjs` on the desk laptop/mini-PC, connected
+   to the same router/switch as the kiosk tablets and label printer. Add a small
+   LAN-only endpoint/page on the agent (for example
+   `http://<desk-ip>:8787/print?ticket=...&name=...`) that renders the same TSPL
+   from a cached event template and writes straight to the printer. The kiosk's
+   offline/success screen can link to that URL (or call it with a shared desk
+   secret). Check-in still queues locally; when internet returns, Sync now
+   replays check-ins. Decide one duplicate policy before the event: either let
+   the cloud queue print again (safe, one extra badge) or mark local prints as
+   already done at the desk.
+   - Bind the bridge to the LAN interface only, not the public internet; use a
+     shared secret or kiosk allowlist, and an isolated staff VLAN/WPA network.
+   - Cache the badge template on the desk machine so rendering does not need the
+     portal. Keep the printer on mains/UPS and give the desk a static IP or
+     mDNS name.
+2. **Browser print from a cached badge page.** If the printer is already shared
+   on the LAN and the badge page was opened before the outage (and its template
+   is available from cache), the kiosk/desk can print through the browser print
+   dialog. This is a manual fallback: the badge page currently loads its
+   template from the portal, so it needs a cached-template step to be reliable.
+3. **Local edge copy of the portal.** For long, planned off-grid events, run the
+   web app, Directus/Postgres and the print agent on a local mini-PC and
+   reconcile when back online. This is the most robust and the most operational
+   work; only choose it if multi-hour outages are normal.
+
+Before the event, open the kiosk page on each tablet while online (so the app
+is loaded), confirm the printer is reachable from the desk machine, run an
+airplane-mode check-in + local test print, and agree who owns Sync now and
+duplicate-print cleanup.
+
 ## Beacon pilot
 
 Explicitly NOT built in Phase 1. No Bluetooth/proximity check-in exists;

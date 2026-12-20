@@ -55,7 +55,7 @@ describe('flexible badge designer and print parity', () => {
     assert.match(shared, /export function expandBadgeTokens/)
     assert.match(shared, /room_code/)
     assert.match(shared, /branch/)
-    const creator = read('apps/web/pages/events/[id]/badge-creator.vue')
+    const creator = read('apps/web/components/EventBadgeDesigner.vue')
     assert.match(creator, /Custom lines — merge fields freely/)
     assert.match(creator, /addLine\(\)/)
     assert.match(creator, /v-model="line\.text"/)
@@ -274,7 +274,8 @@ describe('repeat check-in accommodation prompt and outdoor sessions', () => {
       checkin,
       /preview: true,\s+already: alreadyAttended,\s+accommodation_needed: storedAccommodation/,
     )
-    assert.match(checkin, /alreadyAttended\s+\? \(storedAccommodation/)
+    assert.match(checkin, /storedAccommodation === true/)
+    assert.match(checkin, /staffAccommodationOverride/)
     assert.match(checkin, /accommodation_needed: providedAccommodation/)
     const kiosk = read('apps/web/pages/events/[id]/kiosk.vue')
     assert.match(kiosk, /previewCheckIn/)
