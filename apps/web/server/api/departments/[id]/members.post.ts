@@ -1,5 +1,6 @@
 import { departmentMemberLinkSchema } from '@afc/shared'
 import { syncDepartmentLeader } from '../../../utils/department-leader'
+import { resolveDepartmentMemberRole } from '../../../utils/department-roles'
 import {
   createItem,
   departmentScopeFilter,
@@ -33,7 +34,7 @@ export default defineEventHandler(async (event) => {
   // 500; deliberate 4xx (scope 404s, validation) pass through untouched.
   let existing: { data: Record<string, unknown>[] }
   let personId: string
-  let role: string
+  let role: string | null
   let linkBranch: string | null = null
   let linkZone: string | null = null
   try {
@@ -43,7 +44,7 @@ export default defineEventHandler(async (event) => {
       'departments',
       id,
       {
-        fields: ['id', 'branch', 'zone'],
+        fields: ['id', 'branch', 'zone', 'custom_roles'],
         scope: departmentScopeFilter(scope),
       },
     )
@@ -53,7 +54,7 @@ export default defineEventHandler(async (event) => {
     const parsed = departmentMemberLinkSchema.safeParse(await readBody(event))
     if (!parsed.success) throwValidation(parsed.error)
     personId = parsed.data.person
-    role = parsed.data.role
+    role = resolveDepartmentMemberRole(parsed.data.role, department.custom_roles)
 
     const personRow = await findScopedItem<Record<string, unknown>>(
       event,
@@ -99,7 +100,7 @@ export default defineEventHandler(async (event) => {
     // Role change on an active member (e.g. promote to leader) must take
     // effect — previously this returned the old role unchanged, so a
     // newly linked leader never appeared as leader anywhere.
-    if (String(row.role ?? 'member') !== role) {
+    if (String(row.role ?? '') !== String(role ?? '')) {
       await updateItem(event, scope, 'people_departments', String(row.id), { role })
     }
     if (role === 'leader') {

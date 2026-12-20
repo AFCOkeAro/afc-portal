@@ -201,6 +201,254 @@ async function clearLeadership(): Promise<void> {
   await saveLeadership()
 }
 
+/* ---- Configurable Branch / Zone / Area leadership roles (0238) ---- */
+interface LeadershipRoleRow {
+  id: string
+  key: string
+  name: string
+  notes: string | null
+  sort_order: number
+  appointment_id: string | null
+  person: string | null
+  person_name: string | null
+  acting: boolean
+  started_at: string | null
+}
+interface LeadershipRoleList {
+  scope_type: 'branch' | 'zone' | 'area'
+  scope_id: string
+  roles: LeadershipRoleRow[]
+  youth_leader_candidates: Array<{
+    id: string
+    person: string
+    person_name: string
+    role: string
+    role_label: string
+    status: string
+  }>
+}
+interface LeadershipPositionRow {
+  id: string
+  key: string
+  name: string
+  notes: string | null
+  sort_order: number
+  is_active: boolean
+}
+const {
+  data: leadershipRolesData,
+  pending: leadershipRolesPending,
+  error: leadershipRolesError,
+  refresh: refreshLeadershipRoles,
+} = await useAsyncData(
+  `profile-leadership-roles-${kind.value}-${id.value}`,
+  () =>
+    api
+      .get<{ data: LeadershipRoleList }>('/api/leadership/roles', {
+        query: { scope_type: kind.value, scope_id: id.value },
+      })
+      .then((response) => response.data),
+  { watch: [kind, id] },
+)
+const canManagePositions = computed(() =>
+  permissions.can(COLLECTIONS.leadershipPositions, 'update'),
+)
+const canAssignRoles = computed(
+  () =>
+    canEditLeadership.value &&
+    permissions.can(COLLECTIONS.leadershipAppointments, 'create') &&
+    permissions.can(COLLECTIONS.leadershipAppointments, 'update'),
+)
+
+const showRoleModal = ref(false)
+const roleTarget = ref<LeadershipRoleRow | null>(null)
+const rolePersonPick = ref('')
+const roleActing = ref(false)
+const roleSaving = ref(false)
+const roleError = ref('')
+const {
+  personOptions: rolePersonOptions,
+  personPending: rolePersonPending,
+  onPersonSearch: onRolePersonSearch,
+} = usePersonSearch()
+const rolePersonItems = computed(() => {
+  if (roleTarget.value?.key === 'youth_leader') {
+    return (leadershipRolesData.value?.youth_leader_candidates ?? []).map(
+      (candidate) => ({
+        label: `${candidate.person_name} · ${candidate.role_label}${
+          candidate.status === 'acting' ? ' (Acting)' : ''
+        }`,
+        value: candidate.person,
+      }),
+    )
+  }
+  const items = [...rolePersonOptions.value]
+  const current = roleTarget.value
+  if (
+    current?.person &&
+    current.person_name &&
+    !items.some((option) => option.value === current.person)
+  ) {
+    items.unshift({ label: current.person_name, value: current.person })
+  }
+  return items
+})
+function onRoleSearch(term: string): void {
+  if (roleTarget.value?.key === 'youth_leader') return
+  onRolePersonSearch(term)
+}
+function openRoleModal(role: LeadershipRoleRow): void {
+  roleTarget.value = role
+  rolePersonPick.value = role.person ?? ''
+  roleActing.value = role.acting === true
+  roleError.value = ''
+  showRoleModal.value = true
+}
+async function saveRole(): Promise<void> {
+  if (!roleTarget.value) return
+  roleSaving.value = true
+  roleError.value = ''
+  try {
+    await api.post('/api/leadership/roles', {
+      scope_type: kind.value,
+      scope_id: id.value,
+      position_key: roleTarget.value.key,
+      person: rolePersonPick.value.trim() || null,
+      acting: rolePersonPick.value.trim() ? roleActing.value : false,
+    })
+    showRoleModal.value = false
+    await refreshLeadershipRoles()
+  } catch (cause) {
+    roleError.value =
+      cause instanceof Error ? cause.message : 'Could not update that leadership role'
+  } finally {
+    roleSaving.value = false
+  }
+}
+async function clearRole(role: LeadershipRoleRow): Promise<void> {
+  roleError.value = ''
+  roleSaving.value = true
+  try {
+    await api.post('/api/leadership/roles', {
+      scope_type: kind.value,
+      scope_id: id.value,
+      position_key: role.key,
+      person: null,
+      acting: false,
+    })
+    await refreshLeadershipRoles()
+  } catch (cause) {
+    roleError.value =
+      cause instanceof Error ? cause.message : 'Could not clear that leadership role'
+  } finally {
+    roleSaving.value = false
+  }
+}
+
+/* ---- Manage the configurable role list ---- */
+const showManageRoles = ref(false)
+const positionRows = ref<LeadershipPositionRow[]>([])
+const positionPending = ref(false)
+const positionSaving = ref(false)
+const positionError = ref('')
+const positionMessage = ref('')
+const newPositionName = ref('')
+const newPositionNotes = ref('')
+const editingPositionId = ref<string | null>(null)
+const editingPositionName = ref('')
+const editingPositionNotes = ref('')
+async function loadPositions(): Promise<void> {
+  positionPending.value = true
+  positionError.value = ''
+  try {
+    const response = await api.get<{ data: LeadershipPositionRow[] }>(
+      '/api/leadership/positions',
+    )
+    positionRows.value = response.data ?? []
+  } catch (cause) {
+    positionError.value =
+      cause instanceof Error ? cause.message : 'Could not load leadership roles'
+  } finally {
+    positionPending.value = false
+  }
+}
+async function openManageRoles(): Promise<void> {
+  positionError.value = ''
+  positionMessage.value = ''
+  editingPositionId.value = null
+  showManageRoles.value = true
+  await loadPositions()
+}
+function startEditPosition(position: LeadershipPositionRow): void {
+  editingPositionId.value = position.id
+  editingPositionName.value = position.name
+  editingPositionNotes.value = position.notes ?? ''
+}
+async function addPosition(): Promise<void> {
+  const name = newPositionName.value.trim()
+  if (!name) return
+  positionSaving.value = true
+  positionError.value = ''
+  positionMessage.value = ''
+  try {
+    await api.post('/api/leadership/positions', {
+      name,
+      notes: newPositionNotes.value.trim() || null,
+    })
+    newPositionName.value = ''
+    newPositionNotes.value = ''
+    positionMessage.value = 'Leadership role added.'
+    await Promise.all([loadPositions(), refreshLeadershipRoles()])
+  } catch (cause) {
+    positionError.value =
+      cause instanceof Error ? cause.message : 'Could not add that leadership role'
+  } finally {
+    positionSaving.value = false
+  }
+}
+async function savePosition(position: LeadershipPositionRow): Promise<void> {
+  const name = editingPositionName.value.trim()
+  if (!name) return
+  positionSaving.value = true
+  positionError.value = ''
+  positionMessage.value = ''
+  try {
+    await api.patch(`/api/leadership/positions/${position.id}`, {
+      name,
+      notes: editingPositionNotes.value.trim() || null,
+    })
+    editingPositionId.value = null
+    positionMessage.value = 'Leadership role updated.'
+    await refreshLeadershipRoles()
+    await loadPositions()
+  } catch (cause) {
+    positionError.value =
+      cause instanceof Error ? cause.message : 'Could not update that leadership role'
+  } finally {
+    positionSaving.value = false
+  }
+}
+async function togglePosition(position: LeadershipPositionRow): Promise<void> {
+  positionSaving.value = true
+  positionError.value = ''
+  positionMessage.value = ''
+  try {
+    await api.patch(`/api/leadership/positions/${position.id}`, {
+      is_active: !position.is_active,
+    })
+    positionMessage.value = position.is_active
+      ? 'Leadership role retired.'
+      : 'Leadership role activated.'
+    await refreshLeadershipRoles()
+    await loadPositions()
+  } catch (cause) {
+    positionError.value =
+      cause instanceof Error ? cause.message : 'Could not update that leadership role'
+  } finally {
+    positionSaving.value = false
+  }
+}
+
 /** Preset the filter scope to this unit once (first profile load only).
  * immediate: the awaited fetch has already resolved by registration, so
  * without it the preset never fires and the bar opens on "All" scopes. */
@@ -467,6 +715,107 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
             Acting
           </UBadge>
         </div>
+      </UCard>
+
+      <UCard class="mt-4 print:hidden">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-semibold">Leadership roles</h3>
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                Configurable offices for this {{ kind }} — role list applies at branch,
+                zone and area level.
+              </p>
+            </div>
+            <UButton
+              v-if="canManagePositions"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-settings-2"
+              label="Manage roles"
+              @click="openManageRoles"
+            />
+          </div>
+        </template>
+        <UAlert
+          v-if="roleError"
+          class="mb-3"
+          color="error"
+          variant="subtle"
+          :description="roleError"
+        />
+        <UAlert
+          v-if="leadershipRolesError"
+          color="error"
+          variant="subtle"
+          title="Could not load leadership roles"
+          :description="leadershipRolesError.message"
+        />
+        <div v-else-if="leadershipRolesPending" class="flex justify-center py-4">
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-5 animate-spin text-gray-400"
+          />
+        </div>
+        <p
+          v-else-if="(leadershipRolesData?.roles ?? []).length === 0"
+          class="text-sm text-gray-500 dark:text-gray-400"
+        >
+          No leadership roles are configured yet.
+        </p>
+        <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+          <li
+            v-for="role in leadershipRolesData?.roles ?? []"
+            :key="role.key"
+            class="flex flex-wrap items-center justify-between gap-2 py-2.5"
+          >
+            <div class="min-w-0">
+              <p class="text-sm font-medium text-gray-900 dark:text-white">
+                {{ role.name }}
+              </p>
+              <p
+                v-if="role.key === 'youth_leader'"
+                class="text-xs text-gray-500 dark:text-gray-400"
+              >
+                Chosen from Youth Officials
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <NuxtLink
+                v-if="role.person"
+                :to="`/people/${role.person}`"
+                class="text-sm font-medium text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+              >
+                {{ role.person_name || 'Linked person' }}
+              </NuxtLink>
+              <span v-else class="text-sm text-gray-500 dark:text-gray-400">
+                Not assigned yet
+              </span>
+              <UBadge v-if="role.acting" color="warning" variant="subtle" size="xs">
+                Acting
+              </UBadge>
+              <UButton
+                v-if="canAssignRoles"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-user-round-cog"
+                :label="role.person ? 'Change' : 'Assign'"
+                @click="openRoleModal(role)"
+              />
+              <UButton
+                v-if="canAssignRoles && role.person"
+                size="xs"
+                color="error"
+                variant="ghost"
+                label="Clear"
+                :loading="roleSaving"
+                @click="clearRole(role)"
+              />
+            </div>
+          </li>
+        </ul>
       </UCard>
 
       <!-- Filter bar (board Dec 2026): the shared location + period filters,
@@ -1090,7 +1439,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
                 <th class="px-3 py-2 font-semibold">AVS Coordinator</th>
                 <th class="px-3 py-2 font-semibold">Elementary Supt.</th>
                 <th class="px-3 py-2 font-semibold">Started</th>
-                <th class="px-3 py-2 font-semibold">Location</th>
+                <th class="px-3 py-2 font-semibold">Address</th>
                 <th class="px-3 py-2 font-semibold">Avg attendance</th>
               </tr>
             </thead>
@@ -1109,7 +1458,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
                 <td class="px-3 py-2">{{ c.avsCoordinatorName ?? '—' }}</td>
                 <td class="px-3 py-2">{{ c.elementarySuptName ?? '—' }}</td>
                 <td class="px-3 py-2 tabular-nums">{{ c.yearStarted ?? '—' }}</td>
-                <td class="px-3 py-2">{{ c.location ?? '—' }}</td>
+                <td class="px-3 py-2">{{ c.address ?? '—' }}</td>
                 <td class="px-3 py-2 text-center tabular-nums">
                   {{ c.avgAttendance === null ? '—' : formatInt(c.avgAttendance) }}
                 </td>
@@ -1441,6 +1790,214 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
               label="Save leadership"
               :loading="leadershipSaving"
               @click="saveLeadership"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="showRoleModal"
+        :title="`${roleTarget?.name ?? 'Leadership role'} — ${profile.name}`"
+        :dismissible="false"
+      >
+        <template #body>
+          <UAlert
+            v-if="roleError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not update leadership role"
+            :description="roleError"
+          />
+          <UAlert
+            v-if="
+              roleTarget?.key === 'youth_leader' &&
+              (leadershipRolesData?.youth_leader_candidates ?? []).length === 0
+            "
+            class="mb-3"
+            color="warning"
+            variant="subtle"
+            title="No active Youth Leader in Youth Officials for this scope"
+            description="Add or activate a Youth Leader under Youth → Trackers → Officers, then return here to pick them."
+          />
+          <UFormField :label="roleTarget?.name ?? 'Person'">
+            <EntitySelect
+              v-model="rolePersonPick"
+              :items="rolePersonItems"
+              :server-search="roleTarget?.key !== 'youth_leader'"
+              :loading="rolePersonPending"
+              :placeholder="
+                roleTarget?.key === 'youth_leader'
+                  ? 'Pick from Youth Officials for this scope…'
+                  : 'Type a name or worker ID to search…'
+              "
+              class="w-full"
+              @update:search-term="onRoleSearch"
+            />
+          </UFormField>
+          <UCheckbox
+            v-model="roleActing"
+            class="mt-4"
+            label="Acting in this office (temporary holder)"
+          />
+          <p class="mt-2 text-xs text-gray-500">
+            Leaving the person empty and saving clears the role. This {{ kind }} role is
+            stored on the leadership registry (0238).
+          </p>
+        </template>
+        <template #footer>
+          <div class="flex w-full flex-wrap justify-end gap-2">
+            <UButton
+              v-if="roleTarget?.person"
+              color="error"
+              variant="ghost"
+              label="Clear"
+              :loading="roleSaving"
+              @click="
+                roleTarget && clearRole(roleTarget).then(() => (showRoleModal = false))
+              "
+            />
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showRoleModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save role"
+              :loading="roleSaving"
+              @click="saveRole"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="showManageRoles"
+        title="Manage leadership roles"
+        :dismissible="false"
+      >
+        <template #body>
+          <UAlert
+            v-if="positionError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not update leadership roles"
+            :description="positionError"
+          />
+          <p v-else-if="positionMessage" class="mb-3 text-sm text-green-700">
+            {{ positionMessage }}
+          </p>
+          <p class="mb-3 text-xs text-gray-500">
+            These offices apply at branch, zone and area level. Retiring a role hides it
+            from assignment while keeping its history.
+          </p>
+          <div v-if="positionPending" class="flex justify-center py-4">
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-5 animate-spin text-gray-400"
+            />
+          </div>
+          <ul v-else class="space-y-2">
+            <li
+              v-for="position in positionRows"
+              :key="position.id"
+              class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+            >
+              <div v-if="editingPositionId === position.id" class="space-y-2">
+                <UFormField label="Role name">
+                  <UInput v-model="editingPositionName" class="w-full" />
+                </UFormField>
+                <UFormField label="Notes">
+                  <UInput v-model="editingPositionNotes" class="w-full" />
+                </UFormField>
+                <div class="flex flex-wrap justify-end gap-2">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    label="Cancel"
+                    @click="editingPositionId = null"
+                  />
+                  <UButton
+                    size="xs"
+                    icon="i-lucide-save"
+                    label="Save role"
+                    :loading="positionSaving"
+                    @click="savePosition(position)"
+                  />
+                </div>
+              </div>
+              <div v-else class="flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-sm font-medium">{{ position.name }}</p>
+                  <p class="text-xs text-gray-500">
+                    <code>{{ position.key }}</code>
+                    <span v-if="position.notes"> · {{ position.notes }}</span>
+                  </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <UBadge
+                    :color="position.is_active ? 'success' : 'neutral'"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{ position.is_active ? 'Active' : 'Retired' }}
+                  </UBadge>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    @click="startEditPosition(position)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    :label="position.is_active ? 'Retire' : 'Activate'"
+                    :loading="positionSaving"
+                    @click="togglePosition(position)"
+                  />
+                </div>
+              </div>
+            </li>
+          </ul>
+          <div class="mt-4 border-t border-gray-100 pt-3 dark:border-gray-800">
+            <p class="text-sm font-medium">Add a leadership role</p>
+            <div class="mt-2 grid gap-2 sm:grid-cols-2">
+              <UFormField label="Role name">
+                <UInput
+                  v-model="newPositionName"
+                  placeholder="e.g. Prayer Coordinator"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField label="Notes (optional)">
+                <UInput v-model="newPositionNotes" class="w-full" />
+              </UFormField>
+            </div>
+            <div class="mt-3 flex justify-end">
+              <UButton
+                icon="i-lucide-plus"
+                label="Add role"
+                :loading="positionSaving"
+                :disabled="newPositionName.trim() === ''"
+                @click="addPosition"
+              />
+            </div>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex justify-end">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Close"
+              @click="showManageRoles = false"
             />
           </div>
         </template>

@@ -426,16 +426,54 @@ const ssClasses = ref<
     name: string
     level: string | null
     registerId: string | null
+    teacher_person: string | null
+    teacher_assistant_person: string | null
     teacher_name: string | null
     assistant_name: string | null
     students: Array<{ id: string; name: string; present: boolean }>
   }>
 >([])
+const ssTeachers = ref<Array<{ id: string; name: string; worker_roles: string[] }>>([])
 const ssClassId = ref('')
+const ssTeacherId = ref('')
+const ssAssistantId = ref('')
 const ssPresent = ref<Record<string, boolean>>({})
 const ssSelectedClass = computed(
   () => ssClasses.value.find((c) => c.id === ssClassId.value) ?? null,
 )
+const ssTeacherOptions = computed(() => {
+  const options = ssTeachers.value.map((teacher) => ({
+    label: teacher.name,
+    value: teacher.id,
+  }))
+  const current = ssSelectedClass.value
+  if (
+    current?.teacher_person &&
+    current.teacher_name &&
+    !options.some((option) => option.value === current.teacher_person)
+  ) {
+    options.unshift({ label: current.teacher_name, value: current.teacher_person })
+  }
+  return options
+})
+const ssAssistantOptions = computed(() => {
+  const options = ssTeachers.value.map((teacher) => ({
+    label: teacher.name,
+    value: teacher.id,
+  }))
+  const current = ssSelectedClass.value
+  if (
+    current?.teacher_assistant_person &&
+    current.assistant_name &&
+    !options.some((option) => option.value === current.teacher_assistant_person)
+  ) {
+    options.unshift({
+      label: current.assistant_name,
+      value: current.teacher_assistant_person,
+    })
+  }
+  return options
+})
 async function loadSundaySchool(): Promise<void> {
   ssLoading.value = true
   ssError.value = ''
@@ -444,15 +482,27 @@ async function loadSundaySchool(): Promise<void> {
     const fetcher = $fetch as unknown as (
       url: string,
       options: { headers: Record<string, string>; query: Record<string, string> },
-    ) => Promise<{ data: { classes: typeof ssClasses.value } }>
+    ) => Promise<{
+      data: {
+        classes: typeof ssClasses.value
+        teachers?: typeof ssTeachers.value
+      }
+    }>
     const res = await fetcher('/api/telegram/mini/sunday-school', {
       headers: miniHeaders.value,
       query: { branch: ssBranch.value, date: ssDate.value },
     })
-    ssClasses.value = res.data.classes ?? []
+    ssClasses.value = (res.data.classes ?? []).map((cls) => ({
+      ...cls,
+      teacher_person: cls.teacher_person ?? null,
+      teacher_assistant_person: cls.teacher_assistant_person ?? null,
+    }))
+    ssTeachers.value = res.data.teachers ?? []
     if (!ssClasses.value.some((c) => c.id === ssClassId.value))
       ssClassId.value = ssClasses.value[0]?.id ?? ''
     const selected = ssClasses.value.find((c) => c.id === ssClassId.value)
+    ssTeacherId.value = selected?.teacher_person ?? ''
+    ssAssistantId.value = selected?.teacher_assistant_person ?? ''
     const map: Record<string, boolean> = {}
     for (const student of selected?.students ?? []) map[student.id] = student.present
     ssPresent.value = map
@@ -464,6 +514,8 @@ async function loadSundaySchool(): Promise<void> {
 }
 function chooseSundayClass(): void {
   const selected = ssSelectedClass.value
+  ssTeacherId.value = selected?.teacher_person ?? ''
+  ssAssistantId.value = selected?.teacher_assistant_person ?? ''
   const map: Record<string, boolean> = {}
   for (const student of selected?.students ?? []) map[student.id] = student.present
   ssPresent.value = map
@@ -481,6 +533,8 @@ async function saveSundaySchool(): Promise<void> {
       class: ssClassId.value,
       service_date: ssDate.value,
       present,
+      teacher_person: ssTeacherId.value || null,
+      teacher_assistant_person: ssAssistantId.value || null,
     })
     submitMessage.value = 'Sunday School attendance saved ✓'
     await loadSundaySchool()
@@ -1503,6 +1557,34 @@ onMounted(async () => {
                   </option>
                 </select>
               </label>
+              <div v-if="ssSelectedClass" class="grid gap-3 sm:grid-cols-2">
+                <label class="text-xs text-gray-500">
+                  Teacher for this Sunday
+                  <select v-model="ssTeacherId" :class="inputClass" class="mt-1">
+                    <option value="">Not assigned</option>
+                    <option
+                      v-for="teacher in ssTeacherOptions"
+                      :key="teacher.value"
+                      :value="teacher.value"
+                    >
+                      {{ teacher.label }}
+                    </option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Assistant teacher
+                  <select v-model="ssAssistantId" :class="inputClass" class="mt-1">
+                    <option value="">Not assigned</option>
+                    <option
+                      v-for="teacher in ssAssistantOptions"
+                      :key="teacher.value"
+                      :value="teacher.value"
+                    >
+                      {{ teacher.label }}
+                    </option>
+                  </select>
+                </label>
+              </div>
               <p
                 v-if="ssSelectedClass"
                 class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300"

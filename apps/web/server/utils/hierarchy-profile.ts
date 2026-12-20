@@ -78,6 +78,7 @@ export interface ProfileConferenceCentre {
   avsCoordinatorName: string | null
   elementarySuptName: string | null
   yearStarted: number | null
+  address: string | null
   location: string | null
   avgAttendance: number | null
 }
@@ -901,6 +902,7 @@ export async function buildHierarchyProfile(
             'name',
             'zone',
             'branch',
+            'address',
             'location',
             'year_started',
             'leader',
@@ -958,6 +960,7 @@ export async function buildHierarchyProfile(
           elementarySuptName: elemName,
           yearStarted:
             typeof centre.year_started === 'number' ? centre.year_started : null,
+          address: (centre.address as string | null) ?? null,
           location: (centre.location as string | null) ?? null,
           avgAttendance: avg,
         })

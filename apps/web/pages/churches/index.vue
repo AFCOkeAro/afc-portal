@@ -269,7 +269,7 @@ const pins = computed<ChurchPin[]>(() => {
       kindLabel: 'Conference',
       name: c.name,
       code: c.code,
-      address: c.address ?? c.location ?? null,
+      address: c.address ?? null,
       contact: null,
       leader: c.leader_name ?? c.leader ?? null,
       lat: toNum(c.geo_lat),

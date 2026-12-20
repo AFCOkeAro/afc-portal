@@ -21,6 +21,7 @@ const DEPARTMENT_FIELDS = [
   'zone',
   'area',
   'leader_person',
+  'custom_roles',
   'description',
   'status',
   'funds_enabled',

@@ -158,6 +158,25 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreDetail>
       zoneName = null
     }
   }
+  let branchAddress: string | null = null
+  if (branchId) {
+    try {
+      const branchRows = await listItems<{ address: string | null }>(
+        event,
+        scope,
+        'branches',
+        {
+          filter: { id: { _eq: branchId } },
+          fields: ['address'],
+          limit: 1,
+        },
+      )
+      branchAddress = branchRows.data[0]?.address?.trim() || null
+    } catch {
+      branchAddress = null
+    }
+  }
+  const storedAddress = (row.address as string | null)?.trim() || null
   const leaderId =
     row.leader != null && String(row.leader) !== '' ? String(row.leader) : null
   const avsId =
@@ -178,7 +197,7 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreDetail>
     branch: branchId,
     branch_name: branchId ? (names.get(branchId) ?? null) : null,
     location: (row.location as string | null) ?? null,
-    address: (row.address as string | null) ?? null,
+    address: storedAddress ?? branchAddress,
     year_started: typeof row.year_started === 'number' ? row.year_started : null,
     status: String(row.status ?? 'active'),
     leader: leaderId,

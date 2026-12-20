@@ -1,6 +1,10 @@
 import { toProperName, departmentGroupPatchSchema } from '@afc/shared'
 import { syncDepartmentLeader } from '../../utils/department-leader'
 import {
+  isStandardDepartmentRole,
+  normalizeCustomRoles,
+} from '../../utils/department-roles'
+import {
   departmentScopeFilter,
   findScopedItem,
   getPortalScope,
@@ -39,7 +43,7 @@ export default defineEventHandler(async (event) => {
     'departments',
     id,
     {
-      fields: ['id', 'branch', 'zone', 'area', 'leader_person'],
+      fields: ['id', 'branch', 'zone', 'area', 'leader_person', 'custom_roles'],
     },
   )
   const deptBranch = row.branch ? String(row.branch) : null
@@ -182,7 +186,58 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  let nextCustomRoles: string[] | undefined
+  if (form.custom_roles !== undefined) {
+    const next = normalizeCustomRoles(form.custom_roles)
+    const reserved = next.find((role) => isStandardDepartmentRole(role))
+    if (reserved) {
+      throw createError({
+        statusCode: 422,
+        statusMessage: `${reserved} is already a standard department role`,
+        data: {
+          code: 'reserved_role',
+          fields: { custom_roles: 'Standard roles are always available' },
+        },
+      })
+    }
+    const removed = normalizeCustomRoles(row.custom_roles).filter(
+      (role) => !next.some((entry) => entry.toLowerCase() === role.toLowerCase()),
+    )
+    if (removed.length > 0) {
+      const links = await listItems<{ role: string | null }>(
+        event,
+        scope,
+        'people_departments',
+        {
+          filter: {
+            _and: [{ departments: { _eq: id } }, { status: { _eq: 'active' } }],
+          },
+          fields: ['role'],
+          limit: -1,
+        },
+      ).catch(() => ({ data: [] as Array<{ role: string | null }> }))
+      const held = new Set(
+        links.data.map((link) => String(link.role ?? '').toLowerCase()).filter(Boolean),
+      )
+      const blocked = removed.filter((role) => held.has(role.toLowerCase()))
+      if (blocked.length > 0) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: `Cannot remove a role still held by an active member: ${blocked.join(', ')}`,
+          data: {
+            code: 'role_in_use',
+            fields: {
+              custom_roles: 'Unassign that role from members before removing it',
+            },
+          },
+        })
+      }
+    }
+    nextCustomRoles = next
+  }
+
   const patch: Record<string, unknown> = {}
+  if (nextCustomRoles !== undefined) patch.custom_roles = nextCustomRoles
   if (parentDepartment !== undefined) patch.parent_department = parentDepartment
   if (form.name !== undefined) patch.name = toProperName(form.name)
   if (form.department_type !== undefined) patch.department_type = form.department_type

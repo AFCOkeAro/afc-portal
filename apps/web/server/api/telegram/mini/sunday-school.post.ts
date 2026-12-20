@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { directusFetch } from '../../../utils/directus'
+import { isTeachingWorker } from '../../../utils/teaching-workers'
 import {
   miniBranchInScope,
   resolveTelegramMiniAccess,
@@ -10,6 +11,8 @@ const schema = z.object({
   class: z.string().uuid('Choose a class'),
   service_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the date'),
   present: z.array(z.string().uuid()).default([]),
+  teacher_person: z.string().uuid().nullable().optional(),
+  teacher_assistant_person: z.string().uuid().nullable().optional(),
 })
 
 /** POST /api/telegram/mini/sunday-school — mark a class register for one Sunday. */
@@ -92,19 +95,68 @@ export default defineEventHandler(async (event) => {
       data: { code: 'not_enrolled' },
     })
   }
-  const existingRegs = await directusFetch<{ data: Array<{ id: string }> }>(
-    event,
-    '/items/sunday_school_registers',
-    {
+  const checkTeacher = async (
+    personId: string | null | undefined,
+    field: 'teacher_person' | 'teacher_assistant_person',
+  ): Promise<string | null> => {
+    if (!personId) return null
+    const personRes = await directusFetch<{
+      data: {
+        id: string
+        branch?: string | null
+        worker_roles?: unknown
+        status?: string | null
+      } | null
+    }>(event, `/items/people/${personId}`, {
       accessToken: token,
-      query: {
-        filter: { class: { _eq: form.class }, service_date: { _eq: form.service_date } },
-        fields: 'id',
-        limit: 1,
-      },
-    },
+      query: { fields: 'id,branch,worker_roles,status' },
+    }).catch(() => ({ data: null }))
+    const person = personRes.data
+    if (!person || person.status === 'archived' || !isTeachingWorker(person)) {
+      throw createError({
+        statusCode: 422,
+        statusMessage:
+          'Choose a worker labelled Teacher, Minister or Pastor for this class',
+        data: {
+          code: 'not_teaching_worker',
+          fields: { [field]: 'Choose a Teacher, Minister or Pastor' },
+        },
+      })
+    }
+    if (branchId && person.branch && String(person.branch) !== branchId) {
+      throw createError({
+        statusCode: 422,
+        statusMessage: 'Choose a teacher from this branch',
+        data: {
+          code: 'teacher_branch_mismatch',
+          fields: { [field]: 'That worker belongs to another branch' },
+        },
+      })
+    }
+    return personId
+  }
+  const teacherPerson = await checkTeacher(form.teacher_person, 'teacher_person')
+  const assistantPerson = await checkTeacher(
+    form.teacher_assistant_person,
+    'teacher_assistant_person',
   )
-  let registerId = existingRegs.data?.[0]?.id ? String(existingRegs.data[0].id) : ''
+
+  const existingRegs = await directusFetch<{
+    data: Array<{
+      id: string
+      teacher_person?: string | null
+      teacher_assistant_person?: string | null
+    }>
+  }>(event, '/items/sunday_school_registers', {
+    accessToken: token,
+    query: {
+      filter: { class: { _eq: form.class }, service_date: { _eq: form.service_date } },
+      fields: 'id,teacher_person,teacher_assistant_person',
+      limit: 1,
+    },
+  })
+  const existingRegister = existingRegs.data?.[0] ?? null
+  let registerId = existingRegister?.id ? String(existingRegister.id) : ''
   if (!registerId) {
     let zone = cls.zone ? String(cls.zone) : null
     if (!zone && branchId) {
@@ -126,11 +178,26 @@ export default defineEventHandler(async (event) => {
           branch: branchId,
           zone,
           service_date: form.service_date,
+          teacher_person: teacherPerson,
+          teacher_assistant_person: assistantPerson,
           created_by: access.userId,
         },
       },
     )
     registerId = String(created.data.id)
+  } else {
+    const registerPatch: Record<string, unknown> = {}
+    if (form.teacher_person !== undefined) registerPatch.teacher_person = teacherPerson
+    if (form.teacher_assistant_person !== undefined) {
+      registerPatch.teacher_assistant_person = assistantPerson
+    }
+    if (Object.keys(registerPatch).length > 0) {
+      await directusFetch(event, `/items/sunday_school_registers/${registerId}`, {
+        method: 'PATCH',
+        accessToken: token,
+        body: registerPatch,
+      })
+    }
   }
   const existing = await directusFetch<{
     data: Array<{ id: string; person: string | null; present: boolean | null }>
@@ -191,6 +258,8 @@ export default defineEventHandler(async (event) => {
       register_id: registerId,
       present_count: presentIds.length,
       enrolled_count: enrolledIds.size,
+      teacher_person: teacherPerson,
+      teacher_assistant_person: assistantPerson,
     },
   }
 })
