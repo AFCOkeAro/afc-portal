@@ -83,7 +83,7 @@ interface SessionAttendanceResult {
   recordedAt: string | null
   afterCheckout: boolean
   checkoutAt: string | null
-  /** Staffed repeat scan auto-recorded the return for an outdoor session. */
+  /** Repeat scan auto-recorded the return for an outdoor session. */
   returned: boolean
   returnedAt: string | null
 }
@@ -103,7 +103,7 @@ async function recordSessionAttendance(
     registration: Record<string, unknown>
     recordedBy: string | null
     source: SessionAttendanceSource
-    /** Staffed desk repeat scan of an outdoor session records the return. */
+    /** Repeat scan of an outdoor session records the return. */
     autoReturn: boolean
   },
 ): Promise<SessionAttendanceResult> {
@@ -154,9 +154,8 @@ async function recordSessionAttendance(
     const existingRow = existing.data?.[0]
     if (existingRow) {
       const occurredAt = new Date().toISOString()
-      // Staffed desk + outdoor/off-site session: a repeat scan of someone
-      // already in that session is the return action. The kiosk never does
-      // this (self-service repeat scans only report "already in session").
+      // Outdoor/off-site session: a repeat scan of someone already in that
+      // session is the return action, from both the staffed desk and the kiosk.
       if (input.autoReturn && !checkoutAt && registrationId) {
         try {
           await directusFetch(event, '/items/attendance_session_checkouts', {
@@ -408,6 +407,7 @@ export default defineEventHandler(async (event) => {
         returnedAt: null,
       }
     }
+    const kioskMode = Boolean(device) || String(body.mode ?? '') === 'kiosk'
     return recordSessionAttendance(event, {
       eventId: id,
       sessionId,
@@ -415,9 +415,8 @@ export default defineEventHandler(async (event) => {
       recordedBy: device
         ? null
         : ((scope as { session?: { user?: { id?: string } } }).session?.user?.id ?? null),
-      source: device ? 'kiosk' : 'staff',
-      autoReturn:
-        !device && String(body.mode ?? '') !== 'kiosk' && sessionRequiresCheckout,
+      source: kioskMode ? 'kiosk' : 'staff',
+      autoReturn: sessionRequiresCheckout,
     })
   }
   // Residential events: the room travels with the check-in result so the

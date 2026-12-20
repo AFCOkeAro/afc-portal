@@ -80,6 +80,7 @@ def branches_for(service_date: date) -> list[dict]:
         select json_agg(row_to_json(x)) from (
           select b.id, b.name, b.code, b.email as branch_email, b.phone as branch_phone,
                  p.first_name as pastor_first, p.phone as pastor_phone, p.email as pastor_email,
+                 c.first_name as contact_first, c.email as contact_email,
                  (select s.id from sunday_services s
                    where s.branch = b.id and s.service_date = DATE %s
                      and s.service_type = 'sunday' and s.status = 'completed'
@@ -91,6 +92,16 @@ def branches_for(service_date: date) -> list[dict]:
                    limit 1) as submitted_session
           from branches b
           left join people p on p.id = b.pastor
+          left join lateral (
+            select p2.first_name, p2.email
+            from people p2
+            where p2.status = 'active'
+              and length(regexp_replace(coalesce(p2.phone, ''), '[^0-9]', '', 'g')) >= 10
+              and right(regexp_replace(coalesce(p2.phone, ''), '[^0-9]', '', 'g'), 10)
+                  = right(regexp_replace(coalesce(b.phone, ''), '[^0-9]', '', 'g'), 10)
+            order by (p2.email is null), p2.last_name, p2.first_name
+            limit 1
+          ) c on true
           where b.status = 'active'
           order by b.name
         ) x
@@ -193,7 +204,9 @@ def send_email(env: dict[str, str], to: str, branch_name: str, service_date: dat
     sender = env.get("EMAIL_FROM", user)
     address = re.search(r"<([^>]+)>", sender)
     from_addr = address.group(1) if address else sender
-    if not host or not password or not to:
+    if not to:
+        return False, "no email recipient"
+    if not host or not password:
         return False, "email not configured"
     message = EmailMessage()
     message["From"] = sender
@@ -233,7 +246,9 @@ def run(service_date: date, purpose: str, check: bool) -> int:
     sent = emailed = skipped = 0
     for row in targets:
         phone = digits(row.get("pastor_phone") or row.get("branch_phone"))
-        if not phone and not (row.get("pastor_email") or row.get("branch_email")):
+        to = (row.get("pastor_email") or row.get("branch_email")
+              or row.get("contact_email") or "")
+        if not phone and not to:
             skipped += 1
             print(f"  skip {row['name']}: no phone or email")
             continue
@@ -242,8 +257,9 @@ def run(service_date: date, purpose: str, check: bool) -> int:
         detail = ""
         if can_whatsapp and phone:
             ok, detail = send_whatsapp(
-                env, phone, row.get("pastor_first") or "Pastor", row["name"],
-                service_date, code, template or {},
+                env, phone,
+                row.get("pastor_first") or row.get("contact_first") or "Pastor",
+                row["name"], service_date, code, template or {},
             )
         if ok:
             sent += 1
@@ -255,10 +271,16 @@ def run(service_date: date, purpose: str, check: bool) -> int:
             continue
         # WhatsApp is not usable yet (template pending or no phone): the church
         # office still gets the reminder by email so the Sunday is not lost.
-        to = row.get("pastor_email") or row.get("branch_email") or ""
+        # Fall back to the active branch contact whose phone matches the
+        # branch phone when no pastor/branch email is configured.
         mail_ok, mail_detail = send_email(env, to, row["name"], service_date, code)
         if mail_ok:
             emailed += 1
+            psql(
+                "update branch_attendance_codes set sent_at = now(), sent_to = %s "
+                "where code_hash = %s"
+                % (sql_quote(to), sql_quote(hashlib.sha256(code.encode()).hexdigest()))
+            )
         else:
             skipped += 1
             print(f"  skip {row['name']}: whatsapp={detail or 'off'} email={mail_detail}")

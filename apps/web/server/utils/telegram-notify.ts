@@ -455,9 +455,15 @@ function telHref(phone: string): string {
   return `tel:${digits}`
 }
 
+function branchPhoneMatchKey(value: unknown): string {
+  const digits = String(value ?? '').replace(/\D/g, '')
+  return digits.length >= 10 ? digits.slice(-10) : ''
+}
+
 /**
  * Who gets a copy of a branch submission: the branch pastor, the zone leader,
- * active zone/branch youth officers, and Telegram-linked zone-scope staff.
+ * the active branch contact (phone match when no pastor is linked), active or
+ * acting zone/branch youth officers, and Telegram-linked zone-scope staff.
  */
 export async function loadBranchSubmissionAudience(
   event: H3Event,
@@ -470,16 +476,17 @@ export async function loadBranchSubmissionAudience(
       name?: string | null
       zone?: string | null
       pastor?: string | null
+      phone?: string | null
     } | null
   }>(event, `/items/branches/${branchId}`, {
     accessToken: token,
-    query: { fields: 'id,name,zone,pastor' },
+    query: { fields: 'id,name,zone,pastor,phone' },
   }).catch(() => ({ data: null }))
   const branch = branchRes.data
   if (!branch)
     return { branchName: 'Branch', zoneName: null, chatIds: [], emails: [], contacts: [] }
   const zoneId = branch.zone ? String(branch.zone) : null
-  const [zoneRes, officersRes] = await Promise.all([
+  const [zoneRes, officersRes, contactRes] = await Promise.all([
     zoneId
       ? directusFetch<{
           data: { id: string; name?: string | null; leader?: string | null } | null
@@ -504,7 +511,7 @@ export async function loadBranchSubmissionAudience(
     }>(event, '/items/youth_officers', {
       accessToken: token,
       query: {
-        filter: { status: { _eq: 'active' } },
+        filter: { status: { _in: ['active', 'acting'] } },
         fields: 'person,scope_level,zone,branch',
         limit: -1,
       },
@@ -516,6 +523,25 @@ export async function loadBranchSubmissionAudience(
         branch?: string | null
       }>,
     })),
+    (() => {
+      const key = branchPhoneMatchKey(branch.phone)
+      if (!key)
+        return Promise.resolve({
+          data: [] as Array<{ id: string; phone?: string | null }>,
+        })
+      return directusFetch<{ data: Array<{ id: string; phone?: string | null }> }>(
+        event,
+        '/items/people',
+        {
+          accessToken: token,
+          query: {
+            filter: { status: { _eq: 'active' }, phone: { _nnull: true } },
+            fields: 'id,phone',
+            limit: -1,
+          },
+        },
+      ).catch(() => ({ data: [] as Array<{ id: string; phone?: string | null }> }))
+    })(),
   ])
   const personIds = new Set<string>()
   const roleByPerson = new Map<string, string>()
@@ -526,6 +552,16 @@ export async function loadBranchSubmissionAudience(
   if (zoneRes.data?.leader) {
     personIds.add(String(zoneRes.data.leader))
     roleByPerson.set(String(zoneRes.data.leader), 'Zone leader')
+  }
+  if (!branch.pastor && branchPhoneMatchKey(branch.phone)) {
+    const contact = (contactRes.data ?? []).find(
+      (row) => branchPhoneMatchKey(row.phone) === branchPhoneMatchKey(branch.phone),
+    )
+    if (contact?.id) {
+      const id = String(contact.id)
+      personIds.add(id)
+      if (!roleByPerson.has(id)) roleByPerson.set(id, 'Branch contact')
+    }
   }
   for (const officer of officersRes.data ?? []) {
     if (!officer.person) continue
