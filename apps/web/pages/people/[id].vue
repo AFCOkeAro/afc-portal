@@ -16,6 +16,7 @@ import {
   SUNDAY_SCHOOL_CLASS_LABELS,
   formatWorkerRoleLabel,
   parseWorkerRoleLabel,
+  workerRoleLabelsWithoutYear,
   type EducationLevel,
   type MaritalStatus,
   type MemberOrigin,
@@ -354,6 +355,9 @@ const tagSuggestions = ref<string[]>([])
 /** Register offices (role + appointment year) parsed from stored labels. */
 const workerDepartments = computed<Array<{ role: string; year: number | null }>>(() =>
   (person.value?.worker_roles ?? []).map((label) => parseWorkerRoleLabel(String(label))),
+)
+const workerRolesMissingYear = computed(() =>
+  workerRoleLabelsWithoutYear(person.value?.worker_roles),
 )
 const workerRoleEditing = ref<number | 'new' | null>(null)
 const workerRoleSaving = ref(false)
@@ -1614,10 +1618,20 @@ async function setPersonStatus(status: string): Promise<void> {
                       </p>
                     </div>
                     <div class="flex items-center gap-2">
-                      <span class="text-xs text-gray-500 dark:text-gray-400">
+                      <span
+                        class="flex flex-wrap items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"
+                      >
                         {{ workerDepartments.length }} office{{
                           workerDepartments.length === 1 ? '' : 's'
                         }}
+                        <UBadge
+                          v-if="workerRolesMissingYear.length > 0"
+                          color="warning"
+                          variant="subtle"
+                          size="xs"
+                        >
+                          {{ workerRolesMissingYear.length }} missing year
+                        </UBadge>
                       </span>
                       <UButton
                         v-if="canUpdatePeople && workerRoleEditing === null"
@@ -1695,12 +1709,16 @@ async function setPersonStatus(status: string): Promise<void> {
                       {{ office.role }}
                     </span>
                     <span class="flex items-center gap-2">
-                      <span class="text-xs text-gray-500 dark:text-gray-400">
-                        {{
-                          office.year == null
-                            ? 'year not recorded'
-                            : `appointed ${office.year}`
-                        }}
+                      <UBadge
+                        v-if="office.year == null"
+                        color="warning"
+                        variant="subtle"
+                        size="xs"
+                      >
+                        Year missing
+                      </UBadge>
+                      <span v-else class="text-xs text-gray-500 dark:text-gray-400">
+                        appointed {{ office.year }}
                       </span>
                       <template v-if="canUpdatePeople">
                         <UButton

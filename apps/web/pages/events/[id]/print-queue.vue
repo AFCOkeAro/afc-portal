@@ -424,12 +424,18 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="mt-6">
-      <h2 class="mb-1 text-base font-semibold">Badge layout & test print</h2>
-      <p class="mb-3 text-xs text-gray-500">
-        Edit the layout once for the badge page and local print agent, then test print
-        from the same screen.
-      </p>
-      <EventBadgeDesigner :event-id="id" />
+      <CollapsibleCard :default-open="false">
+        <template #header>
+          <div>
+            <h2 class="text-base font-semibold">Badge designer &amp; test print</h2>
+            <p class="text-xs text-gray-500">
+              Collapsed by default — expand to edit the layout for the badge page and
+              local print agent, then test print from the same screen.
+            </p>
+          </div>
+        </template>
+        <EventBadgeDesigner :event-id="id" />
+      </CollapsibleCard>
     </div>
 
     <UCard class="mt-4">

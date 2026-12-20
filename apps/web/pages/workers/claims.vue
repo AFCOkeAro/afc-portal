@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { workerRoleLabelsWithoutYear } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 /**
  * Worker claims review queue (board directive 2026-12-05).
@@ -299,6 +300,16 @@ watch(status, () => {
           <p v-if="selected.sheetMatch.roles.length > 0" class="text-gray-600">
             Service: {{ selected.sheetMatch.roles.join(', ') }} (a worker can hold
             several)
+            <UBadge
+              v-if="workerRoleLabelsWithoutYear(selected.sheetMatch.roles).length > 0"
+              color="warning"
+              variant="subtle"
+              size="xs"
+              class="ml-1"
+            >
+              Year missing:
+              {{ workerRoleLabelsWithoutYear(selected.sheetMatch.roles).join(', ') }}
+            </UBadge>
           </p>
           <p
             v-if="selected.sheetMatch.credentials_standing"

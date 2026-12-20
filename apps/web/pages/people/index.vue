@@ -4,6 +4,7 @@ import {
   isProfileVerificationDue,
   joinDateOf,
   toProperName,
+  workerRoleLabelsWithoutYear,
 } from '@afc/shared'
 import { downloadXlsx, type XlsxSheetInput } from '~/utils/xlsx-writer'
 import type {
@@ -1734,6 +1735,15 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                       >
                         <UIcon name="i-lucide-house" class="size-3.5" />
                       </span>
+                      <UBadge
+                        v-if="workerRoleLabelsWithoutYear(person.worker_roles).length > 0"
+                        color="warning"
+                        variant="subtle"
+                        size="xs"
+                        :title="`Missing appointment year: ${workerRoleLabelsWithoutYear(person.worker_roles).join(', ')}`"
+                      >
+                        Worker year missing
+                      </UBadge>
                     </span>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
                       {{ person.gender }} · {{ person.branch_name || 'No branch'

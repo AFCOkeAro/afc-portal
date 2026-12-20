@@ -51,15 +51,23 @@ async function readEventSession(
   event: Parameters<typeof directusFetch>[0],
   eventId: string,
   sessionId: string,
-): Promise<{ id: string; session_name: string | null } | null> {
+): Promise<{
+  id: string
+  session_name: string | null
+  requires_checkout: boolean
+} | null> {
   try {
     const response = await directusFetch<{
-      data: Array<{ id: string; session_name: string | null }>
+      data: Array<{
+        id: string
+        session_name: string | null
+        requires_checkout: boolean
+      }>
     }>(event, '/items/attendance_sessions', {
       accessToken: await directusAdminToken(event),
       query: {
         filter: { id: { _eq: sessionId }, event: { _eq: eventId } },
-        fields: 'id,session_name',
+        fields: 'id,session_name,requires_checkout',
         limit: 1,
       },
     })
@@ -75,6 +83,9 @@ interface SessionAttendanceResult {
   recordedAt: string | null
   afterCheckout: boolean
   checkoutAt: string | null
+  /** Staffed repeat scan auto-recorded the return for an outdoor session. */
+  returned: boolean
+  returnedAt: string | null
 }
 
 /**
@@ -92,6 +103,8 @@ async function recordSessionAttendance(
     registration: Record<string, unknown>
     recordedBy: string | null
     source: SessionAttendanceSource
+    /** Staffed desk repeat scan of an outdoor session records the return. */
+    autoReturn: boolean
   },
 ): Promise<SessionAttendanceResult> {
   const personId = input.registration.person ? String(input.registration.person) : null
@@ -141,6 +154,44 @@ async function recordSessionAttendance(
     const existingRow = existing.data?.[0]
     if (existingRow) {
       const occurredAt = new Date().toISOString()
+      // Staffed desk + outdoor/off-site session: a repeat scan of someone
+      // already in that session is the return action. The kiosk never does
+      // this (self-service repeat scans only report "already in session").
+      if (input.autoReturn && !checkoutAt && registrationId) {
+        try {
+          await directusFetch(event, '/items/attendance_session_checkouts', {
+            method: 'POST',
+            accessToken,
+            body: {
+              session: input.sessionId,
+              registration: registrationId,
+              checked_out_at: occurredAt,
+              recorded_by: input.recordedBy,
+            },
+          })
+          await logSessionAttendanceEvent(event, accessToken, {
+            ...logBase,
+            action: 'check_out',
+            occurredAt,
+            detail: {
+              trigger: 'repeat_scan_return',
+              session_checked_in_at: existingRow.recorded_at,
+            },
+          })
+          return {
+            recorded: true,
+            already: true,
+            recordedAt: existingRow.recorded_at ?? null,
+            afterCheckout: true,
+            checkoutAt: occurredAt,
+            returned: true,
+            returnedAt: occurredAt,
+          }
+        } catch {
+          // A concurrent return already created the row; fall through to the
+          // normal duplicate-scan disposition below.
+        }
+      }
       await logSessionAttendanceEvent(event, accessToken, {
         ...logBase,
         action: checkoutAt ? 'check_in_after_checkout' : 'check_in_duplicate',
@@ -156,6 +207,8 @@ async function recordSessionAttendance(
         recordedAt: existingRow.recorded_at ?? null,
         afterCheckout: Boolean(checkoutAt),
         checkoutAt,
+        returned: false,
+        returnedAt: null,
       }
     }
     const recordedAt = new Date().toISOString()
@@ -183,6 +236,8 @@ async function recordSessionAttendance(
       recordedAt,
       afterCheckout: Boolean(checkoutAt),
       checkoutAt,
+      returned: false,
+      returnedAt: null,
     }
   } catch {
     return {
@@ -191,6 +246,8 @@ async function recordSessionAttendance(
       recordedAt: null,
       afterCheckout: false,
       checkoutAt: null,
+      returned: false,
+      returnedAt: null,
     }
   }
 }
@@ -326,6 +383,7 @@ export default defineEventHandler(async (event) => {
   // check-in (or an already-attended replay), never for a refused one.
   const sessionId = typeof body.session_id === 'string' ? body.session_id.trim() : ''
   let sessionName: string | null = null
+  let sessionRequiresCheckout = false
   if (sessionId !== '') {
     const sessionRow = await readEventSession(event, id, sessionId)
     if (!sessionRow) {
@@ -336,6 +394,7 @@ export default defineEventHandler(async (event) => {
       })
     }
     sessionName = sessionRow.session_name
+    sessionRequiresCheckout = sessionRow.requires_checkout === true
   }
   const recordSession = async (): Promise<SessionAttendanceResult> => {
     if (sessionId === '') {
@@ -345,6 +404,8 @@ export default defineEventHandler(async (event) => {
         recordedAt: null,
         afterCheckout: false,
         checkoutAt: null,
+        returned: false,
+        returnedAt: null,
       }
     }
     return recordSessionAttendance(event, {
@@ -355,6 +416,8 @@ export default defineEventHandler(async (event) => {
         ? null
         : ((scope as { session?: { user?: { id?: string } } }).session?.user?.id ?? null),
       source: device ? 'kiosk' : 'staff',
+      autoReturn:
+        !device && String(body.mode ?? '') !== 'kiosk' && sessionRequiresCheckout,
     })
   }
   // Residential events: the room travels with the check-in result so the
