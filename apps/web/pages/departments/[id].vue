@@ -682,9 +682,17 @@ function formatDate(value: string | null | undefined): string {
  * leader_person (the patch route validates scope and stamps the audit). ---- */
 const canUpdate = computed(() => permissions.can(COLLECTIONS.departments, 'update'))
 const leaderDraft = ref<string | null>(department.value?.leader_person ?? null)
+const leaderActing = ref(department.value?.leader_acting === true)
+watch(
+  () => department.value?.leader_acting,
+  (value: boolean | undefined) => {
+    leaderActing.value = value === true
+  },
+)
 const leaderError = ref('')
 const leaderSaved = ref('')
 const leaderPending = ref(false)
+const leaderActingSaving = ref(false)
 const leaderOptions = ref<Array<{ label: string; value: string }>>([
   ...(department.value?.leader_person && department.value?.leader_name
     ? [
@@ -734,12 +742,33 @@ async function saveLeader(personId: string | null): Promise<void> {
   leaderSaved.value = ''
   if (!personId || personId === (department.value?.leader_person ?? null)) return
   try {
-    await api.patch(`/api/departments/${departmentId}`, { leader_person: personId })
+    await api.patch(`/api/departments/${departmentId}`, {
+      leader_person: personId,
+      leader_acting: leaderActing.value,
+    })
     leaderSaved.value = 'Leader updated.'
     await refresh()
   } catch (cause) {
     leaderError.value =
       (cause as { message?: string }).message ?? 'Could not update the leader'
+  }
+}
+async function saveLeaderActing(value: unknown): Promise<void> {
+  const next = Boolean(value)
+  leaderError.value = ''
+  leaderSaved.value = ''
+  if (!department.value?.leader_person) return
+  leaderActingSaving.value = true
+  try {
+    await api.patch(`/api/departments/${departmentId}`, { leader_acting: next })
+    leaderActing.value = next
+    leaderSaved.value = next ? 'Marked as acting leader.' : 'Acting flag cleared.'
+    await refresh()
+  } catch (cause) {
+    leaderError.value =
+      (cause as { message?: string }).message ?? 'Could not update the leader'
+  } finally {
+    leaderActingSaving.value = false
   }
 }
 </script>
@@ -829,6 +858,13 @@ async function saveLeader(personId: string | null): Promise<void> {
                         @update:search-term="searchLeader"
                         @update:model-value="saveLeader"
                       />
+                      <UCheckbox
+                        v-if="department.leader_person"
+                        :model-value="leaderActing"
+                        :disabled="leaderActingSaving"
+                        label="Acting in this office"
+                        @update:model-value="saveLeaderActing"
+                      />
                       <span v-if="leaderError" class="text-xs text-red-600">{{
                         leaderError
                       }}</span>
@@ -837,7 +873,18 @@ async function saveLeader(personId: string | null): Promise<void> {
                       }}</span>
                     </div>
                   </template>
-                  <template v-else>{{ department.leader_name || '—' }}</template>
+                  <template v-else>
+                    {{ department.leader_name || '—' }}
+                    <UBadge
+                      v-if="department.leader_acting"
+                      color="warning"
+                      variant="subtle"
+                      size="xs"
+                      class="ml-1"
+                    >
+                      Acting
+                    </UBadge>
+                  </template>
                 </dd>
               </div>
               <div class="flex justify-between gap-4">

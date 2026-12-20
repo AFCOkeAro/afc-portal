@@ -313,6 +313,7 @@ const SESSION_TYPE_OPTIONS = [
   'prayer_session',
   'keynote',
   'movie',
+  'meal',
   'other',
 ].map((value) => ({ label: value.replace(/_/g, ' '), value }))
 

@@ -128,6 +128,7 @@ export const departmentGroupPatchSchema = z.object({
   description: z.string().trim().max(2000).nullable().optional(),
   status: z.enum(['active', 'inactive']).optional(),
   leader_person: uuidSchema.nullable().optional(),
+  leader_acting: z.boolean().optional(),
   funds_enabled: z.boolean().optional(),
 })
 export type DepartmentGroupPatch = z.infer<typeof departmentGroupPatchSchema>

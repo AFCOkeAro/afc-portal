@@ -34,6 +34,8 @@ export interface Branch {
   area: string | null
   type_label: 'FFC' | 'AFWC' | null
   pastor: string | null
+  /** True when the linked Branch Pastor is acting in the office. */
+  pastor_acting?: boolean
   map_pin: Record<string, unknown> | null
   outdoor_photo: string | null
   year_founded: number | null
@@ -53,6 +55,8 @@ export interface Area {
   name: string
   code: string
   overseer: string | null
+  /** True when the linked Area Overseer is acting in the office. */
+  overseer_acting?: boolean
   address: string | null
   outdoor_photo: string | null
   status: 'active' | 'inactive'
@@ -66,6 +70,8 @@ export interface Zone {
   name: string
   code: string
   leader: string | null
+  /** True when the linked Zonal Pastor/Leader is acting in the office. */
+  leader_acting?: boolean
   address: string | null
   outdoor_photo: string | null
   year_started: number | null
@@ -238,6 +244,8 @@ export interface Department {
   /** Area scope (AFC-593, migration 0027). Set for area-level rows incl. Groups 1-4. */
   area: string | null
   leader_person: string | null
+  /** True when the linked Department/Group Leader is acting in the office. */
+  leader_acting?: boolean
   description: string | null
   status: 'active' | 'inactive'
   funds_enabled?: boolean
@@ -533,6 +541,7 @@ export type AttendanceSessionType =
   | 'prayer_room'
   | 'bible_study'
   | 'conference_centre'
+  | 'meal'
 
 export interface AttendanceSession {
   id: string

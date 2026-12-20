@@ -461,26 +461,32 @@ function branchPhoneMatchKey(value: unknown): string {
 }
 
 /**
- * Who gets a copy of a branch submission: the branch pastor, the zone leader,
- * the active branch contact (phone match when no pastor is linked), active or
- * acting zone/branch youth officers, and Telegram-linked zone-scope staff.
+ * Who gets a copy of a branch submission: the branch pastor (or acting
+ * pastor), the zone leader, the active branch contact (phone match when no
+ * pastor is linked), and Telegram-linked zone-scope staff. Youth officers are
+ * included ONLY when the caller asks for the youth audience (youth monthly
+ * reports/reminders) — weekly attendance and general branch reports must not
+ * be sent to youth officers who do not own that task.
  */
 export async function loadBranchSubmissionAudience(
   event: H3Event,
   token: string,
   branchId: string,
+  options: { includeYouthOfficers?: boolean } = {},
 ): Promise<BranchSubmissionAudience> {
+  const includeYouthOfficers = options.includeYouthOfficers === true
   const branchRes = await directusFetch<{
     data: {
       id: string
       name?: string | null
       zone?: string | null
       pastor?: string | null
+      pastor_acting?: boolean | null
       phone?: string | null
     } | null
   }>(event, `/items/branches/${branchId}`, {
     accessToken: token,
-    query: { fields: 'id,name,zone,pastor,phone' },
+    query: { fields: 'id,name,zone,pastor,pastor_acting,phone' },
   }).catch(() => ({ data: null }))
   const branch = branchRes.data
   if (!branch)
@@ -489,16 +495,22 @@ export async function loadBranchSubmissionAudience(
   const [zoneRes, officersRes, contactRes] = await Promise.all([
     zoneId
       ? directusFetch<{
-          data: { id: string; name?: string | null; leader?: string | null } | null
+          data: {
+            id: string
+            name?: string | null
+            leader?: string | null
+            leader_acting?: boolean | null
+          } | null
         }>(event, `/items/zones/${zoneId}`, {
           accessToken: token,
-          query: { fields: 'id,name,leader' },
+          query: { fields: 'id,name,leader,leader_acting' },
         }).catch(() => ({ data: null }))
       : Promise.resolve({
           data: null as {
             id: string
             name?: string | null
             leader?: string | null
+            leader_acting?: boolean | null
           } | null,
         }),
     directusFetch<{
@@ -546,12 +558,20 @@ export async function loadBranchSubmissionAudience(
   const personIds = new Set<string>()
   const roleByPerson = new Map<string, string>()
   if (branch.pastor) {
-    personIds.add(String(branch.pastor))
-    roleByPerson.set(String(branch.pastor), 'Branch pastor')
+    const id = String(branch.pastor)
+    personIds.add(id)
+    roleByPerson.set(
+      id,
+      branch.pastor_acting === true ? 'Acting branch pastor' : 'Branch pastor',
+    )
   }
   if (zoneRes.data?.leader) {
-    personIds.add(String(zoneRes.data.leader))
-    roleByPerson.set(String(zoneRes.data.leader), 'Zone leader')
+    const id = String(zoneRes.data.leader)
+    personIds.add(id)
+    roleByPerson.set(
+      id,
+      zoneRes.data.leader_acting === true ? 'Acting zone leader' : 'Zone leader',
+    )
   }
   if (!branch.pastor && branchPhoneMatchKey(branch.phone)) {
     const contact = (contactRes.data ?? []).find(
@@ -563,8 +583,10 @@ export async function loadBranchSubmissionAudience(
       if (!roleByPerson.has(id)) roleByPerson.set(id, 'Branch contact')
     }
   }
+  const officerPersonIds = new Set<string>()
   for (const officer of officersRes.data ?? []) {
-    if (!officer.person) continue
+    if (officer.person) officerPersonIds.add(String(officer.person))
+    if (!includeYouthOfficers || !officer.person) continue
     if (
       officer.scope_level === 'zone' &&
       zoneId &&
@@ -638,6 +660,13 @@ export async function loadBranchSubmissionAudience(
       if (recipient.source !== 'profile') continue
       if (!recipient.branchIds || !recipient.branchIds.includes(branchId)) continue
       if (!/\(Zone\)$/.test(recipient.scopeLabel)) continue
+      if (
+        !includeYouthOfficers &&
+        recipient.personId &&
+        officerPersonIds.has(String(recipient.personId))
+      ) {
+        continue
+      }
       chatIds.add(recipient.chatId)
     }
   }
@@ -650,7 +679,7 @@ export async function loadBranchSubmissionAudience(
   }
 }
 
-/** Best-effort Telegram copy to the branch pastor and zonal leaders. */
+/** Best-effort Telegram/email copy to the branch pastor and zonal leaders. */
 export async function notifyBranchSubmission(
   event: H3Event,
   input: {
@@ -658,12 +687,16 @@ export async function notifyBranchSubmission(
     title: string
     lines?: string[]
     path: string
+    /** Include branch/zone youth officers (only for youth reports/reminders). */
+    includeYouthOfficers?: boolean
   },
 ): Promise<number> {
   try {
     const token = await telegramBotServerToken(event)
     if (!token) return 0
-    const audience = await loadBranchSubmissionAudience(event, token, input.branchId)
+    const audience = await loadBranchSubmissionAudience(event, token, input.branchId, {
+      includeYouthOfficers: input.includeYouthOfficers === true,
+    })
     let sent = 0
     if (audience.chatIds.length > 0) {
       const contactLines = audience.contacts.map(
@@ -713,7 +746,7 @@ export async function notifyBranchSubmission(
 /**
  * Best-effort notification for a new private speaker registration.
  * Branch programmes use the same audience as other branch submissions
- * (pastor, zone leader, branch contact, youth officers, zone staff) with
+ * (pastor, zone leader, branch contact, zone staff; no youth officers) with
  * the email fallback. Area-wide programmes (no branch) notify event
  * collaborators holding the speakers area; if none are assigned, Telegram
  * profiles with area-wide scope (branchIds === null) are notified.

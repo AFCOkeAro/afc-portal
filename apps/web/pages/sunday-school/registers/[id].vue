@@ -43,15 +43,19 @@ const {
 const detail = computed(() => register.value?.data ?? null)
 
 const presentMap = ref<Record<string, boolean>>({})
-let presentSeeded = false
-watch(detail, (value: RegisterDetail | null) => {
-  if (value && !presentSeeded) {
-    presentSeeded = true
+// Always mirror the latest server marks when the register detail refreshes
+// (teacher save, attendance save, Telegram-marked attendance). Seeding only
+// once left the ticks stale until a full page reload.
+watch(
+  detail,
+  (value: RegisterDetail | null) => {
+    if (!value) return
     const map: Record<string, boolean> = {}
     for (const student of value.students) map[student.id] = student.present
     presentMap.value = map
-  }
-})
+  },
+  { immediate: true },
+)
 
 const checkedCount = computed(
   () => Object.values(presentMap.value).filter(Boolean).length,

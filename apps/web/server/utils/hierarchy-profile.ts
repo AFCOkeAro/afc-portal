@@ -120,6 +120,13 @@ export interface HierarchyProfile {
   unitAreaId: string | null
   unitZoneId: string | null
   unitBranchId: string | null
+  /** Configured leader pointer for this unit (area overseer / zonal pastor / branch pastor). */
+  leadership: {
+    roleLabel: string
+    personId: string | null
+    personName: string | null
+    acting: boolean
+  }
   overview: {
     branches: number
     fullyFormed: number
@@ -322,6 +329,7 @@ export async function buildHierarchyProfile(
   let history: string | null = null
   let frontagePhoto: string | null
   let branchIds: string[]
+  let leadership: HierarchyProfile['leadership']
 
   if (kind === 'branch') {
     const rows = await readAll<Record<string, unknown>>(event, scope, 'branches', {
@@ -335,6 +343,7 @@ export async function buildHierarchyProfile(
         'zone',
         'area',
         'pastor',
+        'pastor_acting',
         'address',
         'city',
         'state',
@@ -361,6 +370,13 @@ export async function buildHierarchyProfile(
     unitBranchId = String(row.id)
     unitZoneId = row.zone ? String(row.zone) : null
     unitAreaId = row.area ? String(row.area) : null
+    const branchActing = row.pastor_acting === true
+    leadership = {
+      roleLabel: branchActing ? 'Acting Branch Pastor' : 'Branch Pastor',
+      personId: row.pastor ? String(row.pastor) : null,
+      personName: null,
+      acting: branchActing,
+    }
     if (row.pastor) {
       try {
         const pastor = await listItems<{ first_name: string; last_name: string }>(
@@ -374,9 +390,11 @@ export async function buildHierarchyProfile(
           },
         )
         const p = pastor.data[0]
-        rootSubtitle = p
-          ? `Branch Pastor: ${`${p.first_name ?? ''} ${p.last_name ?? ''}`.trim()}`
+        const name = p
+          ? `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || null
           : null
+        leadership.personName = name
+        rootSubtitle = name ? `${leadership.roleLabel}: ${name}` : null
       } catch {
         rootSubtitle = null
       }
@@ -389,6 +407,7 @@ export async function buildHierarchyProfile(
         'name',
         'code',
         'leader',
+        'leader_acting',
         'address',
         'area',
         'year_started',
@@ -422,6 +441,13 @@ export async function buildHierarchyProfile(
       fields: ['id', 'name'],
     })
     branchIds = children.map((b) => String(b.id))
+    const zoneActing = row.leader_acting === true
+    leadership = {
+      roleLabel: zoneActing ? 'Acting Zonal Pastor' : 'Zonal Pastor',
+      personId: row.leader ? String(row.leader) : null,
+      personName: null,
+      acting: zoneActing,
+    }
     if (row.leader) {
       try {
         const pastor = await listItems<{ first_name: string; last_name: string }>(
@@ -435,9 +461,11 @@ export async function buildHierarchyProfile(
           },
         )
         const p = pastor.data[0]
-        rootSubtitle = p
-          ? `Zonal Pastor: ${`${p.first_name ?? ''} ${p.last_name ?? ''}`.trim()}`
+        const name = p
+          ? `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || null
           : null
+        leadership.personName = name
+        rootSubtitle = name ? `${leadership.roleLabel}: ${name}` : null
       } catch {
         rootSubtitle = null
       }
@@ -453,7 +481,16 @@ export async function buildHierarchyProfile(
     }
     const rows = await readAll<Record<string, unknown>>(event, scope, 'areas', {
       filter: { id: { _eq: id } },
-      fields: ['id', 'name', 'code', 'overseer', 'address', 'outdoor_photo', 'status'],
+      fields: [
+        'id',
+        'name',
+        'code',
+        'overseer',
+        'overseer_acting',
+        'address',
+        'outdoor_photo',
+        'status',
+      ],
     })
     const row = rows[0]
     if (!row) {
@@ -472,6 +509,13 @@ export async function buildHierarchyProfile(
       fields: ['id', 'name'],
     })
     branchIds = children.map((b) => String(b.id))
+    const areaActing = row.overseer_acting === true
+    leadership = {
+      roleLabel: areaActing ? 'Acting Area Overseer' : 'Area Overseer',
+      personId: row.overseer ? String(row.overseer) : null,
+      personName: null,
+      acting: areaActing,
+    }
     if (row.overseer) {
       try {
         const overseer = await listItems<{ first_name: string; last_name: string }>(
@@ -485,9 +529,11 @@ export async function buildHierarchyProfile(
           },
         )
         const p = overseer.data[0]
-        rootSubtitle = p
-          ? `Area Overseer: ${`${p.first_name ?? ''} ${p.last_name ?? ''}`.trim()}`
+        const name = p
+          ? `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || null
           : null
+        leadership.personName = name
+        rootSubtitle = name ? `${leadership.roleLabel}: ${name}` : null
       } catch {
         rootSubtitle = null
       }
@@ -1360,6 +1406,7 @@ export async function buildHierarchyProfile(
     name: rootName,
     subtitle: rootSubtitle,
     code: rootCode,
+    leadership,
     year: effYear,
     priorYear: effPriorYear,
     from: windowFrom,

@@ -9,7 +9,7 @@
  * (session_activities, 0050). Scope is enforced server-side on every
  * route; the UI only hides what the capability list already denies.
  */
-import { SESSION_ACTIVITY_TYPES } from '@afc/shared'
+import { COLLECTIONS, SESSION_ACTIVITY_TYPES } from '@afc/shared'
 
 interface Props {
   eventId: string
@@ -19,6 +19,10 @@ interface Props {
 const props = defineProps<Props>()
 
 const api = useApi()
+const permissions = usePermissions()
+const canOpenRoster = computed(() =>
+  permissions.can(COLLECTIONS.attendanceSessions, 'read'),
+)
 
 interface ScheduleSession {
   id: string
@@ -76,6 +80,7 @@ const SESSION_TYPE_OPTIONS = [
   'prayer_session',
   'keynote',
   'movie',
+  'meal',
   'sunday_service',
   'midweek',
   'camp',
@@ -96,6 +101,7 @@ const SESSION_TYPE_LABELS: Record<string, string> = {
   prayer_session: 'Prayer session',
   keynote: 'Keynote',
   movie: 'Movie',
+  meal: 'Meal (breakfast / lunch / dinner)',
   sunday_service: 'Sunday service',
   midweek: 'Midweek',
   camp: 'Camp',
@@ -817,6 +823,16 @@ onMounted(() => {
               <td class="px-3 py-2">{{ session.venue || '—' }}</td>
               <td class="px-3 py-2">{{ sessionSpeakerNames(session) || '—' }}</td>
               <td v-if="props.canEdit" class="whitespace-nowrap px-3 py-2 text-right">
+                <UButton
+                  v-if="canOpenRoster"
+                  :to="`/attendance/${session.id}`"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-list-checks"
+                  label="Roster"
+                  class="mr-1"
+                />
                 <UButton
                   size="xs"
                   color="neutral"

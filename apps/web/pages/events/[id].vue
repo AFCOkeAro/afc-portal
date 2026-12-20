@@ -6395,6 +6395,19 @@ watch(
                     class="w-full"
                   />
                 </UFormField>
+                <UButton
+                  v-if="
+                    checkinSession !== 'arrival' &&
+                    permissions.can(COLLECTIONS.attendanceSessions, 'read')
+                  "
+                  :to="`/attendance/${checkinSession}`"
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-list-checks"
+                  label="Session roster"
+                  class="mb-0.5"
+                />
                 <div class="pb-0.5 text-right">
                   <p class="text-2xl font-bold tabular-nums">
                     {{ event.attended_count }}
