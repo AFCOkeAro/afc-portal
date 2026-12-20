@@ -1,4 +1,62 @@
-/** Shared accommodation room eligibility and age-band helpers (AFC-1476). */
+/** Shared accommodation room eligibility and canonical age-band helpers (AFC-1476). */
+
+/** Canonical church age bands shared by every portal surface. */
+export const AGE_GROUP_VALUES = ['child', 'teen', 'youth', 'adult', 'unknown'] as const
+export type AgeGroup = (typeof AGE_GROUP_VALUES)[number]
+export const AGE_GROUP_LABELS: Record<AgeGroup, string> = {
+  child: 'Child',
+  teen: 'Teen',
+  youth: 'Youth',
+  adult: 'Adult',
+  unknown: 'Unknown',
+}
+
+/** Whole years of age at `at` from an ISO date of birth; null when invalid. */
+export function ageInYearsFromDob(
+  dateOfBirth: unknown,
+  at: string | Date = new Date(),
+): number | null {
+  if (typeof dateOfBirth !== 'string' || dateOfBirth.trim() === '') return null
+  const born = Date.parse(`${dateOfBirth.trim()}T00:00:00Z`)
+  const when = at instanceof Date ? at : new Date(at)
+  if (Number.isNaN(born) || Number.isNaN(when.getTime())) return null
+  const bornDate = new Date(born)
+  let age = when.getUTCFullYear() - bornDate.getUTCFullYear()
+  const birthday = new Date(born)
+  birthday.setUTCFullYear(when.getUTCFullYear())
+  if (birthday.getTime() > when.getTime()) age -= 1
+  return age >= 0 && age <= 120 ? age : null
+}
+
+/** Official church age bands: child <13, teen 13–17, youth 18–35, adult 36+. */
+export function ageGroupFromAge(age: number | null | undefined): AgeGroup {
+  if (age === null || age === undefined || !Number.isFinite(age)) return 'unknown'
+  if (age < 13) return 'child'
+  if (age < 18) return 'teen'
+  if (age <= 35) return 'youth'
+  return 'adult'
+}
+
+/** Age group derived from an ISO date of birth, or null when no valid DOB. */
+export function ageGroupFromDob(
+  dateOfBirth: unknown,
+  at: string | Date = new Date(),
+): AgeGroup | null {
+  const age = ageInYearsFromDob(dateOfBirth, at)
+  return age === null ? null : ageGroupFromAge(age)
+}
+
+/** Derived age group when DOB is present, else the stored value (fallback). */
+export function effectiveAgeGroup(
+  dateOfBirth: unknown,
+  storedAgeGroup: unknown,
+  at: string | Date = new Date(),
+): string {
+  const derived = ageGroupFromDob(dateOfBirth, at)
+  if (derived !== null) return derived
+  const stored = String(storedAgeGroup ?? 'unknown')
+  return (AGE_GROUP_VALUES as readonly string[]).includes(stored) ? stored : 'unknown'
+}
 export const ROOM_GENDERS = ['male', 'female', 'mixed'] as const
 export const ROOM_AGE_GROUPS = ['child', 'teen', 'youth', 'adult', 'mixed'] as const
 export const ROOM_REGISTRATION_TYPES = [
@@ -28,43 +86,6 @@ export interface RoomPersonShape {
   date_of_birth?: string | null
   participant_category?: string | null
   extra_categories?: unknown
-}
-
-/** Whole years of age at `at` from an ISO date of birth; null when invalid. */
-export function ageInYearsFromDob(
-  dateOfBirth: unknown,
-  at: string | Date = new Date(),
-): number | null {
-  if (typeof dateOfBirth !== 'string' || dateOfBirth.trim() === '') return null
-  const born = Date.parse(`${dateOfBirth.trim()}T00:00:00Z`)
-  const when = at instanceof Date ? at : new Date(at)
-  if (Number.isNaN(born) || Number.isNaN(when.getTime())) return null
-  const bornDate = new Date(born)
-  let age = when.getUTCFullYear() - bornDate.getUTCFullYear()
-  const birthday = new Date(born)
-  birthday.setUTCFullYear(when.getUTCFullYear())
-  if (birthday.getTime() > when.getTime()) age -= 1
-  return age >= 0 && age <= 120 ? age : null
-}
-
-/** Official church age bands: child <13, teen 13–17, youth 18–35, adult 36+. */
-export function ageGroupFromAge(age: number | null | undefined): string {
-  if (age === null || age === undefined || !Number.isFinite(age)) return 'unknown'
-  if (age < 13) return 'child'
-  if (age < 18) return 'teen'
-  if (age <= 35) return 'youth'
-  return 'adult'
-}
-
-export function effectiveAgeGroup(
-  dateOfBirth: unknown,
-  storedAgeGroup: unknown,
-  at: string | Date = new Date(),
-): string {
-  const age = ageInYearsFromDob(dateOfBirth, at)
-  if (age !== null) return ageGroupFromAge(age)
-  const stored = String(storedAgeGroup ?? 'unknown')
-  return (ROOM_AGE_GROUPS as readonly string[]).includes(stored) ? stored : 'unknown'
 }
 
 function categoryList(value: unknown): string[] {

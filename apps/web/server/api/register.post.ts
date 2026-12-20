@@ -665,9 +665,30 @@ export default defineEventHandler(async (event) => {
   const whatsappEnv = resolveWhatsappEnv(useRuntimeConfig(event))
   const templateRef = await readTicketWhatsappTemplate(event, serverToken)
   const preliminaryRecipient = resolveTicketWhatsappRecipient(form, null)
-  let personConsent = identityPid
-    ? await readPersonWhatsappConsent(event, serverToken, identityPid)
-    : null
+  // The event form's opt-in checkbox must land on the linked person too. The
+  // WordPress membership step writes a consent row before the event step, but
+  // the portal's own /register path and the existing-member (409) path do not,
+  // so previously a ticked box on those paths still skipped with no_consent.
+  // Only a true opt-in writes here; an unchecked box never withdraws an older
+  // grant recorded elsewhere.
+  let peopleConsentFailed = false
+  if (identityPid && form.consent_whatsapp === true) {
+    const branchId =
+      typeof form.branch === 'string' && BRANCH_UUID.test(form.branch)
+        ? form.branch
+        : null
+    peopleConsentFailed = !(await writePersonWhatsappConsent(
+      event,
+      serverToken,
+      identityPid,
+      preliminaryRecipient.isMinor,
+      branchId,
+    ))
+  }
+  let personConsent =
+    identityPid && !peopleConsentFailed
+      ? await readPersonWhatsappConsent(event, serverToken, identityPid)
+      : null
   if (!identityPid && preliminaryRecipient.phone) {
     // Event-only registration: record the public opt-in/refusal against the
     // contact hash, then read it back. A failed write fails closed (no send).
@@ -737,6 +758,7 @@ export default defineEventHandler(async (event) => {
     logComms: whatsappEnv
       ? { serverToken, messageRef: TICKET_WHATSAPP_TEMPLATE_KEY, eventId: form.event }
       : undefined,
+    serverToken: whatsappEnv ? serverToken : undefined,
   })
 
   return { ...created, confirmation, identity: summarizeIdentity(identity) }
@@ -1492,6 +1514,40 @@ async function readContactWhatsappConsent(
     }
   } catch {
     return null
+  }
+}
+
+/**
+ * Record the event form's explicit WhatsApp opt-in against the linked person.
+ * Mirrors the membership form's basis (guardian for minors, explicit opt-in
+ * otherwise) so the latest consent record the ticket leg reads is the answer
+ * the registrant just gave. Failure fails closed (caller skips the send).
+ */
+async function writePersonWhatsappConsent(
+  event: H3Event,
+  serverToken: string,
+  personId: string,
+  minor: boolean,
+  branchId: string | null,
+): Promise<boolean> {
+  try {
+    await directusFetch(event, '/items/consent_records', {
+      method: 'POST',
+      accessToken: serverToken,
+      body: {
+        person: personId,
+        channel: 'whatsapp',
+        granted: true,
+        consent_type: 'channel',
+        basis: minor ? 'guardian' : 'explicit_opt_in',
+        method: 'digital',
+        captured_at: new Date().toISOString(),
+        ...(branchId ? { branch: branchId } : {}),
+      },
+    })
+    return true
+  } catch {
+    return false
   }
 }
 

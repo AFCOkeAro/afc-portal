@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { registrationFormSchema } from '@afc/shared'
+import { ageGroupFromDob, registrationFormSchema } from '@afc/shared'
 import type { BranchSummary } from '~/types/portal'
 
 /**
@@ -30,10 +30,10 @@ const formError = ref('')
 const fieldErrors = ref<Record<string, string>>({})
 
 const ageOptions = [
-  { label: 'Adult', value: 'adult' },
-  { label: 'Youth', value: 'youth' },
-  { label: 'Teen', value: 'teen' },
-  { label: 'Child', value: 'child' },
+  { label: 'Adult (36+)', value: 'adult' },
+  { label: 'Youth (18–35)', value: 'youth' },
+  { label: 'Teen (13–17)', value: 'teen' },
+  { label: 'Child (under 13)', value: 'child' },
   { label: 'Unknown', value: 'unknown' },
 ]
 
@@ -48,6 +48,7 @@ function empty() {
     registrant_last_name: '',
     email: '',
     phone: '',
+    date_of_birth: '',
     age_group: 'unknown',
     branch: '',
     guardian_name: '',
@@ -62,6 +63,12 @@ function empty() {
 }
 
 const form = reactive(empty())
+const derivedAgeGroup = computed<string | null>(() =>
+  ageGroupFromDob((form as { date_of_birth?: string }).date_of_birth ?? ''),
+)
+watch(derivedAgeGroup, (derived: string | null) => {
+  if (derived) form.age_group = derived
+})
 
 watch(
   () => props.open,
@@ -87,6 +94,8 @@ async function submit(): Promise<void> {
     registrant_last_name: form.registrant_last_name.trim(),
     email: form.email.trim() || undefined,
     phone: form.phone.trim() || undefined,
+    date_of_birth:
+      (form as { date_of_birth?: string }).date_of_birth?.trim() || undefined,
     age_group: form.age_group,
     branch: form.branch || undefined,
     guardian_name: form.guardian_name.trim() || undefined,
@@ -168,6 +177,13 @@ async function submit(): Promise<void> {
         </div>
 
         <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField
+            label="Date of birth"
+            hint="Age group is calculated from this date when given."
+            :error="fieldErrors.date_of_birth"
+          >
+            <UInput v-model="form.date_of_birth" type="date" class="w-full" />
+          </UFormField>
           <UFormField label="Age group" :error="fieldErrors.age_group">
             <USelect v-model="form.age_group" :items="ageOptions" class="w-full" />
           </UFormField>

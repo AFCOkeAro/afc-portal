@@ -109,6 +109,7 @@ const fieldOptions = [
 ]
 const personStatusOptions = [
   'active',
+  'retired',
   'archived',
   'deceased',
   'left',

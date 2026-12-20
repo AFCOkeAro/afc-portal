@@ -24,9 +24,8 @@
  * enforced by the Directus policy.
  */
 import { z } from 'zod'
+import { AGE_GROUP_VALUES, ageGroupFromDob } from '../accommodation'
 import { dateSchema, emailSchema, optionalNote, phoneSchema } from './common'
-
-const AGE_GROUPS = ['adult', 'youth', 'teen', 'child', 'unknown'] as const
 
 /** Age groups that cannot register without a guardian (data-model §3.2).
  * Youth is NOT listed: a youth band plus a DOB under 18 still travels the
@@ -51,7 +50,7 @@ export const registrationFormSchema = z
     date_of_birth: dateSchema
       .optional()
       .transform((value) => (value === '' ? undefined : value)),
-    age_group: z.enum(AGE_GROUPS).default('unknown'),
+    age_group: z.enum(AGE_GROUP_VALUES).default('unknown'),
     branch: z.string().trim().max(36).optional(),
 
     guardian_name: z.string().trim().max(200).optional(),
@@ -85,8 +84,10 @@ export const registrationFormSchema = z
       .optional(),
   })
   .superRefine((form, ctx) => {
+    const derivedGroup = ageGroupFromDob(form.date_of_birth)
+    const effectiveGroup = derivedGroup ?? form.age_group
     const isMinorByGroup = (MINOR_AGE_GROUPS as readonly string[]).includes(
-      form.age_group,
+      effectiveGroup,
     )
     const isMinorByDate = isMinorByAge(form.date_of_birth)
     // F5 (AFC-512): unknown age band defaults to the guardian path. An
@@ -94,15 +95,18 @@ export const registrationFormSchema = z
     // for consent purposes -- the draft confirmation must carry an
     // age-band reality check rather than assuming adult.
     const isUnknownWithoutAdultProof =
-      form.age_group === 'unknown' && (form.date_of_birth === undefined || isMinorByDate)
+      effectiveGroup === 'unknown' && (form.date_of_birth === undefined || isMinorByDate)
 
-    // A declared child age group plus an adult DOB is a contradiction, and a
-    // contradiction here decides whether consent was collected. Refuse it
-    // rather than guess which of the two the registrant meant. Youth is
-    // exempt: its band spans the 18th birthday, so a youth-band + under-18
-    // DOB is consistent (both say minor) and must travel the guardian path
-    // instead of failing here.
-    if (form.age_group === 'child' && form.date_of_birth && !isMinorByDate) {
+    // Date of birth is the source of truth for every age band. A stated band
+    // that disagrees with the DOB is refused rather than stored wrong; the
+    // browser and staff forms derive the selection from DOB so normal use
+    // cannot hit this, while an API caller cannot smuggle a 36-year-old in as
+    // Youth or a 27-year-old in as Adult.
+    if (
+      derivedGroup !== null &&
+      form.age_group !== 'unknown' &&
+      form.age_group !== derivedGroup
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['age_group'],
@@ -142,13 +146,17 @@ export const registrationFormSchema = z
       Boolean(form.allergies) ||
       Boolean(form.emergency_contact_name) ||
       Boolean(form.emergency_contact_phone)
-    if (hasChildDetail && form.age_group === 'unknown') {
+    if (hasChildDetail && effectiveGroup === 'unknown') {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['age_group'],
         message: 'State the age group when giving medical or emergency details',
       })
     }
+  })
+  .transform((form) => {
+    const derived = ageGroupFromDob(form.date_of_birth)
+    return derived === null ? form : { ...form, age_group: derived }
   })
 
 export type RegistrationForm = z.infer<typeof registrationFormSchema>

@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import {
+  ageGroupFromAge,
   canonicalPhoneDigits,
   diffProfileSnapshot,
   normalizePhoneE164,
@@ -245,12 +246,6 @@ function statusForAge(age: number): 'child' | 'youth' | 'member' {
   if (age < 13) return 'child'
   if (age < 18) return 'youth'
   return 'member'
-}
-
-function ageGroupForAge(age: number): 'child' | 'teen' | 'youth' {
-  if (age < 13) return 'child'
-  if (age < 18) return 'teen'
-  return 'youth'
 }
 
 function splitName(value: string): { first: string; last: string } {
@@ -1259,7 +1254,7 @@ export default defineEventHandler(async (event) => {
         existing: true,
         password_verified: passwordVerified,
         identity_token_verified: tokenVerified,
-        age_group: ageGroupForAge(age),
+        age_group: ageGroupFromAge(age),
         account_created: account.created,
         account_exists: account.exists,
         password_link_sent: account.password_link_sent ?? false,
@@ -1387,7 +1382,7 @@ export default defineEventHandler(async (event) => {
         tv: true,
       }),
       existing: false,
-      age_group: ageGroupForAge(age),
+      age_group: ageGroupFromAge(age),
       account_created: account.created,
       account_exists: account.exists,
       password_link_sent: account.password_link_sent ?? false,
