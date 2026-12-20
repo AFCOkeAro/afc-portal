@@ -58,6 +58,12 @@ interface DoneResult {
   count?: number
   /** Session this check-in was assigned to (kiosk session picker). */
   sessionName?: string | null
+  /** True when the same person was already in that session. */
+  sessionAlready?: boolean
+  /** Time the session attendance was first recorded (or attempt logged). */
+  sessionTime?: string | null
+  /** A post-return re-scan was recorded for the audit trail. */
+  sessionAfterCheckout?: boolean
   branchName?: string | null
   teamName?: string | null
   categoryName?: string | null
@@ -718,6 +724,12 @@ async function goConfirm(): Promise<void> {
         previewAlready.value = preview.already
         previewAccommodation.value = preview.accommodation_needed
         if (preview.accommodation_needed === true) accommodationNeeded.value = true
+        // Repeat scan: the event check-in already exists, so skip the confirm
+        // tap and go straight to the session list to record the session.
+        if (preview.already && pickableSessions.value.length > 0) {
+          stage.value = 'session'
+          return
+        }
       }
     } catch {
       // Offline / lookup failure: fall back to the explicit accommodation prompt.
@@ -776,7 +788,15 @@ function refusalFor(code: string, serverName: string): DoneResult {
 async function postCheckIn(query: CheckInQuery): Promise<{
   data: Record<string, unknown>
   already: boolean
-  session?: { id: string; name: string | null; recorded: boolean } | null
+  session?: {
+    id: string
+    name: string | null
+    recorded: boolean
+    already?: boolean
+    recordedAt?: string | null
+    afterCheckout?: boolean
+    checkoutAt?: string | null
+  } | null
 }> {
   // $fetch, not the shared useApi wrapper: the kiosk must branch on the
   // server's terminal code (checkin_child, …), which lives nested at
@@ -806,7 +826,15 @@ async function postCheckIn(query: CheckInQuery): Promise<{
     data?: Record<string, unknown>
     meta?: {
       already?: boolean
-      session?: { id: string; name: string | null; recorded: boolean } | null
+      session?: {
+        id: string
+        name: string | null
+        recorded: boolean
+        already?: boolean
+        recordedAt?: string | null
+        afterCheckout?: boolean
+        checkoutAt?: string | null
+      } | null
     }
     statusMessage?: string
     message?: string
@@ -926,6 +954,11 @@ async function confirmCheckIn(override?: CheckInQuery): Promise<void> {
         typeof data.participant_category === 'string' ? data.participant_category : null,
       at,
       sessionName: session?.name ?? null,
+      sessionAlready: session?.already === true,
+      sessionTime: session?.recordedAt
+        ? new Date(session.recordedAt).toLocaleTimeString()
+        : null,
+      sessionAfterCheckout: session?.afterCheckout === true,
       room:
         rawRoom && typeof rawRoom.name === 'string'
           ? {
@@ -1395,6 +1428,9 @@ function handleOnline(): void {
     <!-- Session pick: every self check-in lands on a session. -->
     <section v-else-if="stage === 'session'" class="kiosk__body" aria-live="polite">
       <p class="kiosk__big">Which session are you attending?</p>
+      <p v-if="previewAlready" class="kiosk__muted">
+        You are already checked in — choose your session and we will add you to it.
+      </p>
       <p class="kiosk__muted">
         {{
           sessionsLookahead
@@ -1487,11 +1523,29 @@ function handleOnline(): void {
 
       <template v-else-if="result?.kind === 'already'">
         <div class="kiosk__state kiosk__state--ok">
-          <h2><span aria-hidden="true">✓ </span>Already checked in</h2>
+          <h2 v-if="result.sessionAlready">
+            <span aria-hidden="true">✓ </span>Already in this session
+          </h2>
+          <h2 v-else><span aria-hidden="true">✓ </span>Already checked in</h2>
           <p>
             <strong>{{ result.name }}</strong>
           </p>
-          <p>You are checked in. You do not need to do anything else.</p>
+          <p v-if="result.sessionAlready">
+            You are already in <strong>{{ result.sessionName }}</strong
+            >. No duplicate attendance was recorded.
+          </p>
+          <p v-else>You are checked in. You do not need to do anything else.</p>
+          <p v-if="!result.sessionAlready && result.sessionName">
+            Session <strong>{{ result.sessionName }}</strong> checked in<template
+              v-if="result.sessionTime"
+            >
+              at <strong>{{ result.sessionTime }}</strong></template
+            >.
+          </p>
+          <p v-if="result.sessionAfterCheckout" class="kiosk__muted">
+            A return was already recorded for this session; this scan was logged for the
+            welcome desk.
+          </p>
           <p v-if="result.room">
             Room <strong>{{ result.room.name }}</strong>
             <span v-if="result.room.room_code"> ({{ result.room.room_code }})</span>
@@ -1516,7 +1570,7 @@ function handleOnline(): void {
         <NuxtLink :to="badgeLink()" class="kiosk__btn kiosk__btn--ghost">
           Open the badge print page instead
         </NuxtLink>
-        <p class="kiosk__muted">
+        <p v-if="!result.sessionName" class="kiosk__muted">
           Nothing was changed the second time. This is one check-in, seen twice.
         </p>
       </template>
