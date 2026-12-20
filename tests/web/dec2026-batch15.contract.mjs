@@ -115,7 +115,7 @@ describe('configurable Branch / Zone / Area leadership roles (0238)', () => {
     assert.match(migration, /WHERE key = 'welfare'/)
   })
 
-  it('ship assignment APIs with scope checks and Youth Officials validation', () => {
+  it('ship assignment APIs with scope checks and Youth Officials sync', () => {
     const rolesGet = codeOf('apps/web/server/api/leadership/roles.get.ts')
     assert.match(rolesGet, /requireCan\(scope, 'branches', 'read'\)/)
     assert.match(rolesGet, /requireCan\(scope, 'zones', 'read'\)/)
@@ -125,12 +125,13 @@ describe('configurable Branch / Zone / Area leadership roles (0238)', () => {
     assert.match(rolesPost, /requireCan\(scope, 'leadership_appointments', 'create'\)/)
     assert.match(rolesPost, /requireCan\(scope, 'leadership_appointments', 'update'\)/)
     assert.match(rolesPost, /resolveLeadershipScope/)
-    assert.match(rolesPost, /assertYouthLeaderCandidate/)
+    assert.match(rolesPost, /syncYouthLeaderRole/)
+    assert.match(rolesPost, /extra_scopes/)
     assert.match(rolesPost, /YOUTH_LEADER_POSITION_KEY/)
     const helper = codeOf('apps/web/server/utils/leadership-roles.ts')
     assert.match(helper, /YOUTH_LEADER_OFFICER_ROLES = \['youth_leader', 'youth_head'\]/)
     assert.match(helper, /'\/items\/youth_officers'/)
-    assert.match(helper, /youth_officer_required/)
+    assert.match(helper, /is_zone_officer === true/)
     assert.match(helper, /acting: appointment\?\.acting === true/)
   })
 
@@ -162,7 +163,7 @@ describe('configurable Branch / Zone / Area leadership roles (0238)', () => {
     assert.match(view, /Leadership roles/)
     assert.match(view, /\/api\/leadership\/roles/)
     assert.match(view, /\/api\/leadership\/positions/)
-    assert.match(view, /Chosen from Youth Officials/)
+    assert.match(view, /Syncs to Youth Officials when changed/)
     assert.match(view, /Manage roles/)
     assert.match(view, /Acting in this office/)
     assert.match(view, /Save role/)

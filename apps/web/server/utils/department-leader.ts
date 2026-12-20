@@ -8,6 +8,7 @@
  */
 import type { H3Event } from 'h3'
 import { createItem, listItems, updateItem, type PortalScope } from './portal'
+import { syncLeadershipFromDepartment } from './leadership-sync'
 
 export async function syncDepartmentLeader(
   event: H3Event,
@@ -42,7 +43,10 @@ export async function syncDepartmentLeader(
       })
     }
   }
-  if (!personId) return
+  if (!personId) {
+    await syncLeadershipFromDepartment(event, scope, departmentId, null).catch(() => {})
+    return
+  }
   const existing = await listItems<Record<string, unknown>>(
     event,
     scope,
@@ -80,4 +84,5 @@ export async function syncDepartmentLeader(
       zone: placement.zone,
     })
   }
+  await syncLeadershipFromDepartment(event, scope, departmentId, personId).catch(() => {})
 }

@@ -1,16 +1,19 @@
 <script setup lang="ts">
+import { COLLECTIONS } from '@afc/shared'
 import type { BscDetail } from '~/server/api/bscs/[id].get'
 
 /**
  * Bible Study Centre profile: real data from /api/bscs/:id (replaces the
  * AFC-461b stub that resolved BSC ids against /api/branches and always
  * missed). Fail-closed 404 for missing/out-of-scope; fetch errors render,
- * never blank.
+ * never blank. Leaders may come from any branch in the zone; staff with
+ * update permission can change the linked leader here.
  */
 definePageMeta({ middleware: 'staff' })
 
 const route = useRoute()
 const api = useApi()
+const permissions = usePermissions()
 const id = String(route.params.id)
 
 const {
@@ -19,6 +22,50 @@ const {
   error: loadError,
   refresh,
 } = await useAsyncData(`bsc-${id}`, () => api.get<BscDetail>(`/api/bscs/${id}`))
+
+const canEdit = computed(() => permissions.can(COLLECTIONS.bibleStudyCentres, 'update'))
+const showEdit = ref(false)
+const editSaving = ref(false)
+const editError = ref('')
+const editLeader = ref('')
+const editAddress = ref('')
+const {
+  personOptions: leaderOptions,
+  personPending: leaderPending,
+  onPersonSearch: onLeaderSearch,
+} = usePersonSearch()
+const leaderItems = computed(() => {
+  const items = [...leaderOptions.value]
+  const currentId = data.value?.leader ?? null
+  const currentName = data.value?.leader_name ?? null
+  if (currentId && currentName && !items.some((item) => item.value === currentId)) {
+    items.unshift({ label: currentName, value: currentId })
+  }
+  return items
+})
+function openEdit(): void {
+  editLeader.value = data.value?.leader ?? ''
+  editAddress.value = data.value?.address ?? ''
+  editError.value = ''
+  showEdit.value = true
+}
+async function saveEdit(): Promise<void> {
+  editSaving.value = true
+  editError.value = ''
+  try {
+    await api.patch(`/api/bscs/${id}`, {
+      leader: editLeader.value || null,
+      address: editAddress.value.trim() || null,
+    })
+    showEdit.value = false
+    await refresh()
+  } catch (cause) {
+    editError.value =
+      cause instanceof Error ? cause.message : 'Could not update the centre leader'
+  } finally {
+    editSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -59,6 +106,14 @@ const {
     <template v-else-if="data">
       <PageHeader :title="data.name" :description="`${data.code} · Bible Study Centre`">
         <template #actions>
+          <UButton
+            v-if="canEdit"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-pencil"
+            label="Edit leader"
+            @click="openEdit"
+          />
           <UBadge
             :color="data.status === 'active' ? 'success' : 'neutral'"
             variant="subtle"
@@ -110,7 +165,7 @@ const {
             </div>
             <div>
               <dt class="text-gray-500">Address</dt>
-              <dd>{{ data.address ?? data.location ?? 'No address on file' }}</dd>
+              <dd>{{ data.address || 'No address on file' }}</dd>
             </div>
           </dl>
         </UCard>
@@ -122,6 +177,57 @@ const {
           </p>
         </UCard>
       </div>
+
+      <UModal
+        v-model:open="showEdit"
+        title="Edit Bible Study Centre leader"
+        :dismissible="false"
+      >
+        <template #body>
+          <UAlert
+            v-if="editError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not update the centre"
+            :description="editError"
+          />
+          <UFormField label="Leader">
+            <EntitySelect
+              v-model="editLeader"
+              :items="leaderItems"
+              server-search
+              :loading="leaderPending"
+              placeholder="Type a name to search…"
+              class="w-full"
+              @update:search-term="onLeaderSearch"
+            />
+          </UFormField>
+          <p class="mt-2 text-xs text-gray-500">
+            The leader may belong to any branch in the zone. Leaving the person empty
+            clears the linked leader.
+          </p>
+          <UFormField label="Address" class="mt-3">
+            <UInput v-model="editAddress" class="w-full" />
+          </UFormField>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showEdit = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save centre"
+              :loading="editSaving"
+              @click="saveEdit"
+            />
+          </div>
+        </template>
+      </UModal>
     </template>
 
     <EmptyState

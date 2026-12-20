@@ -859,6 +859,7 @@ const canRegistrations = computed(() => permissions.can(COLLECTIONS.events, 'rea
 const canFollowUps = computed(() => permissions.can(COLLECTIONS.visitors, 'read'))
 const canWelfare = computed(() => permissions.can(COLLECTIONS.welfareCases, 'read'))
 const canLeadership = computed(() => permissions.can(COLLECTIONS.departments, 'read'))
+const leadershipRoles = computed(() => person.value?.leadership_roles ?? [])
 const canComms = computed(() => permissions.can(COLLECTIONS.communications, 'read'))
 
 interface PersonCommRow {
@@ -1893,41 +1894,96 @@ async function setPersonStatus(status: string): Promise<void> {
               </CollapsibleCard>
             </section>
 
-            <section v-if="canLeadership" id="leadership" class="scroll-mt-28">
-              <CollapsibleCard :empty="person.departments.length === 0">
+            <section
+              v-if="
+                canLeadership ||
+                leadershipRoles.length > 0 ||
+                person.departments.length > 0
+              "
+              id="leadership"
+              class="scroll-mt-28"
+            >
+              <CollapsibleCard
+                :empty="leadershipRoles.length === 0 && person.departments.length === 0"
+              >
                 <template #header>
                   <div class="flex items-center justify-between">
                     <h2 class="text-base font-semibold" tabindex="-1">Leadership</h2>
                     <span class="text-xs text-gray-500 dark:text-gray-400">
-                      {{ person.departments.length }} assignment{{
-                        person.departments.length === 1 ? '' : 's'
+                      {{ leadershipRoles.length + person.departments.length }} role{{
+                        leadershipRoles.length + person.departments.length === 1
+                          ? ''
+                          : 's'
                       }}
                     </span>
                   </div>
                 </template>
                 <EmptyState
-                  v-if="person.departments.length === 0"
-                  title="No department assignments"
-                  description="Department membership for this person will appear here. Gated on departments:read so volunteers never see it."
+                  v-if="leadershipRoles.length === 0 && person.departments.length === 0"
+                  title="No leadership roles recorded"
+                  description="Branch, zone, area, Bible Study Centre, conference centre and department roles for this person will appear here."
                 />
-                <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <li
-                    v-for="membership in person.departments"
-                    :key="membership.id"
-                    class="flex items-center justify-between gap-3 py-2"
-                  >
-                    <NuxtLink
-                      :to="`/departments/${membership.id}`"
-                      class="text-sm font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                <div v-else class="space-y-4">
+                  <div v-if="leadershipRoles.length > 0">
+                    <p
+                      class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
                     >
-                      {{ membership.name }}
-                    </NuxtLink>
-                    <span class="text-xs capitalize text-gray-500 dark:text-gray-400">
-                      {{ membership.role }} ·
-                      {{ departmentScopeLabel(membership) }}
-                    </span>
-                  </li>
-                </ul>
+                      Church leadership
+                    </p>
+                    <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+                      <li
+                        v-for="role in leadershipRoles"
+                        :key="role.key"
+                        class="flex flex-wrap items-center justify-between gap-2 py-2"
+                      >
+                        <NuxtLink
+                          :to="role.href"
+                          class="text-sm font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                        >
+                          {{ role.label }}
+                        </NuxtLink>
+                        <span
+                          class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400"
+                        >
+                          {{ role.scope_name }}
+                          <UBadge
+                            v-if="role.acting"
+                            color="warning"
+                            variant="subtle"
+                            size="xs"
+                          >
+                            Acting
+                          </UBadge>
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+                  <div v-if="person.departments.length > 0">
+                    <p
+                      class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                    >
+                      Department roles
+                    </p>
+                    <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+                      <li
+                        v-for="membership in person.departments"
+                        :key="membership.id"
+                        class="flex items-center justify-between gap-3 py-2"
+                      >
+                        <NuxtLink
+                          :to="`/departments/${membership.id}`"
+                          class="text-sm font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                        >
+                          {{ membership.name }}
+                        </NuxtLink>
+                        <span class="text-xs capitalize text-gray-500 dark:text-gray-400">
+                          {{ membership.role || 'No role' }} ·
+                          {{ departmentScopeLabel(membership) }}
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
               </CollapsibleCard>
             </section>
 

@@ -40,6 +40,16 @@ export const leadershipRoleAssignmentSchema = z.object({
   /** Null clears the current holder for this office at this scope. */
   person: uuidSchema.nullable(),
   acting: z.boolean().optional(),
+  /** Same office/person also applied at related scopes (e.g. branch -> zone/area). */
+  extra_scopes: z
+    .array(
+      z.object({
+        scope_type: leadershipScopeTypeSchema,
+        scope_id: uuidSchema,
+      }),
+    )
+    .max(12)
+    .optional(),
 })
 
 export const leadershipPositionCreateSchema = z.object({
@@ -64,3 +74,21 @@ export const leadershipPositionPatchSchema = z.object({
 export type LeadershipRoleAssignment = z.infer<typeof leadershipRoleAssignmentSchema>
 export type LeadershipPositionCreate = z.infer<typeof leadershipPositionCreateSchema>
 export type LeadershipPositionPatch = z.infer<typeof leadershipPositionPatchSchema>
+
+/** Conference centre leader/contact detail edits (Dec 2026). */
+export const conferenceCentrePatchSchema = z.object({
+  leader: uuidSchema.nullable().optional(),
+  avs_coordinator: uuidSchema.nullable().optional(),
+  elementary_superintendent: uuidSchema.nullable().optional(),
+  address: z.string().trim().max(500).nullable().optional(),
+  location: z.string().trim().max(2000).nullable().optional(),
+  year_started: z.number().int().min(1900).max(2100).nullable().optional(),
+})
+export type ConferenceCentrePatch = z.infer<typeof conferenceCentrePatchSchema>
+
+/** Bible Study Centre leader/address edits (Dec 2026). */
+export const bscPatchSchema = z.object({
+  leader: uuidSchema.nullable().optional(),
+  address: z.string().trim().max(500).nullable().optional(),
+})
+export type BscPatch = z.infer<typeof bscPatchSchema>
