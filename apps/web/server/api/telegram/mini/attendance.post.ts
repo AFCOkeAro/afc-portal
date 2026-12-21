@@ -1,6 +1,8 @@
 import { z } from 'zod'
+import { formatFriendlyDate } from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
 import { notifyBranchSubmission } from '../../../utils/telegram-notify'
+import { legacyHeadcounts } from '../../../utils/attendance-weekly'
 import {
   miniBranchInScope,
   resolveTelegramMiniAccess,
@@ -35,6 +37,17 @@ const schema = z.object({
   other_count: countField,
   special_note: z.string().trim().max(500).optional(),
   extended_sunday_school: z.boolean().optional(),
+  rows: z
+    .array(
+      z.object({
+        category: z.string().trim().min(1).max(80),
+        label: z.string().trim().max(160).nullable().optional(),
+        male: countField,
+        female: countField,
+      }),
+    )
+    .max(100)
+    .optional(),
   newcomer_entries: z
     .array(
       z.object({
@@ -155,7 +168,49 @@ export default defineEventHandler(async (event) => {
   const women = Number(form.women ?? 0)
   const children = Number(form.children ?? 0)
   const devotional = form.service_key === 'devotional_adults'
-  const total = Number(form.total ?? men + women + children)
+  const inputRows =
+    form.rows && form.rows.length > 0
+      ? form.rows.map((row) => ({
+          category: row.category,
+          label: row.label ?? null,
+          male: row.male ?? null,
+          female: row.female ?? null,
+          total: null as number | null,
+        }))
+      : [
+          {
+            category: 'adults',
+            label: 'Adults',
+            male: form.men ?? null,
+            female: form.women ?? null,
+            total: null as number | null,
+          },
+          {
+            category: 'children',
+            label: 'Children',
+            male: null,
+            female: null,
+            total: form.children ?? null,
+          },
+        ]
+  const headcounts = legacyHeadcounts(form.service_key, inputRows)
+  const total =
+    form.rows && form.rows.length > 0
+      ? headcounts.headcount_total
+      : Number(form.total ?? men + women + children)
+  const rowSummaryLines = inputRows
+    .filter((row) => row.male != null || row.female != null || row.total != null)
+    .map((row) => {
+      const label = row.label ?? row.category
+      if (row.male != null || row.female != null) {
+        const male = Number(row.male ?? 0)
+        const female = Number(row.female ?? 0)
+        return `• ${label}: Male ${male} · Female ${female} · Total ${male + female}`
+      }
+      return `• ${label}: Total ${Number(row.total ?? 0)}`
+    })
+  const totalMale = inputRows.reduce((sum, row) => sum + Number(row.male ?? 0), 0)
+  const totalFemale = inputRows.reduce((sum, row) => sum + Number(row.female ?? 0), 0)
   try {
     if (devotional && form.newcomer_entries && form.newcomer_entries.length > 0) {
       for (const entry of form.newcomer_entries) {
@@ -305,9 +360,16 @@ export default defineEventHandler(async (event) => {
       requires_checkout: false,
       recorded_at: now,
       recorded_by: access.userId,
-      headcount_men: form.men ?? null,
-      headcount_women: form.women ?? null,
-      headcount_children: form.children ?? null,
+      headcount_men:
+        form.rows && form.rows.length > 0 ? headcounts.headcount_men : (form.men ?? null),
+      headcount_women:
+        form.rows && form.rows.length > 0
+          ? headcounts.headcount_women
+          : (form.women ?? null),
+      headcount_children:
+        form.rows && form.rows.length > 0
+          ? headcounts.headcount_children
+          : (form.children ?? null),
       headcount_total: total,
     }
     let sessionId = existingSessions.data?.[0]?.id
@@ -349,11 +411,10 @@ export default defineEventHandler(async (event) => {
         sex: string | null
       }>,
     }))
+    // Match on the table's unique key (session, category, sex); the label
+    // can be refreshed on the existing row without violating uniqueness.
     const oldByKey = new Map(
-      oldCounts.data.map((row) => [
-        `${row.category}|${row.category_other_label ?? ''}|${row.sex ?? ''}`,
-        String(row.id),
-      ]),
+      oldCounts.data.map((row) => [`${row.category}|${row.sex ?? ''}`, String(row.id)]),
     )
     const submittedKeys = new Set<string>()
     const upsertCount = async (
@@ -362,14 +423,14 @@ export default defineEventHandler(async (event) => {
       count: number,
       label: string | null = null,
     ) => {
-      const key = `${category}|${label ?? ''}|${sex}`
+      const key = `${category}|${sex}`
       submittedKeys.add(key)
       const existingId = oldByKey.get(key)
       if (existingId) {
         await directusFetch(event, `/items/attendance_counts/${existingId}`, {
           method: 'PATCH',
           accessToken: token,
-          body: { count },
+          body: { count, category_other_label: label },
         })
       } else {
         await directusFetch(event, '/items/attendance_counts', {
@@ -387,9 +448,20 @@ export default defineEventHandler(async (event) => {
         })
       }
     }
-    await upsertCount('adults', 'male', men)
-    await upsertCount('adults', 'female', women)
-    await upsertCount('children', 'unspecified', children)
+    if (form.rows && form.rows.length > 0) {
+      for (const row of form.rows) {
+        if (row.male != null) {
+          await upsertCount(row.category, 'male', Number(row.male), row.label ?? null)
+        }
+        if (row.female != null) {
+          await upsertCount(row.category, 'female', Number(row.female), row.label ?? null)
+        }
+      }
+    } else {
+      await upsertCount('adults', 'male', men)
+      await upsertCount('adults', 'female', women)
+      await upsertCount('children', 'unspecified', children)
+    }
     if (devotional) {
       await upsertCount('newcomers', 'unspecified', newcomers)
     }
@@ -413,9 +485,10 @@ export default defineEventHandler(async (event) => {
       branchId: form.branch,
       title: `${cfg.label} attendance submitted from Telegram`,
       lines: [
-        `Date: ${form.service_date}`,
+        `Date: ${formatFriendlyDate(form.service_date)}`,
         `Service: ${cfg.sessionName}`,
-        `Total attendance: ${total}`,
+        ...rowSummaryLines,
+        `Total attendance: ${total} (Male ${totalMale} · Female ${totalFemale})`,
         ...(devotional
           ? [`Newcomers: ${newcomers}`, `Blessings: ${blessingsTotal}`]
           : []),

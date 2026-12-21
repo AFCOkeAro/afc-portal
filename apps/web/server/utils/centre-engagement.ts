@@ -402,7 +402,11 @@ export async function buildConferenceCentreEngagement(
     // best effort
   }
   for (const date of new Set([...legacyByDate.keys(), ...visitorByDate.keys()])) {
-    const amount = Math.max(legacyByDate.get(date) ?? 0, visitorByDate.get(date) ?? 0)
+    // Official mark comes from the newcomer register when present; legacy
+    // manual sheet counts are only a fallback for older records.
+    const registered = visitorByDate.get(date) ?? 0
+    const amount =
+      registered > 0 ? registered : Math.max(legacyByDate.get(date) ?? 0, registered)
     for (let i = 0; i < amount; i += 1) newcomerDates.push(date)
   }
   if (newcomerDates.length === 0 && branchIds.length > 0) {

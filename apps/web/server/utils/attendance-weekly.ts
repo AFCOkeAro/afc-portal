@@ -354,16 +354,47 @@ export function legacyHeadcounts(
       headcount_children: null,
     }
   }
+  if (serviceKey === 'prayer_room') {
+    const hasSplit = rows.some((r) => r.male != null || r.female != null)
+    return {
+      headcount_total: total,
+      headcount_men: hasSplit ? sumField(rows, 'male') : null,
+      headcount_women: hasSplit ? sumField(rows, 'female') : null,
+      headcount_children: null,
+    }
+  }
+  if (serviceKey === 'youth') {
+    const youth = byCategory('youth')
+    const adults = byCategory('adults')
+    const children = byCategory('children')
+    const menRows = [...youth, ...adults]
+    return {
+      headcount_total: total,
+      headcount_men: menRows.some((r) => r.male != null)
+        ? sumField(menRows, 'male')
+        : null,
+      headcount_women: menRows.some((r) => r.female != null)
+        ? sumField(menRows, 'female')
+        : null,
+      headcount_children: children.length
+        ? children.reduce((sum, r) => sum + (weeklyRowTotal(r) ?? 0), 0)
+        : null,
+    }
+  }
   if (serviceKey === 'bible_study' || serviceKey === 'special') {
     const adults = byCategory('adults')
     const children = byCategory('children')
+    const teachers = byCategory('teachers')
+    void teachers
     return {
       headcount_total: total,
       headcount_men: adults.some((r) => r.male != null) ? sumField(adults, 'male') : null,
       headcount_women: adults.some((r) => r.female != null)
         ? sumField(adults, 'female')
         : null,
-      headcount_children: children.length ? sumField(children, 'total') : null,
+      headcount_children: children.length
+        ? children.reduce((sum, r) => sum + (weeklyRowTotal(r) ?? 0), 0)
+        : null,
     }
   }
   const adults = byCategory('adults')

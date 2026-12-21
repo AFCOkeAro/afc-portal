@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 import { directusFetch } from '../../utils/directus'
 import { directusAdminToken } from '../../utils/directus-admin'
 import { notifyBranchSubmission } from '../../utils/telegram-notify'
-import { projectReminderOccurrences } from '@afc/shared'
+import { formatFriendlyDate, projectReminderOccurrences } from '@afc/shared'
 import {
   loadCalendarReminderExceptions,
   loadCalendarReminderRows,
@@ -159,7 +159,7 @@ export default defineEventHandler(async (event) => {
         kind: 'attendance',
         title: 'Reminder: weekly attendance due',
         lines: [
-          `Sunday attendance for ${sunday} has not been submitted.`,
+          `Sunday attendance for ${formatFriendlyDate(sunday)} has not been submitted.`,
           'Please record all services, blessings and newcomers.',
         ],
         path: `/attendance/weekly?branch=${branch.id}&date=${sunday}&kind=sunday`,
@@ -283,6 +283,7 @@ export default defineEventHandler(async (event) => {
           ? `Reminder: ${String(row.title)} — ${occurrence.label}`
           : `Reminder: ${String(row.title)}`,
         lines: [
+          `Date: ${formatFriendlyDate(date)}`,
           ...(occurrence?.start_time ? [`Time: ${occurrence.start_time}`] : []),
           ...(occurrence?.location ? [`Location: ${occurrence.location}`] : []),
           row.notes && String(row.notes).trim() !== ''

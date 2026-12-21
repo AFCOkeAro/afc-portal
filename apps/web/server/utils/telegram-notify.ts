@@ -7,6 +7,7 @@ import {
   telegramBotServerToken,
   telegramSiteUrl,
 } from './telegram-bot'
+import { formatFriendlyDateTime } from '@afc/shared'
 
 /**
  * Immediate Telegram notifications (Dec 2026): new task assignments and
@@ -409,16 +410,7 @@ export async function notifyTelegramEventPublished(
       })
       .map((row) => String(row.id))
     if (departmentIds.length === 0) return 0
-    const when = input.startAt
-      ? new Date(input.startAt).toLocaleDateString('en-NG', {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-          timeZone: 'Africa/Lagos',
-        })
-      : ''
+    const when = input.startAt ? formatFriendlyDateTime(input.startAt) : ''
     return notifyTelegramDepartmentLeaders(event, {
       departmentIds,
       text: [

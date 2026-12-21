@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { formatFriendlyMonth } from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
 import { directusAdminToken } from '../../utils/directus-admin'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
@@ -256,7 +257,7 @@ export default defineEventHandler(async (event) => {
       includeYouthOfficers: true,
       title: 'Youth monthly report submitted',
       lines: [
-        `Month: ${form.report_month.slice(0, 7)}`,
+        `Month: ${formatFriendlyMonth(form.report_month)}`,
         `Youth attendance: ${form.youth_attendance_total}`,
         `Prayer attendance: ${form.prayer_attendance_total}`,
         `Souls won: ${form.souls_won}`,

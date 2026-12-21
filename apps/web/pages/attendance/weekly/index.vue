@@ -2,6 +2,7 @@
 import {
   CONFERENCE_ATTENDANCE_STATUSES,
   CONFERENCE_ATTENDANCE_STATUS_LABELS,
+  formatFriendlyDate,
 } from '@afc/shared'
 
 definePageMeta({ layout: 'public' })
@@ -60,6 +61,9 @@ interface LoadedSheet {
   special_note: string | null
   bible_study_submitted: boolean
   teachers_conference_submitted: boolean
+  teachers_conference_present?: number | null
+  teachers_conference_date?: string | null
+  teachers_conference_id?: string | null
   salvation: number | null
   sanctification: number | null
   baptism_holy_ghost: number | null
@@ -175,6 +179,9 @@ const specialProgram = ref('wedding')
 const specialNote = ref('')
 const bibleStudySubmitted = ref(false)
 const teachersConferenceSubmitted = ref(false)
+const teachersConferencePresent = ref<number | null>(null)
+const teachersConferenceDate = ref<string | null>(null)
+const teachersConferenceId = ref<string | null>(null)
 const blessings = ref({
   salvation: '',
   sanctification: '',
@@ -248,22 +255,30 @@ function defaultServices(k: string): ServiceState[] {
         held: true,
         is_special: true,
         special_note: '',
-        rows: [emptyRow('adults', 'Adults'), emptyRow('children', 'Children')],
+        rows: [emptyRow('adults', 'Adult'), emptyRow('children', 'Children')],
       },
     ]
   }
   const capability = (
     key: string,
     label: string,
-    childLabel = 'Children',
+    childLabelOrRows: string | SheetRow[] = 'Children',
   ): ServiceState => ({
     service_key: key,
     label,
     held: true,
     is_special: false,
     special_note: '',
-    rows: [emptyRow('adults', 'Adults'), emptyRow('children', childLabel)],
+    rows: Array.isArray(childLabelOrRows)
+      ? childLabelOrRows
+      : [emptyRow('adults', 'Adult'), emptyRow('children', childLabelOrRows)],
   })
+  const youthService = capability('youth', 'Young People Service', 'Youths')
+  youthService.rows = [
+    emptyRow('youth', 'Youth'),
+    emptyRow('children', 'Children'),
+    emptyRow('adults', 'Adult'),
+  ]
   return [
     {
       service_key: 'prayer_room',
@@ -286,10 +301,19 @@ function defaultServices(k: string): ServiceState[] {
         ),
       ],
     },
-    capability('elementary', 'Elementary Service'),
-    capability('devotional_adults', 'Adults Devotional Service'),
-    capability('youth', 'Young People Service', 'Youths'),
-    capability('revival', 'Evening Revival and Evangelistic Service', 'Children'),
+    capability('elementary', 'Elementary Service', [
+      emptyRow('children', 'Children'),
+      emptyRow('adults', 'Adults'),
+    ]),
+    capability('devotional_adults', 'Adults Devotional Service', [
+      emptyRow('adults', 'Adult'),
+      emptyRow('children', 'Children'),
+    ]),
+    youthService,
+    capability('revival', 'Evening Revival and Evangelistic Service', [
+      emptyRow('adults', 'Adult'),
+      emptyRow('children', 'Children'),
+    ]),
   ]
 }
 
@@ -420,8 +444,7 @@ const bibleSnapshot = ref('')
 const bibleDirty = ref(true)
 
 function formatSheetDate(value: string): string {
-  const d = new Date(`${value}T00:00:00`)
-  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString()
+  return formatFriendlyDate(value) || value
 }
 function previousWednesdayIso(fromIso: string): string {
   const d = new Date(`${fromIso}T12:00:00Z`)
@@ -434,11 +457,7 @@ function bibleDateForKind(): string {
     : previousWednesdayIso(serviceDate.value)
 }
 function bibleSectionRows(): SheetRow[] {
-  return [
-    emptyRow('teachers', 'Teachers'),
-    emptyRow('adults', 'Adults'),
-    emptyRow('children', 'Children'),
-  ]
+  return [emptyRow('adults', 'Adult'), emptyRow('children', 'Children')]
 }
 function defaultBibleSections(): BibleSection[] {
   return [
@@ -778,6 +797,9 @@ async function loadSheet(): Promise<void> {
   newcomers.value = []
   bibleStudySubmitted.value = false
   teachersConferenceSubmitted.value = false
+  teachersConferencePresent.value = null
+  teachersConferenceDate.value = null
+  teachersConferenceId.value = null
   blessings.value = {
     salvation: '',
     sanctification: '',
@@ -790,10 +812,24 @@ async function loadSheet(): Promise<void> {
   if (!branchId.value) return
   loadingSheet.value = true
   try {
-    const res = await api.get<{ data: LoadedSheet | null }>('/api/attendance/sheets', {
+    const res = await api.get<{
+      data: LoadedSheet | null
+      teacher_conference?: {
+        submitted: boolean
+        present_count: number
+        conference_date: string | null
+        conference_id: string | null
+      }
+    }>('/api/attendance/sheets', {
       query: { branch: branchId.value, date: serviceDate.value, kind: kind.value },
     })
     const sheet = res.data
+    if (res.teacher_conference) {
+      teachersConferenceSubmitted.value = res.teacher_conference.submitted
+      teachersConferencePresent.value = res.teacher_conference.present_count
+      teachersConferenceDate.value = res.teacher_conference.conference_date
+      teachersConferenceId.value = res.teacher_conference.conference_id
+    }
     if (sheet) {
       loadedSheetId.value = sheet.id
       if (sheet.ssClasses) ssClasses.value = sheet.ssClasses
@@ -802,6 +838,9 @@ async function loadSheet(): Promise<void> {
       services.value = defaultServices(kind.value)
       bibleStudySubmitted.value = sheet.bible_study_submitted === true
       teachersConferenceSubmitted.value = sheet.teachers_conference_submitted === true
+      teachersConferencePresent.value = sheet.teachers_conference_present ?? null
+      teachersConferenceDate.value = sheet.teachers_conference_date ?? null
+      teachersConferenceId.value = sheet.teachers_conference_id ?? null
       specialProgram.value = sheet.special_program ?? specialProgram.value
       specialNote.value = sheet.special_note ?? ''
       blessings.value = {
@@ -839,10 +878,11 @@ async function loadSheet(): Promise<void> {
           target.held = false
         }
         for (const savedRow of saved.rows) {
-          const row = target.rows.find(
-            (r: SheetRow) =>
-              r.category === savedRow.category && r.label === savedRow.label,
-          )
+          const row =
+            target.rows.find(
+              (r: SheetRow) =>
+                r.category === savedRow.category && r.label === savedRow.label,
+            ) ?? target.rows.find((r: SheetRow) => r.category === savedRow.category)
           if (row) {
             row.male = savedRow.male != null ? String(savedRow.male) : ''
             row.female = savedRow.female != null ? String(savedRow.female) : ''
@@ -931,9 +971,6 @@ async function saveSheet(): Promise<void> {
       special_program: kind.value === 'special' ? specialProgram.value : null,
       special_note: kind.value === 'special' ? specialNote.value || null : null,
       bible_study_submitted: bibleComplete.value,
-      teachers_conference_submitted: selectedIsConferenceBranch.value
-        ? teachersConferenceSubmitted.value
-        : false,
       blessings: {
         salvation: numOrNull(blessings.value.salvation),
         sanctification: numOrNull(blessings.value.sanctification),
@@ -1985,21 +2022,36 @@ watch(kind, async (next: SheetKind) => {
               Total newcomers this Sunday:
               <strong class="tabular-nums">{{ totalNewcomers }}</strong>
             </p>
-            <template v-if="selectedIsConferenceBranch">
-              <label class="flex items-center gap-2">
-                <UCheckbox
-                  v-model="teachersConferenceSubmitted"
-                  aria-label="Sunday School Teachers Conference submitted"
-                />
-                Sunday School Teachers Conference attendance submitted
-              </label>
+            <div
+              v-if="selectedIsConferenceBranch"
+              class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+            >
+              <p class="font-medium">Teacher’s Conference — official markers register</p>
               <p
-                v-if="!teachersConferenceSubmitted"
-                class="text-amber-600 dark:text-amber-400"
+                v-if="teachersConferenceSubmitted"
+                class="text-sm text-green-700 dark:text-green-300"
               >
-                Not yet — confirm the Teachers Conference record was submitted this week.
+                Recognised from the Teacher’s Conference register:
+                <strong>{{ teachersConferencePresent ?? 0 }}</strong> marked present
+                <span v-if="teachersConferenceDate">
+                  on {{ formatSheetDate(teachersConferenceDate) }}</span
+                >.
               </p>
-            </template>
+              <p v-else class="text-sm text-amber-600 dark:text-amber-400">
+                No Teacher’s Conference attendance marker found for this week. Mark the
+                individual teachers on the Teacher’s Conference register — the manual
+                attendance sheet no longer records this check.
+              </p>
+              <UButton
+                size="xs"
+                class="mt-2"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-users"
+                label="Open Teacher’s Conference register"
+                :to="`/sunday-school/teachers-conference?branch=${branchId}`"
+              />
+            </div>
             <p v-else class="text-xs text-gray-500">
               Sunday School Teachers Conference applies only at conference-centre
               branches, so it is not required here.

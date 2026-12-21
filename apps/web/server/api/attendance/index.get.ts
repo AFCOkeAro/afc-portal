@@ -20,6 +20,7 @@ const FIELDS = [
   'event',
   'session_date',
   'session_type',
+  'sheet_service_key',
   'service',
   'event',
   'session_name',
@@ -326,20 +327,87 @@ export default defineEventHandler(async (event) => {
   } catch {
     speakerSets = new Map<string, string[]>()
   }
-  const rows = result.data.map((row) => ({
-    ...row,
-    id: String(row.id),
-    branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
-    records_count: counts.get(String(row.id)) ?? 0,
-    split_total: splitTotals.get(String(row.id)) ?? null,
-    newcomers_count: newcomersBySession.get(String(row.id)) ?? 0,
-    blessings_count: blessingsBySession.get(String(row.id)) ?? 0,
-    conference_centres: row.branch ? (centresByBranch.get(String(row.branch)) ?? []) : [],
-    bsc_name: (row as { bsc?: string | null }).bsc
-      ? (bscNames.get(String((row as { bsc?: string | null }).bsc)) ?? null)
-      : null,
-    speakers: speakerSets.get(String(row.id)) ?? [],
-  }))
+  // Official newcomers come from the newcomer markers register (visitors bio
+  // records) for the branch/date; legacy manual attendance_counts remain a
+  // fallback for older sessions.
+  const registeredNewcomers = new Map<string, number>()
+  try {
+    const visitorBranches = [
+      ...new Set(
+        result.data
+          .map((row) => row.branch)
+          .filter((v): v is string => typeof v === 'string' && v.length > 0),
+      ),
+    ]
+    const visitorDates = [
+      ...new Set(
+        result.data
+          .map((row) => String(row.session_date ?? '').slice(0, 10))
+          .filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)),
+      ),
+    ]
+    if (visitorBranches.length > 0 && visitorDates.length > 0) {
+      const visitors = await listItems<{
+        branch?: string | null
+        visit_date?: string | null
+      }>(event, scope, 'visitors', {
+        filter: {
+          _and: [
+            { branch: { _in: visitorBranches } },
+            { visit_date: { _in: visitorDates } },
+            { event: { _null: true } },
+          ],
+        },
+        fields: ['branch', 'visit_date'],
+        limit: -1,
+      }).catch(() => ({
+        data: [] as Array<{ branch?: string | null; visit_date?: string | null }>,
+      }))
+      for (const visitor of visitors.data ?? []) {
+        if (!visitor.branch || !visitor.visit_date) continue
+        const key = `${String(visitor.branch)}|${String(visitor.visit_date).slice(0, 10)}`
+        registeredNewcomers.set(key, (registeredNewcomers.get(key) ?? 0) + 1)
+      }
+    }
+  } catch {
+    // Best-effort enrichment; legacy newcomer counts still show.
+  }
+
+  const rows = result.data.map((row) => {
+    const branchKey = row.branch ? String(row.branch) : ''
+    const dateKey = String(row.session_date ?? '').slice(0, 10)
+    const sessionTypeValue = String(row.session_type ?? '')
+    const serviceKeyValue = String(
+      (row as { sheet_service_key?: string | null }).sheet_service_key ?? '',
+    )
+    const newcomerEligible =
+      sessionTypeValue === 'devotional' ||
+      serviceKeyValue === 'devotional_adults' ||
+      sessionTypeValue === 'special' ||
+      serviceKeyValue === 'conf_conference' ||
+      /^conference/i.test(String(row.session_name ?? ''))
+    const registered =
+      newcomerEligible && branchKey
+        ? (registeredNewcomers.get(`${branchKey}|${dateKey}`) ?? 0)
+        : 0
+    const legacyNewcomers = newcomersBySession.get(String(row.id)) ?? 0
+    return {
+      ...row,
+      id: String(row.id),
+      branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
+      records_count: counts.get(String(row.id)) ?? 0,
+      split_total: splitTotals.get(String(row.id)) ?? null,
+      newcomers_count: registered > 0 ? registered : legacyNewcomers,
+      blessings_count: blessingsBySession.get(String(row.id)) ?? 0,
+      conference_centres: row.branch
+        ? (centresByBranch.get(String(row.branch)) ?? [])
+        : [],
+      bsc_name: (row as { bsc?: string | null }).bsc
+        ? (bscNames.get(String((row as { bsc?: string | null }).bsc)) ?? null)
+        : null,
+      speakers: speakerSets.get(String(row.id)) ?? [],
+    }
+  })
 
   return { data: rows, meta: result.meta, aggregates }
 })

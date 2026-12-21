@@ -14,7 +14,7 @@ definePageMeta({ middleware: 'staff' })
 const route = useRoute()
 const api = useApi()
 const permissions = usePermissions()
-const id = String(route.params.id)
+let id = String(route.params.id)
 
 const {
   data,
@@ -23,6 +23,14 @@ const {
   refresh,
 } = await useAsyncData(`conference-centre-${id}`, () =>
   api.get<ConferenceCentreDetail>(`/api/conference-centres/${id}`),
+)
+
+watch(
+  data,
+  (value: ConferenceCentreDetail | null | undefined) => {
+    if (value?.id) id = String(value.id)
+  },
+  { immediate: true },
 )
 
 const canEdit = computed(() => permissions.can(COLLECTIONS.conferenceCentres, 'update'))
@@ -241,16 +249,37 @@ async function saveEdit(): Promise<void> {
           <template #header><h2 class="font-semibold">Overview</h2></template>
           <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
             <div>
-              <dt class="text-gray-500">Branch</dt>
+              <dt class="text-gray-500">Main location</dt>
               <dd>
                 <NuxtLink
                   v-if="data.branch"
                   :to="`/branches/${data.branch}`"
                   class="text-primary-600 underline hover:text-primary-700"
                 >
-                  {{ data.branch_name ?? data.branch }}
+                  {{ data.main_location ?? data.branch_name ?? data.branch }}
                 </NuxtLink>
                 <span v-else class="text-gray-500">—</span>
+              </dd>
+            </div>
+            <div v-if="data.connected_branches.length > 0" class="col-span-2">
+              <dt class="text-gray-500">Branches under this conference centre</dt>
+              <dd class="mt-1 flex flex-wrap gap-2">
+                <NuxtLink
+                  v-for="branchRow in data.connected_branches"
+                  :key="branchRow.id"
+                  :to="`/branches/${branchRow.id}`"
+                  class="inline-flex items-center gap-1 rounded-full border border-gray-200 px-2 py-0.5 text-xs text-primary-700 dark:border-gray-700 dark:text-afc-300"
+                >
+                  {{ branchRow.name }}
+                  <UBadge
+                    v-if="branchRow.is_main"
+                    size="xs"
+                    color="success"
+                    variant="subtle"
+                  >
+                    main
+                  </UBadge>
+                </NuxtLink>
               </dd>
             </div>
             <div>

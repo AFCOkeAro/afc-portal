@@ -1,4 +1,4 @@
-import { attendanceSheetPutSchema } from '@afc/shared'
+import { attendanceSheetPutSchema, formatFriendlyDate } from '@afc/shared'
 import {
   assertWeeklyViewAccess,
   CONFERENCE_CENTRE_SERVICES,
@@ -111,7 +111,6 @@ export default defineEventHandler(async (event) => {
       source: access.via,
       submitted_by: access.via === 'staff' ? access.userId : null,
       bible_study_submitted: form.bible_study_submitted ?? false,
-      teachers_conference_submitted: form.teachers_conference_submitted ?? false,
       salvation: form.blessings?.salvation ?? null,
       sanctification: form.blessings?.sanctification ?? null,
       baptism_holy_ghost: form.blessings?.baptism_holy_ghost ?? null,
@@ -269,11 +268,11 @@ export default defineEventHandler(async (event) => {
           limit: -1,
         },
       })
+      // The table's unique key is (session, category, sex); the label is
+      // descriptive metadata, so match existing rows on category + sex and
+      // refresh the label instead of inserting a duplicate.
       const oldByKey = new Map(
-        oldCounts.data.map((c) => [
-          `${c.category}|${c.category_other_label ?? ''}|${c.sex ?? ''}`,
-          String(c.id),
-        ]),
+        oldCounts.data.map((c) => [`${c.category}|${c.sex ?? ''}`, String(c.id)]),
       )
       const submittedKeys = new Set<string>()
       if (service.held && !extendedSS) {
@@ -287,13 +286,13 @@ export default defineEventHandler(async (event) => {
             entries.push({ sex: 'unspecified', count: row.total })
           }
           for (const entry of entries) {
-            const key = `${row.category}|${row.label ?? ''}|${entry.sex}`
+            const key = `${row.category}|${entry.sex}`
             submittedKeys.add(key)
             const existingId = oldByKey.get(key)
             if (existingId) {
               await weeklyFetch(event, token, `/items/attendance_counts/${existingId}`, {
                 method: 'PATCH',
-                body: { count: entry.count },
+                body: { count: entry.count, category_other_label: row.label ?? null },
               })
             } else {
               await weeklyFetch(event, token, '/items/attendance_counts', {
@@ -539,7 +538,7 @@ export default defineEventHandler(async (event) => {
       branchId: form.branch,
       title: `${kindLabel} attendance submitted`,
       lines: [
-        `Date: ${form.service_date}`,
+        `Date: ${formatFriendlyDate(form.service_date)}`,
         `Total attendance: ${totalAttendance}`,
         `Blessings: ${blessingsTotal}`,
         `Newcomers: ${newcomersTotal}`,
