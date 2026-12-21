@@ -539,20 +539,28 @@ export async function loadBranchSubmissionAudience(
       const key = branchPhoneMatchKey(branch.phone)
       if (!key)
         return Promise.resolve({
-          data: [] as Array<{ id: string; phone?: string | null }>,
+          data: [] as Array<{
+            id: string
+            phone?: string | null
+            branch?: string | null
+          }>,
         })
-      return directusFetch<{ data: Array<{ id: string; phone?: string | null }> }>(
-        event,
-        '/items/people',
-        {
-          accessToken: token,
-          query: {
-            filter: { status: { _eq: 'active' }, phone: { _nnull: true } },
-            fields: 'id,phone',
-            limit: -1,
-          },
+      return directusFetch<{
+        data: Array<{ id: string; phone?: string | null; branch?: string | null }>
+      }>(event, '/items/people', {
+        accessToken: token,
+        query: {
+          filter: { status: { _eq: 'active' }, phone: { _nnull: true } },
+          fields: 'id,phone,branch',
+          limit: -1,
         },
-      ).catch(() => ({ data: [] as Array<{ id: string; phone?: string | null }> }))
+      }).catch(() => ({
+        data: [] as Array<{
+          id: string
+          phone?: string | null
+          branch?: string | null
+        }>,
+      }))
     })(),
   ])
   const personIds = new Set<string>()
@@ -574,11 +582,15 @@ export async function loadBranchSubmissionAudience(
     )
   }
   if (!branch.pastor && branchPhoneMatchKey(branch.phone)) {
-    const contact = (contactRes.data ?? []).find(
-      (row) => branchPhoneMatchKey(row.phone) === branchPhoneMatchKey(branch.phone),
+    const key = branchPhoneMatchKey(branch.phone)
+    const matches = (contactRes.data ?? []).filter(
+      (row) =>
+        branchPhoneMatchKey(row.phone) === key && String(row.branch ?? '') === branchId,
     )
-    if (contact?.id) {
-      const id = String(contact.id)
+    // Only an unambiguous same-branch phone match is treated as the branch
+    // contact; shared office numbers never fan out to unrelated members.
+    if (matches.length === 1 && matches[0]?.id) {
+      const id = String(matches[0].id)
       personIds.add(id)
       if (!roleByPerson.has(id)) roleByPerson.set(id, 'Branch contact')
     }

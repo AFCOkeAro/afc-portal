@@ -21,6 +21,25 @@ export const zoneLeadershipPatchSchema = z.object({
 export const branchLeadershipPatchSchema = z.object({
   pastor: uuidSchema.nullable().optional(),
   pastor_acting: z.boolean().optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  branch_type: z
+    .enum([
+      'full_fledged',
+      'semi_formed',
+      'afwc',
+      'worship_centre',
+      'main',
+      'satellite',
+      'other',
+    ])
+    .optional(),
+  type_label: z.enum(['FFC', 'AFWC']).nullable().optional(),
+  address: z.string().trim().max(500).nullable().optional(),
+  city: z.string().trim().max(120).nullable().optional(),
+  state: z.string().trim().max(120).nullable().optional(),
+  phone: z.string().trim().max(60).nullable().optional(),
+  email: z.string().trim().max(200).nullable().optional(),
+  year_founded: z.number().int().min(1800).max(2100).nullable().optional(),
 })
 
 export type AreaLeadershipPatch = z.infer<typeof areaLeadershipPatchSchema>

@@ -442,6 +442,13 @@ async function saveEditDept(): Promise<void> {
     editDeptError.value = 'Name the department.'
     return
   }
+  if (
+    editDeptForm.value.department_type === 'group' &&
+    editDeptForm.value.branch === ''
+  ) {
+    editDeptError.value = 'Groups are branch-based — choose a branch.'
+    return
+  }
   editDeptSaving.value = true
   try {
     await api.patch(`/api/departments/${departmentId}`, {
@@ -2047,18 +2054,29 @@ async function saveLeaderActing(value: unknown): Promise<void> {
             </UFormField>
             <UFormField
               label="Branch"
-              hint="Branch departments roll up into their zone and area automatically. Leave area-wide to span the area."
+              :required="editDeptForm.department_type === 'group'"
+              :hint="
+                editDeptForm.department_type === 'group'
+                  ? 'Groups are branch-based.'
+                  : 'Branch departments roll up into their zone and area automatically. Leave area-wide to span the area.'
+              "
             >
               <EntitySelect
                 v-model="editDeptForm.branch"
                 :items="editBranchOptions"
-                placeholder="Area-wide (no branch)"
+                :placeholder="
+                  editDeptForm.department_type === 'group'
+                    ? 'Select branch…'
+                    : 'Area-wide (no branch)'
+                "
                 class="w-full"
                 aria-label="Department branch"
               />
             </UFormField>
             <UFormField
-              v-if="editDeptForm.branch === ''"
+              v-if="
+                editDeptForm.department_type !== 'group' && editDeptForm.branch === ''
+              "
               label="Zone"
               hint="Zone placement spans this zone's branches. Leave as no zone for area-wide."
             >
@@ -2071,7 +2089,11 @@ async function saveLeaderActing(value: unknown): Promise<void> {
               />
             </UFormField>
             <UFormField
-              v-if="editDeptForm.branch === '' && editDeptForm.zone === ''"
+              v-if="
+                editDeptForm.department_type !== 'group' &&
+                editDeptForm.branch === '' &&
+                editDeptForm.zone === ''
+              "
               label="Area"
             >
               <EntitySelect

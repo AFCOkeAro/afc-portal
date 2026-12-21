@@ -51,6 +51,13 @@ interface MiniFeedbackEvent {
   branchName: string | null
   feedbackQuestions: MiniFeedbackQuestion[]
 }
+interface MiniProfileUnit {
+  kind: 'area' | 'zone' | 'branch'
+  id: string
+  name: string
+  code: string | null
+  label: string
+}
 interface MiniPermissions {
   canSubmitAttendance: boolean
   canSubmitYouthReport: boolean
@@ -63,6 +70,9 @@ interface MiniPermissions {
   canLogNewcomerFollowUp: boolean
   canAdvanceNewcomerJourney: boolean
   canScanBadges: boolean
+  canViewProfile?: boolean
+  profileUnit?: MiniProfileUnit | null
+  profileUnits?: MiniProfileUnit[]
   roles: string[]
   roleLabel: string
 }
@@ -166,6 +176,7 @@ const data = ref<MiniData | null>(null)
 const copied = ref(false)
 type MiniTab =
   | 'overview'
+  | 'profile'
   | 'attendance'
   | 'sunday_school'
   | 'youth'
@@ -199,6 +210,7 @@ const sections = computed<MiniSection[]>(() => data.value?.sections ?? [])
 const openSections = ref<Record<string, boolean>>({})
 const TILE_LABELS: Record<MiniTab, string> = {
   overview: 'Dashboard',
+  profile: 'Profile',
   attendance: 'Attendance',
   sunday_school: 'Sunday School',
   youth: 'Youth Report',
@@ -1358,6 +1370,311 @@ function formatDateTime(iso: string): string {
   })
 }
 
+/* ---- Branch / Zone / Area progress profile (board Dec 2026) ---- */
+interface MiniProfileBranchRow {
+  id: string
+  name: string
+  pastorName: string | null
+  typeLabel: string
+  quarters: number[]
+  compareQuarters: number[] | null
+  compareGrowthPct: number | null
+  growthPct: number | null
+  newcomers: number
+  compareNewcomers: number | null
+}
+interface MiniProfilePayload {
+  kind: 'area' | 'zone' | 'branch'
+  id: string
+  name: string
+  year: number
+  priorYear: number
+  from: string
+  to: string
+  compare: { from: string; to: string; year: number } | null
+  overview: {
+    branches: number
+    fullyFormed: number
+    semiFormed: number
+    worshipCentres: number
+    bscs: number
+    conferenceCentres: number
+    newcomers: number
+    compareNewcomers: number | null
+    people: number
+    youth: number
+  }
+  attendance: {
+    avg: number | null
+    priorAvg: number | null
+    compareAvg: number | null
+    compareGrowthPct: number | null
+    growthPct: number | null
+    devotionalAvg: number | null
+    frequency: number
+    quarters: number[]
+    compareQuarters: number[] | null
+  }
+  blessings: {
+    total: number
+    compareTotal: number | null
+    perBranch: Array<{
+      branch: string
+      salvation: number
+      sanctification: number
+      baptismHolyGhost: number
+      reanointing: number
+      healing: number
+      other: number
+      total: number
+      compareTotal: number | null
+    }>
+  }
+  workers: {
+    total: number
+    perBranch: Array<{
+      branch: string
+      ministers: number
+      teachers: number
+      ushers: number
+      choristers: number
+      altarWorkers: number
+      pastors: number
+      total: number
+    }>
+  }
+  outreach: {
+    primary: number
+    secondary: number
+    other: number
+    compareTotal: number | null
+    perBranch: Array<{
+      branch: string
+      primary: number
+      secondary: number
+      other: number
+      total: number
+    }>
+  }
+  finance: {
+    visible: boolean
+    incomeTotal: number | null
+    compareIncomeTotal: number | null
+    monthly: Array<{ month: string; income: number }>
+    perBranch: Array<{
+      branch: string
+      income: number
+      compareIncome: number | null
+    }>
+  }
+  events: {
+    visible: boolean
+    expensesTotal: number | null
+    compareCount: number | null
+    upcoming: Array<{ id: string; title: string; startAt: string }>
+    recent: Array<{ id: string; title: string; startAt: string }>
+    perBranch: Array<{
+      branch: string
+      count: number
+      upcoming: number
+      recent: number
+      expensesTotal: number | null
+      compareCount: number | null
+    }>
+  }
+  branchesDetails: MiniProfileBranchRow[]
+}
+interface MiniProfileResponse {
+  profile: MiniProfilePayload
+  target: MiniProfileUnit
+  units: MiniProfileUnit[]
+}
+const profileLoading = ref(false)
+const profileError = ref('')
+const profileData = ref<MiniProfileResponse | null>(null)
+const profileSelection = ref('')
+const profileYear = ref('')
+const profileCompareYear = ref('__previous__')
+const profileUnits = computed<MiniProfileUnit[]>(
+  () => data.value?.permissions.profileUnits ?? [],
+)
+const profileYearOptions = computed(() => {
+  const years = new Set<number>()
+  const current = new Date().getFullYear()
+  for (let year = current; year >= 2020; year -= 1) years.add(year)
+  const profile = profileData.value?.profile
+  if (profile?.year) years.add(profile.year)
+  if (profile?.priorYear) years.add(profile.priorYear)
+  if (profile?.compare?.year) years.add(profile.compare.year)
+  return [...years]
+    .sort((a, b) => b - a)
+    .map((year) => ({ label: String(year), value: String(year) }))
+})
+const profileCompareOptions = computed(() => {
+  const options = [{ label: 'Previous period', value: '__previous__' }]
+  const current = new Date().getFullYear()
+  for (let year = current; year >= 2020; year -= 1) {
+    options.push({ label: `${year} (same dates)`, value: String(year) })
+  }
+  return options
+})
+function ensureProfileDefaults(): void {
+  if (profileSelection.value) return
+  const unit = data.value?.permissions.profileUnit
+  if (!unit) return
+  profileSelection.value = `${unit.kind}:${unit.id}`
+  profileYear.value = ''
+}
+function onProfileSelectionChange(): void {
+  profileYear.value = ''
+  void loadProfile()
+}
+async function loadProfile(): Promise<void> {
+  if (!data.value?.permissions.canViewProfile) return
+  ensureProfileDefaults()
+  if (!profileSelection.value) return
+  profileLoading.value = true
+  profileError.value = ''
+  try {
+    const [kind, id] = profileSelection.value.split(':')
+    const query = new URLSearchParams()
+    if (kind) query.set('kind', kind)
+    if (id) query.set('id', id)
+    if (profileYear.value) query.set('year', profileYear.value)
+    if (profileCompareYear.value !== '__previous__') {
+      query.set('compare_year', profileCompareYear.value)
+    }
+    const fetcher = $fetch as unknown as (
+      url: string,
+      options: { headers: Record<string, string> },
+    ) => Promise<{ data: MiniProfileResponse }>
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    const res = await fetcher(`/api/telegram/mini/profile${suffix}`, {
+      headers: miniHeaders.value,
+    })
+    profileData.value = res.data
+    if (!profileYear.value && res.data.profile.year) {
+      profileYear.value = String(res.data.profile.year)
+    }
+  } catch (cause) {
+    const err = cause as { data?: { message?: string }; message?: string }
+    profileError.value = err.data?.message ?? err.message ?? 'Could not load the profile.'
+  } finally {
+    profileLoading.value = false
+  }
+}
+function fmtNumber(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  return Number(value).toLocaleString('en-NG')
+}
+function fmtNaira(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  return `₦${Number(value).toLocaleString('en-NG')}`
+}
+function profileGrowth(
+  row: MiniProfileBranchRow,
+  compare: null | { year: number },
+): number | null {
+  return compare ? row.compareGrowthPct : row.growthPct
+}
+const profileBranchTotals = computed(() => {
+  const quarters = [0, 0, 0, 0]
+  const compareQuarters = [0, 0, 0, 0]
+  let newcomers = 0
+  let compareNewcomers = 0
+  for (const row of profileData.value?.profile.branchesDetails ?? []) {
+    row.quarters.forEach((value, index) => {
+      quarters[index] = (quarters[index] ?? 0) + Number(value ?? 0)
+    })
+    ;(row.compareQuarters ?? []).forEach((value, index) => {
+      compareQuarters[index] = (compareQuarters[index] ?? 0) + Number(value ?? 0)
+    })
+    newcomers += Number(row.newcomers ?? 0)
+    compareNewcomers += Number(row.compareNewcomers ?? 0)
+  }
+  return { quarters, compareQuarters, newcomers, compareNewcomers }
+})
+const profileWorkerTotals = computed(() => {
+  const totals = {
+    ministers: 0,
+    teachers: 0,
+    ushers: 0,
+    choristers: 0,
+    altarWorkers: 0,
+    pastors: 0,
+    total: 0,
+  }
+  for (const row of profileData.value?.profile.workers.perBranch ?? []) {
+    totals.ministers += Number(row.ministers ?? 0)
+    totals.teachers += Number(row.teachers ?? 0)
+    totals.ushers += Number(row.ushers ?? 0)
+    totals.choristers += Number(row.choristers ?? 0)
+    totals.altarWorkers += Number(row.altarWorkers ?? 0)
+    totals.pastors += Number(row.pastors ?? 0)
+    totals.total += Number(row.total ?? 0)
+  }
+  return totals
+})
+const profileBlessingTotals = computed(() => {
+  const totals = {
+    salvation: 0,
+    sanctification: 0,
+    baptismHolyGhost: 0,
+    reanointing: 0,
+    healing: 0,
+    other: 0,
+    total: 0,
+    compareTotal: 0,
+  }
+  for (const row of profileData.value?.profile.blessings.perBranch ?? []) {
+    totals.salvation += Number(row.salvation ?? 0)
+    totals.sanctification += Number(row.sanctification ?? 0)
+    totals.baptismHolyGhost += Number(row.baptismHolyGhost ?? 0)
+    totals.reanointing += Number(row.reanointing ?? 0)
+    totals.healing += Number(row.healing ?? 0)
+    totals.other += Number(row.other ?? 0)
+    totals.total += Number(row.total ?? 0)
+    totals.compareTotal += Number(row.compareTotal ?? 0)
+  }
+  return totals
+})
+const profileOutreachTotals = computed(() => {
+  const totals = { primary: 0, secondary: 0, other: 0, total: 0 }
+  for (const row of profileData.value?.profile.outreach.perBranch ?? []) {
+    totals.primary += Number(row.primary ?? 0)
+    totals.secondary += Number(row.secondary ?? 0)
+    totals.other += Number(row.other ?? 0)
+    totals.total += Number(row.total ?? 0)
+  }
+  return totals
+})
+const profileEventTotals = computed(() => {
+  const totals = {
+    count: 0,
+    upcoming: 0,
+    recent: 0,
+    expensesTotal: 0,
+    compareCount: 0,
+  }
+  for (const row of profileData.value?.profile.events.perBranch ?? []) {
+    totals.count += Number(row.count ?? 0)
+    totals.upcoming += Number(row.upcoming ?? 0)
+    totals.recent += Number(row.recent ?? 0)
+    totals.expensesTotal += Number(row.expensesTotal ?? 0)
+    totals.compareCount += Number(row.compareCount ?? 0)
+  }
+  return totals
+})
+const profileFinanceTotals = computed(() => {
+  let income = 0
+  let compareIncome = 0
+  for (const row of profileData.value?.profile.finance.perBranch ?? []) {
+    income += Number(row.income ?? 0)
+    compareIncome += Number(row.compareIncome ?? 0)
+  }
+  return { income, compareIncome }
+})
+
 async function copyChatId(): Promise<void> {
   const chatId = data.value?.chatId ?? ''
   if (!chatId) return
@@ -1404,6 +1721,7 @@ async function copyChatId(): Promise<void> {
 watch(activeTab, (tab: MiniTab) => {
   if (tab !== 'scanner') stopScannerCamera()
   if (!miniHeaders.value['x-telegram-init-data']) return
+  if (tab === 'profile') void loadProfile()
   if (tab === 'sunday_school') void loadSundaySchool()
   if (tab === 'coverage') void loadCoverage()
   if (tab === 'newcomers') void loadNewcomers()
@@ -2435,6 +2753,552 @@ onMounted(async () => {
               <p v-if="coverage.branches.length === 0" class="text-sm text-gray-500">
                 No branches in your coverage scope.
               </p>
+            </template>
+          </div>
+        </template>
+
+        <template v-else-if="activeTab === 'profile'">
+          <div class="space-y-4">
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">Progress profile</h2>
+                  <p class="text-xs text-gray-500">
+                    Switch profile and report year for your branch, zone or area.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                  @click="loadProfile()"
+                >
+                  Refresh
+                </button>
+              </div>
+              <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <label class="text-xs text-gray-500 sm:col-span-2">
+                  Switch profile
+                  <select
+                    v-model="profileSelection"
+                    :class="inputClass"
+                    class="mt-1"
+                    aria-label="Switch profile"
+                    @change="onProfileSelectionChange"
+                  >
+                    <option
+                      v-for="unit in profileUnits"
+                      :key="`${unit.kind}:${unit.id}`"
+                      :value="`${unit.kind}:${unit.id}`"
+                    >
+                      {{ unit.label }}
+                    </option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Report year
+                  <select
+                    v-model="profileYear"
+                    :class="inputClass"
+                    class="mt-1"
+                    aria-label="Report year"
+                    @change="loadProfile()"
+                  >
+                    <option
+                      v-for="option in profileYearOptions"
+                      :key="option.value"
+                      :value="option.value"
+                    >
+                      {{ option.label }}
+                    </option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Compare with
+                  <select
+                    v-model="profileCompareYear"
+                    :class="inputClass"
+                    class="mt-1"
+                    aria-label="Compare with"
+                    @change="loadProfile()"
+                  >
+                    <option
+                      v-for="option in profileCompareOptions"
+                      :key="option.value"
+                      :value="option.value"
+                    >
+                      {{ option.label }}
+                    </option>
+                  </select>
+                </label>
+              </div>
+              <p v-if="profileLoading" class="mt-3 text-sm text-gray-500">
+                Loading profile…
+              </p>
+              <p
+                v-else-if="profileError"
+                class="mt-3 text-sm text-red-700 dark:text-red-300"
+              >
+                {{ profileError }}
+              </p>
+              <p v-if="profileData?.profile.compare" class="mt-2 text-xs text-gray-500">
+                Comparing {{ profileData.profile.from }} –
+                {{ profileData.profile.to }} against
+                {{ profileData.profile.compare.from }} –
+                {{ profileData.profile.compare.to }}
+              </p>
+            </div>
+
+            <template v-if="profileData">
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <p class="text-xs font-semibold uppercase tracking-wide text-primary-600">
+                  {{ profileData.profile.year }} Progress Report
+                </p>
+                <h2 class="mt-1 text-lg font-bold">{{ profileData.profile.name }}</h2>
+                <div class="mt-3 grid grid-cols-2 gap-2 text-sm">
+                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">Branches</p>
+                    <p class="text-lg font-bold tabular-nums">
+                      {{ fmtNumber(profileData.profile.overview.branches) }}
+                    </p>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">FFC (full-fledged)</p>
+                    <p class="text-lg font-bold tabular-nums">
+                      {{ fmtNumber(profileData.profile.overview.fullyFormed) }}
+                    </p>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">Semi-formed</p>
+                    <p class="text-lg font-bold tabular-nums">
+                      {{ fmtNumber(profileData.profile.overview.semiFormed) }}
+                    </p>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">Worship centres</p>
+                    <p class="text-lg font-bold tabular-nums">
+                      {{ fmtNumber(profileData.profile.overview.worshipCentres) }}
+                    </p>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">People (active)</p>
+                    <p class="text-lg font-bold tabular-nums">
+                      {{ fmtNumber(profileData.profile.overview.people) }}
+                    </p>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">
+                      Newcomers {{ profileData.profile.year }}
+                    </p>
+                    <p class="text-lg font-bold tabular-nums">
+                      {{ fmtNumber(profileData.profile.overview.newcomers) }}
+                    </p>
+                    <p
+                      v-if="
+                        profileData.profile.compare &&
+                        profileData.profile.overview.compareNewcomers !== null
+                      "
+                      class="text-[11px] text-gray-500"
+                    >
+                      {{ profileData.profile.compare.year }}:
+                      {{ fmtNumber(profileData.profile.overview.compareNewcomers) }}
+                    </p>
+                  </div>
+                </div>
+                <div class="mt-3 rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-950">
+                  <p class="font-semibold">Attendance</p>
+                  <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                    {{ profileData.profile.year }} average:
+                    {{ fmtNumber(profileData.profile.attendance.avg) }} ·
+                    {{ profileData.profile.priorYear }}:
+                    {{ fmtNumber(profileData.profile.attendance.priorAvg) }}
+                    <span v-if="profileData.profile.compare">
+                      · {{ profileData.profile.compare.year }}:
+                      {{ fmtNumber(profileData.profile.attendance.compareAvg) }}
+                    </span>
+                  </p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    Devotional average:
+                    {{ fmtNumber(profileData.profile.attendance.devotionalAvg) }} ·
+                    frequency: {{ fmtNumber(profileData.profile.attendance.frequency) }}
+                  </p>
+                </div>
+              </div>
+
+              <div
+                v-if="profileData.profile.kind !== 'branch'"
+                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <h3 class="text-sm font-semibold">Branches details</h3>
+                <table class="mt-2 min-w-full text-left text-xs">
+                  <thead class="text-gray-500">
+                    <tr>
+                      <th class="py-1 pr-2">Branch</th>
+                      <th class="py-1 pr-2">Pastor</th>
+                      <th class="py-1 pr-2">Type</th>
+                      <th class="py-1 pr-2 text-right">Q1–Q4</th>
+                      <th class="py-1 pr-2 text-right">Growth</th>
+                      <th class="py-1 text-right">Newcomers</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in profileData.profile.branchesDetails"
+                      :key="row.id"
+                      class="border-t border-gray-100 dark:border-gray-800"
+                    >
+                      <td class="py-1.5 pr-2 font-medium">{{ row.name }}</td>
+                      <td class="py-1.5 pr-2">{{ row.pastorName ?? '—' }}</td>
+                      <td class="py-1.5 pr-2">{{ row.typeLabel }}</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.quarters.map((q: number) => fmtNumber(q)).join(' · ') }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{
+                          profileGrowth(row, profileData.profile.compare) === null
+                            ? '—'
+                            : `${profileGrowth(row, profileData.profile.compare)}%`
+                        }}
+                      </td>
+                      <td class="py-1.5 text-right tabular-nums">
+                        {{ fmtNumber(row.newcomers) }}
+                        <span
+                          v-if="
+                            profileData.profile.compare && row.compareNewcomers !== null
+                          "
+                          class="block text-[10px] text-gray-500"
+                        >
+                          {{ profileData.profile.compare.year }}:
+                          {{ fmtNumber(row.compareNewcomers) }}
+                        </span>
+                      </td>
+                    </tr>
+                    <tr
+                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                    >
+                      <td class="py-1.5 pr-2">Total</td>
+                      <td class="py-1.5 pr-2">—</td>
+                      <td class="py-1.5 pr-2">—</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{
+                          profileBranchTotals.quarters
+                            .map((q: number) => fmtNumber(q))
+                            .join(' · ')
+                        }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right">—</td>
+                      <td class="py-1.5 text-right tabular-nums">
+                        {{ fmtNumber(profileBranchTotals.newcomers) }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
+                <h3 class="text-sm font-semibold">Workers by branch</h3>
+                <table class="mt-2 min-w-full text-left text-xs">
+                  <thead class="text-gray-500">
+                    <tr>
+                      <th class="py-1 pr-2">Branch</th>
+                      <th class="py-1 pr-2 text-right">Min</th>
+                      <th class="py-1 pr-2 text-right">Tea</th>
+                      <th class="py-1 pr-2 text-right">Ush</th>
+                      <th class="py-1 pr-2 text-right">Schr</th>
+                      <th class="py-1 pr-2 text-right">Alt</th>
+                      <th class="py-1 pr-2 text-right">Pastors</th>
+                      <th class="py-1 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in profileData.profile.workers.perBranch"
+                      :key="row.branch"
+                      class="border-t border-gray-100 dark:border-gray-800"
+                    >
+                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.ministers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.teachers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.ushers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.choristers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.altarWorkers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.pastors }}
+                      </td>
+                      <td class="py-1.5 text-right font-semibold tabular-nums">
+                        {{ row.total }}
+                      </td>
+                    </tr>
+                    <tr
+                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                    >
+                      <td class="py-1.5 pr-2">Total</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileWorkerTotals.ministers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileWorkerTotals.teachers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileWorkerTotals.ushers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileWorkerTotals.choristers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileWorkerTotals.altarWorkers }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileWorkerTotals.pastors }}
+                      </td>
+                      <td class="py-1.5 text-right tabular-nums">
+                        {{ profileWorkerTotals.total }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
+                <h3 class="text-sm font-semibold">Blessings breakdown</h3>
+                <table class="mt-2 min-w-full text-left text-xs">
+                  <thead class="text-gray-500">
+                    <tr>
+                      <th class="py-1 pr-2">Branch</th>
+                      <th class="py-1 pr-2 text-right">Sal</th>
+                      <th class="py-1 pr-2 text-right">Sanc</th>
+                      <th class="py-1 pr-2 text-right">Bap</th>
+                      <th class="py-1 pr-2 text-right">Rean</th>
+                      <th class="py-1 pr-2 text-right">Heal</th>
+                      <th class="py-1 pr-2 text-right">Oth</th>
+                      <th class="py-1 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in profileData.profile.blessings.perBranch"
+                      :key="row.branch"
+                      class="border-t border-gray-100 dark:border-gray-800"
+                    >
+                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.salvation }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.sanctification }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.baptismHolyGhost }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.reanointing }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.healing }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">{{ row.other }}</td>
+                      <td class="py-1.5 text-right font-semibold tabular-nums">
+                        {{ row.total }}
+                      </td>
+                    </tr>
+                    <tr
+                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                    >
+                      <td class="py-1.5 pr-2">Total</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileBlessingTotals.salvation }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileBlessingTotals.sanctification }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileBlessingTotals.baptismHolyGhost }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileBlessingTotals.reanointing }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileBlessingTotals.healing }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileBlessingTotals.other }}
+                      </td>
+                      <td class="py-1.5 text-right tabular-nums">
+                        {{ profileBlessingTotals.total }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
+                <h3 class="text-sm font-semibold">Outreach by branch</h3>
+                <table class="mt-2 min-w-full text-left text-xs">
+                  <thead class="text-gray-500">
+                    <tr>
+                      <th class="py-1 pr-2">Branch</th>
+                      <th class="py-1 pr-2 text-right">Pry</th>
+                      <th class="py-1 pr-2 text-right">Sec</th>
+                      <th class="py-1 pr-2 text-right">Other</th>
+                      <th class="py-1 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in profileData.profile.outreach.perBranch"
+                      :key="row.branch"
+                      class="border-t border-gray-100 dark:border-gray-800"
+                    >
+                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.primary }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.secondary }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">{{ row.other }}</td>
+                      <td class="py-1.5 text-right font-semibold tabular-nums">
+                        {{ row.total }}
+                      </td>
+                    </tr>
+                    <tr
+                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                    >
+                      <td class="py-1.5 pr-2">Total</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileOutreachTotals.primary }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileOutreachTotals.secondary }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileOutreachTotals.other }}
+                      </td>
+                      <td class="py-1.5 text-right tabular-nums">
+                        {{ profileOutreachTotals.total }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div
+                v-if="profileData.profile.events.visible"
+                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <h3 class="text-sm font-semibold">Events by branch</h3>
+                <table class="mt-2 min-w-full text-left text-xs">
+                  <thead class="text-gray-500">
+                    <tr>
+                      <th class="py-1 pr-2">Branch</th>
+                      <th class="py-1 pr-2 text-right">Events</th>
+                      <th class="py-1 pr-2 text-right">Upcoming</th>
+                      <th class="py-1 pr-2 text-right">Recent</th>
+                      <th class="py-1 text-right">Compare</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in profileData.profile.events.perBranch"
+                      :key="row.branch"
+                      class="border-t border-gray-100 dark:border-gray-800"
+                    >
+                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">{{ row.count }}</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.upcoming }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ row.recent }}
+                      </td>
+                      <td class="py-1.5 text-right tabular-nums">
+                        {{ row.compareCount ?? '—' }}
+                      </td>
+                    </tr>
+                    <tr
+                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                    >
+                      <td class="py-1.5 pr-2">Total</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileEventTotals.count }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileEventTotals.upcoming }}
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ profileEventTotals.recent }}
+                      </td>
+                      <td class="py-1.5 text-right tabular-nums">
+                        {{ profileEventTotals.compareCount }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div
+                v-if="
+                  profileData.profile.finance.visible &&
+                  profileData.profile.finance.perBranch.length > 0
+                "
+                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <h3 class="text-sm font-semibold">
+                  Tithe &amp; offering by branch ({{ profileData.profile.year }})
+                </h3>
+                <table class="mt-2 min-w-full text-left text-xs">
+                  <thead class="text-gray-500">
+                    <tr>
+                      <th class="py-1 pr-2">Branch</th>
+                      <th class="py-1 pr-2 text-right">Income</th>
+                      <th class="py-1 text-right">Compare</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in profileData.profile.finance.perBranch"
+                      :key="row.branch"
+                      class="border-t border-gray-100 dark:border-gray-800"
+                    >
+                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ fmtNaira(row.income) }}
+                      </td>
+                      <td class="py-1.5 text-right tabular-nums text-gray-500">
+                        {{
+                          profileData.profile.compare
+                            ? fmtNaira(row.compareIncome ?? 0)
+                            : '—'
+                        }}
+                      </td>
+                    </tr>
+                    <tr
+                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                    >
+                      <td class="py-1.5 pr-2">Total</td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{ fmtNaira(profileFinanceTotals.income) }}
+                      </td>
+                      <td class="py-1.5 text-right tabular-nums">
+                        {{
+                          profileData.profile.compare
+                            ? fmtNaira(profileFinanceTotals.compareIncome)
+                            : '—'
+                        }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </template>
           </div>
         </template>

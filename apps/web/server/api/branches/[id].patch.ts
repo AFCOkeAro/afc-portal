@@ -10,7 +10,10 @@ import {
   updateItem,
 } from '../../utils/portal'
 
-/** PATCH /api/branches/:id — assign or clear the Branch Pastor (and acting flag). */
+/**
+ * PATCH /api/branches/:id — edit branch details (pastor/acting flag, name,
+ * type, address/contact and year founded) from the hierarchy profile.
+ */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'branches', 'update')
@@ -25,7 +28,7 @@ export default defineEventHandler(async (event) => {
   )
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
-  if (form.pastor === undefined && form.pastor_acting === undefined) {
+  if (Object.values(form).every((value) => value === undefined)) {
     throw createError({ statusCode: 400, statusMessage: 'Nothing to update' })
   }
 
@@ -55,6 +58,25 @@ export default defineEventHandler(async (event) => {
       const hasPastor = (form.pastor ?? row.pastor ?? null) !== null
       patch.pastor_acting = hasPastor ? form.pastor_acting : false
     }
+    if (form.name !== undefined) patch.name = form.name
+    if (form.branch_type !== undefined) patch.branch_type = form.branch_type
+    if (form.type_label !== undefined) patch.type_label = form.type_label
+    if (form.address !== undefined) {
+      patch.address = form.address === null || form.address === '' ? null : form.address
+    }
+    if (form.city !== undefined) {
+      patch.city = form.city === null || form.city === '' ? null : form.city
+    }
+    if (form.state !== undefined) {
+      patch.state = form.state === null || form.state === '' ? null : form.state
+    }
+    if (form.phone !== undefined) {
+      patch.phone = form.phone === null || form.phone === '' ? null : form.phone
+    }
+    if (form.email !== undefined) {
+      patch.email = form.email === null || form.email === '' ? null : form.email
+    }
+    if (form.year_founded !== undefined) patch.year_founded = form.year_founded
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,
@@ -64,6 +86,7 @@ export default defineEventHandler(async (event) => {
     )
     return {
       data: {
+        ...updated,
         id,
         pastor: (updated.pastor as string | null) ?? null,
         pastor_acting: updated.pastor_acting === true,

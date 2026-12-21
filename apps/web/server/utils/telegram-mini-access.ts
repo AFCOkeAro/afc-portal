@@ -68,6 +68,14 @@ export function verifyTelegramMiniRequest(event: H3Event): TelegramMiniVerified 
   return { chatId: verified.user.id, user: verified.user }
 }
 
+export interface MiniProfileUnit {
+  kind: 'area' | 'zone' | 'branch'
+  id: string
+  name: string
+  code: string | null
+  label: string
+}
+
 export interface TelegramMiniAccess {
   recipient: {
     chatId: string
@@ -96,6 +104,10 @@ export interface TelegramMiniAccess {
   canAdvanceNewcomerJourney: boolean
   /** Badge scanner check-in in Telegram (registration update + event read). */
   canScanBadges: boolean
+  /** Branch/zone/area progress profile in Telegram. */
+  canViewProfile: boolean
+  profileUnit: MiniProfileUnit | null
+  profileUnits: MiniProfileUnit[]
 }
 
 interface BranchRow {
@@ -213,9 +225,134 @@ export async function resolveTelegramMiniAccess(
     roles.includes('area_admin') ||
     roles.includes('super_admin') ||
     /\(Area\)$/.test(recipient.scopeLabel)
-  const areaId = isArea
+  let areaId = isArea
     ? (branchRows.data.find((row) => branchIds.includes(String(row.id)))?.area ?? null)
     : null
+
+  // ---- Branch / Zone / Area progress profile target + switch options ----
+  const [areaRows, zoneRows] = await Promise.all([
+    directusFetch<{
+      data: Array<{ id: string; name: string; code?: string | null }>
+    }>(event, '/items/areas', {
+      accessToken: token,
+      query: { fields: 'id,name,code', limit: -1 },
+    }).catch(() => ({
+      data: [] as Array<{ id: string; name: string; code?: string | null }>,
+    })),
+    directusFetch<{
+      data: Array<{
+        id: string
+        name: string
+        code?: string | null
+        area?: string | null
+      }>
+    }>(event, '/items/zones', {
+      accessToken: token,
+      query: { fields: 'id,name,code,area', limit: -1 },
+    }).catch(() => ({
+      data: [] as Array<{
+        id: string
+        name: string
+        code?: string | null
+        area?: string | null
+      }>,
+    })),
+  ])
+  const scopedBranchRows = branchRows.data.filter(
+    (row) => allBranches || branchIds.includes(String(row.id)),
+  )
+  const scopedZoneIds = new Set(
+    scopedBranchRows.map((row) => (row.zone ? String(row.zone) : '')).filter(Boolean),
+  )
+  const scopedAreaId = areaId ?? scopedBranchRows.find((row) => row.area)?.area ?? null
+  if (!areaId && scopedAreaId) areaId = String(scopedAreaId)
+  const labelMatch = /^(.*?)\s+\((Area|Zone|Branch)\)\s*$/.exec(recipient.scopeLabel)
+  const scopeName = labelMatch?.[1]?.trim() ?? ''
+  const scopeKind = labelMatch?.[2]?.toLowerCase()
+  let profileUnit: MiniProfileUnit | null = null
+  if (scopeKind === 'area') {
+    const area =
+      areaRows.data.find((row) => String(row.name) === scopeName) ??
+      areaRows.data.find((row) => String(row.id) === String(areaId ?? ''))
+    if (area) {
+      profileUnit = {
+        kind: 'area',
+        id: String(area.id),
+        name: String(area.name),
+        code: area.code ? String(area.code) : null,
+        label: `${String(area.name)} (Area)`,
+      }
+      areaId = String(area.id)
+    }
+  } else if (scopeKind === 'zone') {
+    const zone =
+      zoneRows.data.find(
+        (row) =>
+          String(row.name) === scopeName &&
+          (scopedZoneIds.size === 0 || scopedZoneIds.has(String(row.id))),
+      ) ??
+      zoneRows.data.find((row) => scopedZoneIds.has(String(row.id))) ??
+      zoneRows.data.find((row) => String(row.name) === scopeName)
+    if (zone) {
+      profileUnit = {
+        kind: 'zone',
+        id: String(zone.id),
+        name: String(zone.name),
+        code: zone.code ? String(zone.code) : null,
+        label: `${String(zone.name)} (Zone)`,
+      }
+    }
+  } else if (scopeKind === 'branch') {
+    const branch =
+      scopedBranchRows.find((row) => String(row.name) === scopeName) ??
+      scopedBranchRows[0]
+    if (branch) {
+      profileUnit = {
+        kind: 'branch',
+        id: String(branch.id),
+        name: String(branch.name),
+        code: null,
+        label: `${String(branch.name)} (Branch)`,
+      }
+    }
+  }
+  const profileUnits: MiniProfileUnit[] = []
+  if (profileUnit?.kind === 'area') {
+    profileUnits.push(profileUnit)
+    for (const zone of zoneRows.data) {
+      if (String(zone.area ?? '') !== profileUnit.id) continue
+      profileUnits.push({
+        kind: 'zone',
+        id: String(zone.id),
+        name: String(zone.name),
+        code: zone.code ? String(zone.code) : null,
+        label: `Zone · ${String(zone.name)}`,
+      })
+    }
+    for (const branch of scopedBranchRows) {
+      profileUnits.push({
+        kind: 'branch',
+        id: String(branch.id),
+        name: String(branch.name),
+        code: null,
+        label: `Branch · ${String(branch.name)}`,
+      })
+    }
+  } else if (profileUnit?.kind === 'zone') {
+    profileUnits.push(profileUnit)
+    for (const branch of scopedBranchRows) {
+      if (String(branch.zone ?? '') !== profileUnit.id) continue
+      profileUnits.push({
+        kind: 'branch',
+        id: String(branch.id),
+        name: String(branch.name),
+        code: null,
+        label: `Branch · ${String(branch.name)}`,
+      })
+    }
+  } else if (profileUnit?.kind === 'branch') {
+    profileUnits.push(profileUnit)
+  }
   const sessionUser = {
     id: userRow?.id ?? '00000000-0000-0000-0000-000000000000',
     email: userRow?.email ?? '',
@@ -279,6 +416,7 @@ export async function resolveTelegramMiniAccess(
     can(scope, 'visitors', 'update')
   const canScanBadges =
     can(scope, 'event_registrations', 'update') && can(scope, 'events', 'read')
+  const canViewProfile = Boolean(profileUnit && profileUnits.length > 0)
   const roleLabel = roles.length > 0 ? roles.join(', ') : 'none'
   return {
     recipient: {
@@ -307,6 +445,9 @@ export async function resolveTelegramMiniAccess(
     canLogNewcomerFollowUp,
     canAdvanceNewcomerJourney,
     canScanBadges,
+    canViewProfile,
+    profileUnit,
+    profileUnits,
   }
 }
 

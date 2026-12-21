@@ -203,7 +203,7 @@ const createTitle = computed(() =>
 const ministryBlurb =
   'A ministry unit is one of the fixed board ministries — Worship, Ushering, Children, Media, Welfare, Outreach, Admin, Teens or Youth. The area team seeds each one once (at branch, zone or area level); leaders then manage its members.'
 const groupBlurb =
-  'A group is a member subset like Groups 1-4 — people grouped at branch, zone or area level with a leader, assistant, treasurer and secretary. Create the same group at each level and link them with Parent department.'
+  'A group is a member subset like Groups 1-4 — always branch-based, with a leader, assistant, treasurer and secretary. Choose the branch this group belongs to.'
 function openCreate(kind: 'ministry' | 'group'): void {
   createKind.value = kind
   groupMessage.value = ''
@@ -293,15 +293,9 @@ async function submitGroup(): Promise<void> {
       ' needs a short code (capitals, digits, dashes).'
     return
   }
-  if (
-    kind === 'group' &&
-    groupArea.value === '' &&
-    groupBranch.value === '' &&
-    groupZone.value === ''
-  ) {
+  if (kind === 'group' && groupBranch.value === '') {
     groupIsError.value = true
-    groupMessage.value =
-      'Choose a placement for this group: a branch, a zone, or an area.'
+    groupMessage.value = 'Choose the branch this group belongs to.'
     return
   }
   groupSaving.value = true
@@ -311,13 +305,7 @@ async function submitGroup(): Promise<void> {
       code: groupCode.value.trim().toUpperCase(),
       department_type: kind === 'group' ? 'group' : groupType.value,
       ...(kind === 'group'
-        ? {
-            ...(groupBranch.value !== ''
-              ? { branch: groupBranch.value }
-              : groupZone.value !== ''
-                ? { zone: groupZone.value }
-                : { area: groupArea.value }),
-          }
+        ? { branch: groupBranch.value }
         : {
             ...(groupBranch.value !== '' ? { branch: groupBranch.value } : {}),
             ...(groupZone.value !== '' ? { zone: groupZone.value } : {}),
@@ -489,9 +477,12 @@ const branchOptions = computed(() => [
   { label: 'All branches', value: 'all' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 ])
+const branchOnlyOptions = computed(() =>
+  (branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+)
 const createBranchOptions = computed(() => [
   { label: 'Area-wide (no branch)', value: '' },
-  ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+  ...branchOnlyOptions.value,
 ])
 </script>
 
@@ -686,16 +677,26 @@ const createBranchOptions = computed(() => [
           <UFormField v-if="createKind === 'ministry'" label="Ministry type" required>
             <USelect v-model="groupType" :items="ministryTypeOptions" class="w-full" />
           </UFormField>
-          <UFormField label="Branch" :required="false" hint="Blank = zone or area-wide">
+          <UFormField
+            label="Branch"
+            :required="createKind === 'group'"
+            :hint="
+              createKind === 'group'
+                ? 'Groups are branch-based.'
+                : 'Blank = zone or area-wide'
+            "
+          >
             <EntitySelect
               v-model="groupBranch"
-              :items="createBranchOptions"
-              placeholder="No branch (zone/area-wide)"
+              :items="createKind === 'group' ? branchOnlyOptions : createBranchOptions"
+              :placeholder="
+                createKind === 'group' ? 'Select branch…' : 'No branch (zone/area-wide)'
+              "
               class="w-full"
             />
           </UFormField>
           <UFormField
-            v-if="groupBranch === ''"
+            v-if="createKind === 'ministry' && groupBranch === ''"
             label="Zone"
             hint="Zone placement spans this zone's branches. Blank = area-wide."
           >
@@ -708,21 +709,9 @@ const createBranchOptions = computed(() => [
             />
           </UFormField>
           <UFormField
-            v-if="createKind === 'group' && groupZone === ''"
+            v-if="createKind === 'ministry' && groupBranch === '' && groupZone === ''"
             label="Area"
-            hint="Required only when no branch or zone is chosen (area-wide)"
-          >
-            <EntitySelect
-              v-model="groupArea"
-              :items="areaOptions"
-              placeholder="Select area…"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField
-            v-else-if="groupBranch === '' && groupZone === ''"
-            label="Area"
-            hint="Optional when a branch or zone is set"
+            hint="Required when no branch or zone is chosen (area-wide)"
           >
             <EntitySelect
               v-model="groupArea"
