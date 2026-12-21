@@ -241,3 +241,69 @@ export async function sendTelegramLinkCodeEmail(
     </div>`,
   })
 }
+
+/** Send the 6-digit sign-in verification code (member and staff login). */
+export async function sendLoginVerificationCodeEmail(
+  event: H3Event,
+  email: { to: string; firstName: string; code: string },
+): Promise<void> {
+  if (!memberMailTransportConfigured()) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'The mail service is not configured',
+      data: { code: 'mail_not_configured' },
+    })
+  }
+  const from = String(
+    process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
+  )
+  const name = esc(email.firstName || 'there')
+  const fallbackSubject = 'Your Apostolic Faith Church sign-in verification code'
+  const fallbackText =
+    `Hello ${name},\n\n` +
+    `Your sign-in verification code is: ${email.code}\n\n` +
+    `Enter this code on the sign-in page to finish logging in. It expires in 15 minutes.\n\n` +
+    `If you did not try to sign in, change your password and tell the church office.\n\n` +
+    `Apostolic Faith Church, Oke Aro\n`
+  const fallbackHtml = `<div style="margin:0;padding:0;background:#F3F6FC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#090B19;">
+  <div style="max-width:600px;margin:0 auto;padding:24px;">
+    <div style="background:#1A63B4;border-radius:16px 16px 0 0;padding:28px;color:#ffffff;">
+      <div style="font-size:12px;letter-spacing:2px;text-transform:uppercase;opacity:.85;">Apostolic Faith Church, Oke Aro</div>
+      <div style="font-size:26px;line-height:1.2;font-weight:700;margin-top:8px;">Verify your email to sign in</div>
+    </div>
+    <div style="background:#ffffff;padding:28px;border:1px solid #E8F0FA;border-top:0;">
+      <p style="margin:0 0 16px;font-size:16px;">Hi ${name},</p>
+      <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">Enter this code on the sign-in page to finish logging in to your portal account:</p>
+      <p style="font-size:32px;font-weight:700;letter-spacing:8px;margin:16px 0">${esc(email.code)}</p>
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">This code expires in 15 minutes and can be used once.</p>
+      <p style="margin:0;font-size:14px;color:#525968;">If you did not try to sign in, change your password and contact the church office.</p>
+    </div>
+    <div style="background:#29186B;border-radius:0 0 16px 16px;padding:18px 28px;color:#ffffff;font-size:12px;line-height:1.5;">
+      YDD Lagos North · events@afcokearo.org
+    </div>
+  </div>
+</div>`
+  const rendered = await renderEmailTemplate(
+    event,
+    String(useRuntimeConfig(event).directusServerToken ?? ''),
+    'login_verification_email',
+    { first_name: email.firstName, code: email.code },
+    { subject: fallbackSubject, html: fallbackHtml, text: fallbackText },
+  )
+  const transporter = nodemailer.createTransport({
+    host: String(process.env.NUXT_SMTP_HOST ?? ''),
+    port: Number(process.env.NUXT_SMTP_PORT ?? 587),
+    secure: String(process.env.NUXT_SMTP_SECURE ?? 'false').toLowerCase() === 'true',
+    auth: {
+      user: String(process.env.NUXT_SMTP_USER ?? ''),
+      pass: String(process.env.NUXT_SMTP_PASSWORD ?? ''),
+    },
+  })
+  await transporter.sendMail({
+    from,
+    to: email.to,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
+  })
+}

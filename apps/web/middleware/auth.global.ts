@@ -131,6 +131,19 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // registration, feedback) without being bounced into a staff/member shell.
     if (isPublic(to.path) && to.path !== '/') return
 
+    // Owner rule (Dec 2026): a member or staff login linked to a person record
+    // with missing required profile details must finish registration before
+    // continuing to any portal page. The completion page itself stays open.
+    if (
+      auth.profileStatus.value?.missing_fields?.length &&
+      to.path !== '/member/profile'
+    ) {
+      return navigateTo(
+        { path: '/member/profile', query: { required: '1' } },
+        { replace: true },
+      )
+    }
+
     if (isMember) {
       if (isMemberRoute || isOrganiserRoute) return
       return navigateTo('/member', { replace: true })
