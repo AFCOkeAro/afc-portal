@@ -1,0 +1,153 @@
+import type { H3Event } from 'h3'
+import {
+  primaryStaffRole,
+  userStaffRoles,
+  type AuthSession,
+  type PortalUser,
+} from '@afc/shared'
+import { directusAdminToken } from './directus-admin'
+import { directusFetch } from './directus'
+import { resolvePersonScopeHints } from './person-scope'
+import { STUB_ACCESS_TOKEN, writeSession } from './session'
+
+interface BridgeUserRow {
+  id: string
+  email: string
+  first_name: string | null
+  staff_role: PortalUser['staffRole'] | null
+  staff_roles?: string[] | null
+  branch: string | null
+  branch_ids: string[] | null
+  department_ids: string[] | null
+  person: string | null
+  member_person: string | null
+  area: string | null
+  zone: string | null
+  zone_ids: string[] | null
+  status?: string | null
+}
+
+/**
+ * Bridge a verified Telegram mini-app chat into a normal portal session so an
+ * embedded module view (iframe inside the Telegram mini app) can call the
+ * existing portal APIs as the linked staff/member account.
+ *
+ * Security: the caller must already have verified Telegram initData and
+ * resolved a linked Directus user. The sealed cookie stores the literal
+ * STUB_ACCESS_TOKEN marker (never an admin token); getPortalScope resolves the
+ * server token and applies the same role/custom-grant/section/scope checks as
+ * every other portal request. The session lives 8 hours like a member session.
+ */
+export async function issueTelegramPortalSession(
+  event: H3Event,
+  input: { userId: string },
+): Promise<{ email: string; name: string }> {
+  const config = useRuntimeConfig(event)
+  const serverToken = String(config.directusServerToken ?? '')
+  const accessToken = await directusAdminToken(event).catch(() => serverToken)
+  if (!accessToken) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'The portal session service is not configured',
+      data: { code: 'telegram_portal_session_unavailable' },
+    })
+  }
+  const response = await directusFetch<{ data: BridgeUserRow | null }>(
+    event,
+    `/users/${encodeURIComponent(input.userId)}`,
+    {
+      accessToken,
+      query: {
+        fields:
+          'id,email,first_name,staff_role,staff_roles,branch,branch_ids,department_ids,person,member_person,area,zone,zone_ids,status',
+      },
+    },
+  ).catch(() => ({ data: null }))
+  const row = response.data
+  if (!row || (row.status && row.status !== 'active')) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'The portal login linked to this Telegram chat is not active',
+      data: { code: 'telegram_portal_login_inactive' },
+    })
+  }
+  const rawRoles =
+    Array.isArray(row.staff_roles) && row.staff_roles.length > 0
+      ? row.staff_roles
+      : row.staff_role
+        ? [row.staff_role]
+        : []
+  const staffRoles = userStaffRoles({
+    staffRole: row.staff_role ?? 'none',
+    staffRoles: rawRoles,
+  })
+  const primaryRole = row.staff_role ?? primaryStaffRole(staffRoles)
+  const personId = row.person ?? row.member_person ?? null
+  const needsHints =
+    personId &&
+    !row.branch &&
+    !(row.branch_ids ?? []).length &&
+    !row.zone &&
+    !(row.zone_ids ?? []).length &&
+    !row.area
+  const hints = needsHints
+    ? await resolvePersonScopeHints(event, serverToken || accessToken, personId).catch(
+        () => ({ areaId: null, zoneId: null, branchId: null, level: null }),
+      )
+    : { areaId: null, zoneId: null, branchId: null, level: null }
+  const branchIds = [...(row.branch_ids ?? [])]
+  if (row.branch && !branchIds.includes(row.branch)) branchIds.push(row.branch)
+  if (hints.branchId && !branchIds.includes(hints.branchId)) {
+    branchIds.push(hints.branchId)
+  }
+  const zoneIds = [...(row.zone_ids ?? [])]
+  if (row.zone && !zoneIds.includes(row.zone)) zoneIds.push(row.zone)
+  if (hints.zoneId && !zoneIds.includes(hints.zoneId)) zoneIds.push(hints.zoneId)
+  if (zoneIds.length > 0) {
+    const zoneBranches = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/branches',
+      {
+        accessToken: serverToken || accessToken,
+        query: {
+          fields: 'id',
+          limit: -1,
+          filter: { zone: { _in: zoneIds } },
+        },
+      },
+    ).catch(() => ({ data: [] as Array<{ id: string }> }))
+    for (const branch of zoneBranches.data ?? []) {
+      const id = String(branch.id)
+      if (!branchIds.includes(id)) branchIds.push(id)
+    }
+  }
+  const user: PortalUser = {
+    id: row.id,
+    email: row.email,
+    firstName: row.first_name,
+    staffRole: primaryRole,
+    staffRoles: staffRoles.map(String),
+    branchId: row.branch ?? hints.branchId ?? null,
+    branchIds,
+    departmentIds: row.department_ids ?? [],
+    personId,
+    areaId: row.area ?? hints.areaId ?? null,
+    zoneId: row.zone ?? hints.zoneId ?? null,
+    zoneIds,
+  }
+  const now = Date.now()
+  const session: AuthSession = {
+    user,
+    issuedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + 8 * 60 * 60 * 1000).toISOString(),
+  }
+  await writeSession(event, {
+    accessToken: STUB_ACCESS_TOKEN,
+    refreshToken: null,
+    session,
+  })
+  return {
+    email: row.email,
+    name: [row.first_name].filter(Boolean).join(' ') || row.email,
+  }
+}

@@ -141,9 +141,12 @@ describe('Telegram dashboard portal module menu', () => {
 
   it('opens portal tiles in Telegram and keeps mini data fresh', () => {
     assert.match(app, /to\?: string/)
-    assert.match(app, /function openPortal\(path: string\)/)
-    assert.match(app, /window\.location\.assign\(url\)/)
-    assert.match(app, /tile\.to \? openPortal\(tile\.to\) : openTile\(tile\.tab\)/)
+    assert.match(app, /function openPortal\(path: string, title = 'Module'\)/)
+    assert.match(app, /embeddedModule/)
+    assert.match(
+      app,
+      /tile\.to \? openPortal\(tile\.to, tile\.label\) : openTile\(tile\.tab\)/,
+    )
     assert.match(app, /↻ Refresh/)
     assert.match(app, /refreshFromDashboard/)
     const mini = codeOf('apps/web/server/api/telegram/mini.get.ts')

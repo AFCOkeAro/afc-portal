@@ -1,10 +1,25 @@
 <script setup lang="ts">
 const auth = useAuth()
 const user = computed(() => auth.user.value)
+const route = useRoute()
+const inIframe = ref(false)
+onMounted(() => {
+  try {
+    inIframe.value = window.self !== window.top
+  } catch {
+    inIframe.value = true
+  }
+})
+const embeddedTelegram = computed(
+  () => route.query.embed === 'telegram' || inIframe.value,
+)
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-gray-950">
+  <div v-if="embeddedTelegram" class="min-h-screen bg-gray-50 p-3 dark:bg-gray-950">
+    <slot />
+  </div>
+  <div v-else class="min-h-screen bg-gray-50 dark:bg-gray-950">
     <header
       class="border-b border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900"
     >

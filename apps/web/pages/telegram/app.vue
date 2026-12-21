@@ -2320,11 +2320,42 @@ const financeGroups = computed(() =>
   groupProfileRows(profileData.value?.profile.finance.perBranch ?? []),
 )
 
-function openPortal(path: string): void {
-  const url = path.startsWith('http')
-    ? path
-    : `${window.location.origin}${path.startsWith('/') ? path : `/${path}`}`
-  window.location.assign(url)
+const embeddedModule = ref<{ path: string; title: string } | null>(null)
+const embeddedReady = ref(false)
+const embeddedLoading = ref(false)
+const embeddedError = ref('')
+const embeddedFrameKey = ref(0)
+const embeddedUrl = computed(() => {
+  if (!embeddedModule.value) return ''
+  const path = embeddedModule.value.path
+  if (path.startsWith('http')) return path
+  const normalized = path.startsWith('/') ? path : `/${path}`
+  return `${normalized}${normalized.includes('?') ? '&' : '?'}embed=telegram`
+})
+async function openPortal(path: string, title = 'Module'): Promise<void> {
+  embeddedModule.value = { path, title }
+  embeddedReady.value = false
+  embeddedError.value = ''
+  embeddedLoading.value = true
+  try {
+    await postMini('/api/telegram/mini/portal-session', {})
+    embeddedFrameKey.value += 1
+    embeddedReady.value = true
+  } catch (cause) {
+    embeddedError.value = submitErrorText(cause)
+  } finally {
+    embeddedLoading.value = false
+  }
+}
+function closeEmbeddedModule(): void {
+  embeddedModule.value = null
+  embeddedReady.value = false
+  embeddedError.value = ''
+  embeddedLoading.value = false
+}
+async function retryEmbeddedModule(): Promise<void> {
+  if (!embeddedModule.value) return
+  await openPortal(embeddedModule.value.path, embeddedModule.value.title)
 }
 
 async function copyChatId(): Promise<void> {
@@ -2493,7 +2524,7 @@ onMounted(async () => {
         </p>
       </div>
       <template v-else-if="data && data.attendance">
-        <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+        <div v-if="!embeddedModule" class="rounded-xl bg-white p-4 dark:bg-gray-900">
           <p class="text-sm font-semibold">{{ data.name }}</p>
           <p class="text-xs text-gray-500">📍 {{ data.scopeLabel }}</p>
           <button
@@ -2509,565 +2540,259 @@ onMounted(async () => {
           </button>
         </div>
 
-        <div v-if="activeTab === 'overview'" class="space-y-3">
-          <div
-            v-if="sections.length === 0"
-            class="rounded-xl bg-white p-4 text-sm text-gray-500 dark:bg-gray-900"
-          >
-            No actions are available for your role yet. Your overview data below is scoped
-            to your branch.
-          </div>
-          <section
-            v-for="section in sections"
-            :key="section.key"
-            class="overflow-hidden rounded-xl bg-white dark:bg-gray-900"
-          >
-            <button
-              type="button"
-              class="flex min-h-12 w-full items-center gap-2 px-4 py-3 text-left"
-              :aria-expanded="openSections[section.key] !== false"
-              @click="toggleSection(section.key)"
-            >
-              <UIcon :name="section.icon" class="size-5 shrink-0 text-primary-600" />
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm font-semibold">{{ section.label }}</span>
-                <span class="block text-xs text-gray-500">{{ section.description }}</span>
-              </span>
-              <span
-                class="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500 dark:bg-gray-800"
-              >
-                {{ section.tiles.length }}
-              </span>
-              <UIcon
-                :name="
-                  openSections[section.key] !== false
-                    ? 'i-lucide-chevron-up'
-                    : 'i-lucide-chevron-down'
-                "
-                class="size-4 shrink-0 text-gray-400"
-              />
-            </button>
-            <div
-              v-if="openSections[section.key] !== false"
-              class="grid grid-cols-2 gap-2 border-t border-gray-100 p-3 dark:border-gray-800"
-            >
-              <button
-                v-for="tile in section.tiles"
-                :key="tile.key"
-                type="button"
-                class="flex min-h-20 flex-col items-start gap-1 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left active:scale-[0.99] dark:border-gray-800 dark:bg-gray-950"
-                @click="tile.to ? openPortal(tile.to) : openTile(tile.tab)"
-              >
-                <span class="flex w-full items-start justify-between gap-1">
-                  <UIcon :name="tile.icon" class="size-5 text-primary-600" />
-                  <UIcon
-                    v-if="tile.to"
-                    name="i-lucide-external-link"
-                    class="size-3.5 text-gray-400"
-                  />
-                </span>
-                <span class="text-sm font-semibold">{{ tile.label }}</span>
-                <span class="text-[11px] text-gray-500">{{ tile.description }}</span>
-              </button>
-            </div>
-          </section>
-        </div>
-        <div v-else class="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
-            @click="activeTab = 'overview'"
-          >
-            ← Dashboard
-          </button>
-          <span class="text-xs font-semibold text-gray-500">{{ activeTileLabel }}</span>
-        </div>
-
-        <div
-          v-if="submitMessage"
-          class="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200"
-        >
-          {{ submitMessage }}
-        </div>
-        <div
-          v-if="ssError"
-          class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
-        >
-          {{ ssError }}
-        </div>
-        <div
-          v-if="submitError"
-          class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
-        >
-          {{ submitError }}
-        </div>
-
-        <template v-if="activeTab === 'overview'">
-          <div class="grid grid-cols-2 gap-3">
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-              <p class="text-xs text-gray-500">Last 7 days attendance</p>
-              <p class="mt-1 text-2xl font-bold tabular-nums">
-                {{ data.attendance.last7Total }}
-              </p>
-              <p class="text-xs text-gray-500">
-                {{ data.attendance.last7Sessions }} session(s)
-              </p>
-            </div>
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-              <p class="text-xs text-gray-500">4-week average</p>
-              <p class="mt-1 text-2xl font-bold tabular-nums">
-                {{ data.attendance.average28 === null ? '—' : data.attendance.average28 }}
-              </p>
-              <p class="text-xs text-gray-500">
-                {{ data.attendance.sessions28 }} session(s)
-              </p>
-            </div>
-          </div>
-
-          <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-            <h2 class="text-sm font-semibold">📅 Upcoming events</h2>
-            <ul v-if="data.events.length > 0" class="mt-3 space-y-2 text-sm">
-              <li
-                v-for="event in data.events"
-                :key="event.id"
-                class="border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800"
-              >
-                <p class="font-medium">{{ event.title }}</p>
-                <p class="text-xs text-gray-500">
-                  {{ formatDateTime(event.startAt) }}
-                  <span v-if="event.location"> · {{ event.location }}</span>
-                  <span v-if="event.branchName"> · {{ event.branchName }}</span>
-                </p>
-              </li>
-            </ul>
-            <p v-else class="mt-2 text-sm text-gray-500">
-              No upcoming events in your scope.
-            </p>
-          </div>
-
-          <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-            <h2 class="text-sm font-semibold">📊 Recent attendance</h2>
-            <ul v-if="data.attendance.recent.length > 0" class="mt-3 space-y-1 text-sm">
-              <li
-                v-for="row in data.attendance.recent"
-                :key="row.id"
-                class="flex justify-between gap-3"
-              >
-                <span class="truncate"
-                  >{{ formatLongDate(row.date) }} · {{ row.title }}</span
-                >
-                <span class="font-semibold tabular-nums">{{ row.headcount }}</span>
-              </li>
-            </ul>
-            <p v-else class="mt-2 text-sm text-gray-500">
-              No attendance sessions recorded recently.
-            </p>
-          </div>
-
-          <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-            <h2 class="text-sm font-semibold">📝 Recent branch reports</h2>
-            <ul v-if="data.reports.length > 0" class="mt-3 space-y-2 text-sm">
-              <li
-                v-for="report in data.reports"
-                :key="report.id"
-                class="border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-medium"
-                    >{{ formatMonthYear(report.month) }} · {{ report.branchName }}</span
-                  >
-                  <span class="text-xs text-gray-500">{{ report.status }}</span>
-                </div>
-                <p class="text-xs text-gray-500">
-                  Youth attendance: {{ report.youthAttendance }} · Prayer:
-                  {{ report.prayerAttendance }}
-                </p>
-              </li>
-            </ul>
-            <p v-else class="mt-2 text-sm text-gray-500">No branch reports yet.</p>
-          </div>
-        </template>
-
-        <template v-else-if="activeTab === 'attendance'">
-          <form
-            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
-            @submit.prevent="submitAttendance"
-          >
-            <h2 class="text-sm font-semibold">Record attendance</h2>
-            <p class="text-xs text-gray-500">
-              Signed in as {{ data.permissions.roleLabel }}. The branch pastor and zonal
-              leaders receive a copy after submission.
-            </p>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <label class="text-xs text-gray-500">
-                Branch
-                <select v-model="attendanceForm.branch" :class="inputClass" class="mt-1">
-                  <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-                    {{ branch.name }}
-                  </option>
-                </select>
-              </label>
-              <label class="text-xs text-gray-500">
-                Date (day / month / year)
-                <span class="mt-1 block">
-                  <TelegramDateSelect
-                    v-model="attendanceForm.service_date"
-                    aria-label="Attendance date"
-                  />
-                </span>
-              </label>
-              <label class="text-xs text-gray-500 sm:col-span-2">
-                Service
-                <select
-                  v-model="attendanceForm.service_key"
-                  :class="inputClass"
-                  class="mt-1"
-                >
-                  <option value="prayer_room">Prayer Room</option>
-                  <option value="sunday_school">Sunday School Service</option>
-                  <option value="elementary">Elementary Service</option>
-                  <option value="devotional_adults">Adults Devotional Service</option>
-                  <option value="youth">Young People Service</option>
-                  <option value="revival">Evening Revival & Evangelistic Service</option>
-                  <option value="bible_study">Bible Study</option>
-                  <option value="special">Special program</option>
-                </select>
-              </label>
-              <label
-                v-if="attendanceForm.service_key === 'special'"
-                class="text-xs text-gray-500 sm:col-span-2"
-              >
-                Programme name / title
-                <input
-                  v-model="attendanceForm.special_title"
-                  :class="inputClass"
-                  class="mt-1"
-                  placeholder="e.g. Thanksgiving Service"
-                  required
-                />
-              </label>
-              <label
-                v-if="attendanceForm.service_key === 'bible_study'"
-                class="text-xs text-gray-500 sm:col-span-2"
-              >
-                Bible Study location
-                <select
-                  v-model="attendanceForm.centre_id"
-                  :class="inputClass"
-                  class="mt-1"
-                  @change="setAttendanceCentre(attendanceForm.centre_id)"
-                >
-                  <option value="">Church (main)</option>
-                  <option
-                    v-for="centre in attendanceBibleCentres"
-                    :key="centre.id"
-                    :value="centre.id"
-                  >
-                    {{ centre.name }}
-                  </option>
-                </select>
-              </label>
-            </div>
-            <p class="text-xs text-gray-500">{{ attendanceShapeHint }}</p>
-            <label
-              v-if="attendanceForm.service_key === 'sunday_school'"
-              class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
-            >
-              <input
-                v-model="attendanceForm.central_class"
-                type="checkbox"
-                class="size-5"
-              />
-              Central / combined class (record only Adults and Children male/female)
-            </label>
-            <div
-              class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
-            >
-              <table class="min-w-full text-left text-xs">
-                <thead class="bg-gray-50 text-gray-500 dark:bg-gray-950">
-                  <tr>
-                    <th class="px-2 py-2 font-medium">
-                      {{
-                        attendanceForm.service_key === 'prayer_room' ? 'Time' : 'Group'
-                      }}
-                    </th>
-                    <th class="px-2 py-2 font-medium">Male</th>
-                    <th class="px-2 py-2 font-medium">Female</th>
-                    <th class="px-2 py-2 text-right font-medium">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="row in attendanceRows"
-                    :key="row.category"
-                    class="border-t border-gray-100 dark:border-gray-800"
-                  >
-                    <td class="px-2 py-2 font-medium">{{ row.label }}</td>
-                    <td class="px-2 py-2">
-                      <input
-                        v-model.number="row.male"
-                        type="number"
-                        min="0"
-                        :class="inputClass"
-                        class="w-20"
-                        :aria-label="`${row.label} male`"
-                      />
-                    </td>
-                    <td class="px-2 py-2">
-                      <input
-                        v-model.number="row.female"
-                        type="number"
-                        min="0"
-                        :class="inputClass"
-                        class="w-20"
-                        :aria-label="`${row.label} female`"
-                      />
-                    </td>
-                    <td class="px-2 py-2 text-right font-semibold tabular-nums">
-                      {{ attendanceRowTotal(row) }}
-                    </td>
-                  </tr>
-                </tbody>
-                <tfoot
-                  class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
-                >
-                  <tr>
-                    <th class="px-2 py-2 text-left font-semibold">Total</th>
-                    <th class="px-2 py-2 text-left tabular-nums">
-                      {{ attendanceTotalMale }}
-                    </th>
-                    <th class="px-2 py-2 text-left tabular-nums">
-                      {{ attendanceTotalFemale }}
-                    </th>
-                    <th class="px-2 py-2 text-right font-bold tabular-nums">
-                      {{ attendanceGrandTotal }}
-                    </th>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-            <div
-              v-if="
-                attendanceForm.service_key === 'devotional_adults' ||
-                attendanceForm.service_key === 'elementary'
-              "
-              class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                  Newcomers — bio details
-                </p>
-                <button
-                  type="button"
-                  class="min-h-9 rounded-md border border-gray-300 px-2.5 text-xs font-medium dark:border-gray-700"
-                  @click="addAttendanceNewcomer()"
-                >
-                  + Add newcomer
-                </button>
-              </div>
-              <p class="text-[11px] text-gray-500">
-                Capture each newcomer’s name and contact for follow-up (saved to the
-                visitors register).
-              </p>
-              <div
-                v-for="(entry, index) in attendanceNewcomers"
-                :key="index"
-                class="space-y-2 rounded-lg bg-gray-50 p-2 dark:bg-gray-950"
-              >
-                <div class="grid gap-2 sm:grid-cols-2">
-                  <input
-                    v-model="entry.visitor_first_name"
-                    :class="inputClass"
-                    placeholder="First name"
-                    :aria-label="`Newcomer ${index + 1} first name`"
-                  />
-                  <input
-                    v-model="entry.visitor_last_name"
-                    :class="inputClass"
-                    placeholder="Last name"
-                    :aria-label="`Newcomer ${index + 1} last name`"
-                  />
-                  <input
-                    v-model="entry.phone"
-                    :class="inputClass"
-                    placeholder="Phone"
-                    :aria-label="`Newcomer ${index + 1} phone`"
-                  />
-                  <input
-                    v-model="entry.email"
-                    :class="inputClass"
-                    placeholder="Email"
-                    :aria-label="`Newcomer ${index + 1} email`"
-                  />
-                  <select
-                    v-model="entry.age_group"
-                    :class="inputClass"
-                    :aria-label="`Newcomer ${index + 1} age group`"
-                  >
-                    <option value="adult">Adult</option>
-                    <option value="youth">Youth</option>
-                    <option value="teen">Teen</option>
-                    <option value="child">Child</option>
-                    <option value="unknown">Unknown</option>
-                  </select>
-                  <input
-                    v-model="entry.address"
-                    :class="inputClass"
-                    placeholder="Address / area"
-                    :aria-label="`Newcomer ${index + 1} address`"
-                  />
-                </div>
-                <input
-                  v-model="entry.notes"
-                  :class="inputClass"
-                  placeholder="Notes for follow-up"
-                  :aria-label="`Newcomer ${index + 1} notes`"
-                />
-                <button
-                  type="button"
-                  class="text-xs font-medium text-red-600"
-                  @click="removeAttendanceNewcomer(index)"
-                >
-                  Remove
-                </button>
-              </div>
-              <label
-                v-if="attendanceForm.service_key === 'devotional_adults'"
-                class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
-              >
-                <input
-                  v-model="attendanceForm.extended_sunday_school"
-                  type="checkbox"
-                  class="size-5"
-                />
-                Extended Sunday School (Sunday School continued into this Devotional
-                Service)
-              </label>
-            </div>
-            <p
-              v-if="
-                attendanceForm.service_key !== 'devotional_adults' &&
-                attendanceForm.service_key !== 'elementary'
-              "
-              class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-            >
-              Newcomers are recorded with the Adults Devotional and Elementary Services;
-              blessings are recorded with the Adults Devotional Service.
-            </p>
-            <div v-if="attendanceForm.service_key === 'devotional_adults'">
-              <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                Blessings
-              </p>
-              <div class="mt-2 grid gap-3 sm:grid-cols-3">
-                <label class="text-xs text-gray-500">
-                  Salvation
-                  <input
-                    v-model.number="attendanceForm.salvation"
-                    type="number"
-                    min="0"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
-                </label>
-                <label class="text-xs text-gray-500">
-                  Sanctification
-                  <input
-                    v-model.number="attendanceForm.sanctification"
-                    type="number"
-                    min="0"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
-                </label>
-                <label class="text-xs text-gray-500">
-                  Holy Ghost baptism
-                  <input
-                    v-model.number="attendanceForm.baptism_holy_ghost"
-                    type="number"
-                    min="0"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
-                </label>
-                <label class="text-xs text-gray-500">
-                  Healing
-                  <input
-                    v-model.number="attendanceForm.healing"
-                    type="number"
-                    min="0"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
-                </label>
-                <label class="text-xs text-gray-500">
-                  Re-anointing
-                  <input
-                    v-model.number="attendanceForm.reanointing"
-                    type="number"
-                    min="0"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
-                </label>
-                <label class="text-xs text-gray-500">
-                  Other
-                  <input
-                    v-model.number="attendanceForm.other_count"
-                    type="number"
-                    min="0"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
-                </label>
-              </div>
-            </div>
-            <button
-              type="submit"
-              :disabled="submitting || !attendanceForm.branch"
-              class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-            >
-              {{ submitting ? 'Saving…' : 'Save attendance' }}
-            </button>
-          </form>
-        </template>
-
-        <template v-else-if="activeTab === 'sunday_school'">
-          <div
-            v-if="data.permissions.canCreateSundaySchoolClass"
-            class="rounded-xl bg-white p-4 dark:bg-gray-900"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <div>
-                <h2 class="text-sm font-semibold">Sunday School classes</h2>
-                <p class="text-xs text-gray-500">
-                  Pastors, branch/zone leaders and class admins can create a class.
-                </p>
-              </div>
+        <template v-if="embeddedModule">
+          <div class="space-y-2">
+            <div class="flex items-center gap-2">
               <button
                 type="button"
                 class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
-                @click="ssShowNewClass = !ssShowNewClass"
+                @click="closeEmbeddedModule()"
               >
-                {{ ssShowNewClass ? 'Close' : '+ New class' }}
+                ← Dashboard
+              </button>
+              <span class="min-w-0 flex-1 truncate text-sm font-semibold">
+                {{ embeddedModule.title }}
+              </span>
+              <button
+                type="button"
+                class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                aria-label="Reload module"
+                @click="retryEmbeddedModule()"
+              >
+                ↻
               </button>
             </div>
-            <div v-if="ssShowNewClass" class="mt-3 space-y-3">
-              <p v-if="ssNewClassError" class="text-xs text-red-600 dark:text-red-400">
-                {{ ssNewClassError }}
+            <p
+              v-if="embeddedLoading"
+              class="rounded-xl bg-white p-4 text-sm text-gray-500 dark:bg-gray-900"
+            >
+              Opening {{ embeddedModule.title }}…
+            </p>
+            <div
+              v-else-if="embeddedError"
+              class="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+            >
+              <p>{{ embeddedError }}</p>
+              <button
+                type="button"
+                class="min-h-11 rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white"
+                @click="retryEmbeddedModule()"
+              >
+                Try again
+              </button>
+            </div>
+            <iframe
+              v-else-if="embeddedReady"
+              :key="embeddedFrameKey"
+              :src="embeddedUrl"
+              :title="embeddedModule.title"
+              class="h-[calc(100vh-190px)] min-h-[520px] w-full rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-950"
+              allow="clipboard-write"
+            />
+          </div>
+        </template>
+        <template v-else>
+          <div v-if="activeTab === 'overview'" class="space-y-3">
+            <div
+              v-if="sections.length === 0"
+              class="rounded-xl bg-white p-4 text-sm text-gray-500 dark:bg-gray-900"
+            >
+              No actions are available for your role yet. Your overview data below is
+              scoped to your branch.
+            </div>
+            <section
+              v-for="section in sections"
+              :key="section.key"
+              class="overflow-hidden rounded-xl bg-white dark:bg-gray-900"
+            >
+              <button
+                type="button"
+                class="flex min-h-12 w-full items-center gap-2 px-4 py-3 text-left"
+                :aria-expanded="openSections[section.key] !== false"
+                @click="toggleSection(section.key)"
+              >
+                <UIcon :name="section.icon" class="size-5 shrink-0 text-primary-600" />
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-semibold">{{ section.label }}</span>
+                  <span class="block text-xs text-gray-500">{{
+                    section.description
+                  }}</span>
+                </span>
+                <span
+                  class="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500 dark:bg-gray-800"
+                >
+                  {{ section.tiles.length }}
+                </span>
+                <UIcon
+                  :name="
+                    openSections[section.key] !== false
+                      ? 'i-lucide-chevron-up'
+                      : 'i-lucide-chevron-down'
+                  "
+                  class="size-4 shrink-0 text-gray-400"
+                />
+              </button>
+              <div
+                v-if="openSections[section.key] !== false"
+                class="grid grid-cols-2 gap-2 border-t border-gray-100 p-3 dark:border-gray-800"
+              >
+                <button
+                  v-for="tile in section.tiles"
+                  :key="tile.key"
+                  type="button"
+                  class="flex min-h-20 flex-col items-start gap-1 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left active:scale-[0.99] dark:border-gray-800 dark:bg-gray-950"
+                  @click="tile.to ? openPortal(tile.to, tile.label) : openTile(tile.tab)"
+                >
+                  <span class="flex w-full items-start justify-between gap-1">
+                    <UIcon :name="tile.icon" class="size-5 text-primary-600" />
+                    <UIcon
+                      v-if="tile.to"
+                      name="i-lucide-app-window"
+                      class="size-3.5 text-gray-400"
+                    />
+                  </span>
+                  <span class="text-sm font-semibold">{{ tile.label }}</span>
+                  <span class="text-[11px] text-gray-500">{{ tile.description }}</span>
+                </button>
+              </div>
+            </section>
+          </div>
+          <div v-else class="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+              @click="activeTab = 'overview'"
+            >
+              ← Dashboard
+            </button>
+            <span class="text-xs font-semibold text-gray-500">{{ activeTileLabel }}</span>
+          </div>
+
+          <div
+            v-if="submitMessage"
+            class="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200"
+          >
+            {{ submitMessage }}
+          </div>
+          <div
+            v-if="ssError"
+            class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+          >
+            {{ ssError }}
+          </div>
+          <div
+            v-if="submitError"
+            class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+          >
+            {{ submitError }}
+          </div>
+
+          <template v-if="activeTab === 'overview'">
+            <div class="grid grid-cols-2 gap-3">
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <p class="text-xs text-gray-500">Last 7 days attendance</p>
+                <p class="mt-1 text-2xl font-bold tabular-nums">
+                  {{ data.attendance.last7Total }}
+                </p>
+                <p class="text-xs text-gray-500">
+                  {{ data.attendance.last7Sessions }} session(s)
+                </p>
+              </div>
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <p class="text-xs text-gray-500">4-week average</p>
+                <p class="mt-1 text-2xl font-bold tabular-nums">
+                  {{
+                    data.attendance.average28 === null ? '—' : data.attendance.average28
+                  }}
+                </p>
+                <p class="text-xs text-gray-500">
+                  {{ data.attendance.sessions28 }} session(s)
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <h2 class="text-sm font-semibold">📅 Upcoming events</h2>
+              <ul v-if="data.events.length > 0" class="mt-3 space-y-2 text-sm">
+                <li
+                  v-for="event in data.events"
+                  :key="event.id"
+                  class="border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800"
+                >
+                  <p class="font-medium">{{ event.title }}</p>
+                  <p class="text-xs text-gray-500">
+                    {{ formatDateTime(event.startAt) }}
+                    <span v-if="event.location"> · {{ event.location }}</span>
+                    <span v-if="event.branchName"> · {{ event.branchName }}</span>
+                  </p>
+                </li>
+              </ul>
+              <p v-else class="mt-2 text-sm text-gray-500">
+                No upcoming events in your scope.
+              </p>
+            </div>
+
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <h2 class="text-sm font-semibold">📊 Recent attendance</h2>
+              <ul v-if="data.attendance.recent.length > 0" class="mt-3 space-y-1 text-sm">
+                <li
+                  v-for="row in data.attendance.recent"
+                  :key="row.id"
+                  class="flex justify-between gap-3"
+                >
+                  <span class="truncate"
+                    >{{ formatLongDate(row.date) }} · {{ row.title }}</span
+                  >
+                  <span class="font-semibold tabular-nums">{{ row.headcount }}</span>
+                </li>
+              </ul>
+              <p v-else class="mt-2 text-sm text-gray-500">
+                No attendance sessions recorded recently.
+              </p>
+            </div>
+
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <h2 class="text-sm font-semibold">📝 Recent branch reports</h2>
+              <ul v-if="data.reports.length > 0" class="mt-3 space-y-2 text-sm">
+                <li
+                  v-for="report in data.reports"
+                  :key="report.id"
+                  class="border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-medium"
+                      >{{ formatMonthYear(report.month) }} · {{ report.branchName }}</span
+                    >
+                    <span class="text-xs text-gray-500">{{ report.status }}</span>
+                  </div>
+                  <p class="text-xs text-gray-500">
+                    Youth attendance: {{ report.youthAttendance }} · Prayer:
+                    {{ report.prayerAttendance }}
+                  </p>
+                </li>
+              </ul>
+              <p v-else class="mt-2 text-sm text-gray-500">No branch reports yet.</p>
+            </div>
+          </template>
+
+          <template v-else-if="activeTab === 'attendance'">
+            <form
+              class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+              @submit.prevent="submitAttendance"
+            >
+              <h2 class="text-sm font-semibold">Record attendance</h2>
+              <p class="text-xs text-gray-500">
+                Signed in as {{ data.permissions.roleLabel }}. The branch pastor and zonal
+                leaders receive a copy after submission.
               </p>
               <div class="grid gap-3 sm:grid-cols-2">
-                <label class="text-xs text-gray-500 sm:col-span-2">
-                  Class name
-                  <input
-                    v-model="ssNewClass.class_name"
-                    :class="inputClass"
-                    class="mt-1"
-                    placeholder="e.g. Junior English"
-                  />
-                </label>
                 <label class="text-xs text-gray-500">
                   Branch
-                  <select v-model="ssNewClass.branch" :class="inputClass" class="mt-1">
+                  <select
+                    v-model="attendanceForm.branch"
+                    :class="inputClass"
+                    class="mt-1"
+                  >
                     <option
                       v-for="branch in branches"
                       :key="branch.id"
@@ -3078,629 +2803,368 @@ onMounted(async () => {
                   </select>
                 </label>
                 <label class="text-xs text-gray-500">
-                  Section
-                  <select v-model="ssNewClass.level" :class="inputClass" class="mt-1">
-                    <option value="elementary">Elementary</option>
-                    <option value="junior">Junior</option>
-                    <option value="senior">Senior</option>
+                  Date (day / month / year)
+                  <span class="mt-1 block">
+                    <TelegramDateSelect
+                      v-model="attendanceForm.service_date"
+                      aria-label="Attendance date"
+                    />
+                  </span>
+                </label>
+                <label class="text-xs text-gray-500 sm:col-span-2">
+                  Service
+                  <select
+                    v-model="attendanceForm.service_key"
+                    :class="inputClass"
+                    class="mt-1"
+                  >
+                    <option value="prayer_room">Prayer Room</option>
+                    <option value="sunday_school">Sunday School Service</option>
+                    <option value="elementary">Elementary Service</option>
+                    <option value="devotional_adults">Adults Devotional Service</option>
+                    <option value="youth">Young People Service</option>
+                    <option value="revival">
+                      Evening Revival & Evangelistic Service
+                    </option>
+                    <option value="bible_study">Bible Study</option>
+                    <option value="special">Special program</option>
                   </select>
                 </label>
-                <template v-if="ssNewClass.level === 'elementary'">
-                  <label class="text-xs text-gray-500">
-                    Age from
-                    <input
-                      v-model="ssNewClass.age_min"
-                      type="number"
-                      min="0"
-                      :max="ELEMENTARY_MAX_AGE"
-                      :class="inputClass"
-                      class="mt-1"
-                    />
-                  </label>
-                  <label class="text-xs text-gray-500">
-                    Age to (max 13)
-                    <input
-                      v-model="ssNewClass.age_max"
-                      type="number"
-                      min="0"
-                      :max="ELEMENTARY_MAX_AGE"
-                      :class="inputClass"
-                      class="mt-1"
-                    />
-                  </label>
-                </template>
-                <p
-                  v-else
-                  class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 sm:col-span-2 dark:bg-gray-800 dark:text-gray-300"
+                <label
+                  v-if="attendanceForm.service_key === 'special'"
+                  class="text-xs text-gray-500 sm:col-span-2"
                 >
-                  {{
-                    ssNewClass.level === 'junior'
-                      ? 'Junior classes are fixed at ages 13–17.'
-                      : 'Senior classes are fixed at ages 18 and above.'
-                  }}
-                </p>
-                <label class="text-xs text-gray-500">
-                  Language
-                  <select v-model="ssNewClass.language" :class="inputClass" class="mt-1">
-                    <option value="english">English</option>
-                    <option value="yoruba">Yoruba</option>
-                    <option value="igbo">Igbo</option>
-                    <option value="sign_language">Sign Language</option>
-                    <option value="other">Other</option>
-                  </select>
+                  Programme name / title
+                  <input
+                    v-model="attendanceForm.special_title"
+                    :class="inputClass"
+                    class="mt-1"
+                    placeholder="e.g. Thanksgiving Service"
+                    required
+                  />
                 </label>
-                <label class="text-xs text-gray-500">
-                  Audience
-                  <select v-model="ssNewClass.gender" :class="inputClass" class="mt-1">
-                    <option value="all">All</option>
-                    <option value="male">Male only</option>
-                    <option value="female">Female only</option>
+                <label
+                  v-if="attendanceForm.service_key === 'bible_study'"
+                  class="text-xs text-gray-500 sm:col-span-2"
+                >
+                  Bible Study location
+                  <select
+                    v-model="attendanceForm.centre_id"
+                    :class="inputClass"
+                    class="mt-1"
+                    @change="setAttendanceCentre(attendanceForm.centre_id)"
+                  >
+                    <option value="">Church (main)</option>
+                    <option
+                      v-for="centre in attendanceBibleCentres"
+                      :key="centre.id"
+                      :value="centre.id"
+                    >
+                      {{ centre.name }}
+                    </option>
                   </select>
                 </label>
               </div>
-              <button
-                type="button"
-                :disabled="ssNewClassSaving"
-                class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-                @click="createTelegramSundayClass()"
+              <p class="text-xs text-gray-500">{{ attendanceShapeHint }}</p>
+              <label
+                v-if="attendanceForm.service_key === 'sunday_school'"
+                class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
               >
-                {{ ssNewClassSaving ? 'Creating…' : 'Create Sunday School class' }}
-              </button>
-            </div>
-          </div>
-          <form
-            v-if="data.permissions.canSubmitSundaySchool"
-            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
-            @submit.prevent="saveSundaySchool"
-          >
-            <h2 class="text-sm font-semibold">Sunday School class register</h2>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <label class="text-xs text-gray-500">
-                Branch
-                <select
-                  v-model="ssBranch"
-                  :class="inputClass"
-                  class="mt-1"
-                  @change="loadSundaySchool()"
-                >
-                  <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-                    {{ branch.name }}
-                  </option>
-                </select>
+                <input
+                  v-model="attendanceForm.central_class"
+                  type="checkbox"
+                  class="size-5"
+                />
+                Central / combined class (record only Adults and Children male/female)
               </label>
-              <label class="text-xs text-gray-500">
-                Sunday date (day / month / year)
-                <span class="mt-1 block">
-                  <TelegramDateSelect
-                    v-model="ssDate"
-                    aria-label="Sunday date"
-                    @change="loadSundaySchool()"
-                  />
-                </span>
-              </label>
-            </div>
-            <div v-if="ssLoading" class="text-sm text-gray-500">Loading classes…</div>
-            <div v-else-if="ssClasses.length === 0" class="text-sm text-gray-500">
-              No active Sunday School classes for this branch.
-            </div>
-            <template v-else>
-              <label class="block text-xs text-gray-500">
-                Class
-                <select
-                  v-model="ssClassId"
-                  :class="inputClass"
-                  class="mt-1"
-                  @change="chooseSundayClass()"
-                >
-                  <option v-for="cls in ssClasses" :key="cls.id" :value="cls.id">
-                    {{ cls.name }} · {{ ssGenderLabel(cls.gender) }} ·
-                    {{ cls.students.length }}
-                    enrolled
-                  </option>
-                </select>
-              </label>
-              <p
-                v-if="ssSelectedClass"
-                class="rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-900 dark:bg-primary-950/40 dark:text-primary-100"
-              >
-                <strong>{{ ssSelectedClass.name }}</strong>
-                <span v-if="ssSelectedClass.level"> · {{ ssSelectedClass.level }}</span>
-                · {{ ssGenderLabel(ssSelectedClass.gender) }}
-                <span v-if="ssSelectedClass.language">
-                  · {{ ssSelectedClass.language.replace('_', ' ') }}</span
-                >
-                <span v-if="ssClassAgeLabel(ssSelectedClass)">
-                  · {{ ssClassAgeLabel(ssSelectedClass) }}</span
-                >
-              </p>
               <div
-                v-if="ssSelectedClass && data.permissions.canEnrolSundaySchool"
+                class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
+              >
+                <table class="min-w-full text-left text-xs">
+                  <thead class="bg-gray-50 text-gray-500 dark:bg-gray-950">
+                    <tr>
+                      <th class="px-2 py-2 font-medium">
+                        {{
+                          attendanceForm.service_key === 'prayer_room' ? 'Time' : 'Group'
+                        }}
+                      </th>
+                      <th class="px-2 py-2 font-medium">Male</th>
+                      <th class="px-2 py-2 font-medium">Female</th>
+                      <th class="px-2 py-2 text-right font-medium">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in attendanceRows"
+                      :key="row.category"
+                      class="border-t border-gray-100 dark:border-gray-800"
+                    >
+                      <td class="px-2 py-2 font-medium">{{ row.label }}</td>
+                      <td class="px-2 py-2">
+                        <input
+                          v-model.number="row.male"
+                          type="number"
+                          min="0"
+                          :class="inputClass"
+                          class="w-20"
+                          :aria-label="`${row.label} male`"
+                        />
+                      </td>
+                      <td class="px-2 py-2">
+                        <input
+                          v-model.number="row.female"
+                          type="number"
+                          min="0"
+                          :class="inputClass"
+                          class="w-20"
+                          :aria-label="`${row.label} female`"
+                        />
+                      </td>
+                      <td class="px-2 py-2 text-right font-semibold tabular-nums">
+                        {{ attendanceRowTotal(row) }}
+                      </td>
+                    </tr>
+                  </tbody>
+                  <tfoot
+                    class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                  >
+                    <tr>
+                      <th class="px-2 py-2 text-left font-semibold">Total</th>
+                      <th class="px-2 py-2 text-left tabular-nums">
+                        {{ attendanceTotalMale }}
+                      </th>
+                      <th class="px-2 py-2 text-left tabular-nums">
+                        {{ attendanceTotalFemale }}
+                      </th>
+                      <th class="px-2 py-2 text-right font-bold tabular-nums">
+                        {{ attendanceGrandTotal }}
+                      </th>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <div
+                v-if="
+                  attendanceForm.service_key === 'devotional_adults' ||
+                  attendanceForm.service_key === 'elementary'
+                "
                 class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
               >
-                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                  Enrol students
-                </p>
-                <input
-                  v-model="ssEnrolSearch"
-                  :class="inputClass"
-                  placeholder="Search eligible students"
-                  aria-label="Search eligible students"
-                />
-                <p v-if="ssEnrolError" class="text-xs text-red-600 dark:text-red-400">
-                  {{ ssEnrolError }}
-                </p>
-                <p
-                  v-if="ssEnrolMessage"
-                  class="text-xs text-green-700 dark:text-green-300"
-                >
-                  {{ ssEnrolMessage }}
-                </p>
-                <p v-if="ssEnrolLoading" class="text-xs text-gray-500">
-                  Loading eligible students…
-                </p>
-                <p v-else-if="ssEnrolPool.length === 0" class="text-xs text-gray-500">
-                  No eligible students in this class band/gender are waiting to enrol.
-                </p>
-                <div v-else class="space-y-1">
-                  <div
-                    v-for="person in ssEnrolPool"
-                    :key="person.id"
-                    class="flex min-h-11 items-center justify-between gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Newcomers — bio details
+                  </p>
+                  <button
+                    type="button"
+                    class="min-h-9 rounded-md border border-gray-300 px-2.5 text-xs font-medium dark:border-gray-700"
+                    @click="addAttendanceNewcomer()"
                   >
-                    <span>
-                      {{ person.display_name }}
-                      <span v-if="person.age != null"> · age {{ person.age }}</span>
-                      <span v-if="person.gender"> · {{ person.gender }}</span>
-                    </span>
-                    <button
-                      type="button"
-                      :disabled="ssEnrolBusy === person.id"
-                      class="min-h-9 rounded-md bg-primary-600 px-3 text-xs font-semibold text-white disabled:opacity-60"
-                      @click="enrolTelegramStudent(person.id)"
-                    >
-                      {{ ssEnrolBusy === person.id ? 'Enrolling…' : 'Enrol' }}
-                    </button>
-                  </div>
+                    + Add newcomer
+                  </button>
                 </div>
-              </div>
-              <div v-if="ssSelectedClass" class="grid gap-3 sm:grid-cols-2">
-                <label class="text-xs text-gray-500">
-                  Teacher for this Sunday
-                  <select v-model="ssTeacherId" :class="inputClass" class="mt-1">
-                    <option value="">Not assigned</option>
-                    <option
-                      v-for="teacher in ssTeacherOptions"
-                      :key="teacher.value"
-                      :value="teacher.value"
-                    >
-                      {{ teacher.label }}
-                    </option>
-                  </select>
-                </label>
-                <label class="text-xs text-gray-500">
-                  Assistant teacher
-                  <select v-model="ssAssistantId" :class="inputClass" class="mt-1">
-                    <option value="">Not assigned</option>
-                    <option
-                      v-for="teacher in ssAssistantOptions"
-                      :key="teacher.value"
-                      :value="teacher.value"
-                    >
-                      {{ teacher.label }}
-                    </option>
-                  </select>
-                </label>
-                <label
-                  class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs sm:col-span-2 dark:border-gray-800"
+                <p class="text-[11px] text-gray-500">
+                  Capture each newcomer’s name and contact for follow-up (saved to the
+                  visitors register).
+                </p>
+                <div
+                  v-for="(entry, index) in attendanceNewcomers"
+                  :key="index"
+                  class="space-y-2 rounded-lg bg-gray-50 p-2 dark:bg-gray-950"
                 >
-                  <input v-model="ssCombinedClass" type="checkbox" class="size-5" />
-                  Combined class (one teacher for combined classes; each class still marks
-                  its own attendance)
-                </label>
+                  <div class="grid gap-2 sm:grid-cols-2">
+                    <input
+                      v-model="entry.visitor_first_name"
+                      :class="inputClass"
+                      placeholder="First name"
+                      :aria-label="`Newcomer ${index + 1} first name`"
+                    />
+                    <input
+                      v-model="entry.visitor_last_name"
+                      :class="inputClass"
+                      placeholder="Last name"
+                      :aria-label="`Newcomer ${index + 1} last name`"
+                    />
+                    <input
+                      v-model="entry.phone"
+                      :class="inputClass"
+                      placeholder="Phone"
+                      :aria-label="`Newcomer ${index + 1} phone`"
+                    />
+                    <input
+                      v-model="entry.email"
+                      :class="inputClass"
+                      placeholder="Email"
+                      :aria-label="`Newcomer ${index + 1} email`"
+                    />
+                    <select
+                      v-model="entry.age_group"
+                      :class="inputClass"
+                      :aria-label="`Newcomer ${index + 1} age group`"
+                    >
+                      <option value="adult">Adult</option>
+                      <option value="youth">Youth</option>
+                      <option value="teen">Teen</option>
+                      <option value="child">Child</option>
+                      <option value="unknown">Unknown</option>
+                    </select>
+                    <input
+                      v-model="entry.address"
+                      :class="inputClass"
+                      placeholder="Address / area"
+                      :aria-label="`Newcomer ${index + 1} address`"
+                    />
+                  </div>
+                  <input
+                    v-model="entry.notes"
+                    :class="inputClass"
+                    placeholder="Notes for follow-up"
+                    :aria-label="`Newcomer ${index + 1} notes`"
+                  />
+                  <button
+                    type="button"
+                    class="text-xs font-medium text-red-600"
+                    @click="removeAttendanceNewcomer(index)"
+                  >
+                    Remove
+                  </button>
+                </div>
                 <label
-                  class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs sm:col-span-2 dark:border-gray-800"
+                  v-if="attendanceForm.service_key === 'devotional_adults'"
+                  class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
                 >
-                  <input v-model="ssExtendedDevotional" type="checkbox" class="size-5" />
-                  Sunday School extended into Devotional Service (Devotional marked as
-                  Extended Sunday School)
+                  <input
+                    v-model="attendanceForm.extended_sunday_school"
+                    type="checkbox"
+                    class="size-5"
+                  />
+                  Extended Sunday School (Sunday School continued into this Devotional
+                  Service)
                 </label>
               </div>
               <p
-                v-if="ssSelectedClass"
-                class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                v-if="
+                  attendanceForm.service_key !== 'devotional_adults' &&
+                  attendanceForm.service_key !== 'elementary'
+                "
+                class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
               >
-                Teacher for this Sunday:
-                <strong>{{ ssSelectedClass.teacher_name || 'Not mapped yet' }}</strong>
-                <span v-if="ssSelectedClass.assistant_name">
-                  · Assistant: <strong>{{ ssSelectedClass.assistant_name }}</strong>
-                </span>
+                Newcomers are recorded with the Adults Devotional and Elementary Services;
+                blessings are recorded with the Adults Devotional Service.
               </p>
-              <div
-                v-if="ssSelectedClass && ssSelectedClass.students.length > 0"
-                class="space-y-2"
-              >
+              <div v-if="attendanceForm.service_key === 'devotional_adults'">
                 <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                  Mark present ({{ ssSelectedClass.students.length }} pupils)
+                  Blessings
                 </p>
-                <label
-                  v-for="student in ssSelectedClass.students"
-                  :key="student.id"
-                  class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
-                >
-                  <input v-model="ssPresent[student.id]" type="checkbox" class="size-5" />
-                  {{ student.name }}
-                </label>
-              </div>
-              <p v-else class="text-sm text-gray-500">
-                No pupils enrolled in this class yet.
-              </p>
-              <button
-                type="submit"
-                :disabled="ssSaving || !ssClassId"
-                class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                {{ ssSaving ? 'Saving…' : 'Save Sunday School attendance' }}
-              </button>
-            </template>
-          </form>
-        </template>
-
-        <template v-else-if="activeTab === 'youth'">
-          <form
-            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
-            @submit.prevent="submitYouthReport"
-          >
-            <h2 class="text-sm font-semibold">Submit youth monthly report</h2>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <label class="text-xs text-gray-500">
-                Branch
-                <select v-model="youthForm.branch" :class="inputClass" class="mt-1">
-                  <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-                    {{ branch.name }}
-                  </option>
-                </select>
-              </label>
-              <label class="text-xs text-gray-500">
-                Month
-                <span class="mt-1 block">
-                  <TelegramDateSelect
-                    v-model="youthForm.report_month"
-                    mode="month"
-                    aria-label="Report month"
-                  />
-                </span>
-              </label>
-              <label class="text-xs text-gray-500">
-                Youth services held
-                <input
-                  v-model.number="youthForm.youth_services_count"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Youth attendance total
-                <input
-                  v-model.number="youthForm.youth_attendance_total"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Prayer meetings held
-                <input
-                  v-model.number="youthForm.prayer_meetings_count"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Prayer attendance total
-                <input
-                  v-model.number="youthForm.prayer_attendance_total"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Outreach count
-                <input
-                  v-model.number="youthForm.outreach_count"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Souls won
-                <input
-                  v-model.number="youthForm.souls_won"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Follow-ups
-                <input
-                  v-model.number="youthForm.follow_ups"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Campus fellowships
-                <input
-                  v-model.number="youthForm.campus_fellowships_count"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Campus student attendance
-                <input
-                  v-model.number="youthForm.campus_student_attendance"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Revivals count
-                <input
-                  v-model.number="youthForm.revivals_count"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-            </div>
-            <label class="block text-xs text-gray-500">
-              Major activities
-              <textarea
-                v-model="youthForm.major_activities"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <label class="block text-xs text-gray-500">
-              Challenges
-              <textarea
-                v-model="youthForm.challenges"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <label class="block text-xs text-gray-500">
-              Achievements
-              <textarea
-                v-model="youthForm.achievements"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <label class="block text-xs text-gray-500">
-              Next month plans
-              <textarea
-                v-model="youthForm.next_month_plans"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <button
-              type="submit"
-              :disabled="submitting || !youthForm.branch"
-              class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-            >
-              {{ submitting ? 'Submitting…' : 'Submit youth report' }}
-            </button>
-          </form>
-        </template>
-
-        <template v-else-if="activeTab === 'quarterly'">
-          <form
-            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
-            @submit.prevent="submitQuarterlyReport"
-          >
-            <h2 class="text-sm font-semibold">Submit church quarterly report</h2>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <label class="text-xs text-gray-500">
-                Branch
-                <select v-model="quarterlyForm.branch" :class="inputClass" class="mt-1">
-                  <option v-for="branch in branches" :key="branch.id" :value="branch.id">
-                    {{ branch.name }}
-                  </option>
-                </select>
-              </label>
-              <label class="text-xs text-gray-500">
-                Quarter
-                <select v-model="quarterlyForm.quarter" :class="inputClass" class="mt-1">
-                  <option v-for="q in quarterOptions()" :key="q" :value="q">
-                    {{ q }}
-                  </option>
-                </select>
-              </label>
-            </div>
-            <label class="block text-xs text-gray-500">
-              Worship activities
-              <textarea
-                v-model="quarterlyForm.worship_activities"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <label class="block text-xs text-gray-500">
-              Special programs
-              <textarea
-                v-model="quarterlyForm.special_programs"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <label class="block text-xs text-gray-500">
-              Outreach / evangelism
-              <textarea
-                v-model="quarterlyForm.outreach_evangelism"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <label class="block text-xs text-gray-500">
-              Challenges
-              <textarea
-                v-model="quarterlyForm.challenges"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <label class="block text-xs text-gray-500">
-              Next quarter plan
-              <textarea
-                v-model="quarterlyForm.next_quarter_plan"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <label class="block text-xs text-gray-500">
-              Testimony
-              <textarea
-                v-model="quarterlyForm.testimony"
-                rows="2"
-                :class="inputClass"
-                class="mt-1"
-              />
-            </label>
-            <button
-              type="submit"
-              :disabled="submitting || !quarterlyForm.branch"
-              class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-            >
-              {{ submitting ? 'Submitting…' : 'Submit quarterly report' }}
-            </button>
-          </form>
-        </template>
-
-        <template v-else-if="activeTab === 'feedback'">
-          <form
-            class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
-            @submit.prevent="submitFeedback"
-          >
-            <h2 class="text-sm font-semibold">Send event feedback</h2>
-            <p v-if="feedbackEvents.length === 0" class="text-sm text-gray-500">
-              No feedback-enabled events are available in your scope yet.
-            </p>
-            <template v-else>
-              <label class="block text-xs text-gray-500">
-                Event
-                <select v-model="feedbackForm.event" :class="inputClass" class="mt-1">
-                  <option v-for="item in feedbackEvents" :key="item.id" :value="item.id">
-                    {{ item.title
-                    }}{{ item.startAt ? ` · ${formatDateTime(item.startAt)}` : '' }}
-                  </option>
-                </select>
-              </label>
-              <div>
-                <p class="text-xs text-gray-500">Overall rating</p>
-                <div class="mt-1 flex items-center gap-1.5">
-                  <button
-                    v-for="star in [1, 2, 3, 4, 5]"
-                    :key="star"
-                    type="button"
-                    class="rounded-md p-1 text-2xl leading-none"
-                    :class="
-                      star <= feedbackForm.rating ? 'text-amber-500' : 'text-gray-400'
-                    "
-                    :aria-label="`Rate ${star} out of 5`"
-                    @click="feedbackForm.rating = star"
-                  >
-                    ★
-                  </button>
-                  <span class="text-xs text-gray-500">
-                    {{ feedbackForm.rating ? `${feedbackForm.rating}/5` : 'Tap a star' }}
-                  </span>
+                <div class="mt-2 grid gap-3 sm:grid-cols-3">
+                  <label class="text-xs text-gray-500">
+                    Salvation
+                    <input
+                      v-model.number="attendanceForm.salvation"
+                      type="number"
+                      min="0"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Sanctification
+                    <input
+                      v-model.number="attendanceForm.sanctification"
+                      type="number"
+                      min="0"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Holy Ghost baptism
+                    <input
+                      v-model.number="attendanceForm.baptism_holy_ghost"
+                      type="number"
+                      min="0"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Healing
+                    <input
+                      v-model.number="attendanceForm.healing"
+                      type="number"
+                      min="0"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Re-anointing
+                    <input
+                      v-model.number="attendanceForm.reanointing"
+                      type="number"
+                      min="0"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Other
+                    <input
+                      v-model.number="attendanceForm.other_count"
+                      type="number"
+                      min="0"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
                 </div>
               </div>
-              <div
-                v-if="selectedFeedbackEvent?.feedbackQuestions.length"
-                class="space-y-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              <button
+                type="submit"
+                :disabled="submitting || !attendanceForm.branch"
+                class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
-                <div
-                  v-for="question in selectedFeedbackEvent.feedbackQuestions"
-                  :key="question.key"
-                  class="space-y-2"
-                >
-                  <p class="text-xs font-medium text-gray-700 dark:text-gray-200">
-                    {{ question.label }}
-                    <span v-if="question.required" class="text-red-500">*</span>
+                {{ submitting ? 'Saving…' : 'Save attendance' }}
+              </button>
+            </form>
+          </template>
+
+          <template v-else-if="activeTab === 'sunday_school'">
+            <div
+              v-if="data.permissions.canCreateSundaySchoolClass"
+              class="rounded-xl bg-white p-4 dark:bg-gray-900"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">Sunday School classes</h2>
+                  <p class="text-xs text-gray-500">
+                    Pastors, branch/zone leaders and class admins can create a class.
                   </p>
-                  <input
-                    v-if="question.type === 'text'"
-                    :value="String(feedbackForm.answers[question.key] ?? '')"
-                    :class="inputClass"
-                    @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
-                  />
-                  <textarea
-                    v-else-if="question.type === 'textarea'"
-                    :value="String(feedbackForm.answers[question.key] ?? '')"
-                    rows="3"
-                    :class="inputClass"
-                    @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
-                  />
-                  <div
-                    v-else-if="question.type === 'stars'"
-                    class="flex items-center gap-1.5"
-                  >
-                    <button
-                      v-for="star in [1, 2, 3, 4, 5]"
-                      :key="star"
-                      type="button"
-                      class="rounded-md p-1 text-2xl leading-none"
-                      :class="
-                        star <= Number(feedbackForm.answers[question.key] ?? 0)
-                          ? 'text-amber-500'
-                          : 'text-gray-400'
-                      "
-                      :aria-label="`${question.label}: ${star} of 5`"
-                      @click="setFeedbackAnswer(question.key, star)"
-                    >
-                      ★
-                    </button>
-                  </div>
-                  <div v-else-if="question.type === 'branch'" class="branch-answer">
-                    <select
-                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                </div>
+                <button
+                  type="button"
+                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                  @click="ssShowNewClass = !ssShowNewClass"
+                >
+                  {{ ssShowNewClass ? 'Close' : '+ New class' }}
+                </button>
+              </div>
+              <div v-if="ssShowNewClass" class="mt-3 space-y-3">
+                <p v-if="ssNewClassError" class="text-xs text-red-600 dark:text-red-400">
+                  {{ ssNewClassError }}
+                </p>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <label class="text-xs text-gray-500 sm:col-span-2">
+                    Class name
+                    <input
+                      v-model="ssNewClass.class_name"
                       :class="inputClass"
-                      :aria-label="question.label"
-                      @change="
-                        setFeedbackAnswer(question.key, feedbackEventValue($event))
-                      "
-                    >
-                      <option value="">Choose your branch</option>
+                      class="mt-1"
+                      placeholder="e.g. Junior English"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Branch
+                    <select v-model="ssNewClass.branch" :class="inputClass" class="mt-1">
                       <option
                         v-for="branch in branches"
                         :key="branch.id"
@@ -3709,1363 +3173,97 @@ onMounted(async () => {
                         {{ branch.name }}
                       </option>
                     </select>
-                  </div>
-                  <div
-                    v-else-if="question.type === 'radio'"
-                    class="grid gap-2 sm:grid-cols-2"
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Section
+                    <select v-model="ssNewClass.level" :class="inputClass" class="mt-1">
+                      <option value="elementary">Elementary</option>
+                      <option value="junior">Junior</option>
+                      <option value="senior">Senior</option>
+                    </select>
+                  </label>
+                  <template v-if="ssNewClass.level === 'elementary'">
+                    <label class="text-xs text-gray-500">
+                      Age from
+                      <input
+                        v-model="ssNewClass.age_min"
+                        type="number"
+                        min="0"
+                        :max="ELEMENTARY_MAX_AGE"
+                        :class="inputClass"
+                        class="mt-1"
+                      />
+                    </label>
+                    <label class="text-xs text-gray-500">
+                      Age to (max 13)
+                      <input
+                        v-model="ssNewClass.age_max"
+                        type="number"
+                        min="0"
+                        :max="ELEMENTARY_MAX_AGE"
+                        :class="inputClass"
+                        class="mt-1"
+                      />
+                    </label>
+                  </template>
+                  <p
+                    v-else
+                    class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 sm:col-span-2 dark:bg-gray-800 dark:text-gray-300"
                   >
-                    <button
-                      v-for="option in question.options"
-                      :key="option"
-                      type="button"
-                      class="min-h-10 rounded-lg border px-3 py-2 text-left text-xs"
-                      :class="
-                        feedbackForm.answers[question.key] === option
-                          ? 'border-primary-600 bg-primary-50 font-medium text-primary-900 dark:bg-primary-950/50 dark:text-primary-100'
-                          : 'border-gray-200 dark:border-gray-700'
-                      "
-                      :aria-pressed="feedbackForm.answers[question.key] === option"
-                      @click="setFeedbackAnswer(question.key, option)"
-                    >
-                      {{ option }}
-                    </button>
-                  </div>
-                  <div
-                    v-else-if="question.type === 'checkbox'"
-                    class="grid gap-2 sm:grid-cols-2"
-                  >
-                    <button
-                      v-for="option in question.options"
-                      :key="option"
-                      type="button"
-                      class="min-h-10 rounded-lg border px-3 py-2 text-left text-xs"
-                      :class="
-                        feedbackMultiSelected(question.key, option)
-                          ? 'border-primary-600 bg-primary-50 font-medium text-primary-900 dark:bg-primary-950/50 dark:text-primary-100'
-                          : 'border-gray-200 dark:border-gray-700'
-                      "
-                      :aria-pressed="feedbackMultiSelected(question.key, option)"
-                      @click="toggleFeedbackMulti(question.key, option)"
-                    >
-                      {{ option }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-              <label class="block text-xs text-gray-500">
-                Message
-                <textarea
-                  v-model="feedbackForm.message"
-                  rows="3"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="block text-xs text-gray-500">
-                Contact (optional)
-                <input v-model="feedbackForm.contact" :class="inputClass" class="mt-1" />
-              </label>
-              <button
-                type="submit"
-                :disabled="submitting || !feedbackForm.event"
-                class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                {{ submitting ? 'Sending…' : 'Send feedback' }}
-              </button>
-            </template>
-          </form>
-        </template>
-
-        <template v-else-if="activeTab === 'coverage'">
-          <div class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900">
-            <div class="flex items-center justify-between gap-2">
-              <div>
-                <h2 class="text-sm font-semibold">Program coverage</h2>
-                <p class="text-xs text-gray-500">
-                  Youth officer coverage across your branches, zones and areas.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
-                @click="loadCoverage()"
-              >
-                Refresh
-              </button>
-            </div>
-            <p v-if="coverageLoading" class="text-sm text-gray-500">Loading coverage…</p>
-            <p v-else-if="coverageError" class="text-sm text-red-700 dark:text-red-300">
-              {{ coverageError }}
-            </p>
-            <template v-else-if="coverage">
-              <div class="grid grid-cols-3 gap-2 text-center">
-                <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-950">
-                  <p class="text-xs text-gray-500">Branches</p>
-                  <p class="text-xl font-bold tabular-nums">
-                    {{ coverage.summary.branches.covered }}/{{
-                      coverage.summary.branches.total
+                    {{
+                      ssNewClass.level === 'junior'
+                        ? 'Junior classes are fixed at ages 13–17.'
+                        : 'Senior classes are fixed at ages 18 and above.'
                     }}
                   </p>
-                  <p class="text-[11px] text-gray-500">covered</p>
-                </div>
-                <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-950">
-                  <p class="text-xs text-gray-500">Full teams</p>
-                  <p class="text-xl font-bold tabular-nums">
-                    {{ coverage.summary.branches.full }}
-                  </p>
-                  <p class="text-[11px] text-gray-500">all roles</p>
-                </div>
-                <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-950">
-                  <p class="text-xs text-gray-500">Missing</p>
-                  <p class="text-xl font-bold tabular-nums">
-                    {{ coverage.summary.branches.missing }}
-                  </p>
-                  <p class="text-[11px] text-gray-500">no officer</p>
-                </div>
-              </div>
-              <div v-if="coverage.zones.length > 0" class="space-y-2">
-                <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                  Zones
-                </h3>
-                <div
-                  v-for="zone in coverage.zones"
-                  :key="zone.id"
-                  class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
-                >
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="font-medium">{{ zone.name }}</span>
-                    <span class="text-xs text-gray-500">
-                      {{ zone.officer_count }} officer(s) · {{ zone.role_ratio }}
-                    </span>
-                  </div>
-                  <p class="mt-1 text-xs text-gray-500">
-                    {{ zone.branch_count || 0 }} branch(es) ·
-                    <span class="capitalize">{{ zone.status }}</span>
-                  </p>
-                </div>
-              </div>
-              <div class="space-y-2">
-                <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                  Branches
-                </h3>
-                <div
-                  v-for="branch in coverage.branches"
-                  :key="branch.id"
-                  class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
-                >
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="font-medium">{{ branch.name }}</span>
-                    <span
-                      class="rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize"
-                      :class="
-                        branch.status === 'covered'
-                          ? 'bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-200'
-                          : branch.status === 'exempted'
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
-                            : 'bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-200'
-                      "
+                  <label class="text-xs text-gray-500">
+                    Language
+                    <select
+                      v-model="ssNewClass.language"
+                      :class="inputClass"
+                      class="mt-1"
                     >
-                      {{ branch.status }}
-                    </span>
-                  </div>
-                  <p class="mt-1 text-xs text-gray-500">
-                    {{ branch.zone_name || 'No zone' }} ·
-                    {{ branch.officer_count }} officer(s) · roles {{ branch.role_ratio }}
-                  </p>
-                  <p
-                    v-if="branch.roles_missing.length > 0"
-                    class="mt-1 text-xs text-gray-500"
-                  >
-                    Missing: {{ branch.roles_missing.join(', ').replace(/_/g, ' ') }}
-                  </p>
-                  <p
-                    v-if="branch.exemption"
-                    class="mt-1 text-xs text-amber-700 dark:text-amber-300"
-                  >
-                    Exempt: {{ branch.exemption.reason }}
-                  </p>
-                </div>
-              </div>
-              <p v-if="coverage.branches.length === 0" class="text-sm text-gray-500">
-                No branches in your coverage scope.
-              </p>
-            </template>
-          </div>
-        </template>
-
-        <template v-else-if="activeTab === 'profile'">
-          <div class="space-y-4">
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 class="text-sm font-semibold">Progress profile</h2>
-                  <p class="text-xs text-gray-500">
-                    Switch profile and report year for your branch, zone or area.
-                  </p>
+                      <option value="english">English</option>
+                      <option value="yoruba">Yoruba</option>
+                      <option value="igbo">Igbo</option>
+                      <option value="sign_language">Sign Language</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Audience
+                    <select v-model="ssNewClass.gender" :class="inputClass" class="mt-1">
+                      <option value="all">All</option>
+                      <option value="male">Male only</option>
+                      <option value="female">Female only</option>
+                    </select>
+                  </label>
                 </div>
                 <button
                   type="button"
-                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
-                  @click="loadProfile()"
+                  :disabled="ssNewClassSaving"
+                  class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                  @click="createTelegramSundayClass()"
                 >
-                  Refresh
+                  {{ ssNewClassSaving ? 'Creating…' : 'Create Sunday School class' }}
                 </button>
               </div>
-              <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                <label class="text-xs text-gray-500 sm:col-span-2">
-                  Switch profile
-                  <select
-                    v-model="profileSelection"
-                    :class="inputClass"
-                    class="mt-1"
-                    aria-label="Switch profile"
-                    @change="onProfileSelectionChange"
-                  >
-                    <option
-                      v-for="unit in profileUnits"
-                      :key="`${unit.kind}:${unit.id}`"
-                      :value="`${unit.kind}:${unit.id}`"
-                    >
-                      {{ unit.label }}
-                    </option>
-                  </select>
-                </label>
-                <label class="text-xs text-gray-500">
-                  Report year
-                  <select
-                    v-model="profileYear"
-                    :class="inputClass"
-                    class="mt-1"
-                    aria-label="Report year"
-                    @change="loadProfile()"
-                  >
-                    <option
-                      v-for="option in profileYearOptions"
-                      :key="option.value"
-                      :value="option.value"
-                    >
-                      {{ option.label }}
-                    </option>
-                  </select>
-                </label>
-                <label class="text-xs text-gray-500">
-                  Compare with
-                  <select
-                    v-model="profileCompareYear"
-                    :class="inputClass"
-                    class="mt-1"
-                    aria-label="Compare with"
-                    @change="loadProfile()"
-                  >
-                    <option
-                      v-for="option in profileCompareOptions"
-                      :key="option.value"
-                      :value="option.value"
-                    >
-                      {{ option.label }}
-                    </option>
-                  </select>
-                </label>
-              </div>
-              <p v-if="profileLoading" class="mt-3 text-sm text-gray-500">
-                Loading profile…
-              </p>
-              <p
-                v-else-if="profileError"
-                class="mt-3 text-sm text-red-700 dark:text-red-300"
-              >
-                {{ profileError }}
-              </p>
-              <p v-if="profileData?.profile.compare" class="mt-2 text-xs text-gray-500">
-                Comparing {{ formatLongDate(profileData.profile.from) }} –
-                {{ formatLongDate(profileData.profile.to) }} against
-                {{ formatLongDate(profileData.profile.compare.from) }} –
-                {{ formatLongDate(profileData.profile.compare.to) }}
-              </p>
-              <p v-if="showProfileGroups" class="mt-2 text-[11px] text-gray-500">
-                Tap a zone heading to collapse/expand its branch rows. Subtotals show the
-                zone total for each table.
-              </p>
             </div>
-
-            <template v-if="profileData">
-              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-                <p class="text-xs font-semibold uppercase tracking-wide text-primary-600">
-                  {{ profileData.profile.year }} Progress Report
-                </p>
-                <h2 class="mt-1 text-lg font-bold">{{ profileData.profile.name }}</h2>
-                <div class="mt-3 grid grid-cols-2 gap-2 text-sm">
-                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
-                    <p class="text-xs text-gray-500">Branches</p>
-                    <p class="text-lg font-bold tabular-nums">
-                      {{ fmtNumber(profileData.profile.overview.branches) }}
-                    </p>
-                  </div>
-                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
-                    <p class="text-xs text-gray-500">FFC (full-fledged)</p>
-                    <p class="text-lg font-bold tabular-nums">
-                      {{ fmtNumber(profileData.profile.overview.fullyFormed) }}
-                    </p>
-                  </div>
-                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
-                    <p class="text-xs text-gray-500">Semi-formed</p>
-                    <p class="text-lg font-bold tabular-nums">
-                      {{ fmtNumber(profileData.profile.overview.semiFormed) }}
-                    </p>
-                  </div>
-                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
-                    <p class="text-xs text-gray-500">Worship centres</p>
-                    <p class="text-lg font-bold tabular-nums">
-                      {{ fmtNumber(profileData.profile.overview.worshipCentres) }}
-                    </p>
-                  </div>
-                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
-                    <p class="text-xs text-gray-500">People (active)</p>
-                    <p class="text-lg font-bold tabular-nums">
-                      {{ fmtNumber(profileData.profile.overview.people) }}
-                    </p>
-                  </div>
-                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
-                    <p class="text-xs text-gray-500">
-                      Newcomers {{ profileData.profile.year }}
-                    </p>
-                    <p class="text-lg font-bold tabular-nums">
-                      {{ fmtNumber(profileData.profile.overview.newcomers) }}
-                    </p>
-                    <p
-                      v-if="
-                        profileData.profile.compare &&
-                        profileData.profile.overview.compareNewcomers !== null
-                      "
-                      class="text-[11px] text-gray-500"
-                    >
-                      {{ profileData.profile.compare.year }}:
-                      {{ fmtNumber(profileData.profile.overview.compareNewcomers) }}
-                    </p>
-                  </div>
-                </div>
-                <div class="mt-3 rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-950">
-                  <p class="font-semibold">Attendance</p>
-                  <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
-                    {{ profileData.profile.year }} average:
-                    {{ fmtNumber(profileData.profile.attendance.avg) }} ·
-                    {{ profileData.profile.priorYear }}:
-                    {{ fmtNumber(profileData.profile.attendance.priorAvg) }}
-                    <span v-if="profileData.profile.compare">
-                      · {{ profileData.profile.compare.year }}:
-                      {{ fmtNumber(profileData.profile.attendance.compareAvg) }}
-                    </span>
-                  </p>
-                  <p class="mt-1 text-xs text-gray-500">
-                    Devotional average:
-                    {{ fmtNumber(profileData.profile.attendance.devotionalAvg) }} ·
-                    frequency: {{ fmtNumber(profileData.profile.attendance.frequency) }}
-                  </p>
-                </div>
-              </div>
-
-              <div
-                v-if="profileData.profile.kind !== 'branch'"
-                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
-              >
-                <h3 class="text-sm font-semibold">Branches details</h3>
-                <table class="mt-2 min-w-full text-left text-xs">
-                  <thead class="text-gray-500">
-                    <tr>
-                      <th class="py-1 pr-2">Branch</th>
-                      <th class="py-1 pr-2">Pastor</th>
-                      <th class="py-1 pr-2">Type</th>
-                      <th class="py-1 pr-2 text-right">Q1–Q4</th>
-                      <th class="py-1 pr-2 text-right">Growth</th>
-                      <th class="py-1 text-right">Newcomers</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="group in branchGroups" :key="group.key">
-                      <tr
-                        v-if="showProfileGroups"
-                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
-                      >
-                        <td colspan="6" class="py-1.5 pr-2">
-                          <button
-                            type="button"
-                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
-                            :aria-expanded="
-                              !isProfileGroupCollapsed('branches', group.key)
-                            "
-                            @click="toggleProfileGroup('branches', group.key)"
-                          >
-                            <UIcon
-                              :name="
-                                isProfileGroupCollapsed('branches', group.key)
-                                  ? 'i-lucide-chevron-right'
-                                  : 'i-lucide-chevron-down'
-                              "
-                              class="size-4 shrink-0"
-                            />
-                            {{ group.label }}
-                            <span class="text-[10px] font-normal text-gray-500">
-                              {{ group.rows.length }} branch{{
-                                group.rows.length === 1 ? '' : 'es'
-                              }}
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                      <template v-if="!isProfileGroupCollapsed('branches', group.key)">
-                        <tr
-                          v-for="row in group.rows"
-                          :key="row.id"
-                          class="border-t border-gray-100 dark:border-gray-800"
-                        >
-                          <td class="py-1.5 pr-2 font-medium">{{ row.name }}</td>
-                          <td class="py-1.5 pr-2">{{ row.pastorName ?? '—' }}</td>
-                          <td class="py-1.5 pr-2">{{ row.typeLabel }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{
-                              row.quarters.map((q: number) => fmtNumber(q)).join(' · ')
-                            }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{
-                              profileGrowth(row, profileData.profile.compare) === null
-                                ? '—'
-                                : `${profileGrowth(row, profileData.profile.compare)}%`
-                            }}
-                          </td>
-                          <td class="py-1.5 text-right tabular-nums">
-                            {{ fmtNumber(row.newcomers) }}
-                            <span
-                              v-if="
-                                profileData.profile.compare &&
-                                row.compareNewcomers !== null
-                              "
-                              class="block text-[10px] text-gray-500"
-                            >
-                              {{ profileData.profile.compare.year }}:
-                              {{ fmtNumber(row.compareNewcomers) }}
-                            </span>
-                          </td>
-                        </tr>
-                        <tr
-                          v-if="showProfileGroups"
-                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
-                        >
-                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
-                          <td class="py-1.5 pr-2">—</td>
-                          <td class="py-1.5 pr-2">—</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{
-                              sumGroupQuarters(group.rows, 'quarters')
-                                .map((q: number) => fmtNumber(q))
-                                .join(' · ')
-                            }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right">—</td>
-                          <td class="py-1.5 text-right tabular-nums">
-                            {{ fmtNumber(sumGroupField(group.rows, 'newcomers')) }}
-                          </td>
-                        </tr>
-                      </template>
-                    </template>
-                    <tr
-                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
-                    >
-                      <td class="py-1.5 pr-2">Total</td>
-                      <td class="py-1.5 pr-2">—</td>
-                      <td class="py-1.5 pr-2">—</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{
-                          profileBranchTotals.quarters
-                            .map((q: number) => fmtNumber(q))
-                            .join(' · ')
-                        }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right">—</td>
-                      <td class="py-1.5 text-right tabular-nums">
-                        {{ fmtNumber(profileBranchTotals.newcomers) }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div
-                v-if="
-                  profileData.profile.conferenceCentres &&
-                  profileData.profile.conferenceCentres.length > 0 &&
-                  data.permissions.canViewConferenceCentres !== false
-                "
-                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
-              >
-                <h3 class="text-sm font-semibold">Conference centres</h3>
-                <table class="mt-2 min-w-full text-left text-xs">
-                  <thead class="text-gray-500">
-                    <tr>
-                      <th class="py-1 pr-2">Centre</th>
-                      <th class="py-1 pr-2">Main location</th>
-                      <th class="py-1 pr-2">Branches</th>
-                      <th class="py-1 pr-2">Leadership</th>
-                      <th class="py-1 pr-2 text-right">Avg attendance</th>
-                      <th class="py-1">Address</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="group in centreGroups" :key="group.key">
-                      <tr
-                        v-if="showProfileGroups"
-                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
-                      >
-                        <td colspan="6" class="py-1.5 pr-2">
-                          <button
-                            type="button"
-                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
-                            :aria-expanded="
-                              !isProfileGroupCollapsed('centres', group.key)
-                            "
-                            @click="toggleProfileGroup('centres', group.key)"
-                          >
-                            <UIcon
-                              :name="
-                                isProfileGroupCollapsed('centres', group.key)
-                                  ? 'i-lucide-chevron-right'
-                                  : 'i-lucide-chevron-down'
-                              "
-                              class="size-4 shrink-0"
-                            />
-                            {{ group.label }}
-                            <span class="text-[10px] font-normal text-gray-500">
-                              {{ group.rows.length }} centre{{
-                                group.rows.length === 1 ? '' : 's'
-                              }}
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                      <template v-if="!isProfileGroupCollapsed('centres', group.key)">
-                        <tr
-                          v-for="centre in group.rows"
-                          :key="centre.id"
-                          class="border-t border-gray-100 align-top dark:border-gray-800"
-                        >
-                          <td class="py-1.5 pr-2 font-medium">
-                            {{ centre.centre }}
-                            <span
-                              v-if="centre.yearStarted"
-                              class="block text-[10px] text-gray-500"
-                            >
-                              Started {{ centre.yearStarted }}
-                            </span>
-                          </td>
-                          <td class="py-1.5 pr-2">{{ centre.mainLocation ?? '—' }}</td>
-                          <td class="py-1.5 pr-2">
-                            {{ centre.branches.join(', ') || '—' }}
-                          </td>
-                          <td class="py-1.5 pr-2">
-                            <span class="block"
-                              >Leader: {{ centre.leaderName ?? '—' }}</span
-                            >
-                            <span class="block text-gray-500">
-                              AVS: {{ centre.avsCoordinatorName ?? '—' }}
-                            </span>
-                            <span class="block text-gray-500">
-                              Elementary: {{ centre.elementarySuptName ?? '—' }}
-                            </span>
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{
-                              centre.avgAttendance === null
-                                ? '—'
-                                : fmtNumber(centre.avgAttendance)
-                            }}
-                          </td>
-                          <td class="py-1.5">
-                            {{ centre.address || centre.location || '—' }}
-                          </td>
-                        </tr>
-                        <tr
-                          v-if="showProfileGroups"
-                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
-                        >
-                          <td colspan="4" class="py-1.5 pr-2">
-                            Subtotal — {{ group.label }} ({{ group.rows.length }})
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{
-                              averageGroupField(group.rows, 'avgAttendance') === null
-                                ? '—'
-                                : fmtNumber(
-                                    averageGroupField(group.rows, 'avgAttendance'),
-                                  )
-                            }}
-                          </td>
-                          <td class="py-1.5">—</td>
-                        </tr>
-                      </template>
-                    </template>
-                  </tbody>
-                </table>
-              </div>
-
-              <div
-                v-if="
-                  profileData.profile.bibleStudyCentres &&
-                  profileData.profile.bibleStudyCentres.length > 0 &&
-                  data.permissions.canViewBscs !== false
-                "
-                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
-              >
-                <h3 class="text-sm font-semibold">Bible Study Centres</h3>
-                <table class="mt-2 min-w-full text-left text-xs">
-                  <thead class="text-gray-500">
-                    <tr>
-                      <th class="py-1 pr-2">Branch</th>
-                      <th class="py-1 pr-2">Centre</th>
-                      <th class="py-1 pr-2">Code</th>
-                      <th class="py-1 pr-2">Leader</th>
-                      <th class="py-1">Address / location</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="group in bscGroups" :key="group.key">
-                      <tr
-                        v-if="showProfileGroups"
-                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
-                      >
-                        <td colspan="5" class="py-1.5 pr-2">
-                          <button
-                            type="button"
-                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
-                            :aria-expanded="!isProfileGroupCollapsed('bscs', group.key)"
-                            @click="toggleProfileGroup('bscs', group.key)"
-                          >
-                            <UIcon
-                              :name="
-                                isProfileGroupCollapsed('bscs', group.key)
-                                  ? 'i-lucide-chevron-right'
-                                  : 'i-lucide-chevron-down'
-                              "
-                              class="size-4 shrink-0"
-                            />
-                            {{ group.label }}
-                            <span class="text-[10px] font-normal text-gray-500">
-                              {{ group.rows.length }} centre{{
-                                group.rows.length === 1 ? '' : 's'
-                              }}
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                      <template v-if="!isProfileGroupCollapsed('bscs', group.key)">
-                        <tr
-                          v-for="bsc in group.rows"
-                          :key="bsc.id"
-                          class="border-t border-gray-100 dark:border-gray-800"
-                        >
-                          <td class="py-1.5 pr-2 font-medium">
-                            {{ bsc.branch ?? 'Area-wide' }}
-                          </td>
-                          <td class="py-1.5 pr-2">{{ bsc.name }}</td>
-                          <td class="py-1.5 pr-2">{{ bsc.code ?? '—' }}</td>
-                          <td class="py-1.5 pr-2">{{ bsc.leaderName ?? '—' }}</td>
-                          <td class="py-1.5">
-                            {{ bsc.address || bsc.location || '—' }}
-                          </td>
-                        </tr>
-                        <tr
-                          v-if="showProfileGroups"
-                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
-                        >
-                          <td colspan="5" class="py-1.5 pr-2">
-                            Subtotal — {{ group.label }}: {{ group.rows.length }} Bible
-                            Study Centre{{ group.rows.length === 1 ? '' : 's' }}
-                          </td>
-                        </tr>
-                      </template>
-                    </template>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
-                <h3 class="text-sm font-semibold">Workers by branch</h3>
-                <table class="mt-2 min-w-full text-left text-xs">
-                  <thead class="text-gray-500">
-                    <tr>
-                      <th class="py-1 pr-2">Branch</th>
-                      <th class="py-1 pr-2 text-right">Min</th>
-                      <th class="py-1 pr-2 text-right">Tea</th>
-                      <th class="py-1 pr-2 text-right">Ush</th>
-                      <th class="py-1 pr-2 text-right">Schr</th>
-                      <th class="py-1 pr-2 text-right">Alt</th>
-                      <th class="py-1 pr-2 text-right">Pastors</th>
-                      <th class="py-1 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="group in workerGroups" :key="group.key">
-                      <tr
-                        v-if="showProfileGroups"
-                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
-                      >
-                        <td colspan="8" class="py-1.5 pr-2">
-                          <button
-                            type="button"
-                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
-                            :aria-expanded="
-                              !isProfileGroupCollapsed('workers', group.key)
-                            "
-                            @click="toggleProfileGroup('workers', group.key)"
-                          >
-                            <UIcon
-                              :name="
-                                isProfileGroupCollapsed('workers', group.key)
-                                  ? 'i-lucide-chevron-right'
-                                  : 'i-lucide-chevron-down'
-                              "
-                              class="size-4 shrink-0"
-                            />
-                            {{ group.label }}
-                            <span class="text-[10px] font-normal text-gray-500">
-                              {{ group.rows.length }} branch{{
-                                group.rows.length === 1 ? '' : 'es'
-                              }}
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                      <template v-if="!isProfileGroupCollapsed('workers', group.key)">
-                        <tr
-                          v-for="row in group.rows"
-                          :key="row.branch"
-                          class="border-t border-gray-100 dark:border-gray-800"
-                        >
-                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.ministers }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.teachers }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.ushers }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.choristers }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.altarWorkers }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.pastors }}
-                          </td>
-                          <td class="py-1.5 text-right font-semibold tabular-nums">
-                            {{ row.total }}
-                          </td>
-                        </tr>
-                        <tr
-                          v-if="showProfileGroups"
-                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
-                        >
-                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'ministers') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'teachers') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'ushers') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'choristers') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'altarWorkers') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'pastors') }}
-                          </td>
-                          <td class="py-1.5 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'total') }}
-                          </td>
-                        </tr>
-                      </template>
-                    </template>
-                    <tr
-                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
-                    >
-                      <td class="py-1.5 pr-2">Total</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileWorkerTotals.ministers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileWorkerTotals.teachers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileWorkerTotals.ushers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileWorkerTotals.choristers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileWorkerTotals.altarWorkers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileWorkerTotals.pastors }}
-                      </td>
-                      <td class="py-1.5 text-right tabular-nums">
-                        {{ profileWorkerTotals.total }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
-                <h3 class="text-sm font-semibold">Blessings breakdown</h3>
-                <table class="mt-2 min-w-full text-left text-xs">
-                  <thead class="text-gray-500">
-                    <tr>
-                      <th class="py-1 pr-2">Branch</th>
-                      <th class="py-1 pr-2 text-right">Sal</th>
-                      <th class="py-1 pr-2 text-right">Sanc</th>
-                      <th class="py-1 pr-2 text-right">Bap</th>
-                      <th class="py-1 pr-2 text-right">Rean</th>
-                      <th class="py-1 pr-2 text-right">Heal</th>
-                      <th class="py-1 pr-2 text-right">Oth</th>
-                      <th class="py-1 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="group in blessingGroups" :key="group.key">
-                      <tr
-                        v-if="showProfileGroups"
-                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
-                      >
-                        <td colspan="8" class="py-1.5 pr-2">
-                          <button
-                            type="button"
-                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
-                            :aria-expanded="
-                              !isProfileGroupCollapsed('blessings', group.key)
-                            "
-                            @click="toggleProfileGroup('blessings', group.key)"
-                          >
-                            <UIcon
-                              :name="
-                                isProfileGroupCollapsed('blessings', group.key)
-                                  ? 'i-lucide-chevron-right'
-                                  : 'i-lucide-chevron-down'
-                              "
-                              class="size-4 shrink-0"
-                            />
-                            {{ group.label }}
-                            <span class="text-[10px] font-normal text-gray-500">
-                              {{ group.rows.length }} branch{{
-                                group.rows.length === 1 ? '' : 'es'
-                              }}
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                      <template v-if="!isProfileGroupCollapsed('blessings', group.key)">
-                        <tr
-                          v-for="row in group.rows"
-                          :key="row.branch"
-                          class="border-t border-gray-100 dark:border-gray-800"
-                        >
-                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.salvation }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.sanctification }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.baptismHolyGhost }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.reanointing }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.healing }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.other }}
-                          </td>
-                          <td class="py-1.5 text-right font-semibold tabular-nums">
-                            {{ row.total }}
-                          </td>
-                        </tr>
-                        <tr
-                          v-if="showProfileGroups"
-                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
-                        >
-                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'salvation') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'sanctification') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'baptismHolyGhost') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'reanointing') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'healing') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'other') }}
-                          </td>
-                          <td class="py-1.5 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'total') }}
-                          </td>
-                        </tr>
-                      </template>
-                    </template>
-                    <tr
-                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
-                    >
-                      <td class="py-1.5 pr-2">Total</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileBlessingTotals.salvation }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileBlessingTotals.sanctification }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileBlessingTotals.baptismHolyGhost }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileBlessingTotals.reanointing }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileBlessingTotals.healing }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileBlessingTotals.other }}
-                      </td>
-                      <td class="py-1.5 text-right tabular-nums">
-                        {{ profileBlessingTotals.total }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
-                <h3 class="text-sm font-semibold">Outreach by branch</h3>
-                <table class="mt-2 min-w-full text-left text-xs">
-                  <thead class="text-gray-500">
-                    <tr>
-                      <th class="py-1 pr-2">Branch</th>
-                      <th class="py-1 pr-2 text-right">Pry</th>
-                      <th class="py-1 pr-2 text-right">Sec</th>
-                      <th class="py-1 pr-2 text-right">Other</th>
-                      <th class="py-1 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="group in outreachGroups" :key="group.key">
-                      <tr
-                        v-if="showProfileGroups"
-                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
-                      >
-                        <td colspan="5" class="py-1.5 pr-2">
-                          <button
-                            type="button"
-                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
-                            :aria-expanded="
-                              !isProfileGroupCollapsed('outreach', group.key)
-                            "
-                            @click="toggleProfileGroup('outreach', group.key)"
-                          >
-                            <UIcon
-                              :name="
-                                isProfileGroupCollapsed('outreach', group.key)
-                                  ? 'i-lucide-chevron-right'
-                                  : 'i-lucide-chevron-down'
-                              "
-                              class="size-4 shrink-0"
-                            />
-                            {{ group.label }}
-                            <span class="text-[10px] font-normal text-gray-500">
-                              {{ group.rows.length }} branch{{
-                                group.rows.length === 1 ? '' : 'es'
-                              }}
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                      <template v-if="!isProfileGroupCollapsed('outreach', group.key)">
-                        <tr
-                          v-for="row in group.rows"
-                          :key="row.branch"
-                          class="border-t border-gray-100 dark:border-gray-800"
-                        >
-                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.primary }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.secondary }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.other }}
-                          </td>
-                          <td class="py-1.5 text-right font-semibold tabular-nums">
-                            {{ row.total }}
-                          </td>
-                        </tr>
-                        <tr
-                          v-if="showProfileGroups"
-                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
-                        >
-                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'primary') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'secondary') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'other') }}
-                          </td>
-                          <td class="py-1.5 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'total') }}
-                          </td>
-                        </tr>
-                      </template>
-                    </template>
-                    <tr
-                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
-                    >
-                      <td class="py-1.5 pr-2">Total</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileOutreachTotals.primary }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileOutreachTotals.secondary }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileOutreachTotals.other }}
-                      </td>
-                      <td class="py-1.5 text-right tabular-nums">
-                        {{ profileOutreachTotals.total }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div
-                v-if="profileData.profile.events.visible"
-                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
-              >
-                <h3 class="text-sm font-semibold">Events by branch</h3>
-                <table class="mt-2 min-w-full text-left text-xs">
-                  <thead class="text-gray-500">
-                    <tr>
-                      <th class="py-1 pr-2">Branch</th>
-                      <th class="py-1 pr-2 text-right">Events</th>
-                      <th class="py-1 pr-2 text-right">Upcoming</th>
-                      <th class="py-1 pr-2 text-right">Recent</th>
-                      <th class="py-1 text-right">Compare</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="group in eventGroups" :key="group.key">
-                      <tr
-                        v-if="showProfileGroups"
-                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
-                      >
-                        <td colspan="5" class="py-1.5 pr-2">
-                          <button
-                            type="button"
-                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
-                            :aria-expanded="!isProfileGroupCollapsed('events', group.key)"
-                            @click="toggleProfileGroup('events', group.key)"
-                          >
-                            <UIcon
-                              :name="
-                                isProfileGroupCollapsed('events', group.key)
-                                  ? 'i-lucide-chevron-right'
-                                  : 'i-lucide-chevron-down'
-                              "
-                              class="size-4 shrink-0"
-                            />
-                            {{ group.label }}
-                            <span class="text-[10px] font-normal text-gray-500">
-                              {{ group.rows.length }} branch{{
-                                group.rows.length === 1 ? '' : 'es'
-                              }}
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                      <template v-if="!isProfileGroupCollapsed('events', group.key)">
-                        <tr
-                          v-for="row in group.rows"
-                          :key="row.branch"
-                          class="border-t border-gray-100 dark:border-gray-800"
-                        >
-                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.count }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.upcoming }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ row.recent }}
-                          </td>
-                          <td class="py-1.5 text-right tabular-nums">
-                            {{ row.compareCount ?? '—' }}
-                          </td>
-                        </tr>
-                        <tr
-                          v-if="showProfileGroups"
-                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
-                        >
-                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'count') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'upcoming') }}
-                          </td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'recent') }}
-                          </td>
-                          <td class="py-1.5 text-right tabular-nums">
-                            {{ sumGroupField(group.rows, 'compareCount') }}
-                          </td>
-                        </tr>
-                      </template>
-                    </template>
-                    <tr
-                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
-                    >
-                      <td class="py-1.5 pr-2">Total</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileEventTotals.count }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileEventTotals.upcoming }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ profileEventTotals.recent }}
-                      </td>
-                      <td class="py-1.5 text-right tabular-nums">
-                        {{ profileEventTotals.compareCount }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div
-                v-if="
-                  profileData.profile.finance.visible &&
-                  profileData.profile.finance.perBranch.length > 0
-                "
-                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
-              >
-                <h3 class="text-sm font-semibold">
-                  Tithe &amp; offering by branch ({{ profileData.profile.year }})
-                </h3>
-                <table class="mt-2 min-w-full text-left text-xs">
-                  <thead class="text-gray-500">
-                    <tr>
-                      <th class="py-1 pr-2">Branch</th>
-                      <th class="py-1 pr-2 text-right">Income</th>
-                      <th class="py-1 text-right">Compare</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <template v-for="group in financeGroups" :key="group.key">
-                      <tr
-                        v-if="showProfileGroups"
-                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
-                      >
-                        <td colspan="3" class="py-1.5 pr-2">
-                          <button
-                            type="button"
-                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
-                            :aria-expanded="
-                              !isProfileGroupCollapsed('finance', group.key)
-                            "
-                            @click="toggleProfileGroup('finance', group.key)"
-                          >
-                            <UIcon
-                              :name="
-                                isProfileGroupCollapsed('finance', group.key)
-                                  ? 'i-lucide-chevron-right'
-                                  : 'i-lucide-chevron-down'
-                              "
-                              class="size-4 shrink-0"
-                            />
-                            {{ group.label }}
-                            <span class="text-[10px] font-normal text-gray-500">
-                              {{ group.rows.length }} branch{{
-                                group.rows.length === 1 ? '' : 'es'
-                              }}
-                            </span>
-                          </button>
-                        </td>
-                      </tr>
-                      <template v-if="!isProfileGroupCollapsed('finance', group.key)">
-                        <tr
-                          v-for="row in group.rows"
-                          :key="row.branch"
-                          class="border-t border-gray-100 dark:border-gray-800"
-                        >
-                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ fmtNaira(row.income) }}
-                          </td>
-                          <td class="py-1.5 text-right tabular-nums text-gray-500">
-                            {{
-                              profileData.profile.compare
-                                ? fmtNaira(row.compareIncome ?? 0)
-                                : '—'
-                            }}
-                          </td>
-                        </tr>
-                        <tr
-                          v-if="showProfileGroups"
-                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
-                        >
-                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
-                          <td class="py-1.5 pr-2 text-right tabular-nums">
-                            {{ fmtNaira(sumGroupField(group.rows, 'income')) }}
-                          </td>
-                          <td class="py-1.5 text-right tabular-nums">
-                            {{
-                              profileData.profile.compare
-                                ? fmtNaira(sumGroupField(group.rows, 'compareIncome'))
-                                : '—'
-                            }}
-                          </td>
-                        </tr>
-                      </template>
-                    </template>
-                    <tr
-                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
-                    >
-                      <td class="py-1.5 pr-2">Total</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ fmtNaira(profileFinanceTotals.income) }}
-                      </td>
-                      <td class="py-1.5 text-right tabular-nums">
-                        {{
-                          profileData.profile.compare
-                            ? fmtNaira(profileFinanceTotals.compareIncome)
-                            : '—'
-                        }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </template>
-          </div>
-        </template>
-
-        <template v-else-if="activeTab === 'newcomers'">
-          <div class="space-y-4">
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 class="text-sm font-semibold">Newcomer management</h2>
-                  <p class="text-xs text-gray-500">
-                    Capture newcomers, log follow-ups and advance the journey.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
-                  @click="loadNewcomers()"
-                >
-                  Refresh
-                </button>
-              </div>
-              <label class="mt-3 block text-xs text-gray-500">
-                Filter by branch
-                <select
-                  v-model="newcomerBranchFilter"
-                  :class="inputClass"
-                  class="mt-1"
-                  @change="loadNewcomers()"
-                >
-                  <option value="">All branches in my scope</option>
-                  <option
-                    v-for="branch in data.branches"
-                    :key="branch.id"
-                    :value="branch.id"
-                  >
-                    {{ branch.name }}
-                  </option>
-                </select>
-              </label>
-              <p v-if="newcomersLoading" class="mt-3 text-sm text-gray-500">
-                Loading newcomers…
-              </p>
-              <p
-                v-else-if="newcomersError"
-                class="mt-3 text-sm text-red-700 dark:text-red-300"
-              >
-                {{ newcomersError }}
-              </p>
-              <div v-else-if="newcomers" class="mt-3 grid grid-cols-3 gap-2 text-center">
-                <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
-                  <p class="text-xs text-gray-500">Open</p>
-                  <p class="text-lg font-bold tabular-nums">
-                    {{ newcomers.funnel?.totals.visitors ?? newcomers.rows.length }}
-                  </p>
-                </div>
-                <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
-                  <p class="text-xs text-gray-500">Overdue</p>
-                  <p class="text-lg font-bold tabular-nums">
-                    {{ newcomers.funnel?.totals.overdue ?? 0 }}
-                  </p>
-                </div>
-                <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
-                  <p class="text-xs text-gray-500">Unassigned</p>
-                  <p class="text-lg font-bold tabular-nums">
-                    {{ newcomers.funnel?.totals.unassignedOver3d ?? 0 }}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div
-              v-if="newcomerActionMessage"
-              class="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200"
-            >
-              {{ newcomerActionMessage }}
-            </div>
-            <div
-              v-if="newcomerActionError"
-              class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
-            >
-              {{ newcomerActionError }}
-            </div>
-
             <form
-              v-if="data.permissions.canCreateNewcomer"
-              class="space-y-3 rounded-xl bg-white p-4 dark:bg-gray-900"
-              @submit.prevent="addNewcomer"
+              v-if="data.permissions.canSubmitSundaySchool"
+              class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+              @submit.prevent="saveSundaySchool"
             >
-              <h2 class="text-sm font-semibold">Record a newcomer</h2>
+              <h2 class="text-sm font-semibold">Sunday School class register</h2>
               <div class="grid gap-3 sm:grid-cols-2">
                 <label class="text-xs text-gray-500">
                   Branch
-                  <select v-model="newcomerForm.branch" :class="inputClass" class="mt-1">
+                  <select
+                    v-model="ssBranch"
+                    :class="inputClass"
+                    class="mt-1"
+                    @change="loadSundaySchool()"
+                  >
                     <option
                       v-for="branch in branches"
                       :key="branch.id"
@@ -5076,83 +3274,351 @@ onMounted(async () => {
                   </select>
                 </label>
                 <label class="text-xs text-gray-500">
-                  Visit date (day / month / year)
+                  Sunday date (day / month / year)
                   <span class="mt-1 block">
                     <TelegramDateSelect
-                      v-model="newcomerForm.visit_date"
-                      aria-label="Visit date"
+                      v-model="ssDate"
+                      aria-label="Sunday date"
+                      @change="loadSundaySchool()"
+                    />
+                  </span>
+                </label>
+              </div>
+              <div v-if="ssLoading" class="text-sm text-gray-500">Loading classes…</div>
+              <div v-else-if="ssClasses.length === 0" class="text-sm text-gray-500">
+                No active Sunday School classes for this branch.
+              </div>
+              <template v-else>
+                <label class="block text-xs text-gray-500">
+                  Class
+                  <select
+                    v-model="ssClassId"
+                    :class="inputClass"
+                    class="mt-1"
+                    @change="chooseSundayClass()"
+                  >
+                    <option v-for="cls in ssClasses" :key="cls.id" :value="cls.id">
+                      {{ cls.name }} · {{ ssGenderLabel(cls.gender) }} ·
+                      {{ cls.students.length }}
+                      enrolled
+                    </option>
+                  </select>
+                </label>
+                <p
+                  v-if="ssSelectedClass"
+                  class="rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-900 dark:bg-primary-950/40 dark:text-primary-100"
+                >
+                  <strong>{{ ssSelectedClass.name }}</strong>
+                  <span v-if="ssSelectedClass.level"> · {{ ssSelectedClass.level }}</span>
+                  · {{ ssGenderLabel(ssSelectedClass.gender) }}
+                  <span v-if="ssSelectedClass.language">
+                    · {{ ssSelectedClass.language.replace('_', ' ') }}</span
+                  >
+                  <span v-if="ssClassAgeLabel(ssSelectedClass)">
+                    · {{ ssClassAgeLabel(ssSelectedClass) }}</span
+                  >
+                </p>
+                <div
+                  v-if="ssSelectedClass && data.permissions.canEnrolSundaySchool"
+                  class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                >
+                  <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Enrol students
+                  </p>
+                  <input
+                    v-model="ssEnrolSearch"
+                    :class="inputClass"
+                    placeholder="Search eligible students"
+                    aria-label="Search eligible students"
+                  />
+                  <p v-if="ssEnrolError" class="text-xs text-red-600 dark:text-red-400">
+                    {{ ssEnrolError }}
+                  </p>
+                  <p
+                    v-if="ssEnrolMessage"
+                    class="text-xs text-green-700 dark:text-green-300"
+                  >
+                    {{ ssEnrolMessage }}
+                  </p>
+                  <p v-if="ssEnrolLoading" class="text-xs text-gray-500">
+                    Loading eligible students…
+                  </p>
+                  <p v-else-if="ssEnrolPool.length === 0" class="text-xs text-gray-500">
+                    No eligible students in this class band/gender are waiting to enrol.
+                  </p>
+                  <div v-else class="space-y-1">
+                    <div
+                      v-for="person in ssEnrolPool"
+                      :key="person.id"
+                      class="flex min-h-11 items-center justify-between gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
+                    >
+                      <span>
+                        {{ person.display_name }}
+                        <span v-if="person.age != null"> · age {{ person.age }}</span>
+                        <span v-if="person.gender"> · {{ person.gender }}</span>
+                      </span>
+                      <button
+                        type="button"
+                        :disabled="ssEnrolBusy === person.id"
+                        class="min-h-9 rounded-md bg-primary-600 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                        @click="enrolTelegramStudent(person.id)"
+                      >
+                        {{ ssEnrolBusy === person.id ? 'Enrolling…' : 'Enrol' }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div v-if="ssSelectedClass" class="grid gap-3 sm:grid-cols-2">
+                  <label class="text-xs text-gray-500">
+                    Teacher for this Sunday
+                    <select v-model="ssTeacherId" :class="inputClass" class="mt-1">
+                      <option value="">Not assigned</option>
+                      <option
+                        v-for="teacher in ssTeacherOptions"
+                        :key="teacher.value"
+                        :value="teacher.value"
+                      >
+                        {{ teacher.label }}
+                      </option>
+                    </select>
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Assistant teacher
+                    <select v-model="ssAssistantId" :class="inputClass" class="mt-1">
+                      <option value="">Not assigned</option>
+                      <option
+                        v-for="teacher in ssAssistantOptions"
+                        :key="teacher.value"
+                        :value="teacher.value"
+                      >
+                        {{ teacher.label }}
+                      </option>
+                    </select>
+                  </label>
+                  <label
+                    class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs sm:col-span-2 dark:border-gray-800"
+                  >
+                    <input v-model="ssCombinedClass" type="checkbox" class="size-5" />
+                    Combined class (one teacher for combined classes; each class still
+                    marks its own attendance)
+                  </label>
+                  <label
+                    class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs sm:col-span-2 dark:border-gray-800"
+                  >
+                    <input
+                      v-model="ssExtendedDevotional"
+                      type="checkbox"
+                      class="size-5"
+                    />
+                    Sunday School extended into Devotional Service (Devotional marked as
+                    Extended Sunday School)
+                  </label>
+                </div>
+                <p
+                  v-if="ssSelectedClass"
+                  class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                >
+                  Teacher for this Sunday:
+                  <strong>{{ ssSelectedClass.teacher_name || 'Not mapped yet' }}</strong>
+                  <span v-if="ssSelectedClass.assistant_name">
+                    · Assistant: <strong>{{ ssSelectedClass.assistant_name }}</strong>
+                  </span>
+                </p>
+                <div
+                  v-if="ssSelectedClass && ssSelectedClass.students.length > 0"
+                  class="space-y-2"
+                >
+                  <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Mark present ({{ ssSelectedClass.students.length }} pupils)
+                  </p>
+                  <label
+                    v-for="student in ssSelectedClass.students"
+                    :key="student.id"
+                    class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+                  >
+                    <input
+                      v-model="ssPresent[student.id]"
+                      type="checkbox"
+                      class="size-5"
+                    />
+                    {{ student.name }}
+                  </label>
+                </div>
+                <p v-else class="text-sm text-gray-500">
+                  No pupils enrolled in this class yet.
+                </p>
+                <button
+                  type="submit"
+                  :disabled="ssSaving || !ssClassId"
+                  class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {{ ssSaving ? 'Saving…' : 'Save Sunday School attendance' }}
+                </button>
+              </template>
+            </form>
+          </template>
+
+          <template v-else-if="activeTab === 'youth'">
+            <form
+              class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+              @submit.prevent="submitYouthReport"
+            >
+              <h2 class="text-sm font-semibold">Submit youth monthly report</h2>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="text-xs text-gray-500">
+                  Branch
+                  <select v-model="youthForm.branch" :class="inputClass" class="mt-1">
+                    <option
+                      v-for="branch in branches"
+                      :key="branch.id"
+                      :value="branch.id"
+                    >
+                      {{ branch.name }}
+                    </option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Month
+                  <span class="mt-1 block">
+                    <TelegramDateSelect
+                      v-model="youthForm.report_month"
+                      mode="month"
+                      aria-label="Report month"
                     />
                   </span>
                 </label>
                 <label class="text-xs text-gray-500">
-                  First name
+                  Youth services held
                   <input
-                    v-model="newcomerForm.visitor_first_name"
-                    :class="inputClass"
-                    class="mt-1"
-                    required
-                  />
-                </label>
-                <label class="text-xs text-gray-500">
-                  Last name
-                  <input
-                    v-model="newcomerForm.visitor_last_name"
-                    :class="inputClass"
-                    class="mt-1"
-                    required
-                  />
-                </label>
-                <label class="text-xs text-gray-500">
-                  Phone
-                  <input
-                    v-model="newcomerForm.phone"
-                    type="tel"
-                    placeholder="08031234567"
+                    v-model.number="youthForm.youth_services_count"
+                    type="number"
+                    min="0"
                     :class="inputClass"
                     class="mt-1"
                   />
                 </label>
                 <label class="text-xs text-gray-500">
-                  Email
+                  Youth attendance total
                   <input
-                    v-model="newcomerForm.email"
-                    type="email"
+                    v-model.number="youthForm.youth_attendance_total"
+                    type="number"
+                    min="0"
                     :class="inputClass"
                     class="mt-1"
                   />
                 </label>
                 <label class="text-xs text-gray-500">
-                  Age group
-                  <select
-                    v-model="newcomerForm.age_group"
+                  Prayer meetings held
+                  <input
+                    v-model.number="youthForm.prayer_meetings_count"
+                    type="number"
+                    min="0"
                     :class="inputClass"
                     class="mt-1"
-                  >
-                    <option value="adult">Adult</option>
-                    <option value="youth">Youth</option>
-                    <option value="teen">Teen</option>
-                    <option value="child">Child</option>
-                    <option value="unknown">Unknown</option>
-                  </select>
+                  />
                 </label>
                 <label class="text-xs text-gray-500">
-                  Source
-                  <select v-model="newcomerForm.source" :class="inputClass" class="mt-1">
-                    <option value="">Not recorded</option>
-                    <option value="outreach">Outreach</option>
-                    <option value="referral">Referral</option>
-                    <option value="social_media">Social media</option>
-                    <option value="event">Event</option>
-                    <option value="walk_in">Walk-in</option>
-                    <option value="website">Website</option>
-                    <option value="other">Other</option>
-                  </select>
+                  Prayer attendance total
+                  <input
+                    v-model.number="youthForm.prayer_attendance_total"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Outreach count
+                  <input
+                    v-model.number="youthForm.outreach_count"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Souls won
+                  <input
+                    v-model.number="youthForm.souls_won"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Follow-ups
+                  <input
+                    v-model.number="youthForm.follow_ups"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Campus fellowships
+                  <input
+                    v-model.number="youthForm.campus_fellowships_count"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Campus student attendance
+                  <input
+                    v-model.number="youthForm.campus_student_attendance"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Revivals count
+                  <input
+                    v-model.number="youthForm.revivals_count"
+                    type="number"
+                    min="0"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
                 </label>
               </div>
               <label class="block text-xs text-gray-500">
-                Notes
+                Major activities
                 <textarea
-                  v-model="newcomerForm.notes"
+                  v-model="youthForm.major_activities"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Challenges
+                <textarea
+                  v-model="youthForm.challenges"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Achievements
+                <textarea
+                  v-model="youthForm.achievements"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Next month plans
+                <textarea
+                  v-model="youthForm.next_month_plans"
                   rows="2"
                   :class="inputClass"
                   class="mt-1"
@@ -5160,93 +3626,1866 @@ onMounted(async () => {
               </label>
               <button
                 type="submit"
-                :disabled="newcomerSaving || !newcomerForm.branch"
+                :disabled="submitting || !youthForm.branch"
                 class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
-                {{ newcomerSaving ? 'Saving…' : 'Add newcomer' }}
+                {{ submitting ? 'Submitting…' : 'Submit youth report' }}
               </button>
             </form>
+          </template>
 
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-              <h2 class="text-sm font-semibold">Recent newcomers</h2>
-              <p
-                v-if="!newcomersLoading && (newcomers?.rows.length ?? 0) === 0"
-                class="mt-2 text-sm text-gray-500"
+          <template v-else-if="activeTab === 'quarterly'">
+            <form
+              class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+              @submit.prevent="submitQuarterlyReport"
+            >
+              <h2 class="text-sm font-semibold">Submit church quarterly report</h2>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="text-xs text-gray-500">
+                  Branch
+                  <select v-model="quarterlyForm.branch" :class="inputClass" class="mt-1">
+                    <option
+                      v-for="branch in branches"
+                      :key="branch.id"
+                      :value="branch.id"
+                    >
+                      {{ branch.name }}
+                    </option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Quarter
+                  <select
+                    v-model="quarterlyForm.quarter"
+                    :class="inputClass"
+                    class="mt-1"
+                  >
+                    <option v-for="q in quarterOptions()" :key="q" :value="q">
+                      {{ q }}
+                    </option>
+                  </select>
+                </label>
+              </div>
+              <label class="block text-xs text-gray-500">
+                Worship activities
+                <textarea
+                  v-model="quarterlyForm.worship_activities"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Special programs
+                <textarea
+                  v-model="quarterlyForm.special_programs"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Outreach / evangelism
+                <textarea
+                  v-model="quarterlyForm.outreach_evangelism"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Challenges
+                <textarea
+                  v-model="quarterlyForm.challenges"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Next quarter plan
+                <textarea
+                  v-model="quarterlyForm.next_quarter_plan"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <label class="block text-xs text-gray-500">
+                Testimony
+                <textarea
+                  v-model="quarterlyForm.testimony"
+                  rows="2"
+                  :class="inputClass"
+                  class="mt-1"
+                />
+              </label>
+              <button
+                type="submit"
+                :disabled="submitting || !quarterlyForm.branch"
+                class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
-                No newcomers in your scope yet.
+                {{ submitting ? 'Submitting…' : 'Submit quarterly report' }}
+              </button>
+            </form>
+          </template>
+
+          <template v-else-if="activeTab === 'feedback'">
+            <form
+              class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
+              @submit.prevent="submitFeedback"
+            >
+              <h2 class="text-sm font-semibold">Send event feedback</h2>
+              <p v-if="feedbackEvents.length === 0" class="text-sm text-gray-500">
+                No feedback-enabled events are available in your scope yet.
               </p>
-              <ul v-if="newcomers && newcomers.rows.length > 0" class="mt-3 space-y-3">
-                <li
-                  v-for="row in newcomers.rows"
-                  :key="row.id"
-                  class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+              <template v-else>
+                <label class="block text-xs text-gray-500">
+                  Event
+                  <select v-model="feedbackForm.event" :class="inputClass" class="mt-1">
+                    <option
+                      v-for="item in feedbackEvents"
+                      :key="item.id"
+                      :value="item.id"
+                    >
+                      {{ item.title
+                      }}{{ item.startAt ? ` · ${formatDateTime(item.startAt)}` : '' }}
+                    </option>
+                  </select>
+                </label>
+                <div>
+                  <p class="text-xs text-gray-500">Overall rating</p>
+                  <div class="mt-1 flex items-center gap-1.5">
+                    <button
+                      v-for="star in [1, 2, 3, 4, 5]"
+                      :key="star"
+                      type="button"
+                      class="rounded-md p-1 text-2xl leading-none"
+                      :class="
+                        star <= feedbackForm.rating ? 'text-amber-500' : 'text-gray-400'
+                      "
+                      :aria-label="`Rate ${star} out of 5`"
+                      @click="feedbackForm.rating = star"
+                    >
+                      ★
+                    </button>
+                    <span class="text-xs text-gray-500">
+                      {{
+                        feedbackForm.rating ? `${feedbackForm.rating}/5` : 'Tap a star'
+                      }}
+                    </span>
+                  </div>
+                </div>
+                <div
+                  v-if="selectedFeedbackEvent?.feedbackQuestions.length"
+                  class="space-y-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
                 >
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                      <p class="font-medium">
-                        {{ row.visitor_first_name }} {{ row.visitor_last_name }}
-                      </p>
-                      <p class="text-xs text-gray-500">
-                        {{ row.branch_name || 'No branch' }} ·
-                        {{ formatLongDate(row.visit_date) }} ·
-                        <span class="capitalize">{{
-                          row.status.replace(/_/g, ' ')
-                        }}</span>
-                      </p>
-                      <p class="mt-1 text-xs text-gray-500">
-                        Stage: {{ row.journey_stage_name || 'Not started' }}
-                        <span v-if="row.next_follow_up_date">
-                          · Next: {{ formatLongDate(row.next_follow_up_date) }}
-                        </span>
-                      </p>
-                      <p v-if="row.phone || row.email" class="mt-1 text-xs text-gray-500">
-                        {{ row.phone || '' }} {{ row.email ? `· ${row.email}` : '' }}
+                  <div
+                    v-for="question in selectedFeedbackEvent.feedbackQuestions"
+                    :key="question.key"
+                    class="space-y-2"
+                  >
+                    <p class="text-xs font-medium text-gray-700 dark:text-gray-200">
+                      {{ question.label }}
+                      <span v-if="question.required" class="text-red-500">*</span>
+                    </p>
+                    <input
+                      v-if="question.type === 'text'"
+                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                      :class="inputClass"
+                      @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                    />
+                    <textarea
+                      v-else-if="question.type === 'textarea'"
+                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                      rows="3"
+                      :class="inputClass"
+                      @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                    />
+                    <div
+                      v-else-if="question.type === 'stars'"
+                      class="flex items-center gap-1.5"
+                    >
+                      <button
+                        v-for="star in [1, 2, 3, 4, 5]"
+                        :key="star"
+                        type="button"
+                        class="rounded-md p-1 text-2xl leading-none"
+                        :class="
+                          star <= Number(feedbackForm.answers[question.key] ?? 0)
+                            ? 'text-amber-500'
+                            : 'text-gray-400'
+                        "
+                        :aria-label="`${question.label}: ${star} of 5`"
+                        @click="setFeedbackAnswer(question.key, star)"
+                      >
+                        ★
+                      </button>
+                    </div>
+                    <div v-else-if="question.type === 'branch'" class="branch-answer">
+                      <select
+                        :value="String(feedbackForm.answers[question.key] ?? '')"
+                        :class="inputClass"
+                        :aria-label="question.label"
+                        @change="
+                          setFeedbackAnswer(question.key, feedbackEventValue($event))
+                        "
+                      >
+                        <option value="">Choose your branch</option>
+                        <option
+                          v-for="branch in branches"
+                          :key="branch.id"
+                          :value="branch.id"
+                        >
+                          {{ branch.name }}
+                        </option>
+                      </select>
+                    </div>
+                    <div
+                      v-else-if="question.type === 'radio'"
+                      class="grid gap-2 sm:grid-cols-2"
+                    >
+                      <button
+                        v-for="option in question.options"
+                        :key="option"
+                        type="button"
+                        class="min-h-10 rounded-lg border px-3 py-2 text-left text-xs"
+                        :class="
+                          feedbackForm.answers[question.key] === option
+                            ? 'border-primary-600 bg-primary-50 font-medium text-primary-900 dark:bg-primary-950/50 dark:text-primary-100'
+                            : 'border-gray-200 dark:border-gray-700'
+                        "
+                        :aria-pressed="feedbackForm.answers[question.key] === option"
+                        @click="setFeedbackAnswer(question.key, option)"
+                      >
+                        {{ option }}
+                      </button>
+                    </div>
+                    <div
+                      v-else-if="question.type === 'checkbox'"
+                      class="grid gap-2 sm:grid-cols-2"
+                    >
+                      <button
+                        v-for="option in question.options"
+                        :key="option"
+                        type="button"
+                        class="min-h-10 rounded-lg border px-3 py-2 text-left text-xs"
+                        :class="
+                          feedbackMultiSelected(question.key, option)
+                            ? 'border-primary-600 bg-primary-50 font-medium text-primary-900 dark:bg-primary-950/50 dark:text-primary-100'
+                            : 'border-gray-200 dark:border-gray-700'
+                        "
+                        :aria-pressed="feedbackMultiSelected(question.key, option)"
+                        @click="toggleFeedbackMulti(question.key, option)"
+                      >
+                        {{ option }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <label class="block text-xs text-gray-500">
+                  Message
+                  <textarea
+                    v-model="feedbackForm.message"
+                    rows="3"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="block text-xs text-gray-500">
+                  Contact (optional)
+                  <input
+                    v-model="feedbackForm.contact"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  :disabled="submitting || !feedbackForm.event"
+                  class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {{ submitting ? 'Sending…' : 'Send feedback' }}
+                </button>
+              </template>
+            </form>
+          </template>
+
+          <template v-else-if="activeTab === 'coverage'">
+            <div class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">Program coverage</h2>
+                  <p class="text-xs text-gray-500">
+                    Youth officer coverage across your branches, zones and areas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                  @click="loadCoverage()"
+                >
+                  Refresh
+                </button>
+              </div>
+              <p v-if="coverageLoading" class="text-sm text-gray-500">
+                Loading coverage…
+              </p>
+              <p v-else-if="coverageError" class="text-sm text-red-700 dark:text-red-300">
+                {{ coverageError }}
+              </p>
+              <template v-else-if="coverage">
+                <div class="grid grid-cols-3 gap-2 text-center">
+                  <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">Branches</p>
+                    <p class="text-xl font-bold tabular-nums">
+                      {{ coverage.summary.branches.covered }}/{{
+                        coverage.summary.branches.total
+                      }}
+                    </p>
+                    <p class="text-[11px] text-gray-500">covered</p>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">Full teams</p>
+                    <p class="text-xl font-bold tabular-nums">
+                      {{ coverage.summary.branches.full }}
+                    </p>
+                    <p class="text-[11px] text-gray-500">all roles</p>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-3 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">Missing</p>
+                    <p class="text-xl font-bold tabular-nums">
+                      {{ coverage.summary.branches.missing }}
+                    </p>
+                    <p class="text-[11px] text-gray-500">no officer</p>
+                  </div>
+                </div>
+                <div v-if="coverage.zones.length > 0" class="space-y-2">
+                  <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Zones
+                  </h3>
+                  <div
+                    v-for="zone in coverage.zones"
+                    :key="zone.id"
+                    class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-medium">{{ zone.name }}</span>
+                      <span class="text-xs text-gray-500">
+                        {{ zone.officer_count }} officer(s) · {{ zone.role_ratio }}
+                      </span>
+                    </div>
+                    <p class="mt-1 text-xs text-gray-500">
+                      {{ zone.branch_count || 0 }} branch(es) ·
+                      <span class="capitalize">{{ zone.status }}</span>
+                    </p>
+                  </div>
+                </div>
+                <div class="space-y-2">
+                  <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Branches
+                  </h3>
+                  <div
+                    v-for="branch in coverage.branches"
+                    :key="branch.id"
+                    class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-medium">{{ branch.name }}</span>
+                      <span
+                        class="rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize"
+                        :class="
+                          branch.status === 'covered'
+                            ? 'bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-200'
+                            : branch.status === 'exempted'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+                              : 'bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-200'
+                        "
+                      >
+                        {{ branch.status }}
+                      </span>
+                    </div>
+                    <p class="mt-1 text-xs text-gray-500">
+                      {{ branch.zone_name || 'No zone' }} ·
+                      {{ branch.officer_count }} officer(s) · roles
+                      {{ branch.role_ratio }}
+                    </p>
+                    <p
+                      v-if="branch.roles_missing.length > 0"
+                      class="mt-1 text-xs text-gray-500"
+                    >
+                      Missing: {{ branch.roles_missing.join(', ').replace(/_/g, ' ') }}
+                    </p>
+                    <p
+                      v-if="branch.exemption"
+                      class="mt-1 text-xs text-amber-700 dark:text-amber-300"
+                    >
+                      Exempt: {{ branch.exemption.reason }}
+                    </p>
+                  </div>
+                </div>
+                <p v-if="coverage.branches.length === 0" class="text-sm text-gray-500">
+                  No branches in your coverage scope.
+                </p>
+              </template>
+            </div>
+          </template>
+
+          <template v-else-if="activeTab === 'profile'">
+            <div class="space-y-4">
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-sm font-semibold">Progress profile</h2>
+                    <p class="text-xs text-gray-500">
+                      Switch profile and report year for your branch, zone or area.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                    @click="loadProfile()"
+                  >
+                    Refresh
+                  </button>
+                </div>
+                <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label class="text-xs text-gray-500 sm:col-span-2">
+                    Switch profile
+                    <select
+                      v-model="profileSelection"
+                      :class="inputClass"
+                      class="mt-1"
+                      aria-label="Switch profile"
+                      @change="onProfileSelectionChange"
+                    >
+                      <option
+                        v-for="unit in profileUnits"
+                        :key="`${unit.kind}:${unit.id}`"
+                        :value="`${unit.kind}:${unit.id}`"
+                      >
+                        {{ unit.label }}
+                      </option>
+                    </select>
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Report year
+                    <select
+                      v-model="profileYear"
+                      :class="inputClass"
+                      class="mt-1"
+                      aria-label="Report year"
+                      @change="loadProfile()"
+                    >
+                      <option
+                        v-for="option in profileYearOptions"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        {{ option.label }}
+                      </option>
+                    </select>
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Compare with
+                    <select
+                      v-model="profileCompareYear"
+                      :class="inputClass"
+                      class="mt-1"
+                      aria-label="Compare with"
+                      @change="loadProfile()"
+                    >
+                      <option
+                        v-for="option in profileCompareOptions"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        {{ option.label }}
+                      </option>
+                    </select>
+                  </label>
+                </div>
+                <p v-if="profileLoading" class="mt-3 text-sm text-gray-500">
+                  Loading profile…
+                </p>
+                <p
+                  v-else-if="profileError"
+                  class="mt-3 text-sm text-red-700 dark:text-red-300"
+                >
+                  {{ profileError }}
+                </p>
+                <p v-if="profileData?.profile.compare" class="mt-2 text-xs text-gray-500">
+                  Comparing {{ formatLongDate(profileData.profile.from) }} –
+                  {{ formatLongDate(profileData.profile.to) }} against
+                  {{ formatLongDate(profileData.profile.compare.from) }} –
+                  {{ formatLongDate(profileData.profile.compare.to) }}
+                </p>
+                <p v-if="showProfileGroups" class="mt-2 text-[11px] text-gray-500">
+                  Tap a zone heading to collapse/expand its branch rows. Subtotals show
+                  the zone total for each table.
+                </p>
+              </div>
+
+              <template v-if="profileData">
+                <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                  <p
+                    class="text-xs font-semibold uppercase tracking-wide text-primary-600"
+                  >
+                    {{ profileData.profile.year }} Progress Report
+                  </p>
+                  <h2 class="mt-1 text-lg font-bold">{{ profileData.profile.name }}</h2>
+                  <div class="mt-3 grid grid-cols-2 gap-2 text-sm">
+                    <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                      <p class="text-xs text-gray-500">Branches</p>
+                      <p class="text-lg font-bold tabular-nums">
+                        {{ fmtNumber(profileData.profile.overview.branches) }}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      class="min-h-11 shrink-0 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
-                      @click="selectNewcomer(row)"
-                    >
-                      {{ selectedNewcomerId === row.id ? 'Close' : 'Manage' }}
-                    </button>
-                  </div>
-                  <div
-                    v-if="selectedNewcomerId === row.id"
-                    class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-gray-800"
-                  >
-                    <div v-if="data.permissions.canLogNewcomerFollowUp" class="space-y-2">
-                      <p
-                        class="text-xs font-semibold uppercase tracking-wide text-gray-500"
-                      >
-                        Log follow-up
+                    <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                      <p class="text-xs text-gray-500">FFC (full-fledged)</p>
+                      <p class="text-lg font-bold tabular-nums">
+                        {{ fmtNumber(profileData.profile.overview.fullyFormed) }}
                       </p>
-                      <div class="grid gap-2 sm:grid-cols-2">
-                        <label class="text-xs text-gray-500">
-                          Channel
-                          <select
-                            v-model="followUpForm.contact_channel"
-                            :class="inputClass"
-                            class="mt-1"
-                          >
-                            <option
-                              v-for="channel in FOLLOW_UP_CHANNELS"
-                              :key="channel"
-                              :value="channel"
+                    </div>
+                    <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                      <p class="text-xs text-gray-500">Semi-formed</p>
+                      <p class="text-lg font-bold tabular-nums">
+                        {{ fmtNumber(profileData.profile.overview.semiFormed) }}
+                      </p>
+                    </div>
+                    <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                      <p class="text-xs text-gray-500">Worship centres</p>
+                      <p class="text-lg font-bold tabular-nums">
+                        {{ fmtNumber(profileData.profile.overview.worshipCentres) }}
+                      </p>
+                    </div>
+                    <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                      <p class="text-xs text-gray-500">People (active)</p>
+                      <p class="text-lg font-bold tabular-nums">
+                        {{ fmtNumber(profileData.profile.overview.people) }}
+                      </p>
+                    </div>
+                    <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                      <p class="text-xs text-gray-500">
+                        Newcomers {{ profileData.profile.year }}
+                      </p>
+                      <p class="text-lg font-bold tabular-nums">
+                        {{ fmtNumber(profileData.profile.overview.newcomers) }}
+                      </p>
+                      <p
+                        v-if="
+                          profileData.profile.compare &&
+                          profileData.profile.overview.compareNewcomers !== null
+                        "
+                        class="text-[11px] text-gray-500"
+                      >
+                        {{ profileData.profile.compare.year }}:
+                        {{ fmtNumber(profileData.profile.overview.compareNewcomers) }}
+                      </p>
+                    </div>
+                  </div>
+                  <div class="mt-3 rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-950">
+                    <p class="font-semibold">Attendance</p>
+                    <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                      {{ profileData.profile.year }} average:
+                      {{ fmtNumber(profileData.profile.attendance.avg) }} ·
+                      {{ profileData.profile.priorYear }}:
+                      {{ fmtNumber(profileData.profile.attendance.priorAvg) }}
+                      <span v-if="profileData.profile.compare">
+                        · {{ profileData.profile.compare.year }}:
+                        {{ fmtNumber(profileData.profile.attendance.compareAvg) }}
+                      </span>
+                    </p>
+                    <p class="mt-1 text-xs text-gray-500">
+                      Devotional average:
+                      {{ fmtNumber(profileData.profile.attendance.devotionalAvg) }} ·
+                      frequency: {{ fmtNumber(profileData.profile.attendance.frequency) }}
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  v-if="profileData.profile.kind !== 'branch'"
+                  class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+                >
+                  <h3 class="text-sm font-semibold">Branches details</h3>
+                  <table class="mt-2 min-w-full text-left text-xs">
+                    <thead class="text-gray-500">
+                      <tr>
+                        <th class="py-1 pr-2">Branch</th>
+                        <th class="py-1 pr-2">Pastor</th>
+                        <th class="py-1 pr-2">Type</th>
+                        <th class="py-1 pr-2 text-right">Q1–Q4</th>
+                        <th class="py-1 pr-2 text-right">Growth</th>
+                        <th class="py-1 text-right">Newcomers</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template v-for="group in branchGroups" :key="group.key">
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                        >
+                          <td colspan="6" class="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                              :aria-expanded="
+                                !isProfileGroupCollapsed('branches', group.key)
+                              "
+                              @click="toggleProfileGroup('branches', group.key)"
                             >
-                              {{ channel.replace(/_/g, ' ') }}
-                            </option>
-                          </select>
-                        </label>
-                        <label class="text-xs text-gray-500">
-                          Outcome
+                              <UIcon
+                                :name="
+                                  isProfileGroupCollapsed('branches', group.key)
+                                    ? 'i-lucide-chevron-right'
+                                    : 'i-lucide-chevron-down'
+                                "
+                                class="size-4 shrink-0"
+                              />
+                              {{ group.label }}
+                              <span class="text-[10px] font-normal text-gray-500">
+                                {{ group.rows.length }} branch{{
+                                  group.rows.length === 1 ? '' : 'es'
+                                }}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                        <template v-if="!isProfileGroupCollapsed('branches', group.key)">
+                          <tr
+                            v-for="row in group.rows"
+                            :key="row.id"
+                            class="border-t border-gray-100 dark:border-gray-800"
+                          >
+                            <td class="py-1.5 pr-2 font-medium">{{ row.name }}</td>
+                            <td class="py-1.5 pr-2">{{ row.pastorName ?? '—' }}</td>
+                            <td class="py-1.5 pr-2">{{ row.typeLabel }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{
+                                row.quarters.map((q: number) => fmtNumber(q)).join(' · ')
+                              }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{
+                                profileGrowth(row, profileData.profile.compare) === null
+                                  ? '—'
+                                  : `${profileGrowth(row, profileData.profile.compare)}%`
+                              }}
+                            </td>
+                            <td class="py-1.5 text-right tabular-nums">
+                              {{ fmtNumber(row.newcomers) }}
+                              <span
+                                v-if="
+                                  profileData.profile.compare &&
+                                  row.compareNewcomers !== null
+                                "
+                                class="block text-[10px] text-gray-500"
+                              >
+                                {{ profileData.profile.compare.year }}:
+                                {{ fmtNumber(row.compareNewcomers) }}
+                              </span>
+                            </td>
+                          </tr>
+                          <tr
+                            v-if="showProfileGroups"
+                            class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                          >
+                            <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                            <td class="py-1.5 pr-2">—</td>
+                            <td class="py-1.5 pr-2">—</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{
+                                sumGroupQuarters(group.rows, 'quarters')
+                                  .map((q: number) => fmtNumber(q))
+                                  .join(' · ')
+                              }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right">—</td>
+                            <td class="py-1.5 text-right tabular-nums">
+                              {{ fmtNumber(sumGroupField(group.rows, 'newcomers')) }}
+                            </td>
+                          </tr>
+                        </template>
+                      </template>
+                      <tr
+                        class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                      >
+                        <td class="py-1.5 pr-2">Total</td>
+                        <td class="py-1.5 pr-2">—</td>
+                        <td class="py-1.5 pr-2">—</td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{
+                            profileBranchTotals.quarters
+                              .map((q: number) => fmtNumber(q))
+                              .join(' · ')
+                          }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right">—</td>
+                        <td class="py-1.5 text-right tabular-nums">
+                          {{ fmtNumber(profileBranchTotals.newcomers) }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div
+                  v-if="
+                    profileData.profile.conferenceCentres &&
+                    profileData.profile.conferenceCentres.length > 0 &&
+                    data.permissions.canViewConferenceCentres !== false
+                  "
+                  class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+                >
+                  <h3 class="text-sm font-semibold">Conference centres</h3>
+                  <table class="mt-2 min-w-full text-left text-xs">
+                    <thead class="text-gray-500">
+                      <tr>
+                        <th class="py-1 pr-2">Centre</th>
+                        <th class="py-1 pr-2">Main location</th>
+                        <th class="py-1 pr-2">Branches</th>
+                        <th class="py-1 pr-2">Leadership</th>
+                        <th class="py-1 pr-2 text-right">Avg attendance</th>
+                        <th class="py-1">Address</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template v-for="group in centreGroups" :key="group.key">
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                        >
+                          <td colspan="6" class="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                              :aria-expanded="
+                                !isProfileGroupCollapsed('centres', group.key)
+                              "
+                              @click="toggleProfileGroup('centres', group.key)"
+                            >
+                              <UIcon
+                                :name="
+                                  isProfileGroupCollapsed('centres', group.key)
+                                    ? 'i-lucide-chevron-right'
+                                    : 'i-lucide-chevron-down'
+                                "
+                                class="size-4 shrink-0"
+                              />
+                              {{ group.label }}
+                              <span class="text-[10px] font-normal text-gray-500">
+                                {{ group.rows.length }} centre{{
+                                  group.rows.length === 1 ? '' : 's'
+                                }}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                        <template v-if="!isProfileGroupCollapsed('centres', group.key)">
+                          <tr
+                            v-for="centre in group.rows"
+                            :key="centre.id"
+                            class="border-t border-gray-100 align-top dark:border-gray-800"
+                          >
+                            <td class="py-1.5 pr-2 font-medium">
+                              {{ centre.centre }}
+                              <span
+                                v-if="centre.yearStarted"
+                                class="block text-[10px] text-gray-500"
+                              >
+                                Started {{ centre.yearStarted }}
+                              </span>
+                            </td>
+                            <td class="py-1.5 pr-2">{{ centre.mainLocation ?? '—' }}</td>
+                            <td class="py-1.5 pr-2">
+                              {{ centre.branches.join(', ') || '—' }}
+                            </td>
+                            <td class="py-1.5 pr-2">
+                              <span class="block"
+                                >Leader: {{ centre.leaderName ?? '—' }}</span
+                              >
+                              <span class="block text-gray-500">
+                                AVS: {{ centre.avsCoordinatorName ?? '—' }}
+                              </span>
+                              <span class="block text-gray-500">
+                                Elementary: {{ centre.elementarySuptName ?? '—' }}
+                              </span>
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{
+                                centre.avgAttendance === null
+                                  ? '—'
+                                  : fmtNumber(centre.avgAttendance)
+                              }}
+                            </td>
+                            <td class="py-1.5">
+                              {{ centre.address || centre.location || '—' }}
+                            </td>
+                          </tr>
+                          <tr
+                            v-if="showProfileGroups"
+                            class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                          >
+                            <td colspan="4" class="py-1.5 pr-2">
+                              Subtotal — {{ group.label }} ({{ group.rows.length }})
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{
+                                averageGroupField(group.rows, 'avgAttendance') === null
+                                  ? '—'
+                                  : fmtNumber(
+                                      averageGroupField(group.rows, 'avgAttendance'),
+                                    )
+                              }}
+                            </td>
+                            <td class="py-1.5">—</td>
+                          </tr>
+                        </template>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div
+                  v-if="
+                    profileData.profile.bibleStudyCentres &&
+                    profileData.profile.bibleStudyCentres.length > 0 &&
+                    data.permissions.canViewBscs !== false
+                  "
+                  class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+                >
+                  <h3 class="text-sm font-semibold">Bible Study Centres</h3>
+                  <table class="mt-2 min-w-full text-left text-xs">
+                    <thead class="text-gray-500">
+                      <tr>
+                        <th class="py-1 pr-2">Branch</th>
+                        <th class="py-1 pr-2">Centre</th>
+                        <th class="py-1 pr-2">Code</th>
+                        <th class="py-1 pr-2">Leader</th>
+                        <th class="py-1">Address / location</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template v-for="group in bscGroups" :key="group.key">
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                        >
+                          <td colspan="5" class="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                              :aria-expanded="!isProfileGroupCollapsed('bscs', group.key)"
+                              @click="toggleProfileGroup('bscs', group.key)"
+                            >
+                              <UIcon
+                                :name="
+                                  isProfileGroupCollapsed('bscs', group.key)
+                                    ? 'i-lucide-chevron-right'
+                                    : 'i-lucide-chevron-down'
+                                "
+                                class="size-4 shrink-0"
+                              />
+                              {{ group.label }}
+                              <span class="text-[10px] font-normal text-gray-500">
+                                {{ group.rows.length }} centre{{
+                                  group.rows.length === 1 ? '' : 's'
+                                }}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                        <template v-if="!isProfileGroupCollapsed('bscs', group.key)">
+                          <tr
+                            v-for="bsc in group.rows"
+                            :key="bsc.id"
+                            class="border-t border-gray-100 dark:border-gray-800"
+                          >
+                            <td class="py-1.5 pr-2 font-medium">
+                              {{ bsc.branch ?? 'Area-wide' }}
+                            </td>
+                            <td class="py-1.5 pr-2">{{ bsc.name }}</td>
+                            <td class="py-1.5 pr-2">{{ bsc.code ?? '—' }}</td>
+                            <td class="py-1.5 pr-2">{{ bsc.leaderName ?? '—' }}</td>
+                            <td class="py-1.5">
+                              {{ bsc.address || bsc.location || '—' }}
+                            </td>
+                          </tr>
+                          <tr
+                            v-if="showProfileGroups"
+                            class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                          >
+                            <td colspan="5" class="py-1.5 pr-2">
+                              Subtotal — {{ group.label }}: {{ group.rows.length }} Bible
+                              Study Centre{{ group.rows.length === 1 ? '' : 's' }}
+                            </td>
+                          </tr>
+                        </template>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
+                  <h3 class="text-sm font-semibold">Workers by branch</h3>
+                  <table class="mt-2 min-w-full text-left text-xs">
+                    <thead class="text-gray-500">
+                      <tr>
+                        <th class="py-1 pr-2">Branch</th>
+                        <th class="py-1 pr-2 text-right">Min</th>
+                        <th class="py-1 pr-2 text-right">Tea</th>
+                        <th class="py-1 pr-2 text-right">Ush</th>
+                        <th class="py-1 pr-2 text-right">Schr</th>
+                        <th class="py-1 pr-2 text-right">Alt</th>
+                        <th class="py-1 pr-2 text-right">Pastors</th>
+                        <th class="py-1 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template v-for="group in workerGroups" :key="group.key">
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                        >
+                          <td colspan="8" class="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                              :aria-expanded="
+                                !isProfileGroupCollapsed('workers', group.key)
+                              "
+                              @click="toggleProfileGroup('workers', group.key)"
+                            >
+                              <UIcon
+                                :name="
+                                  isProfileGroupCollapsed('workers', group.key)
+                                    ? 'i-lucide-chevron-right'
+                                    : 'i-lucide-chevron-down'
+                                "
+                                class="size-4 shrink-0"
+                              />
+                              {{ group.label }}
+                              <span class="text-[10px] font-normal text-gray-500">
+                                {{ group.rows.length }} branch{{
+                                  group.rows.length === 1 ? '' : 'es'
+                                }}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                        <template v-if="!isProfileGroupCollapsed('workers', group.key)">
+                          <tr
+                            v-for="row in group.rows"
+                            :key="row.branch"
+                            class="border-t border-gray-100 dark:border-gray-800"
+                          >
+                            <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.ministers }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.teachers }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.ushers }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.choristers }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.altarWorkers }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.pastors }}
+                            </td>
+                            <td class="py-1.5 text-right font-semibold tabular-nums">
+                              {{ row.total }}
+                            </td>
+                          </tr>
+                          <tr
+                            v-if="showProfileGroups"
+                            class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                          >
+                            <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'ministers') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'teachers') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'ushers') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'choristers') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'altarWorkers') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'pastors') }}
+                            </td>
+                            <td class="py-1.5 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'total') }}
+                            </td>
+                          </tr>
+                        </template>
+                      </template>
+                      <tr
+                        class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                      >
+                        <td class="py-1.5 pr-2">Total</td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileWorkerTotals.ministers }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileWorkerTotals.teachers }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileWorkerTotals.ushers }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileWorkerTotals.choristers }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileWorkerTotals.altarWorkers }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileWorkerTotals.pastors }}
+                        </td>
+                        <td class="py-1.5 text-right tabular-nums">
+                          {{ profileWorkerTotals.total }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
+                  <h3 class="text-sm font-semibold">Blessings breakdown</h3>
+                  <table class="mt-2 min-w-full text-left text-xs">
+                    <thead class="text-gray-500">
+                      <tr>
+                        <th class="py-1 pr-2">Branch</th>
+                        <th class="py-1 pr-2 text-right">Sal</th>
+                        <th class="py-1 pr-2 text-right">Sanc</th>
+                        <th class="py-1 pr-2 text-right">Bap</th>
+                        <th class="py-1 pr-2 text-right">Rean</th>
+                        <th class="py-1 pr-2 text-right">Heal</th>
+                        <th class="py-1 pr-2 text-right">Oth</th>
+                        <th class="py-1 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template v-for="group in blessingGroups" :key="group.key">
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                        >
+                          <td colspan="8" class="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                              :aria-expanded="
+                                !isProfileGroupCollapsed('blessings', group.key)
+                              "
+                              @click="toggleProfileGroup('blessings', group.key)"
+                            >
+                              <UIcon
+                                :name="
+                                  isProfileGroupCollapsed('blessings', group.key)
+                                    ? 'i-lucide-chevron-right'
+                                    : 'i-lucide-chevron-down'
+                                "
+                                class="size-4 shrink-0"
+                              />
+                              {{ group.label }}
+                              <span class="text-[10px] font-normal text-gray-500">
+                                {{ group.rows.length }} branch{{
+                                  group.rows.length === 1 ? '' : 'es'
+                                }}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                        <template v-if="!isProfileGroupCollapsed('blessings', group.key)">
+                          <tr
+                            v-for="row in group.rows"
+                            :key="row.branch"
+                            class="border-t border-gray-100 dark:border-gray-800"
+                          >
+                            <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.salvation }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.sanctification }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.baptismHolyGhost }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.reanointing }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.healing }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.other }}
+                            </td>
+                            <td class="py-1.5 text-right font-semibold tabular-nums">
+                              {{ row.total }}
+                            </td>
+                          </tr>
+                          <tr
+                            v-if="showProfileGroups"
+                            class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                          >
+                            <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'salvation') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'sanctification') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'baptismHolyGhost') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'reanointing') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'healing') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'other') }}
+                            </td>
+                            <td class="py-1.5 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'total') }}
+                            </td>
+                          </tr>
+                        </template>
+                      </template>
+                      <tr
+                        class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                      >
+                        <td class="py-1.5 pr-2">Total</td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileBlessingTotals.salvation }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileBlessingTotals.sanctification }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileBlessingTotals.baptismHolyGhost }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileBlessingTotals.reanointing }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileBlessingTotals.healing }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileBlessingTotals.other }}
+                        </td>
+                        <td class="py-1.5 text-right tabular-nums">
+                          {{ profileBlessingTotals.total }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900">
+                  <h3 class="text-sm font-semibold">Outreach by branch</h3>
+                  <table class="mt-2 min-w-full text-left text-xs">
+                    <thead class="text-gray-500">
+                      <tr>
+                        <th class="py-1 pr-2">Branch</th>
+                        <th class="py-1 pr-2 text-right">Pry</th>
+                        <th class="py-1 pr-2 text-right">Sec</th>
+                        <th class="py-1 pr-2 text-right">Other</th>
+                        <th class="py-1 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template v-for="group in outreachGroups" :key="group.key">
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                        >
+                          <td colspan="5" class="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                              :aria-expanded="
+                                !isProfileGroupCollapsed('outreach', group.key)
+                              "
+                              @click="toggleProfileGroup('outreach', group.key)"
+                            >
+                              <UIcon
+                                :name="
+                                  isProfileGroupCollapsed('outreach', group.key)
+                                    ? 'i-lucide-chevron-right'
+                                    : 'i-lucide-chevron-down'
+                                "
+                                class="size-4 shrink-0"
+                              />
+                              {{ group.label }}
+                              <span class="text-[10px] font-normal text-gray-500">
+                                {{ group.rows.length }} branch{{
+                                  group.rows.length === 1 ? '' : 'es'
+                                }}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                        <template v-if="!isProfileGroupCollapsed('outreach', group.key)">
+                          <tr
+                            v-for="row in group.rows"
+                            :key="row.branch"
+                            class="border-t border-gray-100 dark:border-gray-800"
+                          >
+                            <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.primary }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.secondary }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.other }}
+                            </td>
+                            <td class="py-1.5 text-right font-semibold tabular-nums">
+                              {{ row.total }}
+                            </td>
+                          </tr>
+                          <tr
+                            v-if="showProfileGroups"
+                            class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                          >
+                            <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'primary') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'secondary') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'other') }}
+                            </td>
+                            <td class="py-1.5 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'total') }}
+                            </td>
+                          </tr>
+                        </template>
+                      </template>
+                      <tr
+                        class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                      >
+                        <td class="py-1.5 pr-2">Total</td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileOutreachTotals.primary }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileOutreachTotals.secondary }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileOutreachTotals.other }}
+                        </td>
+                        <td class="py-1.5 text-right tabular-nums">
+                          {{ profileOutreachTotals.total }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div
+                  v-if="profileData.profile.events.visible"
+                  class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+                >
+                  <h3 class="text-sm font-semibold">Events by branch</h3>
+                  <table class="mt-2 min-w-full text-left text-xs">
+                    <thead class="text-gray-500">
+                      <tr>
+                        <th class="py-1 pr-2">Branch</th>
+                        <th class="py-1 pr-2 text-right">Events</th>
+                        <th class="py-1 pr-2 text-right">Upcoming</th>
+                        <th class="py-1 pr-2 text-right">Recent</th>
+                        <th class="py-1 text-right">Compare</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template v-for="group in eventGroups" :key="group.key">
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                        >
+                          <td colspan="5" class="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                              :aria-expanded="
+                                !isProfileGroupCollapsed('events', group.key)
+                              "
+                              @click="toggleProfileGroup('events', group.key)"
+                            >
+                              <UIcon
+                                :name="
+                                  isProfileGroupCollapsed('events', group.key)
+                                    ? 'i-lucide-chevron-right'
+                                    : 'i-lucide-chevron-down'
+                                "
+                                class="size-4 shrink-0"
+                              />
+                              {{ group.label }}
+                              <span class="text-[10px] font-normal text-gray-500">
+                                {{ group.rows.length }} branch{{
+                                  group.rows.length === 1 ? '' : 'es'
+                                }}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                        <template v-if="!isProfileGroupCollapsed('events', group.key)">
+                          <tr
+                            v-for="row in group.rows"
+                            :key="row.branch"
+                            class="border-t border-gray-100 dark:border-gray-800"
+                          >
+                            <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.count }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.upcoming }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ row.recent }}
+                            </td>
+                            <td class="py-1.5 text-right tabular-nums">
+                              {{ row.compareCount ?? '—' }}
+                            </td>
+                          </tr>
+                          <tr
+                            v-if="showProfileGroups"
+                            class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                          >
+                            <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'count') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'upcoming') }}
+                            </td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'recent') }}
+                            </td>
+                            <td class="py-1.5 text-right tabular-nums">
+                              {{ sumGroupField(group.rows, 'compareCount') }}
+                            </td>
+                          </tr>
+                        </template>
+                      </template>
+                      <tr
+                        class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                      >
+                        <td class="py-1.5 pr-2">Total</td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileEventTotals.count }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileEventTotals.upcoming }}
+                        </td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ profileEventTotals.recent }}
+                        </td>
+                        <td class="py-1.5 text-right tabular-nums">
+                          {{ profileEventTotals.compareCount }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div
+                  v-if="
+                    profileData.profile.finance.visible &&
+                    profileData.profile.finance.perBranch.length > 0
+                  "
+                  class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+                >
+                  <h3 class="text-sm font-semibold">
+                    Tithe &amp; offering by branch ({{ profileData.profile.year }})
+                  </h3>
+                  <table class="mt-2 min-w-full text-left text-xs">
+                    <thead class="text-gray-500">
+                      <tr>
+                        <th class="py-1 pr-2">Branch</th>
+                        <th class="py-1 pr-2 text-right">Income</th>
+                        <th class="py-1 text-right">Compare</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template v-for="group in financeGroups" :key="group.key">
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                        >
+                          <td colspan="3" class="py-1.5 pr-2">
+                            <button
+                              type="button"
+                              class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                              :aria-expanded="
+                                !isProfileGroupCollapsed('finance', group.key)
+                              "
+                              @click="toggleProfileGroup('finance', group.key)"
+                            >
+                              <UIcon
+                                :name="
+                                  isProfileGroupCollapsed('finance', group.key)
+                                    ? 'i-lucide-chevron-right'
+                                    : 'i-lucide-chevron-down'
+                                "
+                                class="size-4 shrink-0"
+                              />
+                              {{ group.label }}
+                              <span class="text-[10px] font-normal text-gray-500">
+                                {{ group.rows.length }} branch{{
+                                  group.rows.length === 1 ? '' : 'es'
+                                }}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                        <template v-if="!isProfileGroupCollapsed('finance', group.key)">
+                          <tr
+                            v-for="row in group.rows"
+                            :key="row.branch"
+                            class="border-t border-gray-100 dark:border-gray-800"
+                          >
+                            <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ fmtNaira(row.income) }}
+                            </td>
+                            <td class="py-1.5 text-right tabular-nums text-gray-500">
+                              {{
+                                profileData.profile.compare
+                                  ? fmtNaira(row.compareIncome ?? 0)
+                                  : '—'
+                              }}
+                            </td>
+                          </tr>
+                          <tr
+                            v-if="showProfileGroups"
+                            class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                          >
+                            <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                            <td class="py-1.5 pr-2 text-right tabular-nums">
+                              {{ fmtNaira(sumGroupField(group.rows, 'income')) }}
+                            </td>
+                            <td class="py-1.5 text-right tabular-nums">
+                              {{
+                                profileData.profile.compare
+                                  ? fmtNaira(sumGroupField(group.rows, 'compareIncome'))
+                                  : '—'
+                              }}
+                            </td>
+                          </tr>
+                        </template>
+                      </template>
+                      <tr
+                        class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                      >
+                        <td class="py-1.5 pr-2">Total</td>
+                        <td class="py-1.5 pr-2 text-right tabular-nums">
+                          {{ fmtNaira(profileFinanceTotals.income) }}
+                        </td>
+                        <td class="py-1.5 text-right tabular-nums">
+                          {{
+                            profileData.profile.compare
+                              ? fmtNaira(profileFinanceTotals.compareIncome)
+                              : '—'
+                          }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </template>
+            </div>
+          </template>
+
+          <template v-else-if="activeTab === 'newcomers'">
+            <div class="space-y-4">
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-sm font-semibold">Newcomer management</h2>
+                    <p class="text-xs text-gray-500">
+                      Capture newcomers, log follow-ups and advance the journey.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                    @click="loadNewcomers()"
+                  >
+                    Refresh
+                  </button>
+                </div>
+                <label class="mt-3 block text-xs text-gray-500">
+                  Filter by branch
+                  <select
+                    v-model="newcomerBranchFilter"
+                    :class="inputClass"
+                    class="mt-1"
+                    @change="loadNewcomers()"
+                  >
+                    <option value="">All branches in my scope</option>
+                    <option
+                      v-for="branch in data.branches"
+                      :key="branch.id"
+                      :value="branch.id"
+                    >
+                      {{ branch.name }}
+                    </option>
+                  </select>
+                </label>
+                <p v-if="newcomersLoading" class="mt-3 text-sm text-gray-500">
+                  Loading newcomers…
+                </p>
+                <p
+                  v-else-if="newcomersError"
+                  class="mt-3 text-sm text-red-700 dark:text-red-300"
+                >
+                  {{ newcomersError }}
+                </p>
+                <div
+                  v-else-if="newcomers"
+                  class="mt-3 grid grid-cols-3 gap-2 text-center"
+                >
+                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">Open</p>
+                    <p class="text-lg font-bold tabular-nums">
+                      {{ newcomers.funnel?.totals.visitors ?? newcomers.rows.length }}
+                    </p>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">Overdue</p>
+                    <p class="text-lg font-bold tabular-nums">
+                      {{ newcomers.funnel?.totals.overdue ?? 0 }}
+                    </p>
+                  </div>
+                  <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-950">
+                    <p class="text-xs text-gray-500">Unassigned</p>
+                    <p class="text-lg font-bold tabular-nums">
+                      {{ newcomers.funnel?.totals.unassignedOver3d ?? 0 }}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                v-if="newcomerActionMessage"
+                class="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200"
+              >
+                {{ newcomerActionMessage }}
+              </div>
+              <div
+                v-if="newcomerActionError"
+                class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+              >
+                {{ newcomerActionError }}
+              </div>
+
+              <form
+                v-if="data.permissions.canCreateNewcomer"
+                class="space-y-3 rounded-xl bg-white p-4 dark:bg-gray-900"
+                @submit.prevent="addNewcomer"
+              >
+                <h2 class="text-sm font-semibold">Record a newcomer</h2>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <label class="text-xs text-gray-500">
+                    Branch
+                    <select
+                      v-model="newcomerForm.branch"
+                      :class="inputClass"
+                      class="mt-1"
+                    >
+                      <option
+                        v-for="branch in branches"
+                        :key="branch.id"
+                        :value="branch.id"
+                      >
+                        {{ branch.name }}
+                      </option>
+                    </select>
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Visit date (day / month / year)
+                    <span class="mt-1 block">
+                      <TelegramDateSelect
+                        v-model="newcomerForm.visit_date"
+                        aria-label="Visit date"
+                      />
+                    </span>
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    First name
+                    <input
+                      v-model="newcomerForm.visitor_first_name"
+                      :class="inputClass"
+                      class="mt-1"
+                      required
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Last name
+                    <input
+                      v-model="newcomerForm.visitor_last_name"
+                      :class="inputClass"
+                      class="mt-1"
+                      required
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Phone
+                    <input
+                      v-model="newcomerForm.phone"
+                      type="tel"
+                      placeholder="08031234567"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Email
+                    <input
+                      v-model="newcomerForm.email"
+                      type="email"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Age group
+                    <select
+                      v-model="newcomerForm.age_group"
+                      :class="inputClass"
+                      class="mt-1"
+                    >
+                      <option value="adult">Adult</option>
+                      <option value="youth">Youth</option>
+                      <option value="teen">Teen</option>
+                      <option value="child">Child</option>
+                      <option value="unknown">Unknown</option>
+                    </select>
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Source
+                    <select
+                      v-model="newcomerForm.source"
+                      :class="inputClass"
+                      class="mt-1"
+                    >
+                      <option value="">Not recorded</option>
+                      <option value="outreach">Outreach</option>
+                      <option value="referral">Referral</option>
+                      <option value="social_media">Social media</option>
+                      <option value="event">Event</option>
+                      <option value="walk_in">Walk-in</option>
+                      <option value="website">Website</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="block text-xs text-gray-500">
+                  Notes
+                  <textarea
+                    v-model="newcomerForm.notes"
+                    rows="2"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  :disabled="newcomerSaving || !newcomerForm.branch"
+                  class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {{ newcomerSaving ? 'Saving…' : 'Add newcomer' }}
+                </button>
+              </form>
+
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <h2 class="text-sm font-semibold">Recent newcomers</h2>
+                <p
+                  v-if="!newcomersLoading && (newcomers?.rows.length ?? 0) === 0"
+                  class="mt-2 text-sm text-gray-500"
+                >
+                  No newcomers in your scope yet.
+                </p>
+                <ul v-if="newcomers && newcomers.rows.length > 0" class="mt-3 space-y-3">
+                  <li
+                    v-for="row in newcomers.rows"
+                    :key="row.id"
+                    class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+                  >
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="font-medium">
+                          {{ row.visitor_first_name }} {{ row.visitor_last_name }}
+                        </p>
+                        <p class="text-xs text-gray-500">
+                          {{ row.branch_name || 'No branch' }} ·
+                          {{ formatLongDate(row.visit_date) }} ·
+                          <span class="capitalize">{{
+                            row.status.replace(/_/g, ' ')
+                          }}</span>
+                        </p>
+                        <p class="mt-1 text-xs text-gray-500">
+                          Stage: {{ row.journey_stage_name || 'Not started' }}
+                          <span v-if="row.next_follow_up_date">
+                            · Next: {{ formatLongDate(row.next_follow_up_date) }}
+                          </span>
+                        </p>
+                        <p
+                          v-if="row.phone || row.email"
+                          class="mt-1 text-xs text-gray-500"
+                        >
+                          {{ row.phone || '' }} {{ row.email ? `· ${row.email}` : '' }}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        class="min-h-11 shrink-0 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                        @click="selectNewcomer(row)"
+                      >
+                        {{ selectedNewcomerId === row.id ? 'Close' : 'Manage' }}
+                      </button>
+                    </div>
+                    <div
+                      v-if="selectedNewcomerId === row.id"
+                      class="mt-3 space-y-3 border-t border-gray-200 pt-3 dark:border-gray-800"
+                    >
+                      <div
+                        v-if="data.permissions.canLogNewcomerFollowUp"
+                        class="space-y-2"
+                      >
+                        <p
+                          class="text-xs font-semibold uppercase tracking-wide text-gray-500"
+                        >
+                          Log follow-up
+                        </p>
+                        <div class="grid gap-2 sm:grid-cols-2">
+                          <label class="text-xs text-gray-500">
+                            Channel
+                            <select
+                              v-model="followUpForm.contact_channel"
+                              :class="inputClass"
+                              class="mt-1"
+                            >
+                              <option
+                                v-for="channel in FOLLOW_UP_CHANNELS"
+                                :key="channel"
+                                :value="channel"
+                              >
+                                {{ channel.replace(/_/g, ' ') }}
+                              </option>
+                            </select>
+                          </label>
+                          <label class="text-xs text-gray-500">
+                            Outcome
+                            <select
+                              v-model="followUpForm.outcome"
+                              :class="inputClass"
+                              class="mt-1"
+                            >
+                              <option
+                                v-for="outcome in FOLLOW_UP_OUTCOMES"
+                                :key="outcome"
+                                :value="outcome"
+                              >
+                                {{ outcome.replace(/_/g, ' ') }}
+                              </option>
+                            </select>
+                          </label>
+                          <label class="text-xs text-gray-500">
+                            Next follow-up (day / month / year)
+                            <span class="mt-1 block">
+                              <TelegramDateSelect
+                                v-model="followUpForm.next_follow_up_at"
+                                aria-label="Next follow-up"
+                              />
+                            </span>
+                          </label>
+                          <label class="text-xs text-gray-500 sm:col-span-2">
+                            Notes
+                            <input
+                              v-model="followUpForm.notes"
+                              :class="inputClass"
+                              class="mt-1"
+                            />
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          :disabled="newcomerActionBusy === `follow:${row.id}`"
+                          class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                          @click="logNewcomerFollowUp(row)"
+                        >
+                          {{
+                            newcomerActionBusy === `follow:${row.id}`
+                              ? 'Saving…'
+                              : 'Save follow-up'
+                          }}
+                        </button>
+                      </div>
+
+                      <div
+                        v-if="
+                          data.permissions.canAdvanceNewcomerJourney && nextStageFor(row)
+                        "
+                        class="space-y-2 border-t border-gray-200 pt-3 dark:border-gray-800"
+                      >
+                        <p
+                          class="text-xs font-semibold uppercase tracking-wide text-gray-500"
+                        >
+                          Advance journey → {{ nextStageFor(row)?.name }}
+                        </p>
+                        <div
+                          v-if="nextStageFor(row)?.requires_pack"
+                          class="grid gap-2 sm:grid-cols-2"
+                        >
+                          <label
+                            v-for="item in JOURNEY_PACK_ITEMS"
+                            :key="item"
+                            class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs dark:border-gray-800"
+                          >
+                            <input
+                              v-model="journeyForm.pack_checklist"
+                              type="checkbox"
+                              class="size-4"
+                              :value="item"
+                            />
+                            {{ item.replace(/_/g, ' ') }}
+                          </label>
+                        </div>
+                        <label
+                          v-if="nextStageFor(row)?.requires_visit_outcome"
+                          class="block text-xs text-gray-500"
+                        >
+                          Drop-off outcome
                           <select
-                            v-model="followUpForm.outcome"
+                            v-model="journeyForm.dropoff_outcome"
                             :class="inputClass"
                             class="mt-1"
                           >
                             <option
-                              v-for="outcome in FOLLOW_UP_OUTCOMES"
+                              v-for="outcome in DROPOFF_OUTCOMES"
                               :key="outcome"
                               :value="outcome"
                             >
@@ -5254,318 +5493,241 @@ onMounted(async () => {
                             </option>
                           </select>
                         </label>
-                        <label class="text-xs text-gray-500">
-                          Next follow-up (day / month / year)
-                          <span class="mt-1 block">
-                            <TelegramDateSelect
-                              v-model="followUpForm.next_follow_up_at"
-                              aria-label="Next follow-up"
-                            />
-                          </span>
-                        </label>
-                        <label class="text-xs text-gray-500 sm:col-span-2">
-                          Notes
+                        <label class="block text-xs text-gray-500">
+                          Note (optional)
                           <input
-                            v-model="followUpForm.notes"
+                            v-model="journeyForm.note"
                             :class="inputClass"
                             class="mt-1"
                           />
                         </label>
-                      </div>
-                      <button
-                        type="button"
-                        :disabled="newcomerActionBusy === `follow:${row.id}`"
-                        class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-                        @click="logNewcomerFollowUp(row)"
-                      >
-                        {{
-                          newcomerActionBusy === `follow:${row.id}`
-                            ? 'Saving…'
-                            : 'Save follow-up'
-                        }}
-                      </button>
-                    </div>
-
-                    <div
-                      v-if="
-                        data.permissions.canAdvanceNewcomerJourney && nextStageFor(row)
-                      "
-                      class="space-y-2 border-t border-gray-200 pt-3 dark:border-gray-800"
-                    >
-                      <p
-                        class="text-xs font-semibold uppercase tracking-wide text-gray-500"
-                      >
-                        Advance journey → {{ nextStageFor(row)?.name }}
-                      </p>
-                      <div
-                        v-if="nextStageFor(row)?.requires_pack"
-                        class="grid gap-2 sm:grid-cols-2"
-                      >
-                        <label
-                          v-for="item in JOURNEY_PACK_ITEMS"
-                          :key="item"
-                          class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs dark:border-gray-800"
+                        <button
+                          type="button"
+                          :disabled="newcomerActionBusy === `journey:${row.id}`"
+                          class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                          @click="advanceNewcomer(row)"
                         >
-                          <input
-                            v-model="journeyForm.pack_checklist"
-                            type="checkbox"
-                            class="size-4"
-                            :value="item"
-                          />
-                          {{ item.replace(/_/g, ' ') }}
-                        </label>
+                          {{
+                            newcomerActionBusy === `journey:${row.id}`
+                              ? 'Saving…'
+                              : `Advance to ${nextStageFor(row)?.name}`
+                          }}
+                        </button>
                       </div>
-                      <label
-                        v-if="nextStageFor(row)?.requires_visit_outcome"
-                        class="block text-xs text-gray-500"
-                      >
-                        Drop-off outcome
-                        <select
-                          v-model="journeyForm.dropoff_outcome"
-                          :class="inputClass"
-                          class="mt-1"
-                        >
-                          <option
-                            v-for="outcome in DROPOFF_OUTCOMES"
-                            :key="outcome"
-                            :value="outcome"
-                          >
-                            {{ outcome.replace(/_/g, ' ') }}
-                          </option>
-                        </select>
-                      </label>
-                      <label class="block text-xs text-gray-500">
-                        Note (optional)
-                        <input
-                          v-model="journeyForm.note"
-                          :class="inputClass"
-                          class="mt-1"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        :disabled="newcomerActionBusy === `journey:${row.id}`"
-                        class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-                        @click="advanceNewcomer(row)"
-                      >
-                        {{
-                          newcomerActionBusy === `journey:${row.id}`
-                            ? 'Saving…'
-                            : `Advance to ${nextStageFor(row)?.name}`
-                        }}
-                      </button>
                     </div>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </template>
+          <template v-else-if="activeTab === 'scanner'">
+            <div class="space-y-4">
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-sm font-semibold">Badge scanner</h2>
+                    <p class="text-xs text-gray-500">
+                      Scan attendee badge QR codes to check in without creating a kiosk.
+                      Each scan records your name and time.
+                    </p>
                   </div>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </template>
-        <template v-else-if="activeTab === 'scanner'">
-          <div class="space-y-4">
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 class="text-sm font-semibold">Badge scanner</h2>
-                  <p class="text-xs text-gray-500">
-                    Scan attendee badge QR codes to check in without creating a kiosk.
-                    Each scan records your name and time.
-                  </p>
+                  <button
+                    type="button"
+                    class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                    @click="loadBadgeScanner()"
+                  >
+                    Refresh
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
-                  @click="loadBadgeScanner()"
+                <label class="mt-3 block text-xs text-gray-500">
+                  Event
+                  <select
+                    v-model="scannerEventId"
+                    :class="inputClass"
+                    class="mt-1"
+                    @change="loadBadgeScanner()"
+                  >
+                    <option v-if="scannerEvents.length === 0" value="">
+                      No events in your scope
+                    </option>
+                    <option v-for="ev in scannerEvents" :key="ev.id" :value="ev.id">
+                      {{ ev.title }} · {{ ev.branch_name || 'All branches' }} ·
+                      {{ ev.start_at ? formatDateTime(ev.start_at) : 'No date' }}
+                    </option>
+                  </select>
+                </label>
+                <label
+                  v-if="scannerSessions.length > 0"
+                  class="mt-3 block text-xs text-gray-500"
                 >
-                  Refresh
-                </button>
+                  Scan session (locked)
+                  <select
+                    v-model="scannerSessionId"
+                    :class="inputClass"
+                    class="mt-1"
+                    @change="persistScannerSessionLock()"
+                  >
+                    <option value="">No session — event check-in only</option>
+                    <option
+                      v-for="session in scannerSessions"
+                      :key="session.id"
+                      :value="session.id"
+                    >
+                      {{ session.name }} · {{ formatLongDate(session.date) || '—' }}
+                      <template v-if="session.time"> · {{ session.time }}</template>
+                      <template v-if="session.venue"> · {{ session.venue }}</template>
+                      <template v-if="session.requires_checkout">
+                        · outdoor (repeat scan = return)
+                      </template>
+                    </option>
+                  </select>
+                </label>
+                <p
+                  v-if="scannerSessionId"
+                  class="mt-2 rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-900 dark:bg-primary-950/40 dark:text-primary-100"
+                >
+                  🔒 Session locked — every scan records this session. Repeated scans are
+                  safe; on an outdoor session a repeat scan records the return.
+                </p>
+                <p
+                  v-else-if="scannerSessions.length > 0"
+                  class="mt-2 text-xs text-gray-500"
+                >
+                  Choose a session to lock the scanner to it, or leave empty for
+                  event-level check-in only. Repeated scans are always idempotent.
+                </p>
+                <p v-else class="mt-2 text-xs text-gray-500">
+                  No sessions scheduled for this event — scans check in at event level
+                  only. Repeated scans are idempotent.
+                </p>
+                <p v-if="scannerLoading" class="mt-3 text-sm text-gray-500">
+                  Loading scanner…
+                </p>
+                <p
+                  v-if="scannerError"
+                  class="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+                >
+                  {{ scannerError }}
+                </p>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="min-h-11 flex-1 rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                    :disabled="scannerBusy || !scannerEventId || scannerCameraActive"
+                    @click="startScannerCamera()"
+                  >
+                    {{ scannerCameraActive ? 'Camera on…' : 'Scan badge QR' }}
+                  </button>
+                  <button
+                    v-if="scannerCameraActive"
+                    type="button"
+                    class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                    @click="stopScannerCamera()"
+                  >
+                    Stop camera
+                  </button>
+                </div>
+                <video
+                  v-show="scannerCameraActive"
+                  ref="scannerVideo"
+                  class="mt-3 w-full rounded-lg bg-black"
+                  playsinline
+                  muted
+                ></video>
+                <p
+                  v-if="scannerCameraError"
+                  class="mt-2 text-xs text-red-700 dark:text-red-300"
+                >
+                  {{ scannerCameraError }}
+                </p>
+                <form
+                  class="mt-3 flex gap-2"
+                  @submit.prevent="submitBadgeScan(scannerTicket)"
+                >
+                  <input
+                    v-model="scannerTicket"
+                    :class="inputClass"
+                    class="flex-1"
+                    placeholder="Or type ticket code"
+                  />
+                  <button
+                    type="submit"
+                    class="min-h-11 rounded-lg bg-gray-900 px-3 text-xs font-semibold text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+                    :disabled="scannerBusy || !scannerEventId || !scannerTicket.trim()"
+                  >
+                    Check in
+                  </button>
+                </form>
               </div>
-              <label class="mt-3 block text-xs text-gray-500">
-                Event
-                <select
-                  v-model="scannerEventId"
-                  :class="inputClass"
-                  class="mt-1"
-                  @change="loadBadgeScanner()"
-                >
-                  <option v-if="scannerEvents.length === 0" value="">
-                    No events in your scope
-                  </option>
-                  <option v-for="ev in scannerEvents" :key="ev.id" :value="ev.id">
-                    {{ ev.title }} · {{ ev.branch_name || 'All branches' }} ·
-                    {{ ev.start_at ? formatDateTime(ev.start_at) : 'No date' }}
-                  </option>
-                </select>
-              </label>
-              <label
-                v-if="scannerSessions.length > 0"
-                class="mt-3 block text-xs text-gray-500"
+              <div
+                v-if="scannerResult"
+                class="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-100"
               >
-                Scan session (locked)
-                <select
-                  v-model="scannerSessionId"
-                  :class="inputClass"
-                  class="mt-1"
-                  @change="persistScannerSessionLock()"
-                >
-                  <option value="">No session — event check-in only</option>
-                  <option
-                    v-for="session in scannerSessions"
-                    :key="session.id"
-                    :value="session.id"
-                  >
-                    {{ session.name }} · {{ formatLongDate(session.date) || '—' }}
-                    <template v-if="session.time"> · {{ session.time }}</template>
-                    <template v-if="session.venue"> · {{ session.venue }}</template>
-                    <template v-if="session.requires_checkout">
-                      · outdoor (repeat scan = return)
-                    </template>
-                  </option>
-                </select>
-              </label>
-              <p
-                v-if="scannerSessionId"
-                class="mt-2 rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-900 dark:bg-primary-950/40 dark:text-primary-100"
-              >
-                🔒 Session locked — every scan records this session. Repeated scans are
-                safe; on an outdoor session a repeat scan records the return.
-              </p>
-              <p
-                v-else-if="scannerSessions.length > 0"
-                class="mt-2 text-xs text-gray-500"
-              >
-                Choose a session to lock the scanner to it, or leave empty for event-level
-                check-in only. Repeated scans are always idempotent.
-              </p>
-              <p v-else class="mt-2 text-xs text-gray-500">
-                No sessions scheduled for this event — scans check in at event level only.
-                Repeated scans are idempotent.
-              </p>
-              <p v-if="scannerLoading" class="mt-3 text-sm text-gray-500">
-                Loading scanner…
-              </p>
-              <p
-                v-if="scannerError"
-                class="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
-              >
-                {{ scannerError }}
-              </p>
-              <div class="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  class="min-h-11 flex-1 rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-                  :disabled="scannerBusy || !scannerEventId || scannerCameraActive"
-                  @click="startScannerCamera()"
-                >
-                  {{ scannerCameraActive ? 'Camera on…' : 'Scan badge QR' }}
-                </button>
-                <button
-                  v-if="scannerCameraActive"
-                  type="button"
-                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
-                  @click="stopScannerCamera()"
-                >
-                  Stop camera
-                </button>
+                <p class="font-semibold">
+                  {{
+                    scannerResult.session?.returned
+                      ? 'Return recorded'
+                      : scannerResult.already
+                        ? 'Already checked in'
+                        : 'Checked in'
+                  }}
+                  — {{ scannerResult.attendee_name }}
+                </p>
+                <p v-if="scannerResult.session" class="mt-1 text-xs font-medium">
+                  <template v-if="scannerResult.session.returned">
+                    Return recorded for {{ scannerResult.session.name }}
+                    <span v-if="scannerResult.session.returned_at">
+                      at {{ formatDateTime(scannerResult.session.returned_at) }}</span
+                    >
+                  </template>
+                  <template v-else-if="scannerResult.session.already">
+                    Already in {{ scannerResult.session.name }}
+                    <span v-if="scannerResult.session.recorded_at">
+                      since {{ formatDateTime(scannerResult.session.recorded_at) }}</span
+                    >
+                  </template>
+                  <template v-else> Added to {{ scannerResult.session.name }} </template>
+                </p>
+                <p class="mt-1 text-xs">
+                  Ticket: {{ scannerResult.ticket_code || '—' }} ·
+                  {{ formatDateTime(scannerResult.scanned_at) }}
+                </p>
+                <p class="text-xs">Scanned by {{ scannerResult.scanned_by_name }}</p>
               </div>
-              <video
-                v-show="scannerCameraActive"
-                ref="scannerVideo"
-                class="mt-3 w-full rounded-lg bg-black"
-                playsinline
-                muted
-              ></video>
-              <p
-                v-if="scannerCameraError"
-                class="mt-2 text-xs text-red-700 dark:text-red-300"
-              >
-                {{ scannerCameraError }}
-              </p>
-              <form
-                class="mt-3 flex gap-2"
-                @submit.prevent="submitBadgeScan(scannerTicket)"
-              >
-                <input
-                  v-model="scannerTicket"
-                  :class="inputClass"
-                  class="flex-1"
-                  placeholder="Or type ticket code"
-                />
-                <button
-                  type="submit"
-                  class="min-h-11 rounded-lg bg-gray-900 px-3 text-xs font-semibold text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
-                  :disabled="scannerBusy || !scannerEventId || !scannerTicket.trim()"
-                >
-                  Check in
-                </button>
-              </form>
-            </div>
-            <div
-              v-if="scannerResult"
-              class="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-100"
-            >
-              <p class="font-semibold">
-                {{
-                  scannerResult.session?.returned
-                    ? 'Return recorded'
-                    : scannerResult.already
-                      ? 'Already checked in'
-                      : 'Checked in'
-                }}
-                — {{ scannerResult.attendee_name }}
-              </p>
-              <p v-if="scannerResult.session" class="mt-1 text-xs font-medium">
-                <template v-if="scannerResult.session.returned">
-                  Return recorded for {{ scannerResult.session.name }}
-                  <span v-if="scannerResult.session.returned_at">
-                    at {{ formatDateTime(scannerResult.session.returned_at) }}</span
-                  >
-                </template>
-                <template v-else-if="scannerResult.session.already">
-                  Already in {{ scannerResult.session.name }}
-                  <span v-if="scannerResult.session.recorded_at">
-                    since {{ formatDateTime(scannerResult.session.recorded_at) }}</span
-                  >
-                </template>
-                <template v-else> Added to {{ scannerResult.session.name }} </template>
-              </p>
-              <p class="mt-1 text-xs">
-                Ticket: {{ scannerResult.ticket_code || '—' }} ·
-                {{ formatDateTime(scannerResult.scanned_at) }}
-              </p>
-              <p class="text-xs">Scanned by {{ scannerResult.scanned_by_name }}</p>
-            </div>
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
-              <h2 class="text-sm font-semibold">Recent scans</h2>
-              <p v-if="scannerScans.length === 0" class="mt-2 text-sm text-gray-500">
-                No scans for this event yet.
-              </p>
-              <div v-else class="mt-3 overflow-x-auto">
-                <table class="min-w-full text-left text-xs">
-                  <thead class="text-[11px] uppercase tracking-wide text-gray-500">
-                    <tr>
-                      <th class="px-2 py-1.5">Time</th>
-                      <th class="px-2 py-1.5">Attendee</th>
-                      <th class="px-2 py-1.5">Ticket</th>
-                      <th class="px-2 py-1.5">Result</th>
-                      <th class="px-2 py-1.5">Scanned by</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                    <tr v-for="scan in scannerScans" :key="scan.id">
-                      <td class="whitespace-nowrap px-2 py-1.5">
-                        {{ scan.scanned_at ? formatDateTime(scan.scanned_at) : '—' }}
-                      </td>
-                      <td class="px-2 py-1.5">{{ scan.attendee_name || '—' }}</td>
-                      <td class="px-2 py-1.5 font-mono">{{ scan.ticket_code || '—' }}</td>
-                      <td class="px-2 py-1.5">{{ scan.result.replace(/_/g, ' ') }}</td>
-                      <td class="px-2 py-1.5">{{ scan.scanned_by_name || '—' }}</td>
-                    </tr>
-                  </tbody>
-                </table>
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <h2 class="text-sm font-semibold">Recent scans</h2>
+                <p v-if="scannerScans.length === 0" class="mt-2 text-sm text-gray-500">
+                  No scans for this event yet.
+                </p>
+                <div v-else class="mt-3 overflow-x-auto">
+                  <table class="min-w-full text-left text-xs">
+                    <thead class="text-[11px] uppercase tracking-wide text-gray-500">
+                      <tr>
+                        <th class="px-2 py-1.5">Time</th>
+                        <th class="px-2 py-1.5">Attendee</th>
+                        <th class="px-2 py-1.5">Ticket</th>
+                        <th class="px-2 py-1.5">Result</th>
+                        <th class="px-2 py-1.5">Scanned by</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                      <tr v-for="scan in scannerScans" :key="scan.id">
+                        <td class="whitespace-nowrap px-2 py-1.5">
+                          {{ scan.scanned_at ? formatDateTime(scan.scanned_at) : '—' }}
+                        </td>
+                        <td class="px-2 py-1.5">{{ scan.attendee_name || '—' }}</td>
+                        <td class="px-2 py-1.5 font-mono">
+                          {{ scan.ticket_code || '—' }}
+                        </td>
+                        <td class="px-2 py-1.5">{{ scan.result.replace(/_/g, ' ') }}</td>
+                        <td class="px-2 py-1.5">{{ scan.scanned_by_name || '—' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
+          </template>
         </template>
       </template>
     </div>

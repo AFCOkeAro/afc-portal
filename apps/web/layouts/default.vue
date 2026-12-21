@@ -51,6 +51,17 @@ function refreshPage(): void {
 }
 const permissions = usePermissions()
 const route = useRoute()
+const inIframe = ref(false)
+onMounted(() => {
+  try {
+    inIframe.value = window.self !== window.top
+  } catch {
+    inIframe.value = true
+  }
+})
+const embeddedTelegram = computed(
+  () => route.query.embed === 'telegram' || inIframe.value,
+)
 
 /**
  * Sidebar sections (AFC-549). Groups render in NAVIGATION_GROUPS order and
@@ -313,7 +324,13 @@ const menuItems = computed(() => [
 </script>
 
 <template>
+  <div v-if="embeddedTelegram" class="min-h-screen bg-gray-50 dark:bg-gray-950">
+    <main class="min-w-0 p-3 sm:p-4">
+      <slot />
+    </main>
+  </div>
   <div
+    v-else
     class="min-h-screen lg:flex"
     @touchstart.passive="onSwipeStart"
     @touchend.passive="onSwipeEnd"

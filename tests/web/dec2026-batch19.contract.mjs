@@ -73,7 +73,7 @@ describe('Telegram Sunday School class identity + devotional-only recording', ()
     const page = codeOf('apps/web/pages/telegram/app.vue')
     assert.match(
       page,
-      /attendanceForm\.service_key === 'devotional_adults' \|\|\s*attendanceForm\.service_key === 'elementary'[\s\S]{0,300}Newcomers/,
+      /attendanceForm\.service_key === 'devotional_adults' \|\|\s*attendanceForm\.service_key === 'elementary'[\s\S]{0,500}Newcomers/,
     )
     assert.match(
       page,
