@@ -4200,8 +4200,8 @@ onMounted(async () => {
                   {{ formatLongDate(profileData.profile.compare.to) }}
                 </p>
                 <p v-if="showProfileGroups" class="mt-2 text-[11px] text-gray-500">
-                  Tap a zone heading to collapse/expand its branch rows. Subtotals show
-                  the zone total for each table.
+                  Tap a zone heading to collapse/expand when a table groups multiple items
+                  together (branches by zone, BSC by branch/zone) and see its subtotal.
                 </p>
               </div>
 
@@ -4302,7 +4302,7 @@ onMounted(async () => {
                     <tbody>
                       <template v-for="group in branchGroups" :key="group.key">
                         <tr
-                          v-if="showProfileGroups"
+                          v-if="showProfileGroups && group.rows.length > 1"
                           class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
                         >
                           <td colspan="6" class="py-1.5 pr-2">
@@ -4367,7 +4367,7 @@ onMounted(async () => {
                             </td>
                           </tr>
                           <tr
-                            v-if="showProfileGroups"
+                            v-if="showProfileGroups && group.rows.length > 1"
                             class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
                           >
                             <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
@@ -4432,7 +4432,7 @@ onMounted(async () => {
                     <tbody>
                       <template v-for="group in centreGroups" :key="group.key">
                         <tr
-                          v-if="showProfileGroups"
+                          v-if="showProfileGroups && group.rows.length > 1"
                           class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
                         >
                           <td colspan="6" class="py-1.5 pr-2">
@@ -4503,7 +4503,7 @@ onMounted(async () => {
                             </td>
                           </tr>
                           <tr
-                            v-if="showProfileGroups"
+                            v-if="showProfileGroups && group.rows.length > 1"
                             class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
                           >
                             <td colspan="4" class="py-1.5 pr-2">
@@ -4548,7 +4548,7 @@ onMounted(async () => {
                     <tbody>
                       <template v-for="group in bscGroups" :key="group.key">
                         <tr
-                          v-if="showProfileGroups"
+                          v-if="showProfileGroups && group.rows.length > 1"
                           class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
                         >
                           <td colspan="5" class="py-1.5 pr-2">
@@ -4592,7 +4592,7 @@ onMounted(async () => {
                             </td>
                           </tr>
                           <tr
-                            v-if="showProfileGroups"
+                            v-if="showProfileGroups && group.rows.length > 1"
                             class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
                           >
                             <td colspan="5" class="py-1.5 pr-2">
@@ -4624,7 +4624,7 @@ onMounted(async () => {
                     <tbody>
                       <template v-for="group in workerGroups" :key="group.key">
                         <tr
-                          v-if="showProfileGroups"
+                          v-if="showProfileGroups && group.rows.length > 1"
                           class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
                         >
                           <td colspan="8" class="py-1.5 pr-2">
@@ -4683,7 +4683,7 @@ onMounted(async () => {
                             </td>
                           </tr>
                           <tr
-                            v-if="showProfileGroups"
+                            v-if="showProfileGroups && group.rows.length > 1"
                             class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
                           >
                             <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
@@ -4759,7 +4759,7 @@ onMounted(async () => {
                     <tbody>
                       <template v-for="group in blessingGroups" :key="group.key">
                         <tr
-                          v-if="showProfileGroups"
+                          v-if="showProfileGroups && group.rows.length > 1"
                           class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
                         >
                           <td colspan="8" class="py-1.5 pr-2">
@@ -4818,7 +4818,7 @@ onMounted(async () => {
                             </td>
                           </tr>
                           <tr
-                            v-if="showProfileGroups"
+                            v-if="showProfileGroups && group.rows.length > 1"
                             class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
                           >
                             <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
@@ -4891,7 +4891,7 @@ onMounted(async () => {
                     <tbody>
                       <template v-for="group in outreachGroups" :key="group.key">
                         <tr
-                          v-if="showProfileGroups"
+                          v-if="showProfileGroups && group.rows.length > 1"
                           class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
                         >
                           <td colspan="5" class="py-1.5 pr-2">
@@ -4941,7 +4941,7 @@ onMounted(async () => {
                             </td>
                           </tr>
                           <tr
-                            v-if="showProfileGroups"
+                            v-if="showProfileGroups && group.rows.length > 1"
                             class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
                           >
                             <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
@@ -4999,7 +4999,7 @@ onMounted(async () => {
                     <tbody>
                       <template v-for="group in eventGroups" :key="group.key">
                         <tr
-                          v-if="showProfileGroups"
+                          v-if="showProfileGroups && group.rows.length > 1"
                           class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
                         >
                           <td colspan="5" class="py-1.5 pr-2">
@@ -5049,7 +5049,7 @@ onMounted(async () => {
                             </td>
                           </tr>
                           <tr
-                            v-if="showProfileGroups"
+                            v-if="showProfileGroups && group.rows.length > 1"
                             class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
                           >
                             <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
@@ -5110,7 +5110,7 @@ onMounted(async () => {
                     <tbody>
                       <template v-for="group in financeGroups" :key="group.key">
                         <tr
-                          v-if="showProfileGroups"
+                          v-if="showProfileGroups && group.rows.length > 1"
                           class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
                         >
                           <td colspan="3" class="py-1.5 pr-2">
@@ -5158,7 +5158,7 @@ onMounted(async () => {
                             </td>
                           </tr>
                           <tr
-                            v-if="showProfileGroups"
+                            v-if="showProfileGroups && group.rows.length > 1"
                             class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
                           >
                             <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
