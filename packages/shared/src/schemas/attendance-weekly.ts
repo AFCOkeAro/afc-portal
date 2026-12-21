@@ -99,6 +99,12 @@ export const ATTENDANCE_SERVICE_ROW_DEFS: Record<
     { category: 'adults', label: 'Adult' },
     { category: 'children', label: 'Children' },
   ],
+  conf_prayer: [{ category: 'other', label: 'Attendance' }],
+  conf_avs: [{ category: 'avs', label: 'AVS members' }],
+  conf_conference: [
+    { category: 'teachers', label: 'Teachers' },
+    { category: 'avs', label: 'AVS members' },
+  ],
 }
 
 const countValue = z.number().int().min(0).max(100_000).nullable().optional()

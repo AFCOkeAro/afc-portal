@@ -110,6 +110,11 @@ export interface TelegramMiniAccess {
   profileUnits: MiniProfileUnit[]
   /** Branch/zone/area pastor-leader or class-create grant. */
   canCreateSundaySchoolClass: boolean
+  /** Pastor leader or staff class/people update grant for class enrolment. */
+  canEnrolSundaySchool: boolean
+  /** Bible Study Centre / conference centre details visibility. */
+  canViewBscs: boolean
+  canViewConferenceCentres: boolean
 }
 
 interface BranchRow {
@@ -430,6 +435,14 @@ export async function resolveTelegramMiniAccess(
       can(scope, 'people', 'read'))
   const canCreateSundaySchoolClass =
     can(scope, 'sunday_school_classes', 'create') || isPastorLeader
+  const canEnrolSundaySchool =
+    isPastorLeader ||
+    (can(scope, 'sunday_school_classes', 'update') &&
+      can(scope, 'people', 'update') &&
+      can(scope, 'sunday_school_enrolments', 'create'))
+  const canViewBscs = can(scope, 'bible_study_centres', 'read') || isPastorLeader
+  const canViewConferenceCentres =
+    can(scope, 'conference_centres', 'read') || isPastorLeader
   const canViewCoverage = can(scope, 'youth_officers', 'read')
   const canManageNewcomers = can(scope, 'visitors', 'read')
   const canCreateNewcomer = can(scope, 'visitors', 'create')
@@ -473,6 +486,9 @@ export async function resolveTelegramMiniAccess(
     profileUnit,
     profileUnits,
     canCreateSundaySchoolClass,
+    canEnrolSundaySchool,
+    canViewBscs,
+    canViewConferenceCentres,
   }
 }
 

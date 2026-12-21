@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sundaySchoolAgeBandLabel } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import type { Paginated, SundaySchoolClassRow } from '~/types/portal'
 
@@ -60,11 +61,13 @@ function formatDate(value: string | null | undefined): string {
       })
 }
 function ageBand(cls: SundaySchoolClassRow): string {
-  if (cls.age_min != null && cls.age_max != null)
-    return `Ages ${cls.age_min}–${cls.age_max}`
-  if (cls.age_min != null) return `Ages ${cls.age_min}+`
-  if (cls.age_max != null) return `Up to age ${cls.age_max}`
-  return 'All ages'
+  return (
+    sundaySchoolAgeBandLabel({
+      level: cls.level,
+      age_min: cls.age_min,
+      age_max: cls.age_max,
+    }) ?? 'All ages'
+  )
 }
 
 const {

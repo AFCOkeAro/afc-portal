@@ -8,6 +8,7 @@ import {
   scopeFilter,
   throwStoreUnavailable,
 } from '../../../utils/portal'
+import { resolveSundaySchoolAgeBand } from '@afc/shared'
 import { allEnrolledPersonIds, findSundayClass } from '../../../utils/sunday-school'
 
 const POOL_FIELDS = [
@@ -58,7 +59,14 @@ export default defineEventHandler(async (event) => {
     const cls = await findSundayClass(event, scope, id)
     const enrolledIds = new Set(await allEnrolledPersonIds(event, scope))
     const gender = cls.gender === 'male' || cls.gender === 'female' ? cls.gender : null
-    const hasAgeBand = cls.age_min != null || cls.age_max != null
+    const band = resolveSundaySchoolAgeBand({
+      level: cls.level ?? null,
+      age_min: cls.age_min,
+      age_max: cls.age_max,
+    })
+    const ageMin = band.age_min ?? null
+    const ageMax = band.age_max ?? null
+    const hasAgeBand = ageMin != null || ageMax != null
 
     const result = await listItems<Record<string, unknown>>(event, scope, 'people', {
       filter: mergeFilters(
@@ -85,8 +93,18 @@ export default defineEventHandler(async (event) => {
       const age = ageFromDob((person.date_of_birth as string | null) ?? null)
       if (hasAgeBand) {
         if (age === null) return false
-        if (cls.age_min != null && age < cls.age_min) return false
-        if (cls.age_max != null && age > cls.age_max) return false
+        if (
+          (cls.age_min != null && age < cls.age_min) ||
+          (ageMin != null && age < ageMin)
+        ) {
+          return false
+        }
+        if (
+          (cls.age_max != null && age > cls.age_max) ||
+          (ageMax != null && age > ageMax)
+        ) {
+          return false
+        }
       }
       if (needles.length > 0) {
         const haystack = [

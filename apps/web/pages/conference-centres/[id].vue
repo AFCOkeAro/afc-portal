@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { ConferenceCentreDetail } from '~/server/api/conference-centres/[id].get'
-import type { CentreEngagement, CentreTrendPoint } from '~/server/utils/centre-engagement'
+import type {
+  CentreEngagement,
+  CentreTrendPoint,
+  ConferenceBranchStat,
+} from '~/server/utils/centre-engagement'
 import { formatInt } from '~/utils/format'
 
 /**
@@ -57,6 +61,36 @@ const hasBlessingTrend = computed(() =>
 const hasNewcomerTrend = computed(() =>
   newcomerTrend.value.some((value: number) => value > 0),
 )
+const branchesExpanded = ref(true)
+const branchStatsByBranch = computed(
+  () =>
+    new Map(
+      (data.value?.branch_stats ?? []).map((stat) => [String(stat.branchId), stat]),
+    ),
+)
+const centreBranchTotals = computed(() => {
+  const stats: ConferenceBranchStat[] = data.value?.branch_stats ?? []
+  const weeks = stats.reduce((max, stat) => Math.max(max, stat.rosterWeeks), 0)
+  const rosterPresent = stats.reduce((sum, stat) => sum + stat.rosterPresentTotal, 0)
+  const manualStat =
+    stats.find((stat) => stat.isMain && stat.manualWeeks > 0) ??
+    stats.find((stat) => stat.manualWeeks > 0)
+  return {
+    teachers: stats.reduce((sum, stat) => sum + stat.teachers, 0),
+    ministers: stats.reduce((sum, stat) => sum + stat.ministers, 0),
+    pastors: stats.reduce((sum, stat) => sum + stat.pastors, 0),
+    avs: stats.reduce((sum, stat) => sum + stat.avs, 0),
+    rosterAvgWeekly: weeks > 0 ? Math.round(rosterPresent / weeks) : null,
+    manualAttendanceAvg: manualStat?.manualAttendanceAvg ?? null,
+    manualTeachersMale: manualStat?.manualTeachersMale ?? 0,
+    manualTeachersFemale: manualStat?.manualTeachersFemale ?? 0,
+    manualAvsMale: manualStat?.manualAvsMale ?? 0,
+    manualAvsFemale: manualStat?.manualAvsFemale ?? 0,
+  }
+})
+function statForBranch(branchId: string): ConferenceBranchStat | null {
+  return branchStatsByBranch.value.get(branchId) ?? null
+}
 const showEdit = ref(false)
 const editSaving = ref(false)
 const editError = ref('')
@@ -343,6 +377,153 @@ async function saveEdit(): Promise<void> {
           </p>
         </UCard>
       </div>
+
+      <UCard class="mt-4">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-semibold">Branches tree</h2>
+              <p class="text-xs text-gray-500">
+                Teachers, ministers and pastors per branch; weekly average checked-in
+                roster at conference; manual attendance by ushers at the centre.
+              </p>
+            </div>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :icon="
+                branchesExpanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'
+              "
+              :label="branchesExpanded ? 'Collapse branches' : 'Expand branches'"
+              :aria-expanded="branchesExpanded"
+              @click="branchesExpanded = !branchesExpanded"
+            />
+          </div>
+        </template>
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
+                <th class="px-3 py-2 font-semibold">Branch</th>
+                <th class="px-3 py-2 text-center font-semibold">Teachers</th>
+                <th class="px-3 py-2 text-center font-semibold">Ministers</th>
+                <th class="px-3 py-2 text-center font-semibold">Pastors</th>
+                <th class="px-3 py-2 text-center font-semibold">
+                  Weekly avg roster check-in
+                </th>
+                <th class="px-3 py-2 text-center font-semibold">
+                  Manual attendance by usher
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr class="bg-gray-50 font-semibold dark:bg-gray-900">
+                <td class="px-3 py-2">{{ data.name }} (all branches)</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ formatInt(centreBranchTotals.teachers) }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ formatInt(centreBranchTotals.ministers) }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ formatInt(centreBranchTotals.pastors) }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{
+                    centreBranchTotals.rosterAvgWeekly === null
+                      ? '—'
+                      : formatInt(centreBranchTotals.rosterAvgWeekly)
+                  }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  <span>
+                    {{
+                      centreBranchTotals.manualAttendanceAvg === null
+                        ? '—'
+                        : formatInt(centreBranchTotals.manualAttendanceAvg)
+                    }}
+                  </span>
+                  <span
+                    v-if="
+                      centreBranchTotals.manualTeachersMale ||
+                      centreBranchTotals.manualTeachersFemale ||
+                      centreBranchTotals.manualAvsMale ||
+                      centreBranchTotals.manualAvsFemale
+                    "
+                    class="mt-0.5 block text-[11px] font-normal text-gray-500"
+                  >
+                    Teachers M/F {{ centreBranchTotals.manualTeachersMale }}/{{
+                      centreBranchTotals.manualTeachersFemale
+                    }}
+                    · AVS M/F {{ centreBranchTotals.manualAvsMale }}/{{
+                      centreBranchTotals.manualAvsFemale
+                    }}
+                  </span>
+                </td>
+              </tr>
+              <template v-if="branchesExpanded">
+                <tr
+                  v-for="branchRow in data.connected_branches"
+                  :key="branchRow.id"
+                  class="hover:bg-gray-50 dark:hover:bg-gray-900/50"
+                >
+                  <td class="px-3 py-2 font-medium">
+                    <span class="inline-flex items-center gap-2 pl-4">
+                      <UIcon
+                        name="i-lucide-corner-down-right"
+                        class="size-4 text-gray-400"
+                      />
+                      <NuxtLink
+                        :to="`/branches/${branchRow.id}`"
+                        class="text-primary-700 underline dark:text-afc-300"
+                      >
+                        {{ branchRow.name }}
+                      </NuxtLink>
+                      <UBadge
+                        v-if="branchRow.is_main"
+                        size="xs"
+                        color="success"
+                        variant="subtle"
+                      >
+                        main
+                      </UBadge>
+                    </span>
+                  </td>
+                  <td class="px-3 py-2 text-center tabular-nums">
+                    {{ formatInt(statForBranch(branchRow.id)?.teachers ?? 0) }}
+                  </td>
+                  <td class="px-3 py-2 text-center tabular-nums">
+                    {{ formatInt(statForBranch(branchRow.id)?.ministers ?? 0) }}
+                  </td>
+                  <td class="px-3 py-2 text-center tabular-nums">
+                    {{ formatInt(statForBranch(branchRow.id)?.pastors ?? 0) }}
+                  </td>
+                  <td class="px-3 py-2 text-center tabular-nums">
+                    {{
+                      statForBranch(branchRow.id)?.rosterAvgWeekly == null
+                        ? '—'
+                        : formatInt(statForBranch(branchRow.id)?.rosterAvgWeekly)
+                    }}
+                  </td>
+                  <td class="px-3 py-2 text-center tabular-nums">
+                    {{
+                      statForBranch(branchRow.id)?.manualAttendanceAvg == null
+                        ? '—'
+                        : formatInt(statForBranch(branchRow.id)?.manualAttendanceAvg)
+                    }}
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-2 text-xs text-gray-500">
+          Roster check-in averages come from the person-level conference roster; manual
+          attendance is the usher entry on the conference-centre weekly sheet (recorded
+          against the main branch).
+        </p>
+      </UCard>
 
       <UCard v-if="engagement" class="mt-4">
         <template #header>

@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
+import {
+  COLLECTIONS,
+  ELEMENTARY_MAX_AGE,
+  resolveSundaySchoolAgeBand,
+  sundaySchoolAgeBandLabel,
+} from '@afc/shared'
 import type { Paginated } from '~/types/portal'
 import type { SundaySchoolClassDetail } from '~/server/api/sunday-school/[id].get'
 
@@ -231,12 +236,19 @@ const actionError = ref('')
 function enrolBlockReason(person: PoolPerson): string | null {
   const cls = classRow.value
   if (!cls) return null
-  if (cls.age_min != null || cls.age_max != null) {
+  const band = resolveSundaySchoolAgeBand({
+    level: cls.level ?? null,
+    age_min: cls.age_min,
+    age_max: cls.age_max,
+  })
+  const ageMin = band.age_min ?? null
+  const ageMax = band.age_max ?? null
+  if (ageMin != null || ageMax != null) {
     if (person.age == null) return 'No date of birth — enrolment is strictly by age'
-    if (cls.age_min != null && person.age < cls.age_min)
-      return `Age ${person.age} is below ${cls.age_min}`
-    if (cls.age_max != null && person.age > cls.age_max)
-      return `Age ${person.age} is above ${cls.age_max}`
+    if (ageMin != null && person.age < ageMin)
+      return `Age ${person.age} is below ${ageMin}`
+    if (ageMax != null && person.age > ageMax)
+      return `Age ${person.age} is above ${ageMax}`
   }
   if (cls.gender && cls.gender !== 'all' && person.gender !== cls.gender) {
     return `This is a ${cls.gender} class`
@@ -367,10 +379,23 @@ watch(classRow, (value: SundaySchoolClassDetail | null) => {
     }
   }
 })
+function applyEditLevel(level: string): void {
+  editForm.value.level = level
+  if (level === 'junior') {
+    editForm.value.age_min = '13'
+    editForm.value.age_max = '17'
+  } else if (level === 'senior') {
+    editForm.value.age_min = '18'
+    editForm.value.age_max = ''
+  } else {
+    editForm.value.age_min = '2'
+    editForm.value.age_max = String(ELEMENTARY_MAX_AGE)
+  }
+}
 const levelOptions = [
-  { label: 'Elementary (2–12)', value: 'elementary' },
-  { label: 'Junior (13–17)', value: 'junior' },
-  { label: 'Senior (18+)', value: 'senior' },
+  { label: 'Elementary (2–13)', value: 'elementary' },
+  { label: 'Junior (fixed 13–17)', value: 'junior' },
+  { label: 'Senior (fixed 18+)', value: 'senior' },
 ]
 const languageOptions = [
   { label: 'English', value: 'english' },
@@ -413,11 +438,16 @@ async function saveClass(): Promise<void> {
   editError.value = ''
   try {
     const num = (v: string) => (v.trim() === '' ? null : Number(v))
-    await api.patch(`/api/sunday-school/${id}`, {
-      class_name: editForm.value.class_name.trim(),
+    const band = resolveSundaySchoolAgeBand({
       level: editForm.value.level || null,
       age_min: num(editForm.value.age_min),
       age_max: num(editForm.value.age_max),
+    })
+    await api.patch(`/api/sunday-school/${id}`, {
+      class_name: editForm.value.class_name.trim(),
+      level: editForm.value.level || null,
+      age_min: band.age_min ?? null,
+      age_max: band.age_max ?? null,
       language: editForm.value.language || null,
       gender: editForm.value.gender,
       status: editForm.value.status,
@@ -604,8 +634,16 @@ function formatDate(value: string | null | undefined): string {
             <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
               Enrolled students below; search the eligible branch pool to enrol more.
               Enrolment is strictly by age{{
-                classRow.age_min != null || classRow.age_max != null
-                  ? ` (${classRow.age_min ?? '0'}–${classRow.age_max ?? '+'})`
+                sundaySchoolAgeBandLabel({
+                  level: classRow.level,
+                  age_min: classRow.age_min,
+                  age_max: classRow.age_max,
+                })
+                  ? ` (${sundaySchoolAgeBandLabel({
+                      level: classRow.level,
+                      age_min: classRow.age_min,
+                      age_max: classRow.age_max,
+                    })})`
                   : ''
               }}<template
                 v-if="classRow.gender === 'male' || classRow.gender === 'female'"
@@ -1000,9 +1038,11 @@ function formatDate(value: string | null | undefined): string {
                 <dt class="text-gray-500">Age band</dt>
                 <dd class="tabular-nums">
                   {{
-                    classRow.age_min != null || classRow.age_max != null
-                      ? `${classRow.age_min ?? '0'}–${classRow.age_max ?? '+'}`
-                      : 'All ages (no strict band)'
+                    sundaySchoolAgeBandLabel({
+                      level: classRow.level,
+                      age_min: classRow.age_min,
+                      age_max: classRow.age_max,
+                    }) ?? 'All ages (no strict band)'
                   }}
                 </dd>
               </div>
@@ -1099,32 +1139,45 @@ function formatDate(value: string | null | undefined): string {
             </UFormField>
             <UFormField label="Section">
               <USelect
-                v-model="editForm.level"
+                :model-value="editForm.level"
                 :items="levelOptions"
                 class="w-full"
                 aria-label="Class section"
+                @update:model-value="(value: unknown) => applyEditLevel(String(value))"
               />
             </UFormField>
-            <UFormField label="Age from">
-              <UInput
-                v-model="editForm.age_min"
-                type="number"
-                min="0"
-                max="120"
-                class="w-full"
-                aria-label="Minimum age"
-              />
-            </UFormField>
-            <UFormField label="Age to">
-              <UInput
-                v-model="editForm.age_max"
-                type="number"
-                min="0"
-                max="120"
-                class="w-full"
-                aria-label="Maximum age"
-              />
-            </UFormField>
+            <template v-if="editForm.level === 'elementary'">
+              <UFormField label="Age from">
+                <UInput
+                  v-model="editForm.age_min"
+                  type="number"
+                  min="0"
+                  :max="ELEMENTARY_MAX_AGE"
+                  class="w-full"
+                  aria-label="Minimum age"
+                />
+              </UFormField>
+              <UFormField label="Age to (max 13)">
+                <UInput
+                  v-model="editForm.age_max"
+                  type="number"
+                  min="0"
+                  :max="ELEMENTARY_MAX_AGE"
+                  class="w-full"
+                  aria-label="Maximum age"
+                />
+              </UFormField>
+            </template>
+            <p
+              v-else
+              class="sm:col-span-2 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-950 dark:text-gray-300"
+            >
+              {{
+                editForm.level === 'junior'
+                  ? 'Junior classes are fixed at ages 13–17.'
+                  : 'Senior classes are fixed at ages 18 and above.'
+              }}
+            </p>
             <UFormField label="Language">
               <USelect
                 v-model="editForm.language"

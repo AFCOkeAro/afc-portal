@@ -214,7 +214,117 @@ export default defineEventHandler(async (event) => {
         skipped += 1
       }
     }
-    results.push({ unit: unit.name, code: unit.code, departmentId, linked, skipped })
+    // Branch breakdown (board Dec 2026): create one child unit per active
+    // branch in this area and link only that branch's active matching
+    // members as members — never leaders.
+    let branchUnits = 0
+    let branchLinks = 0
+    try {
+      const branches = await listItems<{ id: string; name: string; code: string | null }>(
+        event,
+        scope,
+        'branches',
+        {
+          filter: { status: { _eq: 'active' }, area: { _eq: area } },
+          fields: ['id', 'name', 'code'],
+          sort: 'name',
+          limit: -1,
+        },
+      )
+      const branchPeople = await listItems<Record<string, unknown>>(
+        event,
+        scope,
+        'people',
+        {
+          filter: { status: { _eq: 'active' } },
+          fields: ['id', 'branch', 'worker_roles', 'status'],
+          limit: -1,
+        },
+      ).catch(() => ({ data: [] as Record<string, unknown>[] }))
+      for (const branch of branches.data ?? []) {
+        const branchKey = String(branch.code || branch.name || branch.id)
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+        if (!branchKey) continue
+        const childCode = `${unit.code}-${branchKey}`
+        const existingChild = await listItems<Record<string, unknown>>(
+          event,
+          scope,
+          'departments',
+          { filter: { code: { _eq: childCode } }, fields: ['id'], limit: 1 },
+        ).catch(() => null)
+        let childId = existingChild?.data?.[0] ? String(existingChild.data[0].id) : ''
+        if (!childId) {
+          const createdChild = await withRetry(`branch-unit:${childCode}`, () =>
+            createItem<Record<string, unknown>>(event, scope, 'departments', {
+              name: `${unit.name} — ${branch.name}`,
+              code: childCode,
+              department_type: unit.type,
+              branch: String(branch.id),
+              zone: null,
+              area,
+              parent_department: departmentId,
+              leader_person: null,
+              description: `Branch ministry unit — ${unit.name} (${branch.name}). Members only; no leader assigned.`,
+              status: 'active',
+            }),
+          )
+          childId = String(createdChild.id)
+          branchUnits += 1
+        }
+        const branchHolders = (branchPeople.data ?? []).filter((row) => {
+          if (String(row.branch ?? '') !== String(branch.id)) return false
+          const roles = Array.isArray(row.worker_roles) ? row.worker_roles : []
+          return roles.some((r) => unit.match.test(String(r).trimStart()))
+        })
+        for (const holder of branchHolders) {
+          const personId = String(holder.id)
+          const link = await withRetry(`branch-link-check:${childCode}`, () =>
+            listItems<Record<string, unknown>>(event, scope, 'people_departments', {
+              filter: {
+                _and: [{ departments: { _eq: childId } }, { people: { _eq: personId } }],
+              },
+              fields: ['id', 'status'],
+              limit: 1,
+            }).catch(() => null),
+          )
+          const row = link?.data?.[0]
+          if (row && row.status !== 'active') {
+            await withRetry(`branch-link-reactivate:${childCode}`, () =>
+              updateItem(event, scope, 'people_departments', String(row.id), {
+                status: 'active',
+                role: 'member',
+              }),
+            )
+            branchLinks += 1
+          } else if (!row) {
+            await withRetry(`branch-link-create:${childCode}`, () =>
+              createItem(event, scope, 'people_departments', {
+                departments: childId,
+                people: personId,
+                role: 'member',
+                joined_at: now,
+                status: 'active',
+              }),
+            )
+            branchLinks += 1
+          }
+        }
+      }
+    } catch {
+      // Branch breakdown is additive; the area unit seeding above still stands.
+    }
+    results.push({
+      unit: unit.name,
+      code: unit.code,
+      departmentId,
+      linked,
+      skipped,
+      branch_units: branchUnits,
+      branch_links: branchLinks,
+    })
   }
 
   // Tag vocabulary: register the unit names as governed tags.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
+import { COLLECTIONS, ELEMENTARY_MAX_AGE, resolveSundaySchoolAgeBand } from '@afc/shared'
 import type { BranchSummary, Paginated, SundaySchoolClassRow } from '~/types/portal'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
@@ -120,9 +120,9 @@ const statusOptions = [
 ]
 
 const levelOptions = [
-  { label: 'Elementary (2–12)', value: 'elementary' },
-  { label: 'Junior (13–17)', value: 'junior' },
-  { label: 'Senior (18+)', value: 'senior' },
+  { label: 'Elementary (2–13)', value: 'elementary' },
+  { label: 'Junior (fixed 13–17)', value: 'junior' },
+  { label: 'Senior (fixed 18+)', value: 'senior' },
 ]
 const languageOptions = [
   { label: 'English', value: 'english' },
@@ -156,11 +156,29 @@ const classForm = ref({
   class_name: '',
   branch: '',
   level: 'elementary',
-  age_min: '',
-  age_max: '',
+  age_min: '2',
+  age_max: '13',
   language: 'english',
   gender: 'all',
 })
+function applyClassAgeBand(level: string): void {
+  if (level === 'junior') {
+    classForm.value.age_min = '13'
+    classForm.value.age_max = '17'
+  } else if (level === 'senior') {
+    classForm.value.age_min = '18'
+    classForm.value.age_max = ''
+  } else {
+    classForm.value.age_min = '2'
+    classForm.value.age_max = String(ELEMENTARY_MAX_AGE)
+  }
+}
+watch(
+  () => classForm.value.level,
+  (level: string, oldLevel: string) => {
+    if (level !== oldLevel) applyClassAgeBand(level)
+  },
+)
 const createBranchOptions = computed(() => [
   { label: 'Area-wide (no branch)', value: '' },
   ...(branches.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
@@ -177,12 +195,17 @@ async function createClass(): Promise<void> {
   creatingClass.value = true
   createClassError.value = ''
   try {
+    const band = resolveSundaySchoolAgeBand({
+      level: classForm.value.level || null,
+      age_min: ageInputToNumber(classForm.value.age_min),
+      age_max: ageInputToNumber(classForm.value.age_max),
+    })
     await api.post('/api/sunday-school', {
       class_name: classForm.value.class_name.trim(),
       branch: classForm.value.branch || null,
       level: classForm.value.level || null,
-      age_min: ageInputToNumber(classForm.value.age_min),
-      age_max: ageInputToNumber(classForm.value.age_max),
+      age_min: band.age_min ?? null,
+      age_max: band.age_max ?? null,
       language: classForm.value.language || null,
       gender: classForm.value.gender,
     })
@@ -345,28 +368,40 @@ async function openRegister(classId: string): Promise<void> {
               aria-label="Class section"
             />
           </UFormField>
-          <UFormField label="Age from">
-            <UInput
-              v-model="classForm.age_min"
-              type="number"
-              min="0"
-              max="120"
-              placeholder="e.g. 13"
-              class="w-full"
-              aria-label="Minimum age"
-            />
-          </UFormField>
-          <UFormField label="Age to">
-            <UInput
-              v-model="classForm.age_max"
-              type="number"
-              min="0"
-              max="120"
-              placeholder="e.g. 17"
-              class="w-full"
-              aria-label="Maximum age"
-            />
-          </UFormField>
+          <template v-if="classForm.level === 'elementary'">
+            <UFormField label="Age from">
+              <UInput
+                v-model="classForm.age_min"
+                type="number"
+                min="0"
+                :max="ELEMENTARY_MAX_AGE"
+                placeholder="e.g. 2"
+                class="w-full"
+                aria-label="Minimum age"
+              />
+            </UFormField>
+            <UFormField label="Age to (max 13)">
+              <UInput
+                v-model="classForm.age_max"
+                type="number"
+                min="0"
+                :max="ELEMENTARY_MAX_AGE"
+                placeholder="13"
+                class="w-full"
+                aria-label="Maximum age"
+              />
+            </UFormField>
+          </template>
+          <p
+            v-else
+            class="sm:col-span-2 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-950 dark:text-gray-300"
+          >
+            {{
+              classForm.level === 'junior'
+                ? 'Junior classes are fixed at ages 13–17.'
+                : 'Senior classes are fixed at ages 18 and above.'
+            }}
+          </p>
           <UFormField label="Language">
             <USelect
               v-model="classForm.language"
@@ -393,8 +428,8 @@ async function openRegister(classId: string): Promise<void> {
           :description="createClassError"
         />
         <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-          Tip: bands are flexible — one combined Junior+Senior class (ages 13+) or a
-          single Elementary class (2–12) works; its teacher is mapped per Sunday on the
+          Tip: only Elementary classes choose an age range (maximum age 13); Junior
+          (13–17) and Senior (18+) are fixed. The teacher is mapped per Sunday on the
           register.
         </p>
         <div class="mt-4 flex justify-end gap-2">
