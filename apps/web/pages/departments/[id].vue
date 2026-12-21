@@ -99,10 +99,30 @@ const activeTab = ref(
     ? route.query.tab
     : 'overview',
 )
+const positionalDepartmentModules = computed<string[] | null>(() => {
+  if (!permissions.positionalOnly.value) return null
+  return permissions.departmentModules.value[String(route.params.id)] ?? []
+})
 const detailTabs = computed(() =>
   allDetailTabs.filter(
-    (entry) => entry.value !== 'purse' || department.value?.funds_enabled !== false,
+    (entry) =>
+      (!positionalDepartmentModules.value ||
+        positionalDepartmentModules.value.includes(entry.value)) &&
+      (entry.value !== 'purse' || department.value?.funds_enabled !== false),
   ),
+)
+watch(
+  detailTabs,
+  (tabs: typeof allDetailTabs) => {
+    if (
+      !tabs.some(
+        (entry: (typeof allDetailTabs)[number]) => entry.value === activeTab.value,
+      )
+    ) {
+      activeTab.value = tabs[0]?.value ?? 'overview'
+    }
+  },
+  { immediate: true },
 )
 watch(
   () => department.value?.funds_enabled,

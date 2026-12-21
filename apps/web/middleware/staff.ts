@@ -23,12 +23,18 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (!session) return navigateTo('/login', { replace: true })
 
   if (isMemberOnlyStaffRoles(userStaffRoles(session.user).map(String))) {
-    return abortNavigation(
-      createError({
-        statusCode: 403,
-        statusMessage:
-          'This account has no staff role. Ask an area administrator for one. If access was just updated, sign out and sign back in.',
-      }),
-    )
+    const permissions = usePermissions()
+    const capabilities = session.user.personId
+      ? await permissions.load().catch(() => null)
+      : null
+    if (!capabilities?.positionalAccess) {
+      return abortNavigation(
+        createError({
+          statusCode: 403,
+          statusMessage:
+            'This account has no staff role. Ask an area administrator for one. If access was just updated, sign out and sign back in.',
+        }),
+      )
+    }
   }
 })

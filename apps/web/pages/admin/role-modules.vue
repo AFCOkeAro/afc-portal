@@ -1,0 +1,234 @@
+<script setup lang="ts">
+/**
+ * Role modules admin: choose which modules each positional role may open.
+ * Separate mappings for Youth roles (Youth Leader, Secretary, C&E, POCs),
+ * Department roles and Group roles. Area youth leaders/overseers always get
+ * every Youth module.
+ */
+definePageMeta({ middleware: 'staff' })
+
+const api = useApi()
+
+interface RoleDef {
+  key: string
+  label: string
+  description: string
+}
+interface ModuleDef {
+  key: string
+  label: string
+  description: string
+  icon: string
+}
+interface ScopeRow {
+  kind: 'youth' | 'department' | 'group'
+  label: string
+  roles: RoleDef[]
+  modules: ModuleDef[]
+  selected: Record<string, string[]>
+}
+interface Payload {
+  data: { scopes: ScopeRow[] }
+}
+
+const { data, pending, error, refresh } = await useAsyncData('admin-role-modules', () =>
+  api.get<Payload>('/api/admin/role-modules'),
+)
+const scopes = computed<ScopeRow[]>(() => data.value?.data?.scopes ?? [])
+const activeKind = ref<'youth' | 'department' | 'group'>('youth')
+const activeScope = computed<ScopeRow | null>(
+  () => scopes.value.find((scope: ScopeRow) => scope.kind === activeKind.value) ?? null,
+)
+const selected = ref<Record<string, Record<string, string[]>>>({})
+const saving = ref(false)
+const message = ref('')
+const saveError = ref('')
+
+watch(
+  scopes,
+  (rows: ScopeRow[]) => {
+    const next: Record<string, Record<string, string[]>> = {}
+    for (const scope of rows) {
+      next[scope.kind] = Object.fromEntries(
+        scope.roles.map((role: RoleDef) => [
+          role.key,
+          [...(scope.selected?.[role.key] ?? [])],
+        ]),
+      )
+    }
+    selected.value = next
+  },
+  { immediate: true },
+)
+
+function hasModule(kind: string, roleKey: string, moduleKey: string): boolean {
+  return (selected.value[kind]?.[roleKey] ?? []).includes(moduleKey)
+}
+function toggleModule(kind: string, roleKey: string, moduleKey: string): void {
+  const current = selected.value[kind]?.[roleKey] ?? []
+  const next = current.includes(moduleKey)
+    ? current.filter((entry: string) => entry !== moduleKey)
+    : [...current, moduleKey]
+  selected.value = {
+    ...selected.value,
+    [kind]: { ...(selected.value[kind] ?? {}), [roleKey]: next },
+  }
+  message.value = ''
+  saveError.value = ''
+}
+function selectAll(kind: string, roleKey: string): void {
+  const scope = scopes.value.find((entry: ScopeRow) => entry.kind === kind)
+  const next = scope?.modules.map((module: ModuleDef) => module.key) ?? []
+  selected.value = {
+    ...selected.value,
+    [kind]: { ...(selected.value[kind] ?? {}), [roleKey]: next },
+  }
+}
+function clearAll(kind: string, roleKey: string): void {
+  selected.value = {
+    ...selected.value,
+    [kind]: { ...(selected.value[kind] ?? {}), [roleKey]: [] },
+  }
+}
+async function saveScope(): Promise<void> {
+  const scope = activeScope.value
+  if (!scope) return
+  saving.value = true
+  message.value = ''
+  saveError.value = ''
+  try {
+    await api.put('/api/admin/role-modules', {
+      scope_kind: scope.kind,
+      roles: selected.value[scope.kind] ?? {},
+    })
+    message.value = `${scope.label} saved.`
+    await refresh()
+  } catch (cause) {
+    saveError.value =
+      (cause as { message?: string })?.message ?? 'Could not save role modules'
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <div>
+    <div class="mb-4 flex flex-wrap items-center gap-2">
+      <UButton
+        to="/admin/roles"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        icon="i-lucide-arrow-left"
+        label="Roles & permissions"
+      />
+      <UButton
+        class="ml-auto"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        icon="i-lucide-refresh-cw"
+        label="Refresh"
+        @click="refresh()"
+      />
+    </div>
+
+    <PageHeader
+      title="Role modules"
+      description="Choose which modules each Youth, Department and Group role may open. Access is set by role, not per person. Area youth leaders and area overseers always have every Youth module."
+    />
+
+    <UAlert
+      v-if="error"
+      class="mt-4"
+      color="error"
+      variant="subtle"
+      title="Could not load role modules"
+      :description="error.message"
+    />
+    <div v-else-if="pending" class="mt-8 flex justify-center py-10">
+      <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
+    </div>
+    <template v-else>
+      <div
+        class="mt-4 flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+      >
+        <UButton
+          v-for="scope in scopes"
+          :key="scope.kind"
+          size="xs"
+          :color="activeKind === scope.kind ? 'primary' : 'neutral'"
+          :variant="activeKind === scope.kind ? 'solid' : 'ghost'"
+          :label="scope.label"
+          @click="activeKind = scope.kind"
+        />
+      </div>
+
+      <template v-if="activeScope">
+        <div class="mt-4 space-y-4">
+          <UCard v-for="role in activeScope.roles" :key="role.key">
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base font-semibold">{{ role.label }}</h2>
+                  <p class="text-xs text-gray-500">{{ role.description }}</p>
+                </div>
+                <div class="flex gap-1">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    label="Select all"
+                    @click="selectAll(activeScope.kind, role.key)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    label="Clear"
+                    @click="clearAll(activeScope.kind, role.key)"
+                  />
+                </div>
+              </div>
+            </template>
+            <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <label
+                v-for="module in activeScope.modules"
+                :key="module.key"
+                class="flex cursor-pointer items-start gap-2 rounded-lg border border-gray-200 p-2.5 text-sm dark:border-gray-800"
+              >
+                <input
+                  type="checkbox"
+                  class="mt-0.5 size-4 accent-primary-600"
+                  :checked="hasModule(activeScope.kind, role.key, module.key)"
+                  @change="toggleModule(activeScope.kind, role.key, module.key)"
+                />
+                <span class="min-w-0">
+                  <span class="flex items-center gap-1.5 font-medium">
+                    <UIcon :name="module.icon" class="size-4 shrink-0 text-primary-600" />
+                    {{ module.label }}
+                  </span>
+                  <span class="mt-0.5 block text-xs text-gray-500">
+                    {{ module.description }}
+                  </span>
+                </span>
+              </label>
+            </div>
+          </UCard>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+          <UButton
+            icon="i-lucide-save"
+            :label="`Save ${activeScope.label.toLowerCase()}`"
+            :loading="saving"
+            @click="saveScope()"
+          />
+          <span v-if="message" class="text-sm text-green-700">{{ message }}</span>
+          <span v-if="saveError" class="text-sm text-red-600">{{ saveError }}</span>
+        </div>
+      </template>
+    </template>
+  </div>
+</template>

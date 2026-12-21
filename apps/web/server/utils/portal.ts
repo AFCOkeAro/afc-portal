@@ -16,6 +16,7 @@ import {
   resolvePersonScopeHints,
   scopeHasValues,
 } from './person-scope'
+import { resolvePositionalAccess } from './position-modules'
 
 /**
  * Branch-scoped access helpers for the staff-facing portal routes.
@@ -135,6 +136,16 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
       areaId = hints.areaId
     }
   }
+  const positionalAccess = session.user.personId
+    ? await resolvePositionalAccess(event, lookupToken, session.user.personId).catch(
+        () => null,
+      )
+    : null
+  if (positionalAccess) {
+    for (const id of positionalAccess.scopeBranchIds) {
+      if (!branchIds.includes(id)) branchIds.push(id)
+    }
+  }
 
   // Sessions issued before area scoping, or before an administrator set an
   // area/zone/branch, still get the current scope: read the live user row and
@@ -217,6 +228,7 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     )
     if (roleOverrides.length > 0) overrides.push(...roleOverrides)
   }
+  if (positionalAccess?.grants.length) customGrants.push(...positionalAccess.grants)
   return {
     session,
     role,

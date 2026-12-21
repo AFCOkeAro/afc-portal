@@ -8,6 +8,7 @@ import {
 } from '@afc/shared'
 import { directusFetch } from './directus'
 import { isCollaboratorArea } from './event-access'
+import { resolvePositionalAccess } from './position-modules'
 import {
   canonicalPortalRoles,
   customGrantsForRole,
@@ -153,6 +154,17 @@ export interface TelegramMiniAccess {
   isPastorLeader: boolean
   /** Active youth-officer appointment (branch/zone/area). */
   isYouthOfficer: boolean
+  /** Configured Youth module keys for this person's youth role(s). */
+  youthModuleKeys: string[]
+  /** Active department/group assignments with role-selected modules. */
+  departmentAssignments: Array<{
+    id: string
+    name: string
+    kind: 'department' | 'group'
+    role: string
+    roleLabel: string
+    modules: string[]
+  }>
   /** Positional leadership level derived from branch.pastor / zone.leader / area.overseer. */
   leaderLevel: TelegramLeaderLevel | null
   leaderLabel: string | null
@@ -352,7 +364,10 @@ export async function resolveTelegramMiniAccess(
   // Active youth officers gain read-only organiser sections for events in
   // their branch/zone/area (same areas as the web organiser workspace) and
   // positional access to the Youth modules. Explicit organiser rows win.
-  let isYouthOfficer = false
+  const positionalAccess = recipient.personId
+    ? await resolvePositionalAccess(event, token, recipient.personId).catch(() => null)
+    : null
+  let isYouthOfficer = Boolean(positionalAccess?.youthRoles.length)
   if (recipient.personId) {
     const youthOfficerRes = await directusFetch<{
       data: Array<{
@@ -382,7 +397,7 @@ export async function resolveTelegramMiniAccess(
       }>,
     }))
     const officerRows = youthOfficerRes.data ?? []
-    isYouthOfficer = officerRows.length > 0
+    isYouthOfficer = officerRows.length > 0 || isYouthOfficer
     const youthBranchIds = new Set<string>()
     let youthIncludeUnassigned = false
     for (const officer of officerRows) {
@@ -835,6 +850,8 @@ export async function resolveTelegramMiniAccess(
     profileUnits,
     isPastorLeader,
     isYouthOfficer,
+    youthModuleKeys: positionalAccess?.youthModules ?? [],
+    departmentAssignments: positionalAccess?.departments ?? [],
     leaderLevel,
     leaderLabel,
     canCreateSundaySchoolClass,
