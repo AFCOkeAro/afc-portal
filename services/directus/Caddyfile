@@ -63,7 +63,7 @@
 	admin off
 }
 
-http://afc.afcokearo.org {
+http://office.afcokearo.org {
 	encode gzip
 
 	reverse_proxy web:3000 {
@@ -84,6 +84,10 @@ http://afc.afcokearo.org {
 		X-Frame-Options "SAMEORIGIN"
 		Referrer-Policy "strict-origin-when-cross-origin"
 	}
+}
+
+http://afc.afcokearo.org {
+	redir https://office.afcokearo.org{uri} permanent
 }
 
 # Retired public API host. AFC-1299 cut production over to the loopback-only
