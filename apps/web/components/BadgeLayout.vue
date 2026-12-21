@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { expandBadgeTokens, type BadgeExtraLine } from '@afc/shared'
+import { expandBadgeTokens, formatBadgeRoom, type BadgeExtraLine } from '@afc/shared'
 import TicketQr from './TicketQr.vue'
 
 /**
@@ -24,6 +24,7 @@ const props = withDefaults(
     showBranch?: boolean
     showTeam?: boolean
     showCategory?: boolean
+    showRoom?: boolean
     labelWidthMm?: number
     labelHeightMm?: number
     qrX?: number
@@ -44,6 +45,7 @@ const props = withDefaults(
     showBranch: true,
     showTeam: true,
     showCategory: true,
+    showRoom: true,
     labelWidthMm: 60,
     labelHeightMm: 40,
     qrX: 3,
@@ -114,6 +116,11 @@ const teamText = computed(() =>
 const categoryText = computed(() =>
   props.showCategory && props.category ? String(props.category) : '',
 )
+const roomText = computed(() => {
+  if (!props.showRoom) return ''
+  const room = formatBadgeRoom(props.roomCode, props.roomName)
+  return room ? `Room: ${room}` : ''
+})
 const tokenValues = computed<Record<string, string>>(() => ({
   event_name: props.eventName ?? '',
   name: displayName.value,
@@ -159,6 +166,7 @@ const renderedExtraLines = computed(() =>
       <p v-if="branchText" class="badge-layout__detail">{{ branchText }}</p>
       <p v-if="teamText" class="badge-layout__detail">{{ teamText }}</p>
       <p v-if="categoryText" class="badge-layout__detail">{{ categoryText }}</p>
+      <p v-if="roomText" class="badge-layout__detail">{{ roomText }}</p>
     </div>
     <p
       v-for="line in renderedExtraLines"

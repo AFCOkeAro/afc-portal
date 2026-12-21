@@ -35,6 +35,7 @@ interface BadgeTemplate {
   show_branch: boolean
   show_team: boolean
   show_category: boolean
+  show_room: boolean
   extra_lines: BadgeExtraLine[]
 }
 
@@ -92,6 +93,7 @@ const template = computed<BadgeTemplate>(() => {
     'sq',
     'sc',
     'sk',
+    'sr',
     'ln',
   ].some((key) => q[key] !== undefined)
   if (hasLayout) {
@@ -114,6 +116,7 @@ const template = computed<BadgeTemplate>(() => {
       show_branch: boolQuery('sb', saved.show_branch),
       show_team: boolQuery('st', saved.show_team),
       show_category: boolQuery('sk', saved.show_category),
+      show_room: boolQuery('sr', saved.show_room),
       extra_lines: linesQuery(saved.extra_lines),
     }
   }
@@ -154,6 +157,7 @@ const showCode = ref(true)
 const showBranch = ref(true)
 const showTeam = ref(true)
 const showCategory = ref(true)
+const showRoom = ref(true)
 const checkedInAt = computed(() => {
   const value = route.query.at
   return typeof value === 'string' && value ? value : null
@@ -167,6 +171,7 @@ watch(
     showBranch.value = next.show_branch
     showTeam.value = next.show_team
     showCategory.value = next.show_category
+    showRoom.value = next.show_room
   },
   { immediate: true },
 )
@@ -206,6 +211,7 @@ function printBadge(): void {
         <label><input v-model="showBranch" type="checkbox" /> Branch</label>
         <label><input v-model="showTeam" type="checkbox" /> Team</label>
         <label><input v-model="showCategory" type="checkbox" /> Category</label>
+        <label><input v-model="showRoom" type="checkbox" /> Room</label>
       </fieldset>
       <p class="badge-print__hint">
         Label {{ template.label_width_mm }}×{{ template.label_height_mm }}mm. One badge
@@ -230,6 +236,7 @@ function printBadge(): void {
         :show-branch="showBranch"
         :show-team="showTeam"
         :show-category="showCategory"
+        :show-room="showRoom"
         :label-width-mm="template.label_width_mm"
         :label-height-mm="template.label_height_mm"
         :qr-x="template.qr_x_mm"

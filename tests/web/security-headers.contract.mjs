@@ -6,7 +6,8 @@
  * presence-and-content check on the file (the middleware cannot run without
  * a Nitro runtime). The assertions pin the parts an unknowing edit is most
  * likely to lose: nosniff everywhere, the document-only CSP split, the
- * frame-ancestors 'none' that clickjacking protection depends on, and the
+ * same-origin frame-ancestors policy that blocks cross-origin clickjacking
+ * while allowing the Telegram mini app to embed portal modules, and the
  * Turnstile / OpenStreetMap / iconify origins the app actually loads.
  *
  * Run: node --test tests/web/security-headers.contract.mjs
@@ -38,12 +39,13 @@ describe('AFC-1429 security headers middleware', () => {
     assert.ok(src)
     assert.match(src, /startsWith\(['"]\/api['"]\)/)
     assert.match(src, /content-security-policy/)
-    assert.match(src, /x-frame-options['"]*,\s*['"]DENY/)
+    assert.match(src, /x-frame-options['"]*,\s*['"]SAMEORIGIN/)
   })
 
-  it('the CSP closes framing, objects and form/base hijacking', () => {
+  it('the CSP allows same-origin module framing and closes objects/form/base hijacking', () => {
     assert.ok(src)
-    assert.match(src, /frame-ancestors 'none'/)
+    assert.match(src, /frame-ancestors 'self'/)
+    assert.match(src, /frame-src 'self' https:\/\/challenges\.cloudflare\.com/)
     assert.match(src, /object-src 'none'/)
     assert.match(src, /base-uri 'self'/)
     assert.match(src, /form-action 'self'/)

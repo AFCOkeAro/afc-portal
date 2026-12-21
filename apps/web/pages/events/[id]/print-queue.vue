@@ -24,6 +24,7 @@ interface PrintJob {
   branch_name?: string | null
   team_name?: string | null
   room_code?: string | null
+  room_name?: string | null
   category_name?: string | null
   status: 'queued' | 'printing' | 'printed' | 'failed' | 'cancelled'
   is_reprint: boolean
@@ -161,9 +162,19 @@ function badgeQrUrl(job: PrintJob): string {
     branch: job.branch_name ?? '',
     team: job.team_name ?? '',
     room_code: job.room_code ?? '',
+    room_name: job.room_name ?? '',
     category: job.category_name ?? '',
   })
   return `/events/${id}/badge?${params.toString()}`
+}
+
+function roomLabel(job: PrintJob): string {
+  const name = (job.room_name ?? '').trim()
+  const code = (job.room_code ?? '').trim()
+  if (name && code && !name.toLowerCase().includes(code.toLowerCase())) {
+    return `${name} (${code})`
+  }
+  return name || code || '—'
 }
 
 function formatTime(value: string | null): string {
@@ -499,6 +510,7 @@ onBeforeUnmount(() => {
               <th class="px-2 py-1.5 font-medium">Time</th>
               <th class="px-2 py-1.5 font-medium">Participant</th>
               <th class="px-2 py-1.5 font-medium">Ticket</th>
+              <th class="px-2 py-1.5 font-medium">Room</th>
               <th class="px-2 py-1.5 font-medium">Status</th>
               <th class="px-2 py-1.5 font-medium">Attempts</th>
               <th class="px-2 py-1.5 font-medium" />
@@ -516,6 +528,7 @@ onBeforeUnmount(() => {
                 </UBadge>
               </td>
               <td class="px-2 py-2 font-mono text-xs">{{ job.ticket_code }}</td>
+              <td class="px-2 py-2 text-xs">{{ roomLabel(job) }}</td>
               <td class="px-2 py-2">
                 <UBadge :color="statusColor(job.status)" variant="subtle" size="xs">
                   {{ job.status }}

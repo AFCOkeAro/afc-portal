@@ -169,7 +169,7 @@ VPS host gets connection refused — that is pre-existing compose design, not a
 regression. Run the first check from inside the container instead
 (`docker compose -f services/staging/compose.yml exec web wget -qO- http://127.0.0.1:3000/api/health`).
 Caddy serves gzip with `Strict-Transport-Security`
-(HSTS), `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`
+(HSTS), `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`
 (see the `Caddyfile`).
 
 ## 4. Staging access control — options only, not implemented

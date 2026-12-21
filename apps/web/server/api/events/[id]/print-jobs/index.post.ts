@@ -201,6 +201,7 @@ export default defineEventHandler(async (event) => {
           branch_name: branchName,
           team_name: teamName,
           room_code: room?.room_code ?? null,
+          room_name: room?.name ?? null,
           category_name: reg.participant_category ?? null,
           label_size: '60x40',
           template: 'badge_qr_name',

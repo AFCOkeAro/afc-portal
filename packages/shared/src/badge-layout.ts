@@ -45,6 +45,7 @@ export const DEFAULT_BADGE_TEMPLATE = {
   show_branch: true,
   show_team: true,
   show_category: true,
+  show_room: true,
   extra_lines: [] as BadgeExtraLine[],
 }
 
@@ -86,6 +87,20 @@ export function normalizeBadgeExtraLines(value: unknown): BadgeExtraLine[] {
         : 'sans',
       bold: row.bold === true,
     }))
+}
+
+/** Join the room name/code for a badge line, avoiding a duplicated code. */
+export function formatBadgeRoom(
+  roomCode?: string | null,
+  roomName?: string | null,
+): string {
+  const name = String(roomName ?? '').trim()
+  const code = String(roomCode ?? '').trim()
+  if (!name && !code) return ''
+  if (name && code && !name.toLowerCase().includes(code.toLowerCase())) {
+    return `${name} (${code})`
+  }
+  return name || code
 }
 
 /** Expand {token} placeholders in a custom line, removing dangling separators. */
