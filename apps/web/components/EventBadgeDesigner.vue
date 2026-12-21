@@ -43,6 +43,7 @@ interface BadgeTemplate {
   show_branch: boolean
   show_team: boolean
   show_category: boolean
+  show_room: boolean
   extra_lines: BadgeExtraLine[]
 }
 
@@ -135,6 +136,7 @@ function layoutQuery(): Record<string, string> {
     se: template.show_event ? '1' : '0',
     sn: template.show_name ? '1' : '0',
     sk: template.show_category ? '1' : '0',
+    sr: template.show_room ? '1' : '0',
     ln: JSON.stringify(template.extra_lines),
   }
 }
@@ -251,6 +253,9 @@ function testPrint(): void {
             </label>
             <label class="flex items-center gap-1.5">
               <input v-model="template.show_category" type="checkbox" /> Category
+            </label>
+            <label class="flex items-center gap-1.5">
+              <input v-model="template.show_room" type="checkbox" /> Room (if allocated)
             </label>
           </fieldset>
 
@@ -498,6 +503,7 @@ function testPrint(): void {
               :show-qr="template.show_qr"
               :show-code="template.show_code"
               :show-category="template.show_category"
+              :show-room="template.show_room"
               :label-width-mm="template.label_width_mm"
               :label-height-mm="template.label_height_mm"
               :qr-x="template.qr_x_mm"

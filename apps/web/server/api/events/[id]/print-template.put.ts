@@ -46,6 +46,7 @@ const schema = z.object({
   show_branch: z.boolean(),
   show_team: z.boolean(),
   show_category: z.boolean().optional(),
+  show_room: z.boolean().optional(),
   extra_lines: z.array(extraLineSchema).max(40).optional(),
 })
 
@@ -114,6 +115,11 @@ export default defineEventHandler(async (event) => {
         (typeof row?.show_category === 'boolean'
           ? row.show_category
           : DEFAULT_BADGE_TEMPLATE.show_category),
+      show_room:
+        parsed.data.show_room ??
+        (typeof row?.show_room === 'boolean'
+          ? row.show_room
+          : DEFAULT_BADGE_TEMPLATE.show_room),
     }
     const body = {
       label_width_mm: merged.label_width_mm,
@@ -133,6 +139,7 @@ export default defineEventHandler(async (event) => {
       show_branch: merged.show_branch,
       show_team: merged.show_team,
       show_category: merged.show_category,
+      show_room: merged.show_room,
       extra_lines: merged.extra_lines,
       updated_by: scope.session.user.id,
       updated_at: now,

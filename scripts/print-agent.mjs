@@ -11,7 +11,8 @@
  *
  * Custom design: design the label in BarTender/4Barcode or any TSPL tool,
  * export/save the TSPL commands to a file, use {{ticket_code}}, {{name}},
- * {{event_name}} or {{job_id}} where dynamic values go, and pass
+ * {{event_name}}, {{branch}}, {{team}}, {{category}}, {{room_code}},
+ * {{room_name}} or {{job_id}} where dynamic values go, and pass
  * --template path/to/design.tspl. Our built-in layout is then replaced.
  *
  * The agent prints automatically once a check-in desk/kiosk queues a job;
@@ -59,6 +60,16 @@ const BADGE_TOKENS = [
   'room_code',
   'room_name',
 ]
+
+function formatBadgeRoom(roomCode, roomName) {
+  const name = tsplText(roomName ?? '')
+  const code = tsplText(roomCode ?? '')
+  if (!name && !code) return ''
+  if (name && code && !name.toLowerCase().includes(code.toLowerCase())) {
+    return `${name} (${code})`
+  }
+  return name || code
+}
 
 function badgeValues(job) {
   return {
@@ -279,6 +290,7 @@ export function buildTspl(job, config = {}) {
     show_branch: true,
     show_team: true,
     show_category: true,
+    show_room: true,
     extra_lines: [],
     legacy_fonts: false,
     ...(config || {}),
@@ -351,6 +363,8 @@ export function buildTspl(job, config = {}) {
     if (cfg.show_branch !== false && values.branch) detailLines.push(values.branch)
     if (cfg.show_team !== false && values.team) detailLines.push(`Team: ${values.team}`)
     if (cfg.show_category !== false && values.category) detailLines.push(values.category)
+    const room = formatBadgeRoom(values.room_code, values.room_name)
+    if (cfg.show_room !== false && room) detailLines.push(`Room: ${room}`)
     for (const detail of detailLines) {
       y += 6
       y = drawTextBlock(commands, {

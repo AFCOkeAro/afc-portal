@@ -23,6 +23,7 @@ export interface PrintJobRow {
   branch_name?: string | null
   team_name?: string | null
   room_code?: string | null
+  room_name?: string | null
   category_name?: string | null
   label_size: string
   template: string
@@ -57,6 +58,7 @@ export const PRINT_JOB_FIELDS = [
   'branch_name',
   'team_name',
   'room_code',
+  'room_name',
   'category_name',
   'label_size',
   'template',
