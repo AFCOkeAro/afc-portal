@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { toProperName } from '@afc/shared'
-import { departmentScopeLabel } from '~/utils/format'
 import {
   COLLECTIONS,
   EDUCATION_LEVEL_LABELS,
@@ -26,7 +25,12 @@ import {
   type SecondaryDepartment,
   type SundaySchoolClassKey,
 } from '@afc/shared'
-import type { BranchSummary, HouseholdDetail, PersonDetail } from '~/types/portal'
+import type {
+  BranchSummary,
+  HouseholdDetail,
+  PersonDepartmentMembership,
+  PersonDetail,
+} from '~/types/portal'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -860,6 +864,64 @@ const canFollowUps = computed(() => permissions.can(COLLECTIONS.visitors, 'read'
 const canWelfare = computed(() => permissions.can(COLLECTIONS.welfareCases, 'read'))
 const canLeadership = computed(() => permissions.can(COLLECTIONS.departments, 'read'))
 const leadershipRoles = computed(() => person.value?.leadership_roles ?? [])
+function departmentLevelLabel(row: {
+  branch_name?: string | null
+  zone_name?: string | null
+  area_name?: string | null
+}): string {
+  if (row.branch_name) return 'Branch'
+  if (row.zone_name) return 'Zone'
+  if (row.area_name) return 'Area'
+  return 'Area-wide'
+}
+/** Same department at branch/zone/area collapses to one row with levels. */
+const groupedDepartments = computed(() => {
+  const groups = new Map<
+    string,
+    {
+      key: string
+      id: string
+      name: string
+      roles: Set<string>
+      levels: Set<string>
+      entries: PersonDepartmentMembership[]
+    }
+  >()
+  for (const membership of person.value?.departments ?? []) {
+    const key = membership.name.trim().toLowerCase()
+    let group = groups.get(key)
+    if (!group) {
+      group = {
+        key,
+        id: membership.id,
+        name: membership.name,
+        roles: new Set<string>(),
+        levels: new Set<string>(),
+        entries: [],
+      }
+      groups.set(key, group)
+    }
+    if (membership.role) group.roles.add(membership.role)
+    group.levels.add(departmentLevelLabel(membership))
+    group.entries.push(membership)
+  }
+  return [...groups.values()].map((group) => ({
+    ...group,
+    roleLabel:
+      group.roles.size > 0
+        ? [...group.roles].map((role) => role.replace(/_/g, ' ')).join(', ')
+        : 'No role',
+    levelLabel: [...group.levels].join(', '),
+    scopeTitle: group.entries
+      .map((entry) => {
+        const level = departmentLevelLabel(entry)
+        const name =
+          entry.branch_name ?? entry.zone_name ?? entry.area_name ?? 'Area-wide'
+        return `${level}${name && name !== level ? ` · ${name}` : ''}`
+      })
+      .join('; '),
+  }))
+})
 const canComms = computed(() => permissions.can(COLLECTIONS.communications, 'read'))
 
 interface PersonCommRow {
@@ -1964,21 +2026,31 @@ async function setPersonStatus(status: string): Promise<void> {
                     >
                       Department roles
                     </p>
+                    <div
+                      class="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-gray-100 px-0 py-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:border-gray-800"
+                    >
+                      <span>Department</span>
+                      <span>Role</span>
+                      <span>Level</span>
+                    </div>
                     <ul class="divide-y divide-gray-100 dark:divide-gray-800">
                       <li
-                        v-for="membership in person.departments"
-                        :key="membership.id"
-                        class="flex items-center justify-between gap-3 py-2"
+                        v-for="group in groupedDepartments"
+                        :key="group.key"
+                        class="grid grid-cols-[1fr_auto_auto] items-center gap-3 py-2"
+                        :title="group.scopeTitle"
                       >
                         <NuxtLink
-                          :to="`/departments/${membership.id}`"
+                          :to="`/departments/${group.id}`"
                           class="text-sm font-medium text-gray-900 hover:text-primary-600 dark:text-white"
                         >
-                          {{ membership.name }}
+                          {{ group.name }}
                         </NuxtLink>
                         <span class="text-xs capitalize text-gray-500 dark:text-gray-400">
-                          {{ membership.role || 'No role' }} ·
-                          {{ departmentScopeLabel(membership) }}
+                          {{ group.roleLabel }}
+                        </span>
+                        <span class="text-xs text-gray-500 dark:text-gray-400">
+                          {{ group.levelLabel }}
                         </span>
                       </li>
                     </ul>

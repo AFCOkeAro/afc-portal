@@ -14,6 +14,9 @@ interface RegisterStudent {
   gender: string | null
   branch_name: string | null
   present: boolean
+  notes: string | null
+  away_status: string | null
+  away_note: string | null
 }
 interface RegisterDetail {
   id: string
@@ -28,6 +31,8 @@ interface RegisterDetail {
   notes: string | null
   students: RegisterStudent[]
   present_count: number
+  absent_count: number
+  away_count: number
   enrolled_count: number
 }
 
@@ -60,6 +65,22 @@ watch(
 const checkedCount = computed(
   () => Object.values(presentMap.value).filter(Boolean).length,
 )
+const AWAY_LABELS: Record<string, string> = {
+  in_school: 'In school',
+  travelling: 'Travelling',
+  sick: 'Sick',
+  other: 'Other',
+}
+const awayGroups = computed(() => {
+  const rows: RegisterStudent[] = detail.value?.students ?? []
+  return Object.entries(AWAY_LABELS)
+    .map(([key, label]) => ({
+      key,
+      label,
+      students: rows.filter((student) => student.away_status === key),
+    }))
+    .filter((group) => group.students.length > 0)
+})
 
 const { data: teachersData } = await useAsyncData('sunday-register-teachers', () =>
   api.get<{ data: Array<{ id: string; name: string }> }>('/api/sunday-school/teachers'),
@@ -243,7 +264,9 @@ function formatDate(value: string | null | undefined): string {
           <div class="flex items-center justify-between">
             <h2 class="font-semibold">Mark attendance</h2>
             <span class="text-sm tabular-nums text-gray-500 dark:text-gray-400">
-              {{ checkedCount }} of {{ detail.enrolled_count }} present
+              {{ checkedCount }} of {{ detail.enrolled_count }} present ·
+              {{ detail.away_count ?? 0 }} temporarily away ·
+              {{ detail.absent_count ?? 0 }} absent
             </span>
           </div>
         </template>
@@ -278,8 +301,42 @@ function formatDate(value: string | null | undefined): string {
               <span v-if="student.gender"> · {{ student.gender }}</span>
               <span v-if="student.branch_name"> · {{ student.branch_name }}</span>
             </span>
+            <UBadge
+              v-if="student.away_status"
+              color="warning"
+              variant="subtle"
+              size="xs"
+              :title="student.away_note ?? undefined"
+            >
+              Temporary away ·
+              {{ AWAY_LABELS[student.away_status] ?? student.away_status }}
+            </UBadge>
+            <span v-if="student.notes" class="text-xs italic text-gray-500">
+              {{ student.notes }}
+            </span>
           </li>
         </ul>
+        <div
+          v-if="awayGroups.length > 0"
+          class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30"
+        >
+          <p
+            class="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-200"
+          >
+            Temporarily away — not counted as absent
+          </p>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <div v-for="group in awayGroups" :key="group.key">
+              <p class="text-xs font-semibold">{{ group.label }}</p>
+              <ul class="mt-1 space-y-0.5 text-xs">
+                <li v-for="student in group.students" :key="student.id">
+                  {{ student.display_name }}
+                  <span v-if="student.away_note">· {{ student.away_note }}</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
         <div class="mt-4 flex justify-end">
           <PermissionGate
             :collection="COLLECTIONS.sundaySchoolAttendance"

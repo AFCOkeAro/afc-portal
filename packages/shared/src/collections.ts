@@ -183,6 +183,8 @@ export const COLLECTIONS = {
   leadershipAppointments: 'leadership_appointments',
   tasks: 'tasks',
   taskEvents: 'task_events',
+  /** Lightweight calendar reminders/series placeholders (0241). */
+  calendarReminders: 'calendar_reminders',
   announcements: 'announcements',
   announcementEvents: 'announcement_events',
   eventReferrals: 'event_referrals',

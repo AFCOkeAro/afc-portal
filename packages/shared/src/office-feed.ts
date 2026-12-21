@@ -19,6 +19,7 @@ export const CALENDAR_ITEM_TYPES = [
   'service',
   'event',
   'programme',
+  'reminder',
   'celebration',
   'birthday',
   'anniversary',
@@ -96,6 +97,12 @@ export const CALENDAR_TYPE_META: Record<CalendarItemType, CalendarTypeMeta> = {
     dot: 'bg-green-500',
     icon: 'i-lucide-presentation',
   },
+  reminder: {
+    label: 'Reminder',
+    pill: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
+    dot: 'bg-amber-500',
+    icon: 'i-lucide-bell-ring',
+  },
   celebration: {
     label: 'Celebration',
     pill: 'bg-pink-100 text-pink-900 dark:bg-pink-950 dark:text-pink-200',
@@ -147,11 +154,12 @@ const TYPE_ORDER: Record<CalendarItemType, number> = {
   service: 0,
   event: 1,
   programme: 2,
-  celebration: 3,
-  birthday: 4,
-  anniversary: 5,
-  task: 6,
-  marriage: 7,
+  reminder: 3,
+  celebration: 4,
+  birthday: 5,
+  anniversary: 6,
+  task: 7,
+  marriage: 8,
 }
 
 /**
@@ -168,6 +176,7 @@ export function combineCalendarFeed(
     ...(parts.service ?? []),
     ...(parts.event ?? []),
     ...(parts.programme ?? []),
+    ...(parts.reminder ?? []),
     ...(parts.celebration ?? []),
     ...(parts.birthday ?? []),
     ...(parts.anniversary ?? []),

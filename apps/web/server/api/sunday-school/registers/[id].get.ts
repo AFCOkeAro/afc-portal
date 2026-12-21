@@ -11,6 +11,17 @@ import {
   throwStoreUnavailable,
 } from '../../../utils/portal'
 
+type AwayStatus = 'in_school' | 'travelling' | 'sick' | 'other'
+
+function normalizeAwayStatus(value: string | null): AwayStatus | null {
+  return value === 'in_school' ||
+    value === 'travelling' ||
+    value === 'sick' ||
+    value === 'other'
+    ? value
+    : null
+}
+
 export interface SundaySchoolRegisterStudent {
   id: string
   display_name: string
@@ -18,6 +29,9 @@ export interface SundaySchoolRegisterStudent {
   gender: string | null
   branch_name: string | null
   present: boolean
+  notes: string | null
+  away_status: 'in_school' | 'travelling' | 'sick' | 'other' | null
+  away_note: string | null
 }
 
 /**
@@ -110,19 +124,38 @@ export default defineEventHandler(async (event) => {
       assistantName = staffNames.get(String(register.teacher_assistant_person)) ?? null
     }
 
-    const enrolmentRows = await listItems<{ person: string | null }>(
-      event,
-      scope,
-      'sunday_school_enrolments',
-      {
-        filter: mergeFilters(
-          { class: { _eq: String(register.class) } },
-          scopeFilter(scope),
-        ),
-        fields: ['person'],
-        limit: -1,
-      },
-    ).catch(() => ({ data: [] as Array<{ person: string | null }> }))
+    const enrolmentRows = await listItems<{
+      person: string | null
+      notes: string | null
+      away_status: string | null
+      away_note: string | null
+    }>(event, scope, 'sunday_school_enrolments', {
+      filter: mergeFilters(
+        { class: { _eq: String(register.class) } },
+        scopeFilter(scope),
+      ),
+      fields: ['person', 'notes', 'away_status', 'away_note'],
+      limit: -1,
+    }).catch(() => ({
+      data: [] as Array<{
+        person: string | null
+        notes: string | null
+        away_status: string | null
+        away_note: string | null
+      }>,
+    }))
+    const careByPerson = new Map(
+      enrolmentRows.data
+        .filter((r) => typeof r.person === 'string' && r.person.length > 0)
+        .map((r) => [
+          String(r.person),
+          {
+            notes: r.notes ?? null,
+            away_status: normalizeAwayStatus(r.away_status),
+            away_note: r.away_note ?? null,
+          },
+        ]),
+    )
     const enrolledIds = enrolmentRows.data
       .map((r) => r.person)
       .filter((v): v is string => typeof v === 'string' && v.length > 0)
@@ -163,17 +196,26 @@ export default defineEventHandler(async (event) => {
         .map((m) => String(m.person)),
     )
 
-    const students: SundaySchoolRegisterStudent[] = enrolled.data.map((person) => ({
-      id: String(person.id),
-      display_name:
-        String(person.preferred_name ?? '') ||
-        [person.first_name, person.last_name].filter(Boolean).join(' ') ||
-        'Unnamed',
-      age: ageFromDob((person.date_of_birth as string | null) ?? null),
-      gender: (person.gender as string | null) ?? null,
-      branch_name: person.branch ? (names.get(String(person.branch)) ?? null) : null,
-      present: presentIds.has(String(person.id)),
-    }))
+    const students: SundaySchoolRegisterStudent[] = enrolled.data.map((person) => {
+      const care = careByPerson.get(String(person.id))
+      return {
+        id: String(person.id),
+        display_name:
+          String(person.preferred_name ?? '') ||
+          [person.first_name, person.last_name].filter(Boolean).join(' ') ||
+          'Unnamed',
+        age: ageFromDob((person.date_of_birth as string | null) ?? null),
+        gender: (person.gender as string | null) ?? null,
+        branch_name: person.branch ? (names.get(String(person.branch)) ?? null) : null,
+        present: presentIds.has(String(person.id)),
+        notes: care?.notes ?? null,
+        away_status: care?.away_status ?? null,
+        away_note: care?.away_note ?? null,
+      }
+    })
+    const presentCount = students.filter((s) => s.present).length
+    const awayCount = students.filter((s) => s.away_status && !s.present).length
+    const absentCount = students.filter((s) => !s.away_status && !s.present).length
 
     return {
       data: {
@@ -184,7 +226,9 @@ export default defineEventHandler(async (event) => {
         teacher_name: teacherName,
         assistant_name: assistantName,
         students,
-        present_count: students.filter((s) => s.present).length,
+        present_count: presentCount,
+        absent_count: absentCount,
+        away_count: awayCount,
         enrolled_count: students.length,
       },
     }

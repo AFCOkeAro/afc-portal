@@ -38,6 +38,80 @@ const parentStudent = ref<{
 const parentPick = ref('')
 const linkingParent = ref(false)
 const parentError = ref('')
+const canEditStudentCare = computed(() =>
+  permissions.can(COLLECTIONS.sundaySchoolClasses, 'update'),
+)
+const AWAY_LABELS: Record<string, string> = {
+  in_school: 'In school',
+  travelling: 'Travelling',
+  sick: 'Sick',
+  other: 'Other',
+}
+const AWAY_KEYS = ['in_school', 'travelling', 'sick', 'other']
+const showStudentCare = ref(false)
+const careStudent = ref<{
+  id: string
+  display_name: string
+  notes: string | null
+  away_status: string | null
+  away_note: string | null
+} | null>(null)
+const careForm = ref({
+  notes: '',
+  away_status: '',
+  away_note: '',
+})
+const careSaving = ref(false)
+const careError = ref('')
+function openStudentCare(student: {
+  id: string
+  display_name: string
+  notes: string | null
+  away_status: string | null
+  away_note: string | null
+}): void {
+  careStudent.value = student
+  careForm.value = {
+    notes: student.notes ?? '',
+    away_status: student.away_status ?? '',
+    away_note: student.away_note ?? '',
+  }
+  careError.value = ''
+  showStudentCare.value = true
+}
+async function saveStudentCare(): Promise<void> {
+  if (!careStudent.value) return
+  careSaving.value = true
+  careError.value = ''
+  try {
+    await api.patch(`/api/sunday-school/${id}/student`, {
+      person: careStudent.value.id,
+      notes: careForm.value.notes.trim() || null,
+      away_status: careForm.value.away_status || null,
+      away_note: careForm.value.away_status
+        ? careForm.value.away_note.trim() || null
+        : null,
+    })
+    showStudentCare.value = false
+    await refresh()
+  } catch (cause) {
+    careError.value =
+      cause instanceof Error ? cause.message : 'Could not save the student note'
+  } finally {
+    careSaving.value = false
+  }
+}
+const awayGroups = computed(() => {
+  const rows = enrolledRows.value
+  return AWAY_KEYS.map((key) => ({
+    key,
+    label: AWAY_LABELS[key] ?? key,
+    students: rows.filter(
+      (student: SundaySchoolClassDetail['enrolled'][number]) =>
+        student.away_status === key,
+    ),
+  })).filter((group) => group.students.length > 0)
+})
 const {
   personOptions: parentPersonOptions,
   personPending: parentPersonPending,
@@ -508,6 +582,23 @@ function formatDate(value: string | null | undefined): string {
                     {{ student.display_name }}
                   </NuxtLink>
                   <p
+                    class="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400"
+                  >
+                    <UBadge
+                      v-if="student.away_status"
+                      color="warning"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      Temporary away ·
+                      {{ AWAY_LABELS[student.away_status] ?? student.away_status }}
+                    </UBadge>
+                    <span v-if="student.away_note">{{ student.away_note }}</span>
+                    <span v-if="student.notes" class="italic"
+                      >Note: {{ student.notes }}</span
+                    >
+                  </p>
+                  <p
                     v-if="classRow.level === 'elementary'"
                     class="mt-0.5 text-xs text-gray-500 dark:text-gray-400"
                   >
@@ -534,6 +625,14 @@ function formatDate(value: string | null | undefined): string {
                   class="flex shrink-0 items-center gap-2 text-xs text-gray-500 dark:text-gray-400"
                 >
                   {{ student.age != null ? `Age ${student.age}` : '' }}
+                  <UButton
+                    v-if="canEditStudentCare"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    label="Note / away"
+                    @click="openStudentCare(student)"
+                  />
                   <UButton
                     v-if="classRow.level === 'elementary' && canLinkGuardian"
                     size="xs"
@@ -643,6 +742,45 @@ function formatDate(value: string | null | undefined): string {
 
           <UCard>
             <template #header>
+              <h2 class="font-semibold">Temporary away</h2>
+            </template>
+            <p class="mb-3 text-xs text-gray-500 dark:text-gray-400">
+              Students marked temporarily away (in school, travelling, sick or other) are
+              listed by category and excluded from ordinary absences.
+            </p>
+            <div v-if="awayGroups.length > 0" class="grid gap-3 sm:grid-cols-2">
+              <div
+                v-for="group in awayGroups"
+                :key="group.key"
+                class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  {{ group.label }} ({{ group.students.length }})
+                </h3>
+                <ul class="mt-2 space-y-1 text-sm">
+                  <li
+                    v-for="student in group.students"
+                    :key="`${group.key}-${student.id}`"
+                    class="flex flex-wrap items-center justify-between gap-1"
+                  >
+                    <NuxtLink
+                      :to="`/people/${student.id}`"
+                      class="font-medium text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
+                    >
+                      {{ student.display_name }}
+                    </NuxtLink>
+                    <span v-if="student.away_note" class="text-xs text-gray-500">
+                      {{ student.away_note }}
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <p v-else class="text-sm text-gray-500">No students are temporarily away.</p>
+          </UCard>
+
+          <UCard>
+            <template #header>
               <h2 class="font-semibold">Attendance trend &amp; history</h2>
             </template>
             <div v-if="attendanceTrend.length > 0" class="mb-5">
@@ -667,6 +805,7 @@ function formatDate(value: string | null | undefined): string {
                     <th class="px-2 py-1.5 font-medium">Teacher</th>
                     <th class="px-2 py-1.5 font-medium">Assistant</th>
                     <th class="px-2 py-1.5 font-medium">Present</th>
+                    <th class="px-2 py-1.5 font-medium">Away</th>
                     <th class="px-2 py-1.5 font-medium">Absent</th>
                   </tr>
                 </thead>
@@ -683,6 +822,7 @@ function formatDate(value: string | null | undefined): string {
                     <td class="px-2 py-2">{{ row.teacher_name || '—' }}</td>
                     <td class="px-2 py-2">{{ row.assistant_name || '—' }}</td>
                     <td class="px-2 py-2 tabular-nums">{{ row.present_count }}</td>
+                    <td class="px-2 py-2 tabular-nums">{{ row.away_count ?? 0 }}</td>
                     <td class="px-2 py-2 tabular-nums">{{ row.absent_count }}</td>
                   </tr>
                 </tbody>
@@ -977,6 +1117,64 @@ function formatDate(value: string | null | undefined): string {
               :loading="savingClass"
               :disabled="!editLoaded"
               @click="saveClass"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="showStudentCare"
+        :title="`Note / temporary away — ${careStudent?.display_name ?? 'Student'}`"
+        :dismissible="false"
+      >
+        <template #body>
+          <UAlert
+            v-if="careError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not save the student note"
+            :description="careError"
+          />
+          <div class="space-y-3">
+            <UFormField label="Temporary away category">
+              <USelect
+                v-model="careForm.away_status"
+                :items="[
+                  { label: 'Not away (active)', value: '' },
+                  { label: 'In school', value: 'in_school' },
+                  { label: 'Travelling', value: 'travelling' },
+                  { label: 'Sick', value: 'sick' },
+                  { label: 'Other', value: 'other' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField v-if="careForm.away_status" label="Away note (optional)">
+              <UInput v-model="careForm.away_note" class="w-full" />
+            </UFormField>
+            <UFormField label="Student note">
+              <UTextarea v-model="careForm.notes" :rows="3" class="w-full" />
+            </UFormField>
+            <p class="text-xs text-gray-500">
+              Temporarily-away students are listed by category on the class page and do
+              not count as ordinary absent in registers.
+            </p>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showStudentCare = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save student"
+              :loading="careSaving"
+              @click="saveStudentCare"
             />
           </div>
         </template>

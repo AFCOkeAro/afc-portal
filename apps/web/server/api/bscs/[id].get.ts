@@ -8,6 +8,7 @@ import {
   scopeFilter,
   throwStoreUnavailable,
 } from '../../utils/portal'
+import { buildBscEngagement, type CentreEngagement } from '../../utils/centre-engagement'
 
 export interface BscDetail {
   id: string
@@ -27,6 +28,7 @@ export interface BscDetail {
   leader_name: string | null
   geo_lat: number | null
   geo_lng: number | null
+  engagement: CentreEngagement
 }
 
 /**
@@ -109,6 +111,19 @@ export default defineEventHandler(async (event): Promise<BscDetail> => {
     }
   }
 
+  const engagement = await buildBscEngagement(event, scope, {
+    bscId: id,
+    parentBranchId: branchId || null,
+  }).catch(() => ({
+    avgAttendance: null,
+    attendanceTotal: 0,
+    frequency: 0,
+    blessingsTotal: 0,
+    newcomersTotal: 0,
+    hasRecordedAttendance: false,
+    trend: [],
+  }))
+
   return {
     id: String(row.id),
     name: String(row.name),
@@ -127,5 +142,6 @@ export default defineEventHandler(async (event): Promise<BscDetail> => {
     leader_name: leaderName,
     geo_lat: typeof row.geo_lat === 'number' ? row.geo_lat : null,
     geo_lng: typeof row.geo_lng === 'number' ? row.geo_lng : null,
+    engagement,
   }
 })

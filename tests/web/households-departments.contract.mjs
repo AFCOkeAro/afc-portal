@@ -66,7 +66,10 @@ describe('schemas: household form and member-link validation', () => {
 
   it('validates the department link with the junction roles', () => {
     assert.match(department, /departmentMemberLinkSchema/)
-    assert.match(department, /'member',\s*'leader',\s*'assistant',\s*'treasurer',\s*'secretary'/)
+    assert.match(
+      department,
+      /'member',\s*'leader',\s*'assistant',\s*'treasurer',\s*'secretary'/,
+    )
     assert.match(department, /departmentMemberUnlinkSchema/)
   })
 
@@ -237,7 +240,7 @@ describe('UI: two-way links behind capabilities, no role names', () => {
     const profile = read('apps/web/pages/people/[id].vue')
     assert.match(profile, /households\/\$\{person\.household\}/)
     assert.match(profile, /person\.household_name/)
-    assert.match(profile, /departments\/\$\{membership\.id\}/)
+    assert.match(profile, /departments\/\$\{group\.id\}/)
     const detail = read('apps/web/pages/households/[id].vue')
     assert.match(detail, /people\/\$\{member\.id\}/)
     const dept = read('apps/web/pages/departments/[id].vue')
@@ -270,9 +273,7 @@ describe('household/department routes: unreadable store fails named, never bare 
   const householdPost = codeOf('apps/web/server/api/households/index.post.ts')
   const householdPatch = codeOf('apps/web/server/api/households/[id].patch.ts')
   const householdLink = codeOf('apps/web/server/api/households/[id]/members.post.ts')
-  const householdUnlink = codeOf(
-    'apps/web/server/api/households/[id]/members.delete.ts',
-  )
+  const householdUnlink = codeOf('apps/web/server/api/households/[id]/members.delete.ts')
   const deptList = codeOf('apps/web/server/api/departments/index.get.ts')
   const deptDetail = codeOf('apps/web/server/api/departments/[id].get.ts')
   const deptLink = codeOf('apps/web/server/api/departments/[id]/members.post.ts')
@@ -315,18 +316,12 @@ describe('household/department routes: unreadable store fails named, never bare 
 
   it('department list/detail wrap the 0020 register in the named store error', () => {
     assert.match(deptList, /throwStoreUnavailable\(error, 'department_store', '0020'\)/)
-    assert.match(
-      deptDetail,
-      /throwStoreUnavailable\(error, 'department_store', '0020'\)/,
-    )
+    assert.match(deptDetail, /throwStoreUnavailable\(error, 'department_store', '0020'\)/)
   })
 
   it('department link/unlink wrap the junction in the named store error', () => {
     assert.match(deptLink, /throwStoreUnavailable\(error, 'department_store', '0020'\)/)
-    assert.match(
-      deptUnlink,
-      /throwStoreUnavailable\(error, 'department_store', '0020'\)/,
-    )
+    assert.match(deptUnlink, /throwStoreUnavailable\(error, 'department_store', '0020'\)/)
     assert.match(deptUnlink, /not an active member of this department/)
   })
 
@@ -347,10 +342,7 @@ describe('household/department routes: unreadable store fails named, never bare 
   })
 
   it('household detail passes through only 4xx; 5xx maps to the named store error (AFC-654)', () => {
-    assert.match(
-      householdDetail,
-      /status >= 400 && status < 500\) throw error/,
-    )
+    assert.match(householdDetail, /status >= 400 && status < 500\) throw error/)
     assert.match(
       householdDetail,
       /throwStoreUnavailable\(error, 'household_store', '0020'\)/,

@@ -638,6 +638,210 @@ const growthLabel = computed(() => {
 })
 
 const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
+
+/* ---- Report year selector + profile switcher + inline centre editing ---- */
+const currentCalendarYear = new Date().getFullYear()
+const yearChoices = computed(() => {
+  const years = new Set<number>()
+  for (let y = currentCalendarYear; y >= 2020; y -= 1) years.add(y)
+  if (profile.value?.year) years.add(profile.value.year)
+  if (profile.value?.priorYear) years.add(profile.value.priorYear)
+  return [...years]
+    .sort((a, b) => b - a)
+    .map((y) => ({ label: String(y), value: String(y) }))
+})
+function pickYear(value: string): void {
+  year.value = Number(value)
+  timeTouched.value = false
+}
+
+type SwitchKind = 'area' | 'zone' | 'branch' | 'bsc' | 'conference'
+const switchKind = ref<SwitchKind>(
+  kind.value === 'area' ? 'area' : kind.value === 'zone' ? 'zone' : 'branch',
+)
+const switchTarget = ref('')
+const switchOptions = computed<Array<{ label: string; value: string }>>(() => {
+  const options = switchData.value
+  if (!options) return []
+  const list =
+    switchKind.value === 'area'
+      ? options.areas
+      : switchKind.value === 'zone'
+        ? options.zones
+        : switchKind.value === 'branch'
+          ? options.branches
+          : switchKind.value === 'bsc'
+            ? options.bscs
+            : options.centres
+  return list.map((row) => ({
+    label: row.name + (row.code ? ` (${row.code})` : ''),
+    value: row.id,
+  }))
+})
+watch(switchKind, () => {
+  switchTarget.value = ''
+})
+const { data: switchData } = await useAsyncData('profile-switcher-options', async () => {
+  const safe = async <T,>(path: string): Promise<T[]> => {
+    try {
+      const res = await api.get<T[] | { data: T[] }>(path)
+      return Array.isArray(res) ? res : (res.data ?? [])
+    } catch {
+      return []
+    }
+  }
+  const [areas, zones, branches, bscs, centres] = await Promise.all([
+    permissions.can(COLLECTIONS.areas, 'read')
+      ? safe<{ id: string; name: string; code?: string | null }>('/api/areas')
+      : Promise.resolve([]),
+    permissions.can(COLLECTIONS.zones, 'read')
+      ? safe<{ id: string; name: string; code?: string | null }>('/api/zones')
+      : Promise.resolve([]),
+    permissions.can(COLLECTIONS.branches, 'read')
+      ? safe<{ id: string; name: string; code?: string | null }>('/api/branches')
+      : Promise.resolve([]),
+    permissions.can(COLLECTIONS.bibleStudyCentres, 'read')
+      ? safe<{ id: string; name: string; code?: string | null }>('/api/bscs')
+      : Promise.resolve([]),
+    permissions.can(COLLECTIONS.conferenceCentres, 'read')
+      ? safe<{ id: string; name: string; code?: string | null }>(
+          '/api/conference-centres',
+        )
+      : Promise.resolve([]),
+  ])
+  return { areas, zones, branches, bscs, centres }
+})
+function goToSwitchedProfile(): void {
+  if (!switchTarget.value) return
+  const prefix =
+    switchKind.value === 'area'
+      ? '/areas'
+      : switchKind.value === 'zone'
+        ? '/zones'
+        : switchKind.value === 'branch'
+          ? '/branches'
+          : switchKind.value === 'bsc'
+            ? '/bscs'
+            : '/conference-centres'
+  void navigateTo(`${prefix}/${switchTarget.value}`)
+}
+
+const canEditCentres = computed(() =>
+  permissions.can(COLLECTIONS.conferenceCentres, 'update'),
+)
+const centreSort = ref<'name' | 'year_desc' | 'year_asc'>('name')
+const sortedConferenceCentres = computed(() => {
+  const list = [...(profile.value?.conferenceCentres ?? [])]
+  if (centreSort.value === 'year_desc') {
+    list.sort(
+      (a, b) =>
+        (b.yearStarted ?? 0) - (a.yearStarted ?? 0) || a.centre.localeCompare(b.centre),
+    )
+  } else if (centreSort.value === 'year_asc') {
+    list.sort(
+      (a, b) =>
+        (a.yearStarted ?? 0) - (b.yearStarted ?? 0) || a.centre.localeCompare(b.centre),
+    )
+  } else {
+    list.sort((a, b) => a.centre.localeCompare(b.centre))
+  }
+  return list
+})
+
+const showCentreEdit = ref(false)
+const centreEditSaving = ref(false)
+const centreEditError = ref('')
+const centreEditTarget = ref<HierarchyProfile['conferenceCentres'][number] | null>(null)
+const centreEditLeader = ref('')
+const centreEditAvs = ref('')
+const centreEditElem = ref('')
+const centreEditAddress = ref('')
+const centreEditLocation = ref('')
+const centreEditYear = ref<number | null>(null)
+const {
+  personOptions: centreLeaderOptions,
+  personPending: centreLeaderPending,
+  onPersonSearch: onCentreLeaderSearch,
+} = usePersonSearch()
+const {
+  personOptions: centreAvsOptions,
+  personPending: centreAvsPending,
+  onPersonSearch: onCentreAvsSearch,
+} = usePersonSearch()
+const {
+  personOptions: centreElemOptions,
+  personPending: centreElemPending,
+  onPersonSearch: onCentreElemSearch,
+} = usePersonSearch()
+function mergeCentrePerson(
+  options: Array<{ label: string; value: string }>,
+  personId: string | null,
+  personName: string | null,
+): Array<{ label: string; value: string }> {
+  const items = [...options]
+  if (personId && personName && !items.some((item) => item.value === personId)) {
+    items.unshift({ label: personName, value: personId })
+  }
+  return items
+}
+const centreLeaderItems = computed(() =>
+  mergeCentrePerson(
+    centreLeaderOptions.value,
+    centreEditTarget.value?.leaderId ?? null,
+    centreEditTarget.value?.leaderName ?? null,
+  ),
+)
+const centreAvsItems = computed(() =>
+  mergeCentrePerson(
+    centreAvsOptions.value,
+    centreEditTarget.value?.avsCoordinatorId ?? null,
+    centreEditTarget.value?.avsCoordinatorName ?? null,
+  ),
+)
+const centreElemItems = computed(() =>
+  mergeCentrePerson(
+    centreElemOptions.value,
+    centreEditTarget.value?.elementarySuperintendentId ?? null,
+    centreEditTarget.value?.elementarySuptName ?? null,
+  ),
+)
+function openCentreEdit(centre: HierarchyProfile['conferenceCentres'][number]): void {
+  centreEditTarget.value = centre
+  centreEditLeader.value = centre.leaderId ?? ''
+  centreEditAvs.value = centre.avsCoordinatorId ?? ''
+  centreEditElem.value = centre.elementarySuperintendentId ?? ''
+  centreEditAddress.value = centre.address ?? ''
+  centreEditLocation.value = centre.location ?? ''
+  centreEditYear.value = centre.yearStarted ?? null
+  centreEditError.value = ''
+  showCentreEdit.value = true
+}
+async function saveCentreEdit(): Promise<void> {
+  const centre = centreEditTarget.value
+  if (!centre) return
+  centreEditSaving.value = true
+  centreEditError.value = ''
+  try {
+    await api.patch(`/api/conference-centres/${centre.id}`, {
+      leader: centreEditLeader.value || null,
+      avs_coordinator: centreEditAvs.value || null,
+      elementary_superintendent: centreEditElem.value || null,
+      address: centreEditAddress.value.trim() || null,
+      location: centreEditLocation.value.trim() || null,
+      year_started:
+        centreEditYear.value == null || Number.isNaN(Number(centreEditYear.value))
+          ? null
+          : Number(centreEditYear.value),
+    })
+    showCentreEdit.value = false
+    await refreshProfile()
+  } catch (cause) {
+    centreEditError.value =
+      cause instanceof Error ? cause.message : 'Could not update the conference centre'
+  } finally {
+    centreEditSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -721,6 +925,15 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
               >
                 {{ formatInt(profile.overview.newcomers) }} newcomers in
                 {{ profile.year }}
+              </span>
+              <span
+                class="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold ring-1 ring-white/20"
+              >
+                {{
+                  profile.attendance.devotionalAvg === null
+                    ? 'No devotional attendance'
+                    : `${formatInt(profile.attendance.devotionalAvg)} avg devotional`
+                }}
               </span>
             </div>
           </div>
@@ -1052,7 +1265,53 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         </p>
       </UCard>
 
+      <UCard class="mt-4 print:hidden">
+        <template #header>
+          <h3 class="font-semibold">Switch profile</h3>
+        </template>
+        <div class="flex flex-wrap items-end gap-3">
+          <UFormField label="Profile type" class="w-44">
+            <USelect
+              v-model="switchKind"
+              :items="[
+                { label: 'Area', value: 'area' },
+                { label: 'Zone', value: 'zone' },
+                { label: 'Branch', value: 'branch' },
+                { label: 'Bible Study Centre', value: 'bsc' },
+                { label: 'Conference Centre', value: 'conference' },
+              ]"
+              class="w-full"
+              aria-label="Profile type"
+            />
+          </UFormField>
+          <UFormField label="Open profile" class="min-w-64 flex-1">
+            <USelect
+              v-model="switchTarget"
+              :items="switchOptions"
+              placeholder="Choose…"
+              class="w-full"
+              aria-label="Choose profile to open"
+            />
+          </UFormField>
+          <UButton
+            icon="i-lucide-arrow-right"
+            label="Open"
+            :disabled="!switchTarget"
+            @click="goToSwitchedProfile"
+          />
+        </div>
+      </UCard>
+
       <div class="mt-2 flex flex-wrap items-end gap-3">
+        <UFormField label="Report year" class="w-36">
+          <USelect
+            :items="yearChoices"
+            :model-value="String(profile.year)"
+            class="w-full"
+            aria-label="Report year"
+            @update:model-value="pickYear(String($event))"
+          />
+        </UFormField>
         <UFormField label="Compare with" class="w-56">
           <USelect
             :items="compareOptions"
@@ -1076,7 +1335,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
           >
             Overview
           </h3>
@@ -1120,7 +1379,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
           >
             {{
               profile.kind === 'zone'
@@ -1213,7 +1472,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
           >
             Blessings
           </h3>
@@ -1237,7 +1496,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
           >
             Workers
           </h3>
@@ -1277,7 +1536,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
           >
             Outreach
           </h3>
@@ -1314,7 +1573,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
           >
             Tithe &amp; offering {{ profile.year }}
           </h3>
@@ -1345,7 +1604,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
           >
             Events
           </h3>
@@ -1401,7 +1660,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         class="mt-8"
       >
         <h3
-          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
         >
           Branches details
         </h3>
@@ -1483,11 +1742,25 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
 
       <!-- Conference centres (zone/area) -->
       <section v-if="profile.conferenceCentres.length > 0" class="mt-8">
-        <h3
-          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
-        >
-          Conference centres
-        </h3>
+        <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
+          <h3
+            class="border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
+          >
+            Conference centres
+          </h3>
+          <UFormField label="Sort by" class="w-48 print:hidden">
+            <USelect
+              v-model="centreSort"
+              :items="[
+                { label: 'Name', value: 'name' },
+                { label: 'Year started (newest)', value: 'year_desc' },
+                { label: 'Year started (oldest)', value: 'year_asc' },
+              ]"
+              class="w-full"
+              aria-label="Sort conference centres"
+            />
+          </UFormField>
+        </div>
         <div class="overflow-x-auto rounded-lg border">
           <table class="min-w-full text-sm">
             <thead class="bg-afc-800 dark:bg-afc-900">
@@ -1500,10 +1773,13 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
                 <th class="px-3 py-2 font-semibold">Started</th>
                 <th class="px-3 py-2 font-semibold">Address</th>
                 <th class="px-3 py-2 font-semibold">Avg attendance</th>
+                <th v-if="canEditCentres" class="px-3 py-2 font-semibold print:hidden">
+                  Edit
+                </th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-              <tr v-for="c in profile.conferenceCentres" :key="c.id">
+              <tr v-for="c in sortedConferenceCentres" :key="c.id">
                 <td class="px-3 py-2 font-medium">
                   <NuxtLink
                     :to="`/conference-centres/${c.id}`"
@@ -1519,7 +1795,21 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
                 <td class="px-3 py-2 tabular-nums">{{ c.yearStarted ?? '—' }}</td>
                 <td class="px-3 py-2">{{ c.address ?? '—' }}</td>
                 <td class="px-3 py-2 text-center tabular-nums">
-                  {{ c.avgAttendance === null ? '—' : formatInt(c.avgAttendance) }}
+                  {{
+                    c.avgAttendance === null
+                      ? 'No recorded attendance yet'
+                      : formatInt(c.avgAttendance)
+                  }}
+                </td>
+                <td v-if="canEditCentres" class="px-3 py-2 print:hidden">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    @click="openCentreEdit(c)"
+                  />
                 </td>
               </tr>
             </tbody>
@@ -1530,7 +1820,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
       <!-- AVS details -->
       <section v-if="profile.avs.perBranch.length > 0" class="mt-8">
         <h3
-          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
         >
           AVS details
         </h3>
@@ -1568,7 +1858,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         class="mt-8"
       >
         <h3
-          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
         >
           Workers by branch
         </h3>
@@ -1608,7 +1898,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         class="mt-8"
       >
         <h3
-          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
         >
           Blessings breakdown
         </h3>
@@ -1697,7 +1987,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
         class="mt-8"
       >
         <h3
-          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
         >
           Leadership covering this
           {{
@@ -1752,7 +2042,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
           >
             History
           </h3>
@@ -1773,7 +2063,7 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
           class="rounded-xl border border-afc-100 bg-white p-5 shadow-sm dark:border-afc-900 dark:bg-gray-900"
         >
           <h3
-            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-white"
+            class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
           >
             Timeline
           </h3>
@@ -2097,6 +2387,85 @@ const quarterLabels = ['Q1', 'Q2', 'Q3', 'Q4']
               variant="ghost"
               label="Close"
               @click="showManageRoles = false"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="showCentreEdit"
+        :title="`Edit ${centreEditTarget?.centre ?? 'conference centre'}`"
+        :dismissible="false"
+      >
+        <template #body>
+          <UAlert
+            v-if="centreEditError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not update the conference centre"
+            :description="centreEditError"
+          />
+          <div class="grid gap-3">
+            <UFormField label="Centre leader">
+              <EntitySelect
+                v-model="centreEditLeader"
+                :items="centreLeaderItems"
+                server-search
+                :loading="centreLeaderPending"
+                placeholder="Search person…"
+                class="w-full"
+                @update:search-term="onCentreLeaderSearch"
+              />
+            </UFormField>
+            <UFormField label="AVS coordinator">
+              <EntitySelect
+                v-model="centreEditAvs"
+                :items="centreAvsItems"
+                server-search
+                :loading="centreAvsPending"
+                placeholder="Search person…"
+                class="w-full"
+                @update:search-term="onCentreAvsSearch"
+              />
+            </UFormField>
+            <UFormField label="Elementary superintendent">
+              <EntitySelect
+                v-model="centreEditElem"
+                :items="centreElemItems"
+                server-search
+                :loading="centreElemPending"
+                placeholder="Search person…"
+                class="w-full"
+                @update:search-term="onCentreElemSearch"
+              />
+            </UFormField>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <UFormField label="Year started">
+                <UInput v-model.number="centreEditYear" type="number" class="w-full" />
+              </UFormField>
+              <UFormField label="Address">
+                <UInput v-model="centreEditAddress" class="w-full" />
+              </UFormField>
+            </div>
+            <UFormField label="Notes">
+              <UTextarea v-model="centreEditLocation" :rows="3" class="w-full" />
+            </UFormField>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showCentreEdit = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save centre"
+              :loading="centreEditSaving"
+              @click="saveCentreEdit"
             />
           </div>
         </template>
