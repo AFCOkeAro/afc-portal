@@ -64,6 +64,23 @@ export const sundaySchoolEnrolSchema = z.object({
   person: uuidSchema,
 })
 
+export const SUNDAY_SCHOOL_AWAY_STATUSES = [
+  'in_school',
+  'travelling',
+  'sick',
+  'other',
+] as const
+export type SundaySchoolAwayStatus = (typeof SUNDAY_SCHOOL_AWAY_STATUSES)[number]
+
+/** Class student care: free-form note + temporary-away category (Dec 2026). */
+export const sundaySchoolStudentCareSchema = z.object({
+  person: uuidSchema,
+  notes: z.string().trim().max(1000).nullable().optional(),
+  away_status: z.enum(SUNDAY_SCHOOL_AWAY_STATUSES).nullable().optional(),
+  away_note: z.string().trim().max(500).nullable().optional(),
+})
+export type SundaySchoolStudentCare = z.infer<typeof sundaySchoolStudentCareSchema>
+
 export const sundaySchoolRegisterCreateSchema = z.object({
   class: uuidSchema,
   service_date: z

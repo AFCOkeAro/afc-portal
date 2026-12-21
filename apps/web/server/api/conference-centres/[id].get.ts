@@ -9,6 +9,10 @@ import {
   throwStoreUnavailable,
   zoneScopeFilter,
 } from '../../utils/portal'
+import {
+  buildConferenceCentreEngagement,
+  type CentreEngagement,
+} from '../../utils/centre-engagement'
 
 export interface ConferenceCentreDetail {
   id: string
@@ -30,6 +34,7 @@ export interface ConferenceCentreDetail {
   elementary_superintendent_name: string | null
   geo_lat: number | null
   geo_lng: number | null
+  engagement: CentreEngagement
 }
 
 /**
@@ -188,6 +193,44 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreDetail>
       ? String(row.elementary_superintendent)
       : null
 
+  let centreBranchIds: string[] = branchId ? [branchId] : []
+  try {
+    const sameCentre = await listItems<{ branch: string | null }>(
+      event,
+      scope,
+      'conference_centres',
+      {
+        filter: mergeFilters(scopeFilter(scope), {
+          name: { _eq: String(row.name) },
+          status: { _eq: 'active' },
+        }),
+        fields: ['branch'],
+        limit: -1,
+      },
+    )
+    centreBranchIds = [
+      ...new Set([
+        ...centreBranchIds,
+        ...sameCentre.data
+          .map((entry) => (entry.branch ? String(entry.branch) : ''))
+          .filter(Boolean),
+      ]),
+    ]
+  } catch {
+    // Keep the single-row branch fallback.
+  }
+  const engagement = await buildConferenceCentreEngagement(event, scope, {
+    branchIds: centreBranchIds,
+  }).catch(() => ({
+    avgAttendance: null,
+    attendanceTotal: 0,
+    frequency: 0,
+    blessingsTotal: 0,
+    newcomersTotal: 0,
+    hasRecordedAttendance: false,
+    trend: [],
+  }))
+
   return {
     id: String(row.id),
     name: String(row.name),
@@ -210,5 +253,6 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreDetail>
       : null,
     geo_lat: typeof row.geo_lat === 'number' ? row.geo_lat : null,
     geo_lng: typeof row.geo_lng === 'number' ? row.geo_lng : null,
+    engagement,
   }
 })

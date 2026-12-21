@@ -819,6 +819,7 @@ export const calendarQuerySchema = listQuerySchema.extend({
       'service',
       'event',
       'programme',
+      'reminder',
       'celebration',
       'birthday',
       'anniversary',

@@ -894,8 +894,8 @@ describe('Telegram report mode, reminder idempotency and mini app hardening', ()
     assert.match(cron, /daily_reminder_deliveries/)
     assert.match(cron, /const delivered = new Set/)
     assert.match(cron, /already_sent_today/)
-    assert.match(cron, /const key = `\$\{reminder\.branchId\}:\$\{reminder\.kind\}`/)
-    assert.match(cron, /item_key: reminder\.kind/)
+    assert.match(cron, /reminder\.itemKey \?\? reminder\.kind/)
+    assert.match(cron, /item_key: reminder\.itemKey \?\? reminder\.kind/)
   })
 
   it('submission copies fall back to email when Telegram chat is missing', () => {

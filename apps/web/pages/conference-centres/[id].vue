@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { COLLECTIONS } from '@afc/shared'
 import type { ConferenceCentreDetail } from '~/server/api/conference-centres/[id].get'
+import type { CentreEngagement, CentreTrendPoint } from '~/server/utils/centre-engagement'
+import { formatInt } from '~/utils/format'
 
 /**
  * Conference Centre profile from /api/conference-centres/:id. Fail-closed
@@ -24,6 +26,29 @@ const {
 )
 
 const canEdit = computed(() => permissions.can(COLLECTIONS.conferenceCentres, 'update'))
+const engagement = computed<CentreEngagement | null>(() => data.value?.engagement ?? null)
+const trend = computed<CentreTrendPoint[]>(() => engagement.value?.trend ?? [])
+const trendLabels = computed(() =>
+  trend.value.map((point: CentreTrendPoint) => point.label),
+)
+const attendanceTrend = computed(() =>
+  trend.value.map((point: CentreTrendPoint) => point.attendance),
+)
+const blessingTrend = computed(() =>
+  trend.value.map((point: CentreTrendPoint) => point.blessings),
+)
+const newcomerTrend = computed(() =>
+  trend.value.map((point: CentreTrendPoint) => point.newcomers),
+)
+const hasAttendanceTrend = computed(() =>
+  attendanceTrend.value.some((value: number) => value > 0),
+)
+const hasBlessingTrend = computed(() =>
+  blessingTrend.value.some((value: number) => value > 0),
+)
+const hasNewcomerTrend = computed(() =>
+  newcomerTrend.value.some((value: number) => value > 0),
+)
 const showEdit = ref(false)
 const editSaving = ref(false)
 const editError = ref('')
@@ -173,6 +198,44 @@ async function saveEdit(): Promise<void> {
         </template>
       </PageHeader>
 
+      <div v-if="engagement" class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <UCard>
+          <p class="text-xs uppercase tracking-wide text-gray-500">
+            Average conference attendance
+          </p>
+          <p class="mt-1 text-xl font-semibold tabular-nums">
+            {{
+              engagement.hasRecordedAttendance && engagement.avgAttendance !== null
+                ? formatInt(engagement.avgAttendance)
+                : 'No recorded attendance yet'
+            }}
+          </p>
+          <p class="text-xs text-gray-500">
+            {{ engagement.frequency }} recorded session{{
+              engagement.frequency === 1 ? '' : 's'
+            }}
+          </p>
+        </UCard>
+        <UCard>
+          <p class="text-xs uppercase tracking-wide text-gray-500">Blessings</p>
+          <p class="mt-1 text-xl font-semibold tabular-nums">
+            {{ formatInt(engagement.blessingsTotal) }}
+          </p>
+        </UCard>
+        <UCard>
+          <p class="text-xs uppercase tracking-wide text-gray-500">Newcomers</p>
+          <p class="mt-1 text-xl font-semibold tabular-nums">
+            {{ formatInt(engagement.newcomersTotal) }}
+          </p>
+        </UCard>
+        <UCard>
+          <p class="text-xs uppercase tracking-wide text-gray-500">Attendance total</p>
+          <p class="mt-1 text-xl font-semibold tabular-nums">
+            {{ formatInt(engagement.attendanceTotal) }}
+          </p>
+        </UCard>
+      </div>
+
       <div class="mt-4 grid gap-4 lg:grid-cols-2">
         <UCard>
           <template #header><h2 class="font-semibold">Overview</h2></template>
@@ -251,6 +314,53 @@ async function saveEdit(): Promise<void> {
           </p>
         </UCard>
       </div>
+
+      <UCard v-if="engagement" class="mt-4">
+        <template #header>
+          <h2 class="font-semibold">Attendance, blessings &amp; newcomers trend</h2>
+          <p class="text-xs text-gray-500">
+            Monthly totals over the last 12 data months for this conference centre.
+          </p>
+        </template>
+        <div class="grid gap-4 lg:grid-cols-3">
+          <div>
+            <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Attendance
+            </h3>
+            <TrendChart
+              v-if="hasAttendanceTrend"
+              :labels="trendLabels"
+              :series="[{ label: 'Attendance', values: attendanceTrend, accent: 'blue' }]"
+              :height="160"
+            />
+            <p v-else class="text-sm text-gray-500">No recorded attendance yet.</p>
+          </div>
+          <div>
+            <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Blessings
+            </h3>
+            <TrendChart
+              v-if="hasBlessingTrend"
+              :labels="trendLabels"
+              :series="[{ label: 'Blessings', values: blessingTrend, accent: 'green' }]"
+              :height="160"
+            />
+            <p v-else class="text-sm text-gray-500">No blessings recorded yet.</p>
+          </div>
+          <div>
+            <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Newcomers
+            </h3>
+            <TrendChart
+              v-if="hasNewcomerTrend"
+              :labels="trendLabels"
+              :series="[{ label: 'Newcomers', values: newcomerTrend, accent: 'amber' }]"
+              :height="160"
+            />
+            <p v-else class="text-sm text-gray-500">No newcomers recorded yet.</p>
+          </div>
+        </div>
+      </UCard>
 
       <UModal
         v-model:open="showEdit"

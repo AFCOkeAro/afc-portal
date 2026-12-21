@@ -1,4 +1,8 @@
-import { calendarQuerySchema, combineCalendarFeed } from '@afc/shared'
+import {
+  calendarQuerySchema,
+  combineCalendarFeed,
+  projectReminderOccurrences,
+} from '@afc/shared'
 import type { CalendarItem } from '@afc/shared'
 import { getPortalScope, eventScopeFilter, scopeFilter } from '../../utils/portal'
 import { logScopedQuery, tryListDomain } from '../../utils/office'
@@ -7,6 +11,12 @@ import {
   collectWeddingAnniversaryItems,
   recurringDates,
 } from '../../utils/people-celebrations'
+import {
+  loadCalendarReminderExceptions,
+  loadCalendarReminderRows,
+  reminderAppliesToScope,
+  reminderScopeIndex,
+} from '../../utils/calendar-reminders'
 
 /**
  * Map one-off celebration rows to feed items, splitting the register type
@@ -135,10 +145,78 @@ export default defineEventHandler(async (event) => {
   const from = filters.date_from ?? `${today.slice(0, 7)}-01`
   const to = filters.date_to ?? `${today.slice(0, 7)}-31`
 
-  const [birthdayItems, anniversaryItems] = await Promise.all([
+  const [
+    birthdayItems,
+    anniversaryItems,
+    reminderRows,
+    reminderExceptions,
+    reminderIndex,
+  ] = await Promise.all([
     collectBirthdayItems(event, scope, from, to),
     collectWeddingAnniversaryItems(event, scope, from, to),
+    loadCalendarReminderRows(event),
+    loadCalendarReminderExceptions(event),
+    reminderScopeIndex(event, scope),
   ])
+  const visibleReminders = reminderRows.filter((row) =>
+    reminderAppliesToScope(row, reminderIndex),
+  )
+  const reminderIds = new Set(visibleReminders.map((row) => String(row.id)))
+  const exceptionsByReminder = new Map<
+    string,
+    Array<{
+      occurrence_date: string
+      action: 'moved' | 'cancelled'
+      moved_to: string | null
+      note: string | null
+    }>
+  >()
+  for (const exception of reminderExceptions) {
+    if (!reminderIds.has(String(exception.reminder))) continue
+    const list = exceptionsByReminder.get(String(exception.reminder)) ?? []
+    list.push({
+      occurrence_date: exception.occurrence_date,
+      action: exception.action,
+      moved_to: exception.moved_to,
+      note: exception.note,
+    })
+    exceptionsByReminder.set(String(exception.reminder), list)
+  }
+  const reminderItems: CalendarItem[] = []
+  for (const row of visibleReminders) {
+    const occurrences = projectReminderOccurrences(
+      {
+        id: String(row.id),
+        title: row.title,
+        start_date: row.start_date,
+        end_date: row.end_date,
+        recurrence: row.recurrence,
+        interval_count: row.interval_count,
+        weekday: row.weekday,
+        day_of_month: row.day_of_month,
+        nth: row.nth,
+        month: row.month,
+        is_active: row.is_active,
+        paused_from: row.paused_from,
+        paused_until: row.paused_until,
+      },
+      exceptionsByReminder.get(String(row.id)) ?? [],
+      from,
+      to,
+    )
+    for (const occurrence of occurrences) {
+      reminderItems.push({
+        id: `${String(row.id)}@${occurrence.original_date}${occurrence.moved ? `>${occurrence.date}` : ''}`,
+        item_type: 'reminder',
+        title: String(row.title),
+        date: occurrence.date,
+        starts_at: null,
+        branch: row.branch ? String(row.branch) : null,
+        zone: row.zone ? String(row.zone) : null,
+        href: null,
+      })
+    }
+  }
 
   const dated: CalendarItem[] = []
   const undated: CalendarItem[] = []
@@ -223,6 +301,7 @@ export default defineEventHandler(async (event) => {
         href: `/services/${String(row.id)}`,
       })),
       event: events.flatMap((row) => eventCalendarItems(row)),
+      reminder: reminderItems,
       celebration: [...undated, ...dated].filter(
         (item) => item.item_type === 'celebration',
       ),

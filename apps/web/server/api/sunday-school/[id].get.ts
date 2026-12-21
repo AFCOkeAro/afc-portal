@@ -36,6 +36,17 @@ const SESSION_FIELDS = [
   'headcount_total',
 ]
 
+type AwayStatus = 'in_school' | 'travelling' | 'sick' | 'other'
+
+function normalizeAwayStatus(value: string | null): AwayStatus | null {
+  return value === 'in_school' ||
+    value === 'travelling' ||
+    value === 'sick' ||
+    value === 'other'
+    ? value
+    : null
+}
+
 export interface SundaySchoolClassDetail extends SundaySchoolClass {
   branch_name: string | null
   teacher_name: string | null
@@ -49,6 +60,7 @@ export interface SundaySchoolClassDetail extends SundaySchoolClass {
     assistant_name: string | null
     present_count: number
     absent_count: number
+    away_count: number
     total_count: number
   }>
   anniversariesByMonth: number[]
@@ -66,6 +78,9 @@ export interface SundaySchoolClassDetail extends SundaySchoolClass {
     guardian_name: string | null
     guardian_phone: string | null
     has_parent_in_church: boolean
+    notes: string | null
+    away_status: 'in_school' | 'travelling' | 'sick' | 'other' | null
+    away_note: string | null
   }>
   /** Five most recent sunday_school sessions for the class branch (events rail). */
   sessions: Array<{
@@ -184,15 +199,27 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
   // guardian links (elementary parent visibility) and class month counts.
   const enrolled: SundaySchoolClassDetail['enrolled'] = []
   try {
-    const enrolments = await listItems<{ person: string | null }>(
-      event,
-      scope,
-      'sunday_school_enrolments',
-      {
-        filter: mergeFilters({ class: { _eq: id } }, scopeFilter(scope)),
-        fields: ['person'],
-        limit: -1,
-      },
+    const enrolments = await listItems<{
+      person: string | null
+      notes: string | null
+      away_status: string | null
+      away_note: string | null
+    }>(event, scope, 'sunday_school_enrolments', {
+      filter: mergeFilters({ class: { _eq: id } }, scopeFilter(scope)),
+      fields: ['person', 'notes', 'away_status', 'away_note'],
+      limit: -1,
+    })
+    const careByPerson = new Map(
+      enrolments.data
+        .filter((r) => typeof r.person === 'string' && r.person.length > 0)
+        .map((r) => [
+          String(r.person),
+          {
+            notes: r.notes ?? null,
+            away_status: normalizeAwayStatus(r.away_status),
+            away_note: r.away_note ?? null,
+          },
+        ]),
     )
     const enrolledIds = enrolments.data
       .map((r) => r.person)
@@ -290,6 +317,7 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
             day: anniv.day,
           })
         }
+        const care = careByPerson.get(personId)
         enrolled.push({
           id: personId,
           display_name: displayName,
@@ -300,6 +328,9 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
           guardian_name: guardian?.name ?? null,
           guardian_phone: guardian?.phone ?? null,
           has_parent_in_church: guardian?.attending === true,
+          notes: care?.notes ?? null,
+          away_status: care?.away_status ?? null,
+          away_note: care?.away_note ?? null,
         })
       }
     }
@@ -358,31 +389,44 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
     }
     totalTeachersYear = staffIds.length
     const registerIds = yearRegisters.map((reg) => String(reg.id))
-    const presentByRegister = new Map<string, number>()
+    const presentByRegister = new Map<string, Set<string>>()
     if (registerIds.length > 0) {
-      const marks = await listItems<{ register: string | null; present: boolean | null }>(
-        event,
-        scope,
-        'sunday_school_attendance',
-        {
-          filter: { register: { _in: registerIds } },
-          fields: ['id', 'register', 'present'],
-          limit: -1,
-        },
-      ).catch(() => ({
-        data: [] as Array<{ register: string | null; present: boolean | null }>,
+      const marks = await listItems<{
+        register: string | null
+        person: string | null
+        present: boolean | null
+      }>(event, scope, 'sunday_school_attendance', {
+        filter: { register: { _in: registerIds } },
+        fields: ['id', 'register', 'person', 'present'],
+        limit: -1,
+      }).catch(() => ({
+        data: [] as Array<{
+          register: string | null
+          person: string | null
+          present: boolean | null
+        }>,
       }))
       for (const mark of marks.data) {
-        if (mark.present === false || !mark.register) continue
-        presentByRegister.set(
-          String(mark.register),
-          (presentByRegister.get(String(mark.register)) ?? 0) + 1,
-        )
+        if (mark.present === false || !mark.register || !mark.person) continue
+        const key = String(mark.register)
+        const set = presentByRegister.get(key) ?? new Set<string>()
+        set.add(String(mark.person))
+        presentByRegister.set(key, set)
       }
     }
+    const awayIds = new Set(
+      enrolled.filter((student) => student.away_status).map((student) => student.id),
+    )
     for (const reg of yearRegisters) {
       const regId = String(reg.id)
-      const presentCount = presentByRegister.get(regId) ?? 0
+      const presentSet = presentByRegister.get(regId) ?? new Set<string>()
+      const presentCount = presentSet.size
+      const awayCount = enrolled.filter(
+        (student) => awayIds.has(student.id) && !presentSet.has(student.id),
+      ).length
+      const absentCount = enrolled.filter(
+        (student) => !awayIds.has(student.id) && !presentSet.has(student.id),
+      ).length
       attendanceHistory.push({
         id: regId,
         service_date: String(reg.service_date ?? ''),
@@ -393,7 +437,8 @@ export default defineEventHandler(async (event): Promise<SundaySchoolClassDetail
           ? (staffNames.get(String(reg.teacher_assistant_person)) ?? null)
           : null,
         present_count: presentCount,
-        absent_count: Math.max(0, enrolled.length - presentCount),
+        absent_count: absentCount,
+        away_count: awayCount,
         total_count: enrolled.length,
       })
     }

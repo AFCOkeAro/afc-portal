@@ -74,8 +74,11 @@ export interface ProfileConferenceCentre {
   id: string
   centre: string
   branches: string[]
+  leaderId: string | null
   leaderName: string | null
+  avsCoordinatorId: string | null
   avsCoordinatorName: string | null
+  elementarySuperintendentId: string | null
   elementarySuptName: string | null
   yearStarted: number | null
   address: string | null
@@ -148,6 +151,7 @@ export interface HierarchyProfile {
     growthPct: number | null
     lastSunday: number | null
     frequency: number
+    devotionalAvg: number | null
     quarters: number[]
     priorQuarters: number[]
     compareAvg: number | null
@@ -224,9 +228,13 @@ const UNITS: Array<{
 ]
 
 interface SessionRow {
+  id?: string
   session_date: string
   headcount_total: number | null
   branch: string | null
+  session_type?: string | null
+  sheet_service_key?: string | null
+  session_name?: string | null
 }
 
 interface BlessingRow {
@@ -555,27 +563,40 @@ export async function buildHierarchyProfile(
   if (!requestedWindow) {
     try {
       // Data-bearing = a headcount was actually recorded: December sessions
-      // with zero/null headcounts must not pin the report year.
-      const latest = await listItems<{ session_date: string }>(
-        event,
-        scope,
-        'attendance_sessions',
-        {
+      // with zero/null headcounts must not pin the report year. Newcomers in
+      // the visitors register count as data too, so a year that has visitor
+      // records is not hidden behind an older attendance-only default.
+      const [latest, latestVisitor] = await Promise.all([
+        listItems<{ session_date: string }>(event, scope, 'attendance_sessions', {
           filter: { headcount_total: { _gt: 0 } },
           fields: ['session_date'],
           sort: '-session_date',
           limit: 1,
-        },
-      )
+        }),
+        listItems<{ visit_date: string }>(event, scope, 'visitors', {
+          filter: { visit_date: { _nnull: true } },
+          fields: ['visit_date'],
+          sort: '-visit_date',
+          limit: 1,
+        }).catch(() => ({ data: [] as Array<{ visit_date: string }> })),
+      ])
       const latestDate = latest.data[0]?.session_date
-      const latestYear = latestDate ? Number(latestDate.slice(0, 4)) : NaN
+      const latestAttendanceYear = latestDate ? Number(latestDate.slice(0, 4)) : NaN
+      const latestVisitorDate = latestVisitor.data[0]?.visit_date
+      const latestVisitorYear = latestVisitorDate
+        ? Number(String(latestVisitorDate).slice(0, 4))
+        : NaN
+      const latestYear = Math.max(
+        Number.isFinite(latestAttendanceYear) ? latestAttendanceYear : 0,
+        Number.isFinite(latestVisitorYear) ? latestVisitorYear : 0,
+      )
       // Imported history (2024-2025) lives outside the current year: without
       // this snap the profile opens onto a zero year and reads as empty.
       if (
         requestedYear === undefined &&
         Number.isFinite(latestYear) &&
-        latestYear < year &&
-        latestYear >= 2024
+        latestYear >= 2024 &&
+        latestYear <= year
       ) {
         year = latestYear
       }
@@ -625,7 +646,7 @@ export async function buildHierarchyProfile(
   try {
     sessions = await readAll<SessionRow>(event, scope, 'attendance_sessions', {
       filter: sessionFilter,
-      fields: ['session_date', 'headcount_total', 'branch'],
+      fields: ['id', 'session_date', 'headcount_total', 'branch', 'session_type'],
       sort: '-session_date',
     })
   } catch {
@@ -683,6 +704,42 @@ export async function buildHierarchyProfile(
   const lastSunday = scopeSessions
     .filter((s) => Number(s.headcount_total ?? 0) > 0)
     .sort((a, b) => b.session_date.localeCompare(a.session_date))[0]
+  const devotionalSessions = scopeSessions.filter(
+    (s) => String(s.session_type ?? '') === 'devotional',
+  )
+  const devotionalWindow = sumWindow(devotionalSessions, windowFrom, windowTo)
+  const devotionalAvg =
+    devotionalWindow.frequency > 0
+      ? Math.round(devotionalWindow.total / devotionalWindow.frequency)
+      : null
+
+  // Conference-centre attendance is its own sheet kind (0188): Prayer / AVS /
+  // Conference sessions live on attendance_sessions with
+  // session_type='conference_centre'. The centre average uses the Conference
+  // service rows, never the branch's ordinary Sunday attendance.
+  let conferenceSessions: SessionRow[]
+  try {
+    conferenceSessions = await readAll<SessionRow>(event, scope, 'attendance_sessions', {
+      filter: {
+        _and: [
+          { session_type: { _eq: 'conference_centre' } },
+          { session_date: { _gte: fetchFrom } },
+          ...(kind === 'branch' ? [{ branch: { _in: branchIds } }] : []),
+        ],
+      },
+      fields: [
+        'id',
+        'session_date',
+        'headcount_total',
+        'branch',
+        'session_type',
+        'sheet_service_key',
+        'session_name',
+      ],
+    })
+  } catch {
+    conferenceSessions = []
+  }
 
   // ---- blessings (chunked) ----
   let blessings: BlessingRow[] = []
@@ -796,9 +853,9 @@ export async function buildHierarchyProfile(
     }
   }
 
-  // ---- visitors (newcomers) ----
-  let newcomers = 0
-  const newcomersByBranch = new Map<string, number>()
+  // ---- newcomers: visitors register + attendance-sheet newcomer counts ----
+  const visitorsByBranch = new Map<string, number>()
+  const attendanceNewcomersByBranch = new Map<string, number>()
   try {
     const visitors = await readAll<{ branch: string | null; visit_date: string }>(
       event,
@@ -811,12 +868,57 @@ export async function buildHierarchyProfile(
     )
     for (const v of visitors) {
       if (!v.branch || !branchSet.has(String(v.branch))) continue
-      newcomers += 1
       const key = String(v.branch)
-      newcomersByBranch.set(key, (newcomersByBranch.get(key) ?? 0) + 1)
+      visitorsByBranch.set(key, (visitorsByBranch.get(key) ?? 0) + 1)
     }
   } catch {
     warnings.push({ section: 'newcomers', code: 'visitors_unavailable' })
+  }
+  try {
+    const windowSessions = scopeSessions.filter(
+      (s) => s.id && inWindow(s.session_date, windowFrom, windowTo),
+    )
+    const sessionBranch = new Map(
+      windowSessions.map((s) => [String(s.id), s.branch ? String(s.branch) : '']),
+    )
+    const ids = windowSessions.map((s) => String(s.id))
+    if (ids.length > 0) {
+      const counts = await readAll<{
+        session: string | null
+        count: number | null
+      }>(event, scope, 'attendance_counts', {
+        filter: {
+          _and: [{ session: { _in: ids } }, { category: { _eq: 'newcomers' } }],
+        },
+        fields: ['session', 'count'],
+      })
+      for (const row of counts) {
+        if (!row.session) continue
+        const branchId = sessionBranch.get(String(row.session)) ?? ''
+        if (!branchId || !branchSet.has(branchId)) continue
+        const amount = Number(row.count ?? 0)
+        if (amount <= 0) continue
+        attendanceNewcomersByBranch.set(
+          branchId,
+          (attendanceNewcomersByBranch.get(branchId) ?? 0) + amount,
+        )
+      }
+    }
+  } catch {
+    // Attendance newcomer counts are a best-effort enrichment of the visitors
+    // register; the register count still stands on its own.
+  }
+  const newcomersByBranch = new Map<string, number>()
+  let newcomers = 0
+  for (const branchId of branchSet) {
+    const count = Math.max(
+      visitorsByBranch.get(branchId) ?? 0,
+      attendanceNewcomersByBranch.get(branchId) ?? 0,
+    )
+    if (count > 0) {
+      newcomersByBranch.set(branchId, count)
+      newcomers += count
+    }
   }
 
   // ---- branches details (per unit rows; single-branch profiles show self) ----
@@ -927,20 +1029,19 @@ export async function buildHierarchyProfile(
           branchesByCentre.set(centreName, list)
         }
       }
-      const sessionsByCentre = new Map<string, SessionRow[]>()
-      for (const [centreName, branchList] of branchesByCentre) {
-        const merged: SessionRow[] = []
-        for (const branchId of branchList) {
-          merged.push(...(byBranchSessions.get(branchId) ?? []))
-        }
-        sessionsByCentre.set(centreName, merged)
-      }
       for (const [centreName, centre] of firstRowByCentre) {
         const branchList = branchesByCentre.get(centreName) ?? []
         if (branchList.length === 0) continue
         let avg: number | null = null
-        const centreSessions = sessionsByCentre.get(centreName)
-        if (centreSessions) {
+        const centreBranchSet = new Set(branchList)
+        const centreSessions = conferenceSessions.filter(
+          (session) =>
+            session.branch &&
+            centreBranchSet.has(String(session.branch)) &&
+            (String(session.sheet_service_key ?? '') === 'conf_conference' ||
+              /^conference/i.test(String(session.session_name ?? ''))),
+        )
+        if (centreSessions.length > 0) {
           const c = sumWindow(centreSessions, windowFrom, windowTo)
           avg = c.frequency > 0 ? Math.round(c.total / c.frequency) : null
         }
@@ -955,8 +1056,15 @@ export async function buildHierarchyProfile(
           id: String(centre.id),
           centre: centreName,
           branches: branchList.map((branchId) => names.get(branchId) ?? branchId),
+          leaderId: centre.leader ? String(centre.leader) : null,
           leaderName,
+          avsCoordinatorId: centre.avs_coordinator
+            ? String(centre.avs_coordinator)
+            : null,
           avsCoordinatorName: avsName,
+          elementarySuperintendentId: centre.elementary_superintendent
+            ? String(centre.elementary_superintendent)
+            : null,
           elementarySuptName: elemName,
           yearStarted:
             typeof centre.year_started === 'number' ? centre.year_started : null,
@@ -1430,6 +1538,7 @@ export async function buildHierarchyProfile(
       ),
       lastSunday: lastSunday ? Number(lastSunday.headcount_total ?? 0) : null,
       frequency: cur.frequency,
+      devotionalAvg,
       quarters: quartersInWindow(scopeSessions, windowFrom, windowTo),
       priorQuarters: quartersInWindow(scopeSessions, priorFrom, priorTo),
       compareAvg: cmpAvg,

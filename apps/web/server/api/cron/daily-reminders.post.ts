@@ -2,6 +2,11 @@ import type { H3Event } from 'h3'
 import { directusFetch } from '../../utils/directus'
 import { directusAdminToken } from '../../utils/directus-admin'
 import { notifyBranchSubmission } from '../../utils/telegram-notify'
+import { projectReminderOccurrences } from '@afc/shared'
+import {
+  loadCalendarReminderExceptions,
+  loadCalendarReminderRows,
+} from '../../utils/calendar-reminders'
 
 function isLoopback(event: H3Event): boolean {
   const address = event.node.req.socket.remoteAddress ?? ''
@@ -47,12 +52,16 @@ function previousQuarter(dateIso: string): string {
 interface BranchRow {
   id: string
   name?: string | null
+  zone?: string | null
+  area?: string | null
 }
 
 interface Reminder {
   branchId: string
   branchName: string
-  kind: 'attendance' | 'youth_report' | 'quarterly_report'
+  kind: 'attendance' | 'youth_report' | 'quarterly_report' | 'calendar'
+  /** Delivery idempotency suffix; defaults to kind for the built-in reminders. */
+  itemKey?: string
   title: string
   lines: string[]
   path: string
@@ -115,7 +124,7 @@ export default defineEventHandler(async (event) => {
       accessToken: token,
       query: {
         filter: { status: { _eq: 'active' } },
-        fields: 'id,name',
+        fields: 'id,name,zone,area',
         sort: 'name',
         limit: -1,
       },
@@ -208,6 +217,76 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // Lightweight calendar reminders (0241): recurring placeholders due today
+  // (including moved/cancelled occurrence exceptions and paused ranges).
+  const [calendarRows, calendarExceptions] = await Promise.all([
+    loadCalendarReminderRows(event),
+    loadCalendarReminderExceptions(event),
+  ])
+  const exceptionsByReminder = new Map<
+    string,
+    Array<{
+      occurrence_date: string
+      action: 'moved' | 'cancelled'
+      moved_to: string | null
+      note: string | null
+    }>
+  >()
+  for (const exception of calendarExceptions) {
+    const list = exceptionsByReminder.get(String(exception.reminder)) ?? []
+    list.push({
+      occurrence_date: exception.occurrence_date,
+      action: exception.action,
+      moved_to: exception.moved_to,
+      note: exception.note,
+    })
+    exceptionsByReminder.set(String(exception.reminder), list)
+  }
+  for (const row of calendarRows) {
+    const occurrences = projectReminderOccurrences(
+      {
+        id: String(row.id),
+        title: row.title,
+        start_date: row.start_date,
+        end_date: row.end_date,
+        recurrence: row.recurrence,
+        interval_count: row.interval_count,
+        weekday: row.weekday,
+        day_of_month: row.day_of_month,
+        nth: row.nth,
+        month: row.month,
+        is_active: row.is_active,
+        paused_from: row.paused_from,
+        paused_until: row.paused_until,
+      },
+      exceptionsByReminder.get(String(row.id)) ?? [],
+      date,
+      date,
+    )
+    if (occurrences.length === 0) continue
+    const targetBranches = branches.filter((branch) => {
+      if (row.branch) return String(branch.id) === String(row.branch)
+      if (row.zone) return String(branch.zone ?? '') === String(row.zone)
+      if (row.area) return String(branch.area ?? '') === String(row.area)
+      return true
+    })
+    for (const branch of targetBranches) {
+      reminders.push({
+        branchId: String(branch.id),
+        branchName: String(branch.name ?? 'Branch'),
+        kind: 'calendar',
+        itemKey: `calendar:${String(row.id)}`,
+        title: `Reminder: ${String(row.title)}`,
+        lines: [
+          row.notes && String(row.notes).trim() !== ''
+            ? String(row.notes)
+            : 'Church calendar reminder for today.',
+        ],
+        path: `/calendar?date=${date}`,
+      })
+    }
+  }
+
   if (dry) {
     return {
       data: {
@@ -246,7 +325,7 @@ export default defineEventHandler(async (event) => {
   }> = []
   let sent = 0
   for (const reminder of reminders) {
-    const key = `${reminder.branchId}:${reminder.kind}`
+    const key = `${reminder.branchId}:${reminder.itemKey ?? reminder.kind}`
     if (delivered.has(key)) {
       results.push({
         branchId: reminder.branchId,
@@ -269,7 +348,7 @@ export default defineEventHandler(async (event) => {
       body: {
         reminder_date: date,
         branch: reminder.branchId,
-        item_key: reminder.kind,
+        item_key: reminder.itemKey ?? reminder.kind,
         sent_count: count,
       },
     }).catch(() => null)
