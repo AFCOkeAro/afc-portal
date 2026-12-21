@@ -28,6 +28,8 @@ interface RegisterDetail {
   teacher_name: string | null
   teacher_assistant_person: string | null
   assistant_name: string | null
+  combined_class: boolean | null
+  extended_into_devotional: boolean | null
   notes: string | null
   students: RegisterStudent[]
   present_count: number
@@ -90,8 +92,14 @@ const baseTeacherItems = computed(() =>
 )
 const teacherValue = ref<string>('')
 const assistantValue = ref<string>('')
+const combinedClass = ref(false)
+const extendedDevotional = ref(false)
 let teacherSeeded = false
 watch(detail, (value: RegisterDetail | null) => {
+  if (value) {
+    combinedClass.value = value.combined_class === true
+    extendedDevotional.value = value.extended_into_devotional === true
+  }
   if (value && !teacherSeeded) {
     teacherSeeded = true
     teacherValue.value = value.teacher_person ?? ''
@@ -139,8 +147,10 @@ async function saveTeacher(): Promise<void> {
     await api.patch(`/api/sunday-school/registers/${id}`, {
       teacher_person: teacherValue.value || null,
       teacher_assistant_person: assistantValue.value || null,
+      combined_class: combinedClass.value,
+      extended_into_devotional: extendedDevotional.value,
     })
-    saveMessage.value = 'Teacher and assistant saved.'
+    saveMessage.value = 'Teacher and class flags saved.'
     await refresh()
   } catch (error) {
     saveError.value = (error as Error).message
@@ -157,6 +167,10 @@ async function saveAttendance(): Promise<void> {
     const present = Object.entries(presentMap.value)
       .filter(([, checked]) => checked)
       .map(([personId]) => personId)
+    await api.patch(`/api/sunday-school/registers/${id}`, {
+      combined_class: combinedClass.value,
+      extended_into_devotional: extendedDevotional.value,
+    })
     await api.post(`/api/sunday-school/registers/${id}/attendance`, { present })
     saveMessage.value = `Attendance saved — ${present.length} present.`
     await refresh()
@@ -251,11 +265,23 @@ function formatDate(value: string | null | undefined): string {
           <PermissionGate :collection="COLLECTIONS.sundaySchoolRegisters" action="update">
             <UButton
               icon="i-lucide-check"
-              label="Save teachers"
+              label="Save teachers & flags"
               :loading="savingTeacher"
               @click="saveTeacher"
             />
           </PermissionGate>
+        </div>
+        <div
+          class="mt-3 flex flex-wrap gap-4 border-t border-gray-100 pt-3 dark:border-gray-800"
+        >
+          <UCheckbox
+            v-model="combinedClass"
+            label="Combined class (one teacher serves combined classes; each class still keeps its register)"
+          />
+          <UCheckbox
+            v-model="extendedDevotional"
+            label="Sunday School extended into Devotional Service (marks Devotional as Extended Sunday School)"
+          />
         </div>
       </UCard>
 

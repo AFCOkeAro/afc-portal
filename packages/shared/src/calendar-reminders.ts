@@ -40,6 +40,7 @@ export const CALENDAR_REMINDER_RECURRENCES = [
   'monthly_day',
   'monthly_nth_weekday',
   'yearly',
+  'teachers_conference',
 ] as const
 export type CalendarReminderRecurrence = (typeof CALENDAR_REMINDER_RECURRENCES)[number]
 
@@ -53,6 +54,7 @@ export const CALENDAR_REMINDER_RECURRENCE_LABELS: Record<
   monthly_day: 'Monthly (day of month)',
   monthly_nth_weekday: 'Monthly (nth weekday)',
   yearly: 'Yearly',
+  teachers_conference: 'Teacher’s Conference schedule',
 }
 
 export const CALENDAR_REMINDER_WEEKDAY_LABELS = [
@@ -90,6 +92,8 @@ export interface CalendarReminderRule {
   day_of_month?: number | null
   nth?: number | null
   month?: number | null
+  start_time?: string | null
+  location?: string | null
   is_active?: boolean | null
   paused_from?: string | null
   paused_until?: string | null
@@ -103,9 +107,15 @@ export interface CalendarReminderException {
   note?: string | null
 }
 
-export interface ProjectedReminderOccurrence {
+export interface ReminderOccurrenceDetail {
   date: string
   original_date: string
+  start_time: string | null
+  location: string | null
+  label: string | null
+}
+
+export interface ProjectedReminderOccurrence extends ReminderOccurrenceDetail {
   moved: boolean
 }
 
@@ -195,6 +205,12 @@ export function calendarReminderRuleIssues(rule: CalendarReminderRule): string[]
     issues.push('paused_until must be YYYY-MM-DD')
   }
   if (
+    rule.start_time &&
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(rule.start_time).trim())
+  ) {
+    issues.push('start_time must be HH:MM (24-hour)')
+  }
+  if (
     isIsoDate(rule.paused_from) &&
     isIsoDate(rule.paused_until) &&
     rule.paused_until < rule.paused_from
@@ -239,31 +255,143 @@ export function calendarReminderRuleIssues(rule: CalendarReminderRule): string[]
   return issues
 }
 
+function validTime(value: unknown): string | null {
+  const text = String(value ?? '').trim()
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(text) ? text : null
+}
+
+interface TeachersConferenceOccurrence {
+  date: string
+  start_time: string
+  location: string | null
+  label: string
+}
+
 /**
- * Occurrence dates for one reminder inside [from, to] (inclusive), before
+ * Teacher's Conference schedule (board Dec 2026):
+ * - every Saturday at 11:00 AM;
+ * - the last Saturday of each month moves to Friday evening 6:00 PM;
+ * - first Saturday of Jan / Apr / Jul / Oct is the quarterly Combined
+ *   conference at the configured location;
+ * - first Saturday of Feb / Jun / Aug / Dec is Zonal (when it does not
+ *   collide with a quarterly Combined date).
+ */
+export function teachersConferenceOccurrence(
+  saturdayIso: string,
+  rule: Pick<CalendarReminderRule, 'start_time' | 'location'> = {},
+): TeachersConferenceOccurrence | null {
+  if (!isIsoDate(saturdayIso) || weekdayOf(saturdayIso) !== 6) return null
+  const iso = saturdayIso
+  const configuredTime = validTime(rule.start_time) ?? '11:00'
+  const nextWeek = addDays(iso, 7)
+  const isLastSaturday = nextWeek.slice(0, 7) !== iso.slice(0, 7)
+  if (isLastSaturday) {
+    return {
+      date: addDays(iso, -1),
+      start_time: '18:00',
+      location: null,
+      label: 'Friday evening',
+    }
+  }
+  const day = Number(iso.slice(8, 10))
+  const month = Number(iso.slice(5, 7))
+  if (day <= 7 && [1, 4, 7, 10].includes(month)) {
+    const location = String(rule.location ?? '').trim() || null
+    return {
+      date: iso,
+      start_time: configuredTime,
+      location,
+      label: location ? `Combined · ${location}` : 'Combined',
+    }
+  }
+  if (day <= 7 && [2, 6, 8, 12].includes(month)) {
+    return {
+      date: iso,
+      start_time: configuredTime,
+      location: null,
+      label: 'Zonal',
+    }
+  }
+  return {
+    date: iso,
+    start_time: configuredTime,
+    location: null,
+    label: '',
+  }
+}
+
+/** Teacher's Conference occurrence details for one calendar date, if any. */
+export function teachersConferenceInfoForDate(
+  iso: string,
+  rule: Pick<CalendarReminderRule, 'start_time' | 'location'> = {},
+): TeachersConferenceOccurrence | null {
+  if (!isIsoDate(iso)) return null
+  if (weekdayOf(iso) === 6) return teachersConferenceOccurrence(iso, rule)
+  if (weekdayOf(iso) === 5) {
+    const info = teachersConferenceOccurrence(addDays(iso, 1), rule)
+    return info?.date === iso ? info : null
+  }
+  return null
+}
+
+/**
+ * Occurrence details for one reminder inside [from, to] (inclusive), before
  * per-occurrence exceptions are applied. Paused ranges and inactive series
  * contribute nothing. Capped at 1000 to keep a wide query bounded.
  */
-export function reminderOccurrenceDates(
+export function reminderOccurrenceDetails(
   rule: CalendarReminderRule,
   from: string,
   to: string,
-): string[] {
+): ReminderOccurrenceDetail[] {
   if (rule.is_active === false) return []
   if (!isIsoDate(rule.start_date) || !isIsoDate(from) || !isIsoDate(to)) return []
   if (from > to) return []
   const effectiveFrom = rule.start_date > from ? rule.start_date : from
   const effectiveTo = rule.end_date && rule.end_date < to ? rule.end_date : to
   if (effectiveFrom > effectiveTo) return []
-  const interval = Math.max(1, Number(rule.interval_count ?? 1) || 1)
-  const out: string[] = []
-  const push = (iso: string): void => {
+  const recurrence = String(rule.recurrence ?? 'none')
+  const defaultTime = validTime(rule.start_time)
+  const defaultLocation = String(rule.location ?? '').trim() || null
+  const out: ReminderOccurrenceDetail[] = []
+  const push = (
+    iso: string,
+    meta: Partial<Omit<ReminderOccurrenceDetail, 'date' | 'original_date'>> = {},
+  ): void => {
     if (out.length >= 1000) return
     if (iso < effectiveFrom || iso > effectiveTo) return
     if (isPaused(rule, iso)) return
-    out.push(iso)
+    out.push({
+      date: iso,
+      original_date: iso,
+      start_time: meta.start_time ?? defaultTime,
+      location: meta.location ?? defaultLocation,
+      label: meta.label ?? null,
+    })
   }
-  const recurrence = String(rule.recurrence ?? 'none')
+
+  if (recurrence === 'teachers_conference') {
+    let cursor = rule.start_date
+    const offset = (6 - weekdayOf(cursor) + 7) % 7
+    cursor = addDays(cursor, offset)
+    while (cursor <= addDays(effectiveTo, 1) && out.length < 1000) {
+      const info = teachersConferenceOccurrence(cursor, {
+        start_time: rule.start_time,
+        location: rule.location,
+      })
+      if (info) {
+        push(info.date, {
+          start_time: info.start_time,
+          location: info.location,
+          label: info.label || null,
+        })
+      }
+      cursor = addDays(cursor, 7)
+    }
+    return out.sort((a, b) => a.date.localeCompare(b.date))
+  }
+
+  const interval = Math.max(1, Number(rule.interval_count ?? 1) || 1)
   if (recurrence === 'none') {
     push(rule.start_date)
     return out
@@ -367,6 +495,19 @@ export function reminderOccurrenceDates(
 }
 
 /**
+ * Occurrence dates for one reminder inside [from, to] (inclusive), before
+ * per-occurrence exceptions are applied. Paused ranges and inactive series
+ * contribute nothing. Capped at 1000 to keep a wide query bounded.
+ */
+export function reminderOccurrenceDates(
+  rule: CalendarReminderRule,
+  from: string,
+  to: string,
+): string[] {
+  return reminderOccurrenceDetails(rule, from, to).map((entry) => entry.date)
+}
+
+/**
  * Apply per-occurrence exceptions: cancelled occurrences disappear and moved
  * occurrences render on their replacement date. The original occurrence is
  * kept on the projection for audit/UI copy.
@@ -384,17 +525,17 @@ export function projectReminderOccurrences(
     }
   }
   const projected: ProjectedReminderOccurrence[] = []
-  for (const original of reminderOccurrenceDates(rule, from, to)) {
-    const exception = byOriginal.get(original)
+  for (const detail of reminderOccurrenceDetails(rule, from, to)) {
+    const exception = byOriginal.get(detail.original_date)
     if (exception?.action === 'cancelled') continue
     if (exception?.action === 'moved' && isIsoDate(exception.moved_to)) {
       const movedTo = exception.moved_to
       if (movedTo >= from && movedTo <= to) {
-        projected.push({ date: movedTo, original_date: original, moved: true })
+        projected.push({ ...detail, date: movedTo, moved: true })
       }
       continue
     }
-    projected.push({ date: original, original_date: original, moved: false })
+    projected.push({ ...detail, moved: false })
   }
   // A moved occurrence can land inside the window even when its original date
   // was outside it; project the full series window around the query too.
@@ -405,17 +546,16 @@ export function projectReminderOccurrences(
       if (projected.some((entry) => entry.original_date === exception.occurrence_date)) {
         continue
       }
-      const originalInSeries = reminderOccurrenceDates(
+      const details = reminderOccurrenceDetails(
         rule,
         exception.occurrence_date,
         exception.occurrence_date,
-      ).includes(exception.occurrence_date)
-      if (originalInSeries) {
-        projected.push({
-          date: exception.moved_to,
-          original_date: exception.occurrence_date,
-          moved: true,
-        })
+      )
+      const original = details.find(
+        (entry) => entry.original_date === exception.occurrence_date,
+      )
+      if (original) {
+        projected.push({ ...original, date: exception.moved_to, moved: true })
       }
     }
   }

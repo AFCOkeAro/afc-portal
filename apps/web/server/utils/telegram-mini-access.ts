@@ -108,6 +108,8 @@ export interface TelegramMiniAccess {
   canViewProfile: boolean
   profileUnit: MiniProfileUnit | null
   profileUnits: MiniProfileUnit[]
+  /** Branch/zone/area pastor-leader or class-create grant. */
+  canCreateSundaySchoolClass: boolean
 }
 
 interface BranchRow {
@@ -116,6 +118,7 @@ interface BranchRow {
   zone: string | null
   area: string | null
   status?: string | null
+  pastor?: string | null
 }
 
 interface MiniUserRow {
@@ -201,7 +204,7 @@ export async function resolveTelegramMiniAccess(
       accessToken: token,
       query: {
         filter: { status: { _eq: 'active' } },
-        fields: 'id,name,zone,area,status',
+        fields: 'id,name,zone,area,status,pastor',
         sort: 'name',
         limit: -1,
       },
@@ -232,12 +235,22 @@ export async function resolveTelegramMiniAccess(
   // ---- Branch / Zone / Area progress profile target + switch options ----
   const [areaRows, zoneRows] = await Promise.all([
     directusFetch<{
-      data: Array<{ id: string; name: string; code?: string | null }>
+      data: Array<{
+        id: string
+        name: string
+        code?: string | null
+        overseer?: string | null
+      }>
     }>(event, '/items/areas', {
       accessToken: token,
-      query: { fields: 'id,name,code', limit: -1 },
+      query: { fields: 'id,name,code,overseer', limit: -1 },
     }).catch(() => ({
-      data: [] as Array<{ id: string; name: string; code?: string | null }>,
+      data: [] as Array<{
+        id: string
+        name: string
+        code?: string | null
+        overseer?: string | null
+      }>,
     })),
     directusFetch<{
       data: Array<{
@@ -245,16 +258,18 @@ export async function resolveTelegramMiniAccess(
         name: string
         code?: string | null
         area?: string | null
+        leader?: string | null
       }>
     }>(event, '/items/zones', {
       accessToken: token,
-      query: { fields: 'id,name,code,area', limit: -1 },
+      query: { fields: 'id,name,code,area,leader', limit: -1 },
     }).catch(() => ({
       data: [] as Array<{
         id: string
         name: string
         code?: string | null
         area?: string | null
+        leader?: string | null
       }>,
     })),
   ])
@@ -397,15 +412,24 @@ export async function resolveTelegramMiniAccess(
       canSubmitYouthReport)
   const canSubmitFeedback =
     Boolean(recipient.personId || recipient.userId) && canSection(scope, 'events')
+  const isPastorLeader = Boolean(
+    recipient.personId &&
+    (branchRows.data.some((row) => String(row.pastor ?? '') === recipient.personId) ||
+      zoneRows.data.some((row) => String(row.leader ?? '') === recipient.personId) ||
+      areaRows.data.some((row) => String(row.overseer ?? '') === recipient.personId)),
+  )
   const canSubmitSundaySchool =
-    can(scope, 'sunday_school_registers', 'read') &&
-    can(scope, 'sunday_school_registers', 'create') &&
-    can(scope, 'sunday_school_attendance', 'read') &&
-    can(scope, 'sunday_school_attendance', 'create') &&
-    can(scope, 'sunday_school_attendance', 'update') &&
-    can(scope, 'sunday_school_enrolments', 'read') &&
-    can(scope, 'sunday_school_classes', 'read') &&
-    can(scope, 'people', 'read')
+    isPastorLeader ||
+    (can(scope, 'sunday_school_registers', 'read') &&
+      can(scope, 'sunday_school_registers', 'create') &&
+      can(scope, 'sunday_school_attendance', 'read') &&
+      can(scope, 'sunday_school_attendance', 'create') &&
+      can(scope, 'sunday_school_attendance', 'update') &&
+      can(scope, 'sunday_school_enrolments', 'read') &&
+      can(scope, 'sunday_school_classes', 'read') &&
+      can(scope, 'people', 'read'))
+  const canCreateSundaySchoolClass =
+    can(scope, 'sunday_school_classes', 'create') || isPastorLeader
   const canViewCoverage = can(scope, 'youth_officers', 'read')
   const canManageNewcomers = can(scope, 'visitors', 'read')
   const canCreateNewcomer = can(scope, 'visitors', 'create')
@@ -448,6 +472,7 @@ export async function resolveTelegramMiniAccess(
     canViewProfile,
     profileUnit,
     profileUnits,
+    canCreateSundaySchoolClass,
   }
 }
 

@@ -74,6 +74,8 @@ export default defineEventHandler(async (event) => {
       'day_of_month',
       'nth',
       'month',
+      'start_time',
+      'location',
       'is_active',
       'paused_from',
       'paused_until',

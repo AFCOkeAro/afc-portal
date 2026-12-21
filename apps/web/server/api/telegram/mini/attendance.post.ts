@@ -34,6 +34,23 @@ const schema = z.object({
   reanointing: countField,
   other_count: countField,
   special_note: z.string().trim().max(500).optional(),
+  extended_sunday_school: z.boolean().optional(),
+  newcomer_entries: z
+    .array(
+      z.object({
+        visitor_first_name: z.string().trim().min(1).max(120),
+        visitor_last_name: z.string().trim().min(1).max(120),
+        phone: z.string().trim().max(40).optional(),
+        email: z.string().trim().max(200).optional(),
+        age_group: z
+          .enum(['adult', 'youth', 'teen', 'child', 'unknown'])
+          .default('unknown'),
+        address: z.string().trim().max(500).optional(),
+        notes: z.string().trim().max(1000).optional(),
+      }),
+    )
+    .max(200)
+    .optional(),
 })
 
 const SERVICE_CONFIG: Record<
@@ -138,9 +155,50 @@ export default defineEventHandler(async (event) => {
   const women = Number(form.women ?? 0)
   const children = Number(form.children ?? 0)
   const devotional = form.service_key === 'devotional_adults'
-  const newcomers = devotional ? Number(form.newcomers ?? 0) : 0
   const total = Number(form.total ?? men + women + children)
   try {
+    if (devotional && form.newcomer_entries && form.newcomer_entries.length > 0) {
+      for (const entry of form.newcomer_entries) {
+        await directusFetch(event, '/items/visitors', {
+          method: 'POST',
+          accessToken: token,
+          body: {
+            branch: form.branch,
+            visitor_first_name: entry.visitor_first_name,
+            visitor_last_name: entry.visitor_last_name,
+            phone: entry.phone || null,
+            email: entry.email || null,
+            visit_date: form.service_date,
+            event: null,
+            age_group: entry.age_group,
+            status: 'new',
+            source: 'walk_in',
+            address: entry.address || null,
+            notes: entry.notes || null,
+          },
+        })
+      }
+    }
+    let newcomers = 0
+    if (devotional) {
+      const visitorRows = await directusFetch<{
+        data: Array<{ id: string }>
+      }>(event, '/items/visitors', {
+        accessToken: token,
+        query: {
+          filter: {
+            _and: [
+              { branch: { _eq: form.branch } },
+              { visit_date: { _eq: form.service_date } },
+              { event: { _null: true } },
+            ],
+          },
+          fields: 'id',
+          limit: -1,
+        },
+      }).catch(() => ({ data: [] as Array<{ id: string }> }))
+      newcomers = visitorRows.data?.length ?? 0
+    }
     const existingSheets = await directusFetch<{ data: Array<{ id: string }> }>(
       event,
       '/items/attendance_sheets',
@@ -237,8 +295,12 @@ export default defineEventHandler(async (event) => {
       sheet_id: sheetId,
       sheet_service_key: form.service_key,
       held: true,
-      is_special: cfg.kind === 'special',
-      special_note: form.special_note ?? null,
+      is_special:
+        cfg.kind === 'special' || (devotional && form.extended_sunday_school === true),
+      special_note:
+        devotional && form.extended_sunday_school === true
+          ? 'Extended Sunday School'
+          : (form.special_note ?? null),
       public_visible: false,
       requires_checkout: false,
       recorded_at: now,

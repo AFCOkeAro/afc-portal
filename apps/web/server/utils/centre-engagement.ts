@@ -297,6 +297,7 @@ export async function buildConferenceCentreEngagement(
     conferenceSessions.map((session) => [String(session.id), session.session_date]),
   )
   const newcomerDates: string[] = []
+  const legacyByDate = new Map<string, number>()
   if (sessionIds.length > 0) {
     try {
       const counts = await readAll<{ session: string | null; count: number | null }>(
@@ -312,7 +313,7 @@ export async function buildConferenceCentreEngagement(
         const amount = Number(row.count ?? 0)
         if (amount <= 0 || !row.session) continue
         const date = sessionDateById.get(String(row.session))
-        if (date) for (let i = 0; i < amount; i += 1) newcomerDates.push(date)
+        if (date) legacyByDate.set(date, (legacyByDate.get(date) ?? 0) + amount)
       }
     } catch {
       // best effort
@@ -331,6 +332,78 @@ export async function buildConferenceCentreEngagement(
     } catch {
       blessings = []
     }
+  }
+  // Weekly conference-centre sheets store their Record of blessings on the
+  // sheet row rather than the blessings register; include them in the
+  // conference centre totals and trend.
+  try {
+    if (branchIds.length > 0) {
+      const sheets = await readAll<Record<string, unknown>>(
+        event,
+        scope,
+        'attendance_sheets',
+        {
+          _and: [{ branch: { _in: branchIds } }, { kind: { _eq: 'conference_centre' } }],
+        },
+        [
+          'service_date',
+          'salvation',
+          'sanctification',
+          'baptism_holy_ghost',
+          'healing',
+          'reanointing',
+          'other_count',
+        ],
+      )
+      for (const sheet of sheets) {
+        const total =
+          Number(sheet.salvation ?? 0) +
+          Number(sheet.sanctification ?? 0) +
+          Number(sheet.baptism_holy_ghost ?? 0) +
+          Number(sheet.healing ?? 0) +
+          Number(sheet.reanointing ?? 0) +
+          Number(sheet.other_count ?? 0)
+        if (total > 0 && sheet.service_date) {
+          blessings.push({
+            service_date: String(sheet.service_date).slice(0, 10),
+            total_count: total,
+            count: null,
+          })
+        }
+      }
+    }
+  } catch {
+    // Best-effort enrichment; the register rows still count.
+  }
+  const visitorByDate = new Map<string, number>()
+  try {
+    const sessionDates = [...new Set([...sessionDateById.values()])]
+    if (branchIds.length > 0 && sessionDates.length > 0) {
+      const visitors = await readAll<VisitorRow>(
+        event,
+        scope,
+        'visitors',
+        {
+          _and: [
+            { branch: { _in: branchIds } },
+            { event: { _null: true } },
+            { visit_date: { _in: sessionDates } },
+          ],
+        },
+        ['visit_date'],
+      )
+      for (const visitor of visitors) {
+        const date = String(visitor.visit_date ?? '').slice(0, 10)
+        if (!date) continue
+        visitorByDate.set(date, (visitorByDate.get(date) ?? 0) + 1)
+      }
+    }
+  } catch {
+    // best effort
+  }
+  for (const date of new Set([...legacyByDate.keys(), ...visitorByDate.keys()])) {
+    const amount = Math.max(legacyByDate.get(date) ?? 0, visitorByDate.get(date) ?? 0)
+    for (let i = 0; i < amount; i += 1) newcomerDates.push(date)
   }
   if (newcomerDates.length === 0 && branchIds.length > 0) {
     try {

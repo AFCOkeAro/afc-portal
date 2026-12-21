@@ -3,6 +3,7 @@ import {
   COLLECTIONS,
   CONFERENCE_ATTENDANCE_STATUSES,
   CONFERENCE_ATTENDANCE_STATUS_LABELS,
+  teachersConferenceInfoForDate,
 } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
@@ -55,6 +56,17 @@ watch(
   { immediate: true },
 )
 const conferenceDate = ref(lastSaturdayIso())
+const conferenceSchedule = computed(() =>
+  teachersConferenceInfoForDate(conferenceDate.value),
+)
+const conferenceScheduleLabel = computed(() => {
+  const info = conferenceSchedule.value
+  if (!info) return null
+  const pieces = [`${info.start_time}`]
+  if (info.label) pieces.push(info.label)
+  if (info.location) pieces.push(`at ${info.location}`)
+  return pieces.join(' · ')
+})
 const conferences = ref<ConferenceRow[]>([])
 const conferencesPending = ref(false)
 const pageError = ref('')
@@ -282,7 +294,15 @@ onMounted(() => {
             >
               <UInput v-model="conferenceDate" type="date" class="w-full" />
               <p class="mt-1 text-xs text-gray-500">
-                Typically Saturday, occasionally Friday.
+                Every Saturday 11:00 AM; last Saturday moves to Friday 6:00 PM; first
+                Saturday of Jan/Apr/Jul/Oct Combined; first Saturday of Feb/Jun/Aug/Dec
+                Zonal.
+              </p>
+              <p
+                v-if="conferenceScheduleLabel"
+                class="mt-1 text-xs font-medium text-primary-700 dark:text-primary-300"
+              >
+                Selected date: {{ conferenceScheduleLabel }}
               </p>
             </UFormField>
             <PermissionGate

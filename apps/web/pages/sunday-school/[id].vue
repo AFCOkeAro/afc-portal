@@ -248,8 +248,60 @@ async function enrolPerson(personId: string): Promise<void> {
   actionBusy.value = personId
   actionError.value = ''
   try {
+    const person =
+      studentRows.value.find((row: PoolPerson) => row.id === personId) ?? null
     await api.post(`/api/sunday-school/${id}/enrol`, { person: personId })
-    await Promise.all([refresh(), refreshStudents()])
+    // Update the already-rendered class and pool locally so enrolment never
+    // reloads the page or flashes a loading state.
+    if (classRow.value && !classRow.value.enrolled.some((row) => row.id === personId)) {
+      const enrolledRow = person
+        ? {
+            id: person.id,
+            display_name: personName(person),
+            age: person.age,
+            gender: person.gender,
+            branch_name: person.branch_name,
+            guardian: person.guardian,
+            guardian_name: null,
+            guardian_phone: null,
+            has_parent_in_church: false,
+            notes: null,
+            away_status: null,
+            away_note: null,
+          }
+        : {
+            id: personId,
+            display_name: personId,
+            age: null,
+            gender: null,
+            branch_name: null,
+            guardian: null,
+            guardian_name: null,
+            guardian_phone: null,
+            has_parent_in_church: false,
+            notes: null,
+            away_status: null,
+            away_note: null,
+          }
+      classRow.value = {
+        ...classRow.value,
+        enrolled: [...classRow.value.enrolled, enrolledRow],
+        students_count: (classRow.value.students_count ?? 0) + 1,
+      }
+    }
+    if (students.value) {
+      const nextRows = (students.value.data ?? []).filter(
+        (row: PoolPerson) => row.id !== personId,
+      )
+      students.value = {
+        ...students.value,
+        data: nextRows,
+        meta: {
+          ...students.value.meta,
+          total: Math.max(0, (students.value.meta?.total ?? nextRows.length) - 1),
+        },
+      }
+    }
   } catch (error) {
     actionError.value = (error as Error).message
   } finally {
@@ -262,7 +314,14 @@ async function unenrolPerson(personId: string): Promise<void> {
   actionError.value = ''
   try {
     await api.post(`/api/sunday-school/${id}/unenrol`, { person: personId })
-    await Promise.all([refresh(), refreshStudents()])
+    if (classRow.value) {
+      classRow.value = {
+        ...classRow.value,
+        enrolled: classRow.value.enrolled.filter((row) => row.id !== personId),
+        students_count: Math.max(0, (classRow.value.students_count ?? 1) - 1),
+      }
+    }
+    void refreshStudents()
   } catch (error) {
     actionError.value = (error as Error).message
   } finally {

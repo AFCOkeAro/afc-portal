@@ -31,6 +31,13 @@ export const calendarReminderFieldsSchema = z.object({
     .nullable()
     .optional(),
   month: z.coerce.number().int().min(1).max(12).nullable().optional(),
+  start_time: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour)')
+    .nullable()
+    .optional(),
+  location: z.string().trim().max(200).nullable().optional(),
   is_active: z.boolean().optional(),
   paused_from: nullableDate,
   paused_until: nullableDate,

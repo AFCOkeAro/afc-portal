@@ -100,6 +100,72 @@ export async function assembleWeeklySheet(
     return known[category] ?? category
   }
 
+  let newcomers: Array<{
+    id: string
+    visitor_first_name: string
+    visitor_last_name: string
+    phone: string | null
+    email: string | null
+    age_group: string
+    address: string | null
+    notes: string | null
+  }> = []
+  try {
+    const branchId = sheet.branch ? String(sheet.branch) : ''
+    const serviceDate = sheet.service_date ? String(sheet.service_date).slice(0, 10) : ''
+    if (branchId && serviceDate) {
+      const visitors = await weeklyFetch<{
+        data: Array<{
+          id: string | number
+          visitor_first_name?: string | null
+          visitor_last_name?: string | null
+          phone?: string | null
+          email?: string | null
+          age_group?: string | null
+          address?: string | null
+          notes?: string | null
+        }>
+      }>(event, token, '/items/visitors', {
+        query: {
+          filter: {
+            _and: [
+              { branch: { _eq: branchId } },
+              { visit_date: { _eq: serviceDate } },
+              { event: { _null: true } },
+            ],
+          },
+          fields:
+            'id,visitor_first_name,visitor_last_name,phone,email,age_group,address,notes',
+          sort: 'created_at',
+          limit: -1,
+        },
+      }).catch(() => ({
+        data: [] as Array<{
+          id: string | number
+          visitor_first_name?: string | null
+          visitor_last_name?: string | null
+          phone?: string | null
+          email?: string | null
+          age_group?: string | null
+          address?: string | null
+          notes?: string | null
+        }>,
+      }))
+      newcomers = (visitors.data ?? []).map((row) => ({
+        id: String(row.id),
+        visitor_first_name: row.visitor_first_name ?? '',
+        visitor_last_name: row.visitor_last_name ?? '',
+        phone: row.phone ?? null,
+        email: row.email ?? null,
+        age_group: row.age_group ?? 'unknown',
+        address: row.address ?? null,
+        notes: row.notes ?? null,
+      }))
+    }
+  } catch {
+    // Newcomer bio list is an enrichment; saved counts still load.
+  }
+
   const services = sessions.data.map((session) => {
     const rowsMap = new Map<
       string,
@@ -237,6 +303,7 @@ export async function assembleWeeklySheet(
     ...sheet,
     id: String(sheet.id),
     services,
+    newcomers,
     ssClasses,
     bibleStudyCentres,
     isConferenceCentreBranch,

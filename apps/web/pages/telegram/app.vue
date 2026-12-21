@@ -41,6 +41,7 @@ interface MiniFeedbackQuestion {
   label: string
   type: string
   options: string[]
+  required?: boolean
 }
 interface MiniFeedbackEvent {
   id: string
@@ -71,6 +72,7 @@ interface MiniPermissions {
   canAdvanceNewcomerJourney: boolean
   canScanBadges: boolean
   canViewProfile?: boolean
+  canCreateSundaySchoolClass?: boolean
   profileUnit?: MiniProfileUnit | null
   profileUnits?: MiniProfileUnit[]
   roles: string[]
@@ -580,6 +582,7 @@ const attendanceForm = reactive({
   women: 0,
   children: 0,
   newcomers: 0,
+  extended_sunday_school: false,
   salvation: 0,
   sanctification: 0,
   baptism_holy_ghost: 0,
@@ -587,11 +590,40 @@ const attendanceForm = reactive({
   reanointing: 0,
   other_count: 0,
 })
+interface MiniAttendanceNewcomer {
+  visitor_first_name: string
+  visitor_last_name: string
+  phone: string
+  email: string
+  age_group: string
+  address: string
+  notes: string
+}
+const attendanceNewcomers = ref<MiniAttendanceNewcomer[]>([])
+function emptyAttendanceNewcomer(): MiniAttendanceNewcomer {
+  return {
+    visitor_first_name: '',
+    visitor_last_name: '',
+    phone: '',
+    email: '',
+    age_group: 'unknown',
+    address: '',
+    notes: '',
+  }
+}
+function addAttendanceNewcomer(): void {
+  attendanceNewcomers.value.push(emptyAttendanceNewcomer())
+}
+function removeAttendanceNewcomer(index: number): void {
+  attendanceNewcomers.value.splice(index, 1)
+}
 watch(
   () => attendanceForm.service_key,
   (key: string) => {
     if (key === 'devotional_adults') return
     attendanceForm.newcomers = 0
+    attendanceForm.extended_sunday_school = false
+    attendanceNewcomers.value = []
     attendanceForm.salvation = 0
     attendanceForm.sanctification = 0
     attendanceForm.baptism_holy_ghost = 0
@@ -647,7 +679,7 @@ const feedbackForm = reactive({
   rating: 5,
   message: '',
   contact: '',
-  answers: {} as Record<string, string>,
+  answers: {} as Record<string, unknown>,
 })
 const branches = computed<Array<{ id: string; name: string }>>(
   () => data.value?.branches ?? [],
@@ -687,6 +719,12 @@ function ensureFormDefaults(): void {
 
 const selectedFeedbackEvent = computed<MiniFeedbackEvent | null>(
   () => feedbackEvents.value.find((e) => e.id === feedbackForm.event) ?? null,
+)
+watch(
+  () => feedbackForm.event,
+  () => {
+    feedbackForm.answers = {}
+  },
 )
 
 function submitErrorText(cause: unknown): string {
@@ -735,8 +773,24 @@ async function submitAttendance(): Promise<void> {
   submitMessage.value = ''
   submitError.value = ''
   try {
-    await postMini('/api/telegram/mini/attendance', { ...attendanceForm })
+    await postMini('/api/telegram/mini/attendance', {
+      ...attendanceForm,
+      newcomer_entries: attendanceNewcomers.value
+        .filter(
+          (entry) => entry.visitor_first_name.trim() && entry.visitor_last_name.trim(),
+        )
+        .map((entry) => ({
+          visitor_first_name: entry.visitor_first_name.trim(),
+          visitor_last_name: entry.visitor_last_name.trim(),
+          phone: entry.phone.trim() || undefined,
+          email: entry.email.trim() || undefined,
+          age_group: entry.age_group,
+          address: entry.address.trim() || undefined,
+          notes: entry.notes.trim() || undefined,
+        })),
+    })
     submitMessage.value = 'Attendance saved ✓'
+    attendanceNewcomers.value = []
     await refreshMini()
   } catch (cause) {
     submitError.value = submitErrorText(cause)
@@ -775,10 +829,48 @@ async function submitQuarterlyReport(): Promise<void> {
   }
 }
 
+function feedbackAnswerFilled(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some((entry) => String(entry).trim() !== '')
+  if (typeof value === 'boolean') return true
+  return value !== undefined && value !== null && String(value).trim() !== ''
+}
+function setFeedbackAnswer(key: string, value: unknown): void {
+  feedbackForm.answers = { ...feedbackForm.answers, [key]: value }
+}
+function toggleFeedbackMulti(key: string, option: string): void {
+  const current = Array.isArray(feedbackForm.answers[key])
+    ? [...(feedbackForm.answers[key] as string[])]
+    : []
+  const index = current.indexOf(option)
+  if (index >= 0) current.splice(index, 1)
+  else current.push(option)
+  setFeedbackAnswer(key, current)
+}
+function feedbackMultiSelected(key: string, option: string): boolean {
+  const value = feedbackForm.answers[key]
+  return Array.isArray(value) && value.includes(option)
+}
+function feedbackEventValue(event: Event): string {
+  return (event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)
+    .value
+}
 async function submitFeedback(): Promise<void> {
   submitting.value = true
   submitMessage.value = ''
   submitError.value = ''
+  const questions = selectedFeedbackEvent.value?.feedbackQuestions ?? []
+  const missing = questions.filter(
+    (question) =>
+      question.required === true &&
+      !feedbackAnswerFilled(feedbackForm.answers[question.key]),
+  )
+  if (missing.length > 0) {
+    submitError.value = `Please answer: ${missing
+      .map((question) => question.label)
+      .join(', ')}.`
+    submitting.value = false
+    return
+  }
   try {
     await postMini('/api/telegram/mini/feedback', {
       event: feedbackForm.event,
@@ -816,6 +908,8 @@ const ssClasses = ref<
     registerId: string | null
     teacher_person: string | null
     teacher_assistant_person: string | null
+    combined_class: boolean
+    extended_into_devotional: boolean
     teacher_name: string | null
     assistant_name: string | null
     students: Array<{ id: string; name: string; present: boolean }>
@@ -825,7 +919,23 @@ const ssTeachers = ref<Array<{ id: string; name: string; worker_roles: string[] 
 const ssClassId = ref('')
 const ssTeacherId = ref('')
 const ssAssistantId = ref('')
+const ssCombinedClass = ref(false)
+const ssExtendedDevotional = ref(false)
 const ssPresent = ref<Record<string, boolean>>({})
+const ssShowNewClass = ref(false)
+const ssNewClassSaving = ref(false)
+const ssNewClassError = ref('')
+const ssNewClass = reactive({
+  class_name: '',
+  branch: '',
+  level: 'elementary',
+  age_min: '',
+  age_max: '',
+  language: 'english',
+  gender: 'all',
+  combined_class: false,
+  extended_into_devotional: false,
+})
 const ssSelectedClass = computed(
   () => ssClasses.value.find((c) => c.id === ssClassId.value) ?? null,
 )
@@ -888,13 +998,19 @@ async function loadSundaySchool(): Promise<void> {
       age_max: cls.age_max ?? null,
       teacher_person: cls.teacher_person ?? null,
       teacher_assistant_person: cls.teacher_assistant_person ?? null,
+      combined_class: cls.combined_class === true,
+      extended_into_devotional: cls.extended_into_devotional === true,
     }))
     ssTeachers.value = res.data.teachers ?? []
+    if (!ssBranch.value) ssBranch.value = branches.value[0]?.id ?? ''
+    if (!ssNewClass.branch) ssNewClass.branch = ssBranch.value
     if (!ssClasses.value.some((c) => c.id === ssClassId.value))
       ssClassId.value = ssClasses.value[0]?.id ?? ''
     const selected = ssClasses.value.find((c) => c.id === ssClassId.value)
     ssTeacherId.value = selected?.teacher_person ?? ''
     ssAssistantId.value = selected?.teacher_assistant_person ?? ''
+    ssCombinedClass.value = selected?.combined_class === true
+    ssExtendedDevotional.value = selected?.extended_into_devotional === true
     const map: Record<string, boolean> = {}
     for (const student of selected?.students ?? []) map[student.id] = student.present
     ssPresent.value = map
@@ -920,9 +1036,47 @@ function chooseSundayClass(): void {
   const selected = ssSelectedClass.value
   ssTeacherId.value = selected?.teacher_person ?? ''
   ssAssistantId.value = selected?.teacher_assistant_person ?? ''
+  ssCombinedClass.value = selected?.combined_class === true
+  ssExtendedDevotional.value = selected?.extended_into_devotional === true
   const map: Record<string, boolean> = {}
   for (const student of selected?.students ?? []) map[student.id] = student.present
   ssPresent.value = map
+}
+async function createTelegramSundayClass(): Promise<void> {
+  ssNewClassError.value = ''
+  if (!ssNewClass.class_name.trim()) {
+    ssNewClassError.value = 'Give the class a name.'
+    return
+  }
+  ssNewClassSaving.value = true
+  try {
+    const num = (value: string) => {
+      const trimmed = value.trim()
+      if (trimmed === '') return null
+      const parsed = Number(trimmed)
+      return Number.isFinite(parsed) ? Math.round(parsed) : null
+    }
+    await postMini('/api/telegram/mini/sunday-school/class', {
+      class_name: ssNewClass.class_name.trim(),
+      branch: ssNewClass.branch || ssBranch.value || null,
+      level: ssNewClass.level || null,
+      age_min: num(ssNewClass.age_min),
+      age_max: num(ssNewClass.age_max),
+      language: ssNewClass.language || null,
+      gender: ssNewClass.gender,
+    })
+    submitMessage.value = 'Sunday School class created ✓'
+    ssNewClass.class_name = ''
+    ssNewClass.age_min = ''
+    ssNewClass.age_max = ''
+    ssShowNewClass.value = false
+    if (ssNewClass.branch) ssBranch.value = ssNewClass.branch
+    await loadSundaySchool()
+  } catch (cause) {
+    ssNewClassError.value = submitErrorText(cause)
+  } finally {
+    ssNewClassSaving.value = false
+  }
 }
 async function saveSundaySchool(): Promise<void> {
   if (!ssClassId.value) return
@@ -939,6 +1093,8 @@ async function saveSundaySchool(): Promise<void> {
       present,
       teacher_person: ssTeacherId.value || null,
       teacher_assistant_person: ssAssistantId.value || null,
+      combined_class: ssCombinedClass.value,
+      extended_into_devotional: ssExtendedDevotional.value,
     })
     submitMessage.value = 'Sunday School attendance saved ✓'
     await loadSundaySchool()
@@ -2094,18 +2250,99 @@ onMounted(async () => {
                   class="mt-1"
                 />
               </label>
-              <label
-                v-if="attendanceForm.service_key === 'devotional_adults'"
-                class="text-xs text-gray-500"
+            </div>
+            <div
+              v-if="attendanceForm.service_key === 'devotional_adults'"
+              class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Newcomers — bio details
+                </p>
+                <button
+                  type="button"
+                  class="min-h-9 rounded-md border border-gray-300 px-2.5 text-xs font-medium dark:border-gray-700"
+                  @click="addAttendanceNewcomer()"
+                >
+                  + Add newcomer
+                </button>
+              </div>
+              <p class="text-[11px] text-gray-500">
+                Capture each newcomer’s name and contact for follow-up (saved to the
+                visitors register).
+              </p>
+              <div
+                v-for="(entry, index) in attendanceNewcomers"
+                :key="index"
+                class="space-y-2 rounded-lg bg-gray-50 p-2 dark:bg-gray-950"
               >
-                Newcomers
+                <div class="grid gap-2 sm:grid-cols-2">
+                  <input
+                    v-model="entry.visitor_first_name"
+                    :class="inputClass"
+                    placeholder="First name"
+                    :aria-label="`Newcomer ${index + 1} first name`"
+                  />
+                  <input
+                    v-model="entry.visitor_last_name"
+                    :class="inputClass"
+                    placeholder="Last name"
+                    :aria-label="`Newcomer ${index + 1} last name`"
+                  />
+                  <input
+                    v-model="entry.phone"
+                    :class="inputClass"
+                    placeholder="Phone"
+                    :aria-label="`Newcomer ${index + 1} phone`"
+                  />
+                  <input
+                    v-model="entry.email"
+                    :class="inputClass"
+                    placeholder="Email"
+                    :aria-label="`Newcomer ${index + 1} email`"
+                  />
+                  <select
+                    v-model="entry.age_group"
+                    :class="inputClass"
+                    :aria-label="`Newcomer ${index + 1} age group`"
+                  >
+                    <option value="adult">Adult</option>
+                    <option value="youth">Youth</option>
+                    <option value="teen">Teen</option>
+                    <option value="child">Child</option>
+                    <option value="unknown">Unknown</option>
+                  </select>
+                  <input
+                    v-model="entry.address"
+                    :class="inputClass"
+                    placeholder="Address / area"
+                    :aria-label="`Newcomer ${index + 1} address`"
+                  />
+                </div>
                 <input
-                  v-model.number="attendanceForm.newcomers"
-                  type="number"
-                  min="0"
+                  v-model="entry.notes"
                   :class="inputClass"
-                  class="mt-1"
+                  placeholder="Notes for follow-up"
+                  :aria-label="`Newcomer ${index + 1} notes`"
                 />
+                <button
+                  type="button"
+                  class="text-xs font-medium text-red-600"
+                  @click="removeAttendanceNewcomer(index)"
+                >
+                  Remove
+                </button>
+              </div>
+              <label
+                class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
+              >
+                <input
+                  v-model="attendanceForm.extended_sunday_school"
+                  type="checkbox"
+                  class="size-5"
+                />
+                Extended Sunday School (Sunday School continued into this Devotional
+                Service)
               </label>
             </div>
             <p
@@ -2192,6 +2429,110 @@ onMounted(async () => {
         </template>
 
         <template v-else-if="activeTab === 'sunday_school'">
+          <div
+            v-if="data.permissions.canCreateSundaySchoolClass"
+            class="rounded-xl bg-white p-4 dark:bg-gray-900"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">Sunday School classes</h2>
+                <p class="text-xs text-gray-500">
+                  Pastors, branch/zone leaders and class admins can create a class.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                @click="ssShowNewClass = !ssShowNewClass"
+              >
+                {{ ssShowNewClass ? 'Close' : '+ New class' }}
+              </button>
+            </div>
+            <div v-if="ssShowNewClass" class="mt-3 space-y-3">
+              <p v-if="ssNewClassError" class="text-xs text-red-600 dark:text-red-400">
+                {{ ssNewClassError }}
+              </p>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="text-xs text-gray-500 sm:col-span-2">
+                  Class name
+                  <input
+                    v-model="ssNewClass.class_name"
+                    :class="inputClass"
+                    class="mt-1"
+                    placeholder="e.g. Junior English"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Branch
+                  <select v-model="ssNewClass.branch" :class="inputClass" class="mt-1">
+                    <option
+                      v-for="branch in branches"
+                      :key="branch.id"
+                      :value="branch.id"
+                    >
+                      {{ branch.name }}
+                    </option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Section
+                  <select v-model="ssNewClass.level" :class="inputClass" class="mt-1">
+                    <option value="elementary">Elementary</option>
+                    <option value="junior">Junior</option>
+                    <option value="senior">Senior</option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Age from
+                  <input
+                    v-model="ssNewClass.age_min"
+                    type="number"
+                    min="0"
+                    max="120"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Age to
+                  <input
+                    v-model="ssNewClass.age_max"
+                    type="number"
+                    min="0"
+                    max="120"
+                    :class="inputClass"
+                    class="mt-1"
+                  />
+                </label>
+                <label class="text-xs text-gray-500">
+                  Language
+                  <select v-model="ssNewClass.language" :class="inputClass" class="mt-1">
+                    <option value="english">English</option>
+                    <option value="yoruba">Yoruba</option>
+                    <option value="igbo">Igbo</option>
+                    <option value="sign_language">Sign Language</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
+                <label class="text-xs text-gray-500">
+                  Audience
+                  <select v-model="ssNewClass.gender" :class="inputClass" class="mt-1">
+                    <option value="all">All</option>
+                    <option value="male">Male only</option>
+                    <option value="female">Female only</option>
+                  </select>
+                </label>
+              </div>
+              <button
+                type="button"
+                :disabled="ssNewClassSaving"
+                class="min-h-11 w-full rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                @click="createTelegramSundayClass()"
+              >
+                {{ ssNewClassSaving ? 'Creating…' : 'Create Sunday School class' }}
+              </button>
+            </div>
+          </div>
           <form
             class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
             @submit.prevent="saveSundaySchool"
@@ -2282,6 +2623,20 @@ onMounted(async () => {
                       {{ teacher.label }}
                     </option>
                   </select>
+                </label>
+                <label
+                  class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs sm:col-span-2 dark:border-gray-800"
+                >
+                  <input v-model="ssCombinedClass" type="checkbox" class="size-5" />
+                  Combined class (one teacher for combined classes; each class still marks
+                  its own attendance)
+                </label>
+                <label
+                  class="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs sm:col-span-2 dark:border-gray-800"
+                >
+                  <input v-model="ssExtendedDevotional" type="checkbox" class="size-5" />
+                  Sunday School extended into Devotional Service (Devotional marked as
+                  Extended Sunday School)
                 </label>
               </div>
               <p
@@ -2602,20 +2957,134 @@ onMounted(async () => {
                   </option>
                 </select>
               </label>
-              <label class="block text-xs text-gray-500">
-                Rating
-                <select
-                  v-model.number="feedbackForm.rating"
-                  :class="inputClass"
-                  class="mt-1"
+              <div>
+                <p class="text-xs text-gray-500">Overall rating</p>
+                <div class="mt-1 flex items-center gap-1.5">
+                  <button
+                    v-for="star in [1, 2, 3, 4, 5]"
+                    :key="star"
+                    type="button"
+                    class="rounded-md p-1 text-2xl leading-none"
+                    :class="
+                      star <= feedbackForm.rating ? 'text-amber-500' : 'text-gray-400'
+                    "
+                    :aria-label="`Rate ${star} out of 5`"
+                    @click="feedbackForm.rating = star"
+                  >
+                    ★
+                  </button>
+                  <span class="text-xs text-gray-500">
+                    {{ feedbackForm.rating ? `${feedbackForm.rating}/5` : 'Tap a star' }}
+                  </span>
+                </div>
+              </div>
+              <div
+                v-if="selectedFeedbackEvent?.feedbackQuestions.length"
+                class="space-y-4 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <div
+                  v-for="question in selectedFeedbackEvent.feedbackQuestions"
+                  :key="question.key"
+                  class="space-y-2"
                 >
-                  <option :value="5">5 — Excellent</option>
-                  <option :value="4">4 — Very good</option>
-                  <option :value="3">3 — Good</option>
-                  <option :value="2">2 — Fair</option>
-                  <option :value="1">1 — Poor</option>
-                </select>
-              </label>
+                  <p class="text-xs font-medium text-gray-700 dark:text-gray-200">
+                    {{ question.label }}
+                    <span v-if="question.required" class="text-red-500">*</span>
+                  </p>
+                  <input
+                    v-if="question.type === 'text'"
+                    :value="String(feedbackForm.answers[question.key] ?? '')"
+                    :class="inputClass"
+                    @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                  />
+                  <textarea
+                    v-else-if="question.type === 'textarea'"
+                    :value="String(feedbackForm.answers[question.key] ?? '')"
+                    rows="3"
+                    :class="inputClass"
+                    @input="setFeedbackAnswer(question.key, feedbackEventValue($event))"
+                  />
+                  <div
+                    v-else-if="question.type === 'stars'"
+                    class="flex items-center gap-1.5"
+                  >
+                    <button
+                      v-for="star in [1, 2, 3, 4, 5]"
+                      :key="star"
+                      type="button"
+                      class="rounded-md p-1 text-2xl leading-none"
+                      :class="
+                        star <= Number(feedbackForm.answers[question.key] ?? 0)
+                          ? 'text-amber-500'
+                          : 'text-gray-400'
+                      "
+                      :aria-label="`${question.label}: ${star} of 5`"
+                      @click="setFeedbackAnswer(question.key, star)"
+                    >
+                      ★
+                    </button>
+                  </div>
+                  <div v-else-if="question.type === 'branch'" class="branch-answer">
+                    <select
+                      :value="String(feedbackForm.answers[question.key] ?? '')"
+                      :class="inputClass"
+                      :aria-label="question.label"
+                      @change="
+                        setFeedbackAnswer(question.key, feedbackEventValue($event))
+                      "
+                    >
+                      <option value="">Choose your branch</option>
+                      <option
+                        v-for="branch in branches"
+                        :key="branch.id"
+                        :value="branch.id"
+                      >
+                        {{ branch.name }}
+                      </option>
+                    </select>
+                  </div>
+                  <div
+                    v-else-if="question.type === 'radio'"
+                    class="grid gap-2 sm:grid-cols-2"
+                  >
+                    <button
+                      v-for="option in question.options"
+                      :key="option"
+                      type="button"
+                      class="min-h-10 rounded-lg border px-3 py-2 text-left text-xs"
+                      :class="
+                        feedbackForm.answers[question.key] === option
+                          ? 'border-primary-600 bg-primary-50 font-medium text-primary-900 dark:bg-primary-950/50 dark:text-primary-100'
+                          : 'border-gray-200 dark:border-gray-700'
+                      "
+                      :aria-pressed="feedbackForm.answers[question.key] === option"
+                      @click="setFeedbackAnswer(question.key, option)"
+                    >
+                      {{ option }}
+                    </button>
+                  </div>
+                  <div
+                    v-else-if="question.type === 'checkbox'"
+                    class="grid gap-2 sm:grid-cols-2"
+                  >
+                    <button
+                      v-for="option in question.options"
+                      :key="option"
+                      type="button"
+                      class="min-h-10 rounded-lg border px-3 py-2 text-left text-xs"
+                      :class="
+                        feedbackMultiSelected(question.key, option)
+                          ? 'border-primary-600 bg-primary-50 font-medium text-primary-900 dark:bg-primary-950/50 dark:text-primary-100'
+                          : 'border-gray-200 dark:border-gray-700'
+                      "
+                      :aria-pressed="feedbackMultiSelected(question.key, option)"
+                      @click="toggleFeedbackMulti(question.key, option)"
+                    >
+                      {{ option }}
+                    </button>
+                  </div>
+                </div>
+              </div>
               <label class="block text-xs text-gray-500">
                 Message
                 <textarea

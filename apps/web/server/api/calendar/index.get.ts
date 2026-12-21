@@ -196,6 +196,8 @@ export default defineEventHandler(async (event) => {
         day_of_month: row.day_of_month,
         nth: row.nth,
         month: row.month,
+        start_time: row.start_time,
+        location: row.location,
         is_active: row.is_active,
         paused_from: row.paused_from,
         paused_until: row.paused_until,
@@ -208,9 +210,13 @@ export default defineEventHandler(async (event) => {
       reminderItems.push({
         id: `${String(row.id)}@${occurrence.original_date}${occurrence.moved ? `>${occurrence.date}` : ''}`,
         item_type: 'reminder',
-        title: String(row.title),
+        title: occurrence.label
+          ? `${String(row.title)} — ${occurrence.label}`
+          : String(row.title),
         date: occurrence.date,
-        starts_at: null,
+        starts_at: occurrence.start_time
+          ? `${occurrence.date}T${occurrence.start_time}:00`
+          : null,
         branch: row.branch ? String(row.branch) : null,
         zone: row.zone ? String(row.zone) : null,
         href: null,

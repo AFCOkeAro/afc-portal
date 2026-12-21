@@ -11,6 +11,8 @@ import {
   updateItem,
   type PortalScope,
 } from './portal'
+import { directusFetch } from './directus'
+import { sundaySchoolServerToken } from './teaching-workers'
 
 export const SUNDAY_SCHOOL_CLASS_FIELDS = [
   'id',
@@ -262,5 +264,132 @@ export async function syncSundayStudentsCount(
     })
   } catch {
     // Denormalisation only; the enrolment write already landed.
+  }
+}
+
+/**
+ * Mark the same Sunday's Adults Devotional Service as Extended Sunday School
+ * when the class register says Sunday School continued into Devotional.
+ * Creates the Sunday sheet + devotional session when they do not exist yet;
+ * unmarking clears only the Extended Sunday School marker.
+ */
+export async function syncExtendedSundaySchoolSession(
+  event: H3Event,
+  register: {
+    branch?: string | null
+    zone?: string | null
+    service_date: string
+  },
+  extended: boolean,
+  userId?: string | null,
+): Promise<void> {
+  const branch = register.branch ? String(register.branch) : null
+  const serviceDate = String(register.service_date ?? '').slice(0, 10)
+  if (!branch || !/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)) return
+  try {
+    const token = await sundaySchoolServerToken(event)
+    let zone = register.zone ? String(register.zone) : null
+    if (!zone) {
+      const branchRow = await directusFetch<{ data: { zone?: string | null } | null }>(
+        event,
+        `/items/branches/${branch}`,
+        { accessToken: token, query: { fields: 'zone' } },
+      ).catch(() => ({ data: null }))
+      zone = branchRow.data?.zone ? String(branchRow.data.zone) : null
+    }
+    const sheets = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/attendance_sheets',
+      {
+        accessToken: token,
+        query: {
+          filter: {
+            _and: [
+              { branch: { _eq: branch } },
+              { service_date: { _eq: serviceDate } },
+              { kind: { _eq: 'sunday' } },
+            ],
+          },
+          fields: 'id',
+          limit: 1,
+        },
+      },
+    ).catch(() => ({ data: [] as Array<{ id: string }> }))
+    let sheetId = sheets.data[0]?.id ? String(sheets.data[0].id) : null
+    if (extended && !sheetId) {
+      const now = new Date().toISOString()
+      const created = await directusFetch<{ data: { id: string } }>(
+        event,
+        '/items/attendance_sheets',
+        {
+          method: 'POST',
+          accessToken: token,
+          body: {
+            branch,
+            zone,
+            kind: 'sunday',
+            service_date: serviceDate,
+            source: 'staff',
+            submitted_by: userId ?? null,
+            created_at: now,
+            updated_at: now,
+          },
+        },
+      )
+      sheetId = String(created.data.id)
+    }
+    if (!sheetId) return
+    const sessions = await directusFetch<{ data: Array<{ id: string }> }>(
+      event,
+      '/items/attendance_sessions',
+      {
+        accessToken: token,
+        query: {
+          filter: {
+            _and: [
+              { sheet_id: { _eq: sheetId } },
+              { sheet_service_key: { _eq: 'devotional_adults' } },
+            ],
+          },
+          fields: 'id',
+          limit: 1,
+        },
+      },
+    ).catch(() => ({ data: [] as Array<{ id: string }> }))
+    const sessionId = sessions.data[0]?.id ? String(sessions.data[0].id) : null
+    if (sessionId) {
+      await directusFetch(event, `/items/attendance_sessions/${sessionId}`, {
+        method: 'PATCH',
+        accessToken: token,
+        body: extended
+          ? { special_note: 'Extended Sunday School', is_special: true }
+          : { special_note: null, is_special: false, held: true },
+      })
+      return
+    }
+    if (!extended) return
+    await directusFetch(event, '/items/attendance_sessions', {
+      method: 'POST',
+      accessToken: token,
+      body: {
+        branch,
+        zone,
+        session_date: serviceDate,
+        session_type: 'devotional',
+        session_name: 'Adults Devotional Service',
+        sheet_id: sheetId,
+        sheet_service_key: 'devotional_adults',
+        held: false,
+        is_special: true,
+        special_note: 'Extended Sunday School',
+        public_visible: false,
+        requires_checkout: false,
+        headcount_total: 0,
+        recorded_at: new Date().toISOString(),
+        recorded_by: userId ?? null,
+      },
+    })
+  } catch {
+    // Best-effort cross-marking; the register flag itself is already saved.
   }
 }

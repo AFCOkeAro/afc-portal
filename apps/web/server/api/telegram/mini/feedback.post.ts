@@ -68,7 +68,18 @@ export default defineEventHandler(async (event) => {
       data: { code: 'feedback_disabled' },
     })
   }
+  const questions = Array.isArray(eventRow.feedback_questions)
+    ? (eventRow.feedback_questions as Array<Record<string, unknown>>)
+    : []
   const eventBranch = eventRow.branch ? String(eventRow.branch) : null
+  const branchQuestion = questions.find((question) => question?.type === 'branch')
+  const branchAnswerValue = branchQuestion?.key
+    ? form.answers?.[String(branchQuestion.key)]
+    : undefined
+  const branchAnswer =
+    typeof branchAnswerValue === 'string' && branchAnswerValue.trim() !== ''
+      ? branchAnswerValue.trim()
+      : null
   let branchId = eventBranch
   if (branchId) {
     if (!miniBranchInScope(access, branchId)) {
@@ -78,15 +89,16 @@ export default defineEventHandler(async (event) => {
         data: { code: 'branch_out_of_scope' },
       })
     }
-  } else if (form.branch) {
-    if (!miniBranchInScope(access, form.branch)) {
+  } else if (branchAnswer || form.branch) {
+    const chosen = branchAnswer ?? String(form.branch)
+    if (!miniBranchInScope(access, chosen)) {
       throw createError({
         statusCode: 403,
         statusMessage: 'That branch is outside your scope',
         data: { code: 'branch_out_of_scope' },
       })
     }
-    branchId = form.branch
+    branchId = chosen
   }
   let zone: string | null = null
   if (branchId) {
@@ -98,16 +110,31 @@ export default defineEventHandler(async (event) => {
     zone = branchRow.data?.zone ? String(branchRow.data.zone) : null
   }
   const questionKeys = new Set(
-    (Array.isArray(eventRow.feedback_questions)
-      ? (eventRow.feedback_questions as Array<Record<string, unknown>>)
-      : []
-    )
-      .map((question) => String(question?.key ?? ''))
-      .filter(Boolean),
+    questions.map((question) => String(question?.key ?? '')).filter(Boolean),
   )
+  const answerFilled = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some((entry) => String(entry).trim() !== '')
+    if (typeof value === 'boolean') return true
+    return value !== undefined && value !== null && String(value).trim() !== ''
+  }
+  const missingRequired = questions.filter(
+    (question) =>
+      question?.required === true &&
+      question?.key &&
+      !answerFilled(form.answers?.[String(question.key)]),
+  )
+  if (missingRequired.length > 0) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: `Please answer: ${missingRequired
+        .map((question) => String(question.label ?? question.key))
+        .join(', ')}`,
+      data: { code: 'feedback_required_questions' },
+    })
+  }
   const answers: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(form.answers ?? {})) {
-    if (questionKeys.has(key) && value !== undefined && value !== null && value !== '') {
+    if (questionKeys.has(key) && answerFilled(value)) {
       answers[key] = value
     }
   }

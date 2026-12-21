@@ -1,4 +1,8 @@
-import { branchPlacement, findSundayClass } from '../../../utils/sunday-school'
+import {
+  branchPlacement,
+  findSundayClass,
+  syncExtendedSundaySchoolSession,
+} from '../../../utils/sunday-school'
 import { assertTeachingWorker } from '../../../utils/teaching-workers'
 import { sundaySchoolRegisterCreateSchema } from '@afc/shared'
 import {
@@ -20,6 +24,8 @@ const REGISTER_FIELDS = [
   'service_date',
   'teacher_person',
   'teacher_assistant_person',
+  'combined_class',
+  'extended_into_devotional',
   'notes',
   'created_at',
   'updated_at',
@@ -77,6 +83,18 @@ export default defineEventHandler(async (event) => {
       },
     )
     if (existing.data[0]) {
+      if (form.extended_into_devotional === true) {
+        await syncExtendedSundaySchoolSession(
+          event,
+          {
+            branch: classRow.branch,
+            zone: classRow.zone,
+            service_date: form.service_date,
+          },
+          true,
+          scope.session.user.id,
+        )
+      }
       return { data: existing.data[0], existing: true }
     }
 
@@ -94,10 +112,24 @@ export default defineEventHandler(async (event) => {
         service_date: form.service_date,
         teacher_person: teacherPerson,
         teacher_assistant_person: assistantPerson,
+        combined_class: form.combined_class === true,
+        extended_into_devotional: form.extended_into_devotional === true,
         notes: form.notes ?? null,
         created_by: scope.session.user.id,
       },
     )
+    if (form.extended_into_devotional === true) {
+      await syncExtendedSundaySchoolSession(
+        event,
+        {
+          branch: classRow.branch,
+          zone: classRow.zone ?? placed.zone,
+          service_date: form.service_date,
+        },
+        true,
+        scope.session.user.id,
+      )
+    }
     return { data: created, existing: false }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

@@ -108,12 +108,15 @@ export default defineEventHandler(async (event) => {
         class: string | null
         teacher_person?: string | null
         teacher_assistant_person?: string | null
+        combined_class?: boolean | null
+        extended_into_devotional?: boolean | null
       }>
     }>(event, '/items/sunday_school_registers', {
       accessToken: token,
       query: {
         filter: { class: { _in: classIds }, service_date: { _eq: date } },
-        fields: 'id,class,teacher_person,teacher_assistant_person',
+        fields:
+          'id,class,teacher_person,teacher_assistant_person,combined_class,extended_into_devotional',
         limit: -1,
       },
     }).catch(() => ({
@@ -122,6 +125,8 @@ export default defineEventHandler(async (event) => {
         class: string | null
         teacher_person?: string | null
         teacher_assistant_person?: string | null
+        combined_class?: boolean | null
+        extended_into_devotional?: boolean | null
       }>,
     })),
   ])
@@ -173,6 +178,8 @@ export default defineEventHandler(async (event) => {
           teacher_assistant_person: row.teacher_assistant_person
             ? String(row.teacher_assistant_person)
             : null,
+          combined_class: row.combined_class === true,
+          extended_into_devotional: row.extended_into_devotional === true,
         },
       ]),
   )
@@ -302,6 +309,8 @@ export default defineEventHandler(async (event) => {
       registerId,
       teacher_person: register?.teacher_person ?? null,
       teacher_assistant_person: register?.teacher_assistant_person ?? null,
+      combined_class: register?.combined_class === true,
+      extended_into_devotional: register?.extended_into_devotional === true,
       teacher_name: teacherName,
       assistant_name: assistantName,
       students,

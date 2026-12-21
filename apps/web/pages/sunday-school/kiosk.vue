@@ -29,6 +29,8 @@ interface RegisterDetail {
   teacher_name: string | null
   teacher_assistant_person: string | null
   assistant_name: string | null
+  combined_class?: boolean | null
+  extended_into_devotional?: boolean | null
   notes: string | null
   students: RegisterStudent[]
   present_count: number
@@ -92,6 +94,8 @@ const selectedClassId = ref('')
 const serviceDate = ref(lastSundayIso())
 const teacherId = ref('')
 const assistantId = ref('')
+const combinedClass = ref(false)
+const extendedDevotional = ref(false)
 const setupError = ref('')
 const starting = ref(false)
 const sheetOpen = ref(false)
@@ -144,6 +148,8 @@ function resetForClass(): void {
   resetSheet()
   teacherId.value = ''
   assistantId.value = ''
+  combinedClass.value = false
+  extendedDevotional.value = false
   setupError.value = ''
 }
 
@@ -154,6 +160,8 @@ async function loadSheet(id: string): Promise<void> {
       `/api/sunday-school/registers/${id}`,
     )
     detail.value = res.data
+    combinedClass.value = res.data.combined_class === true
+    extendedDevotional.value = res.data.extended_into_devotional === true
     const map: Record<string, boolean> = {}
     for (const student of res.data.students) map[student.id] = student.present
     presentMap.value = map
@@ -190,6 +198,8 @@ async function startSheet(): Promise<void> {
       service_date: serviceDate.value,
       teacher_person: teacherId.value || null,
       teacher_assistant_person: assistantId.value || null,
+      combined_class: combinedClass.value,
+      extended_into_devotional: extendedDevotional.value,
     })
     const id = res.data.id
     if (res.existing) {
@@ -204,6 +214,8 @@ async function startSheet(): Promise<void> {
         await api.patch(`/api/sunday-school/registers/${id}`, {
           teacher_person: nextTeacher,
           teacher_assistant_person: nextAssistant,
+          combined_class: combinedClass.value,
+          extended_into_devotional: extendedDevotional.value,
         })
       }
       savedMessage.value = 'Opened the existing register for this Sunday.'
@@ -235,6 +247,12 @@ async function saveAttendance(): Promise<void> {
     const present = Object.entries(presentMap.value)
       .filter(([, checked]) => checked)
       .map(([personId]) => personId)
+    if (detail.value) {
+      await api.patch(`/api/sunday-school/registers/${registerId.value}`, {
+        combined_class: combinedClass.value,
+        extended_into_devotional: extendedDevotional.value,
+      })
+    }
     const res = await api.post<{
       data: { present_count: number; enrolled_count: number }
     }>(`/api/sunday-school/registers/${registerId.value}/attendance`, { present })
@@ -349,6 +367,16 @@ function openAnotherClass(): void {
             aria-label="Assistant teacher"
           />
         </UFormField>
+        <div class="flex flex-wrap gap-4 sm:col-span-2">
+          <UCheckbox
+            v-model="combinedClass"
+            label="Combined class (one teacher for combined classes)"
+          />
+          <UCheckbox
+            v-model="extendedDevotional"
+            label="Sunday School extended into Devotional Service"
+          />
+        </div>
       </div>
       <div
         v-if="selectedClass"
@@ -412,6 +440,16 @@ function openAnotherClass(): void {
         :title="savedMessage"
       />
 
+      <div class="mb-3 flex flex-wrap gap-4">
+        <UCheckbox
+          v-model="combinedClass"
+          label="Combined class (one teacher for combined classes)"
+        />
+        <UCheckbox
+          v-model="extendedDevotional"
+          label="Extended into Devotional Service"
+        />
+      </div>
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p class="text-sm tabular-nums text-gray-600 dark:text-gray-300">
           {{ checkedCount }} of {{ detail.enrolled_count }} marked present

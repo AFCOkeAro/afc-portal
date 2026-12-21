@@ -19,6 +19,8 @@ export interface CalendarReminderRow {
   day_of_month: number | null
   nth: number | null
   month: number | null
+  start_time: string | null
+  location: string | null
   is_active: boolean
   paused_from: string | null
   paused_until: string | null
@@ -54,6 +56,8 @@ const REMINDER_FIELDS = [
   'day_of_month',
   'nth',
   'month',
+  'start_time',
+  'location',
   'is_active',
   'paused_from',
   'paused_until',
