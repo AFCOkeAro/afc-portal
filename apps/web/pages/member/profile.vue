@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import type { MemberProfileResponse } from '~/types/member-profile'
+import { isMemberOnlyStaffRoles, userStaffRoles } from '@afc/shared'
+import type { MemberProfileResponse, MemberProfileStatus } from '~/types/member-profile'
 
 definePageMeta({ layout: 'member' })
+
+const auth = useAuth()
 
 const data = ref<MemberProfileResponse | null>(null)
 const pending = ref(true)
@@ -31,8 +34,11 @@ async function load(): Promise<void> {
 
 await load()
 
-function afterSave(): void {
-  void navigateTo('/member', { replace: true })
+function afterSave(status: MemberProfileStatus): void {
+  auth.setProfileStatus(status)
+  const roles = userStaffRoles(auth.user.value ?? {}).map(String)
+  const isMember = isMemberOnlyStaffRoles(roles) && Boolean(auth.user.value?.personId)
+  void navigateTo(isMember ? '/member' : '/dashboard', { replace: true })
 }
 
 const blocking = computed(() => data.value?.profile_status.needs_update === true)

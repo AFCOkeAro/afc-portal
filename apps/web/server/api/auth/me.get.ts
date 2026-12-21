@@ -1,4 +1,5 @@
-import type { AuthSession, ImpersonatedBy } from '@afc/shared'
+import type { AuthSession, ImpersonatedBy, ProfileStatus } from '@afc/shared'
+import { loadProfileStatusForPerson } from '../../utils/login-profile-status'
 import { readSession } from '../../utils/session'
 
 export interface AuthState {
@@ -6,6 +7,8 @@ export interface AuthState {
   session: AuthSession | null
   /** Present only while a preview is active — drives the banner + exit. */
   impersonatedBy?: ImpersonatedBy | null
+  /** Linked person profile completeness; null when the login has no person. */
+  profile_status?: ProfileStatus | null
 }
 
 /**
@@ -27,5 +30,8 @@ export default defineEventHandler(async (event): Promise<AuthState> => {
     authenticated: found !== null,
     session: found?.session ?? null,
     impersonatedBy: found?.impersonatedBy ?? null,
+    profile_status: found
+      ? await loadProfileStatusForPerson(event, found.session.user.personId)
+      : null,
   }
 })

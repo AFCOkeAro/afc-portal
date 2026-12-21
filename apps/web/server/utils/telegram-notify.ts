@@ -85,14 +85,11 @@ async function sendBranchSubmissionEmails(
       to: recipients.join(', '),
       subject: `${input.title} — ${input.branchName}`,
       text,
-      html: `<div style="font-family:Arial,sans-serif;line-height:1.5;color:#111;max-width:680px;margin:0 auto"><h2>${input.title}</h2><p><strong>${input.branchName}</strong></p><p>${input.lines
-        .map((line) =>
-          String(line).replace(
-            /[&<>]/g,
-            (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c,
-          ),
-        )
-        .join('<br>')}</p><p><a href="${link}">Open in the portal</a></p></div>`,
+      html: `<div style="font-family:Arial,sans-serif;line-height:1.5;color:#111;max-width:680px;margin:0 auto"><h2>${escapeTelegramHtml(input.title)}</h2><p><strong>${escapeTelegramHtml(input.branchName)}</strong></p><p>${input.lines
+        .map((line) => escapeTelegramHtml(line))
+        .join(
+          '<br>',
+        )}</p><p><a href="${escapeTelegramHtml(link)}">Open in the portal</a></p></div>`,
     })
     return recipients.length
   } catch {
@@ -419,7 +416,7 @@ export async function notifyTelegramEventPublished(
         ...(when ? [`When: ${when}`] : []),
         ...(input.location ? [`Venue: ${input.location}`] : []),
         `Open: ${telegramPortalLink(event, `/events/${input.eventId}`)}`,
-      ].join('\\n'),
+      ].join('\n'),
     })
   } catch {
     return 0
@@ -438,6 +435,21 @@ export interface BranchSubmissionAudience {
   /** People without a Telegram chat id, for the email fallback copy. */
   emails: string[]
   contacts: BranchSubmissionContact[]
+}
+
+/** Escape legacy Markdown metacharacters in dynamic Telegram message text. */
+export function escapeTelegramMarkdown(value: string): string {
+  return String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/([_*`]|\[)/g, '\\$1')
+}
+
+function escapeTelegramHtml(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
 }
 
 function telHref(phone: string): string {
@@ -705,14 +717,14 @@ export async function notifyBranchSubmission(
     if (audience.chatIds.length > 0) {
       const contactLines = audience.contacts.map(
         (contact) =>
-          `• ${contact.role}: ${contact.name} — [${contact.phone}](${telHref(contact.phone)})`,
+          `• ${escapeTelegramMarkdown(contact.role)}: ${escapeTelegramMarkdown(contact.name)} — [${contact.phone}](${telHref(contact.phone)})`,
       )
       const text = [
-        `📋 ${input.title}`,
-        `Branch: ${audience.branchName}${
-          audience.zoneName ? ` · ${audience.zoneName} Zone` : ''
+        `📋 ${escapeTelegramMarkdown(input.title)}`,
+        `Branch: ${escapeTelegramMarkdown(audience.branchName)}${
+          audience.zoneName ? ` · ${escapeTelegramMarkdown(audience.zoneName)} Zone` : ''
         }`,
-        ...(input.lines ?? []),
+        ...(input.lines ?? []).map((line) => escapeTelegramMarkdown(line)),
         ...(contactLines.length > 0 ? ['', 'Contacts:', ...contactLines] : []),
         `Open: ${telegramPortalLink(event, input.path)}`,
       ].join('\n')

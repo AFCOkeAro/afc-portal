@@ -225,7 +225,8 @@ export default defineEventHandler(async (event) => {
   const nextEmail =
     typeof updates.email === 'string' ? updates.email.toLowerCase() : undefined
   const currentEmail = String(existing.email ?? '').toLowerCase()
-  if (nextEmail && nextEmail !== currentEmail) {
+  const emailChanged = Boolean(nextEmail && nextEmail !== currentEmail)
+  if (emailChanged) {
     const users = await directusFetch<{
       data: Array<{ id: string; email: string | null; staff_role: string | null }>
     }>(event, '/users', {
@@ -273,11 +274,12 @@ export default defineEventHandler(async (event) => {
       await directusFetch(event, `/users/${account.id}`, {
         method: 'PATCH',
         accessToken: serverToken,
-        body: { email: nextEmail },
+        body: { email: nextEmail, email_verified_at: null },
       })
     }
   }
 
+  if (emailChanged) updates.email_verified_at = null
   const merged: Record<string, unknown> = { ...existing, ...updates }
   updates.address = readableAddress(merged) || null
 

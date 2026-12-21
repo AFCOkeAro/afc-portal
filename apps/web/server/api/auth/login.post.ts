@@ -9,6 +9,11 @@ import {
   type PortalUser,
 } from '@afc/shared'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
+import {
+  isUserEmailVerified,
+  issueLoginEmailChallenge,
+} from '../../utils/login-verification'
+import { loadProfileStatusForPerson } from '../../utils/login-profile-status'
 import { resolvePersonScopeHints } from '../../utils/person-scope'
 import { STUB_ACCESS_TOKEN, clearPortalSession, writeSession } from '../../utils/session'
 import {
@@ -125,9 +130,39 @@ export default defineEventHandler(async (event) => {
     return loginRateLimited(event, emailLimit.retryAfterMs)
   }
 
-  const { accessToken, refreshToken, user } = stubAuthEnabled(event)
+  const stub = stubAuthEnabled(event)
+  const { accessToken, refreshToken, user } = stub
     ? stubSession(credentials)
     : await directusSession(event, credentials)
+
+  // Required email verification (board request Dec 2026): both members and
+  // staff must prove control of the account email before the session is
+  // issued. Stub identities bypass this local-only path.
+  if (!stub) {
+    const verified = await isUserEmailVerified(event, user.id)
+    if (!verified) {
+      const forwarded = headers['x-forwarded-for']
+      const ip =
+        (Array.isArray(forwarded) ? forwarded.join(',') : String(forwarded ?? ''))
+          .split(',')[0]
+          ?.trim() ??
+        socket ??
+        ''
+      const requestIpHash = ip ? createHash('sha256').update(ip).digest('hex') : null
+      const challenge = await issueLoginEmailChallenge(event, {
+        userId: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        requestIpHash,
+      })
+      return {
+        verification_required: true as const,
+        challenge_id: challenge.id,
+        email: challenge.email,
+        expires_at: challenge.expiresAt,
+      }
+    }
+  }
 
   const now = new Date()
   const session: AuthSession = {
@@ -136,8 +171,9 @@ export default defineEventHandler(async (event) => {
     expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
   }
   await writeSession(event, { accessToken, refreshToken, session })
+  const profileStatus = await loadProfileStatusForPerson(event, user.personId)
 
-  return session
+  return { ...session, profile_status: profileStatus }
 })
 
 interface DirectusAuthResponse {
@@ -166,7 +202,7 @@ interface DirectusUserResponse {
   }
 }
 
-async function directusSession(
+export async function directusSession(
   event: H3Event,
   credentials: LoginCredentials,
 ): Promise<{ accessToken: string; refreshToken: string | null; user: PortalUser }> {

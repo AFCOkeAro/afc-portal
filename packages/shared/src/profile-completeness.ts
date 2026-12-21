@@ -18,6 +18,13 @@ export interface ProfileFieldIssue {
   label: string
 }
 
+export interface ProfileStatus {
+  complete: boolean
+  missing_fields: ProfileFieldIssue[]
+  verification_due: boolean
+  needs_update: boolean
+}
+
 /**
  * Fields a member record must carry. Bus stop and landmark stay optional:
  * they help a driver find a house, but many members do not know them and the
@@ -53,6 +60,24 @@ export function missingProfileFields(row: Record<string, unknown>): ProfileField
 
 export function isProfileComplete(row: Record<string, unknown>): boolean {
   return missingProfileFields(row).length === 0
+}
+
+/** One status shape for login, /api/auth/me and member self-service. */
+export function profileStatusForRow(
+  row: Record<string, unknown>,
+  now: number = Date.now(),
+): ProfileStatus {
+  const missing = missingProfileFields(row)
+  const verificationDue = isProfileVerificationDue(
+    row.profile_verified_at as string | null | undefined,
+    now,
+  )
+  return {
+    complete: missing.length === 0,
+    missing_fields: missing,
+    verification_due: verificationDue,
+    needs_update: missing.length > 0 || verificationDue,
+  }
 }
 
 /** The two dates a registration can be read from. */

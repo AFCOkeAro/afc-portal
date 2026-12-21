@@ -50,10 +50,46 @@ export default defineEventHandler(async (event) => {
       data: { code: 'confirm_stale' },
     })
   }
+  const verifiedAt = new Date().toISOString()
   await directusFetch(event, `/items/people/${claim.personId}`, {
     method: 'PATCH',
     accessToken: serverToken,
-    body: { email_verified_at: new Date().toISOString() },
+    body: { email_verified_at: verifiedAt },
   }).catch(() => null)
+  // Keep the login-email verification state in step with the person record:
+  // a confirmed welcome-email link is a real email verification, so the next
+  // sign-in does not ask for another code for the same address.
+  try {
+    const users = await directusFetch<{
+      data: Array<{ id: string; email: string | null }>
+    }>(event, '/users', {
+      accessToken: serverToken,
+      query: {
+        filter: {
+          _or: [
+            { person: { _eq: claim.personId } },
+            { member_person: { _eq: claim.personId } },
+          ],
+        },
+        fields: 'id,email',
+        limit: 10,
+      },
+    })
+    const matched = (users.data ?? []).find(
+      (row) =>
+        String(row.email ?? '')
+          .trim()
+          .toLowerCase() === claim.email,
+    )
+    if (matched) {
+      await directusFetch(event, `/users/${encodeURIComponent(matched.id)}`, {
+        method: 'PATCH',
+        accessToken: serverToken,
+        body: { email_verified_at: verifiedAt },
+      }).catch(() => null)
+    }
+  } catch {
+    // Email confirmation on the person record still succeeded.
+  }
   return sendRedirect(event, `${siteUrl}/member/login?verified=1`, 302)
 })

@@ -8,7 +8,7 @@ const props = defineProps<{
   blocking?: boolean
 }>()
 
-const emit = defineEmits<{ saved: [] }>()
+const emit = defineEmits<{ saved: [status: MemberProfileStatus] }>()
 
 const api = useApi()
 const saving = ref(false)
@@ -90,7 +90,7 @@ async function save(): Promise<void> {
           : 'Please confirm your details are still correct.'
       return
     }
-    emit('saved')
+    emit('saved', result.data)
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
     errorMessage.value = error.message ?? 'Your details could not be saved.'
@@ -114,7 +114,7 @@ async function confirmCurrent(): Promise<void> {
         'Some required details are still missing. Fill them in below and save.'
       return
     }
-    emit('saved')
+    emit('saved', result.data)
   } catch (cause) {
     errorMessage.value =
       (cause as { message?: string }).message ?? 'We could not record your confirmation.'
