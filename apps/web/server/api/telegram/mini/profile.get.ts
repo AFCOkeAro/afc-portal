@@ -13,6 +13,7 @@ const KINDS: ProfileKind[] = ['area', 'zone', 'branch']
  * profile collector repeats the scope predicates fail-closed.
  */
 export default defineEventHandler(async (event) => {
+  setResponseHeader(event, 'Cache-Control', 'no-store, max-age=0')
   const { chatId } = verifyTelegramMiniRequest(event)
   const access = await resolveTelegramMiniAccess(event, chatId)
   if (!access) {

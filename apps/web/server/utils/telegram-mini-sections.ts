@@ -1,16 +1,29 @@
-import { canSection } from './portal'
+import type { CollectionName, PermissionAction } from '@afc/shared'
+import {
+  NAVIGATION,
+  NAVIGATION_GROUPS,
+  type NavigationGroup,
+} from '../../utils/navigation'
+import { can, canSection } from './portal'
 import type { TelegramMiniAccess } from './telegram-mini-access'
 
 /**
  * Telegram mini app dashboard catalog (board request Dec 2026).
  *
  * Sections group related pages (Youth, Usher, Church Office, Events, Worship,
- * Registration) and each tile opens one mini-app page. The catalog is data,
- * so adding a new section or tile is a single entry here; the server filters
- * it against the linked user's role and permissions before sending it to the
- * client, so a tile a role cannot use is never rendered or reachable.
+ * Registration) and each tile opens one mini-app page or a portal page. The
+ * catalog is data, so adding a new section or tile is a single entry here; the
+ * server filters it against the linked user's role and permissions before
+ * sending it to the client, so a tile a role cannot use is never rendered or
+ * reachable.
+ *
+ * Dec 2026 follow-up: every web portal module (especially the new Youth
+ * registers) is mirrored onto the dashboard as a menu tile that opens the
+ * portal page, so newly added modules are visible in Telegram without
+ * duplicating each full web screen in the mini app.
  */
 export type MiniTabKey =
+  | 'overview'
   | 'profile'
   | 'attendance'
   | 'sunday_school'
@@ -27,6 +40,8 @@ export interface MiniTileDef {
   description: string
   icon: string
   tab: MiniTabKey
+  /** Relative portal route opened when the tile is tapped. */
+  to?: string
   allowed: (access: TelegramMiniAccess) => boolean
 }
 
@@ -44,6 +59,7 @@ export interface MiniTile {
   description: string
   icon: string
   tab: MiniTabKey
+  to?: string
 }
 
 export interface MiniSection {
@@ -52,6 +68,260 @@ export interface MiniSection {
   description: string
   icon: string
   tiles: MiniTile[]
+}
+
+const YOUTH_REQUIRES: readonly [CollectionName, PermissionAction] = [
+  'youth_profiles',
+  'read',
+]
+
+/**
+ * Youth module menu (Secretariat, Academics, Initiatives and Campus) — each
+ * tile opens the corresponding portal page. The web navigation items are
+ * merged in too, so future Youth modules appear automatically.
+ */
+const YOUTH_MODULE_LINKS: ReadonlyArray<{
+  key: string
+  label: string
+  to: string
+  icon: string
+  requires?: readonly [CollectionName, PermissionAction]
+}> = [
+  {
+    key: 'youth_dashboard',
+    label: 'Youth Dashboard',
+    to: '/youth/dashboard',
+    icon: 'i-lucide-layout-dashboard',
+  },
+  {
+    key: 'youth_profiles',
+    label: 'Youth Profiles',
+    to: '/youth',
+    icon: 'i-lucide-users',
+  },
+  {
+    key: 'youth_officers',
+    label: 'Youth Officers',
+    to: '/youth/trackers/officers',
+    icon: 'i-lucide-user-cog',
+  },
+  {
+    key: 'youth_purse',
+    label: 'Youth Purse',
+    to: '/youth/purse',
+    icon: 'i-lucide-wallet',
+  },
+  {
+    key: 'youth_monthly_reports',
+    label: 'Monthly Reports',
+    to: '/youth/monthly-reports',
+    icon: 'i-lucide-clipboard-list',
+  },
+  {
+    key: 'youth_special_programs',
+    label: 'Special Programs',
+    to: '/youth/special-programs',
+    icon: 'i-lucide-party-popper',
+  },
+  {
+    key: 'youth_documents',
+    label: 'Youth Documents',
+    to: '/youth/documents',
+    icon: 'i-lucide-folder-open',
+    requires: ['branches', 'read'],
+  },
+  {
+    key: 'youth_secondary',
+    label: 'Candidate Pipeline',
+    to: '/youth/trackers/secondary',
+    icon: 'i-lucide-school',
+  },
+  {
+    key: 'youth_exams',
+    label: 'Exams (WAEC/UTME)',
+    to: '/youth/trackers/exams',
+    icon: 'i-lucide-file-check',
+  },
+  {
+    key: 'youth_school_leavers',
+    label: 'School Leavers',
+    to: '/youth/trackers/school-leavers',
+    icon: 'i-lucide-door-open',
+  },
+  {
+    key: 'youth_pocs',
+    label: 'POCs',
+    to: '/youth/trackers/pocs',
+    icon: 'i-lucide-contact',
+  },
+  {
+    key: 'youth_admissions',
+    label: 'Admissions',
+    to: '/youth/trackers/admissions',
+    icon: 'i-lucide-clipboard-check',
+  },
+  {
+    key: 'youth_checklists',
+    label: 'Candidate Checklists',
+    to: '/youth/trackers/checklists',
+    icon: 'i-lucide-list-checks',
+  },
+  {
+    key: 'youth_undergraduate',
+    label: 'Higher Education',
+    to: '/youth/trackers/undergraduate',
+    icon: 'i-lucide-graduation-cap',
+  },
+  {
+    key: 'youth_corps',
+    label: 'Corps Member',
+    to: '/youth/trackers/corps-member',
+    icon: 'i-lucide-badge-check',
+  },
+  {
+    key: 'youth_graduates',
+    label: 'Graduates',
+    to: '/youth/trackers/graduates',
+    icon: 'i-lucide-award',
+  },
+  {
+    key: 'youth_academic_reports',
+    label: 'Academic Reports',
+    to: '/youth/trackers/reports',
+    icon: 'i-lucide-chart-column',
+  },
+  {
+    key: 'youth_digital_skills',
+    label: 'Digital Skills',
+    to: '/youth/digital-skills',
+    icon: 'i-lucide-laptop',
+  },
+  {
+    key: 'youth_mindshift',
+    label: 'MINDShift',
+    to: '/youth/mindshift',
+    icon: 'i-lucide-calendar-heart',
+  },
+  {
+    key: 'youth_book_club',
+    label: 'Book Club',
+    to: '/youth/book-club',
+    icon: 'i-lucide-book-open',
+  },
+  {
+    key: 'youth_campus_forum',
+    label: 'Campus Forum',
+    to: '/youth/campus-forum',
+    icon: 'i-lucide-presentation',
+  },
+  {
+    key: 'youth_careers',
+    label: 'Careers & Entrepreneurship',
+    to: '/youth/careers',
+    icon: 'i-lucide-briefcase',
+  },
+  {
+    key: 'campus_students',
+    label: 'Campus Students',
+    to: '/campus/students',
+    icon: 'i-lucide-graduation-cap',
+  },
+  {
+    key: 'campus_attendance',
+    label: 'Campus Attendance',
+    to: '/campus/attendance',
+    icon: 'i-lucide-clipboard-check',
+  },
+  {
+    key: 'campus_results',
+    label: 'Campus Results',
+    to: '/campus/results',
+    icon: 'i-lucide-chart-column',
+  },
+  {
+    key: 'campus_progress',
+    label: 'Campus Progress',
+    to: '/campus/progress',
+    icon: 'i-lucide-trending-up',
+  },
+  {
+    key: 'campus_timetable',
+    label: 'Campus Timetable',
+    to: '/campus/timetable',
+    icon: 'i-lucide-calendar-days',
+  },
+]
+
+function portalTile(
+  access: TelegramMiniAccess,
+  item: {
+    key?: string
+    label: string
+    to: string
+    icon: string
+    requires?: readonly [CollectionName, PermissionAction]
+  },
+): MiniTileDef | null {
+  const requires = item.requires ?? YOUTH_REQUIRES
+  if (!can(access.scope, requires[0], requires[1])) return null
+  return {
+    key: item.key ?? `portal:${item.to}`,
+    label: item.label,
+    description: `Open ${item.label} in portal`,
+    icon: item.icon,
+    tab: 'overview',
+    to: item.to,
+    allowed: () => true,
+  }
+}
+
+function youthPortalTiles(access: TelegramMiniAccess): MiniTileDef[] {
+  const tiles: MiniTileDef[] = []
+  const seen = new Set<string>()
+  for (const item of YOUTH_MODULE_LINKS) {
+    const tile = portalTile(access, item)
+    if (tile) {
+      tiles.push(tile)
+      seen.add(item.to)
+    }
+  }
+  // Future Youth navigation entries appear automatically (same permission
+  // gate as the web sidebar) without duplicating paths already listed.
+  for (const item of NAVIGATION) {
+    if (item.group !== 'youth' || seen.has(item.to)) continue
+    const tile = portalTile(access, {
+      key: `portal:${item.to}`,
+      label: item.label,
+      to: item.to,
+      icon: item.icon,
+      requires: item.requires,
+    })
+    if (tile) {
+      tiles.push(tile)
+      seen.add(item.to)
+    }
+  }
+  return tiles
+}
+
+function webPortalSectionTiles(
+  access: TelegramMiniAccess,
+  group: NavigationGroup,
+): MiniTileDef[] {
+  if (group === 'youth') return youthPortalTiles(access)
+  const tiles: MiniTileDef[] = []
+  for (const item of NAVIGATION) {
+    if (item.group !== group) continue
+    const tile = portalTile(access, {
+      key: `portal:${item.to}`,
+      label: item.label,
+      to: item.to,
+      icon: item.icon,
+      requires: item.requires,
+    })
+    if (tile) tiles.push(tile)
+  }
+  return tiles
 }
 
 export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
@@ -74,7 +344,7 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
   {
     key: 'youth',
     label: 'Youth',
-    description: 'Youth report and officer coverage',
+    description: 'Youth reports, coverage and all youth modules',
     icon: 'i-lucide-sparkles',
     tiles: [
       {
@@ -122,7 +392,7 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
   {
     key: 'office',
     label: 'Church Office',
-    description: 'Quarterly reports and office returns',
+    description: 'Quarterly reports, office returns and office modules',
     icon: 'i-lucide-briefcase',
     tiles: [
       {
@@ -138,7 +408,7 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
   {
     key: 'events',
     label: 'Events',
-    description: 'Event feedback',
+    description: 'Event feedback and programme modules',
     icon: 'i-lucide-calendar-days',
     tiles: [
       {
@@ -154,7 +424,7 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
   {
     key: 'worship',
     label: 'Worship',
-    description: 'Sunday School and worship registers',
+    description: 'Sunday School, worship registers and worship modules',
     icon: 'i-lucide-church',
     tiles: [
       {
@@ -188,30 +458,71 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
   },
 ]
 
+const SECTION_WEB_GROUP: Partial<Record<string, NavigationGroup>> = {
+  youth: 'youth',
+  office: 'office',
+  events: 'events',
+  worship: 'worship',
+}
+
+function toPublicTile(tile: MiniTileDef): MiniTile {
+  return {
+    key: tile.key,
+    label: tile.label,
+    description: tile.description,
+    icon: tile.icon,
+    tab: tile.tab,
+    ...(tile.to ? { to: tile.to } : {}),
+  }
+}
+
 export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   const sections: MiniSection[] = []
   for (const section of MINI_SECTION_DEFS) {
     const sectionAllowed = canSection(access.scope, section.key)
-    const tiles = section.tiles
+    const mobileTiles = section.tiles
       .filter((tile) => tile.allowed(access))
-      .map((tile) => ({
-        key: tile.key,
-        label: tile.label,
-        description: tile.description,
-        icon: tile.icon,
-        tab: tile.tab,
-      }))
-    if (!sectionAllowed) {
-      // Linked pastor-leaders may open Sunday School even when the default
-      // Worship section would otherwise be hidden for their role.
-      if (!(section.key === 'worship' && tiles.length > 0)) continue
+      .map(toPublicTile)
+    if (!sectionAllowed && !(section.key === 'worship' && mobileTiles.length > 0)) {
+      continue
     }
+    const webGroup = SECTION_WEB_GROUP[section.key]
+    const portalTiles =
+      sectionAllowed && webGroup
+        ? webPortalSectionTiles(access, webGroup).map(toPublicTile)
+        : []
+    const existingPaths = new Set(mobileTiles.map((tile) => tile.to).filter(Boolean))
+    const tiles = [
+      ...mobileTiles,
+      ...portalTiles.filter((tile) => !tile.to || !existingPaths.has(tile.to)),
+    ]
     if (tiles.length === 0) continue
     sections.push({
       key: section.key,
       label: section.label,
       description: section.description,
       icon: section.icon,
+      tiles,
+    })
+  }
+
+  // Any remaining web navigation group (finance, welfare, people, etc.)
+  // becomes its own collapsible menu section so new modules added anywhere
+  // in the portal are visible on the Telegram dashboard.
+  const alreadyMapped = new Set<string>(
+    Object.values(SECTION_WEB_GROUP).filter((value): value is NavigationGroup =>
+      Boolean(value),
+    ),
+  )
+  for (const group of NAVIGATION_GROUPS) {
+    if (alreadyMapped.has(group.key)) continue
+    const tiles = webPortalSectionTiles(access, group.key).map(toPublicTile)
+    if (tiles.length === 0) continue
+    sections.push({
+      key: `portal-${group.key}`,
+      label: `${group.label} modules`,
+      description: `${group.label} portal pages`,
+      icon: group.icon,
       tiles,
     })
   }

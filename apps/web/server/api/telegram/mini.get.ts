@@ -18,6 +18,7 @@ import { buildMiniSections } from '../../utils/telegram-mini-sections'
  * same scoped attendance/events/reports the bot/report already expose.
  */
 export default defineEventHandler(async (event) => {
+  setResponseHeader(event, 'Cache-Control', 'no-store, max-age=0')
   const config = useRuntimeConfig(event)
   const cfg = telegramConfigFromRuntime(config)
   if (!cfg.token) {

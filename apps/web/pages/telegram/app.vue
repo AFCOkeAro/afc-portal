@@ -213,6 +213,7 @@ interface MiniTile {
   description: string
   icon: string
   tab: MiniTab
+  to?: string
 }
 interface MiniSection {
   key: string
@@ -939,12 +940,24 @@ function submitErrorText(cause: unknown): string {
 async function refreshMini(): Promise<void> {
   const fetcher = $fetch as unknown as (
     url: string,
-    options: { headers: Record<string, string> },
+    options: { headers: Record<string, string>; query?: Record<string, unknown> },
   ) => Promise<{ data: MiniData }>
-  const res = await fetcher('/api/telegram/mini', { headers: miniHeaders.value })
+  const res = await fetcher('/api/telegram/mini', {
+    headers: miniHeaders.value,
+    query: { _ts: Date.now() },
+  })
   data.value = res.data
   ensureFormDefaults()
   syncSectionState()
+}
+async function refreshFromDashboard(): Promise<void> {
+  submitError.value = ''
+  try {
+    await refreshMini()
+    if (activeTab.value === 'profile') await loadProfile()
+  } catch (cause) {
+    submitError.value = submitErrorText(cause)
+  }
 }
 
 async function postMini(path: string, body: Record<string, unknown>): Promise<void> {
@@ -1854,6 +1867,8 @@ const formatDateTime = formatFriendlyDateTime
 interface MiniProfileBranchRow {
   id: string
   name: string
+  zoneId: string | null
+  zoneName: string | null
   pastorName: string | null
   typeLabel: string
   quarters: number[]
@@ -1900,6 +1915,9 @@ interface MiniProfilePayload {
     compareTotal: number | null
     perBranch: Array<{
       branch: string
+      branchId?: string | null
+      zoneId?: string | null
+      zoneName?: string | null
       salvation: number
       sanctification: number
       baptismHolyGhost: number
@@ -1914,6 +1932,9 @@ interface MiniProfilePayload {
     total: number
     perBranch: Array<{
       branch: string
+      branchId?: string | null
+      zoneId?: string | null
+      zoneName?: string | null
       ministers: number
       teachers: number
       ushers: number
@@ -1930,6 +1951,9 @@ interface MiniProfilePayload {
     compareTotal: number | null
     perBranch: Array<{
       branch: string
+      branchId?: string | null
+      zoneId?: string | null
+      zoneName?: string | null
       primary: number
       secondary: number
       other: number
@@ -1943,6 +1967,9 @@ interface MiniProfilePayload {
     monthly: Array<{ month: string; income: number }>
     perBranch: Array<{
       branch: string
+      branchId?: string | null
+      zoneId?: string | null
+      zoneName?: string | null
       income: number
       compareIncome: number | null
     }>
@@ -1955,6 +1982,9 @@ interface MiniProfilePayload {
     recent: Array<{ id: string; title: string; startAt: string }>
     perBranch: Array<{
       branch: string
+      branchId?: string | null
+      zoneId?: string | null
+      zoneName?: string | null
       count: number
       upcoming: number
       recent: number
@@ -1966,6 +1996,8 @@ interface MiniProfilePayload {
   conferenceCentres?: Array<{
     id: string
     centre: string
+    zoneId?: string | null
+    zoneName?: string | null
     mainLocation: string | null
     branches: string[]
     leaderName: string | null
@@ -1980,7 +2012,9 @@ interface MiniProfilePayload {
     id: string
     name: string
     code: string | null
+    branchId?: string | null
     branch: string | null
+    zoneId?: string | null
     zoneName: string | null
     leaderName: string | null
     address: string | null
@@ -2179,6 +2213,120 @@ const profileFinanceTotals = computed(() => {
   return { income, compareIncome }
 })
 
+/* ---- Zone/branch grouping + collapsible subtotals (board Dec 2026) ---- */
+interface MiniProfileGroupRow {
+  id?: string
+  name?: string
+  branchId?: string | null
+  zoneId?: string | null
+  zoneName?: string | null
+  branch?: string | null
+  centre?: string
+}
+interface MiniProfileRowGroup<T> {
+  key: string
+  label: string
+  rows: T[]
+}
+const collapsedProfileGroups = ref<Record<string, boolean>>({})
+function isProfileGroupCollapsed(section: string, groupKey: string): boolean {
+  return collapsedProfileGroups.value[`${section}:${groupKey}`] === true
+}
+function toggleProfileGroup(section: string, groupKey: string): void {
+  const key = `${section}:${groupKey}`
+  collapsedProfileGroups.value = {
+    ...collapsedProfileGroups.value,
+    [key]: !collapsedProfileGroups.value[key],
+  }
+}
+const showProfileGroups = computed(
+  () =>
+    profileData.value?.profile.kind === 'area' ||
+    profileData.value?.profile.kind === 'zone',
+)
+function groupProfileRows<T extends MiniProfileGroupRow>(
+  rows: T[],
+): MiniProfileRowGroup<T>[] {
+  const profile = profileData.value?.profile
+  if (!profile || profile.kind === 'branch') {
+    return [{ key: 'all', label: profile?.name ?? 'Branch', rows }]
+  }
+  const groups = new Map<string, MiniProfileRowGroup<T>>()
+  for (const row of rows) {
+    let groupKey: string
+    let groupLabel: string
+    if (profile.kind === 'area') {
+      groupKey = row.zoneId ?? row.zoneName ?? 'unassigned'
+      groupLabel = row.zoneName ?? row.zoneId ?? 'Unassigned zone'
+    } else {
+      groupKey = row.branchId ?? row.branch ?? row.id ?? 'all'
+      groupLabel = row.branch ?? row.name ?? profile.name ?? 'Zone'
+    }
+    const current = groups.get(groupKey) ?? { key: groupKey, label: groupLabel, rows: [] }
+    current.rows.push(row)
+    groups.set(groupKey, current)
+  }
+  return [...groups.values()].sort((a, b) => a.label.localeCompare(b.label))
+}
+function sumGroupField(rows: ReadonlyArray<object>, field: string): number {
+  return rows.reduce<number>(
+    (sum, row) => sum + Number((row as Record<string, unknown>)[field] ?? 0),
+    0,
+  )
+}
+function averageGroupField(rows: ReadonlyArray<object>, field: string): number | null {
+  const values = rows
+    .map((row) => (row as Record<string, unknown>)[field])
+    .map((value) => (value == null ? NaN : Number(value)))
+    .filter((value) => Number.isFinite(value))
+  if (values.length === 0) return null
+  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length)
+}
+function sumGroupQuarters(
+  rows: ReadonlyArray<{ quarters?: number[]; compareQuarters?: number[] | null }>,
+  field: 'quarters' | 'compareQuarters',
+): number[] {
+  const totals = [0, 0, 0, 0]
+  for (const row of rows) {
+    const list = field === 'quarters' ? row.quarters : row.compareQuarters
+    ;(list ?? []).forEach((value, index) => {
+      if (index < totals.length) totals[index] = (totals[index] ?? 0) + Number(value ?? 0)
+    })
+  }
+  return totals
+}
+const branchGroups = computed(() =>
+  groupProfileRows(profileData.value?.profile.branchesDetails ?? []),
+)
+const centreGroups = computed(() =>
+  groupProfileRows(profileData.value?.profile.conferenceCentres ?? []),
+)
+const bscGroups = computed(() =>
+  groupProfileRows(profileData.value?.profile.bibleStudyCentres ?? []),
+)
+const workerGroups = computed(() =>
+  groupProfileRows(profileData.value?.profile.workers.perBranch ?? []),
+)
+const blessingGroups = computed(() =>
+  groupProfileRows(profileData.value?.profile.blessings.perBranch ?? []),
+)
+const outreachGroups = computed(() =>
+  groupProfileRows(profileData.value?.profile.outreach.perBranch ?? []),
+)
+const eventGroups = computed(() =>
+  groupProfileRows(profileData.value?.profile.events.perBranch ?? []),
+)
+const financeGroups = computed(() =>
+  groupProfileRows(profileData.value?.profile.finance.perBranch ?? []),
+)
+
+function openPortal(path: string): void {
+  const url = path.startsWith('http')
+    ? path
+    : `${window.location.origin}${path.startsWith('/') ? path : `/${path}`}`
+  window.location.assign(url)
+}
+
 async function copyChatId(): Promise<void> {
   const chatId = data.value?.chatId ?? ''
   if (!chatId) return
@@ -2292,6 +2440,14 @@ onMounted(async () => {
           <h1 class="text-lg font-semibold">AFC Portal</h1>
           <p class="text-xs text-gray-500">Attendance, events &amp; reports</p>
         </div>
+        <button
+          v-if="data"
+          type="button"
+          class="ms-auto min-h-9 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+          @click="refreshFromDashboard()"
+        >
+          ↻ Refresh
+        </button>
       </div>
 
       <div
@@ -2400,9 +2556,16 @@ onMounted(async () => {
                 :key="tile.key"
                 type="button"
                 class="flex min-h-20 flex-col items-start gap-1 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left active:scale-[0.99] dark:border-gray-800 dark:bg-gray-950"
-                @click="openTile(tile.tab)"
+                @click="tile.to ? openPortal(tile.to) : openTile(tile.tab)"
               >
-                <UIcon :name="tile.icon" class="size-5 text-primary-600" />
+                <span class="flex w-full items-start justify-between gap-1">
+                  <UIcon :name="tile.icon" class="size-5 text-primary-600" />
+                  <UIcon
+                    v-if="tile.to"
+                    name="i-lucide-external-link"
+                    class="size-3.5 text-gray-400"
+                  />
+                </span>
                 <span class="text-sm font-semibold">{{ tile.label }}</span>
                 <span class="text-[11px] text-gray-500">{{ tile.description }}</span>
               </button>
@@ -3819,6 +3982,10 @@ onMounted(async () => {
                 {{ formatLongDate(profileData.profile.compare.from) }} –
                 {{ formatLongDate(profileData.profile.compare.to) }}
               </p>
+              <p v-if="showProfileGroups" class="mt-2 text-[11px] text-gray-500">
+                Tap a zone heading to collapse/expand its branch rows. Subtotals show the
+                zone total for each table.
+              </p>
             </div>
 
             <template v-if="profileData">
@@ -3914,37 +4081,93 @@ onMounted(async () => {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr
-                      v-for="row in profileData.profile.branchesDetails"
-                      :key="row.id"
-                      class="border-t border-gray-100 dark:border-gray-800"
-                    >
-                      <td class="py-1.5 pr-2 font-medium">{{ row.name }}</td>
-                      <td class="py-1.5 pr-2">{{ row.pastorName ?? '—' }}</td>
-                      <td class="py-1.5 pr-2">{{ row.typeLabel }}</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.quarters.map((q: number) => fmtNumber(q)).join(' · ') }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{
-                          profileGrowth(row, profileData.profile.compare) === null
-                            ? '—'
-                            : `${profileGrowth(row, profileData.profile.compare)}%`
-                        }}
-                      </td>
-                      <td class="py-1.5 text-right tabular-nums">
-                        {{ fmtNumber(row.newcomers) }}
-                        <span
-                          v-if="
-                            profileData.profile.compare && row.compareNewcomers !== null
-                          "
-                          class="block text-[10px] text-gray-500"
+                    <template v-for="group in branchGroups" :key="group.key">
+                      <tr
+                        v-if="showProfileGroups"
+                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                      >
+                        <td colspan="6" class="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                            :aria-expanded="
+                              !isProfileGroupCollapsed('branches', group.key)
+                            "
+                            @click="toggleProfileGroup('branches', group.key)"
+                          >
+                            <UIcon
+                              :name="
+                                isProfileGroupCollapsed('branches', group.key)
+                                  ? 'i-lucide-chevron-right'
+                                  : 'i-lucide-chevron-down'
+                              "
+                              class="size-4 shrink-0"
+                            />
+                            {{ group.label }}
+                            <span class="text-[10px] font-normal text-gray-500">
+                              {{ group.rows.length }} branch{{
+                                group.rows.length === 1 ? '' : 'es'
+                              }}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      <template v-if="!isProfileGroupCollapsed('branches', group.key)">
+                        <tr
+                          v-for="row in group.rows"
+                          :key="row.id"
+                          class="border-t border-gray-100 dark:border-gray-800"
                         >
-                          {{ profileData.profile.compare.year }}:
-                          {{ fmtNumber(row.compareNewcomers) }}
-                        </span>
-                      </td>
-                    </tr>
+                          <td class="py-1.5 pr-2 font-medium">{{ row.name }}</td>
+                          <td class="py-1.5 pr-2">{{ row.pastorName ?? '—' }}</td>
+                          <td class="py-1.5 pr-2">{{ row.typeLabel }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{
+                              row.quarters.map((q: number) => fmtNumber(q)).join(' · ')
+                            }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{
+                              profileGrowth(row, profileData.profile.compare) === null
+                                ? '—'
+                                : `${profileGrowth(row, profileData.profile.compare)}%`
+                            }}
+                          </td>
+                          <td class="py-1.5 text-right tabular-nums">
+                            {{ fmtNumber(row.newcomers) }}
+                            <span
+                              v-if="
+                                profileData.profile.compare &&
+                                row.compareNewcomers !== null
+                              "
+                              class="block text-[10px] text-gray-500"
+                            >
+                              {{ profileData.profile.compare.year }}:
+                              {{ fmtNumber(row.compareNewcomers) }}
+                            </span>
+                          </td>
+                        </tr>
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                        >
+                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                          <td class="py-1.5 pr-2">—</td>
+                          <td class="py-1.5 pr-2">—</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{
+                              sumGroupQuarters(group.rows, 'quarters')
+                                .map((q: number) => fmtNumber(q))
+                                .join(' · ')
+                            }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right">—</td>
+                          <td class="py-1.5 text-right tabular-nums">
+                            {{ fmtNumber(sumGroupField(group.rows, 'newcomers')) }}
+                          </td>
+                        </tr>
+                      </template>
+                    </template>
                     <tr
                       class="border-t border-gray-200 font-semibold dark:border-gray-700"
                     >
@@ -3988,42 +4211,98 @@ onMounted(async () => {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr
-                      v-for="centre in profileData.profile.conferenceCentres"
-                      :key="centre.id"
-                      class="border-t border-gray-100 align-top dark:border-gray-800"
-                    >
-                      <td class="py-1.5 pr-2 font-medium">
-                        {{ centre.centre }}
-                        <span
-                          v-if="centre.yearStarted"
-                          class="block text-[10px] text-gray-500"
+                    <template v-for="group in centreGroups" :key="group.key">
+                      <tr
+                        v-if="showProfileGroups"
+                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                      >
+                        <td colspan="6" class="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                            :aria-expanded="
+                              !isProfileGroupCollapsed('centres', group.key)
+                            "
+                            @click="toggleProfileGroup('centres', group.key)"
+                          >
+                            <UIcon
+                              :name="
+                                isProfileGroupCollapsed('centres', group.key)
+                                  ? 'i-lucide-chevron-right'
+                                  : 'i-lucide-chevron-down'
+                              "
+                              class="size-4 shrink-0"
+                            />
+                            {{ group.label }}
+                            <span class="text-[10px] font-normal text-gray-500">
+                              {{ group.rows.length }} centre{{
+                                group.rows.length === 1 ? '' : 's'
+                              }}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      <template v-if="!isProfileGroupCollapsed('centres', group.key)">
+                        <tr
+                          v-for="centre in group.rows"
+                          :key="centre.id"
+                          class="border-t border-gray-100 align-top dark:border-gray-800"
                         >
-                          Started {{ centre.yearStarted }}
-                        </span>
-                      </td>
-                      <td class="py-1.5 pr-2">{{ centre.mainLocation ?? '—' }}</td>
-                      <td class="py-1.5 pr-2">{{ centre.branches.join(', ') || '—' }}</td>
-                      <td class="py-1.5 pr-2">
-                        <span class="block">Leader: {{ centre.leaderName ?? '—' }}</span>
-                        <span class="block text-gray-500">
-                          AVS: {{ centre.avsCoordinatorName ?? '—' }}
-                        </span>
-                        <span class="block text-gray-500">
-                          Elementary: {{ centre.elementarySuptName ?? '—' }}
-                        </span>
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{
-                          centre.avgAttendance === null
-                            ? '—'
-                            : fmtNumber(centre.avgAttendance)
-                        }}
-                      </td>
-                      <td class="py-1.5">
-                        {{ centre.address || centre.location || '—' }}
-                      </td>
-                    </tr>
+                          <td class="py-1.5 pr-2 font-medium">
+                            {{ centre.centre }}
+                            <span
+                              v-if="centre.yearStarted"
+                              class="block text-[10px] text-gray-500"
+                            >
+                              Started {{ centre.yearStarted }}
+                            </span>
+                          </td>
+                          <td class="py-1.5 pr-2">{{ centre.mainLocation ?? '—' }}</td>
+                          <td class="py-1.5 pr-2">
+                            {{ centre.branches.join(', ') || '—' }}
+                          </td>
+                          <td class="py-1.5 pr-2">
+                            <span class="block"
+                              >Leader: {{ centre.leaderName ?? '—' }}</span
+                            >
+                            <span class="block text-gray-500">
+                              AVS: {{ centre.avsCoordinatorName ?? '—' }}
+                            </span>
+                            <span class="block text-gray-500">
+                              Elementary: {{ centre.elementarySuptName ?? '—' }}
+                            </span>
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{
+                              centre.avgAttendance === null
+                                ? '—'
+                                : fmtNumber(centre.avgAttendance)
+                            }}
+                          </td>
+                          <td class="py-1.5">
+                            {{ centre.address || centre.location || '—' }}
+                          </td>
+                        </tr>
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                        >
+                          <td colspan="4" class="py-1.5 pr-2">
+                            Subtotal — {{ group.label }} ({{ group.rows.length }})
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{
+                              averageGroupField(group.rows, 'avgAttendance') === null
+                                ? '—'
+                                : fmtNumber(
+                                    averageGroupField(group.rows, 'avgAttendance'),
+                                  )
+                            }}
+                          </td>
+                          <td class="py-1.5">—</td>
+                        </tr>
+                      </template>
+                    </template>
                   </tbody>
                 </table>
               </div>
@@ -4048,21 +4327,62 @@ onMounted(async () => {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr
-                      v-for="bsc in profileData.profile.bibleStudyCentres"
-                      :key="bsc.id"
-                      class="border-t border-gray-100 dark:border-gray-800"
-                    >
-                      <td class="py-1.5 pr-2 font-medium">
-                        {{ bsc.branch ?? 'Area-wide' }}
-                      </td>
-                      <td class="py-1.5 pr-2">{{ bsc.name }}</td>
-                      <td class="py-1.5 pr-2">{{ bsc.code ?? '—' }}</td>
-                      <td class="py-1.5 pr-2">{{ bsc.leaderName ?? '—' }}</td>
-                      <td class="py-1.5">
-                        {{ bsc.address || bsc.location || '—' }}
-                      </td>
-                    </tr>
+                    <template v-for="group in bscGroups" :key="group.key">
+                      <tr
+                        v-if="showProfileGroups"
+                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                      >
+                        <td colspan="5" class="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                            :aria-expanded="!isProfileGroupCollapsed('bscs', group.key)"
+                            @click="toggleProfileGroup('bscs', group.key)"
+                          >
+                            <UIcon
+                              :name="
+                                isProfileGroupCollapsed('bscs', group.key)
+                                  ? 'i-lucide-chevron-right'
+                                  : 'i-lucide-chevron-down'
+                              "
+                              class="size-4 shrink-0"
+                            />
+                            {{ group.label }}
+                            <span class="text-[10px] font-normal text-gray-500">
+                              {{ group.rows.length }} centre{{
+                                group.rows.length === 1 ? '' : 's'
+                              }}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      <template v-if="!isProfileGroupCollapsed('bscs', group.key)">
+                        <tr
+                          v-for="bsc in group.rows"
+                          :key="bsc.id"
+                          class="border-t border-gray-100 dark:border-gray-800"
+                        >
+                          <td class="py-1.5 pr-2 font-medium">
+                            {{ bsc.branch ?? 'Area-wide' }}
+                          </td>
+                          <td class="py-1.5 pr-2">{{ bsc.name }}</td>
+                          <td class="py-1.5 pr-2">{{ bsc.code ?? '—' }}</td>
+                          <td class="py-1.5 pr-2">{{ bsc.leaderName ?? '—' }}</td>
+                          <td class="py-1.5">
+                            {{ bsc.address || bsc.location || '—' }}
+                          </td>
+                        </tr>
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                        >
+                          <td colspan="5" class="py-1.5 pr-2">
+                            Subtotal — {{ group.label }}: {{ group.rows.length }} Bible
+                            Study Centre{{ group.rows.length === 1 ? '' : 's' }}
+                          </td>
+                        </tr>
+                      </template>
+                    </template>
                   </tbody>
                 </table>
               </div>
@@ -4083,34 +4403,95 @@ onMounted(async () => {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr
-                      v-for="row in profileData.profile.workers.perBranch"
-                      :key="row.branch"
-                      class="border-t border-gray-100 dark:border-gray-800"
-                    >
-                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.ministers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.teachers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.ushers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.choristers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.altarWorkers }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.pastors }}
-                      </td>
-                      <td class="py-1.5 text-right font-semibold tabular-nums">
-                        {{ row.total }}
-                      </td>
-                    </tr>
+                    <template v-for="group in workerGroups" :key="group.key">
+                      <tr
+                        v-if="showProfileGroups"
+                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                      >
+                        <td colspan="8" class="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                            :aria-expanded="
+                              !isProfileGroupCollapsed('workers', group.key)
+                            "
+                            @click="toggleProfileGroup('workers', group.key)"
+                          >
+                            <UIcon
+                              :name="
+                                isProfileGroupCollapsed('workers', group.key)
+                                  ? 'i-lucide-chevron-right'
+                                  : 'i-lucide-chevron-down'
+                              "
+                              class="size-4 shrink-0"
+                            />
+                            {{ group.label }}
+                            <span class="text-[10px] font-normal text-gray-500">
+                              {{ group.rows.length }} branch{{
+                                group.rows.length === 1 ? '' : 'es'
+                              }}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      <template v-if="!isProfileGroupCollapsed('workers', group.key)">
+                        <tr
+                          v-for="row in group.rows"
+                          :key="row.branch"
+                          class="border-t border-gray-100 dark:border-gray-800"
+                        >
+                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.ministers }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.teachers }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.ushers }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.choristers }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.altarWorkers }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.pastors }}
+                          </td>
+                          <td class="py-1.5 text-right font-semibold tabular-nums">
+                            {{ row.total }}
+                          </td>
+                        </tr>
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                        >
+                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'ministers') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'teachers') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'ushers') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'choristers') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'altarWorkers') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'pastors') }}
+                          </td>
+                          <td class="py-1.5 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'total') }}
+                          </td>
+                        </tr>
+                      </template>
+                    </template>
                     <tr
                       class="border-t border-gray-200 font-semibold dark:border-gray-700"
                     >
@@ -4157,32 +4538,95 @@ onMounted(async () => {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr
-                      v-for="row in profileData.profile.blessings.perBranch"
-                      :key="row.branch"
-                      class="border-t border-gray-100 dark:border-gray-800"
-                    >
-                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.salvation }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.sanctification }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.baptismHolyGhost }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.reanointing }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.healing }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">{{ row.other }}</td>
-                      <td class="py-1.5 text-right font-semibold tabular-nums">
-                        {{ row.total }}
-                      </td>
-                    </tr>
+                    <template v-for="group in blessingGroups" :key="group.key">
+                      <tr
+                        v-if="showProfileGroups"
+                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                      >
+                        <td colspan="8" class="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                            :aria-expanded="
+                              !isProfileGroupCollapsed('blessings', group.key)
+                            "
+                            @click="toggleProfileGroup('blessings', group.key)"
+                          >
+                            <UIcon
+                              :name="
+                                isProfileGroupCollapsed('blessings', group.key)
+                                  ? 'i-lucide-chevron-right'
+                                  : 'i-lucide-chevron-down'
+                              "
+                              class="size-4 shrink-0"
+                            />
+                            {{ group.label }}
+                            <span class="text-[10px] font-normal text-gray-500">
+                              {{ group.rows.length }} branch{{
+                                group.rows.length === 1 ? '' : 'es'
+                              }}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      <template v-if="!isProfileGroupCollapsed('blessings', group.key)">
+                        <tr
+                          v-for="row in group.rows"
+                          :key="row.branch"
+                          class="border-t border-gray-100 dark:border-gray-800"
+                        >
+                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.salvation }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.sanctification }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.baptismHolyGhost }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.reanointing }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.healing }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.other }}
+                          </td>
+                          <td class="py-1.5 text-right font-semibold tabular-nums">
+                            {{ row.total }}
+                          </td>
+                        </tr>
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                        >
+                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'salvation') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'sanctification') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'baptismHolyGhost') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'reanointing') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'healing') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'other') }}
+                          </td>
+                          <td class="py-1.5 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'total') }}
+                          </td>
+                        </tr>
+                      </template>
+                    </template>
                     <tr
                       class="border-t border-gray-200 font-semibold dark:border-gray-700"
                     >
@@ -4226,23 +4670,77 @@ onMounted(async () => {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr
-                      v-for="row in profileData.profile.outreach.perBranch"
-                      :key="row.branch"
-                      class="border-t border-gray-100 dark:border-gray-800"
-                    >
-                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.primary }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.secondary }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">{{ row.other }}</td>
-                      <td class="py-1.5 text-right font-semibold tabular-nums">
-                        {{ row.total }}
-                      </td>
-                    </tr>
+                    <template v-for="group in outreachGroups" :key="group.key">
+                      <tr
+                        v-if="showProfileGroups"
+                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                      >
+                        <td colspan="5" class="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                            :aria-expanded="
+                              !isProfileGroupCollapsed('outreach', group.key)
+                            "
+                            @click="toggleProfileGroup('outreach', group.key)"
+                          >
+                            <UIcon
+                              :name="
+                                isProfileGroupCollapsed('outreach', group.key)
+                                  ? 'i-lucide-chevron-right'
+                                  : 'i-lucide-chevron-down'
+                              "
+                              class="size-4 shrink-0"
+                            />
+                            {{ group.label }}
+                            <span class="text-[10px] font-normal text-gray-500">
+                              {{ group.rows.length }} branch{{
+                                group.rows.length === 1 ? '' : 'es'
+                              }}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      <template v-if="!isProfileGroupCollapsed('outreach', group.key)">
+                        <tr
+                          v-for="row in group.rows"
+                          :key="row.branch"
+                          class="border-t border-gray-100 dark:border-gray-800"
+                        >
+                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.primary }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.secondary }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.other }}
+                          </td>
+                          <td class="py-1.5 text-right font-semibold tabular-nums">
+                            {{ row.total }}
+                          </td>
+                        </tr>
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                        >
+                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'primary') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'secondary') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'other') }}
+                          </td>
+                          <td class="py-1.5 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'total') }}
+                          </td>
+                        </tr>
+                      </template>
+                    </template>
                     <tr
                       class="border-t border-gray-200 font-semibold dark:border-gray-700"
                     >
@@ -4280,23 +4778,75 @@ onMounted(async () => {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr
-                      v-for="row in profileData.profile.events.perBranch"
-                      :key="row.branch"
-                      class="border-t border-gray-100 dark:border-gray-800"
-                    >
-                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">{{ row.count }}</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.upcoming }}
-                      </td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ row.recent }}
-                      </td>
-                      <td class="py-1.5 text-right tabular-nums">
-                        {{ row.compareCount ?? '—' }}
-                      </td>
-                    </tr>
+                    <template v-for="group in eventGroups" :key="group.key">
+                      <tr
+                        v-if="showProfileGroups"
+                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                      >
+                        <td colspan="5" class="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                            :aria-expanded="!isProfileGroupCollapsed('events', group.key)"
+                            @click="toggleProfileGroup('events', group.key)"
+                          >
+                            <UIcon
+                              :name="
+                                isProfileGroupCollapsed('events', group.key)
+                                  ? 'i-lucide-chevron-right'
+                                  : 'i-lucide-chevron-down'
+                              "
+                              class="size-4 shrink-0"
+                            />
+                            {{ group.label }}
+                            <span class="text-[10px] font-normal text-gray-500">
+                              {{ group.rows.length }} branch{{
+                                group.rows.length === 1 ? '' : 'es'
+                              }}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      <template v-if="!isProfileGroupCollapsed('events', group.key)">
+                        <tr
+                          v-for="row in group.rows"
+                          :key="row.branch"
+                          class="border-t border-gray-100 dark:border-gray-800"
+                        >
+                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.count }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.upcoming }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ row.recent }}
+                          </td>
+                          <td class="py-1.5 text-right tabular-nums">
+                            {{ row.compareCount ?? '—' }}
+                          </td>
+                        </tr>
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                        >
+                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'count') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'upcoming') }}
+                          </td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'recent') }}
+                          </td>
+                          <td class="py-1.5 text-right tabular-nums">
+                            {{ sumGroupField(group.rows, 'compareCount') }}
+                          </td>
+                        </tr>
+                      </template>
+                    </template>
                     <tr
                       class="border-t border-gray-200 font-semibold dark:border-gray-700"
                     >
@@ -4337,23 +4887,73 @@ onMounted(async () => {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr
-                      v-for="row in profileData.profile.finance.perBranch"
-                      :key="row.branch"
-                      class="border-t border-gray-100 dark:border-gray-800"
-                    >
-                      <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
-                      <td class="py-1.5 pr-2 text-right tabular-nums">
-                        {{ fmtNaira(row.income) }}
-                      </td>
-                      <td class="py-1.5 text-right tabular-nums text-gray-500">
-                        {{
-                          profileData.profile.compare
-                            ? fmtNaira(row.compareIncome ?? 0)
-                            : '—'
-                        }}
-                      </td>
-                    </tr>
+                    <template v-for="group in financeGroups" :key="group.key">
+                      <tr
+                        v-if="showProfileGroups"
+                        class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                      >
+                        <td colspan="3" class="py-1.5 pr-2">
+                          <button
+                            type="button"
+                            class="inline-flex min-h-9 w-full items-center gap-1.5 text-left font-semibold"
+                            :aria-expanded="
+                              !isProfileGroupCollapsed('finance', group.key)
+                            "
+                            @click="toggleProfileGroup('finance', group.key)"
+                          >
+                            <UIcon
+                              :name="
+                                isProfileGroupCollapsed('finance', group.key)
+                                  ? 'i-lucide-chevron-right'
+                                  : 'i-lucide-chevron-down'
+                              "
+                              class="size-4 shrink-0"
+                            />
+                            {{ group.label }}
+                            <span class="text-[10px] font-normal text-gray-500">
+                              {{ group.rows.length }} branch{{
+                                group.rows.length === 1 ? '' : 'es'
+                              }}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      <template v-if="!isProfileGroupCollapsed('finance', group.key)">
+                        <tr
+                          v-for="row in group.rows"
+                          :key="row.branch"
+                          class="border-t border-gray-100 dark:border-gray-800"
+                        >
+                          <td class="py-1.5 pr-2 font-medium">{{ row.branch }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ fmtNaira(row.income) }}
+                          </td>
+                          <td class="py-1.5 text-right tabular-nums text-gray-500">
+                            {{
+                              profileData.profile.compare
+                                ? fmtNaira(row.compareIncome ?? 0)
+                                : '—'
+                            }}
+                          </td>
+                        </tr>
+                        <tr
+                          v-if="showProfileGroups"
+                          class="border-t border-gray-100 bg-gray-50/70 text-[11px] font-semibold dark:border-gray-800 dark:bg-gray-950/60"
+                        >
+                          <td class="py-1.5 pr-2">Subtotal — {{ group.label }}</td>
+                          <td class="py-1.5 pr-2 text-right tabular-nums">
+                            {{ fmtNaira(sumGroupField(group.rows, 'income')) }}
+                          </td>
+                          <td class="py-1.5 text-right tabular-nums">
+                            {{
+                              profileData.profile.compare
+                                ? fmtNaira(sumGroupField(group.rows, 'compareIncome'))
+                                : '—'
+                            }}
+                          </td>
+                        </tr>
+                      </template>
+                    </template>
                     <tr
                       class="border-t border-gray-200 font-semibold dark:border-gray-700"
                     >

@@ -16,6 +16,9 @@ Standard badge stock: 60 × 40 mm thermal labels with gap
 
 No npm install is required — the print agent uses only Node.js built-ins.
 
+**Do I need Git?** No. The print desk downloads only `/api/print-agent.mjs` (public endpoint, no login), so no repository clone, GitHub account, deploy key or Git setup is needed.
+**Do I need Node.js?** Yes. Node.js 18+ (LTS 20/22 recommended) is still required to run `print-agent.mjs` on the print desk computer / badge server. Git is not required.
+
 ---
 
 ## 2. Printer setup (XP-450B)
