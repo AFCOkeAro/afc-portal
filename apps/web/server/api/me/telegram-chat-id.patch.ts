@@ -1,5 +1,6 @@
 import { directusFetch } from '../../utils/directus'
 import { readSession } from '../../utils/session'
+import { notifySuperAdminsTelegramLink } from '../../utils/telegram-linked'
 
 async function resolveSessionTarget(
   event: import('h3').H3Event,
@@ -58,10 +59,27 @@ export default defineEventHandler(async (event) => {
   }
   const path =
     target.kind === 'person' ? `/items/people/${target.id}` : `/users/${target.id}`
+  let previous: string
+  try {
+    const current = await directusFetch<{
+      data: { telegram_chat_id?: string | null } | null
+    }>(event, path, { accessToken: token, query: { fields: 'telegram_chat_id' } })
+    previous = String(current.data?.telegram_chat_id ?? '').trim()
+  } catch {
+    previous = ''
+  }
   await directusFetch(event, path, {
     method: 'PATCH',
     accessToken: token,
     body: { telegram_chat_id: value === '' ? null : value },
   })
+  if (value !== '' && value !== previous) {
+    await notifySuperAdminsTelegramLink(event, {
+      chatId: value,
+      source: target.kind,
+      personId: target.kind === 'person' ? target.id : null,
+      userId: target.kind === 'user' ? target.id : null,
+    }).catch(() => 0)
+  }
   return { data: { linked: true, telegram_chat_id: value === '' ? null : value } }
 })

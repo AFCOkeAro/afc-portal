@@ -19,6 +19,7 @@ import {
   throwValidation,
   updateItem,
 } from '../../utils/portal'
+import { notifySuperAdminsTelegramLink } from '../../utils/telegram-linked'
 
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -82,6 +83,17 @@ export default defineEventHandler(async (event) => {
       id,
       patch,
     )
+    if (
+      typeof patch.telegram_chat_id === 'string' &&
+      patch.telegram_chat_id !== '' &&
+      patch.telegram_chat_id !== String(existing.telegram_chat_id ?? '')
+    ) {
+      await notifySuperAdminsTelegramLink(event, {
+        chatId: patch.telegram_chat_id,
+        source: 'person',
+        personId: String(id),
+      }).catch(() => 0)
+    }
     return { data: updated }
   }
 

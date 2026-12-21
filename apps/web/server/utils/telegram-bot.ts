@@ -20,6 +20,7 @@ import {
   type TelegramReportRecipient,
 } from './telegram-recipients'
 import { splitForTelegram, telegramConfigFromRuntime } from './telegram'
+import { notifySuperAdminsTelegramLink } from './telegram-linked'
 
 export interface TelegramBotChat {
   id: string
@@ -1190,6 +1191,12 @@ export async function handleTelegramMessage(
       link_code_hash: null,
       link_expires_at: null,
     })
+    await notifySuperAdminsTelegramLink(event, {
+      chatId,
+      source: chatState.link_user_id ? 'user' : 'person',
+      personId: chatState.link_person_id ?? null,
+      userId: chatState.link_user_id ?? null,
+    }).catch(() => 0)
     const linkedRecipient = await resolveTelegramBotRecipient(event, serverToken, chatId)
     await sendTelegramChatMessage(
       token,
