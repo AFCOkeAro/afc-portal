@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
-import type { PortalScope } from './portal'
+import { positionalDepartmentAllows, type PortalScope } from './portal'
 import {
   loadPersonLoginMap,
   loadPurseActor,
@@ -52,8 +52,11 @@ export function mapDepartmentRow(row: Record<string, unknown>): DepartmentRowLit
 
 export function departmentInScope(
   scope: PortalScope,
-  department: Pick<DepartmentRowLite, 'branch' | 'zone' | 'area'>,
+  department: Pick<DepartmentRowLite, 'id' | 'branch' | 'zone' | 'area'>,
 ): boolean {
+  // Member accounts with positional access only see the exact departments or
+  // groups assigned to them (and only while the role has a configured module).
+  if (scope.positionalOnly) return positionalDepartmentAllows(scope, department.id)
   // Area-wide groups/departments (no branch and no zone) stay visible to every
   // scoped staff member so Group 4 / HQ groups never disappear.
   if (!department.branch && !department.zone) return true
@@ -70,6 +73,7 @@ export async function loadVisibleDepartments(
   event: H3Event,
   scope: PortalScope,
   token: string,
+  options: { moduleKey?: string } = {},
 ): Promise<DepartmentRowLite[]> {
   const res = await directusFetch<{ data: Array<Record<string, unknown>> }>(
     event,
@@ -87,6 +91,12 @@ export async function loadVisibleDepartments(
   return (res.data ?? [])
     .map(mapDepartmentRow)
     .filter((department) => departmentInScope(scope, department))
+    .filter(
+      (department) =>
+        !options.moduleKey ||
+        !scope.positionalOnly ||
+        positionalDepartmentAllows(scope, department.id, options.moduleKey),
+    )
 }
 
 export async function getVisibleDepartment(

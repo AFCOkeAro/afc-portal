@@ -3,6 +3,7 @@ import { directusFetch } from '../../../utils/directus'
 import {
   can,
   getPortalScope,
+  requirePositionalDepartmentModule,
   throwStoreUnavailable,
   throwValidation,
 } from '../../../utils/portal'
@@ -79,6 +80,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    requirePositionalDepartmentModule(scope, department.id, 'purse')
     ensureDepartmentFundsEnabled(department)
     const actor = await loadDepartmentPurseActor(event, scope, token)
     const [approvers, secretaryIds] = await Promise.all([

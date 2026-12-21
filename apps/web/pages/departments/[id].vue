@@ -103,6 +103,12 @@ const positionalDepartmentModules = computed<string[] | null>(() => {
   if (!permissions.positionalOnly.value) return null
   return permissions.departmentModules.value[String(route.params.id)] ?? []
 })
+function positionalModuleEnabled(moduleKey: string): boolean {
+  return (
+    positionalDepartmentModules.value === null ||
+    positionalDepartmentModules.value.includes(moduleKey)
+  )
+}
 const detailTabs = computed(() =>
   allDetailTabs.filter(
     (entry) =>
@@ -365,8 +371,16 @@ function formatCelebrationDate(value: string): string {
 
 const myPersonId = computed(() => auth.user.value?.personId ?? null)
 
-const canEdit = computed(() => permissions.can(COLLECTIONS.peopleDepartments, 'create'))
-const canManageDept = computed(() => permissions.can(COLLECTIONS.departments, 'update'))
+const canEdit = computed(
+  () =>
+    positionalModuleEnabled('members') &&
+    permissions.can(COLLECTIONS.peopleDepartments, 'create'),
+)
+const canManageDept = computed(
+  () =>
+    !permissions.positionalOnly.value &&
+    permissions.can(COLLECTIONS.departments, 'update'),
+)
 
 const showEditDept = ref(false)
 const categoryOptions = [
@@ -528,14 +542,19 @@ async function confirmArchiveDept(): Promise<void> {
     archiveSaving.value = false
   }
 }
-const canUnlink = computed(() => permissions.can(COLLECTIONS.peopleDepartments, 'update'))
+const canUnlink = computed(
+  () =>
+    positionalModuleEnabled('members') &&
+    permissions.can(COLLECTIONS.peopleDepartments, 'update'),
+)
 const canWriteGuides = computed(
   () =>
-    permissions.can(COLLECTIONS.departments, 'update') ||
-    (myPersonId.value !== null &&
-      (department.value?.members ?? []).some(
-        (member) => member.id === myPersonId.value && member.role === 'leader',
-      )),
+    positionalModuleEnabled('guides') &&
+    (permissions.can(COLLECTIONS.departments, 'update') ||
+      (myPersonId.value !== null &&
+        (department.value?.members ?? []).some(
+          (member) => member.id === myPersonId.value && member.role === 'leader',
+        ))),
 )
 
 const showGuideForm = ref(false)
@@ -769,7 +788,16 @@ function formatDate(value: string | null | undefined): string {
 
 /* ---- Leader assignment (board request Dec 2026): search people, PATCH
  * leader_person (the patch route validates scope and stamps the audit). ---- */
-const canUpdate = computed(() => permissions.can(COLLECTIONS.departments, 'update'))
+const canUpdate = computed(
+  () =>
+    !permissions.positionalOnly.value &&
+    permissions.can(COLLECTIONS.departments, 'update'),
+)
+const canToggleFunds = computed(
+  () =>
+    permissions.can(COLLECTIONS.departments, 'update') &&
+    positionalModuleEnabled('purse'),
+)
 const leaderDraft = ref<string | null>(department.value?.leader_person ?? null)
 const leaderActing = ref(department.value?.leader_acting === true)
 watch(
@@ -1020,7 +1048,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                 <dt class="text-gray-500 dark:text-gray-400">Funds feature</dt>
                 <dd>
                   <USwitch
-                    v-if="canUpdate"
+                    v-if="canToggleFunds"
                     :model-value="department.funds_enabled !== false"
                     aria-label="Enable funds feature for this group or department"
                     @update:model-value="setFundsEnabled"
@@ -1834,12 +1862,12 @@ async function saveLeaderActing(value: unknown): Promise<void> {
               <UCard v-else>
                 <p class="text-sm text-gray-500">
                   The funds feature is turned off for this group/department.
-                  <template v-if="canUpdate">
+                  <template v-if="canToggleFunds">
                     Turn it on from the Details panel or the switch below.
                   </template>
                 </p>
                 <USwitch
-                  v-if="canUpdate"
+                  v-if="canToggleFunds"
                   class="mt-3"
                   :model-value="false"
                   label="Enable funds feature"

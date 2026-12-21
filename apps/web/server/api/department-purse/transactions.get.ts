@@ -3,6 +3,7 @@ import {
   can,
   getPortalScope,
   requireCan,
+  requirePositionalDepartmentModule,
   throwStoreUnavailable,
 } from '../../utils/portal'
 import { initiativeToken } from '../../utils/youth-initiatives'
@@ -48,6 +49,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    requirePositionalDepartmentModule(scope, department.id, 'purse')
     ensureDepartmentFundsEnabled(department)
     const txRes = await directusFetch<{ data: Array<Record<string, unknown>> }>(
       event,

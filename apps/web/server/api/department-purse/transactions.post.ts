@@ -3,6 +3,7 @@ import { directusFetch } from '../../utils/directus'
 import {
   can,
   getPortalScope,
+  requirePositionalDepartmentModule,
   throwStoreUnavailable,
   throwValidation,
 } from '../../utils/portal'
@@ -80,6 +81,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    requirePositionalDepartmentModule(scope, department.id, 'purse')
     ensureDepartmentFundsEnabled(department)
     let approverPerson: string | null = null
     if (form.entry_type === 'outflow') {
@@ -155,6 +157,7 @@ export default defineEventHandler(async (event) => {
           data: { code: 'not_found' },
         })
       }
+      requirePositionalDepartmentModule(scope, existingDepartment.id, 'purse')
       ensureDepartmentFundsEnabled(existingDepartment)
       const materialChanged =
         String(existing.entry_type ?? '') !== form.entry_type ||

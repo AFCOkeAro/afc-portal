@@ -114,7 +114,7 @@ describe('Telegram and portal honor positional role modules', () => {
       portal,
       /resolvePositionalAccess\(event, lookupToken, session\.user\.personId\)/,
     )
-    assert.match(portal, /positionalAccess\.scopeBranchIds/)
+    assert.match(portal, /positionalOnly/)
     assert.match(
       portal,
       /if \(positionalAccess\?\.grants\.length\) customGrants\.push\(\.\.\.positionalAccess\.grants\)/,

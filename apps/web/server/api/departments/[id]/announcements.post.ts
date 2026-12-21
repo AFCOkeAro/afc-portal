@@ -8,6 +8,7 @@ import {
 import { directusFetch } from '../../../utils/directus'
 import {
   getPortalScope,
+  requirePositionalDepartmentModule,
   throwStoreUnavailable,
   throwValidation,
 } from '../../../utils/portal'
@@ -36,6 +37,7 @@ const schema = z.object({
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   const departmentId = String(getRouterParam(event, 'id') ?? '')
+  requirePositionalDepartmentModule(scope, departmentId, 'announcements')
   const token = await initiativeToken(event)
   try {
     const department = await getVisibleDepartment(event, scope, token, departmentId)

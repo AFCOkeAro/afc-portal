@@ -6,6 +6,7 @@ import {
   getPortalScope,
   listItems,
   mergeFilters,
+  positionalDepartmentIds,
   requireCan,
   scopeFilter,
   throwStoreUnavailable,
@@ -115,6 +116,12 @@ export default defineEventHandler(async (event) => {
       rollupBranchIds = []
     }
   }
+  const positionalIds = positionalDepartmentIds(scope)
+  const positionalIdFilter = positionalIds
+    ? positionalIds.length > 0
+      ? { id: { _in: positionalIds } }
+      : { id: { _eq: '00000000-0000-0000-0000-000000000000' } }
+    : undefined
   const levelFilter = branch
     ? { branch: { _eq: branch } }
     : zone
@@ -144,6 +151,7 @@ export default defineEventHandler(async (event) => {
         status ? { status: { _eq: status } } : undefined,
         departmentType ? { department_type: { _eq: departmentType } } : undefined,
         levelFilter,
+        positionalIdFilter,
       ),
       fields: DEPARTMENT_FIELDS,
       sort: 'name',
@@ -224,7 +232,10 @@ export default defineEventHandler(async (event) => {
   const leaderNames = new Map<string, string>()
   if (leaderIds.length > 0) {
     const leaders = await listItems<Record<string, unknown>>(event, scope, 'people', {
-      filter: mergeFilters({ id: { _in: leaderIds } }, scopeFilter(scope)),
+      filter: mergeFilters(
+        { id: { _in: leaderIds } },
+        scope.positionalOnly ? undefined : scopeFilter(scope),
+      ),
       fields: ['id', 'first_name', 'last_name', 'preferred_name'],
       limit: leaderIds.length,
     })
@@ -276,7 +287,11 @@ export default defineEventHandler(async (event) => {
         scope,
         'departments',
         {
-          filter: mergeFilters({ id: { _in: parentIds } }, departmentScopeFilter(scope)),
+          filter: mergeFilters(
+            { id: { _in: parentIds } },
+            departmentScopeFilter(scope),
+            positionalIdFilter,
+          ),
           fields: ['id', 'name'],
           limit: parentIds.length,
         },

@@ -2,8 +2,8 @@
 /**
  * Role modules admin: choose which modules each positional role may open.
  * Separate mappings for Youth roles (Youth Leader, Secretary, C&E, POCs),
- * Department roles and Group roles. Area youth leaders/overseers always get
- * every Youth module.
+ * Department roles and Group roles. Every role starts with zero modules until
+ * ticked here. Area youth leaders/overseers always get every Youth module.
  */
 definePageMeta({ middleware: 'staff' })
 
@@ -136,7 +136,7 @@ async function saveScope(): Promise<void> {
 
     <PageHeader
       title="Role modules"
-      description="Choose which modules each Youth, Department and Group role may open. Access is set by role, not per person. Area youth leaders and area overseers always have every Youth module."
+      description="Choose which modules each Youth, Department and Group role may open. Access is set by role, not per person, and starts at zero for every role until you tick and save its modules. Area youth leaders and area overseers always have every Youth module."
     />
 
     <UAlert

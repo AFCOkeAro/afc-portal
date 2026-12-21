@@ -21,6 +21,13 @@ export default defineEventHandler(async (event) => {
   if (!id) {
     throw createError({ statusCode: 400, statusMessage: 'A department id is required' })
   }
+  if (scope.positionalOnly) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Your role cannot archive departments or groups',
+      data: { code: 'positional_module_forbidden' },
+    })
+  }
   const parsed = departmentArchiveSchema.safeParse(
     (await readBody(event).catch(() => ({}))) ?? {},
   )

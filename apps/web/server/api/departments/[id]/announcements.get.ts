@@ -1,6 +1,11 @@
 import { toProperName } from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
-import { getPortalScope, requireCan, throwStoreUnavailable } from '../../../utils/portal'
+import {
+  getPortalScope,
+  requireCan,
+  requirePositionalDepartmentModule,
+  throwStoreUnavailable,
+} from '../../../utils/portal'
 import { initiativeToken } from '../../../utils/youth-initiatives'
 import { getVisibleDepartment } from '../../../utils/department-purse'
 import {
@@ -13,6 +18,7 @@ export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'departments', 'read')
   const departmentId = String(getRouterParam(event, 'id') ?? '')
+  requirePositionalDepartmentModule(scope, departmentId, 'announcements')
   const token = await initiativeToken(event)
   try {
     const department = await getVisibleDepartment(event, scope, token, departmentId)

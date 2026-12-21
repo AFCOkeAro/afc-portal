@@ -3,6 +3,7 @@ import { directusFetch } from '../../utils/directus'
 import {
   can,
   getPortalScope,
+  requirePositionalDepartmentModule,
   throwStoreUnavailable,
   throwValidation,
 } from '../../utils/portal'
@@ -38,6 +39,7 @@ export default defineEventHandler(async (event) => {
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+  requirePositionalDepartmentModule(scope, form.department, 'purse')
   const token = await initiativeToken(event)
   try {
     const department = await getVisibleDepartment(event, scope, token, form.department)

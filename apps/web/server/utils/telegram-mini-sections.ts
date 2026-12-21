@@ -278,10 +278,29 @@ function portalTile(
   }
 }
 
+function youthBlockedForPastor(access: TelegramMiniAccess): boolean {
+  return access.leaderLevel === 'branch' || access.leaderLevel === 'zone'
+}
+
 function youthPortalTiles(access: TelegramMiniAccess): MiniTileDef[] {
+  if (youthBlockedForPastor(access)) return []
+  const configured = new Set(access.youthModuleKeys ?? [])
+  // Youth officers only receive the modules explicitly configured for their
+  // youth role (zero by default). Shared collection grants such as
+  // youth_profiles:read must not re-open every Youth tile.
+  if (access.isYouthOfficer) {
+    return YOUTH_MODULE_LINKS.filter((item) => configured.has(item.key)).map((item) => ({
+      key: item.key,
+      label: item.label,
+      description: `Open ${item.label} inside Telegram`,
+      icon: item.icon,
+      tab: 'overview',
+      to: item.to,
+      allowed: () => true,
+    }))
+  }
   const tiles: MiniTileDef[] = []
   const seen = new Set<string>()
-  const configured = new Set(access.youthModuleKeys ?? [])
   for (const item of YOUTH_MODULE_LINKS) {
     if (configured.has(item.key)) {
       tiles.push({
@@ -302,8 +321,8 @@ function youthPortalTiles(access: TelegramMiniAccess): MiniTileDef[] {
       seen.add(item.to)
     }
   }
-  // Future Youth navigation entries appear automatically (same permission
-  // gate as the web sidebar) without duplicating paths already listed.
+  // Future Youth navigation entries appear automatically for staff accounts
+  // (same permission gate as the web sidebar) without duplicating paths.
   for (const item of NAVIGATION) {
     if (item.group !== 'youth' || seen.has(item.to)) continue
     const tile = portalTile(access, {
@@ -370,7 +389,11 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
         description: 'Submit the monthly youth report',
         icon: 'i-lucide-clipboard-list',
         tab: 'youth',
-        allowed: (access) => access.canSubmitYouthReport,
+        allowed: (access) =>
+          access.canSubmitYouthReport &&
+          !youthBlockedForPastor(access) &&
+          (!access.isYouthOfficer ||
+            (access.youthModuleKeys ?? []).includes('youth_monthly_reports')),
       },
       {
         key: 'youth_coverage',
@@ -378,7 +401,11 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
         description: 'Youth officer coverage by branch',
         icon: 'i-lucide-shield-check',
         tab: 'coverage',
-        allowed: (access) => access.canViewCoverage,
+        allowed: (access) =>
+          access.canViewCoverage &&
+          !youthBlockedForPastor(access) &&
+          (!access.isYouthOfficer ||
+            (access.youthModuleKeys ?? []).includes('youth_officers')),
       },
     ],
   },

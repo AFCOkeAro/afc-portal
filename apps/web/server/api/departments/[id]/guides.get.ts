@@ -4,6 +4,7 @@ import {
   getPortalScope,
   listItems,
   requireCan,
+  requirePositionalDepartmentModule,
   throwStoreUnavailable,
 } from '../../../utils/portal'
 
@@ -34,6 +35,7 @@ export default defineEventHandler(async (event) => {
   if (!id) {
     throw createError({ statusCode: 400, statusMessage: 'A department id is required' })
   }
+  requirePositionalDepartmentModule(scope, id, 'guides')
 
   // AFC-800: guides live on the 0043 store; an unreadable store maps to the
   // named error, never a bare 500. Deliberate 4xx (scope 404s) pass through.

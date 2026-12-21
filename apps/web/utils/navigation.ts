@@ -734,6 +734,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    // Role -> module selections (Youth, Department, Group roles).
+    label: 'Role modules',
+    to: '/admin/role-modules',
+    icon: 'i-lucide-layout-grid',
+    requires: ['directus_users', 'read'],
+    group: 'admin',
+    inSidebar: true,
+  },
+  {
     // AFC-822: staff scope preview; previously reachable only by URL.
     label: 'Preview scope',
     to: '/admin/impersonate',

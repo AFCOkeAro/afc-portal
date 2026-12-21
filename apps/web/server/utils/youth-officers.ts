@@ -65,12 +65,16 @@ export async function fetchAllOfficers(
     .filter((row) => {
       if (scope.areaId && row.area && String(row.area) !== scope.areaId) return false
       if (scope.isArea) return true
-      if (row.scope_level === 'area' && scope.areaId && String(row.area) === scope.areaId)
-        return true
       const branch = row.branch ? String(row.branch) : ''
       const zone = row.zone ? String(row.zone) : ''
-      if (row.scope_level === 'zone') return zoneSet.has(zone)
-      return scope.branchIds.includes(branch)
+      // A branch-scoped user never sees area-level officers; a zone-scoped
+      // user sees zone + branch rows but no area rows.
+      if (row.scope_level === 'area') return false
+      if (row.scope_level === 'zone') {
+        return scope.zoneIds.length > 0 && zoneSet.has(zone)
+      }
+      if (row.scope_level === 'branch') return scope.branchIds.includes(branch)
+      return false
     })
     .map((row) => ({ ...row, id: String(row.id) }))
 }
