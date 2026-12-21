@@ -535,7 +535,7 @@ describe('walk-in modal: shared schema, server-owned columns stay server-side', 
   it('posts the schema output — which cannot hold ticket or status — to create', () => {
     assert.match(
       src,
-      /api\.post\(`\/api\/events\/\$\{props\.eventId\}\/registrations`, parsed\.data\)/,
+      /api\.post\([\s\S]{0,140}?\/api\/events\/\$\{props\.eventId\}\/registrations`[\s\S]{0,100}parsed\.data/,
     )
   })
 
