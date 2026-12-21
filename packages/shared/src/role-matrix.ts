@@ -1189,11 +1189,21 @@ const MATRIX: Readonly<
  * and this comment are the two places that change.
  */
 const FIELD_RESTRICTIONS: Readonly<
-  Record<string, { fields: readonly string[]; roles: readonly StaffRole[]; note: string }>
+  Record<
+    string,
+    {
+      fields: readonly string[]
+      roles: readonly string[]
+      /** Custom youth-leader roles (e.g. "Youth Access") may read the same fields. */
+      youthLeader?: boolean
+      note: string
+    }
+  >
 > = {
   [COLLECTIONS.people]: {
     fields: ['safeguarding_flag', 'notes', 'date_of_birth', 'marriage_date'],
     roles: ['super_admin', 'area_admin', 'branch_admin'],
+    youthLeader: true,
     note: 'designated safeguarding lead is not a staff_role; excluded. marriage_date joins the restricted set per expansion §11.1 (AFC-476).',
   },
   // Youth PII (AFC-476, least-privilege lens): a volunteer sees that a youth
@@ -1212,6 +1222,7 @@ const FIELD_RESTRICTIONS: Readonly<
       'youth_leadership_role',
     ],
     roles: ['super_admin', 'area_admin', 'branch_admin', 'department_leader'],
+    youthLeader: true,
     note: 'youth detail: youth leader reads own-scope youth (record-level, enforced in policy); volunteers and public never see PII',
   },
   [COLLECTIONS.eventRegistrations]: {
@@ -1291,16 +1302,19 @@ const FIELD_RESTRICTIONS: Readonly<
   [COLLECTIONS.campusStudents]: {
     fields: ['financial_support_total'],
     roles: ['super_admin', 'area_admin', 'branch_admin'],
+    youthLeader: true,
     note: 'derived total: branch admin (own records, enforced by policy), area+',
   },
   [COLLECTIONS.examResults]: {
     fields: ['scores', 'aggregate'],
     roles: ['super_admin', 'area_admin', 'branch_admin'],
+    youthLeader: true,
     note: 'scores: branch admin (own records, enforced by policy), area+',
   },
   [COLLECTIONS.campusFinancialSupport]: {
     fields: ['amount'],
     roles: ['super_admin', 'area_admin', 'branch_admin'],
+    youthLeader: true,
     note: 'amounts: branch admin (own records, enforced by policy), area+',
   },
   // Newcomer follow-up notes (AFC-471, data-model-v4 §5: restricted to
@@ -1364,22 +1378,28 @@ export function grantsForRoles(roles: readonly StaffRole[]): Grant[] {
   return sortGrants([...merged.values()])
 }
 
-export function hiddenFieldsForRole(role: StaffRole): Record<string, string[]> {
+function restrictionAllowsRole(
+  role: string,
+  restriction: { roles: readonly string[]; youthLeader?: boolean },
+): boolean {
+  if (restriction.roles.includes(role)) return true
+  return restriction.youthLeader === true && /youth/i.test(role)
+}
+
+export function hiddenFieldsForRole(role: string): Record<string, string[]> {
   const hidden: Record<string, string[]> = {}
   for (const [collection, restriction] of Object.entries(FIELD_RESTRICTIONS)) {
-    if (restriction.roles.includes(role)) continue
+    if (restrictionAllowsRole(role, restriction)) continue
     hidden[collection] = [...restriction.fields]
   }
   return hidden
 }
 
-export function hiddenFieldsForRoles(
-  roles: readonly StaffRole[],
-): Record<string, string[]> {
+export function hiddenFieldsForRoles(roles: readonly string[]): Record<string, string[]> {
   const hidden: Record<string, string[]> = {}
   for (const [collection, restriction] of Object.entries(FIELD_RESTRICTIONS)) {
     // A field is hidden only when NO role held by the user is allowed to see it.
-    if (roles.some((role) => restriction.roles.includes(role))) continue
+    if (roles.some((role) => restrictionAllowsRole(role, restriction))) continue
     hidden[collection] = [...restriction.fields]
   }
   return hidden

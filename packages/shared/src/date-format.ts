@@ -57,3 +57,21 @@ export function formatFriendlyDateTime(value: string | null | undefined): string
   })
   return `${datePart.replace(',', '')}, ${timePart}`
 }
+
+/** Calendar-day key in Africa/Lagos (UTC+1) for an ISO timestamp. */
+export function lagosDateKey(value: string | Date | null | undefined): string {
+  if (!value) return ''
+  const date = value instanceof Date ? value : new Date(String(value))
+  if (Number.isNaN(date.getTime())) return String(value).slice(0, 10)
+  return date.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' })
+}
+
+export function lagosDayStartUtc(isoDate: string): string {
+  return new Date(`${isoDate}T00:00:00+01:00`).toISOString()
+}
+
+export function lagosDayEndUtc(isoDate: string): string {
+  const next = new Date(`${isoDate}T00:00:00+01:00`)
+  next.setUTCDate(next.getUTCDate() + 1)
+  return new Date(next.getTime() - 1).toISOString()
+}

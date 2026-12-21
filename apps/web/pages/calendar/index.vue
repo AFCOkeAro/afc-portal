@@ -139,10 +139,7 @@ if (import.meta.client) {
   }
 }
 
-function toggleHidden(type: string): void {
-  hiddenTypes.value = hiddenTypes.value.includes(type)
-    ? hiddenTypes.value.filter((entry: string) => entry !== type)
-    : [...hiddenTypes.value, type]
+function persistHiddenTypes(): void {
   if (import.meta.client) {
     try {
       localStorage.setItem(HIDDEN_KEY, JSON.stringify(hiddenTypes.value))
@@ -150,6 +147,16 @@ function toggleHidden(type: string): void {
       /* Storage full or blocked: the session choice still applies. */
     }
   }
+}
+function toggleHidden(type: string): void {
+  hiddenTypes.value = hiddenTypes.value.includes(type)
+    ? hiddenTypes.value.filter((entry: string) => entry !== type)
+    : [...hiddenTypes.value, type]
+  persistHiddenTypes()
+}
+function clearHiddenTypes(): void {
+  hiddenTypes.value = []
+  persistHiddenTypes()
 }
 
 /** Rows after the checklist hides categories (legend + grid follow). */
@@ -645,7 +652,19 @@ async function removeException(exception: ReminderException): Promise<void> {
     <PageHeader
       title="Calendar"
       description="Services, events, programmes and celebrations in your scope. Select an entry for its detail."
-    />
+    >
+      <template #actions>
+        <UButton
+          v-if="permissions.can(COLLECTIONS.events, 'create')"
+          to="/events"
+          icon="i-lucide-plus"
+          label="New programme"
+          size="sm"
+          color="neutral"
+          variant="outline"
+        />
+      </template>
+    </PageHeader>
     <SectionHubTabs group="dashboard" active="/calendar" />
 
     <DashboardStrip :items="stripItems" />
@@ -669,6 +688,14 @@ async function removeException(exception: ReminderException): Promise<void> {
         <span class="text-gray-500 dark:text-gray-400">{{
           legendCounts[type] ?? 0
         }}</span>
+      </button>
+      <button
+        v-if="hiddenTypes.length > 0"
+        type="button"
+        class="rounded-full border border-gray-300 px-2.5 py-1 text-xs font-medium text-primary-700 dark:border-gray-700 dark:text-afc-300"
+        @click="clearHiddenTypes"
+      >
+        Show all types
       </button>
       <span class="ml-auto hidden text-[11px] text-gray-400 sm:inline">
         T today · ←/→ move · M/W/D/L/Y views

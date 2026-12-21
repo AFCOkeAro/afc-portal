@@ -1,6 +1,9 @@
 import {
   calendarQuerySchema,
   combineCalendarFeed,
+  lagosDateKey,
+  lagosDayEndUtc,
+  lagosDayStartUtc,
   projectReminderOccurrences,
 } from '@afc/shared'
 import type { CalendarItem } from '@afc/shared'
@@ -55,10 +58,10 @@ function celebrationTypeOf(type: unknown): 'birthday' | 'anniversary' | 'celebra
  */
 function eventCalendarItems(row: Record<string, unknown>): CalendarItem[] {
   const rawStart = String(row.start_at ?? '')
-  const start = rawStart.slice(0, 10)
+  const start = rawStart ? lagosDateKey(rawStart) : ''
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return []
-  const rawEnd = String(row.end_at ?? '').slice(0, 10)
-  const end = /^\d{4}-\d{2}-\d{2}$/.test(rawEnd) ? rawEnd.slice(0, 10) : start
+  const rawEnd = row.end_at ? lagosDateKey(String(row.end_at)) : start
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(rawEnd) ? rawEnd : start
   const startDate = new Date(`${start}T00:00:00Z`)
   const endDate = new Date(`${end}T00:00:00Z`)
   const span =
@@ -104,6 +107,31 @@ export default defineEventHandler(async (event) => {
     : { date_from: undefined, date_to: undefined, item_type: undefined }
   logScopedQuery(scope, 'calendar.read', { ...filters })
 
+  // Window for event filtering and recurrence projection. The page sends the
+  // visible range; default to the current Lagos month when absent.
+  const today = lagosDateKey(new Date().toISOString())
+  const from = filters.date_from ?? `${today.slice(0, 7)}-01`
+  const to = filters.date_to ?? `${today.slice(0, 7)}-31`
+  const baseEventFilter = eventScopeFilter(scope)
+  const eventConditions: Record<string, unknown>[] = []
+  if (filters.date_from) {
+    eventConditions.push({
+      _or: [
+        { end_at: { _gte: lagosDayStartUtc(filters.date_from) } },
+        { end_at: { _null: true } },
+      ],
+    })
+  }
+  if (filters.date_to) {
+    eventConditions.push({ start_at: { _lte: lagosDayEndUtc(filters.date_to) } })
+  }
+  const eventFilter =
+    eventConditions.length === 0
+      ? baseEventFilter
+      : Object.keys(baseEventFilter).length === 0
+        ? { _and: eventConditions }
+        : { _and: [baseEventFilter, ...eventConditions] }
+
   const [services, events, celebrations, tasks, marriages] = await Promise.all([
     tryListDomain<Record<string, unknown>>(event, scope, 'sunday_services', {
       filter: { ...scopeFilter(scope) },
@@ -111,9 +139,10 @@ export default defineEventHandler(async (event) => {
       sort: 'service_date',
     }),
     tryListDomain<Record<string, unknown>>(event, scope, 'events', {
-      filter: { ...eventScopeFilter(scope) },
+      filter: eventFilter,
       fields: ['id', 'title', 'start_at', 'end_at', 'branch'],
       sort: 'start_at',
+      limit: 1000,
     }),
     tryListDomain<Record<string, unknown>>(event, scope, 'celebrations', {
       filter: { ...scopeFilter(scope) },
@@ -138,12 +167,6 @@ export default defineEventHandler(async (event) => {
       limit: 200,
     }),
   ])
-
-  // Window for recurrence projection. The page always sends the visible
-  // range; default to the current month when it does not.
-  const today = new Date().toISOString().slice(0, 10)
-  const from = filters.date_from ?? `${today.slice(0, 7)}-01`
-  const to = filters.date_to ?? `${today.slice(0, 7)}-31`
 
   const [
     birthdayItems,

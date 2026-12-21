@@ -4,6 +4,7 @@
  * students_count sync. Routes stay thin; rules live here once.
  */
 import type { H3Event } from 'h3'
+import { resolveSundaySchoolAgeBand } from '@afc/shared'
 import {
   ageFromDob,
   findScopedItem,
@@ -143,11 +144,18 @@ export function assertEnrolmentEligible(
   },
   classRow: Pick<
     SundaySchoolClassRowData,
-    'class_name' | 'age_min' | 'age_max' | 'gender'
+    'class_name' | 'level' | 'age_min' | 'age_max' | 'gender'
   >,
 ): number | null {
   const age = ageFromDob(person.date_of_birth ?? null)
-  if ((classRow.age_min != null || classRow.age_max != null) && age === null) {
+  const band = resolveSundaySchoolAgeBand({
+    level: classRow.level ?? null,
+    age_min: classRow.age_min,
+    age_max: classRow.age_max,
+  })
+  const ageMin = band.age_min ?? null
+  const ageMax = band.age_max ?? null
+  if ((ageMin != null || ageMax != null) && age === null) {
     throw createError({
       statusCode: 422,
       statusMessage:
@@ -156,17 +164,17 @@ export function assertEnrolmentEligible(
     })
   }
   if (age !== null) {
-    if (classRow.age_min != null && age < classRow.age_min) {
+    if (ageMin != null && age < ageMin) {
       throw createError({
         statusCode: 422,
-        statusMessage: `${classRow.class_name} is for ages ${classRow.age_min} and above; this person is ${age}`,
+        statusMessage: `${classRow.class_name} is for ages ${ageMin} and above; this person is ${age}`,
         data: { code: 'age_out_of_band' },
       })
     }
-    if (classRow.age_max != null && age > classRow.age_max) {
+    if (ageMax != null && age > ageMax) {
       throw createError({
         statusCode: 422,
-        statusMessage: `${classRow.class_name} is for ages up to ${classRow.age_max}; this person is ${age}`,
+        statusMessage: `${classRow.class_name} is for ages up to ${ageMax}; this person is ${age}`,
         data: { code: 'age_out_of_band' },
       })
     }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ATTENDANCE_SERVICE_ROW_DEFS,
   CONFERENCE_ATTENDANCE_STATUSES,
   CONFERENCE_ATTENDANCE_STATUS_LABELS,
   formatFriendlyDate,
@@ -61,6 +62,7 @@ interface LoadedSheet {
   special_note: string | null
   bible_study_submitted: boolean
   teachers_conference_submitted: boolean
+  teachers_conference_manual_submitted?: boolean
   teachers_conference_present?: number | null
   teachers_conference_date?: string | null
   teachers_conference_id?: string | null
@@ -179,6 +181,7 @@ const specialProgram = ref('wedding')
 const specialNote = ref('')
 const bibleStudySubmitted = ref(false)
 const teachersConferenceSubmitted = ref(false)
+const teachersConferenceManualSubmitted = ref(false)
 const teachersConferencePresent = ref<number | null>(null)
 const teachersConferenceDate = ref<string | null>(null)
 const teachersConferenceId = ref<string | null>(null)
@@ -239,7 +242,9 @@ function defaultServices(k: string): ServiceState[] {
       held: true,
       is_special: false,
       special_note: '',
-      rows: [emptyRow('other', 'Attendance')],
+      rows: (
+        ATTENDANCE_SERVICE_ROW_DEFS[key] ?? [{ category: 'other', label: 'Attendance' }]
+      ).map((row) => emptyRow(row.category, row.label)),
     })
     return [
       confService('conf_prayer', 'Prayer (First Saturday)'),
@@ -620,6 +625,56 @@ const conferenceRoster = ref<ConferenceRoster | null>(null)
 const rosterRows = ref<RosterPerson[]>([])
 const rosterLoading = ref(false)
 const rosterError = ref('')
+const conferenceCrosscheck = computed(() => {
+  const manual = {
+    teachersMale: 0,
+    teachersFemale: 0,
+    avsMale: 0,
+    avsFemale: 0,
+  }
+  const service = services.value.find(
+    (svc: ServiceState) => svc.service_key === 'conf_conference',
+  )
+  for (const row of service?.rows ?? []) {
+    const male = Number(row.male) || 0
+    const female = Number(row.female) || 0
+    if (row.category === 'teachers') {
+      manual.teachersMale += male
+      manual.teachersFemale += female
+    } else if (row.category === 'avs') {
+      manual.avsMale += male
+      manual.avsFemale += female
+    }
+  }
+  const roster = {
+    teachersMale: 0,
+    teachersFemale: 0,
+    avsMale: 0,
+    avsFemale: 0,
+  }
+  for (const person of rosterRows.value) {
+    if (person.mark_status !== 'present') continue
+    const gender = String(person.gender ?? '').toLowerCase()
+    const isMale = gender === 'male'
+    const isFemale = gender === 'female'
+    if (!isMale && !isFemale) continue
+    const roles: string[] = (person.worker_roles ?? []).map((role: string) =>
+      String(role).trim(),
+    )
+    const isAvs = roles.some((role: string) => /^avs(\s|$|\()/i.test(role))
+    const isTeacher = roles.some((role: string) =>
+      /^(teacher|minister|pastor)(\s|$|\()/i.test(role),
+    )
+    if (isAvs) {
+      if (isMale) roster.avsMale += 1
+      else roster.avsFemale += 1
+    } else if (isTeacher) {
+      if (isMale) roster.teachersMale += 1
+      else roster.teachersFemale += 1
+    }
+  }
+  return { manual, roster }
+})
 const rosterStatusOptions = CONFERENCE_ATTENDANCE_STATUSES.filter(
   (status: string) => status !== 'present',
 ).map((status: string) => ({
@@ -797,6 +852,7 @@ async function loadSheet(): Promise<void> {
   newcomers.value = []
   bibleStudySubmitted.value = false
   teachersConferenceSubmitted.value = false
+  teachersConferenceManualSubmitted.value = false
   teachersConferencePresent.value = null
   teachersConferenceDate.value = null
   teachersConferenceId.value = null
@@ -826,6 +882,7 @@ async function loadSheet(): Promise<void> {
     const sheet = res.data
     if (res.teacher_conference) {
       teachersConferenceSubmitted.value = res.teacher_conference.submitted
+      teachersConferenceManualSubmitted.value = false
       teachersConferencePresent.value = res.teacher_conference.present_count
       teachersConferenceDate.value = res.teacher_conference.conference_date
       teachersConferenceId.value = res.teacher_conference.conference_id
@@ -838,6 +895,8 @@ async function loadSheet(): Promise<void> {
       services.value = defaultServices(kind.value)
       bibleStudySubmitted.value = sheet.bible_study_submitted === true
       teachersConferenceSubmitted.value = sheet.teachers_conference_submitted === true
+      teachersConferenceManualSubmitted.value =
+        sheet.teachers_conference_manual_submitted === true
       teachersConferencePresent.value = sheet.teachers_conference_present ?? null
       teachersConferenceDate.value = sheet.teachers_conference_date ?? null
       teachersConferenceId.value = sheet.teachers_conference_id ?? null
@@ -971,6 +1030,9 @@ async function saveSheet(): Promise<void> {
       special_program: kind.value === 'special' ? specialProgram.value : null,
       special_note: kind.value === 'special' ? specialNote.value || null : null,
       bible_study_submitted: bibleComplete.value,
+      teachers_conference_submitted: selectedIsConferenceBranch.value
+        ? teachersConferenceManualSubmitted.value
+        : false,
       blessings: {
         salvation: numOrNull(blessings.value.salvation),
         sanctification: numOrNull(blessings.value.sanctification),
@@ -1500,6 +1562,22 @@ watch(kind, async (next: SheetKind) => {
                   >. Add a worker from another centre below if they are joining this
                   conference.
                 </p>
+                <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                  Manual usher: Teachers M/F
+                  {{ conferenceCrosscheck.manual.teachersMale }}/{{
+                    conferenceCrosscheck.manual.teachersFemale
+                  }}
+                  · AVS M/F {{ conferenceCrosscheck.manual.avsMale }}/{{
+                    conferenceCrosscheck.manual.avsFemale
+                  }}
+                  — Roster present: Teachers M/F
+                  {{ conferenceCrosscheck.roster.teachersMale }}/{{
+                    conferenceCrosscheck.roster.teachersFemale
+                  }}
+                  · AVS M/F {{ conferenceCrosscheck.roster.avsMale }}/{{
+                    conferenceCrosscheck.roster.avsFemale
+                  }}
+                </p>
               </div>
               <UBadge color="info" variant="subtle">Person-level roster</UBadge>
             </div>
@@ -2027,20 +2105,34 @@ watch(kind, async (next: SheetKind) => {
               class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
             >
               <p class="font-medium">Teacher’s Conference — official markers register</p>
+              <p class="text-xs text-gray-500">
+                Manual conference attendance is kept alongside the register for
+                crosscheck.
+              </p>
+              <label class="mt-2 flex items-center gap-2 text-sm">
+                <UCheckbox
+                  v-model="teachersConferenceManualSubmitted"
+                  aria-label="Manual Teacher's Conference attendance submitted"
+                />
+                Manual conference attendance submitted (crosscheck)
+              </label>
               <p
                 v-if="teachersConferenceSubmitted"
                 class="text-sm text-green-700 dark:text-green-300"
               >
-                Recognised from the Teacher’s Conference register:
+                Register:
                 <strong>{{ teachersConferencePresent ?? 0 }}</strong> marked present
                 <span v-if="teachersConferenceDate">
                   on {{ formatSheetDate(teachersConferenceDate) }}</span
                 >.
               </p>
               <p v-else class="text-sm text-amber-600 dark:text-amber-400">
-                No Teacher’s Conference attendance marker found for this week. Mark the
-                individual teachers on the Teacher’s Conference register — the manual
-                attendance sheet no longer records this check.
+                Register: no Teacher’s Conference attendance marker found for this week.
+              </p>
+              <p class="mt-1 text-xs text-gray-500">
+                Manual attendance is kept alongside the register so both can be
+                crosschecked. Conference attendance is recorded as male/female for
+                Teachers and AVS members on the conference-centre sheet.
               </p>
               <UButton
                 size="xs"

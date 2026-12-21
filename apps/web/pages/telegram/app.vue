@@ -3,12 +3,15 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import {
   ATTENDANCE_SERVICE_ROW_DEFS,
   DROPOFF_OUTCOMES,
+  ELEMENTARY_MAX_AGE,
   FOLLOW_UP_CHANNELS,
   FOLLOW_UP_OUTCOMES,
   JOURNEY_PACK_ITEMS,
   formatFriendlyDate,
   formatFriendlyDateTime,
   formatFriendlyMonth,
+  resolveSundaySchoolAgeBand,
+  sundaySchoolAgeBandLabel,
 } from '@afc/shared'
 /**
  * Telegram mini app MVP: weekly attendance, upcoming events and latest branch
@@ -77,6 +80,9 @@ interface MiniPermissions {
   canScanBadges: boolean
   canViewProfile?: boolean
   canCreateSundaySchoolClass?: boolean
+  canEnrolSundaySchool?: boolean
+  canViewBscs?: boolean
+  canViewConferenceCentres?: boolean
   profileUnit?: MiniProfileUnit | null
   profileUnits?: MiniProfileUnit[]
   roles: string[]
@@ -1031,13 +1037,44 @@ const ssNewClass = reactive({
   class_name: '',
   branch: '',
   level: 'elementary',
-  age_min: '',
-  age_max: '',
+  age_min: '2',
+  age_max: String(ELEMENTARY_MAX_AGE),
   language: 'english',
   gender: 'all',
   combined_class: false,
   extended_into_devotional: false,
 })
+watch(
+  () => ssNewClass.level,
+  (level: string, oldLevel: string) => {
+    if (level === oldLevel) return
+    if (level === 'junior') {
+      ssNewClass.age_min = '13'
+      ssNewClass.age_max = '17'
+    } else if (level === 'senior') {
+      ssNewClass.age_min = '18'
+      ssNewClass.age_max = ''
+    } else {
+      ssNewClass.age_min = '2'
+      ssNewClass.age_max = String(ELEMENTARY_MAX_AGE)
+    }
+  },
+)
+const ssEnrolSearch = ref('')
+const ssEnrolPool = ref<
+  Array<{
+    id: string
+    display_name: string
+    age: number | null
+    gender: string | null
+    branch_name: string | null
+  }>
+>([])
+const ssEnrolLoading = ref(false)
+const ssEnrolError = ref('')
+const ssEnrolMessage = ref('')
+const ssEnrolBusy = ref('')
+let ssEnrolTimer: ReturnType<typeof setTimeout> | undefined
 const ssSelectedClass = computed(
   () => ssClasses.value.find((c) => c.id === ssClassId.value) ?? null,
 )
@@ -1116,10 +1153,74 @@ async function loadSundaySchool(): Promise<void> {
     const map: Record<string, boolean> = {}
     for (const student of selected?.students ?? []) map[student.id] = student.present
     ssPresent.value = map
+    await loadEnrolPool()
   } catch (cause) {
     ssError.value = submitErrorText(cause)
   } finally {
     ssLoading.value = false
+  }
+}
+async function loadEnrolPool(): Promise<void> {
+  ssEnrolError.value = ''
+  if (!ssClassId.value || !data.value?.permissions.canEnrolSundaySchool) {
+    ssEnrolPool.value = []
+    return
+  }
+  ssEnrolLoading.value = true
+  try {
+    const fetcher = $fetch as unknown as (
+      url: string,
+      options: {
+        headers: Record<string, string>
+        query: Record<string, string>
+      },
+    ) => Promise<{
+      data: Array<{
+        id: string
+        display_name: string
+        age: number | null
+        gender: string | null
+        branch_name: string | null
+      }>
+    }>
+    const res = await fetcher('/api/telegram/mini/sunday-school/pool', {
+      headers: miniHeaders.value,
+      query: {
+        class: ssClassId.value,
+        search: ssEnrolSearch.value.trim(),
+        limit: '25',
+      },
+    })
+    ssEnrolPool.value = res.data ?? []
+  } catch (cause) {
+    ssEnrolPool.value = []
+    ssEnrolError.value = submitErrorText(cause)
+  } finally {
+    ssEnrolLoading.value = false
+  }
+}
+watch(ssEnrolSearch, () => {
+  if (ssEnrolTimer) clearTimeout(ssEnrolTimer)
+  ssEnrolTimer = setTimeout(() => {
+    void loadEnrolPool()
+  }, 300)
+})
+async function enrolTelegramStudent(personId: string): Promise<void> {
+  if (!ssClassId.value || !personId) return
+  ssEnrolBusy.value = personId
+  ssEnrolError.value = ''
+  ssEnrolMessage.value = ''
+  try {
+    await postMini('/api/telegram/mini/sunday-school/enrol', {
+      class: ssClassId.value,
+      person: personId,
+    })
+    ssEnrolMessage.value = 'Student enrolled ✓'
+    await loadSundaySchool()
+  } catch (cause) {
+    ssEnrolError.value = submitErrorText(cause)
+  } finally {
+    ssEnrolBusy.value = ''
   }
 }
 function ssGenderLabel(gender: string | null | undefined): string {
@@ -1128,11 +1229,15 @@ function ssGenderLabel(gender: string | null | undefined): string {
   return 'Mixed class'
 }
 function ssClassAgeLabel(cls: {
+  level?: string | null
   age_min: number | null
   age_max: number | null
 }): string | null {
-  if (cls.age_min == null && cls.age_max == null) return null
-  return `Ages ${cls.age_min ?? '0'}–${cls.age_max ?? '+'}`
+  return sundaySchoolAgeBandLabel({
+    level: cls.level ?? null,
+    age_min: cls.age_min,
+    age_max: cls.age_max,
+  })
 }
 function chooseSundayClass(): void {
   const selected = ssSelectedClass.value
@@ -1143,6 +1248,9 @@ function chooseSundayClass(): void {
   const map: Record<string, boolean> = {}
   for (const student of selected?.students ?? []) map[student.id] = student.present
   ssPresent.value = map
+  ssEnrolSearch.value = ''
+  ssEnrolMessage.value = ''
+  void loadEnrolPool()
 }
 async function createTelegramSundayClass(): Promise<void> {
   ssNewClassError.value = ''
@@ -1158,19 +1266,30 @@ async function createTelegramSundayClass(): Promise<void> {
       const parsed = Number(trimmed)
       return Number.isFinite(parsed) ? Math.round(parsed) : null
     }
+    const band = resolveSundaySchoolAgeBand({
+      level: ssNewClass.level || null,
+      age_min: num(ssNewClass.age_min),
+      age_max: num(ssNewClass.age_max),
+    })
     await postMini('/api/telegram/mini/sunday-school/class', {
       class_name: ssNewClass.class_name.trim(),
       branch: ssNewClass.branch || ssBranch.value || null,
       level: ssNewClass.level || null,
-      age_min: num(ssNewClass.age_min),
-      age_max: num(ssNewClass.age_max),
+      age_min: band.age_min ?? null,
+      age_max: band.age_max ?? null,
       language: ssNewClass.language || null,
       gender: ssNewClass.gender,
     })
     submitMessage.value = 'Sunday School class created ✓'
     ssNewClass.class_name = ''
-    ssNewClass.age_min = ''
-    ssNewClass.age_max = ''
+    ssNewClass.age_min =
+      ssNewClass.level === 'senior' ? '18' : ssNewClass.level === 'junior' ? '13' : '2'
+    ssNewClass.age_max =
+      ssNewClass.level === 'senior'
+        ? ''
+        : ssNewClass.level === 'junior'
+          ? '17'
+          : String(ELEMENTARY_MAX_AGE)
     ssShowNewClass.value = false
     if (ssNewClass.branch) ssBranch.value = ssNewClass.branch
     await loadSundaySchool()
@@ -1732,6 +1851,30 @@ interface MiniProfilePayload {
     }>
   }
   branchesDetails: MiniProfileBranchRow[]
+  conferenceCentres?: Array<{
+    id: string
+    centre: string
+    mainLocation: string | null
+    branches: string[]
+    leaderName: string | null
+    avsCoordinatorName: string | null
+    elementarySuptName: string | null
+    yearStarted: number | null
+    address: string | null
+    location: string | null
+    avgAttendance: number | null
+  }>
+  bibleStudyCentres?: Array<{
+    id: string
+    name: string
+    code: string | null
+    branch: string | null
+    zoneName: string | null
+    leaderName: string | null
+    address: string | null
+    location: string | null
+    status: string | null
+  }>
 }
 interface MiniProfileResponse {
   profile: MiniProfilePayload
@@ -2614,28 +2757,40 @@ onMounted(async () => {
                     <option value="senior">Senior</option>
                   </select>
                 </label>
-                <label class="text-xs text-gray-500">
-                  Age from
-                  <input
-                    v-model="ssNewClass.age_min"
-                    type="number"
-                    min="0"
-                    max="120"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
-                </label>
-                <label class="text-xs text-gray-500">
-                  Age to
-                  <input
-                    v-model="ssNewClass.age_max"
-                    type="number"
-                    min="0"
-                    max="120"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
-                </label>
+                <template v-if="ssNewClass.level === 'elementary'">
+                  <label class="text-xs text-gray-500">
+                    Age from
+                    <input
+                      v-model="ssNewClass.age_min"
+                      type="number"
+                      min="0"
+                      :max="ELEMENTARY_MAX_AGE"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
+                  <label class="text-xs text-gray-500">
+                    Age to (max 13)
+                    <input
+                      v-model="ssNewClass.age_max"
+                      type="number"
+                      min="0"
+                      :max="ELEMENTARY_MAX_AGE"
+                      :class="inputClass"
+                      class="mt-1"
+                    />
+                  </label>
+                </template>
+                <p
+                  v-else
+                  class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 sm:col-span-2 dark:bg-gray-800 dark:text-gray-300"
+                >
+                  {{
+                    ssNewClass.level === 'junior'
+                      ? 'Junior classes are fixed at ages 13–17.'
+                      : 'Senior classes are fixed at ages 18 and above.'
+                  }}
+                </p>
                 <label class="text-xs text-gray-500">
                   Language
                   <select v-model="ssNewClass.language" :class="inputClass" class="mt-1">
@@ -2729,6 +2884,56 @@ onMounted(async () => {
                   · {{ ssClassAgeLabel(ssSelectedClass) }}</span
                 >
               </p>
+              <div
+                v-if="ssSelectedClass && data.permissions.canEnrolSundaySchool"
+                class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+              >
+                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Enrol students
+                </p>
+                <input
+                  v-model="ssEnrolSearch"
+                  :class="inputClass"
+                  placeholder="Search eligible students"
+                  aria-label="Search eligible students"
+                />
+                <p v-if="ssEnrolError" class="text-xs text-red-600 dark:text-red-400">
+                  {{ ssEnrolError }}
+                </p>
+                <p
+                  v-if="ssEnrolMessage"
+                  class="text-xs text-green-700 dark:text-green-300"
+                >
+                  {{ ssEnrolMessage }}
+                </p>
+                <p v-if="ssEnrolLoading" class="text-xs text-gray-500">
+                  Loading eligible students…
+                </p>
+                <p v-else-if="ssEnrolPool.length === 0" class="text-xs text-gray-500">
+                  No eligible students in this class band/gender are waiting to enrol.
+                </p>
+                <div v-else class="space-y-1">
+                  <div
+                    v-for="person in ssEnrolPool"
+                    :key="person.id"
+                    class="flex min-h-11 items-center justify-between gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
+                  >
+                    <span>
+                      {{ person.display_name }}
+                      <span v-if="person.age != null"> · age {{ person.age }}</span>
+                      <span v-if="person.gender"> · {{ person.gender }}</span>
+                    </span>
+                    <button
+                      type="button"
+                      :disabled="ssEnrolBusy === person.id"
+                      class="min-h-9 rounded-md bg-primary-600 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                      @click="enrolTelegramStudent(person.id)"
+                    >
+                      {{ ssEnrolBusy === person.id ? 'Enrolling…' : 'Enrol' }}
+                    </button>
+                  </div>
+                </div>
+              </div>
               <div v-if="ssSelectedClass" class="grid gap-3 sm:grid-cols-2">
                 <label class="text-xs text-gray-500">
                   Teacher for this Sunday
@@ -3589,6 +3794,106 @@ onMounted(async () => {
                       <td class="py-1.5 pr-2 text-right">—</td>
                       <td class="py-1.5 text-right tabular-nums">
                         {{ fmtNumber(profileBranchTotals.newcomers) }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div
+                v-if="
+                  profileData.profile.conferenceCentres &&
+                  profileData.profile.conferenceCentres.length > 0 &&
+                  data.permissions.canViewConferenceCentres !== false
+                "
+                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <h3 class="text-sm font-semibold">Conference centres</h3>
+                <table class="mt-2 min-w-full text-left text-xs">
+                  <thead class="text-gray-500">
+                    <tr>
+                      <th class="py-1 pr-2">Centre</th>
+                      <th class="py-1 pr-2">Main location</th>
+                      <th class="py-1 pr-2">Branches</th>
+                      <th class="py-1 pr-2">Leadership</th>
+                      <th class="py-1 pr-2 text-right">Avg attendance</th>
+                      <th class="py-1">Address</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="centre in profileData.profile.conferenceCentres"
+                      :key="centre.id"
+                      class="border-t border-gray-100 align-top dark:border-gray-800"
+                    >
+                      <td class="py-1.5 pr-2 font-medium">
+                        {{ centre.centre }}
+                        <span
+                          v-if="centre.yearStarted"
+                          class="block text-[10px] text-gray-500"
+                        >
+                          Started {{ centre.yearStarted }}
+                        </span>
+                      </td>
+                      <td class="py-1.5 pr-2">{{ centre.mainLocation ?? '—' }}</td>
+                      <td class="py-1.5 pr-2">{{ centre.branches.join(', ') || '—' }}</td>
+                      <td class="py-1.5 pr-2">
+                        <span class="block">Leader: {{ centre.leaderName ?? '—' }}</span>
+                        <span class="block text-gray-500">
+                          AVS: {{ centre.avsCoordinatorName ?? '—' }}
+                        </span>
+                        <span class="block text-gray-500">
+                          Elementary: {{ centre.elementarySuptName ?? '—' }}
+                        </span>
+                      </td>
+                      <td class="py-1.5 pr-2 text-right tabular-nums">
+                        {{
+                          centre.avgAttendance === null
+                            ? '—'
+                            : fmtNumber(centre.avgAttendance)
+                        }}
+                      </td>
+                      <td class="py-1.5">
+                        {{ centre.address || centre.location || '—' }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div
+                v-if="
+                  profileData.profile.bibleStudyCentres &&
+                  profileData.profile.bibleStudyCentres.length > 0 &&
+                  data.permissions.canViewBscs !== false
+                "
+                class="overflow-x-auto rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <h3 class="text-sm font-semibold">Bible Study Centres</h3>
+                <table class="mt-2 min-w-full text-left text-xs">
+                  <thead class="text-gray-500">
+                    <tr>
+                      <th class="py-1 pr-2">Branch</th>
+                      <th class="py-1 pr-2">Centre</th>
+                      <th class="py-1 pr-2">Code</th>
+                      <th class="py-1 pr-2">Leader</th>
+                      <th class="py-1">Address / location</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="bsc in profileData.profile.bibleStudyCentres"
+                      :key="bsc.id"
+                      class="border-t border-gray-100 dark:border-gray-800"
+                    >
+                      <td class="py-1.5 pr-2 font-medium">
+                        {{ bsc.branch ?? 'Area-wide' }}
+                      </td>
+                      <td class="py-1.5 pr-2">{{ bsc.name }}</td>
+                      <td class="py-1.5 pr-2">{{ bsc.code ?? '—' }}</td>
+                      <td class="py-1.5 pr-2">{{ bsc.leaderName ?? '—' }}</td>
+                      <td class="py-1.5">
+                        {{ bsc.address || bsc.location || '—' }}
                       </td>
                     </tr>
                   </tbody>

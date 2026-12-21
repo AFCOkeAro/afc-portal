@@ -6,6 +6,7 @@
  * lowest band. Students with no target are reported stuck, never dropped.
  * Body: { branch?: uuid } — omit to run over the caller's whole scope.
  */
+import { resolveSundaySchoolAgeBand } from '@afc/shared'
 import { branchPlacement, SUNDAY_SCHOOL_CLASS_FIELDS } from '../../utils/sunday-school'
 import {
   ageFromDob,
@@ -48,8 +49,15 @@ function toClass(row: Record<string, unknown>): ClassLike {
 
 function ageInBand(age: number | null, cls: ClassLike): boolean {
   if (age === null) return false
-  if (cls.age_min != null && age < cls.age_min) return false
-  if (cls.age_max != null && age > cls.age_max) return false
+  const band = resolveSundaySchoolAgeBand({
+    level: cls.level ?? null,
+    age_min: cls.age_min,
+    age_max: cls.age_max,
+  })
+  const ageMin = band.age_min ?? null
+  const ageMax = band.age_max ?? null
+  if (ageMin != null && age < ageMin) return false
+  if (ageMax != null && age > ageMax) return false
   return true
 }
 

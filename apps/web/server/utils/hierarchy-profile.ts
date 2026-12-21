@@ -27,6 +27,8 @@ export type ProfileKind = 'branch' | 'zone' | 'area'
 export interface ProfileUnitRow {
   id: string
   name: string
+  zoneId: string | null
+  zoneName: string | null
   pastorId: string | null
   pastorName: string | null
   pastorActing: boolean
@@ -51,6 +53,9 @@ export interface ProfileUnitRow {
 
 export interface ProfileBlessingBranch {
   branch: string
+  branchId: string | null
+  zoneId: string | null
+  zoneName: string | null
   salvation: number
   sanctification: number
   baptismHolyGhost: number
@@ -63,6 +68,9 @@ export interface ProfileBlessingBranch {
 
 export interface ProfileWorkerBranch {
   branch: string
+  branchId: string | null
+  zoneId: string | null
+  zoneName: string | null
   ministers: number
   teachers: number
   ushers: number
@@ -74,6 +82,9 @@ export interface ProfileWorkerBranch {
 
 export interface ProfileOutreachBranch {
   branch: string
+  branchId: string | null
+  zoneId: string | null
+  zoneName: string | null
   primary: number
   secondary: number
   other: number
@@ -82,12 +93,18 @@ export interface ProfileOutreachBranch {
 
 export interface ProfileFinanceBranch {
   branch: string
+  branchId: string | null
+  zoneId: string | null
+  zoneName: string | null
   income: number
   compareIncome: number | null
 }
 
 export interface ProfileEventBranch {
   branch: string
+  branchId: string | null
+  zoneId: string | null
+  zoneName: string | null
   count: number
   upcoming: number
   recent: number
@@ -112,6 +129,9 @@ export function branchTypeLabel(type: unknown, label?: unknown): string {
 
 export interface ProfileAvsBranch {
   branch: string
+  branchId: string | null
+  zoneId: string | null
+  zoneName: string | null
   avsLeader: string | null
   secretaries: number
   bsc: number
@@ -124,6 +144,8 @@ export interface ProfileAvsBranch {
 export interface ProfileConferenceCentre {
   id: string
   centre: string
+  zoneId: string | null
+  zoneName: string | null
   mainLocation: string | null
   branches: string[]
   leaderId: string | null
@@ -136,6 +158,21 @@ export interface ProfileConferenceCentre {
   address: string | null
   location: string | null
   avgAttendance: number | null
+}
+
+export interface ProfileBibleStudyCentre {
+  id: string
+  name: string
+  code: string | null
+  branchId: string | null
+  branch: string | null
+  zoneId: string | null
+  zoneName: string | null
+  leaderId: string | null
+  leaderName: string | null
+  address: string | null
+  location: string | null
+  status: string | null
 }
 
 export interface ProfileLeadershipEntry {
@@ -245,6 +282,7 @@ export interface HierarchyProfile {
     perBranch: ProfileOutreachBranch[]
   }
   branchesDetails: ProfileUnitRow[]
+  bibleStudyCentres: ProfileBibleStudyCentre[]
   conferenceCentres: ProfileConferenceCentre[]
   managementTeam: ProfileManagementHead[]
   leadershipCoverage: ProfileLeadershipEntry[]
@@ -618,6 +656,45 @@ export async function buildHierarchyProfile(
     branchIds = branchIds.filter((branchId) => wanted.has(branchId))
   }
 
+  // ---- zone metadata (branch rows group/collapse by zone in the view) ----
+  const zoneRowsMeta = await readAll<Record<string, unknown>>(event, scope, 'zones', {
+    fields: ['id', 'name', 'area'],
+  }).catch(() => [] as Record<string, unknown>[])
+  const zoneNamesById = new Map(
+    zoneRowsMeta.map((zone) => [String(zone.id), String(zone.name ?? '')]),
+  )
+  const scopedBranchZoneRows = await readAll<Record<string, unknown>>(
+    event,
+    scope,
+    'branches',
+    {
+      filter:
+        kind === 'branch'
+          ? { id: { _in: branchIds } }
+          : { status: { _eq: 'active' }, id: { _in: branchIds } },
+      fields: ['id', 'zone'],
+    },
+  ).catch(() => [] as Record<string, unknown>[])
+  const branchZoneId = new Map<string, string | null>()
+  for (const row of scopedBranchZoneRows) {
+    branchZoneId.set(String(row.id), row.zone ? String(row.zone) : null)
+  }
+  for (const branchId of branchIds) {
+    if (!branchZoneId.has(branchId)) {
+      branchZoneId.set(branchId, unitZoneId)
+    }
+  }
+  const zoneMetaForBranch = (
+    branchId: string | null,
+  ): { zoneId: string | null; zoneName: string | null } => {
+    if (!branchId) return { zoneId: null, zoneName: null }
+    const zoneId = branchZoneId.get(branchId) ?? unitZoneId
+    return {
+      zoneId,
+      zoneName: zoneId ? (zoneNamesById.get(zoneId) ?? null) : null,
+    }
+  }
+
   // ---- report window: explicit from/to wins; else the calendar year of
   // the latest data-bearing session (board convention, Dec 2026). ----
   let year = requestedYear ?? new Date().getUTCFullYear()
@@ -821,6 +898,13 @@ export async function buildHierarchyProfile(
   } catch {
     warnings.push({ section: 'blessings', code: 'blessings_unavailable' })
   }
+  type BlessingCountKey =
+    | 'salvation'
+    | 'sanctification'
+    | 'baptismHolyGhost'
+    | 'reanointing'
+    | 'healing'
+    | 'other'
   const blessingTypes = [
     'salvation',
     'sanctification',
@@ -831,6 +915,9 @@ export async function buildHierarchyProfile(
   ]
   const blankBranch = (): ProfileBlessingBranch => ({
     branch: '',
+    branchId: null,
+    zoneId: null,
+    zoneName: null,
     salvation: 0,
     sanctification: 0,
     baptismHolyGhost: 0,
@@ -861,16 +948,17 @@ export async function buildHierarchyProfile(
     const type = String(b.blessing_type)
     if (!blessingTypes.includes(type)) continue
     const value = Number(b.count ?? 0)
-    blessingTotals[
-      type as keyof Omit<ProfileBlessingBranch, 'branch' | 'total' | 'compareTotal'>
-    ] += value
+    blessingTotals[type as BlessingCountKey] += value
     blessingTotals.total += value
     if (b.branch) {
-      const entry = perBranchBlessings.get(String(b.branch)) ?? blankBranch()
-      entry.branch = names.get(String(b.branch)) ?? String(b.branch)
-      entry[
-        type as keyof Omit<ProfileBlessingBranch, 'branch' | 'total' | 'compareTotal'>
-      ] += value
+      const branchId = String(b.branch)
+      const entry = perBranchBlessings.get(branchId) ?? blankBranch()
+      entry.branch = names.get(branchId) ?? branchId
+      entry.branchId = branchId
+      const meta = zoneMetaForBranch(branchId)
+      entry.zoneId = meta.zoneId
+      entry.zoneName = meta.zoneName
+      entry[type as BlessingCountKey] += value
       entry.total += value
       perBranchBlessings.set(String(b.branch), entry)
     }
@@ -886,6 +974,10 @@ export async function buildHierarchyProfile(
         const key = String(b.branch)
         const entry = perBranchBlessings.get(key) ?? blankBranch()
         entry.branch = names.get(key) ?? key
+        entry.branchId = key
+        const meta = zoneMetaForBranch(key)
+        entry.zoneId = meta.zoneId
+        entry.zoneName = meta.zoneName
         entry.compareTotal = (entry.compareTotal ?? 0) + value
         perBranchBlessings.set(key, entry)
       }
@@ -921,11 +1013,12 @@ export async function buildHierarchyProfile(
   for (const person of scopePeople) {
     const roles = Array.isArray(person.worker_roles) ? person.worker_roles : []
     if (roles.length === 0) continue
-    const branchKey = person.branch
-      ? (names.get(String(person.branch)) ?? String(person.branch))
-      : 'No branch'
+    const branchId = person.branch ? String(person.branch) : null
+    const branchKey = branchId ?? 'No branch'
     const entry = workerBranches.get(branchKey) ?? {
-      branch: branchKey,
+      branch: branchId ? (names.get(branchId) ?? branchId) : 'No branch',
+      branchId,
+      ...zoneMetaForBranch(branchId),
       ministers: 0,
       teachers: 0,
       ushers: 0,
@@ -1123,6 +1216,7 @@ export async function buildHierarchyProfile(
           : {
               status: { _eq: 'active' },
               zone: kind === 'zone' ? { _eq: id } : undefined,
+              area: kind === 'area' ? { _eq: id } : undefined,
             },
       fields: childFields,
       sort: 'name',
@@ -1158,9 +1252,16 @@ export async function buildHierarchyProfile(
           pastorName = null
         }
       }
+      const childZoneId = child.zone
+        ? String(child.zone)
+        : kind === 'branch'
+          ? unitZoneId
+          : (branchZoneId.get(childId) ?? unitZoneId)
       branchesDetails.push({
         id: childId,
         name: String(child.name),
+        zoneId: childZoneId,
+        zoneName: childZoneId ? (zoneNamesById.get(childZoneId) ?? null) : null,
         pastorId: child.pastor ? String(child.pastor) : null,
         pastorName,
         pastorActing: child.pastor_acting === true,
@@ -1284,9 +1385,12 @@ export async function buildHierarchyProfile(
           scope,
           centre.elementary_superintendent,
         )
+        const centreZoneId = centre.zone ? String(centre.zone) : null
         conferenceCentres.push({
           id: String(centre.id),
           centre: centreName,
+          zoneId: centreZoneId,
+          zoneName: centreZoneId ? (zoneNamesById.get(centreZoneId) ?? null) : null,
           mainLocation,
           branches: branchList.map((branchId) => names.get(branchId) ?? branchId),
           leaderId: centre.leader ? String(centre.leader) : null,
@@ -1310,6 +1414,60 @@ export async function buildHierarchyProfile(
     }
   } catch {
     warnings.push({ section: 'conference', code: 'conference_unavailable' })
+  }
+
+  // ---- Bible Study Centres (list + detail for profiles/Telegram) ----
+  const bibleStudyCentres: ProfileBibleStudyCentre[] = []
+  try {
+    const bscRows = await readAll<Record<string, unknown>>(
+      event,
+      scope,
+      'bible_study_centres',
+      {
+        filter: {
+          parent_branch: { _in: branchIds },
+          status: { _eq: 'active' },
+        },
+        fields: [
+          'id',
+          'name',
+          'code',
+          'parent_branch',
+          'zone',
+          'leader',
+          'address',
+          'location',
+          'status',
+        ],
+        sort: 'name',
+      },
+    )
+    for (const row of bscRows) {
+      const branchId = row.parent_branch ? String(row.parent_branch) : null
+      if (branchId && !branchSet.has(branchId)) continue
+      const zoneId = row.zone
+        ? String(row.zone)
+        : branchId
+          ? (branchZoneId.get(branchId) ?? null)
+          : null
+      const leaderId = row.leader ? String(row.leader) : null
+      bibleStudyCentres.push({
+        id: String(row.id),
+        name: String(row.name ?? 'Bible Study Centre'),
+        code: row.code ? String(row.code) : null,
+        branchId,
+        branch: branchId ? (names.get(branchId) ?? branchId) : null,
+        zoneId,
+        zoneName: zoneId ? (zoneNamesById.get(zoneId) ?? null) : null,
+        leaderId,
+        leaderName: leaderId ? await resolvePersonName(event, scope, leaderId) : null,
+        address: (row.address as string | null) ?? null,
+        location: (row.location as string | null) ?? null,
+        status: row.status ? String(row.status) : 'active',
+      })
+    }
+  } catch {
+    warnings.push({ section: 'bscs', code: 'bsc_list_unavailable' })
   }
 
   // ---- outreach (per branch: centres by category + secretaries) ----
@@ -1351,6 +1509,8 @@ export async function buildHierarchyProfile(
         const key = String(loc.branch)
         const entry = avsMap.get(key) ?? {
           branch: names.get(key) ?? key,
+          branchId: key,
+          ...zoneMetaForBranch(key),
           avsLeader: null,
           secretaries: 0,
           bsc: 0,
@@ -1373,7 +1533,10 @@ export async function buildHierarchyProfile(
       scope,
       'departments',
       {
-        filter: { code: { _eq: 'AVS' }, status: { _eq: 'active' } },
+        filter: {
+          _or: [{ code: { _eq: 'AVS' } }, { code: { _starts_with: 'AVS-' } }],
+          status: { _eq: 'active' },
+        },
         fields: ['id', 'name', 'branch', 'leader_person'],
       },
     )
@@ -1382,6 +1545,8 @@ export async function buildHierarchyProfile(
       const key = String(dept.branch)
       const entry = avsMap.get(key) ?? {
         branch: names.get(key) ?? key,
+        branchId: key,
+        ...zoneMetaForBranch(key),
         avsLeader: null,
         secretaries: 0,
         bsc: 0,
@@ -1398,6 +1563,9 @@ export async function buildHierarchyProfile(
       perBranchAvs.push(entry)
       outreach.perBranch.push({
         branch: entry.branch,
+        branchId: entry.branchId,
+        zoneId: entry.zoneId,
+        zoneName: entry.zoneName,
         primary: entry.primary,
         secondary: entry.secondary,
         other: entry.other,
@@ -1607,6 +1775,8 @@ export async function buildHierarchyProfile(
       for (const branchId of branchSet) {
         perBranchMap.set(branchId, {
           branch: names.get(branchId) ?? branchId,
+          branchId,
+          ...zoneMetaForBranch(branchId),
           income: 0,
           compareIncome: compareWindow ? 0 : null,
         })
@@ -1687,6 +1857,8 @@ export async function buildHierarchyProfile(
     for (const branchId of branchSet) {
       eventBranchMap.set(branchId, {
         branch: names.get(branchId) ?? branchId,
+        branchId,
+        ...zoneMetaForBranch(branchId),
         count: 0,
         upcoming: 0,
         recent: 0,
@@ -1859,22 +2031,7 @@ export async function buildHierarchyProfile(
   } catch {
     warnings.push({ section: 'types', code: 'types_unavailable' })
   }
-  try {
-    const bscFilter =
-      kind === 'branch'
-        ? { parent_branch: { _in: branchIds }, status: { _eq: 'active' } }
-        : kind === 'zone'
-          ? { zone: { _eq: id }, status: { _eq: 'active' } }
-          : { status: { _eq: 'active' } }
-    const bscs = await listItems(event, scope, 'bible_study_centres', {
-      filter: bscFilter,
-      fields: ['id'],
-      limit: 1,
-    })
-    overviewCounts.bscs = bscs.meta.total
-  } catch {
-    warnings.push({ section: 'bscs', code: 'bsc_count_unavailable' })
-  }
+  overviewCounts.bscs = bibleStudyCentres.length
 
   return {
     kind,
@@ -1951,6 +2108,7 @@ export async function buildHierarchyProfile(
     },
     outreach,
     branchesDetails: branchesDetails.sort((a, b) => a.name.localeCompare(b.name)),
+    bibleStudyCentres,
     conferenceCentres,
     managementTeam,
     leadershipCoverage,

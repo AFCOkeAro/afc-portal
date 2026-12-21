@@ -1,3 +1,4 @@
+import { resolveSundaySchoolAgeBand } from '@afc/shared'
 import {
   ageFromDob,
   getPortalScope,
@@ -47,10 +48,17 @@ function legacyLevelForClass(cls: PlacementClass): string | null {
 }
 
 function classMatchesAge(cls: PlacementClass, age: number | null): boolean {
-  if (cls.age_min == null && cls.age_max == null) return true
+  const band = resolveSundaySchoolAgeBand({
+    level: cls.level ?? null,
+    age_min: cls.age_min,
+    age_max: cls.age_max,
+  })
+  const ageMin = band.age_min ?? null
+  const ageMax = band.age_max ?? null
+  if (ageMin == null && ageMax == null) return true
   if (age === null) return false
-  if (cls.age_min != null && age < cls.age_min) return false
-  if (cls.age_max != null && age > cls.age_max) return false
+  if (ageMin != null && age < ageMin) return false
+  if (ageMax != null && age > ageMax) return false
   return true
 }
 

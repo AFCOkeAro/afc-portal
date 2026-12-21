@@ -1,5 +1,11 @@
 import type { H3Event } from 'h3'
-import { calendarQuerySchema, combineCalendarFeed } from '@afc/shared'
+import {
+  calendarQuerySchema,
+  combineCalendarFeed,
+  lagosDateKey,
+  lagosDayEndUtc,
+  lagosDayStartUtc,
+} from '@afc/shared'
 import { directusFetch } from '../../utils/directus'
 
 /**
@@ -43,6 +49,7 @@ const PUBLIC_EVENT_FIELDS = [
   'id',
   'title',
   'start_at',
+  'end_at',
   'branch',
   'visibility',
   'status',
@@ -78,11 +85,21 @@ export default defineEventHandler(
       status: { _eq: 'published' },
       is_series: { _eq: false },
     }
-    if (filters.date_from) eventFilter.start_at = { _gte: filters.date_from }
+    if (filters.date_from) {
+      eventFilter.start_at = { _gte: lagosDayStartUtc(filters.date_from) }
+      eventFilter._and = [
+        {
+          _or: [
+            { end_at: { _gte: lagosDayStartUtc(filters.date_from) } },
+            { end_at: { _null: true } },
+          ],
+        },
+      ]
+    }
     if (filters.date_to) {
       eventFilter.start_at = {
         ...(eventFilter.start_at as object),
-        _lte: `${filters.date_to}T23:59:59.999Z`,
+        _lte: lagosDayEndUtc(filters.date_to),
       }
     }
     const [eventRows, branchNames] = await Promise.all([
@@ -105,7 +122,7 @@ export default defineEventHandler(
           id: String(row.id),
           item_type: 'event' as const,
           title: String(row.title ?? 'Event'),
-          date: String(row.start_at ?? '').slice(0, 10),
+          date: row.start_at ? lagosDateKey(String(row.start_at)) : '',
           starts_at: row.start_at ? String(row.start_at) : null,
           branch: row.branch ? String(row.branch) : null,
           zone: null,

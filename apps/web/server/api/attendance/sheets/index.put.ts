@@ -101,6 +101,7 @@ export default defineEventHandler(async (event) => {
       sheetZone = branchRow.data[0]?.zone ?? null
     }
 
+    const manualTeachersConferenceSubmitted = form.teachers_conference_submitted === true
     const sheetBody: Record<string, unknown> = {
       branch: form.branch,
       zone: sheetZone,
@@ -119,6 +120,7 @@ export default defineEventHandler(async (event) => {
       other_count: form.blessings?.other_count ?? null,
       updated_at: new Date().toISOString(),
     }
+    sheetBody.teachers_conference_submitted = manualTeachersConferenceSubmitted
 
     if (sheetId) {
       await weeklyFetch(event, token, `/items/attendance_sheets/${sheetId}`, {

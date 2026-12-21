@@ -1,4 +1,8 @@
-import { sundaySchoolClassPatchSchema } from '@afc/shared'
+import {
+  resolveSundaySchoolAgeBand,
+  sundaySchoolAgeBandIssue,
+  sundaySchoolClassPatchSchema,
+} from '@afc/shared'
 import { findSundayClass } from '../../utils/sunday-school'
 import {
   getPortalScope,
@@ -27,20 +31,33 @@ export default defineEventHandler(async (event) => {
 
   try {
     const current = await findSundayClass(event, scope, id)
-    const ageMin = form.age_min === undefined ? current.age_min : form.age_min
-    const ageMax = form.age_max === undefined ? current.age_max : form.age_max
-    if (ageMin != null && ageMax != null && ageMax < ageMin) {
+    const level = form.level === undefined ? current.level : form.level
+    const band = resolveSundaySchoolAgeBand({
+      level,
+      age_min: form.age_min === undefined ? current.age_min : form.age_min,
+      age_max: form.age_max === undefined ? current.age_max : form.age_max,
+    })
+    const issue = sundaySchoolAgeBandIssue({
+      level,
+      age_min: band.age_min ?? null,
+      age_max: band.age_max ?? null,
+    })
+    if (issue) {
       throw createError({
         statusCode: 422,
-        statusMessage: 'age_max must be at least age_min',
-        data: { code: 'invalid_age_band', fields: { age_max: 'Must be >= age_min' } },
+        statusMessage: issue,
+        data: { code: 'invalid_age_band', fields: { age_max: issue } },
       })
     }
     const patch: Record<string, unknown> = {}
     if (form.class_name !== undefined) patch.class_name = form.class_name
     if (form.level !== undefined) patch.level = form.level
-    if (form.age_min !== undefined) patch.age_min = form.age_min
-    if (form.age_max !== undefined) patch.age_max = form.age_max
+    if (band.age_min !== undefined || level === 'junior' || level === 'senior') {
+      patch.age_min = band.age_min ?? null
+    }
+    if (band.age_max !== undefined || level === 'junior' || level === 'senior') {
+      patch.age_max = band.age_max ?? null
+    }
     if (form.language !== undefined) patch.language = form.language
     if (form.gender !== undefined) patch.gender = form.gender
     if (form.status !== undefined) patch.status = form.status

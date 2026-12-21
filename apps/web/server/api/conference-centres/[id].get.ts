@@ -10,8 +10,10 @@ import {
   zoneScopeFilter,
 } from '../../utils/portal'
 import {
+  buildConferenceCentreBranchStats,
   buildConferenceCentreEngagement,
   type CentreEngagement,
+  type ConferenceBranchStat,
 } from '../../utils/centre-engagement'
 
 export interface ConferenceCentreDetail {
@@ -37,6 +39,7 @@ export interface ConferenceCentreDetail {
   geo_lat: number | null
   geo_lng: number | null
   engagement: CentreEngagement
+  branch_stats: ConferenceBranchStat[]
 }
 
 /**
@@ -283,6 +286,14 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreDetail>
     hasRecordedAttendance: false,
     trend: [],
   }))
+  const branchStats = await buildConferenceCentreBranchStats(event, scope, {
+    branches: connectedBranches.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      is_main: entry.is_main,
+    })),
+    anchorBranchId: branchId,
+  }).catch(() => [])
 
   return {
     id: String(row.id),
@@ -309,5 +320,6 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreDetail>
     geo_lat: typeof row.geo_lat === 'number' ? row.geo_lat : null,
     geo_lng: typeof row.geo_lng === 'number' ? row.geo_lng : null,
     engagement,
+    branch_stats: branchStats,
   }
 })

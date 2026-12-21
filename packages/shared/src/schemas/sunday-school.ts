@@ -20,8 +20,64 @@ const ageBound = (field: string) =>
     .nullable()
     .optional()
 
-const refineBand = (value: { age_min?: number | null; age_max?: number | null }) =>
-  value.age_min == null || value.age_max == null || value.age_max >= value.age_min
+/** Elementary classes may cover a chosen age range, capped at age 13. */
+export const ELEMENTARY_MAX_AGE = 13
+/** Junior and Senior classes have fixed board age bands. */
+export const SUNDAY_SCHOOL_FIXED_AGE_BANDS: Record<
+  'junior' | 'senior',
+  { age_min: number; age_max: number | null }
+> = {
+  junior: { age_min: 13, age_max: 17 },
+  senior: { age_min: 18, age_max: null },
+}
+
+export function resolveSundaySchoolAgeBand(value: {
+  level?: string | null
+  age_min?: number | null
+  age_max?: number | null
+}): { age_min: number | null | undefined; age_max: number | null | undefined } {
+  const level = value.level ?? null
+  if (level === 'junior') return { ...SUNDAY_SCHOOL_FIXED_AGE_BANDS.junior }
+  if (level === 'senior') return { ...SUNDAY_SCHOOL_FIXED_AGE_BANDS.senior }
+  return { age_min: value.age_min, age_max: value.age_max }
+}
+
+export function sundaySchoolAgeBandLabel(value: {
+  level?: string | null
+  age_min?: number | null
+  age_max?: number | null
+}): string | null {
+  const band = resolveSundaySchoolAgeBand(value)
+  const ageMin = band.age_min ?? null
+  const ageMax = band.age_max ?? null
+  if (ageMin == null && ageMax == null) return null
+  if (ageMin != null && ageMax != null) return `Ages ${ageMin}–${ageMax}`
+  if (ageMin != null) return `Ages ${ageMin}+`
+  return `Up to age ${ageMax}`
+}
+
+export function sundaySchoolAgeBandIssue(value: {
+  level?: string | null
+  age_min?: number | null
+  age_max?: number | null
+}): string | null {
+  const level = value.level ?? null
+  const band = resolveSundaySchoolAgeBand(value)
+  const ageMin = band.age_min ?? null
+  const ageMax = band.age_max ?? null
+  if (ageMin != null && ageMax != null && ageMax < ageMin) {
+    return 'age_max must be at least age_min'
+  }
+  if (level === 'elementary') {
+    if (ageMin != null && ageMin > ELEMENTARY_MAX_AGE) {
+      return `Elementary classes cannot start above age ${ELEMENTARY_MAX_AGE}`
+    }
+    if (ageMax != null && ageMax > ELEMENTARY_MAX_AGE) {
+      return `Elementary classes can only cover up to age ${ELEMENTARY_MAX_AGE}`
+    }
+  }
+  return null
+}
 
 /**
  * Class create (board Dec 2026): branches create their own classes with a
@@ -41,7 +97,17 @@ export const sundaySchoolClassCreateSchema = z
     gender: z.enum(SUNDAY_SCHOOL_GENDERS).optional(),
     status: z.enum(['active', 'inactive']).optional(),
   })
-  .refine(refineBand, { message: 'age_max must be at least age_min', path: ['age_max'] })
+  .superRefine((value, ctx) => {
+    const issue = sundaySchoolAgeBandIssue(value)
+    if (issue) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: issue,
+        path: ['age_max'],
+      })
+    }
+  })
+  .transform((value) => ({ ...value, ...resolveSundaySchoolAgeBand(value) }))
 
 export type SundaySchoolClassCreate = z.infer<typeof sundaySchoolClassCreateSchema>
 
@@ -56,7 +122,22 @@ export const sundaySchoolClassPatchSchema = z
     gender: z.enum(SUNDAY_SCHOOL_GENDERS).optional(),
     status: z.enum(['active', 'inactive']).optional(),
   })
-  .refine(refineBand, { message: 'age_max must be at least age_min', path: ['age_max'] })
+  .superRefine((value, ctx) => {
+    const issue = sundaySchoolAgeBandIssue(value)
+    if (issue) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: issue,
+        path: ['age_max'],
+      })
+    }
+  })
+  .transform((value) => {
+    if (value.level === 'junior' || value.level === 'senior') {
+      return { ...value, ...resolveSundaySchoolAgeBand(value) }
+    }
+    return value
+  })
 
 export type SundaySchoolClassPatch = z.infer<typeof sundaySchoolClassPatchSchema>
 

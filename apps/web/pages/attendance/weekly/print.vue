@@ -37,6 +37,7 @@ interface PrintSheet {
   special_program: string | null
   bible_study_submitted?: boolean
   teachers_conference_submitted?: boolean
+  teachers_conference_manual_submitted?: boolean
   salvation: number | null
   sanctification: number | null
   baptism_holy_ghost: number | null
@@ -228,7 +229,10 @@ function newcomersTotal(sheet: PrintSheet): number {
             · Bible Study not yet submitted</span
           >
           <span v-if="sheet.teachers_conference_submitted === false">
-            · Teachers Conf. not yet submitted</span
+            · Teachers Conf. register not yet submitted</span
+          >
+          <span v-if="sheet.teachers_conference_manual_submitted === false">
+            · Teachers Conf. manual attendance not marked</span
           >
         </p>
 
