@@ -41,6 +41,17 @@ interface ServiceState {
   extended?: boolean
   rows: SheetRow[]
 }
+interface NewcomerEntry {
+  id?: string
+  visitor_first_name: string
+  visitor_last_name: string
+  phone: string
+  email: string
+  age_group: string
+  address: string
+  notes: string
+  saved?: boolean
+}
 interface LoadedSheet {
   id: string
   kind: string
@@ -57,6 +68,16 @@ interface LoadedSheet {
   other_count: number | null
   ssClasses: Array<{ id: string; class_name: string }>
   bibleStudyCentres: Array<{ id: string; name: string }>
+  newcomers?: Array<{
+    id: string
+    visitor_first_name: string
+    visitor_last_name: string
+    phone: string | null
+    email: string | null
+    age_group: string
+    address: string | null
+    notes: string | null
+  }>
   isConferenceCentreBranch?: boolean
   services: Array<{
     service_key: string
@@ -166,10 +187,38 @@ const blessings = ref({
 const services = ref<ServiceState[]>([])
 const ssClasses = ref<Array<{ id: string; class_name: string }>>([])
 const bibleStudyCentres = ref<Array<{ id: string; name: string }>>([])
+const newcomers = ref<NewcomerEntry[]>([])
 
 function emptyRow(category: string, label: string): SheetRow {
   return { category, label, male: '', female: '', total: '' }
 }
+function emptyNewcomer(): NewcomerEntry {
+  return {
+    visitor_first_name: '',
+    visitor_last_name: '',
+    phone: '',
+    email: '',
+    age_group: 'unknown',
+    address: '',
+    notes: '',
+    saved: false,
+  }
+}
+function addNewcomerEntry(): void {
+  newcomers.value.push(emptyNewcomer())
+}
+function removeNewcomerEntry(index: number): void {
+  const entry = newcomers.value[index]
+  if (entry?.id) return
+  newcomers.value.splice(index, 1)
+}
+const newcomerAgeOptions = [
+  { label: 'Adult', value: 'adult' },
+  { label: 'Youth', value: 'youth' },
+  { label: 'Teen', value: 'teen' },
+  { label: 'Child', value: 'child' },
+  { label: 'Unknown', value: 'unknown' },
+]
 
 function defaultServices(k: string): ServiceState[] {
   if (k === 'bible_study') {
@@ -199,11 +248,7 @@ function defaultServices(k: string): ServiceState[] {
         held: true,
         is_special: true,
         special_note: '',
-        rows: [
-          emptyRow('adults', 'Adults'),
-          emptyRow('children', 'Children'),
-          emptyRow('newcomers', 'Newcomers'),
-        ],
+        rows: [emptyRow('adults', 'Adults'), emptyRow('children', 'Children')],
       },
     ]
   }
@@ -211,18 +256,13 @@ function defaultServices(k: string): ServiceState[] {
     key: string,
     label: string,
     childLabel = 'Children',
-    withNewcomers = true,
   ): ServiceState => ({
     service_key: key,
     label,
     held: true,
     is_special: false,
     special_note: '',
-    rows: [
-      emptyRow('adults', 'Adults'),
-      emptyRow('children', childLabel),
-      ...(withNewcomers ? [emptyRow('newcomers', 'Newcomers')] : []),
-    ],
+    rows: [emptyRow('adults', 'Adults'), emptyRow('children', childLabel)],
   })
   return [
     {
@@ -244,7 +284,6 @@ function defaultServices(k: string): ServiceState[] {
         ...ssClasses.value.map((c: { id: string; class_name: string }) =>
           emptyRow(`class:${c.id}`, c.class_name),
         ),
-        emptyRow('newcomers', 'Newcomers'),
       ],
     },
     capability('elementary', 'Elementary Service'),
@@ -365,18 +404,7 @@ function setExtended(service: ServiceState, value: boolean): void {
   }
 }
 
-const totalNewcomers = computed(() =>
-  services.value
-    .filter((svc: ServiceState) => svc.held && !svc.extended)
-    .reduce(
-      (sum: number, svc: ServiceState) =>
-        sum +
-        svc.rows
-          .filter((r: SheetRow) => r.category === 'newcomers')
-          .reduce((acc: number, r: SheetRow) => acc + rowTotal(r), 0),
-      0,
-    ),
-)
+const totalNewcomers = computed(() => newcomers.value.length)
 
 /** Bible Study per-centre sections (board Dec 2026): Church + every BSC,
  * Teachers/Adults/Children each. Previous Wednesday rides the Sunday sheet. */
@@ -747,6 +775,7 @@ function openHistoryRow(row: HistoryRow): void {
 
 async function loadSheet(): Promise<void> {
   services.value = defaultServices(kind.value)
+  newcomers.value = []
   bibleStudySubmitted.value = false
   teachersConferenceSubmitted.value = false
   blessings.value = {
@@ -785,6 +814,17 @@ async function loadSheet(): Promise<void> {
         other_count: sheet.other_count != null ? String(sheet.other_count) : '',
       }
       sheetIsConferenceBranch.value = sheet.isConferenceCentreBranch === true
+      newcomers.value = (sheet.newcomers ?? []).map((row) => ({
+        id: String(row.id),
+        visitor_first_name: row.visitor_first_name ?? '',
+        visitor_last_name: row.visitor_last_name ?? '',
+        phone: row.phone ?? '',
+        email: row.email ?? '',
+        age_group: row.age_group ?? 'unknown',
+        address: row.address ?? '',
+        notes: row.notes ?? '',
+        saved: true,
+      }))
       customSsRows.value = []
       for (const saved of sheet.services) {
         const target = services.value.find(
@@ -881,7 +921,9 @@ async function saveSheet(): Promise<void> {
   saveError.value = ''
   saveMessage.value = ''
   try {
-    const res = await api.put<{ data: { id: string } }>('/api/attendance/sheets', {
+    const res = await api.put<{
+      data: { id: string; newcomers?: LoadedSheet['newcomers'] }
+    }>('/api/attendance/sheets', {
       id: loadedSheetId.value ?? undefined,
       branch: branchId.value,
       service_date: serviceDate.value,
@@ -916,6 +958,22 @@ async function saveSheet(): Promise<void> {
           total: numOrNull(r.total),
         })),
       })),
+      newcomers: newcomers.value
+        .filter(
+          (entry: NewcomerEntry) =>
+            entry.visitor_first_name.trim() !== '' &&
+            entry.visitor_last_name.trim() !== '',
+        )
+        .map((entry: NewcomerEntry) => ({
+          ...(entry.id ? { id: entry.id } : {}),
+          visitor_first_name: entry.visitor_first_name.trim(),
+          visitor_last_name: entry.visitor_last_name.trim(),
+          phone: entry.phone.trim() || null,
+          email: entry.email.trim() || null,
+          age_group: entry.age_group,
+          address: entry.address.trim() || null,
+          notes: entry.notes.trim() || null,
+        })),
       ...(kind.value === 'conference_centre'
         ? {
             conference_marks: rosterRows.value.map((row: RosterPerson) => ({
@@ -928,6 +986,19 @@ async function saveSheet(): Promise<void> {
         : {}),
     })
     loadedSheetId.value = res.data.id
+    if (res.data.newcomers) {
+      newcomers.value = res.data.newcomers.map((row) => ({
+        id: String(row.id),
+        visitor_first_name: row.visitor_first_name ?? '',
+        visitor_last_name: row.visitor_last_name ?? '',
+        phone: row.phone ?? '',
+        email: row.email ?? '',
+        age_group: row.age_group ?? 'unknown',
+        address: row.address ?? '',
+        notes: row.notes ?? '',
+        saved: true,
+      }))
+    }
     if (kind.value === 'sunday' && bibleDirty.value) {
       await saveBibleStudySheet()
     }
@@ -1936,7 +2007,104 @@ watch(kind, async (next: SheetKind) => {
           </div>
         </UCard>
 
-        <UCard v-if="kind === 'sunday'">
+        <UCard v-if="kind !== 'bible_study'" data-testid="newcomers-bio">
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="font-semibold">Newcomers — bio details</h2>
+                <p class="text-xs text-gray-500">
+                  Capture each newcomer’s details for follow-up (saved to the visitors
+                  register — not a manual count).
+                </p>
+              </div>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-user-plus"
+                label="Add newcomer"
+                @click="addNewcomerEntry"
+              />
+            </div>
+          </template>
+          <p v-if="newcomers.length === 0" class="text-sm text-gray-500">
+            No newcomers recorded for this date yet.
+          </p>
+          <div v-else class="space-y-3">
+            <div
+              v-for="(entry, index) in newcomers"
+              :key="entry.id ?? `new-${index}`"
+              class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+            >
+              <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <UFormField label="First name" required>
+                  <UInput
+                    v-model="entry.visitor_first_name"
+                    class="w-full"
+                    :aria-label="`Newcomer ${index + 1} first name`"
+                  />
+                </UFormField>
+                <UFormField label="Last name" required>
+                  <UInput
+                    v-model="entry.visitor_last_name"
+                    class="w-full"
+                    :aria-label="`Newcomer ${index + 1} last name`"
+                  />
+                </UFormField>
+                <UFormField label="Phone">
+                  <UInput
+                    v-model="entry.phone"
+                    class="w-full"
+                    :aria-label="`Newcomer ${index + 1} phone`"
+                  />
+                </UFormField>
+                <UFormField label="Email">
+                  <UInput
+                    v-model="entry.email"
+                    class="w-full"
+                    :aria-label="`Newcomer ${index + 1} email`"
+                  />
+                </UFormField>
+                <UFormField label="Age group">
+                  <USelect
+                    v-model="entry.age_group"
+                    :items="newcomerAgeOptions"
+                    class="w-full"
+                    :aria-label="`Newcomer ${index + 1} age group`"
+                  />
+                </UFormField>
+                <UFormField label="Address" class="sm:col-span-2 lg:col-span-2">
+                  <UInput
+                    v-model="entry.address"
+                    class="w-full"
+                    :aria-label="`Newcomer ${index + 1} address`"
+                  />
+                </UFormField>
+                <UFormField label="Notes" class="sm:col-span-2 lg:col-span-4">
+                  <UInput
+                    v-model="entry.notes"
+                    class="w-full"
+                    :aria-label="`Newcomer ${index + 1} notes`"
+                  />
+                </UFormField>
+              </div>
+              <div v-if="!entry.id" class="mt-2 flex justify-end">
+                <UButton
+                  size="xs"
+                  color="error"
+                  variant="ghost"
+                  label="Remove"
+                  @click="removeNewcomerEntry(index)"
+                />
+              </div>
+            </div>
+          </div>
+          <p class="mt-2 text-xs text-gray-500">
+            Total newcomers this date: <strong>{{ totalNewcomers }}</strong>
+          </p>
+        </UCard>
+
+        <UCard v-if="kind === 'sunday' || kind === 'conference_centre'">
           <template #header>
             <h2 class="font-semibold">Record of blessings</h2>
           </template>

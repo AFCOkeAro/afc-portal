@@ -51,6 +51,8 @@ export default defineEventHandler(async (event) => {
           'service_date',
           'teacher_person',
           'teacher_assistant_person',
+          'combined_class',
+          'extended_into_devotional',
           'notes',
           'created_at',
         ],

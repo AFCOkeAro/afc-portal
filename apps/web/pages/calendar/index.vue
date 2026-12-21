@@ -275,6 +275,8 @@ interface ReminderRow {
   day_of_month: number | null
   nth: number | null
   month: number | null
+  start_time: string | null
+  location: string | null
   is_active: boolean
   paused_from: string | null
   paused_until: string | null
@@ -378,6 +380,11 @@ function recurrenceSummary(row: ReminderRow): string {
   if (row.recurrence === 'yearly') {
     return `${every}yearly on ${row.month ?? '—'}/${row.day_of_month ?? '—'}`
   }
+  if (row.recurrence === 'teachers_conference') {
+    return `Teacher’s Conference schedule${row.start_time ? ` · ${row.start_time}` : ''}${
+      row.location ? ` · ${row.location}` : ''
+    }`
+  }
   return row.recurrence
 }
 const categoryOptions = CALENDAR_REMINDER_CATEGORIES.map((value) => ({
@@ -428,6 +435,8 @@ const reminderForm = ref({
   day_of_month: '1',
   nth: '-1',
   month: '1',
+  start_time: '',
+  location: '',
   is_active: true,
   paused_from: '',
   paused_until: '',
@@ -479,6 +488,8 @@ function openNewReminder(): void {
     day_of_month: '1',
     nth: '-1',
     month: '1',
+    start_time: '',
+    location: '',
     is_active: true,
     paused_from: '',
     paused_until: '',
@@ -503,6 +514,8 @@ function openEditReminder(row: ReminderRow): void {
     day_of_month: String(row.day_of_month ?? 1),
     nth: String(row.nth ?? -1),
     month: String(row.month ?? 1),
+    start_time: row.start_time ?? '',
+    location: row.location ?? '',
     is_active: row.is_active,
     paused_from: row.paused_from ?? '',
     paused_until: row.paused_until ?? '',
@@ -536,6 +549,8 @@ function reminderPayload(): Record<string, unknown> {
         : null,
     nth: form.recurrence === 'monthly_nth_weekday' ? Number(form.nth) : null,
     month: form.recurrence === 'yearly' ? Number(form.month) : null,
+    start_time: form.start_time.trim() || null,
+    location: form.location.trim() || null,
     is_active: form.is_active,
     paused_from: form.paused_from || null,
     paused_until: form.paused_until || null,
@@ -929,6 +944,29 @@ async function removeException(exception: ReminderException): Promise<void> {
           <UFormField v-if="reminderForm.recurrence === 'yearly'" label="Month">
             <USelect v-model="reminderForm.month" :items="monthOptions" class="w-full" />
           </UFormField>
+          <UFormField label="Start time (optional)">
+            <UInput
+              v-model="reminderForm.start_time"
+              type="time"
+              class="w-full"
+              aria-label="Reminder start time"
+            />
+          </UFormField>
+          <UFormField label="Combined location (optional)">
+            <UInput
+              v-model="reminderForm.location"
+              placeholder="e.g. Oke Aro Branch"
+              class="w-full"
+            />
+          </UFormField>
+          <p
+            v-if="reminderForm.recurrence === 'teachers_conference'"
+            class="text-xs text-gray-500 sm:col-span-2"
+          >
+            Teacher’s Conference schedule: every Saturday 11:00 AM; last Saturday moves to
+            Friday 6:00 PM; first Saturday of Jan/Apr/Jul/Oct is Combined at the location
+            above; first Saturday of Feb/Jun/Aug/Dec is Zonal.
+          </p>
           <UFormField label="Paused from (optional)">
             <UInput v-model="reminderForm.paused_from" type="date" class="w-full" />
           </UFormField>

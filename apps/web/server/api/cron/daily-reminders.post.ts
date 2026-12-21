@@ -255,6 +255,8 @@ export default defineEventHandler(async (event) => {
         day_of_month: row.day_of_month,
         nth: row.nth,
         month: row.month,
+        start_time: row.start_time,
+        location: row.location,
         is_active: row.is_active,
         paused_from: row.paused_from,
         paused_until: row.paused_until,
@@ -264,6 +266,7 @@ export default defineEventHandler(async (event) => {
       date,
     )
     if (occurrences.length === 0) continue
+    const occurrence = occurrences[0]
     const targetBranches = branches.filter((branch) => {
       if (row.branch) return String(branch.id) === String(row.branch)
       if (row.zone) return String(branch.zone ?? '') === String(row.zone)
@@ -276,8 +279,12 @@ export default defineEventHandler(async (event) => {
         branchName: String(branch.name ?? 'Branch'),
         kind: 'calendar',
         itemKey: `calendar:${String(row.id)}`,
-        title: `Reminder: ${String(row.title)}`,
+        title: occurrence?.label
+          ? `Reminder: ${String(row.title)} — ${occurrence.label}`
+          : `Reminder: ${String(row.title)}`,
         lines: [
+          ...(occurrence?.start_time ? [`Time: ${occurrence.start_time}`] : []),
+          ...(occurrence?.location ? [`Location: ${occurrence.location}`] : []),
           row.notes && String(row.notes).trim() !== ''
             ? String(row.notes)
             : 'Church calendar reminder for today.',

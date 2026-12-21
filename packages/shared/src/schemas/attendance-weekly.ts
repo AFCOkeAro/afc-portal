@@ -64,6 +64,19 @@ export const attendanceSheetRowSchema = z.object({
   total: countValue,
 })
 
+/** Newcomer bio row captured on an attendance sheet (stored in visitors). */
+export const attendanceSheetNewcomerSchema = z.object({
+  id: uuidSchema.optional(),
+  visitor_first_name: z.string().trim().min(1, 'First name is required').max(120),
+  visitor_last_name: z.string().trim().min(1, 'Last name is required').max(120),
+  phone: z.string().trim().max(40).nullable().optional(),
+  email: z.string().trim().max(200).nullable().optional(),
+  age_group: z.enum(['adult', 'youth', 'teen', 'child', 'unknown']).default('unknown'),
+  address: z.string().trim().max(500).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+})
+export type AttendanceSheetNewcomer = z.infer<typeof attendanceSheetNewcomerSchema>
+
 export const attendanceSheetServiceSchema = z.object({
   service_key: z.enum(ATTENDANCE_SERVICE_KEYS),
   held: z.boolean().default(true),
@@ -101,6 +114,8 @@ export const attendanceSheetPutSchema = z.object({
     })
     .optional(),
   services: z.array(attendanceSheetServiceSchema).max(20).default([]),
+  /** Verifiable newcomer bio entries for this service date (visitors register). */
+  newcomers: z.array(attendanceSheetNewcomerSchema).max(200).optional(),
   conference_marks: z
     .array(
       z.object({

@@ -88,6 +88,11 @@ export const sundaySchoolRegisterCreateSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'service_date must be YYYY-MM-DD'),
   teacher_person: uuidSchema.nullable().optional(),
   teacher_assistant_person: uuidSchema.nullable().optional(),
+  /** One teacher serves combined classes (e.g. Seniors + Juniors) but each
+   * class still keeps its own attendance register. */
+  combined_class: z.boolean().optional(),
+  /** Sunday School extended into the Adults Devotional Service. */
+  extended_into_devotional: z.boolean().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
 })
 
@@ -96,6 +101,8 @@ export type SundaySchoolRegisterCreate = z.infer<typeof sundaySchoolRegisterCrea
 export const sundaySchoolRegisterPatchSchema = z.object({
   teacher_person: uuidSchema.nullable().optional(),
   teacher_assistant_person: uuidSchema.nullable().optional(),
+  combined_class: z.boolean().optional(),
+  extended_into_devotional: z.boolean().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
 })
 

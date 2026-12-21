@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { directusFetch } from '../../../utils/directus'
 import { isTeachingWorker } from '../../../utils/teaching-workers'
+import { syncExtendedSundaySchoolSession } from '../../../utils/sunday-school'
 import {
   miniBranchInScope,
   resolveTelegramMiniAccess,
@@ -13,6 +14,8 @@ const schema = z.object({
   present: z.array(z.string().uuid()).default([]),
   teacher_person: z.string().uuid().nullable().optional(),
   teacher_assistant_person: z.string().uuid().nullable().optional(),
+  combined_class: z.boolean().optional(),
+  extended_into_devotional: z.boolean().optional(),
 })
 
 /** POST /api/telegram/mini/sunday-school — mark a class register for one Sunday. */
@@ -180,6 +183,8 @@ export default defineEventHandler(async (event) => {
           service_date: form.service_date,
           teacher_person: teacherPerson,
           teacher_assistant_person: assistantPerson,
+          combined_class: form.combined_class === true,
+          extended_into_devotional: form.extended_into_devotional === true,
           created_by: access.userId,
         },
       },
@@ -191,6 +196,12 @@ export default defineEventHandler(async (event) => {
     if (form.teacher_assistant_person !== undefined) {
       registerPatch.teacher_assistant_person = assistantPerson
     }
+    if (form.combined_class !== undefined) {
+      registerPatch.combined_class = form.combined_class
+    }
+    if (form.extended_into_devotional !== undefined) {
+      registerPatch.extended_into_devotional = form.extended_into_devotional
+    }
     if (Object.keys(registerPatch).length > 0) {
       await directusFetch(event, `/items/sunday_school_registers/${registerId}`, {
         method: 'PATCH',
@@ -198,6 +209,18 @@ export default defineEventHandler(async (event) => {
         body: registerPatch,
       })
     }
+  }
+  if (form.extended_into_devotional !== undefined) {
+    await syncExtendedSundaySchoolSession(
+      event,
+      {
+        branch: branchId,
+        zone: cls.zone ? String(cls.zone) : null,
+        service_date: form.service_date,
+      },
+      form.extended_into_devotional,
+      access.userId,
+    )
   }
   const existing = await directusFetch<{
     data: Array<{ id: string; person: string | null; present: boolean | null }>

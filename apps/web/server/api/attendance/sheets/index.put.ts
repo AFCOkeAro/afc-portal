@@ -11,6 +11,9 @@ import {
 import { assembleWeeklySheet } from './index.get'
 import { throwStoreUnavailable, throwValidation } from '../../../utils/portal'
 import { notifyBranchSubmission } from '../../../utils/telegram-notify'
+import { directusFetch } from '../../../utils/directus'
+import { directusAdminToken } from '../../../utils/directus-admin'
+import { checkCrossBranchVisit } from '../../../utils/member-check'
 
 const SERVICE_BY_KEY = new Map(
   [...WEEKLY_SERVICES, ...CONFERENCE_CENTRE_SERVICES].map((s) => [s.key, s]),
@@ -319,6 +322,71 @@ export default defineEventHandler(async (event) => {
       }
     }
 
+    // Newcomer bio entries: verifiable visitors-register records instead of
+    // a manual count. Existing rows update in place; new rows are created;
+    // removing a row from the sheet never deletes the follow-up record.
+    if (form.newcomers !== undefined) {
+      const writeToken = await directusAdminToken(event).catch(() => token)
+      for (const entry of form.newcomers) {
+        if (entry.id) {
+          const existing = await directusFetch<{
+            data: { id: string; branch?: string | null } | null
+          }>(event, `/items/visitors/${entry.id}`, {
+            accessToken: writeToken,
+            query: { fields: 'id,branch' },
+          }).catch(() => ({ data: null }))
+          if (!existing.data || String(existing.data.branch ?? '') !== form.branch) {
+            continue
+          }
+          await directusFetch(event, `/items/visitors/${entry.id}`, {
+            method: 'PATCH',
+            accessToken: writeToken,
+            body: {
+              visitor_first_name: entry.visitor_first_name,
+              visitor_last_name: entry.visitor_last_name,
+              phone: entry.phone || null,
+              email: entry.email || null,
+              age_group: entry.age_group,
+              address: entry.address || null,
+              notes: entry.notes || null,
+              updated_at: new Date().toISOString(),
+            },
+          })
+          continue
+        }
+        const crossBranch = (
+          await checkCrossBranchVisit(
+            event,
+            form.branch,
+            entry.phone ?? null,
+            entry.email ?? null,
+          ).catch(() => ({ isCrossBranch: false }))
+        ).isCrossBranch
+        const nowIso = new Date().toISOString()
+        await directusFetch(event, '/items/visitors', {
+          method: 'POST',
+          accessToken: writeToken,
+          body: {
+            branch: form.branch,
+            visitor_first_name: entry.visitor_first_name,
+            visitor_last_name: entry.visitor_last_name,
+            phone: entry.phone || null,
+            email: entry.email || null,
+            visit_date: form.service_date,
+            event: null,
+            age_group: entry.age_group,
+            status: 'new',
+            source: 'walk_in',
+            address: entry.address || null,
+            notes: entry.notes || null,
+            is_cross_branch_visit: crossBranch,
+            created_at: nowIso,
+            updated_at: nowIso,
+          },
+        })
+      }
+    }
+
     // Conference centre person-level roster marks: absence reasons, guests
     // from another centre and discipline lock (disciplined people cannot be
     // marked present). Replace the sheet's marks only when the client sent
@@ -428,16 +496,30 @@ export default defineEventHandler(async (event) => {
             ),
       0,
     )
-    const newcomersTotal = form.services.reduce(
-      (sum, service) =>
-        service.held === false
-          ? sum
-          : sum +
-            service.rows
-              .filter((row) => row.category === 'newcomers')
-              .reduce((rowSum, row) => rowSum + rowTotal(row), 0),
-      0,
-    )
+    let newcomersTotal = 0
+    try {
+      const visitorRows = await directusFetch<{ data: Array<{ id: string }> }>(
+        event,
+        '/items/visitors',
+        {
+          accessToken: await directusAdminToken(event).catch(() => token),
+          query: {
+            filter: {
+              _and: [
+                { branch: { _eq: form.branch } },
+                { visit_date: { _eq: form.service_date } },
+                { event: { _null: true } },
+              ],
+            },
+            fields: 'id',
+            limit: -1,
+          },
+        },
+      )
+      newcomersTotal = visitorRows.data?.length ?? 0
+    } catch {
+      newcomersTotal = form.newcomers?.length ?? 0
+    }
     const blessingsTotal =
       Number(form.blessings?.salvation ?? 0) +
       Number(form.blessings?.sanctification ?? 0) +

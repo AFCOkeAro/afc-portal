@@ -59,6 +59,8 @@ export default defineEventHandler(async (event) => {
           day_of_month: form.day_of_month ?? null,
           nth: form.nth ?? null,
           month: form.month ?? null,
+          start_time: form.start_time ?? null,
+          location: form.location ?? null,
           is_active: form.is_active !== false,
           paused_from: form.paused_from ?? null,
           paused_until: form.paused_until ?? null,

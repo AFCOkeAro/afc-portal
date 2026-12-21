@@ -238,6 +238,7 @@ export default defineEventHandler(async (event) => {
         options: Array.isArray(question.options)
           ? question.options.map((option) => String(option))
           : [],
+        required: question.required === true,
       })),
   }))
   return {
@@ -263,6 +264,7 @@ export default defineEventHandler(async (event) => {
         canAdvanceNewcomerJourney: miniAccess?.canAdvanceNewcomerJourney ?? false,
         canScanBadges: miniAccess?.canScanBadges ?? false,
         canViewProfile: miniAccess?.canViewProfile ?? false,
+        canCreateSundaySchoolClass: miniAccess?.canCreateSundaySchoolClass ?? false,
         profileUnit: miniAccess?.profileUnit ?? null,
         profileUnits: miniAccess?.profileUnits ?? [],
         roles: miniAccess?.roles ?? [],

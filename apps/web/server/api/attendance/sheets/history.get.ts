@@ -102,6 +102,31 @@ export default defineEventHandler(async (event) => {
       }
     }
     const newcomersBySheet = new Map<string, number>()
+    const visitorCountByDate = new Map<string, number>()
+    try {
+      const visitors = await weeklyFetch<{
+        data: Array<{ visit_date: string | null }>
+      }>(event, access.token, '/items/visitors', {
+        query: {
+          filter: {
+            _and: [
+              { branch: { _eq: branch } },
+              { event: { _null: true } },
+              { visit_date: { _nnull: true } },
+            ],
+          },
+          fields: 'visit_date',
+          limit: -1,
+        },
+      })
+      for (const visitor of visitors.data ?? []) {
+        const date = visitor.visit_date ? String(visitor.visit_date).slice(0, 10) : ''
+        if (!date) continue
+        visitorCountByDate.set(date, (visitorCountByDate.get(date) ?? 0) + 1)
+      }
+    } catch {
+      // Visitor bio records are an enrichment; legacy counts still show.
+    }
     const allSessionIds = [...sessionToSheet.keys()]
     if (allSessionIds.length > 0) {
       const counts = await weeklyFetch<{
@@ -143,6 +168,8 @@ export default defineEventHandler(async (event) => {
           Number(row.reanointing ?? 0) +
           Number(row.other_count ?? 0)
         const key = String(row.id)
+        const visitorsForDate = visitorCountByDate.get(String(row.service_date)) ?? 0
+        const legacyNewcomers = newcomersBySheet.get(key) ?? 0
         return {
           id: key,
           kind: row.kind,
@@ -153,7 +180,7 @@ export default defineEventHandler(async (event) => {
           services_count: servicesCount.get(key) ?? 0,
           total_attendance: totalAttendance.get(key) ?? 0,
           blessings_total: blessingsTotal,
-          newcomers_total: newcomersBySheet.get(key) ?? 0,
+          newcomers_total: Math.max(visitorsForDate, legacyNewcomers),
           updated_at: row.updated_at,
         }
       }),

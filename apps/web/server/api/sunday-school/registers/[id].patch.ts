@@ -1,5 +1,6 @@
 import { sundaySchoolRegisterPatchSchema } from '@afc/shared'
 import { assertTeachingWorker } from '../../../utils/teaching-workers'
+import { syncExtendedSundaySchoolSession } from '../../../utils/sunday-school'
 import {
   findScopedItem,
   getPortalScope,
@@ -27,8 +28,13 @@ export default defineEventHandler(async (event) => {
   const form = parsed.data
 
   try {
-    await findScopedItem(event, scope, 'sunday_school_registers', id, {
-      fields: ['id'],
+    const register = await findScopedItem<{
+      id: string
+      branch?: string | null
+      zone?: string | null
+      service_date?: string | null
+    }>(event, scope, 'sunday_school_registers', id, {
+      fields: ['id', 'branch', 'zone', 'service_date'],
       scope: scopeFilter(scope),
     })
     if (form.teacher_person) {
@@ -42,6 +48,10 @@ export default defineEventHandler(async (event) => {
     if (form.teacher_assistant_person !== undefined) {
       patch.teacher_assistant_person = form.teacher_assistant_person
     }
+    if (form.combined_class !== undefined) patch.combined_class = form.combined_class
+    if (form.extended_into_devotional !== undefined) {
+      patch.extended_into_devotional = form.extended_into_devotional
+    }
     if (form.notes !== undefined) patch.notes = form.notes
     patch.updated_at = new Date().toISOString()
     const updated = await updateItem<Record<string, unknown>>(
@@ -51,6 +61,18 @@ export default defineEventHandler(async (event) => {
       id,
       patch,
     )
+    if (form.extended_into_devotional !== undefined) {
+      await syncExtendedSundaySchoolSession(
+        event,
+        {
+          branch: register.branch ?? null,
+          zone: register.zone ?? null,
+          service_date: register.service_date ? String(register.service_date) : '',
+        },
+        form.extended_into_devotional,
+        scope.session.user.id,
+      )
+    }
     return { data: { ...updated, id: String(updated.id ?? id) } }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
