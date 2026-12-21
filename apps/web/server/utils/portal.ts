@@ -224,7 +224,7 @@ export function requireSection(scope: PortalScope, sectionKey: string): void {
   })
 }
 
-export function can(
+export function canIgnoringSections(
   scope: PortalScope,
   collection: string,
   action: PermissionAction,
@@ -234,9 +234,6 @@ export function can(
   )
   // Deny wins: an explicit revoke refuses even where the matrix allows.
   if (override?.effect === 'revoke') return false
-  // A denied group hides every collection it owns, even where the matrix
-  // or a collection override would otherwise allow it.
-  if (!collectionAllowedBySections(scope, collection)) return false
   if (
     grantsForRoles(scope.roles?.length ? scope.roles : [scope.role]).some(
       (grant) => grant.collection === collection && grant.action === action,
@@ -250,6 +247,17 @@ export function can(
   )
     return true
   return override?.effect === 'grant'
+}
+
+export function can(
+  scope: PortalScope,
+  collection: string,
+  action: PermissionAction,
+): boolean {
+  // A denied group hides every collection it owns, even where the matrix
+  // or a collection override would otherwise allow it.
+  if (!collectionAllowedBySections(scope, collection)) return false
+  return canIgnoringSections(scope, collection, action)
 }
 
 export function requireCan(

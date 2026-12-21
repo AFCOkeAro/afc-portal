@@ -347,7 +347,7 @@ function resetResult(): void {
                 rejected
               </h3>
               <div
-                class="mt-2 max-h-64 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-800"
+                class="mt-2 max-h-64 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800"
               >
                 <table class="min-w-full text-sm">
                   <thead

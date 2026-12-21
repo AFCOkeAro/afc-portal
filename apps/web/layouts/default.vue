@@ -324,7 +324,10 @@ const menuItems = computed(() => [
 </script>
 
 <template>
-  <div v-if="embeddedTelegram" class="min-h-screen bg-gray-50 dark:bg-gray-950">
+  <div
+    v-if="embeddedTelegram"
+    class="min-h-screen overflow-x-hidden bg-gray-50 dark:bg-gray-950"
+  >
     <main class="min-w-0 p-3 sm:p-4">
       <slot />
     </main>
@@ -521,7 +524,7 @@ const menuItems = computed(() => [
         with an empty outbox. -->
       <AfcOfflineBanner />
 
-      <main class="min-w-0 flex-1 p-5 lg:p-8">
+      <main class="min-w-0 flex-1 p-3 sm:p-5 lg:p-8">
         <slot />
       </main>
 
@@ -530,7 +533,7 @@ const menuItems = computed(() => [
         for code updates. -->
       <div
         v-if="updateAvailable"
-        class="fixed bottom-4 right-4 z-[60] max-w-sm rounded-xl border border-primary-200 bg-white p-4 shadow-lg dark:border-primary-900 dark:bg-gray-900"
+        class="fixed bottom-4 left-4 right-4 z-[60] max-w-sm rounded-xl border border-primary-200 bg-white p-4 shadow-lg sm:left-auto dark:border-primary-900 dark:bg-gray-900"
         role="status"
       >
         <p class="text-sm font-semibold">A new version is available</p>

@@ -120,7 +120,7 @@ describe('Telegram mini app grouped dashboard', () => {
     assert.match(access, /canScanBadges/)
     assert.match(
       access,
-      /can\(scope, 'event_registrations', 'update'\) && can\(scope, 'events', 'read'\)/,
+      /can\(scope, 'event_registrations', 'update'\) &&\s*\n?\s*canIgnoringSections\(scope, 'events', 'read'\)/,
     )
     assert.match(access, /canSection\(scope, 'office'\)/)
     assert.match(access, /canSection\(scope, 'events'\)/)

@@ -296,7 +296,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
         />
         <ColumnVisibilityMenu v-model="returnVisibleKeys" :columns="returnColumns" />
       </div>
-      <div v-if="showFilters" class="mt-3 grid grid-cols-4 gap-2 sm:gap-3">
+      <div v-if="showFilters" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <UInput v-model="period" type="month" aria-label="Filter by period" />
         <USelect
           v-model="computationStatus"

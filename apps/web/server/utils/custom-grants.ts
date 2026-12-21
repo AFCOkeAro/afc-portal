@@ -42,13 +42,18 @@ const SEEDED_DIRECTUS_ROLE_NAMES: readonly string[] = [
   'Zone Admin',
   'Branch Admin',
   'Registration Assistant',
+  'Registration Desk',
   'Department Leader',
   'Volunteer',
   'No Access',
 ]
 
 export function isProtectedRole(name: string): boolean {
-  return isBuiltInRole(name) || SEEDED_DIRECTUS_ROLE_NAMES.includes(name)
+  return (
+    isBuiltInRole(name) ||
+    SEEDED_DIRECTUS_ROLE_NAMES.includes(name) ||
+    staffRoleForDirectusRoleName(name) !== null
+  )
 }
 
 const ACTIONS: readonly PermissionAction[] = ['create', 'read', 'update', 'delete']
@@ -179,6 +184,29 @@ export function staffRoleForDirectusRoleName(name: string): string | null {
   return null
 }
 
+function canonicalOverrideRoleKey(staffRole: string): string {
+  const trimmed = String(staffRole ?? '').trim()
+  return staffRoleForDirectusRoleName(trimmed) ?? trimmed
+}
+
+/**
+ * Keys an override row may have been written under. Built-in roles can be
+ * stored by staff slug (`registration_desk`) or Directus display name
+ * (`Registration Desk`) depending on which admin build wrote the row; both
+ * resolve to the same role so a legacy row can never silently stop applying.
+ */
+export function overrideRoleKeys(staffRole: string): string[] {
+  const trimmed = String(staffRole ?? '').trim()
+  if (!trimmed) return []
+  const keys = new Set<string>()
+  const canonical = canonicalOverrideRoleKey(trimmed) || trimmed
+  keys.add(trimmed)
+  keys.add(canonical)
+  const displayName = BUILT_IN_DIRECTUS_DISPLAY_NAMES[canonical]
+  if (displayName) keys.add(displayName)
+  return [...keys]
+}
+
 /** Display-name-first Directus role id lookup (AFC-836). */
 export async function resolveDirectusRoleId(
   event: DirectusEvent,
@@ -212,18 +240,20 @@ export async function overridesForRole(
   event: Parameters<typeof directusFetch>[0],
   staffRole: string,
 ): Promise<RoleOverride[]> {
-  const hit = overridesCache.get(staffRole)
+  const cacheKey = canonicalOverrideRoleKey(staffRole) || staffRole
+  const hit = overridesCache.get(cacheKey)
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.rows
   let rows: RoleOverride[]
   try {
     const token = await directusAdminToken(event)
+    const keys = overrideRoleKeys(staffRole)
     const load = () =>
       directusFetch<{
         data: Array<{ collection: string; action: string; effect: string }>
       }>(event, '/items/role_grant_overrides', {
         accessToken: token,
         query: {
-          filter: { role_key: { _eq: staffRole } },
+          filter: { role_key: { _in: keys.length > 0 ? keys : [staffRole] } },
           fields: 'collection,action,effect',
           limit: -1,
         },
@@ -235,24 +265,38 @@ export async function overridesForRole(
       forgetDirectusAdminToken()
       res = await load()
     }
-    rows = (res.data ?? [])
-      .filter((row) => row.effect === 'grant' || row.effect === 'revoke')
-      .map((row) => ({
+    const seen = new Set<string>()
+    rows = []
+    for (const row of res.data ?? []) {
+      if (row.effect !== 'grant' && row.effect !== 'revoke') continue
+      const key = `${row.collection}:${row.action}:${row.effect}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      rows.push({
         collection: row.collection,
         action: row.action,
-        effect: row.effect as 'grant' | 'revoke',
-      }))
+        effect: row.effect,
+      })
+    }
   } catch {
     rows = []
   }
-  overridesCache.set(staffRole, { at: Date.now(), rows })
+  overridesCache.set(cacheKey, { at: Date.now(), rows })
   return rows
 }
 
 /** Drop cached grant state for a role after a toggle (both caches). */
 export function forgetRoleGrantCaches(staffRole: string): void {
-  cache.delete(staffRole)
-  overridesCache.delete(staffRole)
+  const keys = new Set<string>([
+    staffRole,
+    canonicalOverrideRoleKey(staffRole),
+    ...overrideRoleKeys(staffRole),
+  ])
+  for (const key of keys) {
+    if (!key) continue
+    cache.delete(key)
+    overridesCache.delete(key)
+  }
 }
 
 const overrideKey = (collection: string, action: string): string =>
@@ -350,23 +394,28 @@ export async function readOverride(
   collection: string,
   action: string,
 ): Promise<OverrideRow | null> {
+  const keys = overrideRoleKeys(staffRole)
+  const canonical = canonicalOverrideRoleKey(staffRole) || staffRole
   const found = await directusFetch<{
-    data: Array<{ effect: string; snapshot: unknown }>
+    data: Array<{ role_key?: string; effect: string; snapshot: unknown }>
   }>(event, '/items/role_grant_overrides', {
     accessToken: (await directusAdminToken(event).catch(() => null)) ?? undefined,
     query: {
       filter: {
-        role_key: { _eq: staffRole },
+        role_key: { _in: keys.length > 0 ? keys : [staffRole] },
         collection: { _eq: collection },
         action: { _eq: action },
       },
-      fields: 'effect,snapshot',
-      limit: 1,
+      fields: 'role_key,effect,snapshot',
+      limit: -1,
     },
   }).catch(() => null)
-  const row = found?.data?.[0]
-  if (!row || (row.effect !== 'grant' && row.effect !== 'revoke')) return null
-  return { effect: row.effect, snapshot: row.snapshot ?? null }
+  const rows = (found?.data ?? []).filter(
+    (entry) => entry.effect === 'grant' || entry.effect === 'revoke',
+  )
+  const row = rows.find((entry) => entry.role_key === canonical) ?? rows[0]
+  if (!row) return null
+  return { effect: row.effect as 'grant' | 'revoke', snapshot: row.snapshot ?? null }
 }
 
 /** Create or replace the override row for one triple. */
@@ -387,7 +436,7 @@ export async function writeOverride(
     accessToken: token,
     method: 'POST',
     body: {
-      role_key: staffRole,
+      role_key: canonicalOverrideRoleKey(staffRole) || staffRole,
       collection,
       action,
       effect,
@@ -405,6 +454,7 @@ export async function clearOverride(
   action: string,
 ): Promise<boolean> {
   const token = await directusAdminToken(event)
+  const keys = overrideRoleKeys(staffRole)
   const existing = await directusFetch<{ data: Array<{ id: string }> }>(
     event,
     '/items/role_grant_overrides',
@@ -412,20 +462,21 @@ export async function clearOverride(
       accessToken: token,
       query: {
         filter: {
-          role_key: { _eq: staffRole },
+          role_key: { _in: keys.length > 0 ? keys : [staffRole] },
           collection: { _eq: collection },
           action: { _eq: action },
         },
         fields: 'id',
-        limit: 1,
+        limit: -1,
       },
     },
   ).catch(() => null)
-  const existingId = existing?.data?.[0]?.id
-  if (!existingId) return false
-  await directusFetch(event, `/items/role_grant_overrides/${existingId}`, {
-    accessToken: token,
-    method: 'DELETE',
-  })
-  return true
+  const rows = existing?.data ?? []
+  for (const row of rows) {
+    await directusFetch(event, `/items/role_grant_overrides/${row.id}`, {
+      accessToken: token,
+      method: 'DELETE',
+    })
+  }
+  return rows.length > 0
 }

@@ -181,7 +181,7 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
 
     <UCard>
       <PageFilterBar v-model:scope="pageScope" class="mb-3" />
-      <div class="grid grid-cols-4 gap-2 sm:gap-3">
+      <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <UFormField label="Group by">
           <USelect v-model="groupBy" :items="groupOptions" class="w-full" />
         </UFormField>
@@ -226,7 +226,7 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
       </div>
 
       <template v-else-if="data">
-        <div class="mt-6 grid grid-cols-4 gap-2 sm:gap-3">
+        <div class="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           <StatCard
             label="Frequency count"
             :value="formatInt(data.totals.sessions)"

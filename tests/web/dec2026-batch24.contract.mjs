@@ -28,7 +28,7 @@ describe('Telegram Sunday School class creation + day/month/year date fields', (
     const sections = codeOf('apps/web/server/utils/telegram-mini-sections.ts')
     assert.match(sections, /access\.canCreateSundaySchoolClass/)
     assert.match(sections, /access\.canEnrolSundaySchool/)
-    assert.match(sections, /section\.key === 'worship'/)
+    assert.doesNotMatch(sections, /section\.key === 'worship'/)
     const app = codeOf('apps/web/pages/telegram/app.vue')
     assert.match(app, /v-if="data\.permissions\.canSubmitSundaySchool"/)
     assert.match(app, /watch\(ssBranch/)

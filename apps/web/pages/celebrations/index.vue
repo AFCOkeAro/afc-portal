@@ -616,7 +616,7 @@ function formatDate(value: string, recurring: boolean): string {
 
     <template v-if="activeTab === 'feed'">
       <UCard class="mt-4">
-        <div class="grid grid-cols-4 gap-2 sm:gap-3">
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           <EntitySelect
             v-model="branch"
             :items="branchOptions"

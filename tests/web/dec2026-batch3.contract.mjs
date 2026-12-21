@@ -29,7 +29,7 @@ describe('Telegram report mode and youth-only filters', () => {
     assert.match(bot, /event_type: \{ _eq: 'youth' \}/)
     assert.match(bot, /recipient\.youthOnly/)
     const mini = read('apps/web/server/api/telegram/mini.get.ts')
-    assert.match(mini, /loadBotUpcomingEvents\([^\n]*recipient\.youthOnly/)
+    assert.match(mini, /loadBotUpcomingEvents\([\s\S]{0,240}?recipient\.youthOnly/)
     const report = read('apps/web/server/utils/pastor-report.ts')
     assert.match(report, /audience: \{ _eq: 'youth' \}/)
     assert.match(report, /event_type: \{ _eq: 'youth' \}/)

@@ -627,31 +627,35 @@ const pins = computed<MapPin[]>(() =>
               Pin map deferred — address text only, so zone counts stand in for the map
               (schemas/household.ts).
             </p>
-            <table v-if="summary.by_zone.length > 0" class="mt-2 min-w-full text-sm">
-              <thead>
-                <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
-                  <th class="py-1 font-medium">Zone</th>
-                  <th class="py-1 text-right font-medium">People</th>
-                  <th class="py-1 text-right font-medium">Households</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="row in summary.by_zone" :key="row.zone">
-                  <td class="py-1.5 font-medium">
-                    <NuxtLink
-                      v-if="row.zone !== 'unassigned'"
-                      :to="`/zones/${encodeURIComponent(row.zone)}`"
-                      class="hover:text-primary-600"
-                    >
-                      {{ row.zone_name ?? row.zone }}
-                    </NuxtLink>
-                    <span v-else>Unassigned</span>
-                  </td>
-                  <td class="py-1.5 text-right tabular-nums">{{ row.people }}</td>
-                  <td class="py-1.5 text-right tabular-nums">{{ row.households }}</td>
-                </tr>
-              </tbody>
-            </table>
+            <div v-if="summary.by_zone.length > 0" class="mt-2 overflow-x-auto">
+              <table class="min-w-full text-sm">
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th class="py-1 font-medium">Zone</th>
+                    <th class="py-1 text-right font-medium">People</th>
+                    <th class="py-1 text-right font-medium">Households</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                  <tr v-for="row in summary.by_zone" :key="row.zone">
+                    <td class="py-1.5 font-medium">
+                      <NuxtLink
+                        v-if="row.zone !== 'unassigned'"
+                        :to="`/zones/${encodeURIComponent(row.zone)}`"
+                        class="hover:text-primary-600"
+                      >
+                        {{ row.zone_name ?? row.zone }}
+                      </NuxtLink>
+                      <span v-else>Unassigned</span>
+                    </td>
+                    <td class="py-1.5 text-right tabular-nums">{{ row.people }}</td>
+                    <td class="py-1.5 text-right tabular-nums">
+                      {{ row.households }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
             <p v-else class="mt-1 text-sm text-gray-500">No scoped records yet.</p>
           </div>
         </div>

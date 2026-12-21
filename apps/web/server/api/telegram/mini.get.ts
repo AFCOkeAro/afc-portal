@@ -128,25 +128,43 @@ export default defineEventHandler(async (event) => {
     }
   }
   const miniAccess = await resolveTelegramMiniAccess(event, chatId)
+  const canViewAttendanceOverview = miniAccess?.canViewAttendanceOverview ?? false
+  const canViewEventsOverview = miniAccess?.canViewEventsOverview ?? false
+  const canViewReportsOverview = miniAccess?.canViewReportsOverview ?? false
+  const canSubmitFeedback = miniAccess?.canSubmitFeedback ?? false
   const [attendance, events, reportsRes, branchesRes, feedbackRes] = await Promise.all([
-    loadBotAttendance(event, token, recipient.branchIds, recipient.youthOnly),
-    loadBotUpcomingEvents(event, token, recipient.branchIds, 30, 8, recipient.youthOnly),
-    directusFetch<{ data: Array<Record<string, unknown>> }>(
+    loadBotAttendance(
       event,
-      '/items/youth_monthly_reports',
-      {
-        accessToken: token,
-        query: {
-          filter: recipient.branchIds
-            ? { branch: { _in: recipient.branchIds } }
-            : undefined,
-          fields:
-            'id,report_month,branch,status,youth_attendance_total,prayer_attendance_total,updated_at',
-          sort: '-report_month,-updated_at',
-          limit: 6,
-        },
-      },
-    ).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
+      token,
+      canViewAttendanceOverview ? recipient.branchIds : [],
+      recipient.youthOnly,
+    ),
+    loadBotUpcomingEvents(
+      event,
+      token,
+      canViewEventsOverview ? recipient.branchIds : [],
+      30,
+      8,
+      recipient.youthOnly,
+    ),
+    canViewReportsOverview
+      ? directusFetch<{ data: Array<Record<string, unknown>> }>(
+          event,
+          '/items/youth_monthly_reports',
+          {
+            accessToken: token,
+            query: {
+              filter: recipient.branchIds
+                ? { branch: { _in: recipient.branchIds } }
+                : undefined,
+              fields:
+                'id,report_month,branch,status,youth_attendance_total,prayer_attendance_total,updated_at',
+              sort: '-report_month,-updated_at',
+              limit: 6,
+            },
+          },
+        ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
     directusFetch<{
       data: Array<{
         id: string
@@ -168,58 +186,69 @@ export default defineEventHandler(async (event) => {
         prayer_room_time_2?: string | null
       }>,
     })),
-    directusFetch<{
-      data: Array<{
-        id: string
-        title?: string | null
-        start_at?: string | null
-        location?: string | null
-        branch?: string | null
-        feedback_questions?: unknown
-      }>
-    }>(event, '/items/events', {
-      accessToken: token,
-      query: {
-        filter: {
-          _and: [
-            { status: { _eq: 'published' } },
-            { feedback_enabled: { _eq: true } },
-            ...(recipient.youthOnly
-              ? [
-                  {
-                    _or: [
-                      { audience: { _eq: 'youth' } },
-                      { event_type: { _eq: 'youth' } },
-                    ],
-                  },
-                ]
-              : []),
-            ...(recipient.branchIds
-              ? [
-                  {
-                    _or: [
-                      { branch: { _in: recipient.branchIds } },
-                      { branch: { _null: true } },
-                    ],
-                  },
-                ]
-              : []),
-          ],
-        },
-        fields: 'id,title,start_at,location,branch,feedback_questions',
-        sort: '-start_at',
-        limit: 20,
-      },
-    }).catch(() => ({
-      data: [] as Array<{
-        id: string
-        title?: string | null
-        start_at?: string | null
-        location?: string | null
-        branch?: string | null
-        feedback_questions?: unknown
-      }>,
-    })),
+    canSubmitFeedback
+      ? directusFetch<{
+          data: Array<{
+            id: string
+            title?: string | null
+            start_at?: string | null
+            location?: string | null
+            branch?: string | null
+            feedback_questions?: unknown
+          }>
+        }>(event, '/items/events', {
+          accessToken: token,
+          query: {
+            filter: {
+              _and: [
+                { status: { _eq: 'published' } },
+                { feedback_enabled: { _eq: true } },
+                ...(recipient.youthOnly
+                  ? [
+                      {
+                        _or: [
+                          { audience: { _eq: 'youth' } },
+                          { event_type: { _eq: 'youth' } },
+                        ],
+                      },
+                    ]
+                  : []),
+                ...(recipient.branchIds
+                  ? [
+                      {
+                        _or: [
+                          { branch: { _in: recipient.branchIds } },
+                          { branch: { _null: true } },
+                        ],
+                      },
+                    ]
+                  : []),
+              ],
+            },
+            fields: 'id,title,start_at,location,branch,feedback_questions',
+            sort: '-start_at',
+            limit: 20,
+          },
+        }).catch(() => ({
+          data: [] as Array<{
+            id: string
+            title?: string | null
+            start_at?: string | null
+            location?: string | null
+            branch?: string | null
+            feedback_questions?: unknown
+          }>,
+        }))
+      : Promise.resolve({
+          data: [] as Array<{
+            id: string
+            title?: string | null
+            start_at?: string | null
+            location?: string | null
+            branch?: string | null
+            feedback_questions?: unknown
+          }>,
+        }),
   ])
   const branchNames = new Map(
     (branchesRes.data ?? []).map((row) => [String(row.id), String(row.name ?? '')]),
@@ -281,12 +310,15 @@ export default defineEventHandler(async (event) => {
         canAdvanceNewcomerJourney: miniAccess?.canAdvanceNewcomerJourney ?? false,
         canScanBadges: miniAccess?.canScanBadges ?? false,
         canViewProfile: miniAccess?.canViewProfile ?? false,
+        canViewAttendanceOverview: miniAccess?.canViewAttendanceOverview ?? false,
+        canViewEventsOverview: miniAccess?.canViewEventsOverview ?? false,
+        canViewReportsOverview: miniAccess?.canViewReportsOverview ?? false,
         canCreateSundaySchoolClass: miniAccess?.canCreateSundaySchoolClass ?? false,
         canEnrolSundaySchool: miniAccess?.canEnrolSundaySchool ?? false,
         canViewBscs: miniAccess?.canViewBscs ?? false,
         canViewConferenceCentres: miniAccess?.canViewConferenceCentres ?? false,
-        profileUnit: miniAccess?.profileUnit ?? null,
-        profileUnits: miniAccess?.profileUnits ?? [],
+        profileUnit: miniAccess?.canViewProfile ? (miniAccess.profileUnit ?? null) : null,
+        profileUnits: miniAccess?.canViewProfile ? (miniAccess.profileUnits ?? []) : [],
         roles: miniAccess?.roles ?? [],
         roleLabel: miniAccess?.roleLabel ?? 'none',
       },
