@@ -7,6 +7,7 @@ import {
   type StaffRole,
 } from '@afc/shared'
 import { directusFetch } from './directus'
+import { isCollaboratorArea } from './event-access'
 import {
   canonicalPortalRoles,
   customGrantsForRole,
@@ -87,6 +88,22 @@ export interface MiniProfileUnit {
   label: string
 }
 
+export type TelegramLeaderLevel = 'branch' | 'zone' | 'area'
+
+export interface TelegramOrganiserEvent {
+  id: string
+  title: string
+  startAt: string | null
+  endAt: string | null
+  status: string | null
+  location: string | null
+  branchName: string | null
+  /** Collaborator areas the linked person may open on this event. */
+  areas: string[]
+  /** Subset of areas that are view-only for this person. */
+  readOnlyAreas: string[]
+}
+
 export interface TelegramMiniAccess {
   recipient: {
     chatId: string
@@ -123,6 +140,8 @@ export interface TelegramMiniAccess {
   staffScanBadges: boolean
   /** Events where this person is a writable event-organiser collaborator. */
   organiserRegistrationEventIds: string[]
+  /** Every event this person organises, with their granted areas. */
+  organiserEvents: TelegramOrganiserEvent[]
   /** Branch/zone/area progress profile in Telegram. */
   canViewProfile: boolean
   canViewAttendanceOverview: boolean
@@ -132,6 +151,9 @@ export interface TelegramMiniAccess {
   profileUnits: MiniProfileUnit[]
   /** Linked person is the branch pastor / zone leader / area overseer. */
   isPastorLeader: boolean
+  /** Positional leadership level derived from branch.pastor / zone.leader / area.overseer. */
+  leaderLevel: TelegramLeaderLevel | null
+  leaderLabel: string | null
   /** Branch/zone/area pastor-leader or class-create grant. */
   canCreateSundaySchoolClass: boolean
   /** Pastor leader or staff class/people update grant for class enrolment. */
@@ -221,13 +243,18 @@ export async function resolveTelegramMiniAccess(
   const memberOnlyAccount = isMemberOnlyStaffRoles(roles.map(String))
 
   // Event organisers are people, not Directus staff roles. A linked Telegram
-  // chat + a writable `registration` collaborator area grants badge scanning
-  // for those events even when the portal account has staff_role 'none'.
+  // chat + collaborator rows grant the organiser workspace for the assigned
+  // areas (details/schedule/speakers/resources/budget/registration) and badge
+  // scanning when `registration` is writable — without any staff role.
   const organiserIdentityIds = new Set<string>()
   if (recipient.personId) organiserIdentityIds.add(String(recipient.personId))
   if (userRow?.id) organiserIdentityIds.add(String(userRow.id))
   if (userRow?.person) organiserIdentityIds.add(String(userRow.person))
   if (userRow?.member_person) organiserIdentityIds.add(String(userRow.member_person))
+  const collaboratorAreas = new Map<
+    string,
+    { areas: Set<string>; readOnly: Set<string> }
+  >()
   const organiserRegistrationEventIds: string[] = []
   if (organiserIdentityIds.size > 0) {
     const collaboratorRows = await directusFetch<{
@@ -250,18 +277,38 @@ export async function resolveTelegramMiniAccess(
         read_only_areas?: unknown
       }>,
     }))
-    const eventIds = new Set<string>()
+    const writableRegistrationEventIds = new Set<string>()
     for (const row of collaboratorRows.data ?? []) {
       if (!row.event) continue
+      const key = String(row.event)
       const areas = Array.isArray(row.areas) ? row.areas.map(String) : []
       const readOnly = Array.isArray(row.read_only_areas)
         ? row.read_only_areas.map(String)
         : []
+      const current = collaboratorAreas.get(key) ?? {
+        areas: new Set<string>(),
+        readOnly: new Set<string>(),
+      }
+      for (const area of areas) {
+        if (isCollaboratorArea(area)) current.areas.add(area)
+      }
+      for (const area of readOnly) {
+        if (isCollaboratorArea(area)) current.readOnly.add(area)
+      }
+      collaboratorAreas.set(key, current)
       if (areas.includes('registration') && !readOnly.includes('registration')) {
-        eventIds.add(String(row.event))
+        writableRegistrationEventIds.add(key)
       }
     }
-    organiserRegistrationEventIds.push(...eventIds)
+    for (const eventId of writableRegistrationEventIds) {
+      const assignment = collaboratorAreas.get(eventId)
+      if (
+        assignment?.areas.has('registration') &&
+        !assignment.readOnly.has('registration')
+      ) {
+        organiserRegistrationEventIds.push(eventId)
+      }
+    }
   }
 
   const customGrants: Grant[] = []
@@ -300,6 +347,62 @@ export async function resolveTelegramMiniAccess(
         row.prayer_room_time_2,
       ),
     }))
+  const organiserEvents: TelegramOrganiserEvent[] = []
+  if (collaboratorAreas.size > 0) {
+    const organiserEventIds = [...collaboratorAreas.keys()]
+    const organiserEventRows = await directusFetch<{
+      data: Array<{
+        id: string
+        title?: string | null
+        start_at?: string | null
+        end_at?: string | null
+        status?: string | null
+        location?: string | null
+        branch?: string | null
+      }>
+    }>(event, '/items/events', {
+      accessToken: token,
+      query: {
+        filter: { id: { _in: organiserEventIds } },
+        fields: 'id,title,start_at,end_at,status,location,branch',
+        sort: 'start_at',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{
+        id: string
+        title?: string | null
+        start_at?: string | null
+        end_at?: string | null
+        status?: string | null
+        location?: string | null
+        branch?: string | null
+      }>,
+    }))
+    const branchNamesById = new Map(
+      branchRows.data.map((row) => [String(row.id), String(row.name ?? '')]),
+    )
+    for (const row of organiserEventRows.data ?? []) {
+      const assignment = collaboratorAreas.get(String(row.id))
+      if (!assignment || assignment.areas.size === 0) continue
+      organiserEvents.push({
+        id: String(row.id),
+        title: String(row.title ?? 'Event'),
+        startAt: row.start_at ? String(row.start_at) : null,
+        endAt: row.end_at ? String(row.end_at) : null,
+        status: row.status ? String(row.status) : null,
+        location: row.location ? String(row.location) : null,
+        branchName: row.branch ? (branchNamesById.get(String(row.branch)) ?? null) : null,
+        areas: [...assignment.areas],
+        readOnlyAreas: [...assignment.readOnly].filter((area) =>
+          assignment.areas.has(area),
+        ),
+      })
+    }
+    organiserEvents.sort((a, b) =>
+      String(a.startAt ?? '').localeCompare(String(b.startAt ?? '')),
+    )
+  }
   const zoneIds = [
     ...new Set(
       branchRows.data
@@ -483,27 +586,60 @@ export async function resolveTelegramMiniAccess(
     customGrants,
     overrides,
   }
+  // Positional leadership access (board Dec 2026): branch pastors, zonal
+  // pastors and area overseers are recognised from the hierarchy pointers, so
+  // they get their scoped Telegram ministry modules without an Admin role.
+  const leadsArea = Boolean(
+    recipient.personId &&
+    areaRows.data.some((row) => String(row.overseer ?? '') === recipient.personId),
+  )
+  const leadsZone = Boolean(
+    recipient.personId &&
+    zoneRows.data.some((row) => String(row.leader ?? '') === recipient.personId),
+  )
+  const leadsBranch = Boolean(
+    recipient.personId &&
+    branchRows.data.some((row) => String(row.pastor ?? '') === recipient.personId),
+  )
+  const leaderLevel: TelegramLeaderLevel | null = leadsArea
+    ? 'area'
+    : leadsZone
+      ? 'zone'
+      : leadsBranch
+        ? 'branch'
+        : null
+  const isPastorLeader = leaderLevel !== null
+  const leaderLabel =
+    leaderLevel === 'area'
+      ? 'Area overseer'
+      : leaderLevel === 'zone'
+        ? 'Zonal pastor'
+        : leaderLevel === 'branch'
+          ? 'Branch pastor'
+          : null
+  const leaderUsher = leaderLevel !== null && canSection(scope, 'usher')
+  const leaderYouth = leaderLevel !== null && canSection(scope, 'youth')
+  const leaderOffice = leaderLevel !== null && canSection(scope, 'office')
+  const leaderEvents = leaderLevel !== null && canSection(scope, 'events')
   const canSubmitYouthReport =
-    can(scope, 'youth_profiles', 'create') || can(scope, 'youth_profiles', 'update')
+    leaderYouth ||
+    can(scope, 'youth_profiles', 'create') ||
+    can(scope, 'youth_profiles', 'update')
   const canSubmitAttendance =
+    leaderUsher ||
     can(scope, 'attendance_sessions', 'create') ||
     can(scope, 'attendance_sheets', 'create') ||
     can(scope, 'attendance_sheets', 'update')
   const canSubmitQuarterlyReport =
     canSection(scope, 'office') &&
-    (can(scope, 'events', 'create') ||
+    (leaderOffice ||
+      can(scope, 'events', 'create') ||
       can(scope, 'events', 'update') ||
       canSubmitYouthReport)
   const canSubmitFeedback =
     Boolean(recipient.personId || recipient.userId) &&
     canSection(scope, 'events') &&
     can(scope, 'event_feedback', 'create')
-  const isPastorLeader = Boolean(
-    recipient.personId &&
-    (branchRows.data.some((row) => String(row.pastor ?? '') === recipient.personId) ||
-      zoneRows.data.some((row) => String(row.leader ?? '') === recipient.personId) ||
-      areaRows.data.some((row) => String(row.overseer ?? '') === recipient.personId)),
-  )
   const canSubmitSundaySchool =
     isPastorLeader ||
     (can(scope, 'sunday_school_registers', 'read') &&
@@ -524,14 +660,16 @@ export async function resolveTelegramMiniAccess(
   const canViewBscs = can(scope, 'bible_study_centres', 'read') || isPastorLeader
   const canViewConferenceCentres =
     can(scope, 'conference_centres', 'read') || isPastorLeader
-  const canViewCoverage = can(scope, 'youth_officers', 'read')
-  const canManageNewcomers = can(scope, 'visitors', 'read')
-  const canCreateNewcomer = can(scope, 'visitors', 'create')
+  const canViewCoverage = leaderYouth || can(scope, 'youth_officers', 'read')
+  const canManageNewcomers = leaderUsher || can(scope, 'visitors', 'read')
+  const canCreateNewcomer = leaderUsher || can(scope, 'visitors', 'create')
   const canLogNewcomerFollowUp =
-    can(scope, 'visitor_follow_ups', 'create') && can(scope, 'visitors', 'update')
+    leaderUsher ||
+    (can(scope, 'visitor_follow_ups', 'create') && can(scope, 'visitors', 'update'))
   const canAdvanceNewcomerJourney =
-    can(scope, 'visitor_journey_transitions', 'create') &&
-    can(scope, 'visitors', 'update')
+    leaderUsher ||
+    (can(scope, 'visitor_journey_transitions', 'create') &&
+      can(scope, 'visitors', 'update'))
   // Badge scanning needs the registration-update grant plus the desk's raw
   // events-read prerequisite; hiding the Events menu group must not silently
   // disable the Registration Desk's scanner. Event organisers with writable
@@ -551,15 +689,16 @@ export async function resolveTelegramMiniAccess(
         can(scope, 'attendance_sheets', 'read')))
   const canAccessProfile = canViewProfile && hasProfileGrant
   const canViewAttendanceOverview = canSubmitAttendance || canAccessProfile
-  const canViewEventsOverview = can(scope, 'events', 'read')
-  const canViewReportsOverview = can(scope, 'youth_profiles', 'read')
+  const canViewEventsOverview = leaderEvents || can(scope, 'events', 'read')
+  const canViewReportsOverview = leaderYouth || can(scope, 'youth_profiles', 'read')
   const roleLabel =
-    organiserRegistrationEventIds.length > 0 &&
+    leaderLabel ??
+    (organiserRegistrationEventIds.length > 0 &&
     roles.every((entry) => String(entry) === 'none')
       ? 'event organiser'
       : roles.length > 0
         ? roles.join(', ')
-        : 'none'
+        : 'none')
   return {
     recipient: {
       chatId: recipient.chatId,
@@ -589,6 +728,7 @@ export async function resolveTelegramMiniAccess(
     canScanBadges,
     staffScanBadges,
     organiserRegistrationEventIds,
+    organiserEvents,
     canViewProfile: canAccessProfile,
     canViewAttendanceOverview,
     canViewEventsOverview,
@@ -596,6 +736,8 @@ export async function resolveTelegramMiniAccess(
     profileUnit,
     profileUnits,
     isPastorLeader,
+    leaderLevel,
+    leaderLabel,
     canCreateSundaySchoolClass,
     canEnrolSundaySchool,
     canViewBscs,

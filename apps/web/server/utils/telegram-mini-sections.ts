@@ -465,6 +465,89 @@ const SECTION_WEB_GROUP: Partial<Record<string, NavigationGroup>> = {
   worship: 'worship',
 }
 
+const ORGANISER_TILE_DEFS: ReadonlyArray<{
+  area: string
+  label: string
+  description: string
+  icon: string
+  tab: 'overview' | 'schedule' | 'speakers' | 'resources' | 'budget' | 'registration'
+}> = [
+  {
+    area: 'details',
+    label: 'Programme details',
+    description: 'Open programme details',
+    icon: 'i-lucide-info',
+    tab: 'overview',
+  },
+  {
+    area: 'schedule',
+    label: 'Schedule & sessions',
+    description: 'Open schedule and sessions',
+    icon: 'i-lucide-calendar-days',
+    tab: 'schedule',
+  },
+  {
+    area: 'speakers',
+    label: 'Speakers',
+    description: 'Open speaker bookings',
+    icon: 'i-lucide-mic',
+    tab: 'speakers',
+  },
+  {
+    area: 'resources',
+    label: 'Resources',
+    description: 'Open programme resources',
+    icon: 'i-lucide-folder-open',
+    tab: 'resources',
+  },
+  {
+    area: 'budget',
+    label: 'Budget & expenses',
+    description: 'Open budget, expenses and income',
+    icon: 'i-lucide-wallet',
+    tab: 'budget',
+  },
+  {
+    area: 'registration',
+    label: 'Registrations & check-in',
+    description: 'Open registrations and check-in',
+    icon: 'i-lucide-clipboard-list',
+    tab: 'registration',
+  },
+]
+
+/** One Telegram section per organiser event with a tile per granted area. */
+function organiserEventSections(access: TelegramMiniAccess): MiniSection[] {
+  const sections: MiniSection[] = []
+  for (const event of access.organiserEvents ?? []) {
+    const readOnly = new Set(event.readOnlyAreas ?? [])
+    const granted = ORGANISER_TILE_DEFS.filter((entry) =>
+      event.areas.includes(entry.area),
+    )
+    if (granted.length === 0) continue
+    const tiles: MiniTile[] = granted.map((entry) => {
+      const ro = readOnly.has(entry.area)
+      return {
+        key: `organiser:${event.id}:${entry.area}`,
+        label: `${entry.label}${ro ? ' · read only' : ''}`,
+        description: ro ? `${entry.description} (read only)` : entry.description,
+        icon: entry.icon,
+        tab: 'overview',
+        to: `/organiser/events/${event.id}?tab=${entry.tab}`,
+      }
+    })
+    const areaNames = granted.map((entry) => entry.label).join(', ')
+    sections.push({
+      key: `organiser-${event.id}`,
+      label: event.title || 'Event organiser',
+      description: `Organiser workspace · ${areaNames}`,
+      icon: 'i-lucide-calendar-check',
+      tiles,
+    })
+  }
+  return sections
+}
+
 function toPublicTile(tile: MiniTileDef): MiniTile {
   return {
     key: tile.key,
@@ -509,9 +592,15 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
     })
   }
 
-  // A linked member / No Access account has no staff modules; the only
-  // section it may ever receive is the badge scanner (event organisers with
-  // writable registration access, batch 32).
+  // Event organisers get their assigned programme areas as Telegram tiles
+  // (details/schedule/speakers/resources/budget/registration), opening the
+  // organiser workspace inside the mini app at the requested tab.
+  const organiserSections = organiserEventSections(access)
+  if (organiserSections.length > 0) sections.push(...organiserSections)
+
+  // A linked member / No Access account has no staff modules; it only ever
+  // receives the badge scanner (when writable registration) and its assigned
+  // event-organiser sections.
   if (memberOnlyAccount) return sections
 
   // Any remaining web navigation group (finance, welfare, people, etc.)

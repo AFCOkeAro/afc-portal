@@ -174,7 +174,11 @@ const tabs = computed<TrackerTab[]>(() => [
     }),
   ),
 ])
-const activeTab = ref('overview')
+const activeTab = ref(
+  typeof route.query.tab === 'string' && route.query.tab !== ''
+    ? route.query.tab
+    : 'overview',
+)
 watch(tabs, (list: TrackerTab[]) => {
   if (!list.some((t: TrackerTab) => t.id === activeTab.value))
     activeTab.value = list[0]?.id ?? 'overview'
