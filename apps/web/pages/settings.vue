@@ -46,14 +46,23 @@ const branchScope = computed<string>(() => {
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-base font-semibold">Account</h2>
-            <UButton
-              v-if="user?.personId"
-              size="sm"
-              variant="outline"
-              icon="i-lucide-id-card"
-              label="Update my church record"
-              to="/member/profile"
-            />
+            <div class="flex flex-wrap items-center gap-2">
+              <UButton
+                size="sm"
+                variant="outline"
+                icon="i-lucide-landmark"
+                label="My church profile"
+                to="/my/church-profile"
+              />
+              <UButton
+                v-if="user?.personId"
+                size="sm"
+                variant="outline"
+                icon="i-lucide-id-card"
+                label="My personal profile"
+                to="/member/profile"
+              />
+            </div>
           </div>
         </template>
 

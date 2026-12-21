@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import { formatFriendlyDate } from '@afc/shared'
+import {
+  formatFriendlyDate,
+  isSundayDateKey,
+  prayerRoomRowDefs,
+  resolvePrayerRoomTimes,
+} from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
 import { notifyBranchSubmission } from '../../../utils/telegram-notify'
 import { legacyHeadcounts } from '../../../utils/attendance-weekly'
@@ -36,6 +41,10 @@ const schema = z.object({
   reanointing: countField,
   other_count: countField,
   special_note: z.string().trim().max(500).optional(),
+  special_title: z.string().trim().max(160).optional(),
+  centre_id: z.string().uuid().nullable().optional(),
+  centre_label: z.string().trim().max(160).nullable().optional(),
+  central_class: z.boolean().optional(),
   extended_sunday_school: z.boolean().optional(),
   rows: z
     .array(
@@ -152,22 +161,85 @@ export default defineEventHandler(async (event) => {
   }
   const token = access.scope.token
   const cfg = SERVICE_CONFIG[form.service_key]!
+  if (cfg.kind === 'sunday' && !isSundayDateKey(form.service_date)) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Sunday services must be recorded on a Sunday',
+      data: { code: 'not_a_sunday' },
+    })
+  }
+  const specialTitle =
+    form.service_key === 'special'
+      ? String(form.special_title ?? form.special_note ?? '').trim()
+      : ''
+  if (form.service_key === 'special' && !specialTitle) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Give the special programme a name/title',
+      data: { code: 'special_title_required' },
+    })
+  }
   const branchRow = await directusFetch<{
-    data: { id: string; name: string; zone?: string | null } | null
+    data: {
+      id: string
+      name: string
+      zone?: string | null
+      prayer_room_time_1?: string | null
+      prayer_room_time_2?: string | null
+    } | null
   }>(event, `/items/branches/${form.branch}`, {
     accessToken: token,
-    query: { fields: 'id,name,zone' },
+    query: { fields: 'id,name,zone,prayer_room_time_1,prayer_room_time_2' },
   })
   const branch = branchRow.data
   if (!branch) {
     throw createError({ statusCode: 404, statusMessage: 'Branch not found' })
   }
   const zone = branch.zone ? String(branch.zone) : null
+  const prayerTimes = resolvePrayerRoomTimes(
+    branch.prayer_room_time_1,
+    branch.prayer_room_time_2,
+  )
+  let bibleCentreId: string | null = null
+  let bibleCentreLabel: string | null = null
+  if (form.service_key === 'bible_study') {
+    bibleCentreId = form.centre_id ? String(form.centre_id) : null
+    if (bibleCentreId) {
+      const bscRow = await directusFetch<{
+        data: {
+          id: string
+          name?: string | null
+          parent_branch?: string | null
+          status?: string | null
+        } | null
+      }>(event, `/items/bible_study_centres/${bibleCentreId}`, {
+        accessToken: token,
+        query: { fields: 'id,name,parent_branch,status' },
+      }).catch(() => ({ data: null }))
+      if (
+        !bscRow.data ||
+        String(bscRow.data.parent_branch ?? '') !== form.branch ||
+        (bscRow.data.status && String(bscRow.data.status) !== 'active')
+      ) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: 'Choose a Bible Study centre belonging to this branch',
+          data: { code: 'bsc_not_in_branch' },
+        })
+      }
+      bibleCentreLabel = String(
+        bscRow.data.name ?? form.centre_label ?? 'Bible Study Centre',
+      )
+    } else {
+      bibleCentreLabel = 'Church'
+    }
+  }
   const now = new Date().toISOString()
   const men = Number(form.men ?? 0)
   const women = Number(form.women ?? 0)
   const children = Number(form.children ?? 0)
   const devotional = form.service_key === 'devotional_adults'
+  const supportsNewcomers = devotional || form.service_key === 'elementary'
   const inputRows =
     form.rows && form.rows.length > 0
       ? form.rows.map((row) => ({
@@ -193,6 +265,19 @@ export default defineEventHandler(async (event) => {
             total: form.children ?? null,
           },
         ]
+  if (form.service_key === 'prayer_room') {
+    const defs = prayerRoomRowDefs(prayerTimes[0], prayerTimes[1])
+    for (const row of inputRows) {
+      const match = defs.find((def) => def.category === row.category)
+      if (match) row.label = match.label
+    }
+  }
+  const sessionName =
+    form.service_key === 'special' && specialTitle
+      ? `Special Program — ${specialTitle}`
+      : form.service_key === 'bible_study'
+        ? `Bible Study — ${bibleCentreLabel ?? 'Church'}`
+        : cfg.sessionName
   const headcounts = legacyHeadcounts(form.service_key, inputRows)
   const total =
     form.rows && form.rows.length > 0
@@ -212,7 +297,7 @@ export default defineEventHandler(async (event) => {
   const totalMale = inputRows.reduce((sum, row) => sum + Number(row.male ?? 0), 0)
   const totalFemale = inputRows.reduce((sum, row) => sum + Number(row.female ?? 0), 0)
   try {
-    if (devotional && form.newcomer_entries && form.newcomer_entries.length > 0) {
+    if (supportsNewcomers && form.newcomer_entries && form.newcomer_entries.length > 0) {
       for (const entry of form.newcomer_entries) {
         await directusFetch(event, '/items/visitors', {
           method: 'POST',
@@ -235,7 +320,7 @@ export default defineEventHandler(async (event) => {
       }
     }
     let newcomers = 0
-    if (devotional) {
+    if (supportsNewcomers) {
       const visitorRows = await directusFetch<{
         data: Array<{ id: string }>
       }>(event, '/items/visitors', {
@@ -291,7 +376,10 @@ export default defineEventHandler(async (event) => {
       kind: cfg.kind,
       service_date: form.service_date,
       special_program: cfg.kind === 'special' ? 'other' : null,
-      special_note: form.special_note ?? null,
+      special_note:
+        form.service_key === 'special'
+          ? specialTitle || form.special_note || null
+          : (form.special_note ?? null),
       source: 'telegram',
       submitted_by: access.userId,
       updated_at: now,
@@ -326,16 +414,20 @@ export default defineEventHandler(async (event) => {
       )
       sheetId = String(created.data.id)
     }
+    const sessionFilter: Record<string, unknown> = {
+      sheet_id: { _eq: sheetId },
+      sheet_service_key: { _eq: form.service_key },
+    }
+    if (form.service_key === 'bible_study') {
+      sessionFilter.bsc = bibleCentreId ? { _eq: bibleCentreId } : { _null: true }
+    }
     const existingSessions = await directusFetch<{ data: Array<{ id: string }> }>(
       event,
       '/items/attendance_sessions',
       {
         accessToken: token,
         query: {
-          filter: {
-            sheet_id: { _eq: sheetId },
-            sheet_service_key: { _eq: form.service_key },
-          },
+          filter: sessionFilter,
           fields: 'id',
           limit: 1,
         },
@@ -346,7 +438,8 @@ export default defineEventHandler(async (event) => {
       zone,
       session_date: form.service_date,
       session_type: cfg.sessionType,
-      session_name: cfg.sessionName,
+      session_name: sessionName,
+      bsc: form.service_key === 'bible_study' ? bibleCentreId : null,
       sheet_id: sheetId,
       sheet_service_key: form.service_key,
       held: true,
@@ -355,7 +448,9 @@ export default defineEventHandler(async (event) => {
       special_note:
         devotional && form.extended_sunday_school === true
           ? 'Extended Sunday School'
-          : (form.special_note ?? null),
+          : form.service_key === 'special'
+            ? specialTitle || form.special_note || null
+            : (form.special_note ?? null),
       public_visible: false,
       requires_checkout: false,
       recorded_at: now,
@@ -462,7 +557,7 @@ export default defineEventHandler(async (event) => {
       await upsertCount('adults', 'female', women)
       await upsertCount('children', 'unspecified', children)
     }
-    if (devotional) {
+    if (supportsNewcomers) {
       await upsertCount('newcomers', 'unspecified', newcomers)
     }
     for (const [key, id] of oldByKey) {
@@ -486,12 +581,17 @@ export default defineEventHandler(async (event) => {
       title: `${cfg.label} attendance submitted from Telegram`,
       lines: [
         `Date: ${formatFriendlyDate(form.service_date)}`,
-        `Service: ${cfg.sessionName}`,
+        `Service: ${sessionName}`,
+        ...(form.service_key === 'special' && specialTitle
+          ? [`Programme: ${specialTitle}`]
+          : []),
+        ...(form.service_key === 'bible_study'
+          ? [`Bible Study location: ${bibleCentreLabel ?? 'Church'}`]
+          : []),
         ...rowSummaryLines,
         `Total attendance: ${total} (Male ${totalMale} · Female ${totalFemale})`,
-        ...(devotional
-          ? [`Newcomers: ${newcomers}`, `Blessings: ${blessingsTotal}`]
-          : []),
+        ...(supportsNewcomers ? [`Newcomers: ${newcomers}`] : []),
+        ...(devotional ? [`Blessings: ${blessingsTotal}`] : []),
       ],
       path: `/attendance/weekly?branch=${form.branch}&date=${form.service_date}&kind=${cfg.kind}`,
     }).catch(() => 0)

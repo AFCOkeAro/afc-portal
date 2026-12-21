@@ -174,7 +174,11 @@ describe('Service-specific male/female attendance categories + auto totals', () 
     assert.match(app, /attendanceTotalFemale = computed/)
     assert.match(app, /attendanceGrandTotal = computed/)
     assert.match(app, /attendanceRowTotal\(row\)/)
-    assert.match(app, /Prayer Room: Male\/Female at 7:30 AM and 8:30 AM/)
+    assert.match(app, /prayerRoomRowDefs\(/)
+    assert.match(
+      app,
+      /Prayer Room: Male\/Female at \$\{attendancePrayerTimes\.value\[0\]\} and \$\{attendancePrayerTimes\.value\[1\]\}/,
+    )
     assert.match(app, /Youth Service: Youth, Children and Adult/)
     assert.match(app, /Elementary Service: Children and Adults/)
     assert.match(app, /rows: attendanceRows\.value\.map/)
@@ -222,8 +226,9 @@ describe('Service-specific male/female attendance categories + auto totals', () 
 
   it('weekly sheet offers the board rows and auto male/female totals', () => {
     const page = codeOf('apps/web/pages/attendance/weekly/index.vue')
-    assert.match(page, /emptyRow\('prayer_0730', '7:30 AM'\)/)
-    assert.match(page, /emptyRow\('prayer_0830', '8:30 AM'\)/)
+    assert.match(page, /prayerRoomRowDefs\(/)
+    assert.match(page, /branchPrayerTimes\.value\[0\]/)
+    assert.match(page, /branchPrayerTimes\.value\[1\]/)
     assert.match(page, /emptyRow\('youth', 'Youth'\)/)
     assert.match(page, /emptyRow\('children', 'Children'\)/)
     assert.match(page, /emptyRow\('adults', 'Adult'\)/)

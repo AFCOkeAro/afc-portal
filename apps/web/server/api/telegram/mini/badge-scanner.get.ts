@@ -1,4 +1,6 @@
 import { getQuery } from 'h3'
+import { shouldListSession } from '@afc/shared'
+import { loadEventCheckinWindow } from '../../../utils/event-checkin-settings'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
 import { canAccessPrivateEvent } from '../../../utils/event-access'
@@ -123,7 +125,7 @@ export default defineEventHandler(async (event) => {
   let scans: Array<Record<string, unknown>> = []
   let sessions: Array<Record<string, unknown>> = []
   if (selectedEvent && events.some((row) => row.id === selectedEvent)) {
-    const [scanRows, sessionRows] = await Promise.all([
+    const [scanRows, sessionRows, checkinWindow] = await Promise.all([
       directusFetch<{ data: ScanRow[] }>(event, '/items/event_scan_events', {
         accessToken: token,
         query: {
@@ -146,6 +148,7 @@ export default defineEventHandler(async (event) => {
       })
         .then((res) => res.data ?? [])
         .catch(() => [] as SessionRow[]),
+      loadEventCheckinWindow(event, selectedEvent),
     ])
     scans = scanRows.map((row) => ({
       id: String(row.id),
@@ -161,18 +164,32 @@ export default defineEventHandler(async (event) => {
       source: row.source ?? null,
       scanned_at: row.scanned_at ?? null,
     }))
-    sessions = sessionRows.map((row) => ({
-      id: String(row.id),
-      name: String(row.session_name ?? 'Session'),
-      date: row.session_date ? String(row.session_date) : null,
-      time:
-        [row.start_time, row.end_time]
-          .map((part) => String(part ?? '').slice(0, 5))
-          .filter(Boolean)
-          .join('–') || null,
-      venue: row.venue ? String(row.venue) : null,
-      requires_checkout: row.requires_checkout === true,
-    }))
+    const now = new Date()
+    sessions = sessionRows
+      .filter((row) =>
+        shouldListSession(
+          checkinWindow ?? {},
+          {
+            session_date: row.session_date,
+            start_time: row.start_time,
+            end_time: row.end_time,
+            requires_checkout: row.requires_checkout === true,
+          },
+          now,
+        ),
+      )
+      .map((row) => ({
+        id: String(row.id),
+        name: String(row.session_name ?? 'Session'),
+        date: row.session_date ? String(row.session_date) : null,
+        time:
+          [row.start_time, row.end_time]
+            .map((part) => String(part ?? '').slice(0, 5))
+            .filter(Boolean)
+            .join('–') || null,
+        venue: row.venue ? String(row.venue) : null,
+        requires_checkout: row.requires_checkout === true,
+      }))
   }
 
   return {

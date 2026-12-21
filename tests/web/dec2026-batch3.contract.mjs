@@ -95,10 +95,13 @@ describe('staff member self-service and group role assignment', () => {
     assert.match(guard, /if \(isMemberRoute\) \{[\s\S]*?session\.user\.personId/)
     assert.match(guard, /if \(isPublic\(to\.path\) && to\.path !== '\/'\) return/)
     const menu = read('apps/web/layouts/default.vue')
-    assert.match(menu, /My church record/)
+    assert.match(menu, /My church profile/)
+    assert.match(menu, /\/my\/church-profile/)
+    assert.match(menu, /My personal profile/)
     assert.match(menu, /\/member\/profile/)
     const settings = read('apps/web/pages/settings.vue')
-    assert.match(settings, /Update my church record/)
+    assert.match(settings, /My church profile/)
+    assert.match(settings, /My personal profile/)
   })
 
   it('roles page supports applying a role to several selected people at once', () => {

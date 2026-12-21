@@ -1,5 +1,10 @@
 import type { H3Event } from 'h3'
-import { userStaffRoles, type Grant, type StaffRole } from '@afc/shared'
+import {
+  resolvePrayerRoomTimes,
+  userStaffRoles,
+  type Grant,
+  type StaffRole,
+} from '@afc/shared'
 import { directusFetch } from './directus'
 import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
 import { can, canSection, type PortalScope } from './portal'
@@ -91,7 +96,11 @@ export interface TelegramMiniAccess {
   roleLabel: string
   scope: PortalScope
   allBranches: boolean
-  branches: Array<{ id: string; name: string }>
+  branches: Array<{
+    id: string
+    name: string
+    prayerRoomTimes?: [string, string]
+  }>
   canSubmitAttendance: boolean
   canSubmitYouthReport: boolean
   canSubmitQuarterlyReport: boolean
@@ -124,6 +133,8 @@ interface BranchRow {
   area: string | null
   status?: string | null
   pastor?: string | null
+  prayer_room_time_1?: string | null
+  prayer_room_time_2?: string | null
 }
 
 interface MiniUserRow {
@@ -209,7 +220,7 @@ export async function resolveTelegramMiniAccess(
       accessToken: token,
       query: {
         filter: { status: { _eq: 'active' } },
-        fields: 'id,name,zone,area,status,pastor',
+        fields: 'id,name,zone,area,status,pastor,prayer_room_time_1,prayer_room_time_2',
         sort: 'name',
         limit: -1,
       },
@@ -220,7 +231,14 @@ export async function resolveTelegramMiniAccess(
     : (recipient.branchIds ?? [])
   const branches = branchRows.data
     .filter((row) => allBranches || branchIds.includes(String(row.id)))
-    .map((row) => ({ id: String(row.id), name: String(row.name ?? 'Branch') }))
+    .map((row) => ({
+      id: String(row.id),
+      name: String(row.name ?? 'Branch'),
+      prayerRoomTimes: resolvePrayerRoomTimes(
+        row.prayer_room_time_1,
+        row.prayer_room_time_2,
+      ),
+    }))
   const zoneIds = [
     ...new Set(
       branchRows.data

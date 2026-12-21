@@ -42,6 +42,7 @@ export * from './group-announcements'
 export * from './badge-layout'
 export * from './accommodation'
 export * from './date-format'
+export * from './event-checkin-window'
 
 /**
  * `role-matrix` is deliberately NOT re-exported from here.

@@ -41,6 +41,8 @@ export interface ProfileUnitRow {
   phone: string | null
   email: string | null
   yearFounded: number | null
+  prayerRoomTime1: string
+  prayerRoomTime2: string
   quarters: number[]
   priorQuarters: number[]
   growthPct: number | null
@@ -1207,6 +1209,8 @@ export async function buildHierarchyProfile(
       'email',
       'year_founded',
       'status',
+      'prayer_room_time_1',
+      'prayer_room_time_2',
     ]
     const childFields = kind === 'branch' ? detailFields : [...detailFields, 'zone']
     const children = await readAll<Record<string, unknown>>(event, scope, 'branches', {
@@ -1277,6 +1281,8 @@ export async function buildHierarchyProfile(
         phone: (child.phone as string | null) ?? null,
         email: (child.email as string | null) ?? null,
         yearFounded: typeof child.year_founded === 'number' ? child.year_founded : null,
+        prayerRoomTime1: String(child.prayer_room_time_1 ?? '7:30 AM'),
+        prayerRoomTime2: String(child.prayer_room_time_2 ?? '8:30 AM'),
         quarters: curQ,
         priorQuarters: priorQ,
         growthPct: growthPct(curTotal, priorTotal),

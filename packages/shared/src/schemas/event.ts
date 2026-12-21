@@ -85,6 +85,29 @@ export const eventFormSchema = z
     registration_closes_at: dateTimeSchema
       .optional()
       .transform((value) => (value === '' ? undefined : value)),
+    /**
+     * Check-in windows (migration 0247): open event check-in N minutes before
+     * start (blank = any time); close session check-in N minutes after the
+     * session starts; hide ended sessions N minutes after they end unless
+     * the session requires a return scan.
+     */
+    checkin_opens_minutes_before: z.preprocess(
+      (value) =>
+        value === '' || value === null || value === undefined ? undefined : value,
+      z.coerce.number().int().min(0).max(10080).optional(),
+    ),
+    session_checkin_cutoff_minutes_after_start: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1440)
+      .default(30),
+    session_list_hide_minutes_after_end: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(1440)
+      .default(30),
     fee_amount: moneySchema,
     currency: z.enum(CURRENCIES).default('NGN'),
     // AFC-830: charging is opt-in per event. The fee/currency fields below
@@ -264,6 +287,10 @@ export function toEventPayload(form: EventForm): Record<string, unknown> {
     waitlist_enabled: form.waitlist_enabled,
     registration_opens_at: form.registration_opens_at ?? null,
     registration_closes_at: form.registration_closes_at ?? null,
+    checkin_opens_minutes_before: form.checkin_opens_minutes_before ?? null,
+    session_checkin_cutoff_minutes_after_start:
+      form.session_checkin_cutoff_minutes_after_start ?? 30,
+    session_list_hide_minutes_after_end: form.session_list_hide_minutes_after_end ?? 30,
     fee_amount: form.fee_amount,
     currency: form.currency,
     payments_enabled: form.payments_enabled,

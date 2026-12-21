@@ -146,11 +146,27 @@ export default defineEventHandler(async (event) => {
         },
       },
     ).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
-    directusFetch<{ data: Array<{ id: string; name: string }> }>(
-      event,
-      '/items/branches',
-      { accessToken: token, query: { fields: 'id,name', limit: -1 } },
-    ).catch(() => ({ data: [] as Array<{ id: string; name: string }> })),
+    directusFetch<{
+      data: Array<{
+        id: string
+        name: string
+        prayer_room_time_1?: string | null
+        prayer_room_time_2?: string | null
+      }>
+    }>(event, '/items/branches', {
+      accessToken: token,
+      query: {
+        fields: 'id,name,prayer_room_time_1,prayer_room_time_2',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{
+        id: string
+        name: string
+        prayer_room_time_1?: string | null
+        prayer_room_time_2?: string | null
+      }>,
+    })),
     directusFetch<{
       data: Array<{
         id: string

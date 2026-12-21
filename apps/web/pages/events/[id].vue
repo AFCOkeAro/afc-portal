@@ -3,6 +3,7 @@ import {
   COLLECTIONS,
   DEFAULT_UNIT_REPORT_FIELDS,
   EXPENSE_CATEGORIES,
+  shouldListSession,
   renderMarkdownSafe,
   EXPENSE_FUNDING_SOURCE_LABELS,
   expenseFormSchema,
@@ -186,6 +187,8 @@ const checkinSessions = ref<
     session_type: string
     public_visible: boolean
     requires_checkout: boolean
+    start_time: string | null
+    end_time: string | null
     summary: string | null
     headcount_total: number | null
   }>
@@ -610,9 +613,26 @@ const generalSummary = computed(() =>
     .join('\n\n'),
 )
 
+const visibleCheckinSessions = computed(() => {
+  const now = new Date()
+  const settings = event.value ?? {}
+  return checkinSessions.value.filter((session: (typeof checkinSessions.value)[number]) =>
+    shouldListSession(
+      settings,
+      {
+        session_date: session.session_date,
+        start_time: session.start_time,
+        end_time: session.end_time,
+        requires_checkout: session.requires_checkout === true,
+      },
+      now,
+    ),
+  )
+})
+
 const checkinSessionOptions = computed(() => [
   { label: 'Arrival (accreditation)', value: 'arrival' },
-  ...checkinSessions.value.map(
+  ...visibleCheckinSessions.value.map(
     (session: {
       id: string
       session_name: string
@@ -1781,6 +1801,18 @@ watch(
   },
   { immediate: true },
 )
+
+watch(visibleCheckinSessions, (sessions: typeof checkinSessions.value) => {
+  if (
+    checkinSession.value !== 'arrival' &&
+    !sessions.some(
+      (session: (typeof checkinSessions.value)[number]) =>
+        String(session.id) === checkinSession.value,
+    )
+  ) {
+    checkinSession.value = 'arrival'
+  }
+})
 
 interface EventDashboardTeam {
   id: string

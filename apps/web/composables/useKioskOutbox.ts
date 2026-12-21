@@ -227,6 +227,8 @@ export const KIOSK_TERMINAL_CODES = [
   'checkin_cancelled',
   'checkin_ambiguous',
   'checkin_not_found',
+  'checkin_not_open_yet',
+  'session_checkin_closed',
 ] as const
 
 export function isTerminalKioskCode(code: string): boolean {

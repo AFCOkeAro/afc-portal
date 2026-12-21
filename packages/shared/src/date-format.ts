@@ -75,3 +75,39 @@ export function lagosDayEndUtc(isoDate: string): string {
   next.setUTCDate(next.getUTCDate() + 1)
   return new Date(next.getTime() - 1).toISOString()
 }
+
+/** Today's calendar day in Africa/Lagos as YYYY-MM-DD. */
+export function lagosTodayKey(now: Date = new Date()): string {
+  return lagosDateKey(now)
+}
+
+function shiftDateKey(isoDate: string, deltaDays: number): string {
+  const date = new Date(`${isoDate}T12:00:00+01:00`)
+  date.setUTCDate(date.getUTCDate() + deltaDays)
+  return date.toISOString().slice(0, 10)
+}
+
+/** Weekday (0=Sunday … 6=Saturday) for a YYYY-MM-DD calendar day. */
+export function weekdayOfDateKey(isoDate: string): number {
+  const date = new Date(`${String(isoDate).slice(0, 10)}T12:00:00+01:00`)
+  return Number.isNaN(date.getTime()) ? -1 : date.getUTCDay()
+}
+
+export function isSundayDateKey(isoDate: string | null | undefined): boolean {
+  return Boolean(isoDate) && weekdayOfDateKey(String(isoDate)) === 0
+}
+
+/** Most recent Sunday on/before today in Lagos (YYYY-MM-DD). */
+export function lastSundayKey(now: Date = new Date()): string {
+  const today = lagosTodayKey(now)
+  const weekday = weekdayOfDateKey(today)
+  return shiftDateKey(today, -((weekday + 7) % 7))
+}
+
+/** Most recent Wednesday on/before today in Lagos (YYYY-MM-DD). */
+export function lastWednesdayKey(now: Date = new Date()): string {
+  const today = lagosTodayKey(now)
+  const weekday = weekdayOfDateKey(today)
+  const delta = (weekday - 3 + 7) % 7
+  return shiftDateKey(today, -delta)
+}

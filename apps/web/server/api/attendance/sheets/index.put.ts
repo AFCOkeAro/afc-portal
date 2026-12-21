@@ -1,4 +1,10 @@
-import { attendanceSheetPutSchema, formatFriendlyDate } from '@afc/shared'
+import {
+  attendanceSheetPutSchema,
+  formatFriendlyDate,
+  isSundayDateKey,
+  prayerRoomRowDefs,
+  resolvePrayerRoomTimes,
+} from '@afc/shared'
 import {
   assertWeeklyViewAccess,
   CONFERENCE_CENTRE_SERVICES,
@@ -44,23 +50,54 @@ export default defineEventHandler(async (event) => {
   const form = parsed.data
   await assertWeeklyViewAccess(event, access, form.branch)
 
-  // Sunday School must carry at least one class row with figures beside
-  // Teachers (board Dec 2026) — a header-only sheet is a mistake, not data.
+  // Sunday services default to (and must stay on) a Sunday; Bible Study
+  // and special programs may be recorded on any day.
+  if (form.kind === 'sunday' && !isSundayDateKey(form.service_date)) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Sunday services must be recorded on a Sunday',
+      data: { code: 'not_a_sunday' },
+    })
+  }
+
+  // Sunday School must carry attendance rows. With a central/combined
+  // class it is Adults + Children by male/female; otherwise at least one
+  // class row with figures beside Teachers (board Dec 2026).
   if (form.kind === 'sunday') {
     const ss = form.services.find((svc) => svc.service_key === 'sunday_school')
     if (ss && ss.held) {
-      const hasClassFigures = ss.rows.some(
-        (r) =>
-          r.category.startsWith('class:') &&
-          (r.male != null || r.female != null || r.total != null),
-      )
-      if (!hasClassFigures) {
-        throw createError({
-          statusCode: 422,
-          statusMessage:
-            'Sunday School needs at least one class row with attendance, besides Teachers',
-          data: { code: 'ss_class_row_required' },
-        })
+      const central =
+        ss.central_class === true ||
+        (!ss.rows.some((r) => r.category.startsWith('class:')) &&
+          ss.rows.some((r) => r.category === 'adults' || r.category === 'children'))
+      if (central) {
+        const hasCentralFigures = ss.rows.some(
+          (r) =>
+            (r.category === 'adults' || r.category === 'children') &&
+            (r.male != null || r.female != null || r.total != null),
+        )
+        if (!hasCentralFigures) {
+          throw createError({
+            statusCode: 422,
+            statusMessage:
+              'Central Sunday School needs Adults or Children attendance figures',
+            data: { code: 'ss_central_row_required' },
+          })
+        }
+      } else {
+        const hasClassFigures = ss.rows.some(
+          (r) =>
+            r.category.startsWith('class:') &&
+            (r.male != null || r.female != null || r.total != null),
+        )
+        if (!hasClassFigures) {
+          throw createError({
+            statusCode: 422,
+            statusMessage:
+              'Sunday School needs at least one class row with attendance, besides Teachers',
+            data: { code: 'ss_class_row_required' },
+          })
+        }
       }
     }
   }
@@ -70,6 +107,7 @@ export default defineEventHandler(async (event) => {
     // Resolve/create the sheet row.
     let sheetId: string | null = form.id ?? null
     let sheetZone: string | null = null
+    let prayerRoomTimes: [string, string] = resolvePrayerRoomTimes()
     if (!sheetId && form.kind !== 'special') {
       const existing = await weeklyFetch<{ data: Array<Record<string, unknown>> }>(
         event,
@@ -91,14 +129,27 @@ export default defineEventHandler(async (event) => {
       sheetId = existing.data[0] ? String(existing.data[0].id) : null
       sheetZone = existing.data[0]?.zone ? String(existing.data[0].zone) : null
     }
-    if (!sheetZone) {
-      const branchRow = await weeklyFetch<{ data: Array<{ zone: string | null }> }>(
-        event,
-        token,
-        `/items/branches/${form.branch}`,
-        { query: { fields: 'zone' } },
-      ).catch(() => ({ data: [] as Array<{ zone: string | null }> }))
-      sheetZone = branchRow.data[0]?.zone ?? null
+    const branchRow = await weeklyFetch<{
+      data: Array<{
+        zone: string | null
+        prayer_room_time_1?: string | null
+        prayer_room_time_2?: string | null
+      }>
+    }>(event, token, `/items/branches/${form.branch}`, {
+      query: { fields: 'zone,prayer_room_time_1,prayer_room_time_2' },
+    }).catch(() => ({
+      data: [] as Array<{
+        zone: string | null
+        prayer_room_time_1?: string | null
+        prayer_room_time_2?: string | null
+      }>,
+    }))
+    if (!sheetZone) sheetZone = branchRow.data[0]?.zone ?? null
+    if (branchRow.data[0]) {
+      prayerRoomTimes = resolvePrayerRoomTimes(
+        branchRow.data[0].prayer_room_time_1,
+        branchRow.data[0].prayer_room_time_2,
+      )
     }
 
     const manualTeachersConferenceSubmitted = form.teachers_conference_submitted === true
@@ -170,6 +221,13 @@ export default defineEventHandler(async (event) => {
             female: r.female ?? null,
             total: r.total ?? null,
           }))
+      if (service.service_key === 'prayer_room') {
+        const defs = prayerRoomRowDefs(prayerRoomTimes[0], prayerRoomTimes[1])
+        for (const row of rows) {
+          const match = defs.find((d) => d.category === row.category)
+          if (match) row.label = match.label
+        }
+      }
       const headcounts = legacyHeadcounts(
         service.service_key,
         rows.length > 0

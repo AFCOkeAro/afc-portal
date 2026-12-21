@@ -1,8 +1,13 @@
+import { eventCheckInGate, sessionCheckInGate } from '@afc/shared'
 import {
   kioskCheckInRefusal,
   resolveCheckIn,
   type CheckInResolution,
 } from '../../../utils/event-registration-completion'
+import {
+  eventWindowSettings,
+  loadEventCheckinWindow,
+} from '../../../utils/event-checkin-settings'
 import {
   eventScopeFilter,
   findScopedItem,
@@ -54,6 +59,9 @@ async function readEventSession(
 ): Promise<{
   id: string
   session_name: string | null
+  session_date: string | null
+  start_time: string | null
+  end_time: string | null
   requires_checkout: boolean
 } | null> {
   try {
@@ -61,13 +69,16 @@ async function readEventSession(
       data: Array<{
         id: string
         session_name: string | null
+        session_date: string | null
+        start_time: string | null
+        end_time: string | null
         requires_checkout: boolean
       }>
     }>(event, '/items/attendance_sessions', {
       accessToken: await directusAdminToken(event),
       query: {
         filter: { id: { _eq: sessionId }, event: { _eq: eventId } },
-        fields: 'id,session_name,requires_checkout',
+        fields: 'id,session_name,session_date,start_time,end_time,requires_checkout',
         limit: 1,
       },
     })
@@ -330,6 +341,19 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  const eventWindow = await loadEventCheckinWindow(event, id)
+  const eventGate = eventCheckInGate(eventWindowSettings(eventWindow), new Date())
+  if (!eventGate.allowed) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: eventGate.message ?? 'Check-in for this event is not open yet',
+      data: {
+        code: eventGate.code ?? 'checkin_not_open_yet',
+        opens_at: eventGate.opens_at ?? null,
+      },
+    })
+  }
+
   let result: { data: Record<string, unknown>[] }
   try {
     result = await listItems<Record<string, unknown>>(
@@ -390,6 +414,22 @@ export default defineEventHandler(async (event) => {
         statusCode: 400,
         statusMessage: 'That session is not part of this event',
         data: { code: 'session_refused' },
+      })
+    }
+    const sessionGate = sessionCheckInGate(
+      eventWindowSettings(eventWindow),
+      sessionRow,
+      new Date(),
+    )
+    if (!sessionGate.allowed) {
+      throw createError({
+        statusCode: 409,
+        statusMessage: sessionGate.message ?? 'Check-in for this session has closed',
+        data: {
+          code: sessionGate.code ?? 'session_checkin_closed',
+          session_id: sessionId,
+          closes_at: sessionGate.closes_at ?? null,
+        },
       })
     }
     sessionName = sessionRow.session_name

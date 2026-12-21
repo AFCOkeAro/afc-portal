@@ -46,7 +46,7 @@ describe('Telegram Sunday School class identity + devotional-only recording', ()
     assert.match(page, /ssGenderLabel\(ssSelectedClass\.gender\)/)
   })
 
-  it('only shows/records newcomers and blessings for the devotional service', () => {
+  it('records newcomers for devotional and elementary, blessings only for devotional', () => {
     const route = codeOf('apps/web/server/api/telegram/mini/attendance.post.ts')
     assert.match(route, /const devotional = form\.service_key === 'devotional_adults'/)
     assert.match(route, /if \(devotional\) \{\s*\n\s*for \(const key of blessingKeys\)/)
@@ -54,19 +54,30 @@ describe('Telegram Sunday School class identity + devotional-only recording', ()
       route,
       /sheetBody\[key\] = devotional \? \(form\[key\] \?\? null\) : null/,
     )
-    assert.match(route, /if \(devotional\) \{\s*\n\s*await upsertCount\('newcomers'/)
     assert.match(
       route,
-      /\.\.\.\(devotional\s*\n\s*\? \[`Newcomers: \$\{newcomers\}`, `Blessings: \$\{blessingsTotal\}`\]/,
+      /const supportsNewcomers = devotional \|\| form\.service_key === 'elementary'/,
+    )
+    assert.match(
+      route,
+      /if \(supportsNewcomers\) \{\s*\n\s*await upsertCount\('newcomers'/,
+    )
+    assert.match(
+      route,
+      /\.\.\.\(supportsNewcomers \? \[`Newcomers: \$\{newcomers\}`\] : \[\]\)/,
+    )
+    assert.match(
+      route,
+      /\.\.\.\(devotional \? \[`Blessings: \$\{blessingsTotal\}`\] : \[\]\)/,
     )
     const page = codeOf('apps/web/pages/telegram/app.vue')
     assert.match(
       page,
-      /v-if="attendanceForm\.service_key === 'devotional_adults'"[\s\S]{0,300}Newcomers/,
+      /attendanceForm\.service_key === 'devotional_adults' \|\|\s*attendanceForm\.service_key === 'elementary'[\s\S]{0,300}Newcomers/,
     )
     assert.match(
       page,
-      /Newcomers and blessings are recorded with the Adults Devotional Service/,
+      /Newcomers are recorded with the Adults Devotional and Elementary/,
     )
     assert.match(
       page,
@@ -81,7 +92,7 @@ describe('Telegram badge scanner session lock + repeated scanning', () => {
     const get = codeOf('apps/web/server/api/telegram/mini/badge-scanner.get.ts')
     assert.match(get, /SESSION_FIELDS/)
     assert.match(get, /requires_checkout/)
-    assert.match(get, /sessions = sessionRows\.map/)
+    assert.match(get, /sessions = sessionRows\s*\n?\s*\.filter\(/)
     assert.match(get, /requires_checkout: row\.requires_checkout === true/)
     assert.match(get, /sessions,/)
     const post = codeOf('apps/web/server/api/telegram/mini/badge-scanner.post.ts')

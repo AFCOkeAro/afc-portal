@@ -54,6 +54,30 @@ export const ATTENDANCE_SERVICE_KEYS = [
   'conf_conference',
 ] as const
 
+export const DEFAULT_PRAYER_ROOM_TIMES = ['7:30 AM', '8:30 AM'] as const
+
+/** Resolve a branch's two Prayer Room slot labels with safe defaults. */
+export function resolvePrayerRoomTimes(
+  time1?: string | null,
+  time2?: string | null,
+): [string, string] {
+  const first = String(time1 ?? '').trim() || DEFAULT_PRAYER_ROOM_TIMES[0]
+  const second = String(time2 ?? '').trim() || DEFAULT_PRAYER_ROOM_TIMES[1]
+  return [first, second]
+}
+
+/** Prayer Room row definitions using branch-configured labels. */
+export function prayerRoomRowDefs(
+  time1?: string | null,
+  time2?: string | null,
+): Array<{ category: string; label: string }> {
+  const [first, second] = resolvePrayerRoomTimes(time1, time2)
+  return [
+    { category: 'prayer_0730', label: first },
+    { category: 'prayer_0830', label: second },
+  ]
+}
+
 /**
  * Board attendance sheet shape (Dec 2026):
  * - Prayer Room: Male/Female at two different time slots every Sunday.
@@ -147,6 +171,8 @@ export const attendanceSheetServiceSchema = z.object({
   centre_label: z.string().trim().max(160).nullable().optional(),
   /** Adults Devotional taken as extended Sunday School (shares its counts). */
   extended_sunday_school: z.boolean().optional(),
+  /** Sunday School central/combined class: record only Adults and Children. */
+  central_class: z.boolean().optional(),
   rows: z.array(attendanceSheetRowSchema).max(200).default([]),
 })
 

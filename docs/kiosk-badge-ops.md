@@ -62,7 +62,7 @@ portal, the portal cannot hand the agent a job.
 Practical options, in order of effort:
 
 1. **Local LAN print bridge on the badge desk (recommended for a mostly-online
-   venue).** Run `scripts/print-agent.mjs` on the desk laptop/mini-PC, connected
+   venue).** Download `/api/print-agent.mjs` (single file; see the badge printer setup guide) and run `print-agent.mjs` on the desk laptop/mini-PC, connected
    to the same router/switch as the kiosk tablets and label printer. Add a small
    LAN-only endpoint/page on the agent (for example
    `http://<desk-ip>:8787/print?ticket=...&name=...`) that renders the same TSPL

@@ -44,6 +44,9 @@ export interface BranchSummary {
   email?: string | null
   pastor?: string | null
   pastor_name?: string | null
+  /** Branch-configured Prayer Room slot labels (migration 0248). */
+  prayer_room_time_1?: string | null
+  prayer_room_time_2?: string | null
 }
 
 export interface ZoneSummary {

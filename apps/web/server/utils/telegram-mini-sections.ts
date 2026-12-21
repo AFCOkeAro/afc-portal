@@ -63,7 +63,7 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
     tiles: [
       {
         key: 'profile',
-        label: 'My profile',
+        label: 'My church profile',
         description: 'View the branch, zone or area progress report',
         icon: 'i-lucide-landmark',
         tab: 'profile',
@@ -160,10 +160,13 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
       {
         key: 'sunday_school',
         label: 'Sunday School',
-        description: 'Mark the Sunday School register',
+        description: 'Mark the register, create a class or enrol students',
         icon: 'i-lucide-book-open',
         tab: 'sunday_school',
-        allowed: (access) => access.canSubmitSundaySchool,
+        allowed: (access) =>
+          access.canSubmitSundaySchool ||
+          access.canCreateSundaySchoolClass ||
+          access.canEnrolSundaySchool,
       },
     ],
   },
@@ -188,7 +191,7 @@ export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
 export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   const sections: MiniSection[] = []
   for (const section of MINI_SECTION_DEFS) {
-    if (!canSection(access.scope, section.key)) continue
+    const sectionAllowed = canSection(access.scope, section.key)
     const tiles = section.tiles
       .filter((tile) => tile.allowed(access))
       .map((tile) => ({
@@ -198,6 +201,11 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
         icon: tile.icon,
         tab: tile.tab,
       }))
+    if (!sectionAllowed) {
+      // Linked pastor-leaders may open Sunday School even when the default
+      // Worship section would otherwise be hidden for their role.
+      if (!(section.key === 'worship' && tiles.length > 0)) continue
+    }
     if (tiles.length === 0) continue
     sections.push({
       key: section.key,

@@ -70,7 +70,7 @@ describe('Conference centre blessings + verifiable newcomer bios', () => {
     const route = codeOf('apps/web/server/api/telegram/mini/attendance.post.ts')
     assert.match(route, /newcomer_entries: z/)
     assert.match(route, /visitor_first_name: z\.string\(\)/)
-    assert.match(route, /if \(devotional && form\.newcomer_entries/)
+    assert.match(route, /supportsNewcomers &&\s*form\.newcomer_entries/)
     assert.match(route, /source: 'walk_in'/)
     assert.match(route, /let newcomers = 0/)
     const page = codeOf('apps/web/pages/telegram/app.vue')

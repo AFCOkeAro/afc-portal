@@ -1,3 +1,4 @@
+import { eventCheckInOpensAt, shouldListSession } from '@afc/shared'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
 import { getPortalScope, throwStoreUnavailable } from '../../../utils/portal'
@@ -11,6 +12,7 @@ const KIOSK_SESSION_FIELDS = [
   'start_time',
   'end_time',
   'venue',
+  'requires_checkout',
 ] as const
 
 interface KioskSessionRow {
@@ -20,6 +22,7 @@ interface KioskSessionRow {
   start_time: string | null
   end_time: string | null
   venue: string | null
+  requires_checkout: boolean | null
 }
 
 /**
@@ -62,18 +65,42 @@ export default defineEventHandler(async (event) => {
     // The scope column lands with migration 0137; older databases simply
     // miss it, so read it best-effort and default to the shipped behaviour.
     let scopeValue: 'today' | 'today_or_upcoming' | 'all_upcoming' = 'today_or_upcoming'
+    let windowSettings: {
+      start_at?: string | null
+      checkin_opens_minutes_before?: number | null
+      session_checkin_cutoff_minutes_after_start?: number | null
+      session_list_hide_minutes_after_end?: number | null
+    } = {}
     try {
-      const scoped = await directusFetch<{ data: { kiosk_session_scope?: string } }>(
-        event,
-        `/items/events/${id}`,
-        { accessToken, query: { fields: 'id,kiosk_session_scope' } },
-      )
+      const scoped = await directusFetch<{
+        data: {
+          kiosk_session_scope?: string
+          start_at?: string | null
+          checkin_opens_minutes_before?: number | null
+          session_checkin_cutoff_minutes_after_start?: number | null
+          session_list_hide_minutes_after_end?: number | null
+        }
+      }>(event, `/items/events/${id}`, {
+        accessToken,
+        query: {
+          fields:
+            'id,kiosk_session_scope,start_at,checkin_opens_minutes_before,session_checkin_cutoff_minutes_after_start,session_list_hide_minutes_after_end',
+        },
+      })
       const raw = String(scoped.data?.kiosk_session_scope ?? '')
       if (raw === 'today' || raw === 'today_or_upcoming' || raw === 'all_upcoming') {
         scopeValue = raw
       }
+      windowSettings = {
+        start_at: scoped.data?.start_at ?? null,
+        checkin_opens_minutes_before: scoped.data?.checkin_opens_minutes_before ?? null,
+        session_checkin_cutoff_minutes_after_start:
+          scoped.data?.session_checkin_cutoff_minutes_after_start ?? 30,
+        session_list_hide_minutes_after_end:
+          scoped.data?.session_list_hide_minutes_after_end ?? 30,
+      }
     } catch {
-      /* Pre-0137 database: keep the default. */
+      /* Pre-0137/0247 database: keep the defaults. */
     }
     const rows =
       (
@@ -91,16 +118,39 @@ export default defineEventHandler(async (event) => {
           },
         )
       ).data ?? []
+    const now = new Date()
+    const visible = rows.filter((row) =>
+      shouldListSession(
+        windowSettings,
+        {
+          session_date: row.session_date,
+          start_time: row.start_time,
+          end_time: row.end_time,
+          requires_checkout: row.requires_checkout === true,
+        },
+        now,
+      ),
+    )
     return {
-      data: rows.map((row) => ({
+      data: visible.map((row) => ({
         id: String(row.id),
         session_name: String(row.session_name ?? 'Session'),
         session_date: String(row.session_date ?? ''),
         start_time: row.start_time ?? null,
         end_time: row.end_time ?? null,
         venue: row.venue ?? null,
+        requires_checkout: row.requires_checkout === true,
       })),
       scope: scopeValue,
+      window: {
+        checkin_opens_at: eventCheckInOpensAt(windowSettings)?.toISOString() ?? null,
+        session_checkin_cutoff_minutes_after_start: Number(
+          windowSettings.session_checkin_cutoff_minutes_after_start ?? 30,
+        ),
+        session_list_hide_minutes_after_end: Number(
+          windowSettings.session_list_hide_minutes_after_end ?? 30,
+        ),
+      },
     }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

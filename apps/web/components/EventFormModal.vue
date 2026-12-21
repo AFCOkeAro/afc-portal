@@ -43,6 +43,9 @@ function empty() {
     waitlist_enabled: false,
     registration_opens_at: '',
     registration_closes_at: '',
+    checkin_opens_minutes_before: '' as string | number,
+    session_checkin_cutoff_minutes_after_start: 30 as string | number,
+    session_list_hide_minutes_after_end: 30 as string | number,
     fee_amount: '',
     currency: 'NGN',
     payments_enabled: false,
@@ -157,6 +160,11 @@ watch(
         waitlist_enabled: row.waitlist_enabled,
         registration_opens_at: toLocal(row.registration_opens_at),
         registration_closes_at: toLocal(row.registration_closes_at),
+        checkin_opens_minutes_before: row.checkin_opens_minutes_before ?? '',
+        session_checkin_cutoff_minutes_after_start:
+          row.session_checkin_cutoff_minutes_after_start ?? 30,
+        session_list_hide_minutes_after_end:
+          row.session_list_hide_minutes_after_end ?? 30,
         fee_amount: row.fee_amount ?? '',
         currency: row.currency ?? 'NGN',
         payments_enabled: row.payments_enabled ?? false,
@@ -208,6 +216,11 @@ async function submit(): Promise<void> {
     end_at: toIso(form.end_at) ?? form.end_at,
     registration_opens_at: toIso(form.registration_opens_at),
     registration_closes_at: toIso(form.registration_closes_at),
+    checkin_opens_minutes_before: numberOrUndefined(form.checkin_opens_minutes_before),
+    session_checkin_cutoff_minutes_after_start:
+      numberOrUndefined(form.session_checkin_cutoff_minutes_after_start) ?? 30,
+    session_list_hide_minutes_after_end:
+      numberOrUndefined(form.session_list_hide_minutes_after_end) ?? 30,
     capacity: numberOrUndefined(form.capacity),
     age_min: numberOrUndefined(form.age_min),
     age_max: numberOrUndefined(form.age_max),
@@ -331,6 +344,51 @@ async function submit(): Promise<void> {
           <UFormField label="Ends" required :error="fieldErrors.end_at">
             <UInput v-model="form.end_at" type="datetime-local" class="w-full" />
           </UFormField>
+        </div>
+
+        <div class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+          <p class="text-sm font-medium">Check-in windows</p>
+          <div class="grid gap-4 sm:grid-cols-3">
+            <UFormField
+              label="Open check-in (minutes before start)"
+              hint="Blank = any time; 180 = 3 hours before"
+              :error="fieldErrors.checkin_opens_minutes_before"
+            >
+              <UInput
+                v-model="form.checkin_opens_minutes_before"
+                type="number"
+                min="0"
+                max="10080"
+                placeholder="180"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Session check-in closes after start (minutes)"
+              :error="fieldErrors.session_checkin_cutoff_minutes_after_start"
+            >
+              <UInput
+                v-model="form.session_checkin_cutoff_minutes_after_start"
+                type="number"
+                min="0"
+                max="1440"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Hide sessions after end (minutes)"
+              hint="Return-scan sessions stay listed"
+              :error="fieldErrors.session_list_hide_minutes_after_end"
+            >
+              <UInput
+                v-model="form.session_list_hide_minutes_after_end"
+                type="number"
+                min="0"
+                max="1440"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
         </div>
 
         <UFormField label="Summary" :error="fieldErrors.summary">

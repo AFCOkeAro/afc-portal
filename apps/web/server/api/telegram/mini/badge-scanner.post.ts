@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { eventCheckInGate, sessionCheckInGate } from '@afc/shared'
+import { loadEventCheckinWindow } from '../../../utils/event-checkin-settings'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
 import { canAccessPrivateEvent } from '../../../utils/event-access'
@@ -137,9 +139,24 @@ export default defineEventHandler(async (event) => {
       data: { code: 'event_not_open' },
     })
   }
+  const checkinWindow = await loadEventCheckinWindow(event, form.event)
+  const eventGate = eventCheckInGate(checkinWindow ?? {}, new Date())
+  if (!eventGate.allowed) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: eventGate.message ?? 'Check-in for this event is not open yet',
+      data: {
+        code: eventGate.code ?? 'checkin_not_open_yet',
+        opens_at: eventGate.opens_at ?? null,
+      },
+    })
+  }
   let sessionRow: {
     id: string
     session_name?: string | null
+    session_date?: string | null
+    start_time?: string | null
+    end_time?: string | null
     requires_checkout?: boolean | null
   } | null = null
   if (form.session_id) {
@@ -148,11 +165,17 @@ export default defineEventHandler(async (event) => {
         id: string
         event?: string | null
         session_name?: string | null
+        session_date?: string | null
+        start_time?: string | null
+        end_time?: string | null
         requires_checkout?: boolean | null
       } | null
     }>(event, `/items/attendance_sessions/${form.session_id}`, {
       accessToken: token,
-      query: { fields: 'id,event,session_name,requires_checkout' },
+      query: {
+        fields:
+          'id,event,session_name,session_date,start_time,end_time,requires_checkout',
+      },
     }).catch(() => ({ data: null }))
     if (!found.data || String(found.data.event ?? '') !== form.event) {
       throw createError({
@@ -161,9 +184,24 @@ export default defineEventHandler(async (event) => {
         data: { code: 'session_refused' },
       })
     }
+    const sessionGate = sessionCheckInGate(checkinWindow ?? {}, found.data, new Date())
+    if (!sessionGate.allowed) {
+      throw createError({
+        statusCode: 409,
+        statusMessage: sessionGate.message ?? 'Check-in for this session has closed',
+        data: {
+          code: sessionGate.code ?? 'session_checkin_closed',
+          session_id: form.session_id,
+          closes_at: sessionGate.closes_at ?? null,
+        },
+      })
+    }
     sessionRow = {
       id: String(found.data.id),
       session_name: found.data.session_name ?? null,
+      session_date: found.data.session_date ?? null,
+      start_time: found.data.start_time ?? null,
+      end_time: found.data.end_time ?? null,
       requires_checkout: found.data.requires_checkout === true,
     }
   }

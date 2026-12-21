@@ -335,6 +335,23 @@ export function legacyHeadcounts(
 
   if (serviceKey === 'sunday_school') {
     const classRows = rows.filter((r) => r.category.startsWith('class:'))
+    const adultRows = byCategory('adults')
+    const childrenRows = byCategory('children')
+    if (classRows.length === 0 && (adultRows.length > 0 || childrenRows.length > 0)) {
+      const adultsSplit =
+        adultRows.length > 0 && adultRows.every((r) => r.male != null && r.female != null)
+      const childrenTotal = childrenRows.reduce(
+        (sum, r) => sum + (weeklyRowTotal(r) ?? 0),
+        0,
+      )
+      return {
+        headcount_total: total,
+        headcount_men: adultsSplit ? sumField(adultRows, 'male') : null,
+        headcount_women: adultsSplit ? sumField(adultRows, 'female') : null,
+        headcount_children:
+          childrenRows.length > 0 ? (childrenTotal > 0 ? childrenTotal : 0) : null,
+      }
+    }
     const allSplit = rows.every((r) => r.male != null && r.female != null)
     return {
       headcount_total: total,

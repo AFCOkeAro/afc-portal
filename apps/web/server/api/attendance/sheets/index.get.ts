@@ -7,6 +7,7 @@ import {
   type WeeklyAccess,
 } from '../../../utils/attendance-weekly'
 import { branchNames, mergeFilters, throwStoreUnavailable } from '../../../utils/portal'
+import { resolvePrayerRoomTimes } from '@afc/shared'
 import { sundaySchoolServerToken } from '../../../utils/teaching-workers'
 
 interface SessionRow {
@@ -175,7 +176,37 @@ export async function assembleWeeklySheet(
     countsBySession.set(String(c.session), list)
   }
 
+  let prayerRoomTimes: [string, string] = resolvePrayerRoomTimes()
+  try {
+    const sheetBranchId = sheet.branch ? String(sheet.branch) : ''
+    if (sheetBranchId) {
+      const brow = await weeklyFetch<{
+        data: {
+          name: string
+          prayer_room_time_1?: string | null
+          prayer_room_time_2?: string | null
+        }
+      }>(event, token, `/items/branches/${sheetBranchId}`, {
+        query: { fields: 'name,prayer_room_time_1,prayer_room_time_2' },
+      })
+      if (brow.data) {
+        prayerRoomTimes = resolvePrayerRoomTimes(
+          brow.data.prayer_room_time_1,
+          brow.data.prayer_room_time_2,
+        )
+      }
+    }
+  } catch {
+    // Branch timing is a form aid; defaults stay usable.
+  }
+
   const labelFor = (category: string, other: string | null): string => {
+    if (category === 'prayer_0730') {
+      return `Prayer Room — ${prayerRoomTimes[0]}`
+    }
+    if (category === 'prayer_0830') {
+      return `Prayer Room — ${prayerRoomTimes[1]}`
+    }
     if (other) return other
     const known: Record<string, string> = {
       adults: 'Adults',
@@ -184,8 +215,6 @@ export async function assembleWeeklySheet(
       teachers: 'Teachers',
       avs: 'AVS members',
       newcomers: 'Newcomers',
-      prayer_0730: 'Prayer Room — 7:30 AM',
-      prayer_0830: 'Prayer Room — 8:30 AM',
       members: 'Attendance',
     }
     return known[category] ?? category
@@ -403,6 +432,7 @@ export async function assembleWeeklySheet(
     newcomers,
     ssClasses,
     bibleStudyCentres,
+    prayerRoomTimes,
     isConferenceCentreBranch,
     teachers_conference_submitted: teacherConference.submitted,
     teachers_conference_manual_submitted: sheet.teachers_conference_submitted === true,

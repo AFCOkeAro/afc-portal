@@ -239,5 +239,57 @@ export async function resolvePersonScopeHints(
       level: 'branch',
     }
   }
+  // Member / ordinary worker fallback (board Dec 2026): use the person's
+  // home branch, then an active department placement branch, to resolve
+  // their branch/zone/area so "My church profile" works without a staff grant.
+  try {
+    let branchId: string | null = null
+    const person = await directusFetch<{ data: { branch?: string | null } | null }>(
+      event,
+      `/items/people/${personId}`,
+      {
+        accessToken: token,
+        query: { fields: 'branch' },
+      },
+    ).catch(() => ({ data: null }))
+    branchId = person.data?.branch ? String(person.data.branch) : null
+    if (!branchId) {
+      const placements = await directusFetch<{
+        data: Array<{ branch?: string | null }>
+      }>(event, '/items/people_departments', {
+        accessToken: token,
+        query: {
+          filter: {
+            _and: [
+              { people: { _eq: personId } },
+              { status: { _eq: 'active' } },
+              { branch: { _nnull: true } },
+            ],
+          },
+          fields: 'branch',
+          limit: 1,
+        },
+      }).catch(() => ({ data: [] as Array<{ branch?: string | null }> }))
+      branchId = placements.data[0]?.branch ? String(placements.data[0].branch) : null
+    }
+    if (branchId) {
+      const branch = await directusFetch<{
+        data: { id: string; zone?: string | null; area?: string | null } | null
+      }>(event, `/items/branches/${branchId}`, {
+        accessToken: token,
+        query: { fields: 'id,zone,area' },
+      }).catch(() => ({ data: null }))
+      if (branch.data) {
+        return {
+          areaId: branch.data.area ? String(branch.data.area) : null,
+          zoneId: branch.data.zone ? String(branch.data.zone) : null,
+          branchId: String(branch.data.id),
+          level: 'branch',
+        }
+      }
+    }
+  } catch {
+    // Fall through to empty scope.
+  }
   return empty
 }

@@ -34,6 +34,7 @@
  * notice (Kiosk 4), never an error. Cancelled rows show the exception-desk
  * message (Kiosk 7 analog).
  */
+import { shouldListSession } from '@afc/shared'
 import {
   extractCheckInCode,
   extractCheckInCount,
@@ -145,9 +146,29 @@ function applyScheduleRows(
     start_time?: unknown
     end_time?: unknown
     venue?: unknown
+    requires_checkout?: unknown
   }>,
   scope: string = 'today_or_upcoming',
+  windowSettings: {
+    session_checkin_cutoff_minutes_after_start?: number | null
+    session_list_hide_minutes_after_end?: number | null
+  } = {},
 ): void {
+  const now = new Date()
+  // Ended sessions drop out of the picker after the event's configured
+  // grace period, except return-logging sessions (requires_checkout).
+  const listedRows = rows.filter((row) =>
+    shouldListSession(
+      windowSettings,
+      {
+        session_date: String(row.session_date ?? ''),
+        start_time: row.start_time ? String(row.start_time) : null,
+        end_time: row.end_time ? String(row.end_time) : null,
+        requires_checkout: row.requires_checkout === true,
+      },
+      now,
+    ),
+  )
   const today = new Date()
   const stamp = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
   const toPickable = (row: {
@@ -157,6 +178,7 @@ function applyScheduleRows(
     start_time?: unknown
     end_time?: unknown
     venue?: unknown
+    requires_checkout?: unknown
   }): KioskSession => ({
     id: String(row.id ?? ''),
     date: String(row.session_date ?? ''),
@@ -167,8 +189,9 @@ function applyScheduleRows(
         .filter(Boolean)
         .join('–') || '',
     venue: String(row.venue ?? ''),
+    requiresCheckout: row.requires_checkout === true,
   })
-  const todays = rows
+  const todays = listedRows
     .filter((row) => String(row.session_date ?? '') === stamp)
     .map(toPickable)
     .filter((row) => row.id !== '')
@@ -183,7 +206,7 @@ function applyScheduleRows(
     return
   }
   if (normalized === 'all_upcoming') {
-    const all = rows
+    const all = listedRows
       .filter((row) => String(row.session_date ?? '') >= stamp)
       .sort((a, b) =>
         String(a.session_date ?? '').localeCompare(String(b.session_date ?? '')),
@@ -203,7 +226,7 @@ function applyScheduleRows(
   const upcoming =
     todays.length > 0
       ? todays
-      : rows
+      : listedRows
           .filter((row) => String(row.session_date ?? '') >= stamp)
           .sort((a, b) =>
             String(a.session_date ?? '').localeCompare(String(b.session_date ?? '')),
@@ -233,12 +256,22 @@ async function loadEventTitle(): Promise<void> {
             start_time: string | null
             end_time: string | null
             venue: string | null
+            requires_checkout?: boolean
           }>
           scope?: string
+          window?: {
+            checkin_opens_at?: string | null
+            session_checkin_cutoff_minutes_after_start?: number | null
+            session_list_hide_minutes_after_end?: number | null
+          }
         }
         const rows = Array.isArray(body?.data) ? body.data : []
         if (rows.length > 0) {
-          applyScheduleRows(rows, String(body?.scope ?? 'today_or_upcoming'))
+          applyScheduleRows(
+            rows,
+            String(body?.scope ?? 'today_or_upcoming'),
+            body?.window ?? {},
+          )
           fetch(`/api/public/events/${id}`)
             .then((response) => response.json())
             .then((feed: { data?: { title?: string } }) => {
@@ -265,13 +298,18 @@ async function loadEventTitle(): Promise<void> {
             start_time: string | null
             end_time: string | null
             venue: string | null
+            requires_checkout?: boolean
           }>
+          checkin_window?: {
+            session_checkin_cutoff_minutes_after_start?: number | null
+            session_list_hide_minutes_after_end?: number | null
+          }
         }
       }) => {
         const title = feed?.data?.title
         if (title) eventTitle.value = title
         const rows = Array.isArray(feed?.data?.schedule) ? feed.data.schedule : []
-        applyScheduleRows(rows)
+        applyScheduleRows(rows, 'today_or_upcoming', feed?.data?.checkin_window ?? {})
       },
     )
     .catch(() => {
@@ -285,6 +323,8 @@ interface KioskSession {
   name: string
   time: string
   venue: string
+  /** Return-logging sessions never age out of the picker. */
+  requiresCheckout?: boolean
 }
 
 const sessionsToday = ref<KioskSession[]>([])
@@ -311,6 +351,7 @@ function readLockedSession(): KioskSession | null {
       name: String(parsed.name ?? 'Session'),
       time: String(parsed.time ?? ''),
       venue: String(parsed.venue ?? ''),
+      requiresCheckout: parsed.requiresCheckout === true,
     }
   } catch {
     return null
@@ -1806,6 +1847,26 @@ function handleOnline(): void {
           <h2><span aria-hidden="true">✕ </span>This badge is no longer valid</h2>
           <p><strong>Please go to the usherer's desk.</strong></p>
           <p>They can find you and check you in by name. Your place is not lost.</p>
+        </div>
+      </template>
+
+      <template v-else-if="result?.code === 'checkin_not_open_yet'">
+        <div class="kiosk__state kiosk__state--stop">
+          <h2><span aria-hidden="true">⏳ </span>Check-in is not open yet</h2>
+          <p>
+            Self check-in opens a few hours before the programme starts. Please come back
+            closer to the start time, or ask an usher at the welcome desk.
+          </p>
+        </div>
+      </template>
+
+      <template v-else-if="result?.code === 'session_checkin_closed'">
+        <div class="kiosk__state kiosk__state--stop">
+          <h2><span aria-hidden="true">✕ </span>Session check-in has closed</h2>
+          <p>
+            Check-in for this session closed shortly after it started.
+            <strong>Please go to the welcome desk.</strong>
+          </p>
         </div>
       </template>
 

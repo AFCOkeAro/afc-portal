@@ -67,6 +67,8 @@ export default defineEventHandler(async (event): Promise<BranchSummary[]> => {
         'phone',
         'email',
         'pastor',
+        'prayer_room_time_1',
+        'prayer_room_time_2',
       ],
       sort: 'name',
       limit: -1,
