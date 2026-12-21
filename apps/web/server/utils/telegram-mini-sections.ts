@@ -42,6 +42,8 @@ export interface MiniTileDef {
   tab: MiniTabKey
   /** Relative portal route opened when the tile is tapped. */
   to?: string
+  /** Preselect this event when the tile opens the native badge scanner. */
+  scannerEventId?: string
   allowed: (access: TelegramMiniAccess) => boolean
 }
 
@@ -60,6 +62,7 @@ export interface MiniTile {
   icon: string
   tab: MiniTabKey
   to?: string
+  scannerEventId?: string
 }
 
 export interface MiniSection {
@@ -536,6 +539,16 @@ function organiserEventSections(access: TelegramMiniAccess): MiniSection[] {
         to: `/organiser/events/${event.id}?tab=${entry.tab}`,
       }
     })
+    if (access.organiserRegistrationEventIds.includes(event.id)) {
+      tiles.push({
+        key: `organiser:${event.id}:scanner`,
+        label: 'Badge scanner',
+        description: 'Scan badges and check in attendees',
+        icon: 'i-lucide-qr-code',
+        tab: 'scanner',
+        scannerEventId: event.id,
+      })
+    }
     const areaNames = granted.map((entry) => entry.label).join(', ')
     sections.push({
       key: `organiser-${event.id}`,
@@ -556,17 +569,30 @@ function toPublicTile(tile: MiniTileDef): MiniTile {
     icon: tile.icon,
     tab: tile.tab,
     ...(tile.to ? { to: tile.to } : {}),
+    ...(tile.scannerEventId ? { scannerEventId: tile.scannerEventId } : {}),
   }
 }
 
 export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   const sections: MiniSection[] = []
+  const organiserSections = organiserEventSections(access)
+  const organiserHasScanner = organiserSections.some((section) =>
+    section.tiles.some((tile) => tile.tab === 'scanner'),
+  )
   const memberOnlyAccount =
     !access.isPastorLeader &&
+    !access.isYouthOfficer &&
     (access.roles.length === 0 ||
       access.roles.every((role) => role === 'none' || role === 'member'))
   for (const section of MINI_SECTION_DEFS) {
     if (memberOnlyAccount && section.key !== 'registration') continue
+    if (
+      section.key === 'registration' &&
+      organiserHasScanner &&
+      !access.staffScanBadges
+    ) {
+      continue
+    }
     const sectionAllowed = canSection(access.scope, section.key)
     const mobileTiles = section.tiles
       .filter((tile) => tile.allowed(access))
@@ -594,8 +620,8 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
 
   // Event organisers get their assigned programme areas as Telegram tiles
   // (details/schedule/speakers/resources/budget/registration), opening the
-  // organiser workspace inside the mini app at the requested tab.
-  const organiserSections = organiserEventSections(access)
+  // organiser workspace inside the mini app at the requested tab. Badge
+  // scanner for writable registration is a tile inside that event section.
   if (organiserSections.length > 0) sections.push(...organiserSections)
 
   // A linked member / No Access account has no staff modules; it only ever

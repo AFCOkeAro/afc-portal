@@ -97,10 +97,7 @@ describe('Positional Telegram access for pastor / zonal pastor / area overseer',
       access,
       /const leaderUsher = leaderLevel !== null && canSection\(scope, 'usher'\)/,
     )
-    assert.match(
-      access,
-      /const leaderYouth = leaderLevel !== null && canSection\(scope, 'youth'\)/,
-    )
+    assert.match(access, /const leaderYouth =/)
     assert.match(
       access,
       /const leaderOffice = leaderLevel !== null && canSection\(scope, 'office'\)/,

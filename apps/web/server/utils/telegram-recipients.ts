@@ -178,9 +178,20 @@ export async function loadTelegramRecipients(
       const areaOfficer = personOfficers.find(
         (row) => row.scope_level === 'area' && row.area,
       )
+      const zoneOfficer = personOfficers.find(
+        (row) => row.scope_level === 'zone' && row.zone,
+      )
+      const branchOfficer = personOfficers.find(
+        (row) => row.scope_level === 'branch' && row.branch,
+      )
       const overseenArea = areas.data.find((row) => row.overseer === personId)
-      if (areaOfficer?.area || overseenArea?.id) {
-        const areaId = String(areaOfficer?.area ?? overseenArea!.id)
+      const ledZone = zones.data.find((row) => row.leader === personId)
+      const pastoredBranch = branches.data.find((row) => row.pastor === personId)
+      // Church leadership pointers define ministry scope first (Area Overseer
+      // > Zonal Pastor > Branch Pastor). A branch pastor who also helps as a
+      // zone/area youth officer must not inherit the whole area's church data.
+      if (overseenArea?.id) {
+        const areaId = String(overseenArea.id)
         const areaName = areas.data.find((row) => row.id === areaId)?.name ?? 'Area'
         recipients.push({
           chatId,
@@ -203,12 +214,70 @@ export async function loadTelegramRecipients(
         used.add(chatId)
         continue
       }
-      const zoneOfficer = personOfficers.find(
-        (row) => row.scope_level === 'zone' && row.zone,
-      )
-      const ledZone = zones.data.find((row) => row.leader === personId)
-      if (zoneOfficer?.zone || ledZone?.id) {
-        const zoneId = String(zoneOfficer?.zone ?? ledZone!.id)
+      if (ledZone?.id) {
+        const zoneId = String(ledZone.id)
+        const zoneName = zones.data.find((row) => row.id === zoneId)?.name ?? 'Zone'
+        recipients.push({
+          chatId,
+          name,
+          scopeLabel: `${zoneName} (Zone)`,
+          branchIds: youthScopeBranch
+            ? [youthScopeBranch]
+            : youthOnly
+              ? []
+              : branchIdsForZone(zoneId),
+          source: 'profile',
+          personId,
+          userId: null,
+          youthOnly,
+          reportMode,
+          reportEligible,
+        })
+        used.add(chatId)
+        continue
+      }
+      if (pastoredBranch?.id) {
+        const branchId = String(pastoredBranch.id)
+        const branchName = branchesById.get(branchId)?.name ?? 'Branch'
+        recipients.push({
+          chatId,
+          name,
+          scopeLabel: `${branchName} (Branch)`,
+          branchIds: youthScopeBranch ? [youthScopeBranch] : [branchId],
+          source: 'profile',
+          personId,
+          userId: null,
+          youthOnly,
+          reportMode,
+          reportEligible,
+        })
+        used.add(chatId)
+        continue
+      }
+      if (areaOfficer?.area) {
+        const areaId = String(areaOfficer.area)
+        const areaName = areas.data.find((row) => row.id === areaId)?.name ?? 'Area'
+        recipients.push({
+          chatId,
+          name,
+          scopeLabel: `${areaName} (Area)`,
+          branchIds: youthScopeBranch
+            ? [youthScopeBranch]
+            : youthOnly
+              ? []
+              : branchIdsForArea(areaId),
+          source: 'profile',
+          personId,
+          userId: null,
+          youthOnly,
+          reportMode,
+          reportEligible,
+        })
+        used.add(chatId)
+        continue
+      }
+      if (zoneOfficer?.zone) {
+        const zoneId = String(zoneOfficer.zone)
         const zoneName = zones.data.find((row) => row.id === zoneId)?.name ?? 'Zone'
         recipients.push({
           chatId,
@@ -225,13 +294,7 @@ export async function loadTelegramRecipients(
         used.add(chatId)
         continue
       }
-      const branchOfficer = personOfficers.find(
-        (row) => row.scope_level === 'branch' && row.branch,
-      )
-      const pastoredBranch = branches.data.find((row) => row.pastor === personId)
-      const branchId = String(
-        branchOfficer?.branch ?? pastoredBranch?.id ?? person.branch ?? '',
-      )
+      const branchId = String(branchOfficer?.branch ?? person.branch ?? '')
       if (branchId) {
         const branchName = branchesById.get(branchId)?.name ?? 'Branch'
         recipients.push({

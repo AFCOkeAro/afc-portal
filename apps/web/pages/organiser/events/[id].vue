@@ -67,6 +67,7 @@ interface OrgResource {
   url?: string | null
   status: string
   visibility?: string | null
+  allowed_roles?: string[] | null
   created_at?: string | null
 }
 interface OrgActivity {
@@ -428,6 +429,48 @@ const RESOURCE_KIND_OPTIONS = [
   'archive',
   'other',
 ].map((value) => ({ label: value.replace(/_/g, ' '), value }))
+const RESOURCE_VISIBILITY_OPTIONS = [
+  { label: 'Public', value: 'public' },
+  { label: 'Staff', value: 'staff' },
+  { label: 'Managers only', value: 'managers' },
+]
+const RESOURCE_STATUS_OPTIONS = [
+  { label: 'Pending', value: 'pending' },
+  { label: 'Approved', value: 'approved' },
+  { label: 'Rejected', value: 'rejected' },
+]
+const resourceBusyId = ref<string | null>(null)
+const resourceActionMessage = ref('')
+const resourceActionError = ref('')
+async function updateOrganiserResource(
+  row: OrgResource,
+  patch: Record<string, unknown>,
+  notice: string,
+): Promise<void> {
+  resourceBusyId.value = row.id
+  resourceActionMessage.value = ''
+  resourceActionError.value = ''
+  try {
+    await api.patch(`/api/organiser/events/${id}/resources/${row.id}`, patch)
+    resourceActionMessage.value = notice
+    await refresh()
+  } catch (cause) {
+    resourceActionError.value =
+      cause instanceof Error ? cause.message : 'Could not update that resource'
+  } finally {
+    resourceBusyId.value = null
+  }
+}
+function updateResourceVisibility(row: OrgResource, value: string): void {
+  void updateOrganiserResource(
+    row,
+    { visibility: value, allowed_roles: [] },
+    `Visibility updated for ${row.title}.`,
+  )
+}
+function updateResourceStatus(row: OrgResource, value: string): void {
+  void updateOrganiserResource(row, { status: value }, `Status updated for ${row.title}.`)
+}
 function openResourceModal(): void {
   resourceForm.value = { title: '', url: '', kind: 'document', visibility: 'public' }
   resourceError.value = ''
@@ -1061,14 +1104,44 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                   <td class="px-2 py-2 font-medium">{{ r.title }}</td>
                   <td class="px-2 py-2">{{ r.kind }}</td>
                   <td class="px-2 py-2">
+                    <USelect
+                      v-if="canWrite('resources')"
+                      :model-value="r.status ?? 'pending'"
+                      :items="RESOURCE_STATUS_OPTIONS"
+                      size="xs"
+                      class="w-32"
+                      :loading="resourceBusyId === r.id"
+                      :aria-label="`Status for ${r.title}`"
+                      @update:model-value="
+                        (value: string | number) => updateResourceStatus(r, String(value))
+                      "
+                    />
                     <UBadge
+                      v-else
                       :color="r.status === 'approved' ? 'success' : 'warning'"
                       variant="subtle"
                     >
                       {{ r.status }}
                     </UBadge>
                   </td>
-                  <td class="px-2 py-2">{{ r.visibility ?? '—' }}</td>
+                  <td class="px-2 py-2">
+                    <USelect
+                      v-if="
+                        canWrite('resources') && (r.visibility ?? 'public') !== 'roles'
+                      "
+                      :model-value="r.visibility ?? 'public'"
+                      :items="RESOURCE_VISIBILITY_OPTIONS"
+                      size="xs"
+                      class="w-36"
+                      :loading="resourceBusyId === r.id"
+                      :aria-label="`Visibility for ${r.title}`"
+                      @update:model-value="
+                        (value: string | number) =>
+                          updateResourceVisibility(r, String(value))
+                      "
+                    />
+                    <span v-else>{{ r.visibility ?? '—' }}</span>
+                  </td>
                   <td class="px-2 py-2 text-xs">
                     <a
                       v-if="r.url"
@@ -1085,8 +1158,20 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
               </tbody>
             </table>
           </div>
+          <UAlert
+            v-if="resourceActionError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not update resource"
+            :description="resourceActionError"
+          />
+          <p v-if="resourceActionMessage" class="mt-3 text-xs text-green-700">
+            {{ resourceActionMessage }}
+          </p>
           <p v-if="canWrite('resources')" class="mt-2 text-xs text-gray-500">
-            New resources are queued for approval before they appear publicly.
+            New resources start pending. Change visibility or status here; approved public
+            resources appear on the public event page.
           </p>
         </UCard>
       </template>

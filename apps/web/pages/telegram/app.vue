@@ -217,6 +217,7 @@ interface MiniTile {
   icon: string
   tab: MiniTab
   to?: string
+  scannerEventId?: string
 }
 interface MiniSection {
   key: string
@@ -257,8 +258,11 @@ function syncSectionState(): void {
 function toggleSection(key: string): void {
   openSections.value = { ...openSections.value, [key]: openSections.value[key] === false }
 }
-function openTile(tab: MiniTab): void {
+function openTile(tab: MiniTab, scannerEvent?: string): void {
+  if (tab === 'scanner' && scannerEvent) scannerEventId.value = scannerEvent
+  const changed = activeTab.value !== tab
   activeTab.value = tab
+  if (tab === 'scanner' && !changed) void loadBadgeScanner()
   if (import.meta.client && typeof window !== 'undefined') {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -607,6 +611,7 @@ const attendanceForm = reactive({
   children: 0,
   newcomers: 0,
   central_class: false,
+  combined_class: false,
   special_title: '',
   centre_id: '',
   centre_label: '',
@@ -625,7 +630,9 @@ interface MiniAttendanceRow {
   female: number
 }
 const attendanceRows = ref<MiniAttendanceRow[]>([])
-const attendanceClasses = ref<Array<{ id: string; name: string }>>([])
+const attendanceClasses = ref<Array<{ id: string; name: string; level?: string | null }>>(
+  [],
+)
 const attendanceBibleCentres = ref<Array<{ id: string; name: string }>>([])
 const attendancePrayerTimes = ref<[string, string]>([
   DEFAULT_PRAYER_ROOM_TIMES[0],
@@ -653,12 +660,34 @@ function defaultAttendanceRows(serviceKey: string): MiniAttendanceRow[] {
     }
     return [
       { category: 'teachers', label: 'Teachers', male: 0, female: 0 },
-      ...attendanceClasses.value.map((cls) => ({
+      ...attendanceClasses.value
+        .filter((cls) => cls.level !== 'elementary')
+        .map((cls) => ({
+          category: `class:${cls.id}`,
+          label: cls.name,
+          male: 0,
+          female: 0,
+        })),
+    ]
+  }
+  if (serviceKey === 'elementary') {
+    if (attendanceForm.combined_class) {
+      return [{ category: 'children', label: 'Combined class', male: 0, female: 0 }]
+    }
+    const elementaryClasses = attendanceClasses.value.filter(
+      (cls) => cls.level === 'elementary',
+    )
+    if (elementaryClasses.length > 0) {
+      return elementaryClasses.map((cls) => ({
         category: `class:${cls.id}`,
         label: cls.name,
         male: 0,
         female: 0,
-      })),
+      }))
+    }
+    return [
+      { category: 'children', label: 'Children', male: 0, female: 0 },
+      { category: 'adults', label: 'Adults', male: 0, female: 0 },
     ]
   }
   if (serviceKey === 'prayer_room') {
@@ -695,7 +724,7 @@ async function loadAttendanceClasses(): Promise<void> {
       options: { headers: Record<string, string>; query: Record<string, string> },
     ) => Promise<{
       data: {
-        classes?: Array<{ id: string; name: string }>
+        classes?: Array<{ id: string; name: string; level?: string | null }>
         bibleStudyCentres?: Array<{ id: string; name: string }>
         prayerRoomTimes?: string[]
       }
@@ -720,6 +749,7 @@ async function loadAttendanceClasses(): Promise<void> {
   }
   if (
     attendanceForm.service_key === 'sunday_school' ||
+    attendanceForm.service_key === 'elementary' ||
     attendanceForm.service_key === 'prayer_room'
   ) {
     resetAttendanceRows(attendanceForm.service_key)
@@ -747,14 +777,16 @@ const attendanceShapeHint = computed(() => {
   }
   if (attendanceForm.service_key === 'sunday_school') {
     return attendanceForm.central_class
-      ? 'Sunday School central class: Adults and Children, male/female.'
-      : 'Sunday School: Teachers and each class, male/female.'
+      ? 'Adult Sunday School central class: Adults and Children, male/female.'
+      : 'Adult Sunday School: Teachers and each non-elementary class, male/female.'
   }
   if (attendanceForm.service_key === 'youth') {
     return 'Youth Service: Youth, Children and Adult — each male/female.'
   }
   if (attendanceForm.service_key === 'elementary') {
-    return 'Elementary Service: Children and Adults — each male/female. Newcomers are captured below.'
+    return attendanceForm.combined_class
+      ? 'Elementary Sunday School: one Combined class row, male/female. Newcomers are captured below.'
+      : 'Elementary Sunday School: Elementary classes, male/female (or tick Combined class). Newcomers are captured below.'
   }
   if (attendanceForm.service_key === 'bible_study') {
     return 'Bible Study: Adults and Children male/female, with the Bible Study location.'
@@ -796,6 +828,7 @@ watch(
   (key: string) => {
     attendanceForm.service_date = defaultServiceDate(key)
     attendanceForm.central_class = false
+    attendanceForm.combined_class = false
     attendanceForm.special_title = ''
     attendanceForm.centre_id = ''
     attendanceForm.centre_label = ''
@@ -828,6 +861,14 @@ watch(
   () => {
     if (attendanceForm.service_key === 'sunday_school') {
       resetAttendanceRows('sunday_school')
+    }
+  },
+)
+watch(
+  () => attendanceForm.combined_class,
+  () => {
+    if (attendanceForm.service_key === 'elementary') {
+      resetAttendanceRows('elementary')
     }
   },
 )
@@ -1006,6 +1047,9 @@ async function submitAttendance(): Promise<void> {
       central_class:
         attendanceForm.service_key === 'sunday_school' &&
         attendanceForm.central_class === true,
+      combined_class:
+        attendanceForm.service_key === 'elementary' &&
+        attendanceForm.combined_class === true,
       rows: attendanceRows.value.map((row) => ({
         category: row.category,
         label: row.label,
@@ -2644,7 +2688,11 @@ onMounted(async () => {
                   :key="tile.key"
                   type="button"
                   class="flex min-h-20 min-w-0 flex-col items-start gap-1 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left active:scale-[0.99] dark:border-gray-800 dark:bg-gray-950"
-                  @click="tile.to ? openPortal(tile.to, tile.label) : openTile(tile.tab)"
+                  @click="
+                    tile.to
+                      ? openPortal(tile.to, tile.label)
+                      : openTile(tile.tab, tile.scannerEventId)
+                  "
                 >
                   <span class="flex w-full items-start justify-between gap-1">
                     <UIcon :name="tile.icon" class="size-5 text-primary-600" />
@@ -2838,8 +2886,8 @@ onMounted(async () => {
                     class="mt-1"
                   >
                     <option value="prayer_room">Prayer Room</option>
-                    <option value="sunday_school">Sunday School Service</option>
-                    <option value="elementary">Elementary Service</option>
+                    <option value="sunday_school">Adult Sunday School</option>
+                    <option value="elementary">Elementary Sunday School</option>
                     <option value="devotional_adults">Adults Devotional Service</option>
                     <option value="youth">Young People Service</option>
                     <option value="revival">
@@ -2895,6 +2943,17 @@ onMounted(async () => {
                   class="size-5"
                 />
                 Central / combined class (record only Adults and Children male/female)
+              </label>
+              <label
+                v-if="attendanceForm.service_key === 'elementary'"
+                class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
+              >
+                <input
+                  v-model="attendanceForm.combined_class"
+                  type="checkbox"
+                  class="size-5"
+                />
+                Combined class (record one Combined Elementary class row)
               </label>
               <div
                 class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
@@ -3067,8 +3126,9 @@ onMounted(async () => {
                 "
                 class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
               >
-                Newcomers are recorded with the Adults Devotional and Elementary Services;
-                blessings are recorded with the Adults Devotional Service.
+                Newcomers are recorded with the Adults Devotional and Elementary Sunday
+                School services; blessings are recorded with the Adults Devotional
+                Service.
               </p>
               <div v-if="attendanceForm.service_key === 'devotional_adults'">
                 <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">

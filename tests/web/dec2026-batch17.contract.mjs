@@ -132,7 +132,7 @@ describe('Telegram mini app grouped dashboard', () => {
     assert.match(page, /const sections = computed<MiniSection\[\]>/)
     assert.match(page, /openSections/)
     assert.match(page, /toggleSection\(section\.key\)/)
-    assert.match(page, /openTile\(tile\.tab\)/)
+    assert.match(page, /openTile\(tile\.tab/)
     assert.match(page, /← Dashboard/)
     assert.match(page, /v-for="section in sections"/)
     assert.match(page, /v-for="tile in section\.tiles"/)

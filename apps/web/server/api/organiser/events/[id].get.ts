@@ -116,7 +116,7 @@ export default defineEventHandler(async (event) => {
         query: {
           filter: { event: { _eq: id } },
           fields:
-            'id,title,source_type,kind,url,file_id,status,visibility,session_id,created_at',
+            'id,title,source_type,kind,url,file_id,status,visibility,allowed_roles,session_id,created_at',
           sort: '-created_at',
           limit: 200,
         },

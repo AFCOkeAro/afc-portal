@@ -50,6 +50,7 @@ interface ServiceState {
   centre_label?: string | null
   extended?: boolean
   central_class?: boolean
+  combined_class?: boolean
   rows: SheetRow[]
 }
 interface NewcomerEntry {
@@ -81,7 +82,7 @@ interface LoadedSheet {
   healing: number | null
   reanointing: number | null
   other_count: number | null
-  ssClasses: Array<{ id: string; class_name: string }>
+  ssClasses: Array<{ id: string; class_name: string; level?: string | null }>
   bibleStudyCentres: Array<{ id: string; name: string }>
   prayerRoomTimes?: string[]
   newcomers?: Array<{
@@ -101,6 +102,7 @@ interface LoadedSheet {
     centre_label?: string | null
     extended_sunday_school?: boolean
     central_class?: boolean
+    combined_class?: boolean
     held: boolean
     is_special: boolean
     special_note: string | null
@@ -307,22 +309,42 @@ function defaultServices(k: string): ServiceState[] {
     },
     {
       service_key: 'sunday_school',
-      label: 'Sunday School Service',
+      label: 'Adult Sunday School',
       held: true,
       is_special: false,
       special_note: '',
       central_class: false,
       rows: [
         emptyRow('teachers', 'Teachers'),
-        ...ssClasses.value.map((c: { id: string; class_name: string }) =>
-          emptyRow(`class:${c.id}`, c.class_name),
-        ),
+        ...ssClasses.value
+          .filter(
+            (c: { id: string; class_name: string; level?: string | null }) =>
+              c.level !== 'elementary',
+          )
+          .map((c: { id: string; class_name: string }) =>
+            emptyRow(`class:${c.id}`, c.class_name),
+          ),
       ],
     },
-    capability('elementary', 'Elementary Service', [
-      emptyRow('children', 'Children'),
-      emptyRow('adults', 'Adults'),
-    ]),
+    {
+      service_key: 'elementary',
+      label: 'Elementary Sunday School',
+      held: true,
+      is_special: false,
+      special_note: '',
+      combined_class: false,
+      rows: (() => {
+        const elementaryClasses = ssClasses.value.filter(
+          (c: { id: string; class_name: string; level?: string | null }) =>
+            c.level === 'elementary',
+        )
+        return elementaryClasses.length > 0
+          ? elementaryClasses.map((c: { id: string; class_name: string }) =>
+              emptyRow(`class:${c.id}`, c.class_name),
+            )
+          : [emptyRow('children', 'Children'), emptyRow('adults', 'Adults')]
+      })(),
+    },
     capability('devotional_adults', 'Adults Devotional Service', [
       emptyRow('adults', 'Adult'),
       emptyRow('children', 'Children'),
@@ -420,6 +442,27 @@ function setCentralSundaySchool(
       ),
     ]
   }
+}
+function setCombinedElementary(
+  service: ServiceState,
+  value: boolean | 'indeterminate',
+): void {
+  const on = value === true
+  service.combined_class = on
+  if (on) {
+    service.rows = [emptyRow('children', 'Combined class')]
+    return
+  }
+  const elementaryClasses = ssClasses.value.filter(
+    (c: { id: string; class_name: string; level?: string | null }) =>
+      c.level === 'elementary',
+  )
+  service.rows =
+    elementaryClasses.length > 0
+      ? elementaryClasses.map((c: { id: string; class_name: string }) =>
+          emptyRow(`class:${c.id}`, c.class_name),
+        )
+      : [emptyRow('children', 'Children'), emptyRow('adults', 'Adults')]
 }
 function syncCustomSsRows(): void {
   const ss = services.value.find(
@@ -986,6 +1029,15 @@ async function loadSheet(): Promise<void> {
             customSsRows.value = []
           }
         }
+        if (saved.service_key === 'elementary') {
+          const combined =
+            saved.combined_class === true ||
+            (saved.rows.length === 1 && saved.rows[0]?.label === 'Combined class')
+          if (combined) {
+            target.combined_class = true
+            target.rows = [emptyRow('children', 'Combined class')]
+          }
+        }
         for (const savedRow of saved.rows) {
           const row =
             target.rows.find(
@@ -1111,6 +1163,7 @@ async function saveSheet(): Promise<void> {
         is_special: s.extended ? true : s.is_special,
         extended_sunday_school: s.extended === true,
         central_class: s.service_key === 'sunday_school' && s.central_class === true,
+        combined_class: s.service_key === 'elementary' && s.combined_class === true,
         special_note: s.extended
           ? 'Extended Sunday School'
           : s.special_note.trim() || null,
@@ -1840,6 +1893,19 @@ watch(kind, async (next: SheetKind) => {
                   />
                   Central class (Adults &amp; Children)
                 </label>
+                <label
+                  v-if="service.service_key === 'elementary'"
+                  class="flex items-center gap-1.5"
+                >
+                  <UCheckbox
+                    :model-value="service.combined_class === true"
+                    aria-label="Combined Elementary class"
+                    @update:model-value="
+                      (v: boolean | 'indeterminate') => setCombinedElementary(service, v)
+                    "
+                  />
+                  Combined class
+                </label>
                 <label class="flex items-center gap-1.5">
                   <UCheckbox
                     v-model="service.held"
@@ -1892,9 +1958,13 @@ watch(kind, async (next: SheetKind) => {
                             ? service.central_class
                               ? 'Group'
                               : 'Class'
-                            : kind === 'conference_centre'
-                              ? 'Event'
-                              : 'Group'
+                            : service.service_key === 'elementary'
+                              ? service.combined_class
+                                ? 'Group'
+                                : 'Class'
+                              : kind === 'conference_centre'
+                                ? 'Event'
+                                : 'Group'
                     }}
                   </th>
                   <th class="px-2 py-1.5 font-medium">Male</th>

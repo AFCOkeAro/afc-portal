@@ -180,20 +180,40 @@ export async function resolvePersonScopeHints(
       },
     }).catch(() => ({ data: [] })),
   ])
+  // Church leadership pointers win over youth-officer portfolios: a branch
+  // pastor who also serves as a zone/area youth officer stays branch-scoped.
+  if ((areas.data ?? []).length > 0) {
+    return {
+      areaId: String(areas.data[0]!.id),
+      zoneId: null,
+      branchId: null,
+      level: 'area',
+    }
+  }
+  if ((zones.data ?? []).length > 0) {
+    const row = zones.data[0]!
+    return {
+      areaId: row.area ? String(row.area) : null,
+      zoneId: String(row.id),
+      branchId: null,
+      level: 'zone',
+    }
+  }
+  if ((branches.data ?? []).length > 0) {
+    const row = branches.data[0]!
+    return {
+      areaId: row.area ? String(row.area) : null,
+      zoneId: row.zone ? String(row.zone) : null,
+      branchId: String(row.id),
+      level: 'branch',
+    }
+  }
   const officerArea = (officers.data ?? []).find(
     (row) => row.scope_level === 'area' && row.area,
   )
   if (officerArea) {
     return {
       areaId: String(officerArea.area),
-      zoneId: null,
-      branchId: null,
-      level: 'area',
-    }
-  }
-  if ((areas.data ?? []).length > 0) {
-    return {
-      areaId: String(areas.data[0]!.id),
       zoneId: null,
       branchId: null,
       level: 'area',
@@ -210,15 +230,6 @@ export async function resolvePersonScopeHints(
       level: 'zone',
     }
   }
-  if ((zones.data ?? []).length > 0) {
-    const row = zones.data[0]!
-    return {
-      areaId: row.area ? String(row.area) : null,
-      zoneId: String(row.id),
-      branchId: null,
-      level: 'zone',
-    }
-  }
   const officerBranch = (officers.data ?? []).find(
     (row) => row.scope_level === 'branch' && row.branch,
   )
@@ -227,15 +238,6 @@ export async function resolvePersonScopeHints(
       areaId: officerBranch.area ? String(officerBranch.area) : null,
       zoneId: officerBranch.zone ? String(officerBranch.zone) : null,
       branchId: String(officerBranch.branch),
-      level: 'branch',
-    }
-  }
-  if ((branches.data ?? []).length > 0) {
-    const row = branches.data[0]!
-    return {
-      areaId: row.area ? String(row.area) : null,
-      zoneId: row.zone ? String(row.zone) : null,
-      branchId: String(row.id),
       level: 'branch',
     }
   }

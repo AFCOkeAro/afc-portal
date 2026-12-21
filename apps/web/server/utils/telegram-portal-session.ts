@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import {
+  isMemberOnlyStaffRoles,
   primaryStaffRole,
   userStaffRoles,
   type AuthSession,
@@ -86,26 +87,36 @@ export async function issueTelegramPortalSession(
   )
   const primaryRole = staffRoles[0] ?? primaryStaffRole(staffRoles)
   const personId = row.person ?? row.member_person ?? null
+  const memberOnly = isMemberOnlyStaffRoles(staffRoles.map(String)) && Boolean(personId)
   const needsHints =
     personId &&
-    !row.branch &&
-    !(row.branch_ids ?? []).length &&
-    !row.zone &&
-    !(row.zone_ids ?? []).length &&
-    !row.area
+    (memberOnly ||
+      (!row.branch &&
+        !(row.branch_ids ?? []).length &&
+        !row.zone &&
+        !(row.zone_ids ?? []).length &&
+        !row.area))
   const hints = needsHints
     ? await resolvePersonScopeHints(event, serverToken || accessToken, personId).catch(
         () => ({ areaId: null, zoneId: null, branchId: null, level: null }),
       )
     : { areaId: null, zoneId: null, branchId: null, level: null }
-  const branchIds = [...(row.branch_ids ?? [])]
-  if (row.branch && !branchIds.includes(row.branch)) branchIds.push(row.branch)
-  if (hints.branchId && !branchIds.includes(hints.branchId)) {
-    branchIds.push(hints.branchId)
+  const branchIds = memberOnly ? [] : [...(row.branch_ids ?? [])]
+  if (memberOnly) {
+    if (hints.branchId) branchIds.push(hints.branchId)
+  } else {
+    if (row.branch && !branchIds.includes(row.branch)) branchIds.push(row.branch)
+    if (hints.branchId && !branchIds.includes(hints.branchId)) {
+      branchIds.push(hints.branchId)
+    }
   }
-  const zoneIds = [...(row.zone_ids ?? [])]
-  if (row.zone && !zoneIds.includes(row.zone)) zoneIds.push(row.zone)
-  if (hints.zoneId && !zoneIds.includes(hints.zoneId)) zoneIds.push(hints.zoneId)
+  const zoneIds = memberOnly ? [] : [...(row.zone_ids ?? [])]
+  if (memberOnly) {
+    if (!hints.branchId && hints.zoneId) zoneIds.push(hints.zoneId)
+  } else {
+    if (row.zone && !zoneIds.includes(row.zone)) zoneIds.push(row.zone)
+    if (hints.zoneId && !zoneIds.includes(hints.zoneId)) zoneIds.push(hints.zoneId)
+  }
   if (zoneIds.length > 0) {
     const zoneBranches = await directusFetch<{ data: Array<{ id: string }> }>(
       event,
@@ -130,12 +141,18 @@ export async function issueTelegramPortalSession(
     firstName: row.first_name,
     staffRole: primaryRole,
     staffRoles: staffRoles.map(String),
-    branchId: row.branch ?? hints.branchId ?? null,
+    branchId: memberOnly
+      ? (hints.branchId ?? null)
+      : (row.branch ?? hints.branchId ?? null),
     branchIds,
     departmentIds: row.department_ids ?? [],
     personId,
-    areaId: row.area ?? hints.areaId ?? null,
-    zoneId: row.zone ?? hints.zoneId ?? null,
+    areaId: memberOnly ? (hints.areaId ?? null) : (row.area ?? hints.areaId ?? null),
+    zoneId: memberOnly
+      ? hints.branchId
+        ? null
+        : (hints.zoneId ?? null)
+      : (row.zone ?? hints.zoneId ?? null),
     zoneIds,
   }
   const now = Date.now()

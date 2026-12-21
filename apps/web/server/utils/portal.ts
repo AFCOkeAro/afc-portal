@@ -11,7 +11,11 @@ import {
 } from './custom-grants'
 import { sectionAllowedForRoles } from './section-access'
 import { STUB_ACCESS_TOKEN, requireSession } from './session'
-import { resolveLiveUserScope, scopeHasValues } from './person-scope'
+import {
+  resolveLiveUserScope,
+  resolvePersonScopeHints,
+  scopeHasValues,
+} from './person-scope'
 
 /**
  * Branch-scoped access helpers for the staff-facing portal routes.
@@ -108,6 +112,29 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     })
   }
   const lookupToken = String(config.directusServerToken ?? '') || token
+  const memberOnlySession = roles.every(
+    (entry) => String(entry) === 'none' || String(entry) === 'member',
+  )
+  if (!isArea && memberOnlySession && session.user.personId) {
+    const hints = await resolvePersonScopeHints(
+      event,
+      lookupToken,
+      session.user.personId,
+    ).catch(() => ({ areaId: null, zoneId: null, branchId: null, level: null }))
+    if (hints.branchId) {
+      branchIds = [hints.branchId]
+      zoneIds = []
+      areaId = hints.areaId
+    } else if (hints.zoneId) {
+      branchIds = []
+      zoneIds = [hints.zoneId]
+      areaId = hints.areaId
+    } else if (hints.areaId) {
+      branchIds = []
+      zoneIds = []
+      areaId = hints.areaId
+    }
+  }
 
   // Sessions issued before area scoping, or before an administrator set an
   // area/zone/branch, still get the current scope: read the live user row and
