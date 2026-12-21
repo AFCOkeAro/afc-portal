@@ -127,6 +127,13 @@ export const ACCESS_SECTIONS: readonly AccessSectionDef[] = [
     description: 'Event registration check-in and badge scanning.',
     collections: ['event_registrations', 'event_devices'],
   },
+  {
+    key: 'profile',
+    label: 'Profile',
+    icon: 'i-lucide-landmark',
+    description: 'Branch, zone and area progress profiles.',
+    collections: [],
+  },
 ]
 
 export const ACCESS_SECTION_KEYS = ACCESS_SECTIONS.map((section) => section.key)

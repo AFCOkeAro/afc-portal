@@ -43,7 +43,15 @@ export default defineEventHandler(async (event) => {
     'departments',
     id,
     {
-      fields: ['id', 'branch', 'zone', 'area', 'leader_person', 'custom_roles'],
+      fields: [
+        'id',
+        'branch',
+        'zone',
+        'area',
+        'department_type',
+        'leader_person',
+        'custom_roles',
+      ],
     },
   )
   const deptBranch = row.branch ? String(row.branch) : null
@@ -114,6 +122,20 @@ export default defineEventHandler(async (event) => {
         await requireZoneInScope(scope, nextZone, await scopeZoneIds(event, scope))
       }
     }
+  }
+
+  // Groups are branch-based (board Dec 2026): a group cannot sit area/zone
+  // wide or be moved away from its branch.
+  const resultingType = String(form.department_type ?? row.department_type ?? 'group')
+  if (resultingType === 'group' && !nextBranch) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Groups are branch-based — choose a branch',
+      data: {
+        code: 'group_branch_required',
+        fields: { branch: 'Choose the branch this group belongs to' },
+      },
+    })
   }
 
   // Parent link (0167): level-above department, rank + cycle checked

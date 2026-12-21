@@ -23,11 +23,11 @@ import {
 /**
  * POST /api/departments — create a group or ministry unit (UX round 4).
  *
- * Groups (AFC-758): staff-created, area-scoped (branch null + area set —
- * the Groups 1-4 precedent). Ministries: the board-shaped §2.2 types, now
- * creatable once by the area team and edited freely after. Both link an
- * optional leader as a junction leader row in the same request. Scope
- * placement and type never move after creation (PATCH keeps that rule).
+ * Groups (AFC-758): staff-created, branch-based (board Dec 2026 — Groups 1-4
+ * belong to Oke Aro Branch; the branch's area is denormalised for rollup).
+ * Ministries: the board-shaped §2.2 types, creatable once by the area team
+ * and editable freely after; they may be placed at branch, zone or area level.
+ * Both link an optional leader as a junction leader row in the same request.
  * Failures carry { code, fields }, never a bare 500.
  */
 export default defineEventHandler(async (event) => {
@@ -110,10 +110,28 @@ export default defineEventHandler(async (event) => {
     zone = String(row.id)
     placedArea = row.area ? String(row.area) : placedArea
   } else if (!isMinistry && !area) {
+    if (!branch) {
+      // Groups are branch-based (board Dec 2026): a group belongs to one
+      // branch even though its area denormalisation lets zone/area lists
+      // roll it up.
+      throw createError({
+        statusCode: 422,
+        statusMessage: 'Groups are branch-based — choose a branch',
+        data: {
+          code: 'group_branch_required',
+          fields: { branch: 'Choose the branch this group belongs to' },
+        },
+      })
+    }
+  }
+  if (!isMinistry && !branch) {
     throw createError({
-      statusCode: 403,
-      statusMessage: 'That area is outside your scope',
-      data: { code: 'area_out_of_scope', fields: { area: 'Choose an area you can see' } },
+      statusCode: 422,
+      statusMessage: 'Groups are branch-based — choose a branch',
+      data: {
+        code: 'group_branch_required',
+        fields: { branch: 'Choose the branch this group belongs to' },
+      },
     })
   }
 

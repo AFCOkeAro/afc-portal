@@ -729,6 +729,7 @@ function goToSwitchedProfile(): void {
 const canEditCentres = computed(() =>
   permissions.can(COLLECTIONS.conferenceCentres, 'update'),
 )
+const canEditBranches = computed(() => permissions.can(COLLECTIONS.branches, 'update'))
 const centreSort = ref<'name' | 'year_desc' | 'year_asc'>('name')
 const sortedConferenceCentres = computed(() => {
   const list = [...(profile.value?.conferenceCentres ?? [])]
@@ -842,6 +843,193 @@ async function saveCentreEdit(): Promise<void> {
     centreEditSaving.value = false
   }
 }
+
+/* ---- Inline branch detail edit (zone/area branches table) ---- */
+const showBranchEdit = ref(false)
+const branchEditSaving = ref(false)
+const branchEditError = ref('')
+const branchEditTarget = ref<HierarchyProfile['branchesDetails'][number] | null>(null)
+const branchEditName = ref('')
+const branchEditPastor = ref('')
+const branchEditActing = ref(false)
+const branchEditType = ref('full_fledged')
+const branchEditLabel = ref('')
+const branchEditAddress = ref('')
+const branchEditCity = ref('')
+const branchEditState = ref('')
+const branchEditPhone = ref('')
+const branchEditEmail = ref('')
+const branchEditYear = ref<number | null>(null)
+const {
+  personOptions: branchPastorOptions,
+  personPending: branchPastorPending,
+  onPersonSearch: onBranchPastorSearch,
+} = usePersonSearch()
+const branchPastorItems = computed(() =>
+  mergeCentrePerson(
+    branchPastorOptions.value,
+    branchEditTarget.value?.pastorId ?? null,
+    branchEditTarget.value?.pastorName ?? null,
+  ),
+)
+const branchTypeOptions = [
+  { label: 'FFC — Full-fledged church', value: 'full_fledged' },
+  { label: 'Semi-formed church', value: 'semi_formed' },
+  { label: 'AFWC — Worship centre', value: 'afwc' },
+  { label: 'Worship centre', value: 'worship_centre' },
+  { label: 'Satellite', value: 'satellite' },
+  { label: 'Other', value: 'other' },
+]
+const branchTypeLabelOptions = [
+  { label: 'None', value: '' },
+  { label: 'FFC', value: 'FFC' },
+  { label: 'AFWC', value: 'AFWC' },
+]
+function openBranchEdit(row: HierarchyProfile['branchesDetails'][number]): void {
+  branchEditTarget.value = row
+  branchEditName.value = row.name
+  branchEditPastor.value = row.pastorId ?? ''
+  branchEditActing.value = row.pastorActing === true
+  branchEditType.value = row.branchType || 'full_fledged'
+  branchEditLabel.value = row.typeLabelRaw ?? ''
+  branchEditAddress.value = row.address ?? ''
+  branchEditCity.value = row.city ?? ''
+  branchEditState.value = row.state ?? ''
+  branchEditPhone.value = row.phone ?? ''
+  branchEditEmail.value = row.email ?? ''
+  branchEditYear.value = row.yearFounded ?? null
+  branchEditError.value = ''
+  showBranchEdit.value = true
+}
+async function saveBranchEdit(): Promise<void> {
+  const branch = branchEditTarget.value
+  if (!branch) return
+  branchEditSaving.value = true
+  branchEditError.value = ''
+  try {
+    await api.patch(`/api/branches/${branch.id}`, {
+      name: branchEditName.value.trim(),
+      pastor: branchEditPastor.value || null,
+      pastor_acting: branchEditPastor.value ? branchEditActing.value : false,
+      branch_type: branchEditType.value,
+      type_label: branchEditLabel.value || null,
+      address: branchEditAddress.value.trim() || null,
+      city: branchEditCity.value.trim() || null,
+      state: branchEditState.value.trim() || null,
+      phone: branchEditPhone.value.trim() || null,
+      email: branchEditEmail.value.trim() || null,
+      year_founded:
+        branchEditYear.value == null || Number.isNaN(Number(branchEditYear.value))
+          ? null
+          : Number(branchEditYear.value),
+    })
+    showBranchEdit.value = false
+    await refreshProfile()
+  } catch (cause) {
+    branchEditError.value =
+      cause instanceof Error ? cause.message : 'Could not update the branch details'
+  } finally {
+    branchEditSaving.value = false
+  }
+}
+
+const branchTotals = computed(() => {
+  const quarters = [0, 0, 0, 0]
+  const compareQuarters = [0, 0, 0, 0]
+  let newcomers = 0
+  let compareNewcomers = 0
+  for (const row of profile.value?.branchesDetails ?? []) {
+    row.quarters.forEach((value, index) => {
+      quarters[index] = (quarters[index] ?? 0) + Number(value ?? 0)
+    })
+    ;(row.compareQuarters ?? []).forEach((value, index) => {
+      compareQuarters[index] = (compareQuarters[index] ?? 0) + Number(value ?? 0)
+    })
+    newcomers += Number(row.newcomers ?? 0)
+    compareNewcomers += Number(row.compareNewcomers ?? 0)
+  }
+  return { quarters, compareQuarters, newcomers, compareNewcomers }
+})
+const blessingBranchTotals = computed(() => {
+  const totals = {
+    salvation: 0,
+    sanctification: 0,
+    baptismHolyGhost: 0,
+    reanointing: 0,
+    healing: 0,
+    other: 0,
+    total: 0,
+    compareTotal: 0,
+  }
+  for (const row of profile.value?.blessings.perBranch ?? []) {
+    totals.salvation += Number(row.salvation ?? 0)
+    totals.sanctification += Number(row.sanctification ?? 0)
+    totals.baptismHolyGhost += Number(row.baptismHolyGhost ?? 0)
+    totals.reanointing += Number(row.reanointing ?? 0)
+    totals.healing += Number(row.healing ?? 0)
+    totals.other += Number(row.other ?? 0)
+    totals.total += Number(row.total ?? 0)
+    totals.compareTotal += Number(row.compareTotal ?? 0)
+  }
+  return totals
+})
+const workerBranchTotals = computed(() => {
+  const totals = {
+    ministers: 0,
+    teachers: 0,
+    ushers: 0,
+    choristers: 0,
+    altarWorkers: 0,
+    pastors: 0,
+    total: 0,
+  }
+  for (const row of profile.value?.workers.perBranch ?? []) {
+    totals.ministers += Number(row.ministers ?? 0)
+    totals.teachers += Number(row.teachers ?? 0)
+    totals.ushers += Number(row.ushers ?? 0)
+    totals.choristers += Number(row.choristers ?? 0)
+    totals.altarWorkers += Number(row.altarWorkers ?? 0)
+    totals.pastors += Number(row.pastors ?? 0)
+    totals.total += Number(row.total ?? 0)
+  }
+  return totals
+})
+const outreachBranchTotals = computed(() => {
+  const totals = { primary: 0, secondary: 0, other: 0, total: 0 }
+  for (const row of profile.value?.outreach.perBranch ?? []) {
+    totals.primary += Number(row.primary ?? 0)
+    totals.secondary += Number(row.secondary ?? 0)
+    totals.other += Number(row.other ?? 0)
+    totals.total += Number(row.total ?? 0)
+  }
+  return totals
+})
+const eventBranchTotals = computed(() => {
+  const totals = {
+    count: 0,
+    upcoming: 0,
+    recent: 0,
+    expensesTotal: 0,
+    compareCount: 0,
+  }
+  for (const row of profile.value?.events.perBranch ?? []) {
+    totals.count += Number(row.count ?? 0)
+    totals.upcoming += Number(row.upcoming ?? 0)
+    totals.recent += Number(row.recent ?? 0)
+    totals.expensesTotal += Number(row.expensesTotal ?? 0)
+    totals.compareCount += Number(row.compareCount ?? 0)
+  }
+  return totals
+})
+const financeBranchTotals = computed(() => {
+  let income = 0
+  let compareIncome = 0
+  for (const row of profile.value?.finance.perBranch ?? []) {
+    income += Number(row.income ?? 0)
+    compareIncome += Number(row.compareIncome ?? 0)
+  }
+  return { income, compareIncome }
+})
 </script>
 
 <template>
@@ -1340,12 +1528,20 @@ async function saveCentreEdit(): Promise<void> {
             Overview
           </h3>
           <dl class="space-y-1 text-sm">
-            <div v-if="profile.kind !== 'branch'" class="flex justify-between gap-2">
+            <div class="flex justify-between gap-2">
               <dt class="text-gray-500">Branches</dt>
               <dd class="font-semibold">{{ formatInt(profile.overview.branches) }}</dd>
             </div>
-            <div v-if="profile.kind !== 'branch'" class="flex justify-between gap-2">
-              <dt class="text-gray-500">Worship centres</dt>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">FFC (full-fledged)</dt>
+              <dd class="font-semibold">{{ formatInt(profile.overview.fullyFormed) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Semi-formed churches</dt>
+              <dd class="font-semibold">{{ formatInt(profile.overview.semiFormed) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-gray-500">Worship centres (AFWC)</dt>
               <dd class="font-semibold">
                 {{ formatInt(profile.overview.worshipCentres) }}
               </dd>
@@ -1371,6 +1567,15 @@ async function saveCentreEdit(): Promise<void> {
             <div class="flex justify-between gap-2">
               <dt class="text-gray-500">Newcomers {{ profile.year }}</dt>
               <dd class="font-semibold">{{ formatInt(profile.overview.newcomers) }}</dd>
+            </div>
+            <div
+              v-if="profile.compare && profile.overview.compareNewcomers !== null"
+              class="flex justify-between gap-2"
+            >
+              <dt class="text-gray-500">Newcomers {{ profile.compare.year }}</dt>
+              <dd class="font-semibold">
+                {{ formatInt(profile.overview.compareNewcomers ?? 0) }}
+              </dd>
             </div>
           </dl>
         </section>
@@ -1489,6 +1694,15 @@ async function saveCentreEdit(): Promise<void> {
               <dt>Total blessings recorded</dt>
               <dd>{{ formatInt(profile.blessings.total) }}</dd>
             </div>
+            <div
+              v-if="profile.compare && profile.blessings.compareTotal !== null"
+              class="flex justify-between gap-2 text-xs text-gray-500"
+            >
+              <dt>{{ profile.compare.year }} total blessings</dt>
+              <dd class="tabular-nums">
+                {{ formatInt(profile.blessings.compareTotal ?? 0) }}
+              </dd>
+            </div>
           </dl>
         </section>
 
@@ -1586,6 +1800,19 @@ async function saveCentreEdit(): Promise<void> {
                     ? '—'
                     : formatMoney(profile.finance.incomeTotal)
                 }}
+              </dd>
+            </div>
+            <div
+              v-if="
+                profile.compare &&
+                profile.finance.compareIncomeTotal !== null &&
+                profile.finance.compareIncomeTotal !== undefined
+              "
+              class="flex justify-between gap-2 text-xs text-gray-500"
+            >
+              <dt>Total {{ profile.compare.year }}</dt>
+              <dd class="tabular-nums">
+                {{ formatMoney(profile.finance.compareIncomeTotal ?? 0) }}
               </dd>
             </div>
             <div
@@ -1691,6 +1918,15 @@ async function saveCentreEdit(): Promise<void> {
                   {{ profile.compare ? `vs ${profile.compare.year}` : 'Growth' }}
                 </th>
                 <th class="px-3 py-2 text-center font-semibold">Newcomers</th>
+                <th
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center font-semibold text-afc-gold-300"
+                >
+                  Newcomers {{ profile.compare.year }}
+                </th>
+                <th v-if="canEditBranches" class="px-3 py-2 font-semibold print:hidden">
+                  Edit
+                </th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -1734,6 +1970,54 @@ async function saveCentreEdit(): Promise<void> {
                 <td class="px-3 py-2 text-center tabular-nums">
                   {{ formatInt(row.newcomers) }}
                 </td>
+                <td
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                >
+                  {{ formatInt(row.compareNewcomers ?? 0) }}
+                </td>
+                <td v-if="canEditBranches" class="px-3 py-2 print:hidden">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    @click="openBranchEdit(row)"
+                  />
+                </td>
+              </tr>
+              <tr class="bg-gray-50 font-semibold dark:bg-gray-900">
+                <td class="px-3 py-2">Total</td>
+                <td class="px-3 py-2">—</td>
+                <td class="px-3 py-2">—</td>
+                <td
+                  v-for="(q, i) in branchTotals.quarters"
+                  :key="`total-q-${i}`"
+                  class="px-2 py-2 text-center tabular-nums"
+                >
+                  {{ formatInt(q) }}
+                </td>
+                <template v-if="profile.compare">
+                  <td
+                    v-for="(q, i) in branchTotals.compareQuarters"
+                    :key="`total-cmp-${i}`"
+                    class="px-2 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                  >
+                    {{ formatInt(q) }}
+                  </td>
+                </template>
+                <td class="px-2 py-2 text-center">—</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ formatInt(branchTotals.newcomers) }}
+                </td>
+                <td
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                >
+                  {{ formatInt(branchTotals.compareNewcomers) }}
+                </td>
+                <td v-if="canEditBranches" class="px-3 py-2 print:hidden" />
               </tr>
             </tbody>
           </table>
@@ -1847,16 +2131,81 @@ async function saveCentreEdit(): Promise<void> {
                   {{ row.total }}
                 </td>
               </tr>
+              <tr class="bg-gray-50 font-semibold dark:bg-gray-900">
+                <td class="px-3 py-2">Total</td>
+                <td class="px-3 py-2">—</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ outreachBranchTotals.primary }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ outreachBranchTotals.secondary }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ outreachBranchTotals.other }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ outreachBranchTotals.total }}
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
       </section>
 
-      <!-- Workers per branch -->
+      <!-- Outreach per branch -->
       <section
-        v-if="profile.kind !== 'branch' && profile.workers.perBranch.length > 0"
+        v-if="profile.outreach.perBranch.length > 0"
         class="mt-8"
+        data-testid="outreach-by-branch"
       >
+        <h3
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
+        >
+          Outreach by branch
+        </h3>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
+                <th class="px-3 py-2 font-semibold">Branch</th>
+                <th class="px-3 py-2 text-center font-semibold">Primary</th>
+                <th class="px-3 py-2 text-center font-semibold">Secondary</th>
+                <th class="px-3 py-2 text-center font-semibold">Other</th>
+                <th class="px-3 py-2 text-center font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in profile.outreach.perBranch" :key="row.branch">
+                <td class="px-3 py-2 font-medium">{{ row.branch }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.primary }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.secondary }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.other }}</td>
+                <td class="px-3 py-2 text-center font-semibold tabular-nums">
+                  {{ row.total }}
+                </td>
+              </tr>
+              <tr class="bg-gray-50 font-semibold dark:bg-gray-900">
+                <td class="px-3 py-2">Total</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ outreachBranchTotals.primary }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ outreachBranchTotals.secondary }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ outreachBranchTotals.other }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ outreachBranchTotals.total }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Workers per branch (default reporting table for every profile) -->
+      <section v-if="profile.workers.perBranch.length > 0" class="mt-8">
         <h3
           class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
         >
@@ -1872,6 +2221,7 @@ async function saveCentreEdit(): Promise<void> {
                 <th class="px-3 py-2 text-center font-semibold">Ush</th>
                 <th class="px-3 py-2 text-center font-semibold">Schr</th>
                 <th class="px-3 py-2 text-center font-semibold">Alt</th>
+                <th class="px-3 py-2 text-center font-semibold">Pastors</th>
                 <th class="px-3 py-2 text-center font-semibold">Total</th>
               </tr>
             </thead>
@@ -1883,8 +2233,33 @@ async function saveCentreEdit(): Promise<void> {
                 <td class="px-3 py-2 text-center tabular-nums">{{ row.ushers }}</td>
                 <td class="px-3 py-2 text-center tabular-nums">{{ row.choristers }}</td>
                 <td class="px-3 py-2 text-center tabular-nums">{{ row.altarWorkers }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.pastors }}</td>
                 <td class="px-3 py-2 text-center font-semibold tabular-nums">
                   {{ row.total }}
+                </td>
+              </tr>
+              <tr class="bg-gray-50 font-semibold dark:bg-gray-900">
+                <td class="px-3 py-2">Total</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ workerBranchTotals.ministers }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ workerBranchTotals.teachers }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ workerBranchTotals.ushers }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ workerBranchTotals.choristers }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ workerBranchTotals.altarWorkers }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ workerBranchTotals.pastors }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ workerBranchTotals.total }}
                 </td>
               </tr>
             </tbody>
@@ -1893,10 +2268,7 @@ async function saveCentreEdit(): Promise<void> {
       </section>
 
       <!-- Blessings per branch -->
-      <section
-        v-if="profile.kind !== 'branch' && profile.blessings.perBranch.length > 0"
-        class="mt-8"
-      >
+      <section v-if="profile.blessings.perBranch.length > 0" class="mt-8">
         <h3
           class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
         >
@@ -1914,6 +2286,12 @@ async function saveCentreEdit(): Promise<void> {
                 <th class="px-3 py-2 text-center font-semibold">Heal.</th>
                 <th class="px-3 py-2 text-center font-semibold">Oth.</th>
                 <th class="px-3 py-2 text-center font-semibold">Total</th>
+                <th
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center font-semibold text-afc-gold-300"
+                >
+                  {{ profile.compare.year }} total
+                </th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -1931,6 +2309,184 @@ async function saveCentreEdit(): Promise<void> {
                 <td class="px-3 py-2 text-center tabular-nums">{{ row.other }}</td>
                 <td class="px-3 py-2 text-center font-semibold tabular-nums">
                   {{ formatInt(row.total) }}
+                </td>
+                <td
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                >
+                  {{ formatInt(row.compareTotal ?? 0) }}
+                </td>
+              </tr>
+              <tr class="bg-gray-50 font-semibold dark:bg-gray-900">
+                <td class="px-3 py-2">Total</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ blessingBranchTotals.salvation }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ blessingBranchTotals.sanctification }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ blessingBranchTotals.baptismHolyGhost }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ blessingBranchTotals.reanointing }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ blessingBranchTotals.healing }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ blessingBranchTotals.other }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ formatInt(blessingBranchTotals.total) }}
+                </td>
+                <td
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                >
+                  {{ formatInt(blessingBranchTotals.compareTotal) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Events per branch -->
+      <section
+        v-if="profile.events.visible && profile.events.perBranch.length > 0"
+        class="mt-8"
+        data-testid="events-by-branch"
+      >
+        <h3
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
+        >
+          Events by branch
+        </h3>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
+                <th class="px-3 py-2 font-semibold">Branch</th>
+                <th class="px-3 py-2 text-center font-semibold">
+                  Events {{ profile.year }}
+                </th>
+                <th class="px-3 py-2 text-center font-semibold">Upcoming</th>
+                <th class="px-3 py-2 text-center font-semibold">Recent</th>
+                <th
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center font-semibold text-afc-gold-300"
+                >
+                  {{ profile.compare.year }} events
+                </th>
+                <th
+                  v-if="canExpenses && profile.events.expensesTotal !== null"
+                  class="px-3 py-2 text-center font-semibold"
+                >
+                  Expenses {{ profile.year }}
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in profile.events.perBranch" :key="row.branch">
+                <td class="px-3 py-2 font-medium">{{ row.branch }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.count }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.upcoming }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">{{ row.recent }}</td>
+                <td
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                >
+                  {{ row.compareCount ?? 0 }}
+                </td>
+                <td
+                  v-if="canExpenses && profile.events.expensesTotal !== null"
+                  class="px-3 py-2 text-center tabular-nums"
+                >
+                  {{ formatMoney(row.expensesTotal ?? 0) }}
+                </td>
+              </tr>
+              <tr class="bg-gray-50 font-semibold dark:bg-gray-900">
+                <td class="px-3 py-2">Total</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ eventBranchTotals.count }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ eventBranchTotals.upcoming }}
+                </td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ eventBranchTotals.recent }}
+                </td>
+                <td
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                >
+                  {{ eventBranchTotals.compareCount }}
+                </td>
+                <td
+                  v-if="canExpenses && profile.events.expensesTotal !== null"
+                  class="px-3 py-2 text-center tabular-nums"
+                >
+                  {{ formatMoney(eventBranchTotals.expensesTotal) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tithe & offering per branch -->
+      <section
+        v-if="
+          canFinance && profile.finance.visible && profile.finance.perBranch.length > 0
+        "
+        class="mt-8"
+        data-testid="finance-by-branch"
+      >
+        <h3
+          class="mb-3 border-b-2 border-afc-gold-400 pb-2 text-sm font-bold uppercase tracking-wide text-afc-800 dark:text-afc-100"
+        >
+          Tithe &amp; offering by branch ({{ profile.year }})
+        </h3>
+        <div class="overflow-x-auto rounded-lg border">
+          <table class="min-w-full text-sm">
+            <thead class="bg-afc-800 dark:bg-afc-900">
+              <tr class="text-left text-xs uppercase tracking-wide text-white">
+                <th class="px-3 py-2 font-semibold">Branch</th>
+                <th class="px-3 py-2 text-center font-semibold">
+                  Income {{ profile.year }}
+                </th>
+                <th
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center font-semibold text-afc-gold-300"
+                >
+                  Income {{ profile.compare.year }}
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr v-for="row in profile.finance.perBranch" :key="row.branch">
+                <td class="px-3 py-2 font-medium">{{ row.branch }}</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ formatMoney(row.income) }}
+                </td>
+                <td
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                >
+                  {{ formatMoney(row.compareIncome ?? 0) }}
+                </td>
+              </tr>
+              <tr class="bg-gray-50 font-semibold dark:bg-gray-900">
+                <td class="px-3 py-2">Total</td>
+                <td class="px-3 py-2 text-center tabular-nums">
+                  {{ formatMoney(financeBranchTotals.income) }}
+                </td>
+                <td
+                  v-if="profile.compare"
+                  class="px-3 py-2 text-center tabular-nums text-gray-500 dark:text-gray-400"
+                >
+                  {{ formatMoney(financeBranchTotals.compareIncome) }}
                 </td>
               </tr>
             </tbody>
@@ -2387,6 +2943,94 @@ async function saveCentreEdit(): Promise<void> {
               variant="ghost"
               label="Close"
               @click="showManageRoles = false"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <UModal
+        v-model:open="showBranchEdit"
+        :title="`Edit ${branchEditTarget?.name ?? 'branch'}`"
+        :dismissible="false"
+      >
+        <template #body>
+          <UAlert
+            v-if="branchEditError"
+            class="mb-3"
+            color="error"
+            variant="subtle"
+            title="Could not update the branch details"
+            :description="branchEditError"
+          />
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Branch name" class="sm:col-span-2">
+              <UInput v-model="branchEditName" class="w-full" />
+            </UFormField>
+            <UFormField label="Branch pastor" class="sm:col-span-2">
+              <EntitySelect
+                v-model="branchEditPastor"
+                :items="branchPastorItems"
+                server-search
+                :loading="branchPastorPending"
+                placeholder="Search person…"
+                class="w-full"
+                @update:search-term="onBranchPastorSearch"
+              />
+            </UFormField>
+            <UCheckbox
+              v-model="branchEditActing"
+              class="sm:col-span-2"
+              label="Acting in this office (temporary holder)"
+            />
+            <UFormField label="Branch type">
+              <USelect
+                v-model="branchEditType"
+                :items="branchTypeOptions"
+                class="w-full"
+                aria-label="Branch type"
+              />
+            </UFormField>
+            <UFormField label="Type label">
+              <USelect
+                v-model="branchEditLabel"
+                :items="branchTypeLabelOptions"
+                class="w-full"
+                aria-label="Type label"
+              />
+            </UFormField>
+            <UFormField label="Year founded">
+              <UInput v-model.number="branchEditYear" type="number" class="w-full" />
+            </UFormField>
+            <UFormField label="Phone">
+              <UInput v-model="branchEditPhone" class="w-full" />
+            </UFormField>
+            <UFormField label="Email">
+              <UInput v-model="branchEditEmail" class="w-full" />
+            </UFormField>
+            <UFormField label="State">
+              <UInput v-model="branchEditState" class="w-full" />
+            </UFormField>
+            <UFormField label="City">
+              <UInput v-model="branchEditCity" class="w-full" />
+            </UFormField>
+            <UFormField label="Address" class="sm:col-span-2">
+              <UTextarea v-model="branchEditAddress" :rows="2" class="w-full" />
+            </UFormField>
+          </div>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showBranchEdit = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save branch"
+              :loading="branchEditSaving"
+              @click="saveBranchEdit"
             />
           </div>
         </template>

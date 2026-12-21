@@ -51,12 +51,14 @@ const MATRIX: Readonly<
 > = {
   [COLLECTIONS.branches]: {
     super_admin: [ALL, 'all'],
-    area_admin: [R, 'all'],
+    // Area/zone teams maintain branch details inline from the hierarchy
+    // profile (same edit posture as conference centres/BSCs).
+    area_admin: [ALL, 'all'],
     branch_admin: [R, 'own_branch'],
     department_leader: [R, 'assigned_branches'],
     volunteer: [R, 'own_branch', 'own, minimal'],
     none: [NONE, 'none'],
-    zone_admin: [R, 'own_zone'],
+    zone_admin: [CRU, 'own_zone'],
     registration_assistant: [R, 'all', 'event/registration context only'],
     registration_desk: [R, 'all', 'check-in desk branch labels'],
   },
@@ -1248,8 +1250,8 @@ const FIELD_RESTRICTIONS: Readonly<
   // lives in the Directus policy; this table only hides whole fields by role.
   [COLLECTIONS.branchFinancialRecords]: {
     fields: ['income', 'intervention', 'faith_city'],
-    roles: ['super_admin', 'area_admin', 'branch_admin'],
-    note: 'amounts: branch admin (own records only, enforced by policy), area+, finance lead (not a staff_role; excluded)',
+    roles: ['super_admin', 'area_admin', 'zone_admin', 'branch_admin'],
+    note: 'amounts: branch admin (own records only, enforced by policy), zone admin (own zone, profile/finance reads), area+, finance lead (not a staff_role; excluded)',
   },
   // AFC-801: expense amounts + notes hide from non-finance roles, same as
   // finance amounts. No finance-amount role exists outside this list

@@ -11,6 +11,7 @@ import type { TelegramMiniAccess } from './telegram-mini-access'
  * client, so a tile a role cannot use is never rendered or reachable.
  */
 export type MiniTabKey =
+  | 'profile'
   | 'attendance'
   | 'sunday_school'
   | 'youth'
@@ -54,6 +55,22 @@ export interface MiniSection {
 }
 
 export const MINI_SECTION_DEFS: readonly MiniSectionDef[] = [
+  {
+    key: 'profile',
+    label: 'Profile',
+    description: 'Branch, zone and area progress profile',
+    icon: 'i-lucide-landmark',
+    tiles: [
+      {
+        key: 'profile',
+        label: 'My profile',
+        description: 'View the branch, zone or area progress report',
+        icon: 'i-lucide-landmark',
+        tab: 'profile',
+        allowed: (access) => access.canViewProfile,
+      },
+    ],
+  },
   {
     key: 'youth',
     label: 'Youth',
