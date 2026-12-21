@@ -113,6 +113,10 @@ export interface TelegramMiniAccess {
   canAdvanceNewcomerJourney: boolean
   /** Badge scanner check-in in Telegram (registration update + event read). */
   canScanBadges: boolean
+  /** Directus staff-role path to the badge scanner. */
+  staffScanBadges: boolean
+  /** Events where this person is a writable event-organiser collaborator. */
+  organiserRegistrationEventIds: string[]
   /** Branch/zone/area progress profile in Telegram. */
   canViewProfile: boolean
   canViewAttendanceOverview: boolean
@@ -205,6 +209,50 @@ export async function resolveTelegramMiniAccess(
       })
     : (['none'] as StaffRole[])
   const role = (roles[0] ?? 'none') as StaffRole
+
+  // Event organisers are people, not Directus staff roles. A linked Telegram
+  // chat + a writable `registration` collaborator area grants badge scanning
+  // for those events even when the portal account has staff_role 'none'.
+  const organiserIdentityIds = new Set<string>()
+  if (recipient.personId) organiserIdentityIds.add(String(recipient.personId))
+  if (userRow?.id) organiserIdentityIds.add(String(userRow.id))
+  if (userRow?.person) organiserIdentityIds.add(String(userRow.person))
+  if (userRow?.member_person) organiserIdentityIds.add(String(userRow.member_person))
+  const organiserRegistrationEventIds: string[] = []
+  if (organiserIdentityIds.size > 0) {
+    const collaboratorRows = await directusFetch<{
+      data: Array<{
+        event?: string | null
+        areas?: unknown
+        read_only_areas?: unknown
+      }>
+    }>(event, '/items/event_collaborators', {
+      accessToken: token,
+      query: {
+        filter: { person: { _in: [...organiserIdentityIds] } },
+        fields: 'event,areas,read_only_areas',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{
+        event?: string | null
+        areas?: unknown
+        read_only_areas?: unknown
+      }>,
+    }))
+    const eventIds = new Set<string>()
+    for (const row of collaboratorRows.data ?? []) {
+      if (!row.event) continue
+      const areas = Array.isArray(row.areas) ? row.areas.map(String) : []
+      const readOnly = Array.isArray(row.read_only_areas)
+        ? row.read_only_areas.map(String)
+        : []
+      if (areas.includes('registration') && !readOnly.includes('registration')) {
+        eventIds.add(String(row.event))
+      }
+    }
+    organiserRegistrationEventIds.push(...eventIds)
+  }
 
   const customGrants: Grant[] = []
   const overrides: RoleOverride[] = []
@@ -474,16 +522,24 @@ export async function resolveTelegramMiniAccess(
     can(scope, 'visitors', 'update')
   // Badge scanning needs the registration-update grant plus the desk's raw
   // events-read prerequisite; hiding the Events menu group must not silently
-  // disable the Registration Desk's scanner.
-  const canScanBadges =
+  // disable the Registration Desk's scanner. Event organisers with writable
+  // registration access can scan their assigned events without a staff role.
+  const staffScanBadges =
     can(scope, 'event_registrations', 'update') &&
     canIgnoringSections(scope, 'events', 'read')
+  const canScanBadges = staffScanBadges || organiserRegistrationEventIds.length > 0
   const canViewProfile =
     canSection(scope, 'profile') && Boolean(profileUnit && profileUnits.length > 0)
   const canViewAttendanceOverview = canSubmitAttendance || canViewProfile
   const canViewEventsOverview = can(scope, 'events', 'read')
   const canViewReportsOverview = can(scope, 'youth_profiles', 'read')
-  const roleLabel = roles.length > 0 ? roles.join(', ') : 'none'
+  const roleLabel =
+    organiserRegistrationEventIds.length > 0 &&
+    roles.every((entry) => String(entry) === 'none')
+      ? 'event organiser'
+      : roles.length > 0
+        ? roles.join(', ')
+        : 'none'
   return {
     recipient: {
       chatId: recipient.chatId,
@@ -511,6 +567,8 @@ export async function resolveTelegramMiniAccess(
     canLogNewcomerFollowUp,
     canAdvanceNewcomerJourney,
     canScanBadges,
+    staffScanBadges,
+    organiserRegistrationEventIds,
     canViewProfile,
     canViewAttendanceOverview,
     canViewEventsOverview,

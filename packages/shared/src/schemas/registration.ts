@@ -39,7 +39,14 @@ export const registrationFormSchema = z
     event: z.string().trim().min(1, 'An event is required').max(64),
     registrant_first_name: z.string().trim().min(1, 'First name is required').max(120),
     registrant_last_name: z.string().trim().min(1, 'Last name is required').max(120),
-    email: emailSchema,
+    email: z
+      .string()
+      .trim()
+      .refine((value) => value === '' || emailSchema.safeParse(value).success, {
+        message: 'Enter a valid email address',
+      })
+      .nullish()
+      .transform((value) => (value && value.trim() !== '' ? value.trim() : null)),
     phone: z
       .string()
       .trim()

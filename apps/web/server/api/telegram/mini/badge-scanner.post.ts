@@ -113,24 +113,34 @@ export default defineEventHandler(async (event) => {
       data: { code: 'event_not_found' },
     })
   }
-  if (!access.roles.some((role) => canAccessPrivateEvent(role, eventRow))) {
+  const organiserAssigned = access.organiserRegistrationEventIds.includes(form.event)
+  if (!access.staffScanBadges && !organiserAssigned) {
     throw createError({
       statusCode: 403,
-      statusMessage: 'This private event is restricted to selected roles',
-      data: { code: 'event_private_forbidden' },
+      statusMessage: 'You are not a registration organiser for this event',
+      data: { code: 'organiser_area_forbidden' },
     })
   }
-  const branchId = eventRow.branch ? String(eventRow.branch) : null
-  if (
-    !access.allBranches &&
-    branchId !== null &&
-    !access.scope.branchIds.includes(branchId)
-  ) {
-    throw createError({
-      statusCode: 403,
-      statusMessage: 'That event is outside your branch scope',
-      data: { code: 'branch_out_of_scope' },
-    })
+  if (!organiserAssigned) {
+    if (!access.roles.some((role) => canAccessPrivateEvent(role, eventRow))) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'This private event is restricted to selected roles',
+        data: { code: 'event_private_forbidden' },
+      })
+    }
+    const branchId = eventRow.branch ? String(eventRow.branch) : null
+    if (
+      !access.allBranches &&
+      branchId !== null &&
+      !access.scope.branchIds.includes(branchId)
+    ) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'That event is outside your branch scope',
+        data: { code: 'branch_out_of_scope' },
+      })
+    }
   }
   if (!['published', 'closed'].includes(String(eventRow.status ?? ''))) {
     throw createError({

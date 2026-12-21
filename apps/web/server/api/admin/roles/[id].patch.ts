@@ -1,5 +1,9 @@
 import { requireArea } from '../../../utils/admin-guard'
-import { forgetRoleGrantCaches, isProtectedRole } from '../../../utils/custom-grants'
+import {
+  forgetRoleGrantCaches,
+  isProtectedRole,
+  overrideRoleKeys,
+} from '../../../utils/custom-grants'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 
@@ -101,14 +105,18 @@ export default defineEventHandler(async (event) => {
     '/items/role_grant_overrides',
     {
       accessToken: adminToken,
-      query: { filter: { role: { _eq: oldName } }, fields: 'id', limit: -1 },
+      query: {
+        filter: { role_key: { _in: overrideRoleKeys(oldName) } },
+        fields: 'id',
+        limit: -1,
+      },
     },
   ).catch(() => ({ data: [] }))
   for (const row of overrides.data ?? []) {
     await directusFetch(event, `/items/role_grant_overrides/${row.id}`, {
       accessToken: adminToken,
       method: 'PATCH',
-      body: { role: name },
+      body: { role_key: name },
     }).catch(() => null)
   }
   forgetRoleGrantCaches(oldName)

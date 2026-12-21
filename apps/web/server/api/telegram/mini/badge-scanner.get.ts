@@ -76,14 +76,18 @@ export default defineEventHandler(async (event) => {
   const selectedEvent =
     typeof query.event === 'string' && query.event.trim() !== '' ? query.event.trim() : ''
 
+  const organiserEventIds = access.organiserRegistrationEventIds
+  const organiserEventSet = new Set(organiserEventIds)
+  const scopeFilter = access.staffScanBadges ? eventScopeFilter(access.scope) : null
+  const scannerScopeFilter =
+    scopeFilter && organiserEventIds.length > 0
+      ? { _or: [scopeFilter, { id: { _in: organiserEventIds } }] }
+      : (scopeFilter ?? { id: { _in: organiserEventIds } })
   const eventRows = await directusFetch<{ data: EventRow[] }>(event, '/items/events', {
     accessToken: token,
     query: {
       filter: {
-        _and: [
-          eventScopeFilter(access.scope),
-          { status: { _in: ['published', 'closed'] } },
-        ],
+        _and: [scannerScopeFilter, { status: { _in: ['published', 'closed'] } }],
       },
       fields: EVENT_FIELDS,
       sort: ['-start_at'],
@@ -92,8 +96,10 @@ export default defineEventHandler(async (event) => {
   })
     .then((res) => res.data ?? [])
     .catch(() => [] as EventRow[])
-  const visibleEvents = eventRows.filter((row) =>
-    access.roles.some((role) => canAccessPrivateEvent(role, row)),
+  const visibleEvents = eventRows.filter(
+    (row) =>
+      organiserEventSet.has(String(row.id)) ||
+      access.roles.some((role) => canAccessPrivateEvent(role, row)),
   )
   const branchIds = [
     ...new Set(

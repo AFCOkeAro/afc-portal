@@ -17,11 +17,13 @@ const props = defineProps<{
   branches: BranchSummary[]
   eventBranch?: string | null
   medicalVisible: boolean
+  canCheckIn?: boolean
+  isResidential?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
-  saved: []
+  saved: [message?: string]
 }>()
 
 const api = useApi()
@@ -59,6 +61,8 @@ function empty() {
     allergies: '',
     emergency_contact_name: '',
     emergency_contact_phone: '',
+    check_in_now: false,
+    accommodation_needed: false,
   }
 }
 
@@ -120,8 +124,30 @@ async function submit(): Promise<void> {
 
   saving.value = true
   try {
-    await api.post(`/api/events/${props.eventId}/registrations`, parsed.data)
-    emit('saved')
+    const created = (await api.post(
+      `/api/events/${props.eventId}/registrations`,
+      parsed.data,
+    )) as { data: { id?: string; ticket_code?: string | null } }
+    let notice = `${form.registrant_first_name.trim()} registered${
+      created.data?.ticket_code ? ` — ticket ${created.data.ticket_code}` : ''
+    }.`
+    if (form.check_in_now && props.canCheckIn && created.data?.id) {
+      try {
+        await api.post(`/api/events/${props.eventId}/check-in`, {
+          registration_id: created.data.id,
+          accommodation_needed: form.accommodation_needed === true,
+        })
+        await api.post(`/api/events/${props.eventId}/print-jobs`, {
+          registration_id: created.data.id,
+        })
+        notice = `${form.registrant_first_name.trim()} registered, checked in and badge queued.`
+      } catch (cause) {
+        const reason =
+          (cause as { message?: string }).message ?? 'check-in or badge queue failed'
+        notice = `${form.registrant_first_name.trim()} registered, but ${reason}. Use Check in on the registration list.`
+      }
+    }
+    emit('saved', notice)
     close()
   } catch (cause) {
     const error = cause as { message?: string; fields?: Record<string, string> }
@@ -138,7 +164,7 @@ async function submit(): Promise<void> {
     :dismissible="false"
     :open="open"
     title="Register walk-in"
-    description="Phone and walk-in registrations are recorded by staff here; the ticket is assigned automatically."
+    description="Phone and walk-in registrations are recorded by staff here; email and phone are optional and the ticket is assigned automatically."
     @update:open="emit('update:open', $event)"
   >
     <template #body>
@@ -171,7 +197,7 @@ async function submit(): Promise<void> {
           <UFormField label="Phone" :error="fieldErrors.phone">
             <PhoneInput v-model="form.phone" name="phone" placeholder="803 123 4567" />
           </UFormField>
-          <UFormField label="Email" :error="fieldErrors.email">
+          <UFormField label="Email (optional)" :error="fieldErrors.email">
             <UInput v-model="form.email" type="email" class="w-full" />
           </UFormField>
         </div>
@@ -217,6 +243,26 @@ async function submit(): Promise<void> {
           <UFormField label="Guardian consent" :error="fieldErrors.guardian_consent">
             <UCheckbox v-model="form.guardian_consent" label="Guardian consents" />
           </UFormField>
+        </div>
+
+        <div
+          v-if="canCheckIn"
+          class="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <UCheckbox
+            v-model="form.check_in_now"
+            label="Check in now and queue badge print"
+          />
+          <UCheckbox
+            v-if="isResidential"
+            v-model="form.accommodation_needed"
+            class="mt-2"
+            label="Needs accommodation (room)"
+          />
+          <p class="mt-1 text-xs text-gray-500">
+            For onsite registration: marks them attended and sends the badge to the print
+            agent immediately. Room-needed badges wait until a room is allocated.
+          </p>
         </div>
 
         <template v-if="medicalVisible">

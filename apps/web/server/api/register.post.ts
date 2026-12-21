@@ -259,7 +259,9 @@ export default defineEventHandler(async (event) => {
   const membershipClaim = verifyMembershipToken(event, rawBody.membership_token)
   if (membershipClaim) {
     if (
-      form.email.trim().toLowerCase() !== membershipClaim.email ||
+      String(form.email ?? '')
+        .trim()
+        .toLowerCase() !== membershipClaim.email ||
       normalizePhoneDigits(form.phone) !== canonicalPhoneDigits(membershipClaim.phone)
     ) {
       throw createError({

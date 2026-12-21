@@ -3519,8 +3519,9 @@ async function deleteEvent(): Promise<void> {
   }
 }
 
-async function afterRegistrationSaved(): Promise<void> {
+async function afterRegistrationSaved(message?: string): Promise<void> {
   selectedRegs.value = new Set()
+  if (message) registrationActionMessage.value = message
   await Promise.all([refresh(), loadRollups()])
 }
 
@@ -10838,7 +10839,9 @@ watch(
         :branches="branches.data.value ?? []"
         :event-branch="event.branch"
         :medical-visible="medicalVisible"
-        @saved="afterRegistrationSaved()"
+        :can-check-in="canUpdateRegistrations"
+        :is-residential="Boolean(event.is_residential)"
+        @saved="afterRegistrationSaved($event)"
       />
       <RegistrationGroupModal
         v-model:open="showGroupForm"

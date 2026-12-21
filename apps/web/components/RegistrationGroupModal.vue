@@ -756,7 +756,10 @@ async function submit(): Promise<void> {
                   placeholder="803 123 4567"
                 />
               </UFormField>
-              <UFormField label="Email" :error="fieldErrors[`members.${index}.email`]">
+              <UFormField
+                label="Email (optional)"
+                :error="fieldErrors[`members.${index}.email`]"
+              >
                 <UInput v-model="member.email" type="email" class="w-full" />
               </UFormField>
             </div>

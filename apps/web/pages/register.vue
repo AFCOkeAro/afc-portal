@@ -333,10 +333,6 @@ function stepValid(next: number): boolean {
     stepError.value = 'Enter the first and last name to continue.'
     return false
   }
-  if (next === 4 && !form.email.trim()) {
-    stepError.value = 'Enter an email address to continue.'
-    return false
-  }
   if (
     next === 5 &&
     form.age_group === 'unknown' &&
@@ -630,7 +626,7 @@ async function postRegistration(
 
         <!-- Step 3: contact -->
         <div v-if="step === 3" class="grid gap-4 sm:grid-cols-2">
-          <UFormField label="Email" name="email" required :error="fieldErrors.email">
+          <UFormField label="Email (optional)" name="email" :error="fieldErrors.email">
             <UInput v-model="form.email" type="email" class="w-full" />
           </UFormField>
           <UFormField label="Phone" name="phone" :error="fieldErrors.phone">
