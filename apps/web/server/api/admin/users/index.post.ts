@@ -7,6 +7,7 @@ import {
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { sendAccountSetupLink } from '../../../utils/account-setup-link'
+import { isPublicServiceRole } from '../../../utils/custom-grants'
 
 /**
  * POST /api/admin/users — add a person with a permission level and coverage
@@ -99,6 +100,11 @@ export default defineEventHandler(async (event) => {
     invalid('A staff role is required', { staff_role: 'Required' })
   }
   const staffRoles = [...new Set(roleInput)]
+  if (staffRoles.some((roleKey) => isPublicServiceRole(roleKey))) {
+    invalid('Public portal service roles cannot be assigned to people', {
+      staff_role: 'Not allowed',
+    })
+  }
   const staffRole = String(primaryStaffRole(staffRoles))
   // AFC-1077: promoting to super_admin is a one-way door — it maps to the
   // Directus Administrator system role, which bypasses every Directus

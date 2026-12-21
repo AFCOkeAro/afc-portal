@@ -12,6 +12,7 @@ import { grantsForRole } from '@afc/shared/role-matrix'
 import { buildModules } from './admin-catalog'
 import {
   applyOverrides,
+  canonicalPortalRoles,
   customGrantsForRole,
   isBuiltInRole,
   overridesForRole,
@@ -113,7 +114,9 @@ export async function effectiveAccessForRoles(
   permissions: string[]
   sections: Record<string, boolean>
 }> {
-  const roles = rolesInput.filter((role) => role && role !== 'none')
+  const roles = canonicalPortalRoles(rolesInput.map(String)).filter(
+    (role) => role !== 'none',
+  )
   const merged = new Map<string, Grant>()
   const allOverrides: RoleOverride[] = []
   const customGrantsAll: Grant[] = []
@@ -229,10 +232,12 @@ export async function loadLinkedTelegramAccounts(
   for (const draft of drafts.values()) {
     const user = draft.user
     const roles = user
-      ? userStaffRoles({
-          staffRole: user.staff_role ?? 'none',
-          staffRoles: user.staff_roles ?? undefined,
-        }).map(String)
+      ? canonicalPortalRoles(
+          userStaffRoles({
+            staffRole: user.staff_role ?? 'none',
+            staffRoles: user.staff_roles ?? undefined,
+          }).map(String),
+        ).map(String)
       : ['none']
     const access = await effectiveAccessForRoles(event, roles)
     const meta = chatMeta.get(draft.chatId)

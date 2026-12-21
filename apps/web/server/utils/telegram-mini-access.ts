@@ -1,12 +1,18 @@
 import type { H3Event } from 'h3'
 import {
+  isMemberOnlyStaffRoles,
   resolvePrayerRoomTimes,
   userStaffRoles,
   type Grant,
   type StaffRole,
 } from '@afc/shared'
 import { directusFetch } from './directus'
-import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
+import {
+  canonicalPortalRoles,
+  customGrantsForRole,
+  overridesForRole,
+  type RoleOverride,
+} from './custom-grants'
 import { can, canIgnoringSections, canSection, type PortalScope } from './portal'
 import { telegramConfigFromRuntime } from './telegram'
 import { loadTelegramRecipients } from './telegram-recipients'
@@ -124,6 +130,8 @@ export interface TelegramMiniAccess {
   canViewReportsOverview: boolean
   profileUnit: MiniProfileUnit | null
   profileUnits: MiniProfileUnit[]
+  /** Linked person is the branch pastor / zone leader / area overseer. */
+  isPastorLeader: boolean
   /** Branch/zone/area pastor-leader or class-create grant. */
   canCreateSundaySchoolClass: boolean
   /** Pastor leader or staff class/people update grant for class enrolment. */
@@ -202,13 +210,15 @@ export async function resolveTelegramMiniAccess(
     }).catch(() => ({ data: [] as MiniUserRow[] }))
     userRow = users.data?.[0] ?? null
   }
-  const roles = userRow
+  const rawRoles = userRow
     ? userStaffRoles({
         staffRole: userRow.staff_role ?? 'none',
         staffRoles: userRow.staff_roles ?? undefined,
       })
     : (['none'] as StaffRole[])
+  const roles = canonicalPortalRoles(rawRoles.map(String))
   const role = (roles[0] ?? 'none') as StaffRole
+  const memberOnlyAccount = isMemberOnlyStaffRoles(roles.map(String))
 
   // Event organisers are people, not Directus staff roles. A linked Telegram
   // chat + a writable `registration` collaborator area grants badge scanning
@@ -485,7 +495,9 @@ export async function resolveTelegramMiniAccess(
       can(scope, 'events', 'update') ||
       canSubmitYouthReport)
   const canSubmitFeedback =
-    Boolean(recipient.personId || recipient.userId) && canSection(scope, 'events')
+    Boolean(recipient.personId || recipient.userId) &&
+    canSection(scope, 'events') &&
+    can(scope, 'event_feedback', 'create')
   const isPastorLeader = Boolean(
     recipient.personId &&
     (branchRows.data.some((row) => String(row.pastor ?? '') === recipient.personId) ||
@@ -530,7 +542,15 @@ export async function resolveTelegramMiniAccess(
   const canScanBadges = staffScanBadges || organiserRegistrationEventIds.length > 0
   const canViewProfile =
     canSection(scope, 'profile') && Boolean(profileUnit && profileUnits.length > 0)
-  const canViewAttendanceOverview = canSubmitAttendance || canViewProfile
+  const hasProfileGrant =
+    isPastorLeader ||
+    (!memberOnlyAccount &&
+      (can(scope, 'people', 'read') ||
+        can(scope, 'branches', 'read') ||
+        can(scope, 'attendance_sessions', 'read') ||
+        can(scope, 'attendance_sheets', 'read')))
+  const canAccessProfile = canViewProfile && hasProfileGrant
+  const canViewAttendanceOverview = canSubmitAttendance || canAccessProfile
   const canViewEventsOverview = can(scope, 'events', 'read')
   const canViewReportsOverview = can(scope, 'youth_profiles', 'read')
   const roleLabel =
@@ -569,12 +589,13 @@ export async function resolveTelegramMiniAccess(
     canScanBadges,
     staffScanBadges,
     organiserRegistrationEventIds,
-    canViewProfile,
+    canViewProfile: canAccessProfile,
     canViewAttendanceOverview,
     canViewEventsOverview,
     canViewReportsOverview,
     profileUnit,
     profileUnits,
+    isPastorLeader,
     canCreateSundaySchoolClass,
     canEnrolSundaySchool,
     canViewBscs,

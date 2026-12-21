@@ -3,7 +3,12 @@ import type { AuthSession, Grant, PermissionAction, StaffRole } from '@afc/share
 import { sectionsForCollection, toProperName, userStaffRoles } from '@afc/shared'
 import { grantsForRoles, hiddenFieldsForRoles } from '@afc/shared/role-matrix'
 import { DirectusAuthError, directusFetch } from './directus'
-import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
+import {
+  canonicalPortalRoles,
+  customGrantsForRole,
+  overridesForRole,
+  type RoleOverride,
+} from './custom-grants'
 import { sectionAllowedForRoles } from './section-access'
 import { STUB_ACCESS_TOKEN, requireSession } from './session'
 import { resolveLiveUserScope, scopeHasValues } from './person-scope'
@@ -66,8 +71,10 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
       data: { code: 'impersonation_expired' },
     })
   }
-  const roles = userStaffRoles(session.user)
-  const role = session.user.staffRole ?? roles[0] ?? 'none'
+  const roles = canonicalPortalRoles(userStaffRoles(session.user).map(String))
+  const role =
+    canonicalPortalRoles([String(session.user.staffRole ?? roles[0] ?? 'none')])[0] ??
+    'none'
   const isArea = roles.includes('area_admin') || roles.includes('super_admin')
   let branchIds = [
     ...new Set(
@@ -224,6 +231,17 @@ export function requireSection(scope: PortalScope, sectionKey: string): void {
   })
 }
 
+/**
+ * Matrix rows scoped public_only / allowlisted_fields describe what an
+ * anonymous public visitor may do through the public routes. They are not
+ * portal capabilities: a member / No Access account holding role `none`
+ * must not inherit events, tasks, announcements, celebrations, marriage or
+ * public-registration grants inside the staff portal or Telegram.
+ */
+function isPortalCapabilityGrant(grant: Grant): boolean {
+  return grant.scope !== 'public_only' && grant.scope !== 'allowlisted_fields'
+}
+
 export function canIgnoringSections(
   scope: PortalScope,
   collection: string,
@@ -235,15 +253,15 @@ export function canIgnoringSections(
   // Deny wins: an explicit revoke refuses even where the matrix allows.
   if (override?.effect === 'revoke') return false
   if (
-    grantsForRoles(scope.roles?.length ? scope.roles : [scope.role]).some(
-      (grant) => grant.collection === collection && grant.action === action,
-    )
+    grantsForRoles(scope.roles?.length ? scope.roles : [scope.role])
+      .filter(isPortalCapabilityGrant)
+      .some((grant) => grant.collection === collection && grant.action === action)
   )
     return true
   if (
-    scope.customGrants.some(
-      (grant) => grant.collection === collection && grant.action === action,
-    )
+    scope.customGrants
+      .filter(isPortalCapabilityGrant)
+      .some((grant) => grant.collection === collection && grant.action === action)
   )
     return true
   return override?.effect === 'grant'
