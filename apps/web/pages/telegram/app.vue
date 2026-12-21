@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import {
+  ATTENDANCE_SERVICE_ROW_DEFS,
   DROPOFF_OUTCOMES,
   FOLLOW_UP_CHANNELS,
   FOLLOW_UP_OUTCOMES,
   JOURNEY_PACK_ITEMS,
+  formatFriendlyDate,
+  formatFriendlyDateTime,
+  formatFriendlyMonth,
 } from '@afc/shared'
 /**
  * Telegram mini app MVP: weekly attendance, upcoming events and latest branch
@@ -577,7 +581,7 @@ function quarterOptions(): string[] {
 const attendanceForm = reactive({
   branch: '',
   service_date: lastSundayLocal(),
-  service_key: 'sunday_school',
+  service_key: 'prayer_room',
   men: 0,
   women: 0,
   children: 0,
@@ -589,6 +593,87 @@ const attendanceForm = reactive({
   healing: 0,
   reanointing: 0,
   other_count: 0,
+})
+interface MiniAttendanceRow {
+  category: string
+  label: string
+  male: number
+  female: number
+}
+const attendanceRows = ref<MiniAttendanceRow[]>([])
+const attendanceClasses = ref<Array<{ id: string; name: string }>>([])
+function defaultAttendanceRows(serviceKey: string): MiniAttendanceRow[] {
+  if (serviceKey === 'sunday_school') {
+    return [
+      { category: 'teachers', label: 'Teachers', male: 0, female: 0 },
+      ...attendanceClasses.value.map((cls) => ({
+        category: `class:${cls.id}`,
+        label: cls.name,
+        male: 0,
+        female: 0,
+      })),
+    ]
+  }
+  const defs =
+    ATTENDANCE_SERVICE_ROW_DEFS[serviceKey] ??
+    ATTENDANCE_SERVICE_ROW_DEFS.devotional_adults ??
+    []
+  return defs.map((row) => ({
+    category: row.category,
+    label: row.label,
+    male: 0,
+    female: 0,
+  }))
+}
+function resetAttendanceRows(serviceKey = attendanceForm.service_key): void {
+  attendanceRows.value = defaultAttendanceRows(serviceKey)
+}
+async function loadAttendanceClasses(): Promise<void> {
+  const branch = attendanceForm.branch || branches.value[0]?.id || ''
+  if (!branch) return
+  try {
+    const fetcher = $fetch as unknown as (
+      url: string,
+      options: { headers: Record<string, string>; query: Record<string, string> },
+    ) => Promise<{ data: { classes?: Array<{ id: string; name: string }> } }>
+    const res = await fetcher('/api/telegram/mini/attendance/options', {
+      headers: miniHeaders.value,
+      query: { branch },
+    })
+    attendanceClasses.value = res.data.classes ?? []
+  } catch {
+    attendanceClasses.value = []
+  }
+  if (attendanceForm.service_key === 'sunday_school') {
+    resetAttendanceRows('sunday_school')
+  }
+}
+function attendanceRowTotal(row: MiniAttendanceRow): number {
+  return Number(row.male || 0) + Number(row.female || 0)
+}
+const attendanceTotalMale = computed(() =>
+  attendanceRows.value.reduce((sum, row) => sum + Number(row.male || 0), 0),
+)
+const attendanceTotalFemale = computed(() =>
+  attendanceRows.value.reduce((sum, row) => sum + Number(row.female || 0), 0),
+)
+const attendanceGrandTotal = computed(() =>
+  attendanceRows.value.reduce((sum, row) => sum + attendanceRowTotal(row), 0),
+)
+const attendanceShapeHint = computed(() => {
+  if (attendanceForm.service_key === 'prayer_room') {
+    return 'Prayer Room: Male/Female at 7:30 AM and 8:30 AM.'
+  }
+  if (attendanceForm.service_key === 'sunday_school') {
+    return 'Sunday School: Teachers and each class, male/female.'
+  }
+  if (attendanceForm.service_key === 'youth') {
+    return 'Youth Service: Youth, Children and Adult — each male/female.'
+  }
+  if (attendanceForm.service_key === 'elementary') {
+    return 'Elementary Service: Children and Adults — each male/female.'
+  }
+  return 'Adult and Children — each male/female.'
 })
 interface MiniAttendanceNewcomer {
   visitor_first_name: string
@@ -620,6 +705,8 @@ function removeAttendanceNewcomer(index: number): void {
 watch(
   () => attendanceForm.service_key,
   (key: string) => {
+    resetAttendanceRows(key)
+    if (key === 'sunday_school') void loadAttendanceClasses()
     if (key === 'devotional_adults') return
     attendanceForm.newcomers = 0
     attendanceForm.extended_sunday_school = false
@@ -632,6 +719,15 @@ watch(
     attendanceForm.other_count = 0
   },
 )
+watch(
+  () => attendanceForm.branch,
+  () => {
+    if (attendanceForm.service_key === 'sunday_school') {
+      void loadAttendanceClasses()
+    }
+  },
+)
+resetAttendanceRows(attendanceForm.service_key)
 const youthForm = reactive({
   branch: '',
   report_month: previousMonthValue(),
@@ -775,6 +871,12 @@ async function submitAttendance(): Promise<void> {
   try {
     await postMini('/api/telegram/mini/attendance', {
       ...attendanceForm,
+      rows: attendanceRows.value.map((row) => ({
+        category: row.category,
+        label: row.label,
+        male: Number(row.male || 0),
+        female: Number(row.female || 0),
+      })),
       newcomer_entries: attendanceNewcomers.value
         .filter(
           (entry) => entry.visitor_first_name.trim() && entry.visitor_last_name.trim(),
@@ -1513,18 +1615,9 @@ function telegramDebugPayload(tg: TelegramWebApp | null, candidates: string[]): 
   return encodeURIComponent(JSON.stringify(payload))
 }
 
-function formatDateTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleDateString('en-NG', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Africa/Lagos',
-  })
-}
+const formatLongDate = formatFriendlyDate
+const formatMonthYear = formatFriendlyMonth
+const formatDateTime = formatFriendlyDateTime
 
 /* ---- Branch / Zone / Area progress profile (board Dec 2026) ---- */
 interface MiniProfileBranchRow {
@@ -2142,7 +2235,9 @@ onMounted(async () => {
                 :key="row.id"
                 class="flex justify-between gap-3"
               >
-                <span class="truncate">{{ row.date }} · {{ row.title }}</span>
+                <span class="truncate"
+                  >{{ formatLongDate(row.date) }} · {{ row.title }}</span
+                >
                 <span class="font-semibold tabular-nums">{{ row.headcount }}</span>
               </li>
             </ul>
@@ -2161,7 +2256,7 @@ onMounted(async () => {
               >
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-medium"
-                    >{{ report.month }} · {{ report.branchName }}</span
+                    >{{ formatMonthYear(report.month) }} · {{ report.branchName }}</span
                   >
                   <span class="text-xs text-gray-500">{{ report.status }}</span>
                 </div>
@@ -2220,36 +2315,73 @@ onMounted(async () => {
                   <option value="special">Special program</option>
                 </select>
               </label>
-              <label class="text-xs text-gray-500">
-                Men
-                <input
-                  v-model.number="attendanceForm.men"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Women
-                <input
-                  v-model.number="attendanceForm.women"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
-              <label class="text-xs text-gray-500">
-                Children
-                <input
-                  v-model.number="attendanceForm.children"
-                  type="number"
-                  min="0"
-                  :class="inputClass"
-                  class="mt-1"
-                />
-              </label>
+            </div>
+            <p class="text-xs text-gray-500">{{ attendanceShapeHint }}</p>
+            <div
+              class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
+            >
+              <table class="min-w-full text-left text-xs">
+                <thead class="bg-gray-50 text-gray-500 dark:bg-gray-950">
+                  <tr>
+                    <th class="px-2 py-2 font-medium">
+                      {{
+                        attendanceForm.service_key === 'prayer_room' ? 'Time' : 'Group'
+                      }}
+                    </th>
+                    <th class="px-2 py-2 font-medium">Male</th>
+                    <th class="px-2 py-2 font-medium">Female</th>
+                    <th class="px-2 py-2 text-right font-medium">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in attendanceRows"
+                    :key="row.category"
+                    class="border-t border-gray-100 dark:border-gray-800"
+                  >
+                    <td class="px-2 py-2 font-medium">{{ row.label }}</td>
+                    <td class="px-2 py-2">
+                      <input
+                        v-model.number="row.male"
+                        type="number"
+                        min="0"
+                        :class="inputClass"
+                        class="w-20"
+                        :aria-label="`${row.label} male`"
+                      />
+                    </td>
+                    <td class="px-2 py-2">
+                      <input
+                        v-model.number="row.female"
+                        type="number"
+                        min="0"
+                        :class="inputClass"
+                        class="w-20"
+                        :aria-label="`${row.label} female`"
+                      />
+                    </td>
+                    <td class="px-2 py-2 text-right font-semibold tabular-nums">
+                      {{ attendanceRowTotal(row) }}
+                    </td>
+                  </tr>
+                </tbody>
+                <tfoot
+                  class="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-950"
+                >
+                  <tr>
+                    <th class="px-2 py-2 text-left font-semibold">Total</th>
+                    <th class="px-2 py-2 text-left tabular-nums">
+                      {{ attendanceTotalMale }}
+                    </th>
+                    <th class="px-2 py-2 text-left tabular-nums">
+                      {{ attendanceTotalFemale }}
+                    </th>
+                    <th class="px-2 py-2 text-right font-bold tabular-nums">
+                      {{ attendanceGrandTotal }}
+                    </th>
+                  </tr>
+                </tfoot>
+              </table>
             </div>
             <div
               v-if="attendanceForm.service_key === 'devotional_adults'"
@@ -3310,10 +3442,10 @@ onMounted(async () => {
                 {{ profileError }}
               </p>
               <p v-if="profileData?.profile.compare" class="mt-2 text-xs text-gray-500">
-                Comparing {{ profileData.profile.from }} –
-                {{ profileData.profile.to }} against
-                {{ profileData.profile.compare.from }} –
-                {{ profileData.profile.compare.to }}
+                Comparing {{ formatLongDate(profileData.profile.from) }} –
+                {{ formatLongDate(profileData.profile.to) }} against
+                {{ formatLongDate(profileData.profile.compare.from) }} –
+                {{ formatLongDate(profileData.profile.compare.to) }}
               </p>
             </div>
 
@@ -3984,7 +4116,7 @@ onMounted(async () => {
                       </p>
                       <p class="text-xs text-gray-500">
                         {{ row.branch_name || 'No branch' }} ·
-                        {{ row.visit_date || '—' }} ·
+                        {{ formatLongDate(row.visit_date) }} ·
                         <span class="capitalize">{{
                           row.status.replace(/_/g, ' ')
                         }}</span>
@@ -3992,7 +4124,7 @@ onMounted(async () => {
                       <p class="mt-1 text-xs text-gray-500">
                         Stage: {{ row.journey_stage_name || 'Not started' }}
                         <span v-if="row.next_follow_up_date">
-                          · Next: {{ row.next_follow_up_date }}
+                          · Next: {{ formatLongDate(row.next_follow_up_date) }}
                         </span>
                       </p>
                       <p v-if="row.phone || row.email" class="mt-1 text-xs text-gray-500">
@@ -4210,7 +4342,7 @@ onMounted(async () => {
                     :key="session.id"
                     :value="session.id"
                   >
-                    {{ session.name }} · {{ session.date || '—' }}
+                    {{ session.name }} · {{ formatLongDate(session.date) || '—' }}
                     <template v-if="session.time"> · {{ session.time }}</template>
                     <template v-if="session.venue"> · {{ session.venue }}</template>
                     <template v-if="session.requires_checkout">

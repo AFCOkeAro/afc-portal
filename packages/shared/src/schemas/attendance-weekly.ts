@@ -54,6 +54,53 @@ export const ATTENDANCE_SERVICE_KEYS = [
   'conf_conference',
 ] as const
 
+/**
+ * Board attendance sheet shape (Dec 2026):
+ * - Prayer Room: Male/Female at two different time slots every Sunday.
+ * - Sunday School: Teachers + each class (class registers are the official
+ *   markers register; quick attendance keeps the manual class rows).
+ * - Every other service: Adult and Children taken in male/female.
+ * - Youth Service: Youth, Children and Adult in male/female.
+ */
+export const ATTENDANCE_SERVICE_ROW_DEFS: Record<
+  string,
+  ReadonlyArray<{ category: string; label: string }>
+> = {
+  prayer_room: [
+    { category: 'prayer_0730', label: '7:30 AM' },
+    { category: 'prayer_0830', label: '8:30 AM' },
+  ],
+  elementary: [
+    { category: 'children', label: 'Children' },
+    { category: 'adults', label: 'Adults' },
+  ],
+  devotional_children: [
+    { category: 'children', label: 'Children' },
+    { category: 'adults', label: 'Adults' },
+  ],
+  devotional_adults: [
+    { category: 'adults', label: 'Adult' },
+    { category: 'children', label: 'Children' },
+  ],
+  youth: [
+    { category: 'youth', label: 'Youth' },
+    { category: 'children', label: 'Children' },
+    { category: 'adults', label: 'Adult' },
+  ],
+  revival: [
+    { category: 'adults', label: 'Adult' },
+    { category: 'children', label: 'Children' },
+  ],
+  bible_study: [
+    { category: 'adults', label: 'Adult' },
+    { category: 'children', label: 'Children' },
+  ],
+  special: [
+    { category: 'adults', label: 'Adult' },
+    { category: 'children', label: 'Children' },
+  ],
+}
+
 const countValue = z.number().int().min(0).max(100_000).nullable().optional()
 
 export const attendanceSheetRowSchema = z.object({
@@ -76,6 +123,13 @@ export const attendanceSheetNewcomerSchema = z.object({
   notes: z.string().trim().max(1000).nullable().optional(),
 })
 export type AttendanceSheetNewcomer = z.infer<typeof attendanceSheetNewcomerSchema>
+
+export const attendanceSheetRowsInputSchema = z.object({
+  category: z.string().trim().min(1).max(80),
+  label: z.string().trim().max(160).nullable().optional(),
+  male: countValue,
+  female: countValue,
+})
 
 export const attendanceSheetServiceSchema = z.object({
   service_key: z.enum(ATTENDANCE_SERVICE_KEYS),

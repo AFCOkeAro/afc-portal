@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatFriendlyDate } from '@afc/shared'
 import { formatInt } from '~/utils/format'
 
 definePageMeta({ layout: 'public' })
@@ -43,6 +44,7 @@ interface PrintSheet {
   reanointing: number | null
   other_count: number | null
   services: PrintService[]
+  newcomers?: Array<{ id: string }>
   previousBibleStudy?: PrintSheet | null
 }
 
@@ -137,8 +139,7 @@ function sumRows(rows: PrintRow[]): {
 }
 
 function formatDate(value: string): string {
-  const date = new Date(`${value}T00:00:00`)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
+  return formatFriendlyDate(value) || value
 }
 
 function blessingsTotal(sheet: PrintSheet): number {
@@ -153,6 +154,7 @@ function blessingsTotal(sheet: PrintSheet): number {
 }
 
 function newcomersTotal(sheet: PrintSheet): number {
+  if (Array.isArray(sheet.newcomers)) return sheet.newcomers.length
   return sheet.services.reduce(
     (sum, s) =>
       sum +

@@ -22,6 +22,8 @@ export interface ConferenceCentreDetail {
   zone_name: string | null
   branch: string | null
   branch_name: string | null
+  main_location: string | null
+  connected_branches: Array<{ id: string; name: string; is_main: boolean }>
   location: string | null
   address: string | null
   year_started: number | null
@@ -147,6 +149,77 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreDetail>
   }
 
   const names = await branchNames(event, scope).catch(() => new Map<string, string>())
+  // Conference centre rows repeat per connected branch. Always resolve the
+  // canonical main location row (branch name equals centre name, e.g. Oke Aro
+  // rather than Olambe; Oke Oko rather than Orudu Agira).
+  const normName = (value: unknown) =>
+    String(value ?? '')
+      .trim()
+      .toLowerCase()
+  const centreName = String(row.name)
+  let centreRows: Array<Record<string, unknown>> = [row]
+  try {
+    const sameCentre = await listItems<Record<string, unknown>>(
+      event,
+      scope,
+      'conference_centres',
+      {
+        filter: mergeFilters(scopeFilter(scope), {
+          name: { _eq: centreName },
+          status: { _eq: 'active' },
+        }),
+        fields: [
+          'id',
+          'name',
+          'code',
+          'zone',
+          'branch',
+          'location',
+          'address',
+          'year_started',
+          'status',
+          'leader',
+          'avs_coordinator',
+          'elementary_superintendent',
+          'geo_lat',
+          'geo_lng',
+        ],
+        limit: -1,
+      },
+    )
+    if (sameCentre.data.length > 0) centreRows = sameCentre.data
+  } catch {
+    centreRows = [row]
+  }
+  const anchor = centreRows.find(
+    (entry) =>
+      entry.branch && normName(names.get(String(entry.branch))) === normName(centreName),
+  )
+  if (anchor) row = anchor
+  const connectedBranches = [
+    ...new Map(
+      centreRows
+        .filter((entry) => entry.branch)
+        .map((entry) => [
+          String(entry.branch),
+          {
+            id: String(entry.branch),
+            name:
+              names.get(String(entry.branch)) ??
+              (entry.branch ? String(entry.branch) : ''),
+            is_main: Boolean(anchor && String(anchor.id) === String(entry.id)),
+          },
+        ]),
+    ).values(),
+  ].sort((a, b) => {
+    if (a.is_main !== b.is_main) return a.is_main ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
+  if (connectedBranches.length > 0 && !connectedBranches.some((entry) => entry.is_main)) {
+    const primaryBranch = row.branch ? String(row.branch) : ''
+    const fallbackMain = connectedBranches.find((entry) => entry.id === primaryBranch)
+    if (fallbackMain) fallbackMain.is_main = true
+  }
   const branchId = row.branch != null ? String(row.branch) : null
   const zoneId = row.zone != null ? String(row.zone) : null
   let zoneName: string | null = null
@@ -193,32 +266,12 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreDetail>
       ? String(row.elementary_superintendent)
       : null
 
-  let centreBranchIds: string[] = branchId ? [branchId] : []
-  try {
-    const sameCentre = await listItems<{ branch: string | null }>(
-      event,
-      scope,
-      'conference_centres',
-      {
-        filter: mergeFilters(scopeFilter(scope), {
-          name: { _eq: String(row.name) },
-          status: { _eq: 'active' },
-        }),
-        fields: ['branch'],
-        limit: -1,
-      },
-    )
-    centreBranchIds = [
-      ...new Set([
-        ...centreBranchIds,
-        ...sameCentre.data
-          .map((entry) => (entry.branch ? String(entry.branch) : ''))
-          .filter(Boolean),
-      ]),
-    ]
-  } catch {
-    // Keep the single-row branch fallback.
-  }
+  const centreBranchIds = [
+    ...new Set([
+      ...(branchId ? [branchId] : []),
+      ...connectedBranches.map((entry) => entry.id),
+    ]),
+  ]
   const engagement = await buildConferenceCentreEngagement(event, scope, {
     branchIds: centreBranchIds,
   }).catch(() => ({
@@ -239,6 +292,8 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreDetail>
     zone_name: zoneName,
     branch: branchId,
     branch_name: branchId ? (names.get(branchId) ?? null) : null,
+    main_location: branchId ? (names.get(branchId) ?? null) : null,
+    connected_branches: connectedBranches,
     location: (row.location as string | null) ?? null,
     address: storedAddress ?? branchAddress,
     year_started: typeof row.year_started === 'number' ? row.year_started : null,

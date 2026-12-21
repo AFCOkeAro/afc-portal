@@ -7,6 +7,7 @@ import {
   type WeeklyAccess,
 } from '../../../utils/attendance-weekly'
 import { branchNames, mergeFilters, throwStoreUnavailable } from '../../../utils/portal'
+import { sundaySchoolServerToken } from '../../../utils/teaching-workers'
 
 interface SessionRow {
   id: string
@@ -40,6 +41,95 @@ const SESSION_FIELDS = [
   'headcount_women',
   'headcount_children',
 ]
+
+function isoShift(iso: string, days: number): string {
+  const date = new Date(`${iso}T12:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+export interface TeacherConferenceMarker {
+  submitted: boolean
+  present_count: number
+  conference_date: string | null
+  conference_id: string | null
+}
+
+/**
+ * Official Teacher's Conference status comes from the Teacher's Conference
+ * markers register (teacher_conferences + teacher_conference_attendance),
+ * never from the old manual checkbox on the weekly attendance sheet.
+ */
+export async function loadTeacherConferenceMarker(
+  event: Parameters<typeof weeklyFetch>[0],
+  branchId: string,
+  serviceDate: string,
+): Promise<TeacherConferenceMarker> {
+  const empty: TeacherConferenceMarker = {
+    submitted: false,
+    present_count: 0,
+    conference_date: null,
+    conference_id: null,
+  }
+  if (!branchId || !/^\d{4}-\d{2}-\d{2}$/.test(serviceDate)) return empty
+  try {
+    const token = await sundaySchoolServerToken(event)
+    const conferences = await weeklyFetch<{
+      data: Array<{ id: string; conference_date: string }>
+    }>(event, token, '/items/teacher_conferences', {
+      query: {
+        filter: {
+          _and: [
+            { branch: { _eq: branchId } },
+            { conference_date: { _gte: isoShift(serviceDate, -2) } },
+            { conference_date: { _lte: serviceDate } },
+          ],
+        },
+        fields: 'id,conference_date',
+        sort: '-conference_date',
+        limit: 5,
+      },
+    }).catch(() => ({ data: [] as Array<{ id: string; conference_date: string }> }))
+    const rows = conferences.data ?? []
+    if (rows.length === 0) return empty
+    const ids = rows.map((row) => String(row.id))
+    const marks = await weeklyFetch<{
+      data: Array<{ conference: string | null; present: boolean | null }>
+    }>(event, token, '/items/teacher_conference_attendance', {
+      query: {
+        filter: { conference: { _in: ids } },
+        fields: 'conference,present',
+        limit: -1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{ conference: string | null; present: boolean | null }>,
+    }))
+    const presentCounts = new Map<string, number>()
+    const markCounts = new Map<string, number>()
+    for (const mark of marks.data ?? []) {
+      if (!mark.conference) continue
+      const key = String(mark.conference)
+      markCounts.set(key, (markCounts.get(key) ?? 0) + 1)
+      if (mark.present === true) {
+        presentCounts.set(key, (presentCounts.get(key) ?? 0) + 1)
+      }
+    }
+    const chosen =
+      rows.find((row) => (presentCounts.get(String(row.id)) ?? 0) > 0) ??
+      rows.find((row) => (markCounts.get(String(row.id)) ?? 0) > 0) ??
+      rows[0]!
+    const present = presentCounts.get(String(chosen.id)) ?? 0
+    const marked = markCounts.get(String(chosen.id)) ?? 0
+    return {
+      submitted: marked > 0,
+      present_count: present,
+      conference_date: String(chosen.conference_date ?? '').slice(0, 10) || null,
+      conference_id: String(chosen.id),
+    }
+  } catch {
+    return empty
+  }
+}
 
 /** Assemble one sheet: sessions + counts regrouped into form rows. */
 export async function assembleWeeklySheet(
@@ -299,6 +389,12 @@ export async function assembleWeeklySheet(
     // Catalogues are form aids; saved counts stay authoritative.
   }
 
+  const teacherConference = await loadTeacherConferenceMarker(
+    event,
+    sheet.branch ? String(sheet.branch) : '',
+    sheet.service_date ? String(sheet.service_date).slice(0, 10) : '',
+  )
+
   return {
     ...sheet,
     id: String(sheet.id),
@@ -307,6 +403,10 @@ export async function assembleWeeklySheet(
     ssClasses,
     bibleStudyCentres,
     isConferenceCentreBranch,
+    teachers_conference_submitted: teacherConference.submitted,
+    teachers_conference_present: teacherConference.present_count,
+    teachers_conference_date: teacherConference.conference_date,
+    teachers_conference_id: teacherConference.conference_id,
   }
 }
 
@@ -419,7 +519,12 @@ export default defineEventHandler(async (event) => {
       })
     }
     const sheet = await findSheet(event, access, branch, date, kind)
-    if (!sheet) return { data: null }
+    if (!sheet) {
+      return {
+        data: null,
+        teacher_conference: await loadTeacherConferenceMarker(event, branch, date),
+      }
+    }
     return { data: await assembleWeeklySheet(event, access, sheet) }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

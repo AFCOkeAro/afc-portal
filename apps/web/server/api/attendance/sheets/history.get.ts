@@ -180,7 +180,10 @@ export default defineEventHandler(async (event) => {
           services_count: servicesCount.get(key) ?? 0,
           total_attendance: totalAttendance.get(key) ?? 0,
           blessings_total: blessingsTotal,
-          newcomers_total: Math.max(visitorsForDate, legacyNewcomers),
+          newcomers_total:
+            visitorsForDate > 0
+              ? visitorsForDate
+              : Math.max(visitorsForDate, legacyNewcomers),
           updated_at: row.updated_at,
         }
       }),

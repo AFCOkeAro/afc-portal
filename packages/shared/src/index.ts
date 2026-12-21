@@ -41,6 +41,7 @@ export * from './proper-case'
 export * from './group-announcements'
 export * from './badge-layout'
 export * from './accommodation'
+export * from './date-format'
 
 /**
  * `role-matrix` is deliberately NOT re-exported from here.

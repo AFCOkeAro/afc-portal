@@ -3,6 +3,7 @@ import {
   COLLECTIONS,
   CONFERENCE_ATTENDANCE_STATUSES,
   CONFERENCE_ATTENDANCE_STATUS_LABELS,
+  formatFriendlyDate,
   teachersConferenceInfoForDate,
 } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
@@ -10,6 +11,7 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const route = useRoute()
 const { branchOptions, branchesPending } = useBranchOptions()
 
 interface ConferenceRow {
@@ -43,15 +45,19 @@ function weekdayLabel(value: string): string {
 }
 function formatDate(value: string): string {
   if (!value) return '—'
-  const date = new Date(`${value}T12:00:00`)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString()
+  return formatFriendlyDate(value) || value
 }
 
-const branch = ref('')
+const branch = ref(typeof route.query.branch === 'string' ? route.query.branch : '')
 watch(
   branchOptions,
   (items: Array<{ label: string; value: string }>) => {
-    if (!branch.value && items.length > 0) branch.value = items[0]?.value ?? ''
+    if (
+      !branch.value ||
+      (items.length > 0 && !items.some((item) => item.value === branch.value))
+    ) {
+      branch.value = items[0]?.value ?? ''
+    }
   },
   { immediate: true },
 )

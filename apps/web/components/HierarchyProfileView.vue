@@ -2050,6 +2050,7 @@ const financeBranchTotals = computed(() => {
             <thead class="bg-afc-800 dark:bg-afc-900">
               <tr class="text-left text-xs uppercase tracking-wide text-white">
                 <th class="px-3 py-2 font-semibold">Centre</th>
+                <th class="px-3 py-2 font-semibold">Main location</th>
                 <th class="px-3 py-2 font-semibold">Branches</th>
                 <th class="px-3 py-2 font-semibold">Leader</th>
                 <th class="px-3 py-2 font-semibold">AVS Coordinator</th>
@@ -2072,6 +2073,7 @@ const financeBranchTotals = computed(() => {
                     {{ c.centre }}
                   </NuxtLink>
                 </td>
+                <td class="px-3 py-2 font-medium">{{ c.mainLocation ?? c.centre }}</td>
                 <td class="px-3 py-2">{{ c.branches.join(', ') || '—' }}</td>
                 <td class="px-3 py-2">{{ c.leaderName ?? '—' }}</td>
                 <td class="px-3 py-2">{{ c.avsCoordinatorName ?? '—' }}</td>

@@ -1,0 +1,59 @@
+/**
+ * Friendly dates (board Dec 2026): day/month/year with the month written in
+ * full, e.g. 2026-07-26 -> "July 26 2026". Used in Telegram messages and the
+ * mini app so nobody has to read raw ISO dates.
+ */
+const LONG_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const
+
+export function formatFriendlyDate(value: string | null | undefined): string {
+  if (!value) return ''
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value))
+  if (!match) return String(value)
+  const year = match[1] ?? ''
+  const monthIndex = Number(match[2] ?? '1') - 1
+  const day = Number(match[3] ?? '1')
+  const month = LONG_MONTHS[monthIndex]
+  if (!month || !Number.isFinite(day)) return String(value)
+  return `${month} ${day} ${year}`
+}
+
+export function formatFriendlyMonth(value: string | null | undefined): string {
+  if (!value) return ''
+  const match = /^(\d{4})-(\d{2})/.exec(String(value))
+  if (!match) return String(value)
+  const year = match[1] ?? ''
+  const month = LONG_MONTHS[Number(match[2] ?? '1') - 1]
+  if (!month) return String(value)
+  return `${month} ${year}`
+}
+
+export function formatFriendlyDateTime(value: string | null | undefined): string {
+  if (!value) return ''
+  const date = new Date(String(value))
+  if (Number.isNaN(date.getTime())) return formatFriendlyDate(value)
+  const datePart = date.toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'Africa/Lagos',
+  })
+  const timePart = date.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Africa/Lagos',
+  })
+  return `${datePart.replace(',', '')}, ${timePart}`
+}

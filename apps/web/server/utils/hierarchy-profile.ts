@@ -124,6 +124,7 @@ export interface ProfileAvsBranch {
 export interface ProfileConferenceCentre {
   id: string
   centre: string
+  mainLocation: string | null
   branches: string[]
   leaderId: string | null
   leaderName: string | null
@@ -1064,21 +1065,30 @@ export async function buildHierarchyProfile(
   let newcomers = 0
   let compareNewcomers = 0
   for (const branchId of branchSet) {
-    const count = Math.max(
-      visitorsByBranch.get(branchId) ?? 0,
-      attendanceNewcomersByBranch.get(branchId) ?? 0,
-      sessionVisitorHeadcountByBranch.get(branchId) ?? 0,
-    )
+    // Official newcomer count comes from the newcomer markers register
+    // (visitors bio records). Legacy sheet counts/headcount_visitors are a
+    // fallback only when the branch has no register records in the window.
+    const registered = visitorsByBranch.get(branchId) ?? 0
+    const count =
+      registered > 0
+        ? registered
+        : Math.max(
+            attendanceNewcomersByBranch.get(branchId) ?? 0,
+            sessionVisitorHeadcountByBranch.get(branchId) ?? 0,
+          )
     if (count > 0) {
       newcomersByBranch.set(branchId, count)
       newcomers += count
     }
     if (compareWindow) {
-      const compareCount = Math.max(
-        compareVisitorsByBranch.get(branchId) ?? 0,
-        compareAttendanceNewcomersByBranch.get(branchId) ?? 0,
-        compareSessionVisitorHeadcountByBranch.get(branchId) ?? 0,
-      )
+      const compareRegistered = compareVisitorsByBranch.get(branchId) ?? 0
+      const compareCount =
+        compareRegistered > 0
+          ? compareRegistered
+          : Math.max(
+              compareAttendanceNewcomersByBranch.get(branchId) ?? 0,
+              compareSessionVisitorHeadcountByBranch.get(branchId) ?? 0,
+            )
       if (compareCount > 0) {
         compareNewcomersByBranch.set(branchId, compareCount)
         compareNewcomers += compareCount
@@ -1212,9 +1222,21 @@ export async function buildHierarchyProfile(
       // attendance spans all its branch rows inside the filtered set.
       const branchesByCentre = new Map<string, string[]>()
       const firstRowByCentre = new Map<string, Record<string, unknown>>()
+      const centreAnchorRow = (centreName: string, row: Record<string, unknown>) =>
+        Boolean(
+          row.branch &&
+          names.get(String(row.branch))?.trim().toLowerCase() ===
+            centreName.trim().toLowerCase(),
+        )
       for (const centre of centres) {
         const centreName = String(centre.name)
-        if (!firstRowByCentre.has(centreName)) firstRowByCentre.set(centreName, centre)
+        const existing = firstRowByCentre.get(centreName)
+        if (
+          !existing ||
+          (!centreAnchorRow(centreName, existing) && centreAnchorRow(centreName, centre))
+        ) {
+          firstRowByCentre.set(centreName, centre)
+        }
         const branchId = centre.branch ? String(centre.branch) : null
         if (branchId && branchSet.has(branchId)) {
           const list = branchesByCentre.get(centreName) ?? []
@@ -1225,6 +1247,23 @@ export async function buildHierarchyProfile(
       for (const [centreName, centre] of firstRowByCentre) {
         const branchList = branchesByCentre.get(centreName) ?? []
         if (branchList.length === 0) continue
+        // Main conference-centre location first (e.g. Oke Aro before Olambe,
+        // Oke Oko before Orudu Agira), then the connected branches.
+        const anchorName = (value: string | undefined) =>
+          (value ?? '').trim().toLowerCase()
+        branchList.sort((a, b) => {
+          const aAnchor = anchorName(names.get(a)) === centreName.trim().toLowerCase()
+          const bAnchor = anchorName(names.get(b)) === centreName.trim().toLowerCase()
+          if (aAnchor !== bAnchor) return aAnchor ? -1 : 1
+          return (names.get(a) ?? a).localeCompare(names.get(b) ?? b)
+        })
+        const mainBranchId =
+          branchList.find(
+            (id) => anchorName(names.get(id)) === centreName.trim().toLowerCase(),
+          ) ?? branchList[0]
+        const mainLocation = mainBranchId
+          ? (names.get(mainBranchId) ?? mainBranchId)
+          : centreName
         let avg: number | null = null
         const centreBranchSet = new Set(branchList)
         const centreSessions = conferenceSessions.filter(
@@ -1248,6 +1287,7 @@ export async function buildHierarchyProfile(
         conferenceCentres.push({
           id: String(centre.id),
           centre: centreName,
+          mainLocation,
           branches: branchList.map((branchId) => names.get(branchId) ?? branchId),
           leaderId: centre.leader ? String(centre.leader) : null,
           leaderName,

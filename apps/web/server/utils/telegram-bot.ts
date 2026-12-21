@@ -21,6 +21,7 @@ import {
 } from './telegram-recipients'
 import { splitForTelegram, telegramConfigFromRuntime } from './telegram'
 import { notifySuperAdminsTelegramLink } from './telegram-linked'
+import { formatFriendlyDate, formatFriendlyDateTime } from '@afc/shared'
 
 export interface TelegramBotChat {
   id: string
@@ -628,27 +629,11 @@ export function telegramBotHelpText(chatId: string, siteUrl: string): string {
 }
 
 function fmtBotDateTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleDateString('en-NG', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Africa/Lagos',
-  })
+  return formatFriendlyDateTime(iso) || iso
 }
 
 function fmtBotDate(iso: string): string {
-  const date = new Date(`${iso}T12:00:00Z`)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleDateString('en-NG', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'Africa/Lagos',
-  })
+  return formatFriendlyDate(iso) || iso
 }
 
 /** Attendance summary shared by the bot and the mini app. */
@@ -912,7 +897,7 @@ async function tasksText(
     else {
       for (const row of rows) {
         lines.push(
-          `• ${String(row.title ?? 'Task')} — due ${row.due_date ? String(row.due_date) : 'no date'} · ${String(row.status ?? 'todo')} · ${String(row.priority ?? 'normal')}`,
+          `• ${String(row.title ?? 'Task')} — due ${row.due_date ? fmtBotDate(String(row.due_date)) : 'no date'} · ${String(row.status ?? 'todo')} · ${String(row.priority ?? 'normal')}`,
         )
       }
     }

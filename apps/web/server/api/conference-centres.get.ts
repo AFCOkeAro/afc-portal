@@ -1,4 +1,5 @@
 import {
+  branchNames,
   getPortalScope,
   listItems,
   mergeFilters,
@@ -24,6 +25,7 @@ export interface ConferenceCentreSummary {
   location: string | null
   leader?: string | null
   leader_name?: string | null
+  branches?: Array<{ id: string; name: string }>
 }
 
 /**
@@ -77,21 +79,83 @@ export default defineEventHandler(async (event): Promise<ConferenceCentreSummary
           'geo_lng',
           'address',
           'location',
+          'leader',
+          'avs_coordinator',
+          'elementary_superintendent',
         ],
         sort: 'name',
         limit: -1,
       },
     )
-    const names = await resolvePeopleMap(
+    const branchNameMap = await branchNames(event, scope).catch(
+      () => new Map<string, string>(),
+    )
+    const normName = (value: unknown) =>
+      String(value ?? '')
+        .trim()
+        .toLowerCase()
+    // Conference centre rows repeat per connected branch (30 rows / 11
+    // centres). Return one canonical row per centre, preferring the row
+    // anchored at the branch carrying the centre name (Oke Aro rather than
+    // Olambe, Oke Oko rather than Orudu Agira). Connected branches ride along.
+    const grouped = new Map<
+      string,
+      { row: ConferenceCentreSummary; branches: Array<{ id: string; name: string }> }
+    >()
+    for (const row of result.data) {
+      const key = String(row.name ?? '')
+        .trim()
+        .toLowerCase()
+      if (!key) continue
+      const branchId = row.branch ? String(row.branch) : null
+      const branchName = branchId ? (branchNameMap.get(branchId) ?? branchId) : ''
+      const isAnchor = branchName !== '' && normName(branchName) === normName(row.name)
+      const existing = grouped.get(key)
+      if (!existing) {
+        grouped.set(key, {
+          row,
+          branches: branchId ? [{ id: branchId, name: branchName }] : [],
+        })
+        continue
+      }
+      if (branchId && !existing.branches.some((entry) => entry.id === branchId)) {
+        existing.branches.push({ id: branchId, name: branchName })
+      }
+      const existingName = existing.row.branch
+        ? (branchNameMap.get(String(existing.row.branch)) ?? '')
+        : ''
+      if (
+        isAnchor &&
+        !(existingName !== '' && normName(existingName) === normName(existing.row.name))
+      ) {
+        existing.row = row
+      }
+    }
+    const peopleMap = await resolvePeopleMap(
       event,
       scope,
-      result.data.map((row) => (row.leader ? String(row.leader) : '')).filter(Boolean),
+      [...grouped.values()]
+        .map((entry) => (entry.row.leader ? String(entry.row.leader) : ''))
+        .filter(Boolean),
     )
-    return result.data.map((row) => ({
-      ...row,
-      id: String(row.id),
-      leader_name: row.leader ? (names.get(String(row.leader))?.name ?? null) : null,
-    }))
+    return [...grouped.values()].map(({ row, branches }) => {
+      const anchorId = branches.find(
+        (entry) => normName(entry.name) === normName(row.name),
+      )?.id
+      const ordered = [...branches].sort((a, b) => {
+        if (a.id === anchorId) return -1
+        if (b.id === anchorId) return 1
+        return a.name.localeCompare(b.name)
+      })
+      return {
+        ...row,
+        id: String(row.id),
+        leader_name: row.leader
+          ? (peopleMap.get(String(row.leader))?.name ?? null)
+          : null,
+        branches: ordered,
+      }
+    })
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'conference_centre_store', '0002')
