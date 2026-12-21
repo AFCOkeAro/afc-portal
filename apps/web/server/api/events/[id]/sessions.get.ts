@@ -37,6 +37,8 @@ export default defineEventHandler(async (event) => {
       session_type: string
       public_visible: boolean
       requires_checkout: boolean
+      start_time: string | null
+      end_time: string | null
       summary: string | null
       headcount_total: number | null
     }>
@@ -45,7 +47,7 @@ export default defineEventHandler(async (event) => {
     query: {
       filter: JSON.stringify({ event: { _eq: id } }),
       fields:
-        'id,session_name,session_date,session_type,public_visible,requires_checkout,summary,headcount_total',
+        'id,session_name,session_date,session_type,public_visible,requires_checkout,start_time,end_time,summary,headcount_total',
       sort: 'session_date,session_name',
       limit: -1,
     },

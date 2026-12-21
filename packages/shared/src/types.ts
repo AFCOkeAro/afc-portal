@@ -437,6 +437,10 @@ export interface EventRecord {
    * `today_or_upcoming` when it is absent.
    */
   kiosk_session_scope?: 'today' | 'today_or_upcoming' | 'all_upcoming'
+  /** Check-in window settings (migration 0247). */
+  checkin_opens_minutes_before?: number | null
+  session_checkin_cutoff_minutes_after_start?: number
+  session_list_hide_minutes_after_end?: number
   /** AFC-871 programme sections (jsonb arrays, staff-managed). */
   speakers: Array<Record<string, unknown>>
   resources: Array<Record<string, unknown>>

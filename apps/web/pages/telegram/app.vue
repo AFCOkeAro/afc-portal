@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import {
   ATTENDANCE_SERVICE_ROW_DEFS,
+  DEFAULT_PRAYER_ROOM_TIMES,
   DROPOFF_OUTCOMES,
   ELEMENTARY_MAX_AGE,
   FOLLOW_UP_CHANNELS,
@@ -10,6 +11,11 @@ import {
   formatFriendlyDate,
   formatFriendlyDateTime,
   formatFriendlyMonth,
+  lagosTodayKey,
+  lastSundayKey,
+  lastWednesdayKey,
+  prayerRoomRowDefs,
+  resolvePrayerRoomTimes,
   resolveSundaySchoolAgeBand,
   sundaySchoolAgeBandLabel,
 } from '@afc/shared'
@@ -163,7 +169,11 @@ interface MiniData {
   scopeLabel: string | null
   feedbackEvents: MiniFeedbackEvent[]
   permissions: MiniPermissions
-  branches: Array<{ id: string; name: string }>
+  branches: Array<{
+    id: string
+    name: string
+    prayerRoomTimes?: string[]
+  }>
   attendance: {
     recent: Array<{
       id: string
@@ -561,13 +571,13 @@ async function startScannerCamera(): Promise<void> {
 }
 onBeforeUnmount(stopScannerCamera)
 
-function lastSundayLocal(): string {
-  const now = new Date()
-  const date = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12),
-  )
-  date.setUTCDate(date.getUTCDate() - date.getUTCDay())
-  return date.toISOString().slice(0, 10)
+function todayLocal(): string {
+  return lagosTodayKey()
+}
+function defaultServiceDate(serviceKey: string): string {
+  if (serviceKey === 'bible_study') return lastWednesdayKey()
+  if (serviceKey === 'special') return lagosTodayKey()
+  return lastSundayKey()
 }
 function previousMonthValue(): string {
   const now = new Date()
@@ -586,12 +596,16 @@ function quarterOptions(): string[] {
 }
 const attendanceForm = reactive({
   branch: '',
-  service_date: lastSundayLocal(),
+  service_date: defaultServiceDate('prayer_room'),
   service_key: 'prayer_room',
   men: 0,
   women: 0,
   children: 0,
   newcomers: 0,
+  central_class: false,
+  special_title: '',
+  centre_id: '',
+  centre_label: '',
   extended_sunday_school: false,
   salvation: 0,
   sanctification: 0,
@@ -608,8 +622,31 @@ interface MiniAttendanceRow {
 }
 const attendanceRows = ref<MiniAttendanceRow[]>([])
 const attendanceClasses = ref<Array<{ id: string; name: string }>>([])
+const attendanceBibleCentres = ref<Array<{ id: string; name: string }>>([])
+const attendancePrayerTimes = ref<[string, string]>([
+  DEFAULT_PRAYER_ROOM_TIMES[0],
+  DEFAULT_PRAYER_ROOM_TIMES[1],
+])
+function selectedAttendanceBranch():
+  { id: string; name: string; prayerRoomTimes?: string[] } | undefined {
+  return branches.value.find((b) => b.id === attendanceForm.branch) ?? branches.value[0]
+}
+function applyBranchPrayerTimes(times: unknown): void {
+  if (Array.isArray(times) && times.length >= 2) {
+    attendancePrayerTimes.value = resolvePrayerRoomTimes(
+      String(times[0] ?? ''),
+      String(times[1] ?? ''),
+    )
+  }
+}
 function defaultAttendanceRows(serviceKey: string): MiniAttendanceRow[] {
   if (serviceKey === 'sunday_school') {
+    if (attendanceForm.central_class) {
+      return [
+        { category: 'adults', label: 'Adults', male: 0, female: 0 },
+        { category: 'children', label: 'Children', male: 0, female: 0 },
+      ]
+    }
     return [
       { category: 'teachers', label: 'Teachers', male: 0, female: 0 },
       ...attendanceClasses.value.map((cls) => ({
@@ -619,6 +656,17 @@ function defaultAttendanceRows(serviceKey: string): MiniAttendanceRow[] {
         female: 0,
       })),
     ]
+  }
+  if (serviceKey === 'prayer_room') {
+    return prayerRoomRowDefs(
+      attendancePrayerTimes.value[0],
+      attendancePrayerTimes.value[1],
+    ).map((row) => ({
+      category: row.category,
+      label: row.label,
+      male: 0,
+      female: 0,
+    }))
   }
   const defs =
     ATTENDANCE_SERVICE_ROW_DEFS[serviceKey] ??
@@ -641,18 +689,41 @@ async function loadAttendanceClasses(): Promise<void> {
     const fetcher = $fetch as unknown as (
       url: string,
       options: { headers: Record<string, string>; query: Record<string, string> },
-    ) => Promise<{ data: { classes?: Array<{ id: string; name: string }> } }>
+    ) => Promise<{
+      data: {
+        classes?: Array<{ id: string; name: string }>
+        bibleStudyCentres?: Array<{ id: string; name: string }>
+        prayerRoomTimes?: string[]
+      }
+    }>
     const res = await fetcher('/api/telegram/mini/attendance/options', {
       headers: miniHeaders.value,
       query: { branch },
     })
     attendanceClasses.value = res.data.classes ?? []
+    attendanceBibleCentres.value = res.data.bibleStudyCentres ?? []
+    applyBranchPrayerTimes(res.data.prayerRoomTimes)
   } catch {
     attendanceClasses.value = []
+    attendanceBibleCentres.value = []
   }
-  if (attendanceForm.service_key === 'sunday_school') {
-    resetAttendanceRows('sunday_school')
+  if (
+    attendanceForm.centre_id &&
+    !attendanceBibleCentres.value.some((c) => c.id === attendanceForm.centre_id)
+  ) {
+    attendanceForm.centre_id = ''
+    attendanceForm.centre_label = ''
   }
+  if (
+    attendanceForm.service_key === 'sunday_school' ||
+    attendanceForm.service_key === 'prayer_room'
+  ) {
+    resetAttendanceRows(attendanceForm.service_key)
+  }
+}
+function setAttendanceCentre(centreId: string): void {
+  const centre = attendanceBibleCentres.value.find((c) => c.id === centreId)
+  attendanceForm.centre_label = centre?.name ?? 'Church'
 }
 function attendanceRowTotal(row: MiniAttendanceRow): number {
   return Number(row.male || 0) + Number(row.female || 0)
@@ -668,16 +739,24 @@ const attendanceGrandTotal = computed(() =>
 )
 const attendanceShapeHint = computed(() => {
   if (attendanceForm.service_key === 'prayer_room') {
-    return 'Prayer Room: Male/Female at 7:30 AM and 8:30 AM.'
+    return `Prayer Room: Male/Female at ${attendancePrayerTimes.value[0]} and ${attendancePrayerTimes.value[1]}.`
   }
   if (attendanceForm.service_key === 'sunday_school') {
-    return 'Sunday School: Teachers and each class, male/female.'
+    return attendanceForm.central_class
+      ? 'Sunday School central class: Adults and Children, male/female.'
+      : 'Sunday School: Teachers and each class, male/female.'
   }
   if (attendanceForm.service_key === 'youth') {
     return 'Youth Service: Youth, Children and Adult — each male/female.'
   }
   if (attendanceForm.service_key === 'elementary') {
-    return 'Elementary Service: Children and Adults — each male/female.'
+    return 'Elementary Service: Children and Adults — each male/female. Newcomers are captured below.'
+  }
+  if (attendanceForm.service_key === 'bible_study') {
+    return 'Bible Study: Adults and Children male/female, with the Bible Study location.'
+  }
+  if (attendanceForm.service_key === 'special') {
+    return 'Special programme: give the programme a name/title, then Adults and Children male/female.'
   }
   return 'Adult and Children — each male/female.'
 })
@@ -711,8 +790,13 @@ function removeAttendanceNewcomer(index: number): void {
 watch(
   () => attendanceForm.service_key,
   (key: string) => {
+    attendanceForm.service_date = defaultServiceDate(key)
+    attendanceForm.central_class = false
+    attendanceForm.special_title = ''
+    attendanceForm.centre_id = ''
+    attendanceForm.centre_label = ''
     resetAttendanceRows(key)
-    if (key === 'sunday_school') void loadAttendanceClasses()
+    void loadAttendanceClasses()
     if (key === 'devotional_adults') return
     attendanceForm.newcomers = 0
     attendanceForm.extended_sunday_school = false
@@ -728,8 +812,18 @@ watch(
 watch(
   () => attendanceForm.branch,
   () => {
+    const branch = selectedAttendanceBranch()
+    if (branch?.prayerRoomTimes) {
+      applyBranchPrayerTimes(branch.prayerRoomTimes)
+    }
+    void loadAttendanceClasses()
+  },
+)
+watch(
+  () => attendanceForm.central_class,
+  () => {
     if (attendanceForm.service_key === 'sunday_school') {
-      void loadAttendanceClasses()
+      resetAttendanceRows('sunday_school')
     }
   },
 )
@@ -783,9 +877,9 @@ const feedbackForm = reactive({
   contact: '',
   answers: {} as Record<string, unknown>,
 })
-const branches = computed<Array<{ id: string; name: string }>>(
-  () => data.value?.branches ?? [],
-)
+const branches = computed<
+  Array<{ id: string; name: string; prayerRoomTimes?: string[] }>
+>(() => data.value?.branches ?? [])
 const feedbackEvents = computed<MiniFeedbackEvent[]>(
   () => data.value?.feedbackEvents ?? [],
 )
@@ -875,8 +969,27 @@ async function submitAttendance(): Promise<void> {
   submitMessage.value = ''
   submitError.value = ''
   try {
+    const prayerCentre = attendanceBibleCentres.value.find(
+      (centre) => centre.id === attendanceForm.centre_id,
+    )
     await postMini('/api/telegram/mini/attendance', {
       ...attendanceForm,
+      service_date: attendanceForm.service_date,
+      special_title:
+        attendanceForm.service_key === 'special'
+          ? attendanceForm.special_title.trim()
+          : '',
+      centre_id:
+        attendanceForm.service_key === 'bible_study' && attendanceForm.centre_id
+          ? attendanceForm.centre_id
+          : null,
+      centre_label:
+        attendanceForm.service_key === 'bible_study'
+          ? (prayerCentre?.name ?? 'Church')
+          : null,
+      central_class:
+        attendanceForm.service_key === 'sunday_school' &&
+        attendanceForm.central_class === true,
       rows: attendanceRows.value.map((row) => ({
         category: row.category,
         label: row.label,
@@ -1003,7 +1116,7 @@ const ssLoading = ref(false)
 const ssSaving = ref(false)
 const ssError = ref('')
 const ssBranch = ref('')
-const ssDate = ref(lastSundayLocal())
+const ssDate = ref(defaultServiceDate('sunday_school'))
 const ssClasses = ref<
   Array<{
     id: string
@@ -1142,7 +1255,9 @@ async function loadSundaySchool(): Promise<void> {
     }))
     ssTeachers.value = res.data.teachers ?? []
     if (!ssBranch.value) ssBranch.value = branches.value[0]?.id ?? ''
-    if (!ssNewClass.branch) ssNewClass.branch = ssBranch.value
+    if (!ssNewClass.branch || !branches.value.some((b) => b.id === ssNewClass.branch)) {
+      ssNewClass.branch = ssBranch.value
+    }
     if (!ssClasses.value.some((c) => c.id === ssClassId.value))
       ssClassId.value = ssClasses.value[0]?.id ?? ''
     const selected = ssClasses.value.find((c) => c.id === ssClassId.value)
@@ -1199,6 +1314,9 @@ async function loadEnrolPool(): Promise<void> {
     ssEnrolLoading.value = false
   }
 }
+watch(ssBranch, (branch: string) => {
+  if (branch) ssNewClass.branch = branch
+})
 watch(ssEnrolSearch, () => {
   if (ssEnrolTimer) clearTimeout(ssEnrolTimer)
   ssEnrolTimer = setTimeout(() => {
@@ -1357,12 +1475,6 @@ const newcomerActionBusy = ref('')
 const newcomerActionMessage = ref('')
 const newcomerActionError = ref('')
 const selectedNewcomerId = ref('')
-function todayLocal(): string {
-  const now = new Date()
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 10)
-}
 const newcomerForm = reactive({
   branch: '',
   visitor_first_name: '',
@@ -2433,13 +2545,13 @@ onMounted(async () => {
                 </select>
               </label>
               <label class="text-xs text-gray-500">
-                Date
-                <input
-                  v-model="attendanceForm.service_date"
-                  type="date"
-                  :class="inputClass"
-                  class="mt-1"
-                />
+                Date (day / month / year)
+                <span class="mt-1 block">
+                  <TelegramDateSelect
+                    v-model="attendanceForm.service_date"
+                    aria-label="Attendance date"
+                  />
+                </span>
               </label>
               <label class="text-xs text-gray-500 sm:col-span-2">
                 Service
@@ -2458,8 +2570,53 @@ onMounted(async () => {
                   <option value="special">Special program</option>
                 </select>
               </label>
+              <label
+                v-if="attendanceForm.service_key === 'special'"
+                class="text-xs text-gray-500 sm:col-span-2"
+              >
+                Programme name / title
+                <input
+                  v-model="attendanceForm.special_title"
+                  :class="inputClass"
+                  class="mt-1"
+                  placeholder="e.g. Thanksgiving Service"
+                  required
+                />
+              </label>
+              <label
+                v-if="attendanceForm.service_key === 'bible_study'"
+                class="text-xs text-gray-500 sm:col-span-2"
+              >
+                Bible Study location
+                <select
+                  v-model="attendanceForm.centre_id"
+                  :class="inputClass"
+                  class="mt-1"
+                  @change="setAttendanceCentre(attendanceForm.centre_id)"
+                >
+                  <option value="">Church (main)</option>
+                  <option
+                    v-for="centre in attendanceBibleCentres"
+                    :key="centre.id"
+                    :value="centre.id"
+                  >
+                    {{ centre.name }}
+                  </option>
+                </select>
+              </label>
             </div>
             <p class="text-xs text-gray-500">{{ attendanceShapeHint }}</p>
+            <label
+              v-if="attendanceForm.service_key === 'sunday_school'"
+              class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
+            >
+              <input
+                v-model="attendanceForm.central_class"
+                type="checkbox"
+                class="size-5"
+              />
+              Central / combined class (record only Adults and Children male/female)
+            </label>
             <div
               class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
             >
@@ -2527,7 +2684,10 @@ onMounted(async () => {
               </table>
             </div>
             <div
-              v-if="attendanceForm.service_key === 'devotional_adults'"
+              v-if="
+                attendanceForm.service_key === 'devotional_adults' ||
+                attendanceForm.service_key === 'elementary'
+              "
               class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
             >
               <div class="flex items-center justify-between gap-2">
@@ -2609,6 +2769,7 @@ onMounted(async () => {
                 </button>
               </div>
               <label
+                v-if="attendanceForm.service_key === 'devotional_adults'"
                 class="flex min-h-11 items-center gap-2 rounded-lg bg-gray-50 px-2 text-xs dark:bg-gray-950"
               >
                 <input
@@ -2621,10 +2782,14 @@ onMounted(async () => {
               </label>
             </div>
             <p
-              v-if="attendanceForm.service_key !== 'devotional_adults'"
+              v-if="
+                attendanceForm.service_key !== 'devotional_adults' &&
+                attendanceForm.service_key !== 'elementary'
+              "
               class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
             >
-              Newcomers and blessings are recorded with the Adults Devotional Service.
+              Newcomers are recorded with the Adults Devotional and Elementary Services;
+              blessings are recorded with the Adults Devotional Service.
             </p>
             <div v-if="attendanceForm.service_key === 'devotional_adults'">
               <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
@@ -2821,6 +2986,7 @@ onMounted(async () => {
             </div>
           </div>
           <form
+            v-if="data.permissions.canSubmitSundaySchool"
             class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900"
             @submit.prevent="saveSundaySchool"
           >
@@ -2840,14 +3006,14 @@ onMounted(async () => {
                 </select>
               </label>
               <label class="text-xs text-gray-500">
-                Sunday date
-                <input
-                  v-model="ssDate"
-                  type="date"
-                  :class="inputClass"
-                  class="mt-1"
-                  @change="loadSundaySchool()"
-                />
+                Sunday date (day / month / year)
+                <span class="mt-1 block">
+                  <TelegramDateSelect
+                    v-model="ssDate"
+                    aria-label="Sunday date"
+                    @change="loadSundaySchool()"
+                  />
+                </span>
               </label>
             </div>
             <div v-if="ssLoading" class="text-sm text-gray-500">Loading classes…</div>
@@ -3033,12 +3199,13 @@ onMounted(async () => {
               </label>
               <label class="text-xs text-gray-500">
                 Month
-                <input
-                  v-model="youthForm.report_month"
-                  type="month"
-                  :class="inputClass"
-                  class="mt-1"
-                />
+                <span class="mt-1 block">
+                  <TelegramDateSelect
+                    v-model="youthForm.report_month"
+                    mode="month"
+                    aria-label="Report month"
+                  />
+                </span>
               </label>
               <label class="text-xs text-gray-500">
                 Youth services held
@@ -4309,13 +4476,13 @@ onMounted(async () => {
                   </select>
                 </label>
                 <label class="text-xs text-gray-500">
-                  Visit date
-                  <input
-                    v-model="newcomerForm.visit_date"
-                    type="date"
-                    :class="inputClass"
-                    class="mt-1"
-                  />
+                  Visit date (day / month / year)
+                  <span class="mt-1 block">
+                    <TelegramDateSelect
+                      v-model="newcomerForm.visit_date"
+                      aria-label="Visit date"
+                    />
+                  </span>
                 </label>
                 <label class="text-xs text-gray-500">
                   First name
@@ -4488,13 +4655,13 @@ onMounted(async () => {
                           </select>
                         </label>
                         <label class="text-xs text-gray-500">
-                          Next follow-up
-                          <input
-                            v-model="followUpForm.next_follow_up_at"
-                            type="date"
-                            :class="inputClass"
-                            class="mt-1"
-                          />
+                          Next follow-up (day / month / year)
+                          <span class="mt-1 block">
+                            <TelegramDateSelect
+                              v-model="followUpForm.next_follow_up_at"
+                              aria-label="Next follow-up"
+                            />
+                          </span>
                         </label>
                         <label class="text-xs text-gray-500 sm:col-span-2">
                           Notes

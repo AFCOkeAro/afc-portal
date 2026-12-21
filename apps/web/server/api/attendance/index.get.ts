@@ -383,6 +383,8 @@ export default defineEventHandler(async (event) => {
     const newcomerEligible =
       sessionTypeValue === 'devotional' ||
       serviceKeyValue === 'devotional_adults' ||
+      sessionTypeValue === 'elementary' ||
+      serviceKeyValue === 'elementary' ||
       sessionTypeValue === 'special' ||
       serviceKeyValue === 'conf_conference' ||
       /^conference/i.test(String(row.session_name ?? ''))

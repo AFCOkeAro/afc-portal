@@ -4,6 +4,7 @@ import {
   weeklyFetch,
 } from '../../../utils/attendance-weekly'
 import { mergeFilters, throwStoreUnavailable } from '../../../utils/portal'
+import { resolvePrayerRoomTimes } from '@afc/shared'
 
 /**
  * GET /api/attendance/sheets/catalogues?branch= — branch catalogues for
@@ -76,15 +77,31 @@ export default defineEventHandler(async (event) => {
           },
         },
       ).catch(() => ({ data: [] as Array<{ branch: string | null; name: string }> })),
-      weeklyFetch<{ data: { name: string } }>(event, token, `/items/branches/${branch}`, {
-        query: { fields: 'name' },
-      }).catch(() => ({ data: { name: '' } })),
+      weeklyFetch<{
+        data: {
+          name: string
+          prayer_room_time_1?: string | null
+          prayer_room_time_2?: string | null
+        }
+      }>(event, token, `/items/branches/${branch}`, {
+        query: { fields: 'name,prayer_room_time_1,prayer_room_time_2' },
+      }).catch(() => ({
+        data: {
+          name: '',
+          prayer_room_time_1: null,
+          prayer_room_time_2: null,
+        },
+      })),
     ])
     const branchName = branchRow.data?.name ?? ''
     return {
       data: {
         ssClasses: cls.data.map((c) => ({ id: String(c.id), class_name: c.class_name })),
         bibleStudyCentres: bscs.data.map((b) => ({ id: String(b.id), name: b.name })),
+        prayerRoomTimes: resolvePrayerRoomTimes(
+          branchRow.data?.prayer_room_time_1,
+          branchRow.data?.prayer_room_time_2,
+        ),
         isConferenceCentreBranch: centres.data.some(
           (c) =>
             branchName.trim() !== '' &&

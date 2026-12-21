@@ -65,6 +65,8 @@ interface PublicEventRow {
   resources: Array<Record<string, unknown>>
   schedule: Array<Record<string, unknown>>
   branch: string | null
+  session_checkin_cutoff_minutes_after_start?: number | null
+  session_list_hide_minutes_after_end?: number | null
 }
 
 const PUBLIC_DETAIL_FIELDS = [
@@ -106,6 +108,8 @@ const PUBLIC_DETAIL_FIELDS = [
   'feedback_questions',
   'recurrence',
   'series_id',
+  'session_checkin_cutoff_minutes_after_start',
+  'session_list_hide_minutes_after_end',
 ].join(',')
 
 async function loadBranchNames(
@@ -246,6 +250,7 @@ export default defineEventHandler(async (event: H3Event) => {
           venue: string | null
           speaker: string | null
           join_url: string | null
+          requires_checkout: boolean | null
         }>
       }>(event, '/items/attendance_sessions', {
         accessToken: String(config.directusServerToken ?? ''),
@@ -255,7 +260,7 @@ export default defineEventHandler(async (event: H3Event) => {
             public_visible: { _eq: true },
           }),
           fields:
-            'id,session_name,session_date,start_time,end_time,venue,speaker,join_url',
+            'id,session_name,session_date,start_time,end_time,venue,speaker,join_url,requires_checkout',
           sort: 'session_date,start_time,session_name',
           limit: -1,
         },
@@ -291,6 +296,7 @@ export default defineEventHandler(async (event: H3Event) => {
           speakers: ids,
           speaker_names: ids.map((speakerId) => names.get(speakerId) ?? 'Speaker'),
           join_url: session.join_url,
+          requires_checkout: session.requires_checkout === true,
         }
       })
     } catch {
@@ -331,6 +337,12 @@ export default defineEventHandler(async (event: H3Event) => {
       speakers: atPublic(row.speakers_visibility) ? (row.speakers ?? []) : null,
       resources: atPublic(row.resources_visibility) ? (row.resources ?? []) : null,
       schedule: atPublic(row.schedule_visibility) ? publicSchedule : null,
+      checkin_window: {
+        session_checkin_cutoff_minutes_after_start:
+          row.session_checkin_cutoff_minutes_after_start ?? 30,
+        session_list_hide_minutes_after_end:
+          row.session_list_hide_minutes_after_end ?? 30,
+      },
       sections: {
         registration: row.registration_visibility,
         speakers: row.speakers_visibility,

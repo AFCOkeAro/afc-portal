@@ -40,6 +40,8 @@ export const branchLeadershipPatchSchema = z.object({
   phone: z.string().trim().max(60).nullable().optional(),
   email: z.string().trim().max(200).nullable().optional(),
   year_founded: z.number().int().min(1800).max(2100).nullable().optional(),
+  prayer_room_time_1: z.string().trim().min(1).max(20).optional(),
+  prayer_room_time_2: z.string().trim().min(1).max(20).optional(),
 })
 
 export type AreaLeadershipPatch = z.infer<typeof areaLeadershipPatchSchema>

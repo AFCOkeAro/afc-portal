@@ -279,10 +279,15 @@ const displayName = computed(
 
 const menuItems = computed(() => [
   [
+    {
+      label: 'My church profile',
+      icon: 'i-lucide-landmark',
+      to: '/my/church-profile',
+    },
     ...(user.value?.personId
       ? [
           {
-            label: 'My church record',
+            label: 'My personal profile',
             icon: 'i-lucide-id-card',
             to: '/member/profile',
           },

@@ -131,17 +131,26 @@ function copyText(value: string, label: string): void {
     })
 }
 
+const agentOrigin = computed(() => (import.meta.client ? window.location.origin : ''))
+const agentDownloadUrl = computed(() => `${agentOrigin.value}/api/print-agent.mjs`)
+const agentDownloadCommand = computed(
+  () => `curl -fsSL ${agentOrigin.value}/api/print-agent.mjs -o print-agent.mjs`,
+)
+const agentDownloadPowershell = computed(
+  () =>
+    `Invoke-WebRequest -Uri "${agentOrigin.value}/api/print-agent.mjs" -OutFile print-agent.mjs`,
+)
 function dryCommand(token: string): string {
-  const origin = import.meta.client ? window.location.origin : ''
-  return `node scripts/print-agent.mjs --server ${origin} --event ${id} --token ${token} --printer dry --out ./badge-out`
+  const origin = agentOrigin.value
+  return `node print-agent.mjs --server ${origin} --event ${id} --token ${token} --printer dry --out ./badge-out`
 }
 function lanCommand(token: string): string {
-  const origin = import.meta.client ? window.location.origin : ''
-  return `node scripts/print-agent.mjs --server ${origin} --event ${id} --token ${token} --printer lan --host 192.168.1.50 --port 9100`
+  const origin = agentOrigin.value
+  return `node print-agent.mjs --server ${origin} --event ${id} --token ${token} --printer lan --host 192.168.1.50 --port 9100`
 }
 function usbCommand(token: string): string {
-  const origin = import.meta.client ? window.location.origin : ''
-  return `node scripts/print-agent.mjs --server ${origin} --event ${id} --token ${token} --printer usb --device /dev/usb/lp0`
+  const origin = agentOrigin.value
+  return `node print-agent.mjs --server ${origin} --event ${id} --token ${token} --printer usb --device /dev/usb/lp0`
 }
 
 function badgeQrUrl(job: PrintJob): string {
@@ -335,6 +344,32 @@ onBeforeUnmount(() => {
               label="Copy token"
               @click="copyText(createdToken, 'Token')"
             />
+            <a
+              :href="agentDownloadUrl"
+              download="print-agent.mjs"
+              class="inline-flex min-h-8 items-center gap-1 rounded-md border border-gray-300 px-2 text-xs font-medium hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
+            >
+              <UIcon name="i-lucide-download" class="size-3.5" />
+              Download print agent
+            </a>
+          </div>
+          <div
+            class="mt-3 rounded-md border border-gray-200 bg-white p-2 text-xs dark:border-gray-800 dark:bg-gray-900"
+          >
+            <p class="font-semibold">
+              Download just the print agent (no repository clone needed)
+            </p>
+            <code
+              class="mt-1 block break-all rounded bg-gray-50 p-2 font-mono dark:bg-gray-950"
+            >
+              {{ agentDownloadCommand }}
+            </code>
+            <p class="mt-1 text-gray-500">Windows PowerShell:</p>
+            <code
+              class="mt-1 block break-all rounded bg-gray-50 p-2 font-mono dark:bg-gray-950"
+            >
+              {{ agentDownloadPowershell }}
+            </code>
           </div>
           <div class="mt-3 space-y-2 text-xs">
             <div>
@@ -397,12 +432,15 @@ onBeforeUnmount(() => {
                   <span class="font-mono">nodejs.org</span> (Windows/macOS/Linux).
                 </li>
                 <li>
-                  Download or clone the portal repository (or copy the
-                  <span class="font-mono">scripts/print-agent.mjs</span> file).
+                  Download only the single print-agent file from
+                  <span class="font-mono">/api/print-agent.mjs</span> (use the
+                  <strong>Download print agent</strong> button or the curl/PowerShell
+                  command above). No repository clone or npm install is needed.
                 </li>
                 <li>
-                  Open a terminal in the repository folder and run the command for your
-                  printer above. For a LAN printer on Windows/macOS/Linux use the
+                  Open a terminal in the folder containing
+                  <span class="font-mono">print-agent.mjs</span> and run the command for
+                  your printer above. For a LAN printer on Windows/macOS/Linux use the
                   <strong>Network printer</strong> command unchanged.
                 </li>
                 <li>

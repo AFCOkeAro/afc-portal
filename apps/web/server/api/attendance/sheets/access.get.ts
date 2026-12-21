@@ -1,5 +1,6 @@
 import { resolveWeeklyAccess, weeklyFetch } from '../../../utils/attendance-weekly'
 import { branchNames, throwStoreUnavailable } from '../../../utils/portal'
+import { resolvePrayerRoomTimes } from '@afc/shared'
 
 /**
  * GET /api/attendance/sheets/access — who is opening the weekly sheet
@@ -40,11 +41,16 @@ export default defineEventHandler(async (event) => {
     if (access.via === 'pin') {
       if (access.pinKind === 'zone') {
         const rows = await weeklyFetch<{
-          data: Array<{ id: string | number; name: string }>
+          data: Array<{
+            id: string | number
+            name: string
+            prayer_room_time_1?: string | null
+            prayer_room_time_2?: string | null
+          }>
         }>(event, access.token, '/items/branches', {
           query: {
             filter: { zone: { _eq: access.zoneId ?? '' }, status: { _eq: 'active' } },
-            fields: 'id,name',
+            fields: 'id,name,prayer_room_time_1,prayer_room_time_2',
             sort: 'name',
             limit: -1,
           },
@@ -58,16 +64,23 @@ export default defineEventHandler(async (event) => {
               id: String(b.id),
               name: b.name,
               isConferenceCentre: conferenceBranches.has(String(b.id)),
+              prayerRoomTimes: resolvePrayerRoomTimes(
+                b.prayer_room_time_1,
+                b.prayer_room_time_2,
+              ),
             })),
           },
         }
       }
-      const row = await weeklyFetch<{ data: { name: string } }>(
-        event,
-        access.token,
-        `/items/branches/${access.branchId}`,
-        { query: { fields: 'name' } },
-      )
+      const row = await weeklyFetch<{
+        data: {
+          name: string
+          prayer_room_time_1?: string | null
+          prayer_room_time_2?: string | null
+        }
+      }>(event, access.token, `/items/branches/${access.branchId}`, {
+        query: { fields: 'name,prayer_room_time_1,prayer_room_time_2' },
+      })
       return {
         data: {
           via: 'pin',
@@ -78,6 +91,10 @@ export default defineEventHandler(async (event) => {
               id: access.branchId,
               name: row.data.name,
               isConferenceCentre: conferenceBranches.has(access.branchId),
+              prayerRoomTimes: resolvePrayerRoomTimes(
+                row.data.prayer_room_time_1,
+                row.data.prayer_room_time_2,
+              ),
             },
           ],
         },
@@ -86,14 +103,52 @@ export default defineEventHandler(async (event) => {
     const scope = access.scope
     const names = await branchNames(event, scope).catch(() => new Map<string, string>())
     const ids = scope.isArea ? [...names.keys()] : [...scope.branchIds]
+    const configRows =
+      ids.length > 0
+        ? await weeklyFetch<{
+            data: Array<{
+              id: string
+              prayer_room_time_1?: string | null
+              prayer_room_time_2?: string | null
+            }>
+          }>(event, access.token, '/items/branches', {
+            query: {
+              filter: { id: { _in: ids } },
+              fields: 'id,prayer_room_time_1,prayer_room_time_2',
+              limit: -1,
+            },
+          }).catch(() => ({
+            data: [] as Array<{
+              id: string
+              prayer_room_time_1?: string | null
+              prayer_room_time_2?: string | null
+            }>,
+          }))
+        : {
+            data: [] as Array<{
+              id: string
+              prayer_room_time_1?: string | null
+              prayer_room_time_2?: string | null
+            }>,
+          }
+    const configById = new Map(
+      (configRows.data ?? []).map((row) => [String(row.id), row]),
+    )
     return {
       data: {
         via: 'staff',
-        branches: ids.map((id) => ({
-          id,
-          name: names.get(id) ?? id,
-          isConferenceCentre: conferenceBranches.has(id),
-        })),
+        branches: ids.map((id) => {
+          const config = configById.get(id)
+          return {
+            id,
+            name: names.get(id) ?? id,
+            isConferenceCentre: conferenceBranches.has(id),
+            prayerRoomTimes: resolvePrayerRoomTimes(
+              config?.prayer_room_time_1,
+              config?.prayer_room_time_2,
+            ),
+          }
+        }),
       },
     }
   } catch (error) {

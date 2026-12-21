@@ -79,6 +79,9 @@ ENV NITRO_PORT=3000
 WORKDIR /app
 
 COPY --from=build /repo/apps/web/.output ./.output
+# Single-file badge print agent download (GET /api/print-agent.mjs). No repo
+# checkout is needed on badge-desk laptops or the badge server.
+COPY scripts/print-agent.mjs ./scripts/print-agent.mjs
 
 # `node` (uid 1000) ships with the base image. The portal writes nothing to disk,
 # so the filesystem can stay read-only apart from /tmp.

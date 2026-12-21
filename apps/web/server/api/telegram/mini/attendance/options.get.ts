@@ -1,4 +1,5 @@
 import { directusFetch } from '../../../../utils/directus'
+import { resolvePrayerRoomTimes } from '@afc/shared'
 import {
   miniBranchInScope,
   resolveTelegramMiniAccess,
@@ -36,22 +37,47 @@ export default defineEventHandler(async (event) => {
     })
   }
   const token = access.scope.token
-  const classesRes = await directusFetch<{
-    data: Array<{ id: string; class_name?: string | null }>
-  }>(event, '/items/sunday_school_classes', {
-    accessToken: token,
-    query: {
-      filter: {
-        _and: [
-          { status: { _eq: 'active' } },
-          { _or: [{ branch: { _eq: branch } }, { branch: { _null: true } }] },
-        ],
+  const [classesRes, bscsRes, branchRes] = await Promise.all([
+    directusFetch<{
+      data: Array<{ id: string; class_name?: string | null }>
+    }>(event, '/items/sunday_school_classes', {
+      accessToken: token,
+      query: {
+        filter: {
+          _and: [
+            { status: { _eq: 'active' } },
+            { _or: [{ branch: { _eq: branch } }, { branch: { _null: true } }] },
+          ],
+        },
+        fields: 'id,class_name',
+        sort: 'class_name',
+        limit: -1,
       },
-      fields: 'id,class_name',
-      sort: 'class_name',
-      limit: -1,
-    },
-  }).catch(() => ({ data: [] as Array<{ id: string; class_name?: string | null }> }))
+    }).catch(() => ({ data: [] as Array<{ id: string; class_name?: string | null }> })),
+    directusFetch<{
+      data: Array<{ id: string; name?: string | null }>
+    }>(event, '/items/bible_study_centres', {
+      accessToken: token,
+      query: {
+        filter: {
+          _and: [{ parent_branch: { _eq: branch } }, { status: { _eq: 'active' } }],
+        },
+        fields: 'id,name',
+        sort: 'name',
+        limit: -1,
+      },
+    }).catch(() => ({ data: [] as Array<{ id: string; name?: string | null }> })),
+    directusFetch<{
+      data: {
+        id?: string
+        prayer_room_time_1?: string | null
+        prayer_room_time_2?: string | null
+      } | null
+    }>(event, `/items/branches/${branch}`, {
+      accessToken: token,
+      query: { fields: 'id,prayer_room_time_1,prayer_room_time_2' },
+    }).catch(() => ({ data: null })),
+  ])
   return {
     data: {
       branch,
@@ -59,6 +85,14 @@ export default defineEventHandler(async (event) => {
         id: String(row.id),
         name: String(row.class_name ?? 'Class'),
       })),
+      bibleStudyCentres: (bscsRes.data ?? []).map((row) => ({
+        id: String(row.id),
+        name: String(row.name ?? 'Bible Study Centre'),
+      })),
+      prayerRoomTimes: resolvePrayerRoomTimes(
+        branchRes.data?.prayer_room_time_1,
+        branchRes.data?.prayer_room_time_2,
+      ),
     },
   }
 })

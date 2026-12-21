@@ -3,7 +3,14 @@ import {
   ATTENDANCE_SERVICE_ROW_DEFS,
   CONFERENCE_ATTENDANCE_STATUSES,
   CONFERENCE_ATTENDANCE_STATUS_LABELS,
+  DEFAULT_PRAYER_ROOM_TIMES,
   formatFriendlyDate,
+  isSundayDateKey,
+  lagosTodayKey,
+  lastSundayKey,
+  lastWednesdayKey,
+  prayerRoomRowDefs,
+  resolvePrayerRoomTimes,
 } from '@afc/shared'
 
 definePageMeta({ layout: 'public' })
@@ -24,6 +31,7 @@ const route = useRoute()
 interface AccessBranch {
   id: string
   name: string
+  prayerRoomTimes?: string[]
 }
 interface SheetRow {
   category: string
@@ -41,6 +49,7 @@ interface ServiceState {
   centre_id?: string | null
   centre_label?: string | null
   extended?: boolean
+  central_class?: boolean
   rows: SheetRow[]
 }
 interface NewcomerEntry {
@@ -74,6 +83,7 @@ interface LoadedSheet {
   other_count: number | null
   ssClasses: Array<{ id: string; class_name: string }>
   bibleStudyCentres: Array<{ id: string; name: string }>
+  prayerRoomTimes?: string[]
   newcomers?: Array<{
     id: string
     visitor_first_name: string
@@ -90,6 +100,7 @@ interface LoadedSheet {
     centre_id?: string | null
     centre_label?: string | null
     extended_sunday_school?: boolean
+    central_class?: boolean
     held: boolean
     is_special: boolean
     special_note: string | null
@@ -117,18 +128,13 @@ const kind = ref<SheetKind>(
 )
 
 function lastSundayIso(): string {
-  const d = new Date()
-  d.setDate(d.getDate() - d.getDay())
-  return d.toISOString().slice(0, 10)
+  return lastSundayKey()
 }
 function lastWednesdayIso(): string {
-  const d = new Date()
-  const delta = (d.getDay() + 4) % 7
-  d.setDate(d.getDate() - delta)
-  return d.toISOString().slice(0, 10)
+  return lastWednesdayKey()
 }
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10)
+  return lagosTodayKey()
 }
 function firstSaturdayIso(): string {
   const now = new Date()
@@ -152,6 +158,10 @@ function defaultDateFor(k: string): string {
 }
 
 const branchId = ref('')
+const branchPrayerTimes = ref<[string, string]>([
+  DEFAULT_PRAYER_ROOM_TIMES[0],
+  DEFAULT_PRAYER_ROOM_TIMES[1],
+])
 const accessPinKind = ref<string | null>(null)
 const recordBranchId = ref<string | null>(null)
 const sheetIsConferenceBranch = ref(false)
@@ -291,7 +301,9 @@ function defaultServices(k: string): ServiceState[] {
       held: true,
       is_special: false,
       special_note: '',
-      rows: [emptyRow('prayer_0730', '7:30 AM'), emptyRow('prayer_0830', '8:30 AM')],
+      rows: prayerRoomRowDefs(branchPrayerTimes.value[0], branchPrayerTimes.value[1]).map(
+        (row) => emptyRow(row.category, row.label),
+      ),
     },
     {
       service_key: 'sunday_school',
@@ -299,6 +311,7 @@ function defaultServices(k: string): ServiceState[] {
       held: true,
       is_special: false,
       special_note: '',
+      central_class: false,
       rows: [
         emptyRow('teachers', 'Teachers'),
         ...ssClasses.value.map((c: { id: string; class_name: string }) =>
@@ -389,6 +402,24 @@ function addCustomSsRow(): void {
 function removeCustomSsRow(uid: string): void {
   customSsRows.value = customSsRows.value.filter((r: CustomSsRow) => r.uid !== uid)
   syncCustomSsRows()
+}
+function setCentralSundaySchool(
+  service: ServiceState,
+  value: boolean | 'indeterminate',
+): void {
+  const on = value === true
+  service.central_class = on
+  if (on) {
+    customSsRows.value = []
+    service.rows = [emptyRow('adults', 'Adults'), emptyRow('children', 'Children')]
+  } else {
+    service.rows = [
+      emptyRow('teachers', 'Teachers'),
+      ...ssClasses.value.map((c: { id: string; class_name: string }) =>
+        emptyRow(`class:${c.id}`, c.class_name),
+      ),
+    ]
+  }
 }
 function syncCustomSsRows(): void {
   const ss = services.value.find(
@@ -891,6 +922,12 @@ async function loadSheet(): Promise<void> {
       loadedSheetId.value = sheet.id
       if (sheet.ssClasses) ssClasses.value = sheet.ssClasses
       if (sheet.bibleStudyCentres) bibleStudyCentres.value = sheet.bibleStudyCentres
+      if (Array.isArray(sheet.prayerRoomTimes) && sheet.prayerRoomTimes.length >= 2) {
+        branchPrayerTimes.value = resolvePrayerRoomTimes(
+          sheet.prayerRoomTimes[0],
+          sheet.prayerRoomTimes[1],
+        )
+      }
       // Rebuild defaults with the catalogues, then merge saved values.
       services.value = defaultServices(kind.value)
       bibleStudySubmitted.value = sheet.bible_study_submitted === true
@@ -935,6 +972,19 @@ async function loadSheet(): Promise<void> {
         if (saved.extended_sunday_school) {
           target.extended = true
           target.held = false
+        }
+        if (saved.service_key === 'sunday_school') {
+          const central =
+            saved.central_class === true ||
+            (!saved.rows.some((r) => r.category.startsWith('class:')) &&
+              saved.rows.some(
+                (r) => r.category === 'adults' || r.category === 'children',
+              ))
+          if (central) {
+            target.central_class = true
+            target.rows = [emptyRow('adults', 'Adults'), emptyRow('children', 'Children')]
+            customSsRows.value = []
+          }
         }
         for (const savedRow of saved.rows) {
           const row =
@@ -993,6 +1043,7 @@ async function refreshCataloguesAndLoad(): Promise<void> {
       data: {
         ssClasses?: Array<{ id: string; class_name: string }>
         bibleStudyCentres?: Array<{ id: string; name: string }>
+        prayerRoomTimes?: string[]
         isConferenceCentreBranch?: boolean
       }
     }>('/api/attendance/sheets/catalogues', {
@@ -1000,6 +1051,15 @@ async function refreshCataloguesAndLoad(): Promise<void> {
     })
     ssClasses.value = cat.data?.ssClasses ?? []
     bibleStudyCentres.value = cat.data?.bibleStudyCentres ?? []
+    if (
+      Array.isArray(cat.data?.prayerRoomTimes) &&
+      cat.data.prayerRoomTimes.length >= 2
+    ) {
+      branchPrayerTimes.value = resolvePrayerRoomTimes(
+        cat.data.prayerRoomTimes[0],
+        cat.data.prayerRoomTimes[1],
+      )
+    }
     if (cat.data?.isConferenceCentreBranch) sheetIsConferenceBranch.value = true
   } catch {
     // Catalogues are aids; the form still works with typed labels.
@@ -1016,6 +1076,10 @@ async function refreshCataloguesAndLoad(): Promise<void> {
 }
 
 async function saveSheet(): Promise<void> {
+  if (kind.value === 'sunday' && !isSundayDateKey(serviceDate.value)) {
+    saveError.value = 'Sunday services must be recorded on a Sunday.'
+    return
+  }
   saving.value = true
   saveError.value = ''
   saveMessage.value = ''
@@ -1046,6 +1110,7 @@ async function saveSheet(): Promise<void> {
         held: s.extended ? false : s.held,
         is_special: s.extended ? true : s.is_special,
         extended_sunday_school: s.extended === true,
+        central_class: s.service_key === 'sunday_school' && s.central_class === true,
         special_note: s.extended
           ? 'Extended Sunday School'
           : s.special_note.trim() || null,
@@ -1173,6 +1238,18 @@ async function probeAccess(): Promise<void> {
     const wanted = typeof route.query.branch === 'string' ? route.query.branch : ''
     const preferred = accessBranches.value.find((b: AccessBranch) => b.id === wanted)
     branchId.value = preferred?.id ?? accessBranches.value[0]?.id ?? ''
+    const selected =
+      accessBranches.value.find((b: AccessBranch) => b.id === branchId.value) ??
+      accessBranches.value[0]
+    if (
+      Array.isArray(selected?.prayerRoomTimes) &&
+      selected.prayerRoomTimes.length >= 2
+    ) {
+      branchPrayerTimes.value = resolvePrayerRoomTimes(
+        selected.prayerRoomTimes[0],
+        selected.prayerRoomTimes[1],
+      )
+    }
     if (accessVia.value) await refreshCataloguesAndLoad()
   } catch {
     accessVia.value = null
@@ -1750,6 +1827,19 @@ watch(kind, async (next: SheetKind) => {
                   />
                   Extended Sunday School
                 </label>
+                <label
+                  v-if="service.service_key === 'sunday_school'"
+                  class="flex items-center gap-1.5"
+                >
+                  <UCheckbox
+                    :model-value="service.central_class === true"
+                    aria-label="Central Sunday School class"
+                    @update:model-value="
+                      (v: boolean | 'indeterminate') => setCentralSundaySchool(service, v)
+                    "
+                  />
+                  Central class (Adults &amp; Children)
+                </label>
                 <label class="flex items-center gap-1.5">
                   <UCheckbox
                     v-model="service.held"
@@ -1799,7 +1889,9 @@ watch(kind, async (next: SheetKind) => {
                         : service.service_key === 'bible_study'
                           ? 'Centre'
                           : service.service_key === 'sunday_school'
-                            ? 'Class'
+                            ? service.central_class
+                              ? 'Group'
+                              : 'Class'
                             : kind === 'conference_centre'
                               ? 'Event'
                               : 'Group'
@@ -1876,7 +1968,11 @@ watch(kind, async (next: SheetKind) => {
 
           <!-- Custom Sunday School class rows -->
           <div
-            v-if="service.service_key === 'sunday_school' && service.held"
+            v-if="
+              service.service_key === 'sunday_school' &&
+              service.held &&
+              !service.central_class
+            "
             class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800"
           >
             <p class="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">

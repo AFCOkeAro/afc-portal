@@ -860,6 +860,8 @@ const branchEditState = ref('')
 const branchEditPhone = ref('')
 const branchEditEmail = ref('')
 const branchEditYear = ref<number | null>(null)
+const branchEditPrayerTime1 = ref('7:30 AM')
+const branchEditPrayerTime2 = ref('8:30 AM')
 const {
   personOptions: branchPastorOptions,
   personPending: branchPastorPending,
@@ -898,6 +900,8 @@ function openBranchEdit(row: HierarchyProfile['branchesDetails'][number]): void 
   branchEditPhone.value = row.phone ?? ''
   branchEditEmail.value = row.email ?? ''
   branchEditYear.value = row.yearFounded ?? null
+  branchEditPrayerTime1.value = row.prayerRoomTime1 || '7:30 AM'
+  branchEditPrayerTime2.value = row.prayerRoomTime2 || '8:30 AM'
   branchEditError.value = ''
   showBranchEdit.value = true
 }
@@ -922,6 +926,8 @@ async function saveBranchEdit(): Promise<void> {
         branchEditYear.value == null || Number.isNaN(Number(branchEditYear.value))
           ? null
           : Number(branchEditYear.value),
+      prayer_room_time_1: branchEditPrayerTime1.value.trim() || '7:30 AM',
+      prayer_room_time_2: branchEditPrayerTime2.value.trim() || '8:30 AM',
     })
     showBranchEdit.value = false
     await refreshProfile()
@@ -3619,6 +3625,26 @@ const branchColSpan = computed(
             </UFormField>
             <UFormField label="Year founded">
               <UInput v-model.number="branchEditYear" type="number" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Prayer Room first time"
+              hint="Shown on the weekly sheet and Telegram"
+            >
+              <UInput
+                v-model="branchEditPrayerTime1"
+                placeholder="7:30 AM"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Prayer Room second time"
+              hint="Shown on the weekly sheet and Telegram"
+            >
+              <UInput
+                v-model="branchEditPrayerTime2"
+                placeholder="8:30 AM"
+                class="w-full"
+              />
             </UFormField>
             <UFormField label="Phone">
               <UInput v-model="branchEditPhone" class="w-full" />

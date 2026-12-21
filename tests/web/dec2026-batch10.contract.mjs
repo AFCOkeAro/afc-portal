@@ -76,7 +76,10 @@ describe('staffed outdoor repeat scan records the return', () => {
 
   it('session reader carries requires_checkout and staff repeat scan returns', () => {
     assert.match(checkin, /requires_checkout: boolean/)
-    assert.match(checkin, /fields: 'id,session_name,requires_checkout'/)
+    assert.match(
+      checkin,
+      /fields: 'id,session_name,session_date,start_time,end_time,requires_checkout'/,
+    )
     assert.match(
       checkin,
       /sessionRequiresCheckout = sessionRow\.requires_checkout === true/,

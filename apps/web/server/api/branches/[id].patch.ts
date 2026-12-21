@@ -77,6 +77,12 @@ export default defineEventHandler(async (event) => {
       patch.email = form.email === null || form.email === '' ? null : form.email
     }
     if (form.year_founded !== undefined) patch.year_founded = form.year_founded
+    if (form.prayer_room_time_1 !== undefined) {
+      patch.prayer_room_time_1 = form.prayer_room_time_1
+    }
+    if (form.prayer_room_time_2 !== undefined) {
+      patch.prayer_room_time_2 = form.prayer_room_time_2
+    }
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,
