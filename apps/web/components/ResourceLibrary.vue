@@ -256,7 +256,10 @@ async function addItem(): Promise<void> {
   }
 }
 
-async function decide(id: string, status: 'approved' | 'rejected'): Promise<void> {
+async function decide(
+  id: string,
+  status: 'pending' | 'approved' | 'rejected',
+): Promise<void> {
   actionError.value = ''
   try {
     await api.patch(`/api/events/resources/${id}`, { status })
@@ -264,6 +267,20 @@ async function decide(id: string, status: 'approved' | 'rejected'): Promise<void
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not record the decision'
+  }
+}
+const EDIT_VISIBILITY_OPTIONS = VISIBILITY_OPTIONS.slice(0, 3)
+async function updateVisibility(item: LibraryItem, visibility: string): Promise<void> {
+  actionError.value = ''
+  try {
+    await api.patch(`/api/events/resources/${item.id}`, {
+      visibility,
+      allowed_roles: visibility === 'roles' ? (item.allowed_roles ?? []) : [],
+    })
+    await loadLibrary()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not change that visibility'
   }
 }
 
@@ -319,7 +336,19 @@ onMounted(() => {
           class="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
         >
           <UBadge color="neutral" variant="subtle">{{ kindLabel(item.kind) }}</UBadge>
+          <USelect
+            v-if="props.canManage && (item.visibility ?? 'public') !== 'roles'"
+            :model-value="item.visibility ?? 'public'"
+            :items="EDIT_VISIBILITY_OPTIONS"
+            size="xs"
+            class="w-40"
+            :aria-label="`Visibility for ${item.title}`"
+            @update:model-value="
+              (value: string | number) => updateVisibility(item, String(value))
+            "
+          />
           <UBadge
+            v-else
             :color="(item.visibility ?? 'public') === 'public' ? 'neutral' : 'warning'"
             variant="subtle"
           >
@@ -351,6 +380,14 @@ onMounted(() => {
             >No link</UBadge
           >
           <UButton
+            v-if="props.canManage && item.status === 'approved'"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            label="Unpublish"
+            @click="decide(item.id, 'pending')"
+          />
+          <UButton
             v-if="props.canManage"
             size="xs"
             color="neutral"
@@ -372,6 +409,20 @@ onMounted(() => {
         >
           <UBadge color="neutral" variant="subtle">{{ kindLabel(item.kind) }}</UBadge>
           <span class="min-w-0 flex-1 truncate">{{ item.title }}</span>
+          <USelect
+            v-if="(item.visibility ?? 'public') !== 'roles'"
+            :model-value="item.visibility ?? 'public'"
+            :items="EDIT_VISIBILITY_OPTIONS"
+            size="xs"
+            class="w-40"
+            :aria-label="`Visibility for ${item.title}`"
+            @update:model-value="
+              (value: string | number) => updateVisibility(item, String(value))
+            "
+          />
+          <UBadge v-else color="warning" variant="subtle">{{
+            visibilityLabel(item)
+          }}</UBadge>
           <span v-if="item.speaker_name" class="hidden text-xs text-gray-500 sm:inline">
             {{ item.speaker_name }}
           </span>

@@ -180,7 +180,7 @@ describe('Service-specific male/female attendance categories + auto totals', () 
       /Prayer Room: Male\/Female at \$\{attendancePrayerTimes\.value\[0\]\} and \$\{attendancePrayerTimes\.value\[1\]\}/,
     )
     assert.match(app, /Youth Service: Youth, Children and Adult/)
-    assert.match(app, /Elementary Service: Children and Adults/)
+    assert.match(app, /Elementary Sunday School: Elementary classes/)
     assert.match(app, /rows: attendanceRows\.value\.map/)
     assert.match(app, /\/api\/telegram\/mini\/attendance\/options/)
     assert.doesNotMatch(app, /v-model\.number="attendanceForm\.men"/)

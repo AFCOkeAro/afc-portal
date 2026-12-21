@@ -35,15 +35,15 @@ export const WEEKLY_SERVICES: WeeklyServiceDef[] = [
   },
   {
     key: 'sunday_school',
-    label: 'Sunday School Service',
+    label: 'Adult Sunday School',
     sessionType: 'sunday_school',
-    sessionName: 'Sunday School Service',
+    sessionName: 'Adult Sunday School',
   },
   {
     key: 'elementary',
-    label: 'Elementary Service',
+    label: 'Elementary Sunday School',
     sessionType: 'elementary',
-    sessionName: 'Elementary Service',
+    sessionName: 'Elementary Sunday School',
   },
   {
     key: 'devotional_adults',
@@ -416,6 +416,9 @@ export function legacyHeadcounts(
   }
   const adults = byCategory('adults')
   const children = byCategory('children')
+  const elementaryClassRows =
+    serviceKey === 'elementary' ? rows.filter((r) => r.category.startsWith('class:')) : []
+  const childRows = [...children, ...elementaryClassRows]
   const teachers = byCategory('teachers')
   void teachers
   return {
@@ -424,8 +427,8 @@ export function legacyHeadcounts(
     headcount_women: adults.some((r) => r.female != null)
       ? sumField(adults, 'female')
       : null,
-    headcount_children: children.length
-      ? children.reduce((sum, r) => sum + (weeklyRowTotal(r) ?? 0), 0)
+    headcount_children: childRows.length
+      ? childRows.reduce((sum, r) => sum + (weeklyRowTotal(r) ?? 0), 0)
       : null,
   }
 }

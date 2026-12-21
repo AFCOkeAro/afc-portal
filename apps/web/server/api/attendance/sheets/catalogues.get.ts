@@ -34,24 +34,31 @@ export default defineEventHandler(async (event) => {
   const token = access.token
   try {
     const [cls, bscs, centres, branchRow] = await Promise.all([
-      weeklyFetch<{ data: Array<{ id: string | number; class_name: string }> }>(
-        event,
-        token,
-        '/items/sunday_school_classes',
-        {
-          query: {
-            filter: {
-              _and: [
-                { status: { _eq: 'active' } },
-                { _or: [{ branch: { _eq: branch } }, { branch: { _null: true } }] },
-              ],
-            },
-            fields: 'id,class_name',
-            sort: 'class_name',
-            limit: -1,
+      weeklyFetch<{
+        data: Array<{
+          id: string | number
+          class_name: string
+          level?: string | null
+        }>
+      }>(event, token, '/items/sunday_school_classes', {
+        query: {
+          filter: {
+            _and: [
+              { status: { _eq: 'active' } },
+              { _or: [{ branch: { _eq: branch } }, { branch: { _null: true } }] },
+            ],
           },
+          fields: 'id,class_name,level',
+          sort: 'class_name',
+          limit: -1,
         },
-      ).catch(() => ({ data: [] as Array<{ id: string | number; class_name: string }> })),
+      }).catch(() => ({
+        data: [] as Array<{
+          id: string | number
+          class_name: string
+          level?: string | null
+        }>,
+      })),
       weeklyFetch<{ data: Array<{ id: string | number; name: string }> }>(
         event,
         token,
@@ -96,7 +103,11 @@ export default defineEventHandler(async (event) => {
     const branchName = branchRow.data?.name ?? ''
     return {
       data: {
-        ssClasses: cls.data.map((c) => ({ id: String(c.id), class_name: c.class_name })),
+        ssClasses: cls.data.map((c) => ({
+          id: String(c.id),
+          class_name: c.class_name,
+          level: c.level ?? null,
+        })),
         bibleStudyCentres: bscs.data.map((b) => ({ id: String(b.id), name: b.name })),
         prayerRoomTimes: resolvePrayerRoomTimes(
           branchRow.data?.prayer_room_time_1,

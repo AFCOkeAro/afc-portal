@@ -45,6 +45,7 @@ const schema = z.object({
   centre_id: z.string().uuid().nullable().optional(),
   centre_label: z.string().trim().max(160).nullable().optional(),
   central_class: z.boolean().optional(),
+  combined_class: z.boolean().optional(),
   extended_sunday_school: z.boolean().optional(),
   rows: z
     .array(
@@ -88,13 +89,13 @@ const SERVICE_CONFIG: Record<
   sunday_school: {
     kind: 'sunday',
     sessionType: 'sunday_school',
-    sessionName: 'Sunday School Service',
+    sessionName: 'Adult Sunday School',
     label: 'Sunday',
   },
   elementary: {
     kind: 'sunday',
     sessionType: 'elementary',
-    sessionName: 'Elementary Service',
+    sessionName: 'Elementary Sunday School',
     label: 'Sunday',
   },
   devotional_adults: {

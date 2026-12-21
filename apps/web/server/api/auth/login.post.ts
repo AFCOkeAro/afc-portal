@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { H3Event } from 'h3'
 import {
+  isMemberOnlyStaffRoles,
   loginCredentialsSchema,
   primaryStaffRole,
   userStaffRoles,
@@ -271,13 +272,15 @@ export async function directusSession(
   )
   const primaryRole = staffRoles[0] ?? primaryStaffRole(staffRoles)
   const personId = me.data.person ?? me.data.member_person ?? null
+  const memberOnly = isMemberOnlyStaffRoles(staffRoles.map(String)) && Boolean(personId)
   const needsHints =
     personId &&
-    !me.data.branch &&
-    !(me.data.branch_ids ?? []).length &&
-    !me.data.zone &&
-    !(me.data.zone_ids ?? []).length &&
-    !me.data.area
+    (memberOnly ||
+      (!me.data.branch &&
+        !(me.data.branch_ids ?? []).length &&
+        !me.data.zone &&
+        !(me.data.zone_ids ?? []).length &&
+        !me.data.area))
   const hints = needsHints
     ? await resolvePersonScopeHints(
         event,
@@ -286,11 +289,18 @@ export async function directusSession(
         personId,
       ).catch(() => ({ areaId: null, zoneId: null, branchId: null, level: null }))
     : { areaId: null, zoneId: null, branchId: null, level: null }
-  const branchIds = [...(me.data.branch_ids ?? [])]
-  if (hints.branchId && !branchIds.includes(hints.branchId))
+  const branchIds = memberOnly ? [] : [...(me.data.branch_ids ?? [])]
+  if (memberOnly) {
+    if (hints.branchId) branchIds.push(hints.branchId)
+  } else if (hints.branchId && !branchIds.includes(hints.branchId)) {
     branchIds.push(hints.branchId)
-  const zoneIds = [...(me.data.zone_ids ?? [])]
-  if (hints.zoneId && !zoneIds.includes(hints.zoneId)) zoneIds.push(hints.zoneId)
+  }
+  const zoneIds = memberOnly ? [] : [...(me.data.zone_ids ?? [])]
+  if (memberOnly) {
+    if (!hints.branchId && hints.zoneId) zoneIds.push(hints.zoneId)
+  } else if (hints.zoneId && !zoneIds.includes(hints.zoneId)) {
+    zoneIds.push(hints.zoneId)
+  }
   if (zoneIds.length > 0) {
     const lookupToken =
       String(useRuntimeConfig(event).directusServerToken ?? '') || auth.data.access_token
@@ -323,12 +333,20 @@ export async function directusSession(
       // null here must not become "treat as admin".
       staffRole: primaryRole,
       staffRoles: staffRoles.map(String),
-      branchId: me.data.branch ?? hints.branchId ?? null,
+      branchId: memberOnly
+        ? (hints.branchId ?? null)
+        : (me.data.branch ?? hints.branchId ?? null),
       branchIds,
       departmentIds: me.data.department_ids ?? [],
       personId,
-      areaId: me.data.area ?? hints.areaId ?? null,
-      zoneId: me.data.zone ?? hints.zoneId ?? null,
+      areaId: memberOnly
+        ? (hints.areaId ?? null)
+        : (me.data.area ?? hints.areaId ?? null),
+      zoneId: memberOnly
+        ? hints.branchId
+          ? null
+          : (hints.zoneId ?? null)
+        : (me.data.zone ?? hints.zoneId ?? null),
       zoneIds,
     },
   }

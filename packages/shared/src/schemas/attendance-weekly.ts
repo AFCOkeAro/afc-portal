@@ -173,6 +173,8 @@ export const attendanceSheetServiceSchema = z.object({
   extended_sunday_school: z.boolean().optional(),
   /** Sunday School central/combined class: record only Adults and Children. */
   central_class: z.boolean().optional(),
+  /** Elementary Sunday School combined class: one combined row for all elementary classes. */
+  combined_class: z.boolean().optional(),
   rows: z.array(attendanceSheetRowSchema).max(200).default([]),
 })
 

@@ -145,7 +145,7 @@ describe('Telegram dashboard portal module menu', () => {
     assert.match(app, /embeddedModule/)
     assert.match(
       app,
-      /tile\.to \? openPortal\(tile\.to, tile\.label\) : openTile\(tile\.tab\)/,
+      /tile\.to\s*\?\s*openPortal\(tile\.to, tile\.label\)\s*:\s*openTile\(tile\.tab/,
     )
     assert.match(app, /↻ Refresh/)
     assert.match(app, /refreshFromDashboard/)

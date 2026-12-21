@@ -39,7 +39,11 @@ export default defineEventHandler(async (event) => {
   const token = access.scope.token
   const [classesRes, bscsRes, branchRes] = await Promise.all([
     directusFetch<{
-      data: Array<{ id: string; class_name?: string | null }>
+      data: Array<{
+        id: string
+        class_name?: string | null
+        level?: string | null
+      }>
     }>(event, '/items/sunday_school_classes', {
       accessToken: token,
       query: {
@@ -49,11 +53,17 @@ export default defineEventHandler(async (event) => {
             { _or: [{ branch: { _eq: branch } }, { branch: { _null: true } }] },
           ],
         },
-        fields: 'id,class_name',
+        fields: 'id,class_name,level',
         sort: 'class_name',
         limit: -1,
       },
-    }).catch(() => ({ data: [] as Array<{ id: string; class_name?: string | null }> })),
+    }).catch(() => ({
+      data: [] as Array<{
+        id: string
+        class_name?: string | null
+        level?: string | null
+      }>,
+    })),
     directusFetch<{
       data: Array<{ id: string; name?: string | null }>
     }>(event, '/items/bible_study_centres', {
@@ -84,6 +94,7 @@ export default defineEventHandler(async (event) => {
       classes: (classesRes.data ?? []).map((row) => ({
         id: String(row.id),
         name: String(row.class_name ?? 'Class'),
+        level: row.level ?? null,
       })),
       bibleStudyCentres: (bscsRes.data ?? []).map((row) => ({
         id: String(row.id),

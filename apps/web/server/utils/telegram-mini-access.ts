@@ -151,6 +151,8 @@ export interface TelegramMiniAccess {
   profileUnits: MiniProfileUnit[]
   /** Linked person is the branch pastor / zone leader / area overseer. */
   isPastorLeader: boolean
+  /** Active youth-officer appointment (branch/zone/area). */
+  isYouthOfficer: boolean
   /** Positional leadership level derived from branch.pastor / zone.leader / area.overseer. */
   leaderLevel: TelegramLeaderLevel | null
   leaderLabel: string | null
@@ -347,6 +349,98 @@ export async function resolveTelegramMiniAccess(
         row.prayer_room_time_2,
       ),
     }))
+  // Active youth officers gain read-only organiser sections for events in
+  // their branch/zone/area (same areas as the web organiser workspace) and
+  // positional access to the Youth modules. Explicit organiser rows win.
+  let isYouthOfficer = false
+  if (recipient.personId) {
+    const youthOfficerRes = await directusFetch<{
+      data: Array<{
+        scope_level?: string | null
+        area?: string | null
+        zone?: string | null
+        branch?: string | null
+        is_zone_officer?: boolean | null
+      }>
+    }>(event, '/items/youth_officers', {
+      accessToken: token,
+      query: {
+        filter: {
+          person: { _eq: recipient.personId },
+          status: { _neq: 'inactive' },
+        },
+        fields: 'scope_level,area,zone,branch,is_zone_officer',
+        limit: 20,
+      },
+    }).catch(() => ({
+      data: [] as Array<{
+        scope_level?: string | null
+        area?: string | null
+        zone?: string | null
+        branch?: string | null
+        is_zone_officer?: boolean | null
+      }>,
+    }))
+    const officerRows = youthOfficerRes.data ?? []
+    isYouthOfficer = officerRows.length > 0
+    const youthBranchIds = new Set<string>()
+    let youthIncludeUnassigned = false
+    for (const officer of officerRows) {
+      const level = String(officer.scope_level ?? '')
+      if (level === 'branch' && officer.branch) {
+        youthBranchIds.add(String(officer.branch))
+        if (officer.is_zone_officer && officer.zone) {
+          for (const branch of branchRows.data) {
+            if (String(branch.zone ?? '') === String(officer.zone)) {
+              youthBranchIds.add(String(branch.id))
+            }
+          }
+        }
+      } else if (level === 'zone' && officer.zone) {
+        for (const branch of branchRows.data) {
+          if (String(branch.zone ?? '') === String(officer.zone)) {
+            youthBranchIds.add(String(branch.id))
+          }
+        }
+      } else if (level === 'area' && officer.area) {
+        youthIncludeUnassigned = true
+        for (const branch of branchRows.data) {
+          if (String(branch.area ?? '') === String(officer.area)) {
+            youthBranchIds.add(String(branch.id))
+          }
+        }
+      }
+    }
+    if (youthBranchIds.size > 0 || youthIncludeUnassigned) {
+      const youthEventFilter = youthIncludeUnassigned
+        ? {
+            _or: [{ branch: { _in: [...youthBranchIds] } }, { branch: { _null: true } }],
+          }
+        : { branch: { _in: [...youthBranchIds] } }
+      const youthEventRes = await directusFetch<{
+        data: Array<{ id: string }>
+      }>(event, '/items/events', {
+        accessToken: token,
+        query: { filter: youthEventFilter, fields: 'id', limit: -1 },
+      }).catch(() => ({ data: [] as Array<{ id: string }> }))
+      const officerAreas = [
+        'details',
+        'schedule',
+        'speakers',
+        'resources',
+        'registration',
+      ]
+      for (const row of youthEventRes.data ?? []) {
+        const key = String(row.id)
+        if (collaboratorAreas.has(key)) continue
+        collaboratorAreas.set(key, {
+          areas: new Set<string>(officerAreas),
+          readOnly: new Set<string>(officerAreas),
+        })
+      }
+    }
+  }
+
   const organiserEvents: TelegramOrganiserEvent[] = []
   if (collaboratorAreas.size > 0) {
     const organiserEventIds = [...collaboratorAreas.keys()]
@@ -618,8 +712,13 @@ export async function resolveTelegramMiniAccess(
           ? 'Branch pastor'
           : null
   const leaderUsher = leaderLevel !== null && canSection(scope, 'usher')
-  const leaderYouth = leaderLevel !== null && canSection(scope, 'youth')
   const leaderOffice = leaderLevel !== null && canSection(scope, 'office')
+  // Branch/zonal positional leaders do not see Youth modules; active youth
+  // officers and area overseers do (unless the Youth section is revoked).
+  const leaderYouth =
+    canSection(scope, 'youth') &&
+    leaderLevel !== 'branch' &&
+    (isYouthOfficer || leaderLevel === 'area')
   const leaderEvents = leaderLevel !== null && canSection(scope, 'events')
   const canSubmitYouthReport =
     leaderYouth ||
@@ -693,12 +792,14 @@ export async function resolveTelegramMiniAccess(
   const canViewReportsOverview = leaderYouth || can(scope, 'youth_profiles', 'read')
   const roleLabel =
     leaderLabel ??
-    (organiserRegistrationEventIds.length > 0 &&
-    roles.every((entry) => String(entry) === 'none')
-      ? 'event organiser'
-      : roles.length > 0
-        ? roles.join(', ')
-        : 'none')
+    (isYouthOfficer
+      ? 'Youth officer'
+      : organiserRegistrationEventIds.length > 0 &&
+          roles.every((entry) => String(entry) === 'none')
+        ? 'event organiser'
+        : roles.length > 0
+          ? roles.join(', ')
+          : 'none')
   return {
     recipient: {
       chatId: recipient.chatId,
@@ -736,6 +837,7 @@ export async function resolveTelegramMiniAccess(
     profileUnit,
     profileUnits,
     isPastorLeader,
+    isYouthOfficer,
     leaderLevel,
     leaderLabel,
     canCreateSundaySchoolClass,

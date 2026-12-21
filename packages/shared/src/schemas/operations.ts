@@ -430,7 +430,7 @@ export const resourcePatchSchema = z.object({
 export type ResourcePatch = z.infer<typeof resourcePatchSchema>
 
 export const resourceDecisionSchema = z.object({
-  status: z.enum(['approved', 'rejected']),
+  status: z.enum(['pending', 'approved', 'rejected']),
 })
 
 export type ResourceDecision = z.infer<typeof resourceDecisionSchema>

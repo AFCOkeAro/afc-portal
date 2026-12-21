@@ -47,6 +47,16 @@ export default defineEventHandler(async (event) => {
     if (body.status !== undefined) {
       const parsed = resourceDecisionSchema.safeParse(body)
       if (!parsed.success) throwValidation(parsed.error)
+      if (parsed.data.status === 'pending') {
+        const updated = await updateItem<Record<string, unknown>>(
+          event,
+          scope,
+          'event_resources',
+          id,
+          { status: 'pending', decided_by: null, decided_at: null },
+        )
+        return { data: updated }
+      }
       const allowed = TERMINAL[current] ?? []
       if (!allowed.includes(parsed.data.status)) {
         throw createError({

@@ -353,31 +353,36 @@ export async function assembleWeeklySheet(
   } catch {
     // Flag is a form aid only.
   }
-  let ssClasses: Array<{ id: string; class_name: string }> = []
+  let ssClasses: Array<{ id: string; class_name: string; level?: string | null }> = []
   let bibleStudyCentres: Array<{ id: string; name: string }> = []
   try {
     const branchId = sheet.branch ? String(sheet.branch) : ''
     if (branchId) {
       const [cls, bscs] = await Promise.all([
-        weeklyFetch<{ data: Array<{ id: string | number; class_name: string }> }>(
-          event,
-          token,
-          '/items/sunday_school_classes',
-          {
-            query: {
-              filter: {
-                _and: [
-                  { status: { _eq: 'active' } },
-                  { _or: [{ branch: { _eq: branchId } }, { branch: { _null: true } }] },
-                ],
-              },
-              fields: 'id,class_name',
-              sort: 'class_name',
-              limit: -1,
+        weeklyFetch<{
+          data: Array<{
+            id: string | number
+            class_name: string
+            level?: string | null
+          }>
+        }>(event, token, '/items/sunday_school_classes', {
+          query: {
+            filter: {
+              _and: [
+                { status: { _eq: 'active' } },
+                { _or: [{ branch: { _eq: branchId } }, { branch: { _null: true } }] },
+              ],
             },
+            fields: 'id,class_name,level',
+            sort: 'class_name',
+            limit: -1,
           },
-        ).catch(() => ({
-          data: [] as Array<{ id: string | number; class_name: string }>,
+        }).catch(() => ({
+          data: [] as Array<{
+            id: string | number
+            class_name: string
+            level?: string | null
+          }>,
         })),
         weeklyFetch<{ data: Array<{ id: string | number; name: string }> }>(
           event,
@@ -393,7 +398,11 @@ export async function assembleWeeklySheet(
           },
         ).catch(() => ({ data: [] as Array<{ id: string | number; name: string }> })),
       ])
-      ssClasses = cls.data.map((c) => ({ id: String(c.id), class_name: c.class_name }))
+      ssClasses = cls.data.map((c) => ({
+        id: String(c.id),
+        class_name: c.class_name,
+        level: c.level ?? null,
+      }))
       try {
         const centres = await weeklyFetch<{
           data: Array<{ branch: string | null; name: string }>
