@@ -8,6 +8,7 @@ import {
 import { directusAdminToken } from './directus-admin'
 import { directusFetch } from './directus'
 import { resolvePersonScopeHints } from './person-scope'
+import { canonicalPortalRoles } from './custom-grants'
 import { STUB_ACCESS_TOKEN, writeSession } from './session'
 
 interface BridgeUserRow {
@@ -77,11 +78,13 @@ export async function issueTelegramPortalSession(
       : row.staff_role
         ? [row.staff_role]
         : []
-  const staffRoles = userStaffRoles({
-    staffRole: row.staff_role ?? 'none',
-    staffRoles: rawRoles,
-  })
-  const primaryRole = row.staff_role ?? primaryStaffRole(staffRoles)
+  const staffRoles = canonicalPortalRoles(
+    userStaffRoles({
+      staffRole: row.staff_role ?? 'none',
+      staffRoles: rawRoles,
+    }).map(String),
+  )
+  const primaryRole = staffRoles[0] ?? primaryStaffRole(staffRoles)
   const personId = row.person ?? row.member_person ?? null
   const needsHints =
     personId &&

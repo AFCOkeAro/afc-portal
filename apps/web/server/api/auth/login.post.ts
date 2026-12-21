@@ -14,6 +14,7 @@ import {
   issueLoginEmailChallenge,
 } from '../../utils/login-verification'
 import { loadProfileStatusForPerson } from '../../utils/login-profile-status'
+import { canonicalPortalRoles } from '../../utils/custom-grants'
 import { resolvePersonScopeHints } from '../../utils/person-scope'
 import { STUB_ACCESS_TOKEN, clearPortalSession, writeSession } from '../../utils/session'
 import {
@@ -262,11 +263,13 @@ export async function directusSession(
       : me.data.staff_role
         ? [me.data.staff_role]
         : []
-  const staffRoles = userStaffRoles({
-    staffRole: me.data.staff_role ?? 'none',
-    staffRoles: rawRoles,
-  })
-  const primaryRole = me.data.staff_role ?? primaryStaffRole(staffRoles)
+  const staffRoles = canonicalPortalRoles(
+    userStaffRoles({
+      staffRole: me.data.staff_role ?? 'none',
+      staffRoles: rawRoles,
+    }).map(String),
+  )
+  const primaryRole = staffRoles[0] ?? primaryStaffRole(staffRoles)
   const personId = me.data.person ?? me.data.member_person ?? null
   const needsHints =
     personId &&

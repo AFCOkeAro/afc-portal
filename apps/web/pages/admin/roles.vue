@@ -76,6 +76,7 @@ interface AdminRole {
   description: string | null
   staffRole?: string
   builtIn: boolean
+  assignable?: boolean
 }
 interface RolePermission {
   collection: string
@@ -193,6 +194,7 @@ const collectionOptions = computed(() => [
 const roleOptions = computed(() =>
   roles.value
     .filter((role: AdminRole) => {
+      if (role.assignable === false) return false
       const key = role.staffRole ?? role.name
       if (isSuperAdmin.value) return true
       if (key === 'super_admin' || key === 'Administrator') return false

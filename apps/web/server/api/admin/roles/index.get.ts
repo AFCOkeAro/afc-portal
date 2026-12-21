@@ -1,5 +1,6 @@
 import {
   isProtectedRole,
+  isPublicServiceRole,
   staffRoleForDirectusRoleName,
 } from '../../../utils/custom-grants'
 import { requireAccessViewer } from '../../../utils/admin-guard'
@@ -32,6 +33,7 @@ export default defineEventHandler(async (event) => {
       description: role.description,
       staffRole: staffRoleForDirectusRoleName(role.name) ?? role.name,
       builtIn: builtIn(role.name),
+      assignable: !isPublicServiceRole(role.name),
     })),
   }
 })

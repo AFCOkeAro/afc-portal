@@ -1,5 +1,10 @@
-import { STAFF_ROLES } from '@afc/shared'
-import type { CollectionName, Grant, PermissionAction } from '@afc/shared'
+import {
+  STAFF_ROLES,
+  type CollectionName,
+  type Grant,
+  type PermissionAction,
+  type StaffRole,
+} from '@afc/shared'
 import { directusFetch } from './directus'
 import { directusAdminToken, forgetDirectusAdminToken } from './directus-admin'
 
@@ -46,7 +51,28 @@ const SEEDED_DIRECTUS_ROLE_NAMES: readonly string[] = [
   'Department Leader',
   'Volunteer',
   'No Access',
+  'Public Reader',
+  'portal-public',
+  'registration_writer',
 ]
+
+/**
+ * Server-only Directus roles used by the public portal / registration
+ * writer service accounts. They are never assignable as portal staff roles
+ * and must never inherit their Directus policies as custom portal grants.
+ */
+export const PUBLIC_SERVICE_DIRECTUS_ROLES: readonly string[] = [
+  'Public Reader',
+  'portal-public',
+  'registration_writer',
+]
+
+export function isPublicServiceRole(name: string): boolean {
+  const lower = String(name ?? '')
+    .trim()
+    .toLowerCase()
+  return PUBLIC_SERVICE_DIRECTUS_ROLES.some((role) => role.toLowerCase() === lower)
+}
 
 export function isProtectedRole(name: string): boolean {
   return (
@@ -138,7 +164,11 @@ export async function customGrantsForRole(
   event: DirectusEvent,
   staffRole: string,
 ): Promise<Grant[]> {
-  if (isBuiltInRole(staffRole)) return []
+  // Built-ins, seeded Directus display names and server-only public roles
+  // never resolve through the custom-role policy loader. Treating Public
+  // Reader / portal-public / registration_writer as custom roles leaked
+  // their Directus permissions into portal and Telegram access.
+  if (isProtectedRole(staffRole)) return []
   const hit = cache.get(staffRole)
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.grants
   let grants: Grant[]
@@ -195,6 +225,28 @@ function canonicalOverrideRoleKey(staffRole: string): string {
  * (`Registration Desk`) depending on which admin build wrote the row; both
  * resolve to the same role so a legacy row can never silently stop applying.
  */
+/**
+ * Normalise portal role values coming from Directus. Built-in display names
+ * map to their staff slug; public service roles collapse to 'none' so they
+ * can never act as a staff role. Duplicate and redundant 'none' entries are
+ * removed (mirrors userStaffRoles).
+ */
+export function canonicalPortalRoles(rolesInput: readonly string[]): StaffRole[] {
+  const mapped = rolesInput
+    .map((role) => String(role ?? '').trim())
+    .filter(Boolean)
+    .map((role) => {
+      if (isPublicServiceRole(role)) return 'none'
+      return staffRoleForDirectusRoleName(role) ?? role
+    })
+  const unique = [...new Set(mapped.length > 0 ? mapped : ['none'])]
+  if (unique.length > 1) {
+    const withoutNone = unique.filter((role) => role !== 'none')
+    if (withoutNone.length > 0) return withoutNone as StaffRole[]
+  }
+  return unique as StaffRole[]
+}
+
 export function overrideRoleKeys(staffRole: string): string[] {
   const trimmed = String(staffRole ?? '').trim()
   if (!trimmed) return []

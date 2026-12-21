@@ -478,7 +478,12 @@ function toPublicTile(tile: MiniTileDef): MiniTile {
 
 export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   const sections: MiniSection[] = []
+  const memberOnlyAccount =
+    !access.isPastorLeader &&
+    (access.roles.length === 0 ||
+      access.roles.every((role) => role === 'none' || role === 'member'))
   for (const section of MINI_SECTION_DEFS) {
+    if (memberOnlyAccount && section.key !== 'registration') continue
     const sectionAllowed = canSection(access.scope, section.key)
     const mobileTiles = section.tiles
       .filter((tile) => tile.allowed(access))
@@ -503,6 +508,11 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
       tiles,
     })
   }
+
+  // A linked member / No Access account has no staff modules; the only
+  // section it may ever receive is the badge scanner (event organisers with
+  // writable registration access, batch 32).
+  if (memberOnlyAccount) return sections
 
   // Any remaining web navigation group (finance, welfare, people, etc.)
   // becomes its own collapsible menu section so new modules added anywhere
