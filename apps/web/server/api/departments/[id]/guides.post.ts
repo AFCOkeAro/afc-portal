@@ -6,6 +6,7 @@ import {
   findScopedItem,
   getPortalScope,
   listItems,
+  requirePositionalDepartmentModule,
   throwStoreUnavailable,
   throwValidation,
 } from '../../../utils/portal'
@@ -27,6 +28,7 @@ export default defineEventHandler(async (event) => {
   if (!id) {
     throw createError({ statusCode: 400, statusMessage: 'A department id is required' })
   }
+  requirePositionalDepartmentModule(scope, id, 'guides')
 
   const parsed = departmentGuideCreateSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

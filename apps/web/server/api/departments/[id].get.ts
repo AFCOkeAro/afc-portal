@@ -8,7 +8,9 @@ import {
   getPortalScope,
   listItems,
   mergeFilters,
+  positionalDepartmentAllows,
   requireCan,
+  requirePositionalDepartmentModule,
   scopeFilter,
   throwStoreUnavailable,
 } from '../../utils/portal'
@@ -82,6 +84,7 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
   if (!id) {
     throw createError({ statusCode: 400, statusMessage: 'A department id is required' })
   }
+  requirePositionalDepartmentModule(scope, id)
 
   // Area-wide departments carry a null branch, so the default branch-scoped
   // predicate would hide them from branch staff. The explicit _or keeps the
@@ -130,19 +133,26 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
     throwStoreUnavailable(error, 'department_store', '0020')
   }
 
-  const personIds = [
-    ...new Set(
-      links.data
-        .map((link) => link.people)
-        .filter(
-          (value): value is string => typeof value === 'string' && value.length > 0,
+  const canViewMembers = positionalDepartmentAllows(scope, id, 'members')
+  const memberCount = links.data.length
+  const personIds = canViewMembers
+    ? [
+        ...new Set(
+          links.data
+            .map((link) => link.people)
+            .filter(
+              (value): value is string => typeof value === 'string' && value.length > 0,
+            ),
         ),
-    ),
-  ]
+      ]
+    : []
   const peopleById = new Map<string, Record<string, unknown>>()
   if (personIds.length > 0) {
     const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
-      filter: mergeFilters({ id: { _in: personIds } }, scopeFilter(scope)),
+      filter: mergeFilters(
+        { id: { _in: personIds } },
+        scope.positionalOnly ? undefined : scopeFilter(scope),
+      ),
       fields: MEMBER_FIELDS,
       limit: personIds.length,
     })
@@ -213,7 +223,7 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
         {
           filter: mergeFilters(
             { id: { _eq: String(department.leader_person) } },
-            scopeFilter(scope),
+            scope.positionalOnly ? undefined : scopeFilter(scope),
           ),
           fields: ['id', 'first_name', 'last_name', 'preferred_name'],
           limit: 1,
@@ -295,7 +305,7 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
     parent_name: parentName,
     children,
     leader_name: leaderName,
-    member_count: members.length,
+    member_count: memberCount,
     members,
   }
 })

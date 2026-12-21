@@ -9,7 +9,9 @@ import {
   findScopedItem,
   getPortalScope,
   listItems,
+  positionalDepartmentAllows,
   requireCan,
+  requirePositionalDepartmentModule,
   requireZoneInScope,
   resolveBranch,
   scopeZoneIds,
@@ -33,9 +35,24 @@ export default defineEventHandler(async (event) => {
   if (!id) {
     throw createError({ statusCode: 400, statusMessage: 'A department id is required' })
   }
-  const parsed = departmentGroupPatchSchema.safeParse(await readBody(event))
+  const rawBody = await readBody(event)
+  const parsed = departmentGroupPatchSchema.safeParse(rawBody)
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+  if (scope.positionalOnly) {
+    const keys = rawBody && typeof rawBody === 'object' ? Object.keys(rawBody) : []
+    if (
+      !positionalDepartmentAllows(scope, id, 'purse') ||
+      keys.some((key) => key !== 'funds_enabled')
+    ) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Your role cannot edit this department/group',
+        data: { code: 'positional_module_forbidden' },
+      })
+    }
+  }
+  requirePositionalDepartmentModule(scope, id)
 
   const row = await findScopedItem<Record<string, unknown>>(
     event,
@@ -52,6 +69,7 @@ export default defineEventHandler(async (event) => {
         'leader_person',
         'custom_roles',
       ],
+      scope: departmentScopeFilter(scope),
     },
   )
   const deptBranch = row.branch ? String(row.branch) : null

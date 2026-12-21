@@ -414,90 +414,23 @@ export const POSITION_ROLE_CATALOG: Record<PositionScopeKind, PositionRoleDef[]>
 }
 
 const YOUTH_ALL_KEYS = YOUTH_POSITION_MODULES.map((module) => module.key)
-const DEPT_ALL_KEYS = DEPARTMENT_POSITION_MODULES.map((module) => module.key)
 
+const emptyRoleModules = (kind: PositionScopeKind): Record<string, string[]> =>
+  Object.fromEntries(POSITION_ROLE_CATALOG[kind].map((role) => [role.key, []]))
+
+/**
+ * Every role starts with zero modules. An administrator must explicitly tick
+ * each module on Admin → Role modules before it appears in Telegram or opens
+ * any embedded portal page/API. Zone and department placements never widen a
+ * member's scope on their own.
+ */
 export const POSITION_DEFAULT_MODULES: Record<
   PositionScopeKind,
   Record<string, string[]>
 > = {
-  youth: {
-    youth_leader: [...YOUTH_ALL_KEYS],
-    secretary: [
-      'youth_dashboard',
-      'youth_profiles',
-      'youth_officers',
-      'youth_purse',
-      'youth_monthly_reports',
-      'youth_special_programs',
-      'youth_documents',
-      'youth_secondary',
-      'youth_exams',
-      'youth_school_leavers',
-      'youth_pocs',
-      'youth_admissions',
-      'youth_checklists',
-      'youth_undergraduate',
-      'youth_corps',
-      'youth_graduates',
-      'youth_academic_reports',
-      'youth_digital_skills',
-      'youth_mindshift',
-      'youth_book_club',
-      'youth_campus_forum',
-      'youth_careers',
-      'campus_students',
-      'campus_results',
-    ],
-    care_empowerment: [
-      'youth_dashboard',
-      'youth_profiles',
-      'youth_pocs',
-      'youth_monthly_reports',
-      'youth_special_programs',
-      'youth_documents',
-      'youth_secondary',
-      'youth_school_leavers',
-      'youth_admissions',
-      'youth_checklists',
-      'youth_undergraduate',
-      'youth_graduates',
-      'youth_digital_skills',
-      'youth_mindshift',
-      'youth_book_club',
-      'youth_campus_forum',
-      'youth_careers',
-      'campus_students',
-    ],
-    pocs: [
-      'youth_dashboard',
-      'youth_profiles',
-      'youth_pocs',
-      'youth_secondary',
-      'youth_exams',
-      'youth_school_leavers',
-      'youth_admissions',
-      'youth_checklists',
-      'youth_undergraduate',
-      'youth_corps',
-      'youth_graduates',
-      'youth_academic_reports',
-      'campus_students',
-    ],
-  },
-  department: {
-    leader: [...DEPT_ALL_KEYS],
-    assistant: ['overview', 'members', 'celebrations', 'announcements', 'guides'],
-    treasurer: ['overview', 'members', 'celebrations', 'purse'],
-    secretary: [...DEPT_ALL_KEYS],
-    member: ['overview', 'members', 'celebrations'],
-  },
-  group: {
-    leader: [...DEPT_ALL_KEYS],
-    assistant: ['overview', 'members', 'celebrations', 'announcements', 'guides'],
-    treasurer: ['overview', 'members', 'celebrations', 'purse'],
-    secretary: [...DEPT_ALL_KEYS],
-    member: ['overview', 'members', 'celebrations'],
-  },
+  youth: emptyRoleModules('youth'),
+  department: emptyRoleModules('department'),
+  group: emptyRoleModules('group'),
 }
 
 export function positionModulesFor(
@@ -605,7 +538,6 @@ export interface PositionalAccess {
   youthModules: string[]
   departments: PositionalDepartmentAssignment[]
   grants: Grant[]
-  scopeBranchIds: string[]
 }
 
 const EMPTY_ACCESS: PositionalAccess = {
@@ -615,7 +547,6 @@ const EMPTY_ACCESS: PositionalAccess = {
   youthModules: [],
   departments: [],
   grants: [],
-  scopeBranchIds: [],
 }
 
 function normalizeRoleKey(value: unknown): string {
@@ -678,7 +609,8 @@ interface DepartmentRow {
 /**
  * Resolve a linked person's positional module access from youth officer/POC
  * rows and active department/group memberships. Area youth leaders and area
- * overseers always receive every Youth module.
+ * overseers always receive every Youth module; every other role gets only the
+ * modules explicitly configured for it (zero by default).
  */
 export async function resolvePositionalAccess(
   event: H3Event,
@@ -771,18 +703,20 @@ export async function resolvePositionalAccess(
     .filter((role) => youthRoleSet.has(role.key))
     .map((role) => role.label)
   const youthAreaLeader =
-    officerRows.some((row) => String(row.scope_level ?? '') === 'area') ||
-    (areaRes.data ?? []).length > 0
+    (areaRes.data ?? []).length > 0 ||
+    officerRows.some(
+      (row) =>
+        String(row.scope_level ?? '') === 'area' &&
+        ['youth_leader', 'youth_head'].includes(normalizeRoleKey(row.role)),
+    )
   const youthModules = youthAreaLeader
     ? [...YOUTH_ALL_KEYS]
     : [
         ...new Set(
           youthRoles.flatMap((roleKey) =>
-            (
-              config.youth[roleKey] ??
-              POSITION_DEFAULT_MODULES.youth[roleKey] ??
-              []
-            ).filter((moduleKey) => isValidPositionModule('youth', moduleKey)),
+            (config.youth[roleKey] ?? []).filter((moduleKey) =>
+              isValidPositionModule('youth', moduleKey),
+            ),
           ),
         ),
       ]
@@ -811,12 +745,7 @@ export async function resolvePositionalAccess(
     const roleDefs = POSITION_ROLE_CATALOG[kind]
     let roleKey = departmentRoleKey(rawRole, roleDefs)
     if (String(dept.leader_person ?? '') === person && !rawRole) roleKey = 'leader'
-    const modules = (
-      config[kind][roleKey] ??
-      POSITION_DEFAULT_MODULES[kind][roleKey] ??
-      POSITION_DEFAULT_MODULES[kind].member ??
-      []
-    )
+    const modules = (config[kind][roleKey] ?? [])
       .filter((moduleKey) => isValidPositionModule(kind, moduleKey))
       .filter((moduleKey) => moduleKey !== 'purse' || dept.funds_enabled !== false)
     if (modules.length === 0) continue
@@ -843,40 +772,6 @@ export async function resolvePositionalAccess(
   const deduped = new Map<string, Grant>()
   for (const grant of grants) deduped.set(`${grant.collection}:${grant.action}`, grant)
 
-  // Scope: include branches under any assigned department/group placement so
-  // a leader/member can open their own workspace even if it is not their home
-  // branch. (Home branch hints still cover ordinary members.)
-  const scopeBranchIds = new Set<string>()
-  const placementDepts = departments
-    .map((entry) => deptRows.get(entry.id))
-    .filter((row): row is DepartmentRow => Boolean(row))
-  const needsBranchLookup = placementDepts.some((dept) => dept.zone || dept.area)
-  if (needsBranchLookup) {
-    const branchRows = await directusFetch<{
-      data: Array<{ id: string; zone?: string | null; area?: string | null }>
-    }>(event, '/items/branches', {
-      accessToken: token,
-      query: { fields: 'id,zone,area', limit: -1 },
-    }).catch(() => ({
-      data: [] as Array<{ id: string; zone?: string | null; area?: string | null }>,
-    }))
-    for (const dept of placementDepts) {
-      for (const branch of branchRows.data ?? []) {
-        if (dept.branch && String(branch.id) === String(dept.branch)) {
-          scopeBranchIds.add(String(branch.id))
-        } else if (dept.zone && String(branch.zone ?? '') === String(dept.zone)) {
-          scopeBranchIds.add(String(branch.id))
-        } else if (dept.area && String(branch.area ?? '') === String(dept.area)) {
-          scopeBranchIds.add(String(branch.id))
-        }
-      }
-    }
-  } else {
-    for (const dept of placementDepts) {
-      if (dept.branch) scopeBranchIds.add(String(dept.branch))
-    }
-  }
-
   const resolved: PositionalAccess = {
     youthRoles,
     youthRoleLabels,
@@ -884,7 +779,6 @@ export async function resolvePositionalAccess(
     youthModules,
     departments,
     grants: [...deduped.values()],
-    scopeBranchIds: [...scopeBranchIds],
   }
   accessCache.set(person, { at: Date.now(), value: resolved })
   return resolved

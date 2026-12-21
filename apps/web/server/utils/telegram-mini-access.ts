@@ -367,7 +367,10 @@ export async function resolveTelegramMiniAccess(
   const positionalAccess = recipient.personId
     ? await resolvePositionalAccess(event, token, recipient.personId).catch(() => null)
     : null
-  let isYouthOfficer = Boolean(positionalAccess?.youthRoles.length)
+  if (positionalAccess?.grants.length) customGrants.push(...positionalAccess.grants)
+  let isYouthOfficer = Boolean(
+    positionalAccess?.youthRoles.length || positionalAccess?.youthAreaLeader,
+  )
   if (recipient.personId) {
     const youthOfficerRes = await directusFetch<{
       data: Array<{
@@ -694,6 +697,10 @@ export async function resolveTelegramMiniAccess(
     token,
     customGrants,
     overrides,
+    positionalAccess,
+    positionalOnly: roles.every(
+      (entry) => String(entry) === 'none' || String(entry) === 'member',
+    ),
   }
   // Positional leadership access (board Dec 2026): branch pastors, zonal
   // pastors and area overseers are recognised from the hierarchy pointers, so

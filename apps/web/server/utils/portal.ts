@@ -1,6 +1,11 @@
 import type { H3Event } from 'h3'
 import type { AuthSession, Grant, PermissionAction, StaffRole } from '@afc/shared'
-import { sectionsForCollection, toProperName, userStaffRoles } from '@afc/shared'
+import {
+  isMemberOnlyStaffRoles,
+  sectionsForCollection,
+  toProperName,
+  userStaffRoles,
+} from '@afc/shared'
 import { grantsForRoles, hiddenFieldsForRoles } from '@afc/shared/role-matrix'
 import { DirectusAuthError, directusFetch } from './directus'
 import {
@@ -16,7 +21,7 @@ import {
   resolvePersonScopeHints,
   scopeHasValues,
 } from './person-scope'
-import { resolvePositionalAccess } from './position-modules'
+import { resolvePositionalAccess, type PositionalAccess } from './position-modules'
 
 /**
  * Branch-scoped access helpers for the staff-facing portal routes.
@@ -60,6 +65,14 @@ export interface PortalScope {
    * grant would allow, and a grant allows where neither otherwise does.
    */
   overrides: RoleOverride[]
+  /** Role-module access resolved from youth/department/group positions. */
+  positionalAccess: PositionalAccess | null
+  /**
+   * True for member / No Access accounts linked to a person record. Their
+   * portal access is limited to the configured positional modules and the
+   * exact departments/groups assigned to them.
+   */
+  positionalOnly: boolean
 }
 
 type Filter = Record<string, unknown>
@@ -77,6 +90,8 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     })
   }
   const roles = canonicalPortalRoles(userStaffRoles(session.user).map(String))
+  const positionalOnly =
+    isMemberOnlyStaffRoles(roles.map(String)) && Boolean(session.user.personId)
   const role =
     canonicalPortalRoles([String(session.user.staffRole ?? roles[0] ?? 'none')])[0] ??
     'none'
@@ -141,12 +156,6 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
         () => null,
       )
     : null
-  if (positionalAccess) {
-    for (const id of positionalAccess.scopeBranchIds) {
-      if (!branchIds.includes(id)) branchIds.push(id)
-    }
-  }
-
   // Sessions issued before area scoping, or before an administrator set an
   // area/zone/branch, still get the current scope: read the live user row and
   // fall back to leadership/youth-officer placement for the linked person.
@@ -241,6 +250,8 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     token,
     customGrants,
     overrides,
+    positionalAccess,
+    positionalOnly,
   }
 }
 
@@ -505,7 +516,63 @@ export function eventScopeFilter(scope: PortalScope): Filter {
  * from that level (fail-closed): a branch-only session without a zone grant
  * does not see zone-scoped departments. Out-of-scope ids still never match.
  */
+/** Modules assigned to this person for one department/group, or null for staff. */
+export function positionalDepartmentModules(
+  scope: PortalScope,
+  departmentId: string,
+): string[] | null {
+  if (!scope.positionalOnly) return null
+  const assignment = scope.positionalAccess?.departments.find(
+    (entry) => entry.id === departmentId,
+  )
+  return assignment?.modules ?? []
+}
+
+/** Assigned department/group ids, optionally narrowed to one configured module. */
+export function positionalDepartmentIds(
+  scope: PortalScope,
+  moduleKey?: string,
+): string[] | null {
+  if (!scope.positionalOnly) return null
+  return (scope.positionalAccess?.departments ?? [])
+    .filter((entry) => !moduleKey || entry.modules.includes(moduleKey))
+    .map((entry) => entry.id)
+}
+
+export function positionalDepartmentAllows(
+  scope: PortalScope,
+  departmentId: string,
+  moduleKey?: string,
+): boolean {
+  if (!scope.positionalOnly) return true
+  const modules = positionalDepartmentModules(scope, departmentId) ?? []
+  if (modules.length === 0) return false
+  return moduleKey ? modules.includes(moduleKey) : true
+}
+
+export function requirePositionalDepartmentModule(
+  scope: PortalScope,
+  departmentId: string,
+  moduleKey?: string,
+): void {
+  if (!scope.positionalOnly) return
+  if (positionalDepartmentAllows(scope, departmentId, moduleKey)) return
+  throw createError({
+    statusCode: 403,
+    statusMessage: moduleKey
+      ? `Your role does not include the ${moduleKey} module for this department/group`
+      : 'This department/group is not assigned to your role',
+    data: { code: 'positional_module_forbidden', module: moduleKey ?? null },
+  })
+}
+
 export function departmentScopeFilter(scope: PortalScope): Filter {
+  const positionalIds = positionalDepartmentIds(scope)
+  if (positionalIds) {
+    return positionalIds.length > 0
+      ? { id: { _in: positionalIds } }
+      : { id: { _eq: '00000000-0000-0000-0000-000000000000' } }
+  }
   if (scope.isArea) return {}
   const or: Filter[] = [{ branch: { _in: scope.branchIds } }]
   if (scope.zoneIds.length > 0) or.push({ zone: { _in: scope.zoneIds } })

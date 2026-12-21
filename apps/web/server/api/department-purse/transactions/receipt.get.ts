@@ -1,7 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { directusBaseUrl, directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
-import { getPortalScope, requireCan, throwStoreUnavailable } from '../../../utils/portal'
+import {
+  getPortalScope,
+  requireCan,
+  requirePositionalDepartmentModule,
+  throwStoreUnavailable,
+} from '../../../utils/portal'
 import { initiativeToken } from '../../../utils/youth-initiatives'
 import {
   ensureDepartmentFundsEnabled,
@@ -50,6 +55,7 @@ export default defineEventHandler(async (event) => {
         )
       : null
     if (department) {
+      requirePositionalDepartmentModule(scope, department.id, 'purse')
       ensureDepartmentFundsEnabled(department)
       found = true
       break

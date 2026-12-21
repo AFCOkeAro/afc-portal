@@ -1034,7 +1034,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
         variant="outline"
         size="xs"
         icon="i-lucide-shield-check"
-        label="Role modules"
+        label="Role → modules"
       />
       <UButton
         v-if="isSuperAdmin"

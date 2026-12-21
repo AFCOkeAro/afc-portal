@@ -1,5 +1,10 @@
 import { directusFetch } from '../../../utils/directus'
-import { can, getPortalScope, throwStoreUnavailable } from '../../../utils/portal'
+import {
+  can,
+  getPortalScope,
+  requirePositionalDepartmentModule,
+  throwStoreUnavailable,
+} from '../../../utils/portal'
 import { initiativeToken } from '../../../utils/youth-initiatives'
 import {
   ensureDepartmentFundsEnabled,
@@ -55,6 +60,7 @@ export default defineEventHandler(async (event) => {
         data: { code: 'not_found' },
       })
     }
+    requirePositionalDepartmentModule(scope, department.id, 'purse')
     ensureDepartmentFundsEnabled(department)
     await directusFetch(event, `/items/department_purse_transactions/${id}`, {
       method: 'DELETE',

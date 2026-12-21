@@ -6,6 +6,7 @@ import {
   getPortalScope,
   listItems,
   requireCan,
+  requirePositionalDepartmentModule,
   throwStoreUnavailable,
   throwValidation,
   updateItem,
@@ -29,6 +30,7 @@ export default defineEventHandler(async (event) => {
   if (!id) {
     throw createError({ statusCode: 400, statusMessage: 'A department id is required' })
   }
+  requirePositionalDepartmentModule(scope, id, 'members')
   // AFC-566: scope-gate, junction read and deactivation all hit 0020
   // collections. Unreadable store → named error, never a bare 500; the
   // deliberate not-a-member 404 passes through untouched.

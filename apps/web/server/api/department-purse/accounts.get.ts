@@ -9,7 +9,9 @@ export default defineEventHandler(async (event) => {
   requireCan(scope, 'departments', 'read')
   const token = await initiativeToken(event)
   try {
-    const departments = await loadVisibleDepartments(event, scope, token)
+    const departments = await loadVisibleDepartments(event, scope, token, {
+      moduleKey: 'purse',
+    })
     const departmentMap = new Map(departments.map((row) => [row.id, row]))
     const accountsRes = await directusFetch<{ data: Array<Record<string, unknown>> }>(
       event,
