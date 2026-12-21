@@ -267,7 +267,7 @@ function portalTile(
   return {
     key: item.key ?? `portal:${item.to}`,
     label: item.label,
-    description: `Open ${item.label} in portal`,
+    description: `Open ${item.label} inside Telegram`,
     icon: item.icon,
     tab: 'overview',
     to: item.to,
