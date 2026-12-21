@@ -298,7 +298,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
           :to="{ path: '/api/finance/records/export.csv', query: query }"
         />
       </div>
-      <div v-if="showFilters" class="mt-3 grid grid-cols-4 gap-2 sm:gap-3">
+      <div v-if="showFilters" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <USelect
           v-model="status"
           :items="statusOptions"

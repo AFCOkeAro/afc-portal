@@ -85,6 +85,9 @@ interface MiniPermissions {
   canAdvanceNewcomerJourney: boolean
   canScanBadges: boolean
   canViewProfile?: boolean
+  canViewAttendanceOverview?: boolean
+  canViewEventsOverview?: boolean
+  canViewReportsOverview?: boolean
   canCreateSundaySchoolClass?: boolean
   canEnrolSundaySchool?: boolean
   canViewBscs?: boolean
@@ -2458,23 +2461,23 @@ onMounted(async () => {
 
 <template>
   <div
-    class="min-h-screen bg-gray-50 p-4 text-gray-900 dark:bg-gray-950 dark:text-gray-100"
+    class="min-h-screen overflow-x-hidden bg-gray-50 p-3 text-gray-900 sm:p-4 dark:bg-gray-950 dark:text-gray-100"
   >
     <div class="mx-auto max-w-xl space-y-4">
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 sm:gap-3">
         <div
           class="flex size-10 items-center justify-center rounded-xl bg-primary-600 text-lg font-bold text-white"
         >
           ⛪
         </div>
-        <div>
-          <h1 class="text-lg font-semibold">AFC Portal</h1>
-          <p class="text-xs text-gray-500">Attendance, events &amp; reports</p>
+        <div class="min-w-0">
+          <h1 class="truncate text-base font-semibold sm:text-lg">AFC Portal</h1>
+          <p class="truncate text-xs text-gray-500">Attendance, events &amp; reports</p>
         </div>
         <button
           v-if="data"
           type="button"
-          class="ms-auto min-h-9 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+          class="ms-auto min-h-9 shrink-0 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
           @click="refreshFromDashboard()"
         >
           ↻ Refresh
@@ -2507,7 +2510,7 @@ onMounted(async () => {
           @click="copyChatId"
         >
           <code
-            class="font-mono text-2xl font-bold text-primary-700 dark:text-primary-200"
+            class="break-all font-mono text-xl font-bold text-primary-700 sm:text-2xl dark:text-primary-200"
             >`{{ data.chatId }}`</code
           >
         </button>
@@ -2586,7 +2589,7 @@ onMounted(async () => {
               :key="embeddedFrameKey"
               :src="embeddedUrl"
               :title="embeddedModule.title"
-              class="h-[calc(100vh-190px)] min-h-[520px] w-full rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-950"
+              class="h-[calc(100dvh-190px)] min-h-[420px] w-full rounded-xl border border-gray-200 bg-white sm:min-h-[520px] dark:border-gray-800 dark:bg-gray-950"
               allow="clipboard-write"
             />
           </div>
@@ -2634,13 +2637,13 @@ onMounted(async () => {
               </button>
               <div
                 v-if="openSections[section.key] !== false"
-                class="grid grid-cols-2 gap-2 border-t border-gray-100 p-3 dark:border-gray-800"
+                class="grid grid-cols-1 gap-2 border-t border-gray-100 p-3 min-[340px]:grid-cols-2 dark:border-gray-800"
               >
                 <button
                   v-for="tile in section.tiles"
                   :key="tile.key"
                   type="button"
-                  class="flex min-h-20 flex-col items-start gap-1 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left active:scale-[0.99] dark:border-gray-800 dark:bg-gray-950"
+                  class="flex min-h-20 min-w-0 flex-col items-start gap-1 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left active:scale-[0.99] dark:border-gray-800 dark:bg-gray-950"
                   @click="tile.to ? openPortal(tile.to, tile.label) : openTile(tile.tab)"
                 >
                   <span class="flex w-full items-start justify-between gap-1">
@@ -2651,8 +2654,12 @@ onMounted(async () => {
                       class="size-3.5 text-gray-400"
                     />
                   </span>
-                  <span class="text-sm font-semibold">{{ tile.label }}</span>
-                  <span class="text-[11px] text-gray-500">{{ tile.description }}</span>
+                  <span class="max-w-full break-words text-sm font-semibold">{{
+                    tile.label
+                  }}</span>
+                  <span class="max-w-full break-words text-[11px] text-gray-500">{{
+                    tile.description
+                  }}</span>
                 </button>
               </div>
             </section>
@@ -2688,7 +2695,10 @@ onMounted(async () => {
           </div>
 
           <template v-if="activeTab === 'overview'">
-            <div class="grid grid-cols-2 gap-3">
+            <div
+              v-if="data.permissions.canViewAttendanceOverview"
+              class="grid grid-cols-2 gap-3"
+            >
               <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
                 <p class="text-xs text-gray-500">Last 7 days attendance</p>
                 <p class="mt-1 text-2xl font-bold tabular-nums">
@@ -2711,7 +2721,10 @@ onMounted(async () => {
               </div>
             </div>
 
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+            <div
+              v-if="data.permissions.canViewEventsOverview"
+              class="rounded-xl bg-white p-4 dark:bg-gray-900"
+            >
               <h2 class="text-sm font-semibold">📅 Upcoming events</h2>
               <ul v-if="data.events.length > 0" class="mt-3 space-y-2 text-sm">
                 <li
@@ -2732,7 +2745,10 @@ onMounted(async () => {
               </p>
             </div>
 
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+            <div
+              v-if="data.permissions.canViewAttendanceOverview"
+              class="rounded-xl bg-white p-4 dark:bg-gray-900"
+            >
               <h2 class="text-sm font-semibold">📊 Recent attendance</h2>
               <ul v-if="data.attendance.recent.length > 0" class="mt-3 space-y-1 text-sm">
                 <li
@@ -2751,7 +2767,10 @@ onMounted(async () => {
               </p>
             </div>
 
-            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+            <div
+              v-if="data.permissions.canViewReportsOverview"
+              class="rounded-xl bg-white p-4 dark:bg-gray-900"
+            >
               <h2 class="text-sm font-semibold">📝 Recent branch reports</h2>
               <ul v-if="data.reports.length > 0" class="mt-3 space-y-2 text-sm">
                 <li

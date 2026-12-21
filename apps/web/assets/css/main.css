@@ -55,6 +55,8 @@
 
 @layer base {
   html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     /* Respect the user's motion preference. The portal has no motion of its
      * own worth protecting, and the admin staff use it all day. */
     @media (prefers-reduced-motion: reduce) {
@@ -69,10 +71,38 @@
 
   body {
     @apply bg-gray-50 text-gray-900 antialiased dark:bg-gray-950 dark:text-gray-100;
+    max-width: 100%;
+    overflow-x: clip;
+    overflow-wrap: break-word;
   }
 
   #__nuxt {
     @apply min-h-screen;
+    max-width: 100%;
+  }
+
+  img,
+  video,
+  canvas,
+  svg {
+    max-width: 100%;
+  }
+
+  pre,
+  code {
+    overflow-wrap: anywhere;
+  }
+
+  /* 16px form controls on phones prevent iOS/WebView focus zoom and keep
+   * dense forms readable on narrow screens. */
+  @media (max-width: 767px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not(
+        [type='file']
+      ),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 
   ::selection {

@@ -126,6 +126,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-map',
     requires: ['branches', 'read'],
     group: 'dashboard',
+    groupTrigger: false,
     inSidebar: true,
   },
   {

@@ -483,9 +483,7 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
     const mobileTiles = section.tiles
       .filter((tile) => tile.allowed(access))
       .map(toPublicTile)
-    if (!sectionAllowed && !(section.key === 'worship' && mobileTiles.length > 0)) {
-      continue
-    }
+    if (!sectionAllowed) continue
     const webGroup = SECTION_WEB_GROUP[section.key]
     const portalTiles =
       sectionAllowed && webGroup
@@ -516,6 +514,15 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   )
   for (const group of NAVIGATION_GROUPS) {
     if (alreadyMapped.has(group.key)) continue
+    // A shared lookup grant (e.g. branches:read for branch labels) must not
+    // conjure a menu group on its own; some real module entry must trigger it.
+    const hasTrigger = NAVIGATION.some(
+      (item) =>
+        item.group === group.key &&
+        item.groupTrigger !== false &&
+        can(access.scope, item.requires[0], item.requires[1]),
+    )
+    if (!hasTrigger) continue
     const tiles = webPortalSectionTiles(access, group.key).map(toPublicTile)
     if (tiles.length === 0) continue
     sections.push({

@@ -7,7 +7,7 @@ import {
 } from '@afc/shared'
 import { directusFetch } from './directus'
 import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
-import { can, canSection, type PortalScope } from './portal'
+import { can, canIgnoringSections, canSection, type PortalScope } from './portal'
 import { telegramConfigFromRuntime } from './telegram'
 import { loadTelegramRecipients } from './telegram-recipients'
 import { telegramBotServerToken, verifyTelegramInitData } from './telegram-bot'
@@ -115,6 +115,9 @@ export interface TelegramMiniAccess {
   canScanBadges: boolean
   /** Branch/zone/area progress profile in Telegram. */
   canViewProfile: boolean
+  canViewAttendanceOverview: boolean
+  canViewEventsOverview: boolean
+  canViewReportsOverview: boolean
   profileUnit: MiniProfileUnit | null
   profileUnits: MiniProfileUnit[]
   /** Branch/zone/area pastor-leader or class-create grant. */
@@ -469,9 +472,17 @@ export async function resolveTelegramMiniAccess(
   const canAdvanceNewcomerJourney =
     can(scope, 'visitor_journey_transitions', 'create') &&
     can(scope, 'visitors', 'update')
+  // Badge scanning needs the registration-update grant plus the desk's raw
+  // events-read prerequisite; hiding the Events menu group must not silently
+  // disable the Registration Desk's scanner.
   const canScanBadges =
-    can(scope, 'event_registrations', 'update') && can(scope, 'events', 'read')
-  const canViewProfile = Boolean(profileUnit && profileUnits.length > 0)
+    can(scope, 'event_registrations', 'update') &&
+    canIgnoringSections(scope, 'events', 'read')
+  const canViewProfile =
+    canSection(scope, 'profile') && Boolean(profileUnit && profileUnits.length > 0)
+  const canViewAttendanceOverview = canSubmitAttendance || canViewProfile
+  const canViewEventsOverview = can(scope, 'events', 'read')
+  const canViewReportsOverview = can(scope, 'youth_profiles', 'read')
   const roleLabel = roles.length > 0 ? roles.join(', ') : 'none'
   return {
     recipient: {
@@ -501,6 +512,9 @@ export async function resolveTelegramMiniAccess(
     canAdvanceNewcomerJourney,
     canScanBadges,
     canViewProfile,
+    canViewAttendanceOverview,
+    canViewEventsOverview,
+    canViewReportsOverview,
     profileUnit,
     profileUnits,
     canCreateSundaySchoolClass,

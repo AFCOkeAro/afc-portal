@@ -102,7 +102,7 @@ watch(
   </a>
   <nav
     aria-label="Page sections"
-    class="section-nav sticky top-16 z-[5] -mx-5 mb-4 border-y border-gray-200 bg-white/90 px-5 py-2 backdrop-blur lg:-mx-8 lg:px-8 dark:border-gray-800 dark:bg-gray-950/90"
+    class="section-nav sticky top-16 z-[5] -mx-3 mb-4 border-y border-gray-200 bg-white/90 px-3 py-2 backdrop-blur sm:-mx-5 sm:px-5 lg:-mx-8 lg:px-8 dark:border-gray-800 dark:bg-gray-950/90"
   >
     <ul class="flex gap-1 overflow-x-auto">
       <li v-for="section in sections" :key="section.id" class="shrink-0">

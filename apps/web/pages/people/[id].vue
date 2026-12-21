@@ -1427,7 +1427,7 @@ async function setPersonStatus(status: string): Promise<void> {
                   </div>
                 </dl>
                 <ul
-                  class="mt-3 grid grid-cols-4 gap-2 border-t border-gray-100 pt-3 text-center dark:border-gray-800"
+                  class="mt-3 grid grid-cols-2 gap-2 border-t border-gray-100 pt-3 text-center sm:grid-cols-4 dark:border-gray-800"
                   aria-label="Household members and family roles"
                 >
                   <li

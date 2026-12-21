@@ -467,54 +467,58 @@ const sections = computed(() => [
                 title="No key people yet"
                 description="Link people into this household to name the head and household roles."
               />
-              <table v-else class="w-full text-sm">
-                <caption class="sr-only">
-                  Key people in this family
-                </caption>
-                <thead>
-                  <tr
-                    class="border-b border-gray-100 text-left text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400"
-                  >
-                    <th scope="col" class="py-2 pr-4 font-medium">Name</th>
-                    <th scope="col" class="py-2 pr-4 font-medium">Role</th>
-                    <th scope="col" class="py-2 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr v-for="member in keyPeople" :key="member.id">
-                    <td class="py-2 pr-4">
-                      <span class="flex items-center gap-2">
-                        <ProfileAvatar :name="member.display_name" size="sm" />
-                        <NuxtLink
-                          :to="`/people/${member.id}`"
-                          class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+              <div v-else class="overflow-x-auto">
+                <table class="w-full text-sm">
+                  <caption class="sr-only">
+                    Key people in this family
+                  </caption>
+                  <thead>
+                    <tr
+                      class="border-b border-gray-100 text-left text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400"
+                    >
+                      <th scope="col" class="py-2 pr-4 font-medium">Name</th>
+                      <th scope="col" class="py-2 pr-4 font-medium">Role</th>
+                      <th scope="col" class="py-2 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <tr v-for="member in keyPeople" :key="member.id">
+                      <td class="py-2 pr-4">
+                        <span class="flex items-center gap-2">
+                          <ProfileAvatar :name="member.display_name" size="sm" />
+                          <NuxtLink
+                            :to="`/people/${member.id}`"
+                            class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                          >
+                            {{ member.display_name }}
+                          </NuxtLink>
+                        </span>
+                        <span v-if="member.is_minor" class="ml-1 text-xs text-gray-500"
+                          >· minor</span
                         >
-                          {{ member.display_name }}
-                        </NuxtLink>
-                      </span>
-                      <span v-if="member.is_minor" class="ml-1 text-xs text-gray-500"
-                        >· minor</span
-                      >
-                      <span class="mt-0.5 block text-xs text-gray-500">
-                        {{ member.branch_name || 'No branch' }} ·
+                        <span class="mt-0.5 block text-xs text-gray-500">
+                          {{ member.branch_name || 'No branch' }} ·
+                          {{
+                            member.age != null
+                              ? `${member.age} years`
+                              : 'Age not recorded'
+                          }}
+                        </span>
+                      </td>
+                      <td class="py-2 pr-4 text-gray-600 dark:text-gray-300">
                         {{
-                          member.age != null ? `${member.age} years` : 'Age not recorded'
+                          member.is_head
+                            ? 'Household head'
+                            : member.household_role?.replace(/_/g, ' ') || 'member'
                         }}
-                      </span>
-                    </td>
-                    <td class="py-2 pr-4 text-gray-600 dark:text-gray-300">
-                      {{
-                        member.is_head
-                          ? 'Household head'
-                          : member.household_role?.replace(/_/g, ' ') || 'member'
-                      }}
-                    </td>
-                    <td class="py-2 text-gray-600 dark:text-gray-300">
-                      {{ member.membership_status.replace(/_/g, ' ') }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                      </td>
+                      <td class="py-2 text-gray-600 dark:text-gray-300">
+                        {{ member.membership_status.replace(/_/g, ' ') }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
               <p
                 v-if="household.members.length > 0 && keyPeople.length === 0"
                 class="mt-2 text-sm text-gray-500 dark:text-gray-400"

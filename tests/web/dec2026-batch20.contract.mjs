@@ -179,7 +179,10 @@ describe('Telegram branch / zone / area profile', () => {
     assert.match(access, /export interface MiniProfileUnit/)
     assert.match(access, /profileUnit: MiniProfileUnit \| null/)
     assert.match(access, /profileUnits: MiniProfileUnit\[\]/)
-    assert.match(access, /const canViewProfile = Boolean\(profileUnit/)
+    assert.match(
+      access,
+      /const canViewProfile =\s*\n?\s*canSection\(scope, 'profile'\) && Boolean\(profileUnit/,
+    )
     assert.match(access, /scopeKind === 'area'/)
     assert.match(access, /scopeKind === 'zone'/)
     assert.match(access, /scopeKind === 'branch'/)
@@ -195,7 +198,10 @@ describe('Telegram branch / zone / area profile', () => {
     assert.match(sections, /canViewProfile/)
     const bootstrap = codeOf('apps/web/server/api/telegram/mini.get.ts')
     assert.match(bootstrap, /canViewProfile: miniAccess\?\.canViewProfile/)
-    assert.match(bootstrap, /profileUnits: miniAccess\?\.profileUnits/)
+    assert.match(
+      bootstrap,
+      /profileUnits: miniAccess\?\.canViewProfile \? \(miniAccess\.profileUnits/,
+    )
   })
 
   it('renders the Telegram profile with switch-profile, report-year and compare controls', () => {
