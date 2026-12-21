@@ -264,14 +264,19 @@ const overrideKey = (collection: string, action: string): string =>
  * Pure: same input, same output, no I/O.
  */
 export function applyOverrides(grants: Grant[], overrides: RoleOverride[]): Grant[] {
+  // Section gates live in the same table under `section:<key>`; they are not
+  // collection grants and must never leak into the capability list.
+  const collectionOverrides = overrides.filter(
+    (o) => !o.collection.startsWith('section:'),
+  )
   const denied = new Set(
-    overrides
+    collectionOverrides
       .filter((o) => o.effect === 'revoke')
       .map((o) => overrideKey(o.collection, o.action)),
   )
   const kept = grants.filter((g) => !denied.has(overrideKey(g.collection, g.action)))
   const have = new Set(kept.map((g) => overrideKey(g.collection, g.action)))
-  for (const o of overrides) {
+  for (const o of collectionOverrides) {
     if (o.effect === 'grant' && !have.has(overrideKey(o.collection, o.action))) {
       kept.push({
         collection: o.collection as CollectionName,
@@ -375,31 +380,9 @@ export async function writeOverride(
   createdBy: string | null,
 ): Promise<void> {
   const token = await directusAdminToken(event)
-  const existing = await directusFetch<{ data: Array<{ id: string }> }>(
-    event,
-    '/items/role_grant_overrides',
-    {
-      accessToken: token,
-      query: {
-        filter: {
-          role_key: { _eq: staffRole },
-          collection: { _eq: collection },
-          action: { _eq: action },
-        },
-        fields: 'id',
-        limit: 1,
-      },
-    },
-  ).catch(() => null)
-  const existingId = existing?.data?.[0]?.id
-  if (existingId) {
-    await directusFetch(event, `/items/role_grant_overrides/${existingId}`, {
-      accessToken: token,
-      method: 'PATCH',
-      body: { effect, snapshot: snapshot ?? null },
-    })
-    return
-  }
+  // 0049 intentionally grants INSERT + DELETE but no UPDATE (toggle = delete +
+  // insert). Clearing first keeps replace writes working under that ceiling.
+  await clearOverride(event, staffRole, collection, action)
   await directusFetch(event, '/items/role_grant_overrides', {
     accessToken: token,
     method: 'POST',

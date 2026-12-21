@@ -1,3 +1,4 @@
+import { ACCESS_SECTIONS } from '@afc/shared'
 import { grantsForRole } from '@afc/shared/role-matrix'
 import { requireAccessViewer } from '../../../../utils/admin-guard'
 import {
@@ -7,6 +8,10 @@ import {
 } from '../../../../utils/custom-grants'
 import { directusFetch } from '../../../../utils/directus'
 import { directusAdminToken } from '../../../../utils/directus-admin'
+import {
+  sectionDefaultAllowed,
+  sectionOverrideEffect,
+} from '../../../../utils/section-access'
 
 /**
  * GET /api/admin/roles/:id/permissions — the effective grant set behind one
@@ -75,13 +80,16 @@ export default defineEventHandler(async (event) => {
   }
 
   const overrides = await overridesForRole(event, staffRole).catch(() => [])
+  const collectionOverrides = overrides.filter(
+    (o) => !o.collection.startsWith('section:'),
+  )
   const revoked = new Set(
-    overrides
+    collectionOverrides
       .filter((o) => o.effect === 'revoke')
       .map((o) => `${o.collection}:${o.action}`),
   )
   const grantedByOverride = new Set(
-    overrides
+    collectionOverrides
       .filter((o) => o.effect === 'grant')
       .map((o) => `${o.collection}:${o.action}`),
   )
@@ -136,5 +144,21 @@ export default defineEventHandler(async (event) => {
       granted: false,
     }
   })
-  return { data: [...data, ...revokedRows] }
+  const sections = ACCESS_SECTIONS.map((section) => {
+    const effect = sectionOverrideEffect(section.key, overrides)
+    const defaultAllowed = sectionDefaultAllowed(section.key, [staffRole])
+    const allowed =
+      effect === 'revoke' ? false : effect === 'grant' ? true : defaultAllowed
+    return {
+      key: section.key,
+      label: section.label,
+      icon: section.icon,
+      description: section.description,
+      collections: section.collections,
+      allowed,
+      default_allowed: defaultAllowed,
+      override: effect,
+    }
+  })
+  return { data: [...data, ...revokedRows], sections }
 })

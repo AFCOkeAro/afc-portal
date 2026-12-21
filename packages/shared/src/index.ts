@@ -16,6 +16,7 @@
 export * from './auth'
 export * from './collections'
 export * from './permissions'
+export * from './sections'
 export * from './profile-options'
 export * from './profile-completeness'
 export * from './worker-roles'

@@ -83,6 +83,12 @@ export interface CapabilitiesPayload {
    * the fail-closed case from data-model §9 rule 5: such a user sees nothing.
    */
   scoped: boolean
+  /**
+   * Group-level section visibility (Dec 2026): key -> allowed. Optional so
+   * older clients/tests can still consume the payload; absent keys default to
+   * allowed. Grants for a denied section are already filtered server-side.
+   */
+  sections?: Record<string, boolean>
   /** True when the account can open the organiser workspace for at least one event. */
   organiser?: boolean
 }
