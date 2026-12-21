@@ -731,10 +731,7 @@ export async function resolveTelegramMiniAccess(
     can(scope, 'attendance_sheets', 'update')
   const canSubmitQuarterlyReport =
     canSection(scope, 'office') &&
-    (leaderOffice ||
-      can(scope, 'events', 'create') ||
-      can(scope, 'events', 'update') ||
-      canSubmitYouthReport)
+    (leaderOffice || can(scope, 'events', 'create') || can(scope, 'events', 'update'))
   const canSubmitFeedback =
     Boolean(recipient.personId || recipient.userId) &&
     canSection(scope, 'events') &&

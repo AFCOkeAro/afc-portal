@@ -2050,7 +2050,10 @@ const branchColSpan = computed(
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="group in branchGroups" :key="group.key">
-                <tr v-if="showProfileGroups" class="bg-gray-100 dark:bg-gray-900">
+                <tr
+                  v-if="showProfileGroups && group.rows.length > 1"
+                  class="bg-gray-100 dark:bg-gray-900"
+                >
                   <td :colspan="branchColSpan" class="px-3 py-2">
                     <button
                       type="button"
@@ -2136,7 +2139,7 @@ const branchColSpan = computed(
                     </td>
                   </tr>
                   <tr
-                    v-if="showProfileGroups"
+                    v-if="showProfileGroups && group.rows.length > 1"
                     class="bg-gray-50/80 font-semibold dark:bg-gray-900/70"
                   >
                     <td class="px-3 py-2">Subtotal — {{ group.label }}</td>
@@ -2250,7 +2253,10 @@ const branchColSpan = computed(
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="group in centreGroups" :key="group.key">
-                <tr v-if="showProfileGroups" class="bg-gray-100 dark:bg-gray-900">
+                <tr
+                  v-if="showProfileGroups && group.rows.length > 1"
+                  class="bg-gray-100 dark:bg-gray-900"
+                >
                   <td :colspan="canEditCentres ? 10 : 9" class="px-3 py-2">
                     <button
                       type="button"
@@ -2313,7 +2319,7 @@ const branchColSpan = computed(
                     </td>
                   </tr>
                   <tr
-                    v-if="showProfileGroups"
+                    v-if="showProfileGroups && group.rows.length > 1"
                     class="bg-gray-50/80 font-semibold dark:bg-gray-900/70"
                   >
                     <td class="px-3 py-2">
@@ -2363,7 +2369,10 @@ const branchColSpan = computed(
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="group in bscGroups" :key="group.key">
-                <tr v-if="showProfileGroups" class="bg-gray-100 dark:bg-gray-900">
+                <tr
+                  v-if="showProfileGroups && group.rows.length > 1"
+                  class="bg-gray-100 dark:bg-gray-900"
+                >
                   <td colspan="6" class="px-3 py-2">
                     <button
                       type="button"
@@ -2407,7 +2416,7 @@ const branchColSpan = computed(
                     <td class="px-3 py-2 capitalize">{{ bsc.status ?? 'active' }}</td>
                   </tr>
                   <tr
-                    v-if="showProfileGroups"
+                    v-if="showProfileGroups && group.rows.length > 1"
                     class="bg-gray-50/80 font-semibold dark:bg-gray-900/70"
                   >
                     <td colspan="6" class="px-3 py-2">
@@ -2443,7 +2452,10 @@ const branchColSpan = computed(
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="group in avsGroups" :key="group.key">
-                <tr v-if="showProfileGroups" class="bg-gray-100 dark:bg-gray-900">
+                <tr
+                  v-if="showProfileGroups && group.rows.length > 1"
+                  class="bg-gray-100 dark:bg-gray-900"
+                >
                   <td colspan="6" class="px-3 py-2">
                     <button
                       type="button"
@@ -2477,7 +2489,7 @@ const branchColSpan = computed(
                     </td>
                   </tr>
                   <tr
-                    v-if="showProfileGroups"
+                    v-if="showProfileGroups && group.rows.length > 1"
                     class="bg-gray-50/80 font-semibold dark:bg-gray-900/70"
                   >
                     <td class="px-3 py-2">Subtotal — {{ group.label }}</td>
@@ -2542,7 +2554,10 @@ const branchColSpan = computed(
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="group in outreachGroups" :key="group.key">
-                <tr v-if="showProfileGroups" class="bg-gray-100 dark:bg-gray-900">
+                <tr
+                  v-if="showProfileGroups && group.rows.length > 1"
+                  class="bg-gray-100 dark:bg-gray-900"
+                >
                   <td colspan="5" class="px-3 py-2">
                     <button
                       type="button"
@@ -2575,7 +2590,7 @@ const branchColSpan = computed(
                     </td>
                   </tr>
                   <tr
-                    v-if="showProfileGroups"
+                    v-if="showProfileGroups && group.rows.length > 1"
                     class="bg-gray-50/80 font-semibold dark:bg-gray-900/70"
                   >
                     <td class="px-3 py-2">Subtotal — {{ group.label }}</td>
@@ -2637,7 +2652,10 @@ const branchColSpan = computed(
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="group in workerGroups" :key="group.key">
-                <tr v-if="showProfileGroups" class="bg-gray-100 dark:bg-gray-900">
+                <tr
+                  v-if="showProfileGroups && group.rows.length > 1"
+                  class="bg-gray-100 dark:bg-gray-900"
+                >
                   <td colspan="8" class="px-3 py-2">
                     <button
                       type="button"
@@ -2677,7 +2695,7 @@ const branchColSpan = computed(
                     </td>
                   </tr>
                   <tr
-                    v-if="showProfileGroups"
+                    v-if="showProfileGroups && group.rows.length > 1"
                     class="bg-gray-50/80 font-semibold dark:bg-gray-900/70"
                   >
                     <td class="px-3 py-2">Subtotal — {{ group.label }}</td>
@@ -2763,7 +2781,10 @@ const branchColSpan = computed(
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="group in blessingGroups" :key="group.key">
-                <tr v-if="showProfileGroups" class="bg-gray-100 dark:bg-gray-900">
+                <tr
+                  v-if="showProfileGroups && group.rows.length > 1"
+                  class="bg-gray-100 dark:bg-gray-900"
+                >
                   <td :colspan="profile.compare ? 9 : 8" class="px-3 py-2">
                     <button
                       type="button"
@@ -2811,7 +2832,7 @@ const branchColSpan = computed(
                     </td>
                   </tr>
                   <tr
-                    v-if="showProfileGroups"
+                    v-if="showProfileGroups && group.rows.length > 1"
                     class="bg-gray-50/80 font-semibold dark:bg-gray-900/70"
                   >
                     <td class="px-3 py-2">Subtotal — {{ group.label }}</td>
@@ -2917,7 +2938,10 @@ const branchColSpan = computed(
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="group in eventGroups" :key="group.key">
-                <tr v-if="showProfileGroups" class="bg-gray-100 dark:bg-gray-900">
+                <tr
+                  v-if="showProfileGroups && group.rows.length > 1"
+                  class="bg-gray-100 dark:bg-gray-900"
+                >
                   <td
                     :colspan="
                       4 +
@@ -2964,7 +2988,7 @@ const branchColSpan = computed(
                     </td>
                   </tr>
                   <tr
-                    v-if="showProfileGroups"
+                    v-if="showProfileGroups && group.rows.length > 1"
                     class="bg-gray-50/80 font-semibold dark:bg-gray-900/70"
                   >
                     <td class="px-3 py-2">Subtotal — {{ group.label }}</td>
@@ -3052,7 +3076,10 @@ const branchColSpan = computed(
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <template v-for="group in financeGroups" :key="group.key">
-                <tr v-if="showProfileGroups" class="bg-gray-100 dark:bg-gray-900">
+                <tr
+                  v-if="showProfileGroups && group.rows.length > 1"
+                  class="bg-gray-100 dark:bg-gray-900"
+                >
                   <td :colspan="profile.compare ? 3 : 2" class="px-3 py-2">
                     <button
                       type="button"
@@ -3086,7 +3113,7 @@ const branchColSpan = computed(
                     </td>
                   </tr>
                   <tr
-                    v-if="showProfileGroups"
+                    v-if="showProfileGroups && group.rows.length > 1"
                     class="bg-gray-50/80 font-semibold dark:bg-gray-900/70"
                   >
                     <td class="px-3 py-2">Subtotal — {{ group.label }}</td>
