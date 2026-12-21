@@ -137,7 +137,8 @@ export default defineEventHandler(async (event) => {
   const men = Number(form.men ?? 0)
   const women = Number(form.women ?? 0)
   const children = Number(form.children ?? 0)
-  const newcomers = Number(form.newcomers ?? 0)
+  const devotional = form.service_key === 'devotional_adults'
+  const newcomers = devotional ? Number(form.newcomers ?? 0) : 0
   const total = Number(form.total ?? men + women + children)
   try {
     const existingSheets = await directusFetch<{ data: Array<{ id: string }> }>(
@@ -157,13 +158,19 @@ export default defineEventHandler(async (event) => {
         },
       },
     )
-    const blessingFields: Record<string, number | null | undefined> = {
-      salvation: form.salvation,
-      sanctification: form.sanctification,
-      baptism_holy_ghost: form.baptism_holy_ghost,
-      healing: form.healing,
-      reanointing: form.reanointing,
-      other_count: form.other_count,
+    const blessingKeys = [
+      'salvation',
+      'sanctification',
+      'baptism_holy_ghost',
+      'healing',
+      'reanointing',
+      'other_count',
+    ] as const
+    const blessingFields: Record<string, number | null | undefined> = {}
+    if (devotional) {
+      for (const key of blessingKeys) {
+        blessingFields[key] = form[key]
+      }
     }
     const sheetBody: Record<string, unknown> = {
       branch: form.branch,
@@ -176,8 +183,8 @@ export default defineEventHandler(async (event) => {
       submitted_by: access.userId,
       updated_at: now,
     }
-    for (const [key, value] of Object.entries(blessingFields)) {
-      if (value !== undefined) sheetBody[key] = value
+    for (const key of blessingKeys) {
+      sheetBody[key] = devotional ? (form[key] ?? null) : null
     }
     let sheetId = existingSheets.data?.[0]?.id ? String(existingSheets.data[0].id) : ''
     if (sheetId) {
@@ -195,12 +202,12 @@ export default defineEventHandler(async (event) => {
           accessToken: token,
           body: {
             ...sheetBody,
-            salvation: form.salvation ?? null,
-            sanctification: form.sanctification ?? null,
-            baptism_holy_ghost: form.baptism_holy_ghost ?? null,
-            healing: form.healing ?? null,
-            reanointing: form.reanointing ?? null,
-            other_count: form.other_count ?? null,
+            salvation: blessingFields.salvation ?? null,
+            sanctification: blessingFields.sanctification ?? null,
+            baptism_holy_ghost: blessingFields.baptism_holy_ghost ?? null,
+            healing: blessingFields.healing ?? null,
+            reanointing: blessingFields.reanointing ?? null,
+            other_count: blessingFields.other_count ?? null,
           },
         },
       )
@@ -321,7 +328,9 @@ export default defineEventHandler(async (event) => {
     await upsertCount('adults', 'male', men)
     await upsertCount('adults', 'female', women)
     await upsertCount('children', 'unspecified', children)
-    await upsertCount('newcomers', 'unspecified', newcomers)
+    if (devotional) {
+      await upsertCount('newcomers', 'unspecified', newcomers)
+    }
     for (const [key, id] of oldByKey) {
       if (submittedKeys.has(key)) continue
       await directusFetch(event, `/items/attendance_counts/${id}`, {
@@ -330,13 +339,14 @@ export default defineEventHandler(async (event) => {
         body: { count: 0 },
       }).catch(() => undefined)
     }
-    const blessingsTotal =
-      Number(form.salvation ?? 0) +
-      Number(form.sanctification ?? 0) +
-      Number(form.baptism_holy_ghost ?? 0) +
-      Number(form.healing ?? 0) +
-      Number(form.reanointing ?? 0) +
-      Number(form.other_count ?? 0)
+    const blessingsTotal = devotional
+      ? Number(form.salvation ?? 0) +
+        Number(form.sanctification ?? 0) +
+        Number(form.baptism_holy_ghost ?? 0) +
+        Number(form.healing ?? 0) +
+        Number(form.reanointing ?? 0) +
+        Number(form.other_count ?? 0)
+      : 0
     await notifyBranchSubmission(event, {
       branchId: form.branch,
       title: `${cfg.label} attendance submitted from Telegram`,
@@ -344,8 +354,9 @@ export default defineEventHandler(async (event) => {
         `Date: ${form.service_date}`,
         `Service: ${cfg.sessionName}`,
         `Total attendance: ${total}`,
-        `Newcomers: ${newcomers}`,
-        `Blessings: ${blessingsTotal}`,
+        ...(devotional
+          ? [`Newcomers: ${newcomers}`, `Blessings: ${blessingsTotal}`]
+          : []),
       ],
       path: `/attendance/weekly?branch=${form.branch}&date=${form.service_date}&kind=${cfg.kind}`,
     }).catch(() => 0)

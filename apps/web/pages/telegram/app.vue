@@ -234,6 +234,24 @@ interface MiniScannerEvent {
   location: string | null
   branch_name: string | null
 }
+interface MiniScannerSession {
+  id: string
+  name: string
+  date: string | null
+  time: string | null
+  venue: string | null
+  requires_checkout: boolean
+}
+interface MiniScannerSessionResult {
+  id: string
+  name: string
+  recorded: boolean
+  already: boolean
+  recorded_at: string | null
+  after_checkout: boolean
+  returned: boolean
+  returned_at: string | null
+}
 interface MiniScannerResult {
   attendee_name: string
   ticket_code: string | null
@@ -241,6 +259,7 @@ interface MiniScannerResult {
   already: boolean
   scanned_at: string
   scanned_by_name: string
+  session: MiniScannerSessionResult | null
 }
 interface MiniScannerScan {
   id: string
@@ -254,6 +273,8 @@ const scannerLoading = ref(false)
 const scannerError = ref('')
 const scannerEvents = ref<MiniScannerEvent[]>([])
 const scannerEventId = ref('')
+const scannerSessions = ref<MiniScannerSession[]>([])
+const scannerSessionId = ref('')
 const scannerScans = ref<MiniScannerScan[]>([])
 const scannerBusy = ref(false)
 const scannerResult = ref<MiniScannerResult | null>(null)
@@ -278,6 +299,7 @@ async function loadBadgeScanner(): Promise<void> {
       data: {
         events: MiniScannerEvent[]
         scans: MiniScannerScan[]
+        sessions?: MiniScannerSession[]
       }
     }>
     let res = await fetcher('/api/telegram/mini/badge-scanner', {
@@ -298,10 +320,65 @@ async function loadBadgeScanner(): Promise<void> {
       }
     }
     scannerScans.value = res.data.scans ?? []
+    scannerSessions.value = res.data.sessions ?? []
+    restoreScannerSessionLock()
   } catch (cause) {
     scannerError.value = submitErrorText(cause)
   } finally {
     scannerLoading.value = false
+  }
+}
+
+function scannerSessionLockKey(eventId: string): string {
+  return `afc.telegram.scanner.session.v1.${eventId}`
+}
+function restoreScannerSessionLock(): void {
+  if (!scannerEventId.value) {
+    scannerSessionId.value = ''
+    return
+  }
+  let saved = ''
+  if (import.meta.client) {
+    try {
+      saved =
+        window.localStorage.getItem(scannerSessionLockKey(scannerEventId.value)) ?? ''
+    } catch {
+      saved = ''
+    }
+  }
+  if (saved && scannerSessions.value.some((session) => session.id === saved)) {
+    scannerSessionId.value = saved
+    return
+  }
+  if (saved && import.meta.client) {
+    try {
+      window.localStorage.removeItem(scannerSessionLockKey(scannerEventId.value))
+    } catch {
+      // Storage unavailable; the in-memory selection still works.
+    }
+  }
+  if (scannerSessions.value.length === 1) {
+    scannerSessionId.value = scannerSessions.value[0]?.id ?? ''
+    persistScannerSessionLock()
+  } else if (
+    !scannerSessions.value.some((session) => session.id === scannerSessionId.value)
+  ) {
+    scannerSessionId.value = ''
+  }
+}
+function persistScannerSessionLock(): void {
+  if (!import.meta.client || !scannerEventId.value) return
+  try {
+    if (scannerSessionId.value) {
+      window.localStorage.setItem(
+        scannerSessionLockKey(scannerEventId.value),
+        scannerSessionId.value,
+      )
+    } else {
+      window.localStorage.removeItem(scannerSessionLockKey(scannerEventId.value))
+    }
+  } catch {
+    // Private mode: the selection still holds for this page load.
   }
 }
 
@@ -331,7 +408,11 @@ async function submitBadgeScan(rawCode: string): Promise<void> {
     )('/api/telegram/mini/badge-scanner', {
       method: 'POST',
       headers: miniHeaders.value,
-      body: { event: scannerEventId.value, ticket_code: code },
+      body: {
+        event: scannerEventId.value,
+        ticket_code: code,
+        ...(scannerSessionId.value ? { session_id: scannerSessionId.value } : {}),
+      },
     })
     scannerResult.value = res.data
     scannerTicket.value = ''
@@ -494,6 +575,19 @@ const attendanceForm = reactive({
   reanointing: 0,
   other_count: 0,
 })
+watch(
+  () => attendanceForm.service_key,
+  (key: string) => {
+    if (key === 'devotional_adults') return
+    attendanceForm.newcomers = 0
+    attendanceForm.salvation = 0
+    attendanceForm.sanctification = 0
+    attendanceForm.baptism_holy_ghost = 0
+    attendanceForm.healing = 0
+    attendanceForm.reanointing = 0
+    attendanceForm.other_count = 0
+  },
+)
 const youthForm = reactive({
   branch: '',
   report_month: previousMonthValue(),
@@ -703,6 +797,10 @@ const ssClasses = ref<
     id: string
     name: string
     level: string | null
+    gender: string | null
+    language: string | null
+    age_min: number | null
+    age_max: number | null
     registerId: string | null
     teacher_person: string | null
     teacher_assistant_person: string | null
@@ -772,6 +870,10 @@ async function loadSundaySchool(): Promise<void> {
     })
     ssClasses.value = (res.data.classes ?? []).map((cls) => ({
       ...cls,
+      gender: cls.gender ?? 'all',
+      language: cls.language ?? null,
+      age_min: cls.age_min ?? null,
+      age_max: cls.age_max ?? null,
       teacher_person: cls.teacher_person ?? null,
       teacher_assistant_person: cls.teacher_assistant_person ?? null,
     }))
@@ -789,6 +891,18 @@ async function loadSundaySchool(): Promise<void> {
   } finally {
     ssLoading.value = false
   }
+}
+function ssGenderLabel(gender: string | null | undefined): string {
+  if (gender === 'male') return 'Male class'
+  if (gender === 'female') return 'Female class'
+  return 'Mixed class'
+}
+function ssClassAgeLabel(cls: {
+  age_min: number | null
+  age_max: number | null
+}): string | null {
+  if (cls.age_min == null && cls.age_max == null) return null
+  return `Ages ${cls.age_min ?? '0'}–${cls.age_max ?? '+'}`
 }
 function chooseSundayClass(): void {
   const selected = ssSelectedClass.value
@@ -1662,7 +1776,10 @@ onMounted(async () => {
                   class="mt-1"
                 />
               </label>
-              <label class="text-xs text-gray-500">
+              <label
+                v-if="attendanceForm.service_key === 'devotional_adults'"
+                class="text-xs text-gray-500"
+              >
                 Newcomers
                 <input
                   v-model.number="attendanceForm.newcomers"
@@ -1673,7 +1790,13 @@ onMounted(async () => {
                 />
               </label>
             </div>
-            <div>
+            <p
+              v-if="attendanceForm.service_key !== 'devotional_adults'"
+              class="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+            >
+              Newcomers and blessings are recorded with the Adults Devotional Service.
+            </p>
+            <div v-if="attendanceForm.service_key === 'devotional_adults'">
               <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
                 Blessings
               </p>
@@ -1795,10 +1918,26 @@ onMounted(async () => {
                   @change="chooseSundayClass()"
                 >
                   <option v-for="cls in ssClasses" :key="cls.id" :value="cls.id">
-                    {{ cls.name }} · {{ cls.students.length }} enrolled
+                    {{ cls.name }} · {{ ssGenderLabel(cls.gender) }} ·
+                    {{ cls.students.length }}
+                    enrolled
                   </option>
                 </select>
               </label>
+              <p
+                v-if="ssSelectedClass"
+                class="rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-900 dark:bg-primary-950/40 dark:text-primary-100"
+              >
+                <strong>{{ ssSelectedClass.name }}</strong>
+                <span v-if="ssSelectedClass.level"> · {{ ssSelectedClass.level }}</span>
+                · {{ ssGenderLabel(ssSelectedClass.gender) }}
+                <span v-if="ssSelectedClass.language">
+                  · {{ ssSelectedClass.language.replace('_', ' ') }}</span
+                >
+                <span v-if="ssClassAgeLabel(ssSelectedClass)">
+                  · {{ ssClassAgeLabel(ssSelectedClass) }}</span
+                >
+              </p>
               <div v-if="ssSelectedClass" class="grid gap-3 sm:grid-cols-2">
                 <label class="text-xs text-gray-500">
                   Teacher for this Sunday
@@ -2721,6 +2860,50 @@ onMounted(async () => {
                   </option>
                 </select>
               </label>
+              <label
+                v-if="scannerSessions.length > 0"
+                class="mt-3 block text-xs text-gray-500"
+              >
+                Scan session (locked)
+                <select
+                  v-model="scannerSessionId"
+                  :class="inputClass"
+                  class="mt-1"
+                  @change="persistScannerSessionLock()"
+                >
+                  <option value="">No session — event check-in only</option>
+                  <option
+                    v-for="session in scannerSessions"
+                    :key="session.id"
+                    :value="session.id"
+                  >
+                    {{ session.name }} · {{ session.date || '—' }}
+                    <template v-if="session.time"> · {{ session.time }}</template>
+                    <template v-if="session.venue"> · {{ session.venue }}</template>
+                    <template v-if="session.requires_checkout">
+                      · outdoor (repeat scan = return)
+                    </template>
+                  </option>
+                </select>
+              </label>
+              <p
+                v-if="scannerSessionId"
+                class="mt-2 rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-900 dark:bg-primary-950/40 dark:text-primary-100"
+              >
+                🔒 Session locked — every scan records this session. Repeated scans are
+                safe; on an outdoor session a repeat scan records the return.
+              </p>
+              <p
+                v-else-if="scannerSessions.length > 0"
+                class="mt-2 text-xs text-gray-500"
+              >
+                Choose a session to lock the scanner to it, or leave empty for event-level
+                check-in only. Repeated scans are always idempotent.
+              </p>
+              <p v-else class="mt-2 text-xs text-gray-500">
+                No sessions scheduled for this event — scans check in at event level only.
+                Repeated scans are idempotent.
+              </p>
               <p v-if="scannerLoading" class="mt-3 text-sm text-gray-500">
                 Loading scanner…
               </p>
@@ -2785,8 +2968,29 @@ onMounted(async () => {
               class="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-100"
             >
               <p class="font-semibold">
-                {{ scannerResult.already ? 'Already checked in' : 'Checked in' }} —
-                {{ scannerResult.attendee_name }}
+                {{
+                  scannerResult.session?.returned
+                    ? 'Return recorded'
+                    : scannerResult.already
+                      ? 'Already checked in'
+                      : 'Checked in'
+                }}
+                — {{ scannerResult.attendee_name }}
+              </p>
+              <p v-if="scannerResult.session" class="mt-1 text-xs font-medium">
+                <template v-if="scannerResult.session.returned">
+                  Return recorded for {{ scannerResult.session.name }}
+                  <span v-if="scannerResult.session.returned_at">
+                    at {{ formatDateTime(scannerResult.session.returned_at) }}</span
+                  >
+                </template>
+                <template v-else-if="scannerResult.session.already">
+                  Already in {{ scannerResult.session.name }}
+                  <span v-if="scannerResult.session.recorded_at">
+                    since {{ formatDateTime(scannerResult.session.recorded_at) }}</span
+                  >
+                </template>
+                <template v-else> Added to {{ scannerResult.session.name }} </template>
               </p>
               <p class="mt-1 text-xs">
                 Ticket: {{ scannerResult.ticket_code || '—' }} ·

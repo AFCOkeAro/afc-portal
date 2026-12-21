@@ -11,6 +11,10 @@ interface ClassRow {
   class_name?: string | null
   branch?: string | null
   level?: string | null
+  gender?: string | null
+  language?: string | null
+  age_min?: number | null
+  age_max?: number | null
 }
 interface TeacherPersonRow {
   id: string
@@ -74,7 +78,7 @@ export default defineEventHandler(async (event) => {
             { _or: [{ branch: { _eq: branch } }, { branch: { _null: true } }] },
           ],
         },
-        fields: 'id,class_name,branch,level',
+        fields: 'id,class_name,branch,level,gender,language,age_min,age_max',
         sort: 'class_name',
         limit: -1,
       },
@@ -291,6 +295,10 @@ export default defineEventHandler(async (event) => {
       id,
       name: String(cls.class_name ?? 'Class'),
       level: cls.level ? String(cls.level) : null,
+      gender: cls.gender ? String(cls.gender) : 'all',
+      language: cls.language ? String(cls.language) : null,
+      age_min: typeof cls.age_min === 'number' ? cls.age_min : null,
+      age_max: typeof cls.age_max === 'number' ? cls.age_max : null,
       registerId,
       teacher_person: register?.teacher_person ?? null,
       teacher_assistant_person: register?.teacher_assistant_person ?? null,

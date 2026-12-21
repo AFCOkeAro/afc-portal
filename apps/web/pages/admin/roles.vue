@@ -681,6 +681,10 @@ const addModules = computed(() => {
       for (const module of bundle.modules) found.set(module.key, module)
       continue
     }
+    if (pendingBundle.value?.staffRole === role) {
+      for (const module of pendingBundle.value.modules) found.set(module.key, module)
+      continue
+    }
     for (const module of modules.value) {
       if (module.roles.includes(role)) found.set(module.key, module)
     }
@@ -869,7 +873,16 @@ async function ensureModuleRole(
       staffRole: res.data.roleName,
       scope:
         'Coverage links decide which rows they see; assigned modules follow the role grants.',
-      modules: [],
+      modules: [
+        {
+          key: module.key,
+          label: module.label,
+          to: module.to,
+          icon: module.icon,
+          collections: module.collections,
+          roles: [res.data.roleName],
+        },
+      ],
     }
     tab.value = 'people'
   } catch (cause) {
@@ -1011,6 +1024,17 @@ if (tab.value === 'people') void ensurePeopleLookups()
       description="Modules, assignable bundles, custom roles and who holds them."
     />
     <SectionHubTabs group="admin" active="/admin/roles" />
+
+    <div v-if="isSuperAdmin" class="mb-4 flex justify-end">
+      <UButton
+        to="/admin/telegram-links"
+        color="neutral"
+        variant="outline"
+        size="xs"
+        icon="i-lucide-send"
+        label="Telegram-linked accounts"
+      />
+    </div>
 
     <div v-if="loading" class="flex justify-center py-16">
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
 import { canAccessPrivateEvent } from '../../../utils/event-access'
+import { recordEventSessionAttendance } from '../../../utils/event-session-attendance'
 import { resolveCheckIn } from '../../../utils/event-registration-completion'
 import { logEventScan } from '../../../utils/event-scan-log'
 import { throwStoreUnavailable } from '../../../utils/portal'
@@ -16,6 +17,7 @@ const scanSchema = z
     ticket_code: z.string().trim().max(128).optional(),
     registration_id: z.string().uuid().optional(),
     name: z.string().trim().max(160).optional(),
+    session_id: z.string().uuid().optional(),
   })
   .refine(
     (value) =>
@@ -135,6 +137,36 @@ export default defineEventHandler(async (event) => {
       data: { code: 'event_not_open' },
     })
   }
+  let sessionRow: {
+    id: string
+    session_name?: string | null
+    requires_checkout?: boolean | null
+  } | null = null
+  if (form.session_id) {
+    const found = await directusFetch<{
+      data: {
+        id: string
+        event?: string | null
+        session_name?: string | null
+        requires_checkout?: boolean | null
+      } | null
+    }>(event, `/items/attendance_sessions/${form.session_id}`, {
+      accessToken: token,
+      query: { fields: 'id,event,session_name,requires_checkout' },
+    }).catch(() => ({ data: null }))
+    if (!found.data || String(found.data.event ?? '') !== form.event) {
+      throw createError({
+        statusCode: 422,
+        statusMessage: 'That session is not part of this event',
+        data: { code: 'session_refused' },
+      })
+    }
+    sessionRow = {
+      id: String(found.data.id),
+      session_name: found.data.session_name ?? null,
+      requires_checkout: found.data.requires_checkout === true,
+    }
+  }
 
   const scannedBy = access.userId
   const scannedByName = access.recipient.name || access.roleLabel || 'Telegram user'
@@ -170,6 +202,27 @@ export default defineEventHandler(async (event) => {
       scannedByRole,
       source: 'telegram',
     })
+  const recordSession = async (row: RegistrationRow) => {
+    if (!sessionRow) return null
+    const result = await recordEventSessionAttendance(event, token, {
+      eventId: form.event,
+      sessionId: sessionRow.id,
+      registration: row,
+      recordedBy: scannedBy,
+      source: 'staff',
+      autoReturn: sessionRow.requires_checkout === true,
+    })
+    return {
+      id: sessionRow.id,
+      name: String(sessionRow.session_name ?? 'Session'),
+      recorded: result.recorded,
+      already: result.already,
+      recorded_at: result.recordedAt,
+      after_checkout: result.afterCheckout,
+      returned: result.returned,
+      returned_at: result.returnedAt,
+    }
+  }
 
   let rows: RegistrationRow[]
   try {
@@ -230,8 +283,10 @@ export default defineEventHandler(async (event) => {
   }
   if (row.registration_status === 'attended') {
     const scannedAt = new Date().toISOString()
+    const session = await recordSession(row)
     await log('already_checked_in', row, {
       checked_in_at: row.checked_in_at ?? null,
+      session,
     })
     return {
       data: {
@@ -246,6 +301,7 @@ export default defineEventHandler(async (event) => {
         checked_in_at: row.checked_in_at ?? null,
         scanned_at: scannedAt,
         scanned_by_name: scannedByName,
+        session,
       },
     }
   }
@@ -266,7 +322,8 @@ export default defineEventHandler(async (event) => {
     await log('error', row, { message: String((error as Error)?.message ?? '') })
     throwStoreUnavailable(error, 'event_store', '0021')
   }
-  await log('checked_in', row, { checked_in_at: checkedInAt })
+  const session = await recordSession(row)
+  await log('checked_in', row, { checked_in_at: checkedInAt, session })
   return {
     data: {
       event: form.event,
@@ -280,6 +337,7 @@ export default defineEventHandler(async (event) => {
       checked_in_at: checkedInAt,
       scanned_at: checkedInAt,
       scanned_by_name: scannedByName,
+      session,
     },
   }
 })

@@ -11,6 +11,8 @@ import {
 const EVENT_FIELDS = 'id,title,start_at,location,branch,status,is_private,private_roles'
 const SCAN_FIELDS =
   'id,event,registration,person,ticket_code,attendee_name,result,scanned_by,scanned_by_name,scanned_by_role,source,scanned_at'
+const SESSION_FIELDS =
+  'id,session_name,session_date,start_time,end_time,venue,requires_checkout'
 
 interface EventRow {
   id: string
@@ -21,6 +23,16 @@ interface EventRow {
   status?: string | null
   is_private?: unknown
   private_roles?: unknown
+}
+
+interface SessionRow {
+  id: string
+  session_name?: string | null
+  session_date?: string | null
+  start_time?: string | null
+  end_time?: string | null
+  venue?: string | null
+  requires_checkout?: boolean | null
 }
 
 interface ScanRow {
@@ -109,11 +121,10 @@ export default defineEventHandler(async (event) => {
   }))
 
   let scans: Array<Record<string, unknown>> = []
+  let sessions: Array<Record<string, unknown>> = []
   if (selectedEvent && events.some((row) => row.id === selectedEvent)) {
-    const scanRows = await directusFetch<{ data: ScanRow[] }>(
-      event,
-      '/items/event_scan_events',
-      {
+    const [scanRows, sessionRows] = await Promise.all([
+      directusFetch<{ data: ScanRow[] }>(event, '/items/event_scan_events', {
         accessToken: token,
         query: {
           filter: { event: { _eq: selectedEvent } },
@@ -121,10 +132,21 @@ export default defineEventHandler(async (event) => {
           sort: ['-scanned_at'],
           limit: 100,
         },
-      },
-    )
-      .then((res) => res.data ?? [])
-      .catch(() => [] as ScanRow[])
+      })
+        .then((res) => res.data ?? [])
+        .catch(() => [] as ScanRow[]),
+      directusFetch<{ data: SessionRow[] }>(event, '/items/attendance_sessions', {
+        accessToken: token,
+        query: {
+          filter: { event: { _eq: selectedEvent } },
+          fields: SESSION_FIELDS,
+          sort: ['session_date', 'start_time', 'session_name'],
+          limit: -1,
+        },
+      })
+        .then((res) => res.data ?? [])
+        .catch(() => [] as SessionRow[]),
+    ])
     scans = scanRows.map((row) => ({
       id: String(row.id),
       event: String(row.event),
@@ -139,12 +161,25 @@ export default defineEventHandler(async (event) => {
       source: row.source ?? null,
       scanned_at: row.scanned_at ?? null,
     }))
+    sessions = sessionRows.map((row) => ({
+      id: String(row.id),
+      name: String(row.session_name ?? 'Session'),
+      date: row.session_date ? String(row.session_date) : null,
+      time:
+        [row.start_time, row.end_time]
+          .map((part) => String(part ?? '').slice(0, 5))
+          .filter(Boolean)
+          .join('–') || null,
+      venue: row.venue ? String(row.venue) : null,
+      requires_checkout: row.requires_checkout === true,
+    }))
   }
 
   return {
     data: {
       events,
       scans,
+      sessions,
       scanner_name: access.recipient.name,
       role_label: access.roleLabel,
     },
