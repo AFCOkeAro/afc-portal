@@ -1,9 +1,10 @@
 import type { H3Event } from 'h3'
 import type { AuthSession, Grant, PermissionAction, StaffRole } from '@afc/shared'
-import { toProperName, userStaffRoles } from '@afc/shared'
+import { sectionsForCollection, toProperName, userStaffRoles } from '@afc/shared'
 import { grantsForRoles, hiddenFieldsForRoles } from '@afc/shared/role-matrix'
 import { DirectusAuthError, directusFetch } from './directus'
 import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
+import { sectionAllowedForRoles } from './section-access'
 import { STUB_ACCESS_TOKEN, requireSession } from './session'
 import { resolveLiveUserScope, scopeHasValues } from './person-scope'
 
@@ -197,6 +198,32 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
   }
 }
 
+/**
+ * Group-level section visibility for a scope (board request Dec 2026).
+ * Explicit revoke wins; explicit grant restores a section denied by default;
+ * otherwise the role defaults in section-access.ts apply.
+ */
+export function canSection(scope: PortalScope, sectionKey: string): boolean {
+  return sectionAllowedForRoles(sectionKey, scope.roles, scope.overrides, {
+    customGrants: scope.customGrants,
+  })
+}
+
+function collectionAllowedBySections(scope: PortalScope, collection: string): boolean {
+  const sections = sectionsForCollection(collection)
+  if (sections.length === 0) return true
+  return sections.every((sectionKey) => canSection(scope, sectionKey))
+}
+
+export function requireSection(scope: PortalScope, sectionKey: string): void {
+  if (canSection(scope, sectionKey)) return
+  throw createError({
+    statusCode: 403,
+    statusMessage: `Your role cannot view the ${sectionKey} section`,
+    data: { code: 'section_forbidden', section: sectionKey },
+  })
+}
+
 export function can(
   scope: PortalScope,
   collection: string,
@@ -207,6 +234,9 @@ export function can(
   )
   // Deny wins: an explicit revoke refuses even where the matrix allows.
   if (override?.effect === 'revoke') return false
+  // A denied group hides every collection it owns, even where the matrix
+  // or a collection override would otherwise allow it.
+  if (!collectionAllowedBySections(scope, collection)) return false
   if (
     grantsForRoles(scope.roles?.length ? scope.roles : [scope.role]).some(
       (grant) => grant.collection === collection && grant.action === action,

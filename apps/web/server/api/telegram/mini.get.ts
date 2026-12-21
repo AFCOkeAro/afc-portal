@@ -9,6 +9,7 @@ import {
   verifyTelegramInitData,
 } from '../../utils/telegram-bot'
 import { resolveTelegramMiniAccess } from '../../utils/telegram-mini-access'
+import { buildMiniSections } from '../../utils/telegram-mini-sections'
 
 /**
  * GET /api/telegram/mini — data for the Telegram mini app.
@@ -121,6 +122,7 @@ export default defineEventHandler(async (event) => {
         attendance: null,
         events: [],
         reports: [],
+        sections: [],
       },
     }
   }
@@ -259,9 +261,11 @@ export default defineEventHandler(async (event) => {
         canCreateNewcomer: miniAccess?.canCreateNewcomer ?? false,
         canLogNewcomerFollowUp: miniAccess?.canLogNewcomerFollowUp ?? false,
         canAdvanceNewcomerJourney: miniAccess?.canAdvanceNewcomerJourney ?? false,
+        canScanBadges: miniAccess?.canScanBadges ?? false,
         roles: miniAccess?.roles ?? [],
         roleLabel: miniAccess?.roleLabel ?? 'none',
       },
+      sections: miniAccess ? buildMiniSections(miniAccess) : [],
       branches: miniAccess?.branches ?? [],
     },
   }

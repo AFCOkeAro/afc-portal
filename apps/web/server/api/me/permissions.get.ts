@@ -1,6 +1,8 @@
 import {
+  ACCESS_SECTIONS,
   isMemberOnlyStaffRoles,
   readableCollections,
+  sectionsForCollection,
   sortGrants,
   userStaffRoles,
   writableCollections,
@@ -22,7 +24,9 @@ import {
   customGrantsForRole,
   isBuiltInRole,
   overridesForRole,
+  type RoleOverride,
 } from '../../utils/custom-grants'
+import { sectionAllowedForRoles } from '../../utils/section-access'
 
 /**
  * GET /api/me/permissions
@@ -57,9 +61,12 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
 
   let grants: Grant[]
   const merged = new Map<string, Grant>()
+  const allOverrides: RoleOverride[] = []
+  const customGrantsAll: Grant[] = []
   for (const role of roles) {
     if (String(role) === 'none') continue
     const overrides = await overridesForRole(event, String(role)).catch(() => [])
+    allOverrides.push(...overrides)
     let roleGrants: Grant[]
     if (isBuiltInRole(String(role))) {
       roleGrants = grantsForRole(role)
@@ -67,6 +74,7 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
       const custom: Grant[] = await customGrantsForRole(event, String(role)).catch(
         () => [] as Grant[],
       )
+      customGrantsAll.push(...custom)
       roleGrants = applyOverrides(custom, overrides)
     }
     if (isBuiltInRole(String(role))) {
@@ -75,6 +83,18 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     for (const grant of roleGrants) {
       merged.set(`${grant.collection}:${grant.action}`, grant)
     }
+  }
+  // Group-level section gates: filter denied-section collections out of the
+  // capability list so navigation/pages hide as a unit, and report the map
+  // for callers that want to check a section directly.
+  const sections: Record<string, boolean> = {}
+  for (const section of ACCESS_SECTIONS) {
+    sections[section.key] = sectionAllowedForRoles(
+      section.key,
+      roles.map(String),
+      allOverrides,
+      { customGrants: customGrantsAll },
+    )
   }
   if (
     roles.length > 0 &&
@@ -85,10 +105,13 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
   } else if (!scoped) {
     grants = []
   } else {
-    grants = sortGrants([...merged.values()])
+    grants = sortGrants([...merged.values()]).filter((grant) =>
+      sectionsForCollection(grant.collection).every((key) => sections[key] !== false),
+    )
   }
   payload.grants = grants
   payload.grants = applyOverrides(payload.grants, [])
+  payload.sections = sections
 
   // Organiser workspace discovery: accounts without the events module can
   // still be collaborators (or youth officers seeing their scoped events).
@@ -119,6 +142,7 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
       writable: writableCollections(effective),
       hiddenFields,
       scoped,
+      sections,
       organiser,
     }
   }
@@ -129,6 +153,7 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     writable: writableCollections(payload.grants),
     hiddenFields,
     scoped,
+    sections,
     organiser,
   }
 })

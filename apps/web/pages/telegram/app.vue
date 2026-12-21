@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import {
   DROPOFF_OUTCOMES,
   FOLLOW_UP_CHANNELS,
@@ -62,6 +62,7 @@ interface MiniPermissions {
   canCreateNewcomer: boolean
   canLogNewcomerFollowUp: boolean
   canAdvanceNewcomerJourney: boolean
+  canScanBadges: boolean
   roles: string[]
   roleLabel: string
 }
@@ -156,6 +157,7 @@ interface MiniData {
   } | null
   events: MiniEvent[]
   reports: MiniReport[]
+  sections?: MiniSection[]
 }
 
 const loading = ref(true)
@@ -171,6 +173,21 @@ type MiniTab =
   | 'feedback'
   | 'coverage'
   | 'newcomers'
+  | 'scanner'
+interface MiniTile {
+  key: string
+  label: string
+  description: string
+  icon: string
+  tab: MiniTab
+}
+interface MiniSection {
+  key: string
+  label: string
+  description: string
+  icon: string
+  tiles: MiniTile[]
+}
 const activeTab = ref<MiniTab>('overview')
 const submitting = ref(false)
 const submitMessage = ref('')
@@ -178,6 +195,266 @@ const submitError = ref('')
 const miniHeaders = ref<Record<string, string>>({})
 const inputClass =
   'min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100'
+const sections = computed<MiniSection[]>(() => data.value?.sections ?? [])
+const openSections = ref<Record<string, boolean>>({})
+const TILE_LABELS: Record<MiniTab, string> = {
+  overview: 'Dashboard',
+  attendance: 'Attendance',
+  sunday_school: 'Sunday School',
+  youth: 'Youth Report',
+  quarterly: 'Quarterly Report',
+  feedback: 'Feedback',
+  coverage: 'Coverage',
+  newcomers: 'Newcomers',
+  scanner: 'Badge scanner',
+}
+const activeTileLabel = computed(() => TILE_LABELS[activeTab.value] ?? 'Page')
+function syncSectionState(): void {
+  const next: Record<string, boolean> = {}
+  for (const section of sections.value) {
+    next[section.key] = openSections.value[section.key] ?? true
+  }
+  openSections.value = next
+}
+function toggleSection(key: string): void {
+  openSections.value = { ...openSections.value, [key]: openSections.value[key] === false }
+}
+function openTile(tab: MiniTab): void {
+  activeTab.value = tab
+  if (import.meta.client && typeof window !== 'undefined') {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+}
+
+/* ---- Badge scanner (Telegram check-in without a kiosk) ---- */
+interface MiniScannerEvent {
+  id: string
+  title: string
+  start_at: string | null
+  location: string | null
+  branch_name: string | null
+}
+interface MiniScannerResult {
+  attendee_name: string
+  ticket_code: string | null
+  result: string
+  already: boolean
+  scanned_at: string
+  scanned_by_name: string
+}
+interface MiniScannerScan {
+  id: string
+  ticket_code: string | null
+  attendee_name: string | null
+  result: string
+  scanned_at: string | null
+  scanned_by_name: string | null
+}
+const scannerLoading = ref(false)
+const scannerError = ref('')
+const scannerEvents = ref<MiniScannerEvent[]>([])
+const scannerEventId = ref('')
+const scannerScans = ref<MiniScannerScan[]>([])
+const scannerBusy = ref(false)
+const scannerResult = ref<MiniScannerResult | null>(null)
+const scannerTicket = ref('')
+const scannerCameraActive = ref(false)
+const scannerCameraError = ref('')
+const scannerVideo = ref<HTMLVideoElement | null>(null)
+let scannerStream: MediaStream | null = null
+let scannerTimer: ReturnType<typeof setTimeout> | null = null
+
+async function loadBadgeScanner(): Promise<void> {
+  scannerLoading.value = true
+  scannerError.value = ''
+  try {
+    const fetcher = $fetch as unknown as (
+      url: string,
+      options: {
+        headers: Record<string, string>
+        query?: Record<string, string>
+      },
+    ) => Promise<{
+      data: {
+        events: MiniScannerEvent[]
+        scans: MiniScannerScan[]
+      }
+    }>
+    let res = await fetcher('/api/telegram/mini/badge-scanner', {
+      headers: miniHeaders.value,
+      query: scannerEventId.value ? { event: scannerEventId.value } : {},
+    })
+    scannerEvents.value = res.data.events ?? []
+    if (
+      !scannerEventId.value ||
+      !scannerEvents.value.some((entry) => entry.id === scannerEventId.value)
+    ) {
+      scannerEventId.value = scannerEvents.value[0]?.id ?? ''
+      if (scannerEventId.value) {
+        res = await fetcher('/api/telegram/mini/badge-scanner', {
+          headers: miniHeaders.value,
+          query: { event: scannerEventId.value },
+        })
+      }
+    }
+    scannerScans.value = res.data.scans ?? []
+  } catch (cause) {
+    scannerError.value = submitErrorText(cause)
+  } finally {
+    scannerLoading.value = false
+  }
+}
+
+async function submitBadgeScan(rawCode: string): Promise<void> {
+  const code = rawCode.trim()
+  if (!scannerEventId.value) {
+    scannerError.value = 'Choose an event first'
+    return
+  }
+  if (!code) {
+    scannerError.value = 'Scan a badge or type its ticket code'
+    return
+  }
+  scannerBusy.value = true
+  scannerError.value = ''
+  scannerResult.value = null
+  try {
+    const res = await (
+      $fetch as unknown as (
+        url: string,
+        options: {
+          method: 'POST'
+          headers: Record<string, string>
+          body: Record<string, unknown>
+        },
+      ) => Promise<{ data: MiniScannerResult }>
+    )('/api/telegram/mini/badge-scanner', {
+      method: 'POST',
+      headers: miniHeaders.value,
+      body: { event: scannerEventId.value, ticket_code: code },
+    })
+    scannerResult.value = res.data
+    scannerTicket.value = ''
+    await loadBadgeScanner()
+  } catch (cause) {
+    const message = submitErrorText(cause)
+    await loadBadgeScanner()
+    scannerError.value = message
+  } finally {
+    scannerBusy.value = false
+  }
+}
+
+function extractBadgeTicket(raw: string): string {
+  const text = raw.trim()
+  const urlMatch =
+    text.match(/\/tickets\/qr\/([^/?#]+)/i) ??
+    text.match(/\/api\/tickets\/qr\/([^/?#]+)/i)
+  if (urlMatch?.[1]) return decodeURIComponent(urlMatch[1])
+  return /^[A-Za-z0-9-]{4,64}$/.test(text) ? text : ''
+}
+
+function stopScannerCamera(): void {
+  scannerCameraActive.value = false
+  if (scannerTimer !== null) {
+    clearTimeout(scannerTimer)
+    scannerTimer = null
+  }
+  if (scannerStream) {
+    for (const track of scannerStream.getTracks()) track.stop()
+    scannerStream = null
+  }
+  if (scannerVideo.value) scannerVideo.value.srcObject = null
+}
+
+type BadgeQrDecoder = (
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+) => { data: string } | null
+
+async function startScannerCamera(): Promise<void> {
+  scannerCameraError.value = ''
+  if (!scannerEventId.value) {
+    scannerCameraError.value = 'Choose an event first.'
+    return
+  }
+  const Detector = (
+    window as unknown as {
+      BarcodeDetector?: new (o: { formats: string[] }) => {
+        detect: (v: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>
+      }
+    }
+  ).BarcodeDetector
+  if (!navigator.mediaDevices?.getUserMedia) {
+    scannerCameraError.value =
+      'This browser cannot open the camera. Type the ticket code instead.'
+    return
+  }
+  let jsQr: BadgeQrDecoder | null = null
+  if (!Detector) {
+    try {
+      const module = await import('jsqr')
+      jsQr = (module.default ?? module) as unknown as BadgeQrDecoder
+    } catch {
+      scannerCameraError.value =
+        'This browser cannot scan QR codes. Type the ticket code instead.'
+      return
+    }
+  }
+  try {
+    scannerStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' },
+    })
+    scannerCameraActive.value = true
+    await nextTick()
+    const video = scannerVideo.value
+    if (!video) {
+      stopScannerCamera()
+      return
+    }
+    video.srcObject = scannerStream
+    await video.play()
+    const detector = Detector ? new Detector({ formats: ['qr_code'] }) : null
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    const tick = async (): Promise<void> => {
+      if (!scannerCameraActive.value) return
+      const frame = scannerVideo.value
+      if (frame && frame.readyState >= 2 && frame.videoWidth > 0) {
+        try {
+          let raw = ''
+          if (detector) {
+            const codes = await detector.detect(frame)
+            raw = codes.map((entry) => entry.rawValue).find((value) => value !== '') ?? ''
+          } else if (jsQr && context) {
+            canvas.width = frame.videoWidth
+            canvas.height = frame.videoHeight
+            context.drawImage(frame, 0, 0, canvas.width, canvas.height)
+            const image = context.getImageData(0, 0, canvas.width, canvas.height)
+            raw = jsQr(image.data, image.width, image.height)?.data ?? ''
+          }
+          const code = extractBadgeTicket(raw)
+          if (code) {
+            stopScannerCamera()
+            scannerTicket.value = code
+            await submitBadgeScan(code)
+            return
+          }
+        } catch {
+          // A frame the decoder cannot read is normal; keep scanning.
+        }
+      }
+      scannerTimer = setTimeout(tick, 250)
+    }
+    void tick()
+  } catch {
+    scannerCameraError.value =
+      'Camera access was blocked or unavailable. Type the ticket code instead.'
+    stopScannerCamera()
+  }
+}
+onBeforeUnmount(stopScannerCamera)
 
 function lastSundayLocal(): string {
   const now = new Date()
@@ -327,6 +604,7 @@ async function refreshMini(): Promise<void> {
   const res = await fetcher('/api/telegram/mini', { headers: miniHeaders.value })
   data.value = res.data
   ensureFormDefaults()
+  syncSectionState()
 }
 
 async function postMini(path: string, body: Record<string, unknown>): Promise<void> {
@@ -1010,10 +1288,12 @@ async function copyChatId(): Promise<void> {
 }
 
 watch(activeTab, (tab: MiniTab) => {
+  if (tab !== 'scanner') stopScannerCamera()
   if (!miniHeaders.value['x-telegram-init-data']) return
   if (tab === 'sunday_school') void loadSundaySchool()
   if (tab === 'coverage') void loadCoverage()
   if (tab === 'newcomers') void loadNewcomers()
+  if (tab === 'scanner') void loadBadgeScanner()
 })
 
 onMounted(async () => {
@@ -1044,6 +1324,7 @@ onMounted(async () => {
     })
     data.value = res.data
     ensureFormDefaults()
+    syncSectionState()
   } catch (cause) {
     const err = cause as {
       message?: string
@@ -1136,110 +1417,71 @@ onMounted(async () => {
           </button>
         </div>
 
-        <div class="flex flex-wrap gap-2">
+        <div v-if="activeTab === 'overview'" class="space-y-3">
+          <div
+            v-if="sections.length === 0"
+            class="rounded-xl bg-white p-4 text-sm text-gray-500 dark:bg-gray-900"
+          >
+            No actions are available for your role yet. Your overview data below is scoped
+            to your branch.
+          </div>
+          <section
+            v-for="section in sections"
+            :key="section.key"
+            class="overflow-hidden rounded-xl bg-white dark:bg-gray-900"
+          >
+            <button
+              type="button"
+              class="flex min-h-12 w-full items-center gap-2 px-4 py-3 text-left"
+              :aria-expanded="openSections[section.key] !== false"
+              @click="toggleSection(section.key)"
+            >
+              <UIcon :name="section.icon" class="size-5 shrink-0 text-primary-600" />
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-semibold">{{ section.label }}</span>
+                <span class="block text-xs text-gray-500">{{ section.description }}</span>
+              </span>
+              <span
+                class="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500 dark:bg-gray-800"
+              >
+                {{ section.tiles.length }}
+              </span>
+              <UIcon
+                :name="
+                  openSections[section.key] !== false
+                    ? 'i-lucide-chevron-up'
+                    : 'i-lucide-chevron-down'
+                "
+                class="size-4 shrink-0 text-gray-400"
+              />
+            </button>
+            <div
+              v-if="openSections[section.key] !== false"
+              class="grid grid-cols-2 gap-2 border-t border-gray-100 p-3 dark:border-gray-800"
+            >
+              <button
+                v-for="tile in section.tiles"
+                :key="tile.key"
+                type="button"
+                class="flex min-h-20 flex-col items-start gap-1 rounded-xl border border-gray-200 bg-gray-50 p-3 text-left active:scale-[0.99] dark:border-gray-800 dark:bg-gray-950"
+                @click="openTile(tile.tab)"
+              >
+                <UIcon :name="tile.icon" class="size-5 text-primary-600" />
+                <span class="text-sm font-semibold">{{ tile.label }}</span>
+                <span class="text-[11px] text-gray-500">{{ tile.description }}</span>
+              </button>
+            </div>
+          </section>
+        </div>
+        <div v-else class="flex items-center justify-between gap-2">
           <button
             type="button"
-            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
-            :class="
-              activeTab === 'overview'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
-            "
+            class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
             @click="activeTab = 'overview'"
           >
-            Overview
+            ← Dashboard
           </button>
-          <button
-            v-if="data.permissions.canSubmitAttendance"
-            type="button"
-            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
-            :class="
-              activeTab === 'attendance'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
-            "
-            @click="activeTab = 'attendance'"
-          >
-            Attendance
-          </button>
-          <button
-            v-if="data.permissions.canSubmitSundaySchool"
-            type="button"
-            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
-            :class="
-              activeTab === 'sunday_school'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
-            "
-            @click="activeTab = 'sunday_school'"
-          >
-            Sunday School
-          </button>
-          <button
-            v-if="data.permissions.canSubmitYouthReport"
-            type="button"
-            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
-            :class="
-              activeTab === 'youth'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
-            "
-            @click="activeTab = 'youth'"
-          >
-            Youth report
-          </button>
-          <button
-            v-if="data.permissions.canSubmitQuarterlyReport"
-            type="button"
-            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
-            :class="
-              activeTab === 'quarterly'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
-            "
-            @click="activeTab = 'quarterly'"
-          >
-            Quarterly
-          </button>
-          <button
-            v-if="data.permissions.canSubmitFeedback"
-            type="button"
-            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
-            :class="
-              activeTab === 'feedback'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
-            "
-            @click="activeTab = 'feedback'"
-          >
-            Feedback
-          </button>
-          <button
-            v-if="data.permissions.canViewCoverage"
-            type="button"
-            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
-            :class="
-              activeTab === 'coverage'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
-            "
-            @click="activeTab = 'coverage'"
-          >
-            Coverage
-          </button>
-          <button
-            v-if="data.permissions.canManageNewcomers"
-            type="button"
-            class="min-h-11 rounded-full px-3 py-1.5 text-xs font-semibold"
-            :class="
-              activeTab === 'newcomers'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white text-gray-600 dark:bg-gray-900 dark:text-gray-300'
-            "
-            @click="activeTab = 'newcomers'"
-          >
-            Newcomers
-          </button>
+          <span class="text-xs font-semibold text-gray-500">{{ activeTileLabel }}</span>
         </div>
 
         <div
@@ -2440,6 +2682,147 @@ onMounted(async () => {
                   </div>
                 </li>
               </ul>
+            </div>
+          </div>
+        </template>
+        <template v-else-if="activeTab === 'scanner'">
+          <div class="space-y-4">
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">Badge scanner</h2>
+                  <p class="text-xs text-gray-500">
+                    Scan attendee badge QR codes to check in without creating a kiosk.
+                    Each scan records your name and time.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                  @click="loadBadgeScanner()"
+                >
+                  Refresh
+                </button>
+              </div>
+              <label class="mt-3 block text-xs text-gray-500">
+                Event
+                <select
+                  v-model="scannerEventId"
+                  :class="inputClass"
+                  class="mt-1"
+                  @change="loadBadgeScanner()"
+                >
+                  <option v-if="scannerEvents.length === 0" value="">
+                    No events in your scope
+                  </option>
+                  <option v-for="ev in scannerEvents" :key="ev.id" :value="ev.id">
+                    {{ ev.title }} · {{ ev.branch_name || 'All branches' }} ·
+                    {{ ev.start_at ? formatDateTime(ev.start_at) : 'No date' }}
+                  </option>
+                </select>
+              </label>
+              <p v-if="scannerLoading" class="mt-3 text-sm text-gray-500">
+                Loading scanner…
+              </p>
+              <p
+                v-if="scannerError"
+                class="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+              >
+                {{ scannerError }}
+              </p>
+              <div class="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="min-h-11 flex-1 rounded-lg bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                  :disabled="scannerBusy || !scannerEventId || scannerCameraActive"
+                  @click="startScannerCamera()"
+                >
+                  {{ scannerCameraActive ? 'Camera on…' : 'Scan badge QR' }}
+                </button>
+                <button
+                  v-if="scannerCameraActive"
+                  type="button"
+                  class="min-h-11 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                  @click="stopScannerCamera()"
+                >
+                  Stop camera
+                </button>
+              </div>
+              <video
+                v-show="scannerCameraActive"
+                ref="scannerVideo"
+                class="mt-3 w-full rounded-lg bg-black"
+                playsinline
+                muted
+              ></video>
+              <p
+                v-if="scannerCameraError"
+                class="mt-2 text-xs text-red-700 dark:text-red-300"
+              >
+                {{ scannerCameraError }}
+              </p>
+              <form
+                class="mt-3 flex gap-2"
+                @submit.prevent="submitBadgeScan(scannerTicket)"
+              >
+                <input
+                  v-model="scannerTicket"
+                  :class="inputClass"
+                  class="flex-1"
+                  placeholder="Or type ticket code"
+                />
+                <button
+                  type="submit"
+                  class="min-h-11 rounded-lg bg-gray-900 px-3 text-xs font-semibold text-white disabled:opacity-60 dark:bg-white dark:text-gray-900"
+                  :disabled="scannerBusy || !scannerEventId || !scannerTicket.trim()"
+                >
+                  Check in
+                </button>
+              </form>
+            </div>
+            <div
+              v-if="scannerResult"
+              class="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-100"
+            >
+              <p class="font-semibold">
+                {{ scannerResult.already ? 'Already checked in' : 'Checked in' }} —
+                {{ scannerResult.attendee_name }}
+              </p>
+              <p class="mt-1 text-xs">
+                Ticket: {{ scannerResult.ticket_code || '—' }} ·
+                {{ formatDateTime(scannerResult.scanned_at) }}
+              </p>
+              <p class="text-xs">Scanned by {{ scannerResult.scanned_by_name }}</p>
+            </div>
+            <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+              <h2 class="text-sm font-semibold">Recent scans</h2>
+              <p v-if="scannerScans.length === 0" class="mt-2 text-sm text-gray-500">
+                No scans for this event yet.
+              </p>
+              <div v-else class="mt-3 overflow-x-auto">
+                <table class="min-w-full text-left text-xs">
+                  <thead class="text-[11px] uppercase tracking-wide text-gray-500">
+                    <tr>
+                      <th class="px-2 py-1.5">Time</th>
+                      <th class="px-2 py-1.5">Attendee</th>
+                      <th class="px-2 py-1.5">Ticket</th>
+                      <th class="px-2 py-1.5">Result</th>
+                      <th class="px-2 py-1.5">Scanned by</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <tr v-for="scan in scannerScans" :key="scan.id">
+                      <td class="whitespace-nowrap px-2 py-1.5">
+                        {{ scan.scanned_at ? formatDateTime(scan.scanned_at) : '—' }}
+                      </td>
+                      <td class="px-2 py-1.5">{{ scan.attendee_name || '—' }}</td>
+                      <td class="px-2 py-1.5 font-mono">{{ scan.ticket_code || '—' }}</td>
+                      <td class="px-2 py-1.5">{{ scan.result.replace(/_/g, ' ') }}</td>
+                      <td class="px-2 py-1.5">{{ scan.scanned_by_name || '—' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </template>

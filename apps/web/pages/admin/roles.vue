@@ -88,6 +88,16 @@ interface RolePermission {
   ref: string | null
   filter: Record<string, unknown> | null
 }
+interface SectionAccess {
+  key: string
+  label: string
+  icon: string
+  description: string
+  collections: string[]
+  allowed: boolean
+  default_allowed: boolean
+  override: 'grant' | 'revoke' | null
+}
 interface AdminUser {
   id: string
   email: string
@@ -244,6 +254,7 @@ function selectRole(id: string): void {
   void loadRolePermissions()
 }
 const rolePermissions = ref<RolePermission[]>([])
+const roleSections = ref<SectionAccess[]>([])
 const filteredRolePermissions = computed(() =>
   rolePermissions.value.filter((entry: RolePermission) => entry.filter !== null),
 )
@@ -285,14 +296,16 @@ async function refreshPermissions(): Promise<void> {
 async function loadRolePermissions(silent = false): Promise<void> {
   if (selectedRoleId.value === '') {
     rolePermissions.value = []
+    roleSections.value = []
     return
   }
   if (!silent) rolePermsPending.value = true
   try {
-    const res = await api.get<{ data: RolePermission[] }>(
+    const res = await api.get<{ data: RolePermission[]; sections?: SectionAccess[] }>(
       `/api/admin/roles/${selectedRoleId.value}/permissions`,
     )
     rolePermissions.value = res.data
+    roleSections.value = res.sections ?? []
     if (!collections.value.includes(permForm.value.collection)) {
       permForm.value.collection = collections.value[0] ?? ''
     }
@@ -368,6 +381,38 @@ async function togglePermission(collection: string, action: string): Promise<voi
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not update the permission'
+  }
+}
+
+async function toggleSectionAccess(section: SectionAccess): Promise<void> {
+  const role = selectedRole.value
+  if (!role || (role.builtIn && !isSuperAdmin.value)) return
+  actionError.value = ''
+  try {
+    await api.post(`/api/admin/roles/${role.id}/sections`, {
+      section: section.key,
+      effect: section.allowed ? 'revoke' : 'grant',
+    })
+    await loadRolePermissions(true)
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not update section access'
+  }
+}
+
+async function resetSectionAccess(section: SectionAccess): Promise<void> {
+  const role = selectedRole.value
+  if (!role || (role.builtIn && !isSuperAdmin.value)) return
+  actionError.value = ''
+  try {
+    await api.post(`/api/admin/roles/${role.id}/sections`, {
+      section: section.key,
+      effect: 'default',
+    })
+    await loadRolePermissions(true)
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not reset section access'
   }
 }
 
@@ -1360,7 +1405,78 @@ if (tab.value === 'people') void ensurePeopleLookups()
               class="size-6 animate-spin text-gray-400"
             />
           </div>
-          <div v-else ref="permTableRef" class="overflow-x-auto">
+          <div
+            v-else
+            class="mb-4 rounded-xl border border-gray-200 p-3 dark:border-gray-800"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-sm font-semibold">Section access (group visibility)</h3>
+              <span class="text-xs text-gray-500">
+                Hides or restores a whole portal/Telegram group at once. Youth is blocked
+                by default for Branch Admin and Zone Admin until granted here.
+              </span>
+            </div>
+            <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+              <li
+                v-for="section in roleSections"
+                :key="section.key"
+                class="flex items-start gap-2 rounded-lg border border-gray-200 p-2.5 dark:border-gray-800"
+              >
+                <UIcon
+                  :name="section.icon"
+                  class="mt-0.5 size-4 shrink-0 text-primary-500"
+                />
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-sm font-medium">{{ section.label }}</span>
+                    <UBadge
+                      :color="section.allowed ? 'success' : 'neutral'"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ section.allowed ? 'Allowed' : 'Blocked' }}
+                    </UBadge>
+                    <UBadge
+                      v-if="section.override"
+                      color="warning"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ section.override }}
+                    </UBadge>
+                  </div>
+                  <p class="mt-0.5 text-xs text-gray-500">{{ section.description }}</p>
+                  <p class="mt-0.5 text-[11px] text-gray-400">
+                    Default: {{ section.default_allowed ? 'allowed' : 'blocked' }}
+                  </p>
+                </div>
+                <div class="flex shrink-0 flex-col gap-1">
+                  <UButton
+                    size="xs"
+                    :color="section.allowed ? 'error' : 'success'"
+                    variant="soft"
+                    :label="section.allowed ? 'Block' : 'Allow'"
+                    :disabled="!canEditRole"
+                    @click="toggleSectionAccess(section)"
+                  />
+                  <UButton
+                    v-if="section.override"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    label="Default"
+                    :disabled="!canEditRole"
+                    @click="resetSectionAccess(section)"
+                  />
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div
+            v-if="selectedRoleId !== '' && !rolePermsPending"
+            ref="permTableRef"
+            class="overflow-x-auto"
+          >
             <table class="min-w-full text-sm">
               <thead>
                 <tr

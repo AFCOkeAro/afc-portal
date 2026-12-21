@@ -56,6 +56,12 @@ export function usePermissions() {
   const writable = computed(() => payload.value?.writable ?? [])
   const scoped = computed(() => payload.value?.scoped ?? false)
   const organiser = computed(() => payload.value?.organiser === true)
+  const sections = computed(() => payload.value?.sections ?? {})
+
+  /** Group-level visibility (Dec 2026); absent keys default to allowed. */
+  function canSection(sectionKey: string): boolean {
+    return payload.value?.sections?.[sectionKey] ?? true
+  }
 
   function can(collection: CollectionName, action: PermissionAction): boolean {
     return hasCapability(grants.value, collection, action)
@@ -113,10 +119,12 @@ export function usePermissions() {
     writable,
     scoped,
     organiser,
+    sections,
     load,
     reset,
     can,
     canAny,
+    canSection,
     scopeFor,
     grantOf,
     hiddenFields,

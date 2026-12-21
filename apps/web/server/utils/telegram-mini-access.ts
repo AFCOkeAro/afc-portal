@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 import { userStaffRoles, type Grant, type StaffRole } from '@afc/shared'
 import { directusFetch } from './directus'
 import { customGrantsForRole, overridesForRole, type RoleOverride } from './custom-grants'
-import { can, type PortalScope } from './portal'
+import { can, canSection, type PortalScope } from './portal'
 import { telegramConfigFromRuntime } from './telegram'
 import { loadTelegramRecipients } from './telegram-recipients'
 import { telegramBotServerToken, verifyTelegramInitData } from './telegram-bot'
@@ -94,6 +94,8 @@ export interface TelegramMiniAccess {
   canCreateNewcomer: boolean
   canLogNewcomerFollowUp: boolean
   canAdvanceNewcomerJourney: boolean
+  /** Badge scanner check-in in Telegram (registration update + event read). */
+  canScanBadges: boolean
 }
 
 interface BranchRow {
@@ -252,10 +254,12 @@ export async function resolveTelegramMiniAccess(
     can(scope, 'attendance_sheets', 'create') ||
     can(scope, 'attendance_sheets', 'update')
   const canSubmitQuarterlyReport =
-    can(scope, 'events', 'create') ||
-    can(scope, 'events', 'update') ||
-    canSubmitYouthReport
-  const canSubmitFeedback = Boolean(recipient.personId || recipient.userId)
+    canSection(scope, 'office') &&
+    (can(scope, 'events', 'create') ||
+      can(scope, 'events', 'update') ||
+      canSubmitYouthReport)
+  const canSubmitFeedback =
+    Boolean(recipient.personId || recipient.userId) && canSection(scope, 'events')
   const canSubmitSundaySchool =
     can(scope, 'sunday_school_registers', 'read') &&
     can(scope, 'sunday_school_registers', 'create') &&
@@ -273,6 +277,8 @@ export async function resolveTelegramMiniAccess(
   const canAdvanceNewcomerJourney =
     can(scope, 'visitor_journey_transitions', 'create') &&
     can(scope, 'visitors', 'update')
+  const canScanBadges =
+    can(scope, 'event_registrations', 'update') && can(scope, 'events', 'read')
   const roleLabel = roles.length > 0 ? roles.join(', ') : 'none'
   return {
     recipient: {
@@ -300,6 +306,7 @@ export async function resolveTelegramMiniAccess(
     canCreateNewcomer,
     canLogNewcomerFollowUp,
     canAdvanceNewcomerJourney,
+    canScanBadges,
   }
 }
 
