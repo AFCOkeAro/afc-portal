@@ -37,6 +37,7 @@
  * decision, not a convenience, so it is a named constant rather than a pattern.
  */
 import { isMemberOnlyStaffRoles, userStaffRoles } from '@afc/shared'
+import { positionalRouteAllowed } from '~/utils/positional-modules'
 import { isPublicKioskLeaf } from '~/utils/kiosk-public'
 import { navigationPathAllowed } from '~/utils/navigation'
 
@@ -146,7 +147,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
     if (isMember) {
       if (isMemberRoute || isOrganiserRoute) return
-      return navigateTo('/member', { replace: true })
+      const memberPermissions = usePermissions()
+      const memberCapabilities = await memberPermissions.load()
+      if (!memberCapabilities.positionalAccess)
+        return navigateTo('/member', { replace: true })
     }
 
     // Staff accounts linked to a person record can use the member self-service
@@ -165,6 +169,13 @@ export default defineNuxtRouteMiddleware(async (to) => {
       to.path !== '/no-access' &&
       !isOrganiserRoute &&
       (!capabilities.scoped || capabilities.grants.length === 0)
+    ) {
+      return navigateTo('/no-access', { replace: true })
+    }
+    if (
+      capabilities.positionalOnly &&
+      !isOrganiserRoute &&
+      !positionalRouteAllowed(to.path, capabilities)
     ) {
       return navigateTo('/no-access', { replace: true })
     }

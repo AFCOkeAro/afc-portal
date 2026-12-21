@@ -1027,8 +1027,17 @@ if (tab.value === 'people') void ensurePeopleLookups()
     />
     <SectionHubTabs group="admin" active="/admin/roles" />
 
-    <div v-if="isSuperAdmin" class="mb-4 flex justify-end">
+    <div v-if="canManageRoles" class="mb-4 flex flex-wrap justify-end gap-2">
       <UButton
+        to="/admin/role-modules"
+        color="neutral"
+        variant="outline"
+        size="xs"
+        icon="i-lucide-shield-check"
+        label="Role modules"
+      />
+      <UButton
+        v-if="isSuperAdmin"
         to="/admin/telegram-links"
         color="neutral"
         variant="outline"

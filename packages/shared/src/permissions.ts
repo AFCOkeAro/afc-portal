@@ -91,6 +91,14 @@ export interface CapabilitiesPayload {
   sections?: Record<string, boolean>
   /** True when the account can open the organiser workspace for at least one event. */
   organiser?: boolean
+  /** True when a member account has positional youth/department/group module access. */
+  positionalAccess?: boolean
+  /** True when capabilities come only from positional module access (no staff role). */
+  positionalOnly?: boolean
+  /** Configured Youth module keys for this person. */
+  youthModules?: string[]
+  /** Configured Department/Group workspace module keys keyed by department id. */
+  departmentModules?: Record<string, string[]>
 }
 
 export function capabilityKey(

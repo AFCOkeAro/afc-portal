@@ -281,7 +281,21 @@ function portalTile(
 function youthPortalTiles(access: TelegramMiniAccess): MiniTileDef[] {
   const tiles: MiniTileDef[] = []
   const seen = new Set<string>()
+  const configured = new Set(access.youthModuleKeys ?? [])
   for (const item of YOUTH_MODULE_LINKS) {
+    if (configured.has(item.key)) {
+      tiles.push({
+        key: item.key,
+        label: item.label,
+        description: `Open ${item.label} inside Telegram`,
+        icon: item.icon,
+        tab: 'overview',
+        to: item.to,
+        allowed: () => true,
+      })
+      seen.add(item.to)
+      continue
+    }
     const tile = portalTile(access, item)
     if (tile) {
       tiles.push(tile)
@@ -561,6 +575,45 @@ function organiserEventSections(access: TelegramMiniAccess): MiniSection[] {
   return sections
 }
 
+const DEPARTMENT_MODULE_TILES: ReadonlyArray<{
+  key: string
+  label: string
+  icon: string
+}> = [
+  { key: 'overview', label: 'Overview', icon: 'i-lucide-layout-dashboard' },
+  { key: 'members', label: 'Members', icon: 'i-lucide-users' },
+  { key: 'celebrations', label: 'Celebrations', icon: 'i-lucide-party-popper' },
+  { key: 'announcements', label: 'Announcements', icon: 'i-lucide-megaphone' },
+  { key: 'purse', label: 'Purse', icon: 'i-lucide-wallet' },
+  { key: 'guides', label: 'Guides', icon: 'i-lucide-book-open' },
+]
+
+function departmentModuleSections(access: TelegramMiniAccess): MiniSection[] {
+  const sections: MiniSection[] = []
+  for (const assignment of access.departmentAssignments ?? []) {
+    const granted = DEPARTMENT_MODULE_TILES.filter((entry) =>
+      assignment.modules.includes(entry.key),
+    )
+    if (granted.length === 0) continue
+    const tiles: MiniTile[] = granted.map((entry) => ({
+      key: `department:${assignment.id}:${entry.key}`,
+      label: entry.label,
+      description: `Open ${assignment.name} ${entry.label} inside Telegram`,
+      icon: entry.icon,
+      tab: 'overview',
+      to: `/departments/${assignment.id}?tab=${entry.key}`,
+    }))
+    sections.push({
+      key: `department-${assignment.id}`,
+      label: assignment.name,
+      description: `${assignment.kind === 'group' ? 'Group' : 'Department'} · ${assignment.roleLabel} · ${granted.map((entry) => entry.label).join(', ')}`,
+      icon: assignment.kind === 'group' ? 'i-lucide-users' : 'i-lucide-building-2',
+      tiles,
+    })
+  }
+  return sections
+}
+
 function toPublicTile(tile: MiniTileDef): MiniTile {
   return {
     key: tile.key,
@@ -582,6 +635,7 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   const memberOnlyAccount =
     !access.isPastorLeader &&
     !access.isYouthOfficer &&
+    !(access.youthModuleKeys?.length > 0) &&
     (access.roles.length === 0 ||
       access.roles.every((role) => role === 'none' || role === 'member'))
   for (const section of MINI_SECTION_DEFS) {
@@ -623,6 +677,8 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   // organiser workspace inside the mini app at the requested tab. Badge
   // scanner for writable registration is a tile inside that event section.
   if (organiserSections.length > 0) sections.push(...organiserSections)
+  const departmentSections = departmentModuleSections(access)
+  if (departmentSections.length > 0) sections.push(...departmentSections)
 
   // A linked member / No Access account has no staff modules; it only ever
   // receives the badge scanner (when writable registration) and its assigned

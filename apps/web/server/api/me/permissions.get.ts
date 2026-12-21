@@ -18,6 +18,8 @@ import {
 import { requireSession } from '../../utils/session'
 import { intersectGrants } from '../../utils/impersonation'
 import { resolveLiveUserScope, scopeHasValues } from '../../utils/person-scope'
+import { directusAdminToken } from '../../utils/directus-admin'
+import { resolvePositionalAccess } from '../../utils/position-modules'
 import { loadOrganiserContext } from '../../utils/organiser'
 import {
   applyOverrides,
@@ -58,6 +60,15 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     const live = await resolveLiveUserScope(event, session.user).catch(() => null)
     if (live && scopeHasValues(live)) scoped = true
   }
+  const positionalToken =
+    (await directusAdminToken(event).catch(() => '')) ||
+    String(useRuntimeConfig(event).directusServerToken ?? '')
+  const positional = session.user.personId
+    ? await resolvePositionalAccess(event, positionalToken, session.user.personId).catch(
+        () => null,
+      )
+    : null
+  if (positional?.grants.length) scoped = true
 
   let grants: Grant[]
   const merged = new Map<string, Grant>()
@@ -84,6 +95,10 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
       merged.set(`${grant.collection}:${grant.action}`, grant)
     }
   }
+  for (const grant of positional?.grants ?? []) {
+    customGrantsAll.push(grant)
+    merged.set(`${grant.collection}:${grant.action}`, grant)
+  }
   // Group-level section gates: filter denied-section collections out of the
   // capability list so navigation/pages hide as a unit, and report the map
   // for callers that want to check a section directly.
@@ -96,12 +111,12 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
       { customGrants: customGrantsAll },
     )
   }
-  if (
-    roles.length > 0 &&
-    isMemberOnlyStaffRoles(roles.map(String)) &&
-    session.user.personId
-  ) {
-    grants = []
+  const positionalOnly =
+    isMemberOnlyStaffRoles(roles.map(String)) && Boolean(session.user.personId)
+  if (positionalOnly) {
+    grants = sortGrants([...merged.values()]).filter((grant) =>
+      sectionsForCollection(grant.collection).every((key) => sections[key] !== false),
+    )
   } else if (!scoped) {
     grants = []
   } else {
@@ -109,6 +124,11 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
       sectionsForCollection(grant.collection).every((key) => sections[key] !== false),
     )
   }
+  const positionalAccess = Boolean(positional?.grants.length)
+  const youthModules = positional?.youthModules ?? []
+  const departmentModules = Object.fromEntries(
+    (positional?.departments ?? []).map((entry) => [entry.id, entry.modules]),
+  )
   payload.grants = grants
   payload.grants = applyOverrides(payload.grants, [])
   payload.sections = sections
@@ -144,6 +164,10 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
       scoped,
       sections,
       organiser,
+      positionalAccess,
+      positionalOnly,
+      youthModules,
+      departmentModules,
     }
   }
 
@@ -155,5 +179,9 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     scoped,
     sections,
     organiser,
+    positionalAccess,
+    positionalOnly,
+    youthModules,
+    departmentModules,
   }
 })
