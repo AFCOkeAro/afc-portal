@@ -54,7 +54,7 @@ describe('Telegram scanner accommodation prompt and badge print queue', () => {
     const post = codeOf('apps/web/server/api/telegram/mini/badge-scanner.post.ts')
     assert.match(
       post,
-      /import \{ roomForRegistration \} from '\.\.\/\.\.\/\.\.\/utils\/accommodation'/,
+      /import \{[^}]*roomForRegistration[^}]*\} from '\.\.\/\.\.\/\.\.\/utils\/accommodation'/,
     )
     assert.match(post, /queueTelegramBadgePrint/)
     assert.match(post, /const badgePrint = await queueTelegramBadgePrint/)

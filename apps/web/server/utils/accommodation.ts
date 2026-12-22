@@ -9,6 +9,11 @@ import {
   type PortalScope,
 } from './portal'
 import { requireEventArea } from './event-access'
+import {
+  eligibilityIssuesForRoom,
+  eventEligibilityDate,
+  loadEligibilityRegistrations,
+} from './accommodation-eligibility'
 
 import {
   ROOM_AGE_GROUPS,
@@ -448,6 +453,227 @@ export async function roomForRegistration(
   } catch {
     // A room lookup must never turn a successful check-in into an error.
     return null
+  }
+}
+
+/** Room summary returned after an automatic check-in allocation. */
+export interface AutoAllocationRoom {
+  id: string
+  name: string
+  room_code: string | null
+  building: string | null
+  notes: string | null
+}
+
+export interface AutoAllocationResult {
+  /** True only when this call created/reactivated an allocation. */
+  allocated: boolean
+  /** True when a live allocation already existed and was left untouched. */
+  already: boolean
+  room: AutoAllocationRoom | null
+  reason: 'not_residential' | 'already_allocated' | 'no_eligible_room' | 'error' | null
+}
+
+interface AutoRoomCandidate {
+  id: string
+  event?: string | null
+  name: string
+  room_code?: string | null
+  building?: string | null
+  notes?: string | null
+  capacity?: number | null
+  status?: string | null
+  gender?: string | null
+  age_group?: string | null
+  participant_category?: string | null
+  participant_categories?: unknown
+  sort_order?: number | null
+}
+
+function autoRoomSummary(room: AutoRoomCandidate): AutoAllocationRoom {
+  return {
+    id: String(room.id),
+    name: String(room.name ?? 'Room'),
+    room_code:
+      typeof room.room_code === 'string' && room.room_code.trim()
+        ? room.room_code.trim()
+        : null,
+    building:
+      typeof room.building === 'string' && room.building.trim()
+        ? room.building.trim()
+        : null,
+    notes: typeof room.notes === 'string' && room.notes.trim() ? room.notes : null,
+  }
+}
+
+/**
+ * Automatically put an accommodation-needed attendee into the first active,
+ * eligible room with a free bed (board direction Dec 2026). The caller must
+ * only invoke this for residential events / when the attendee answered Yes.
+ *
+ * Manual allocations always win: an existing non-cancelled allocation is
+ * returned untouched so check-in / repeat scans never move somebody away from
+ * a room staff deliberately chose. Validation mirrors the manual allocation
+ * routes: room eligibility (gender/age/category/department) and capacity are
+ * checked against the event's active room list. Fail-soft — return null room
+ * and a reason instead of failing a completed check-in.
+ */
+export async function autoAllocateRoomForRegistration(
+  event: H3Event,
+  eventId: string,
+  registrationId: string,
+  options: { allocatedBy?: string | null } = {},
+): Promise<AutoAllocationResult> {
+  const token = serverToken(event)
+  if (!token) return { allocated: false, already: false, room: null, reason: 'error' }
+  try {
+    const eventRow = await directusFetch<{
+      data: { id: string; is_residential?: boolean | null } | null
+    }>(event, `/items/events/${eventId}`, {
+      accessToken: token,
+      query: { fields: 'id,is_residential' },
+    }).then((res) => res.data)
+    if (!eventRow) {
+      return { allocated: false, already: false, room: null, reason: 'error' }
+    }
+    if (eventRow.is_residential !== true) {
+      return { allocated: false, already: false, room: null, reason: 'not_residential' }
+    }
+
+    const existingRows = await directusFetch<{
+      data: Array<{
+        id: string
+        room: string
+        status?: string | null
+        room_name?: string | null
+      }>
+    }>(event, '/items/event_room_allocations', {
+      accessToken: token,
+      query: {
+        filter: { event: { _eq: eventId }, registration: { _eq: registrationId } },
+        fields: 'id,room,status',
+        limit: 1,
+      },
+    }).catch(() => ({
+      data: [] as Array<{ id: string; room: string; status?: string | null }>,
+    }))
+    const existing = existingRows.data?.[0]
+    if (existing && String(existing.status ?? 'allocated') !== 'cancelled') {
+      const existingRoom = await directusFetch<{
+        data: AutoRoomCandidate | null
+      }>(event, `/items/event_rooms/${String(existing.room)}`, {
+        accessToken: token,
+        query: {
+          fields:
+            'id,name,room_code,building,notes,capacity,status,gender,age_group,participant_category,participant_categories,sort_order',
+        },
+      }).catch(() => ({ data: null }))
+      return {
+        allocated: false,
+        already: true,
+        room: existingRoom.data ? autoRoomSummary(existingRoom.data) : null,
+        reason: 'already_allocated',
+      }
+    }
+
+    const [rooms, allocations, eligibilityMap, referenceDate] = await Promise.all([
+      directusFetch<{ data: AutoRoomCandidate[] }>(event, '/items/event_rooms', {
+        accessToken: token,
+        query: {
+          filter: { event: { _eq: eventId }, status: { _eq: 'active' } },
+          fields:
+            'id,event,name,room_code,building,notes,capacity,status,gender,age_group,participant_category,participant_categories,sort_order',
+          sort: 'sort_order,name',
+          limit: -1,
+        },
+      }).then((res) => res.data ?? []),
+      directusFetch<{ data: Array<{ room: string; status?: string | null }> }>(
+        event,
+        '/items/event_room_allocations',
+        {
+          accessToken: token,
+          query: {
+            filter: { event: { _eq: eventId } },
+            fields: 'room,status',
+            limit: -1,
+          },
+        },
+      ).then((res) => res.data ?? []),
+      loadEligibilityRegistrations(event, token, eventId, [registrationId]),
+      eventEligibilityDate(event, token, eventId),
+    ])
+    const person = eligibilityMap.get(registrationId)
+    if (!person) {
+      return { allocated: false, already: false, room: null, reason: 'error' }
+    }
+    const counts = new Map<string, number>()
+    for (const row of allocations) {
+      if (String(row.status ?? 'allocated') === 'cancelled') continue
+      const key = String(row.room)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const allocateBy =
+      options.allocatedBy && /^[0-9a-f-]{36}$/i.test(options.allocatedBy)
+        ? options.allocatedBy
+        : null
+    for (const room of [...rooms].sort(
+      (a, b) =>
+        Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0) ||
+        String(a.name ?? '').localeCompare(String(b.name ?? '')),
+    )) {
+      const roomId = String(room.id)
+      const capacity = Number(room.capacity ?? 0)
+      if (capacity > 0 && (counts.get(roomId) ?? 0) >= capacity) continue
+      const reasons = eligibilityIssuesForRoom(room, person, referenceDate)
+      if (reasons.length > 0) continue
+      if (existing) {
+        await directusFetch(event, `/items/event_room_allocations/${existing.id}`, {
+          method: 'PATCH',
+          accessToken: token,
+          body: {
+            room: roomId,
+            person: person.person,
+            status: 'allocated',
+            allocated_at: new Date().toISOString(),
+            allocated_by: allocateBy,
+            notes: 'Auto-allocated at check-in',
+          },
+        })
+      } else {
+        await directusFetch(event, '/items/event_room_allocations', {
+          method: 'POST',
+          accessToken: token,
+          body: {
+            event: eventId,
+            room: roomId,
+            registration: registrationId,
+            person: person.person,
+            status: 'allocated',
+            allocated_by: allocateBy,
+            notes: 'Auto-allocated at check-in',
+          },
+        })
+      }
+      return {
+        allocated: true,
+        already: false,
+        room: autoRoomSummary(room),
+        reason: null,
+      }
+    }
+    return {
+      allocated: false,
+      already: false,
+      room: null,
+      reason: 'no_eligible_room',
+    }
+  } catch (error) {
+    console.warn('[accommodation] auto-allocation failed', {
+      eventId,
+      registrationId,
+      message: String((error as Error)?.message ?? error),
+    })
+    return { allocated: false, already: false, room: null, reason: 'error' }
   }
 }
 

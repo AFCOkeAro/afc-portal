@@ -7,7 +7,10 @@ import { canAccessPrivateEvent } from '../../../utils/event-access'
 import { recordEventSessionAttendance } from '../../../utils/event-session-attendance'
 import { resolveCheckIn } from '../../../utils/event-registration-completion'
 import { logEventScan } from '../../../utils/event-scan-log'
-import { roomForRegistration } from '../../../utils/accommodation'
+import {
+  autoAllocateRoomForRegistration,
+  roomForRegistration,
+} from '../../../utils/accommodation'
 import { throwStoreUnavailable } from '../../../utils/portal'
 import {
   resolveTelegramMiniAccess,
@@ -391,6 +394,18 @@ export default defineEventHandler(async (event) => {
       }
     }
     const scannedAt = new Date().toISOString()
+    let autoAllocated = false
+    if (effectiveAccommodation === true) {
+      const auto = await autoAllocateRoomForRegistration(
+        event,
+        form.event,
+        String(row.id),
+        {
+          allocatedBy: scannedBy,
+        },
+      )
+      autoAllocated = auto.allocated
+    }
     const session = await recordSession(row)
     const badgePrint = await queueTelegramBadgePrint(
       event,
@@ -405,10 +420,11 @@ export default defineEventHandler(async (event) => {
       checked_in_at: row.checked_in_at ?? null,
       session,
       accommodation_needed: effectiveAccommodation,
+      auto_allocated: autoAllocated,
       badge_print: badgePrint,
     })
     const room =
-      storedAccommodation === true
+      effectiveAccommodation === true
         ? await roomForRegistration(event, String(row.id))
         : null
     return {
@@ -426,6 +442,7 @@ export default defineEventHandler(async (event) => {
         scanned_by_name: scannedByName,
         accommodation_needed: effectiveAccommodation,
         room,
+        auto_allocated: autoAllocated,
         badge_print: badgePrint,
         session,
       },
@@ -451,6 +468,18 @@ export default defineEventHandler(async (event) => {
     await log('error', row, { message: String((error as Error)?.message ?? '') })
     throwStoreUnavailable(error, 'event_store', '0021')
   }
+  let autoAllocated = false
+  if (effectiveAccommodation === true) {
+    const auto = await autoAllocateRoomForRegistration(
+      event,
+      form.event,
+      String(row.id),
+      {
+        allocatedBy: scannedBy,
+      },
+    )
+    autoAllocated = auto.allocated
+  }
   const session = await recordSession(row)
   const room =
     effectiveAccommodation === true
@@ -469,6 +498,7 @@ export default defineEventHandler(async (event) => {
     checked_in_at: checkedInAt,
     session,
     accommodation_needed: effectiveAccommodation,
+    auto_allocated: autoAllocated,
     badge_print: badgePrint,
   })
   return {
@@ -486,6 +516,7 @@ export default defineEventHandler(async (event) => {
       scanned_by_name: scannedByName,
       accommodation_needed: effectiveAccommodation,
       room,
+      auto_allocated: autoAllocated,
       badge_print: badgePrint,
       session,
     },
