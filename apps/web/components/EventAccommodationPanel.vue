@@ -523,6 +523,99 @@ async function saveMoveAll(): Promise<void> {
   }
 }
 
+/* ---------- Move selected occupants to another room ---------- */
+
+const moveSelectedOpen = ref(false)
+const moveSelectedSource = ref<Room | null>(null)
+const moveSelectedIds = ref<string[]>([])
+const moveSelectedTarget = ref('')
+const moveSelectedError = ref('')
+
+const moveSelectedOccupants = computed(() => {
+  const source = moveSelectedSource.value
+  if (!source) return []
+  const ids = new Set(moveSelectedIds.value)
+  return source.occupants.filter((occupant) => ids.has(occupant.allocation_id))
+})
+
+function moveSelectedTargetOptions(
+  room?: Room | null,
+): Array<{ label: string; value: string }> {
+  const source = room ?? moveSelectedSource.value
+  if (!source) return []
+  const selected = moveSelectedOccupants.value
+  if (selected.length === 0) return []
+  const required = selected.length
+  return (data.value?.rooms ?? [])
+    .filter(
+      (candidate) =>
+        candidate.id !== source.id &&
+        candidate.status === 'active' &&
+        selected.every((occupant) => matchesRoom(occupant, candidate)),
+    )
+    .map((candidate) => {
+      const free = Math.max(0, candidate.capacity - candidate.allocated_count)
+      return {
+        label: `${candidate.name}${candidate.room_code ? ` (${candidate.room_code})` : ''} — ${free} free`,
+        value: String(candidate.id),
+        free,
+      }
+    })
+    .filter((entry) => entry.free >= required)
+    .map(({ label, value }) => ({ label, value }))
+}
+
+function openMoveSelected(room: Room): void {
+  moveSelectedSource.value = room
+  moveSelectedIds.value = []
+  moveSelectedTarget.value = ''
+  moveSelectedError.value = ''
+  moveSelectedOpen.value = true
+}
+
+function toggleMoveSelected(allocationId: string, on: boolean): void {
+  if (on) {
+    if (!moveSelectedIds.value.includes(allocationId)) {
+      moveSelectedIds.value = [...moveSelectedIds.value, allocationId]
+    }
+  } else {
+    moveSelectedIds.value = moveSelectedIds.value.filter(
+      (entry) => entry !== allocationId,
+    )
+  }
+  if (
+    !moveSelectedTargetOptions(moveSelectedSource.value).some(
+      (entry) => entry.value === moveSelectedTarget.value,
+    )
+  ) {
+    moveSelectedTarget.value = ''
+  }
+}
+
+async function saveMoveSelected(): Promise<void> {
+  const room = moveSelectedSource.value
+  if (!room || !moveSelectedTarget.value || moveSelectedIds.value.length === 0) return
+  busy.value = true
+  moveSelectedError.value = ''
+  try {
+    const result = await api.post<{
+      data: { moved: number; to_room: { name: string } }
+    }>(`/api/events/${props.eventId}/rooms/${room.id}/move-selected`, {
+      target_room_id: moveSelectedTarget.value,
+      allocation_ids: moveSelectedIds.value,
+    })
+    moveSelectedOpen.value = false
+    notice.value = `${result.data.moved} moved from ${room.name} to ${result.data.to_room.name}.`
+    await load()
+  } catch (cause) {
+    moveSelectedError.value =
+      (cause as { message?: string }).message ??
+      'Could not move the selected participants.'
+  } finally {
+    busy.value = false
+  }
+}
+
 async function removeAllocation(allocationId: string): Promise<void> {
   busy.value = true
   try {
@@ -753,6 +846,15 @@ async function notifyRooms(roomId?: string): Promise<void> {
                     room.allocated_count >= room.capacity || room.status !== 'active'
                   "
                   @click="openAllocate(room)"
+                />
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-users"
+                  label="Move selected"
+                  :disabled="room.occupants.length === 0"
+                  @click="openMoveSelected(room)"
                 />
                 <UButton
                   size="sm"
@@ -1132,6 +1234,99 @@ async function notifyRooms(roomId?: string): Promise<void> {
             :loading="busy"
             :disabled="!moveAllTarget"
             @click="saveMoveAll"
+          />
+        </div>
+      </template>
+    </UModal>
+
+    <!-- Move selected modal -->
+    <UModal
+      v-model:open="moveSelectedOpen"
+      :title="`Move selected from ${moveSelectedSource?.name ?? 'room'}`"
+    >
+      <template #body>
+        <div class="space-y-3">
+          <UAlert
+            v-if="moveSelectedError"
+            color="error"
+            variant="subtle"
+            :description="moveSelectedError"
+          />
+          <p class="text-sm text-gray-500">
+            Tick the occupants of {{ moveSelectedSource?.name }} to move, then choose
+            another room on this event. Only rooms that fit everyone selected and match
+            their eligibility are listed.
+          </p>
+          <div
+            class="max-h-56 overflow-y-auto rounded-lg border border-gray-200 p-2 dark:border-gray-800"
+          >
+            <p
+              v-if="(moveSelectedSource?.occupants.length ?? 0) === 0"
+              class="px-2 py-1 text-sm text-gray-500"
+            >
+              This room has no occupants.
+            </p>
+            <ul v-else class="space-y-1">
+              <li
+                v-for="occupant in moveSelectedSource?.occupants ?? []"
+                :key="occupant.allocation_id"
+                class="flex items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-gray-50 dark:hover:bg-gray-900"
+              >
+                <UCheckbox
+                  :model-value="moveSelectedIds.includes(occupant.allocation_id)"
+                  :aria-label="`Select ${occupant.name} to move`"
+                  @update:model-value="
+                    (on: boolean) => toggleMoveSelected(occupant.allocation_id, on)
+                  "
+                />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate font-medium">{{ occupant.name }}</span>
+                  <span class="block truncate text-xs text-gray-500">
+                    {{ personCategoryLabel(occupant) }} · {{ ageWithYears(occupant) }}
+                    <span v-if="occupant.gender">
+                      · {{ genderLabel(occupant.gender) }}
+                    </span>
+                  </span>
+                </span>
+              </li>
+            </ul>
+          </div>
+          <UFormField label="Destination room" required>
+            <USelect
+              v-model="moveSelectedTarget"
+              :items="moveSelectedTargetOptions()"
+              :placeholder="
+                moveSelectedIds.length === 0
+                  ? 'Select occupants first'
+                  : moveSelectedTargetOptions().length === 0
+                    ? 'No room fits the selected people'
+                    : 'Choose destination room'
+              "
+              :disabled="moveSelectedTargetOptions().length === 0"
+              class="w-full"
+            />
+          </UFormField>
+          <p
+            v-if="moveSelectedIds.length > 0 && moveSelectedTargetOptions().length === 0"
+            class="text-sm text-amber-700"
+          >
+            No other active room fits all selected occupants.
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="moveSelectedOpen = false"
+          />
+          <UButton
+            :label="`Move selected (${moveSelectedIds.length})`"
+            :loading="busy"
+            :disabled="moveSelectedIds.length === 0 || !moveSelectedTarget"
+            @click="saveMoveSelected"
           />
         </div>
       </template>

@@ -21,7 +21,10 @@ import { requireEventArea } from '../../../utils/event-access'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { directusFetch } from '../../../utils/directus'
 import { resolveDeviceForEvent, touchDevice } from '../../../utils/device-auth'
-import { roomForRegistration } from '../../../utils/accommodation'
+import {
+  autoAllocateRoomForRegistration,
+  roomForRegistration,
+} from '../../../utils/accommodation'
 import {
   logSessionAttendanceEvent,
   type SessionAttendanceSource,
@@ -498,22 +501,31 @@ export default defineEventHandler(async (event) => {
   const effectiveAccommodation = alreadyAttended
     ? storedAccommodation === true
     : (providedAccommodation ?? storedAccommodation)
-  const room =
-    effectiveAccommodation === false
-      ? null
-      : await roomForRegistration(event, String(row.id))
   if (body.preview === true || body.preview === 'true') {
+    const previewRoom =
+      effectiveAccommodation === true
+        ? await roomForRegistration(event, String(row.id))
+        : null
     return {
-      data: { ...row, id: String(row.id), room },
+      data: { ...row, id: String(row.id), room: previewRoom },
       meta: {
         preview: true,
         already: alreadyAttended,
         accommodation_needed: storedAccommodation,
-        room,
+        room: previewRoom,
       },
     }
   }
   if (alreadyAttended) {
+    let room = null
+    let autoAllocated = false
+    if (effectiveAccommodation === true) {
+      const auto = await autoAllocateRoomForRegistration(event, id, String(row.id), {
+        allocatedBy: device ? null : scope.session.user.id,
+      })
+      autoAllocated = auto.allocated
+      room = await roomForRegistration(event, String(row.id))
+    }
     const session =
       sessionId !== ''
         ? { ...(await recordSession()), id: sessionId, name: sessionName }
@@ -531,6 +543,7 @@ export default defineEventHandler(async (event) => {
         method: device ? 'kiosk' : 'staff',
         device: device?.label ?? null,
         room,
+        auto_allocated: autoAllocated,
         session,
       },
     }
@@ -666,6 +679,15 @@ export default defineEventHandler(async (event) => {
       sessionId !== ''
         ? { ...(await recordSession()), id: sessionId, name: sessionName }
         : null
+    let room = null
+    let autoAllocated = false
+    if (effectiveAccommodation === true) {
+      const auto = await autoAllocateRoomForRegistration(event, id, String(row.id), {
+        allocatedBy: device ? null : scope.session.user.id,
+      })
+      autoAllocated = auto.allocated
+      room = await roomForRegistration(event, String(row.id))
+    }
     return {
       data: {
         ...updated,
@@ -679,6 +701,7 @@ export default defineEventHandler(async (event) => {
         method: device ? 'kiosk' : 'staff',
         device: device?.label ?? station?.label ?? null,
         room,
+        auto_allocated: autoAllocated,
         session,
       },
     }
