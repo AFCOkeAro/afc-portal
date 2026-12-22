@@ -1,6 +1,8 @@
 import { departmentMemberLinkSchema } from '@afc/shared'
 import { syncDepartmentLeader } from '../../../utils/department-leader'
 import { resolveDepartmentMemberRole } from '../../../utils/department-roles'
+import { directusAdminToken } from '../../../utils/directus-admin'
+import { loadCustomPositionRoles } from '../../../utils/position-modules'
 import {
   createItem,
   departmentScopeFilter,
@@ -46,7 +48,7 @@ export default defineEventHandler(async (event) => {
       'departments',
       id,
       {
-        fields: ['id', 'branch', 'zone', 'custom_roles'],
+        fields: ['id', 'branch', 'zone', 'department_type', 'custom_roles'],
         scope: departmentScopeFilter(scope),
       },
     )
@@ -56,7 +58,15 @@ export default defineEventHandler(async (event) => {
     const parsed = departmentMemberLinkSchema.safeParse(await readBody(event))
     if (!parsed.success) throwValidation(parsed.error)
     personId = parsed.data.person
-    role = resolveDepartmentMemberRole(parsed.data.role, department.custom_roles)
+    const roleKind =
+      String(department.department_type ?? '') === 'group' ? 'group' : 'department'
+    const roleToken = await directusAdminToken(event).catch(() => scope.token)
+    const positionRoles = await loadCustomPositionRoles(event, roleToken, roleKind)
+    role = resolveDepartmentMemberRole(
+      parsed.data.role,
+      department.custom_roles,
+      positionRoles[roleKind].map((entry) => entry.key),
+    )
 
     const personRow = await findScopedItem<Record<string, unknown>>(
       event,

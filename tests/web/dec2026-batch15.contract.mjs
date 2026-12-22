@@ -204,7 +204,7 @@ describe('department tree, no-role members and custom roles (0239)', () => {
     const members = codeOf('apps/web/server/api/departments/[id]/members.post.ts')
     assert.match(
       members,
-      /resolveDepartmentMemberRole\(parsed\.data\.role, department\.custom_roles\)/,
+      /resolveDepartmentMemberRole\(\s*parsed\.data\.role,\s*department\.custom_roles,\s*positionRoles\[roleKind\]\.map/,
     )
     const patch = codeOf('apps/web/server/api/departments/[id].patch.ts')
     assert.match(patch, /patch\.custom_roles = nextCustomRoles/)
