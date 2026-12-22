@@ -123,6 +123,16 @@ interface OrgFinance {
   income: OrgIncome[]
   categories: Array<{ key: string; label: string }>
 }
+interface OrgAnnouncement {
+  id: string
+  title?: string | null
+  body: string
+  category: string
+  pinned?: boolean | null
+  is_active?: boolean | null
+  published_at?: string | null
+  created_at?: string | null
+}
 interface Payload {
   data: {
     event: OrgEvent
@@ -133,6 +143,7 @@ interface Payload {
     resources: OrgResource[] | null
     sessions: OrgSession[] | null
     finance: OrgFinance | null
+    announcements?: OrgAnnouncement[] | null
   }
 }
 
@@ -152,9 +163,11 @@ const AREA_LABELS: Record<string, string> = {
   resources: 'Resources',
   budget: 'Budget & expenses',
   registration: 'Registrations & check-in',
+  announcements: 'Announcements',
 }
 const TAB_DEFS = [
   { id: 'schedule', area: 'schedule', label: 'Schedule' },
+  { id: 'announcements', area: 'announcements', label: 'Announcements' },
   { id: 'speakers', area: 'speakers', label: 'Speakers' },
   { id: 'resources', area: 'resources', label: 'Resources' },
   { id: 'budget', area: 'budget', label: 'Budget & expenses' },
@@ -192,6 +205,79 @@ function canWrite(area: string): boolean {
 }
 function areaLabel(area: string): string {
   return AREA_LABELS[area] ?? area
+}
+
+/* ---------------- announcements ---------------- */
+const ANNOUNCEMENT_CATEGORIES = [
+  { label: 'Update', value: 'update' },
+  { label: 'Session starting', value: 'session' },
+  { label: 'Meal', value: 'meal' },
+  { label: 'Urgent', value: 'urgent' },
+  { label: 'General', value: 'general' },
+]
+const ANNOUNCEMENT_QUICK_MESSAGES = [
+  'Next session is starting now.',
+  'Meal is ready — please come to the dining hall.',
+  'The next session starts in 15 minutes.',
+  'Please return to the main hall.',
+]
+const announcementForm = ref({
+  title: '',
+  body: '',
+  category: 'update',
+  pinned: false,
+})
+const announcementSaving = ref(false)
+const announcementMessage = ref('')
+const announcementError = ref('')
+const announcementBusyId = ref<string | null>(null)
+function announcementCategoryLabel(value: string): string {
+  return ANNOUNCEMENT_CATEGORIES.find((entry) => entry.value === value)?.label ?? value
+}
+async function publishAnnouncement(): Promise<void> {
+  announcementMessage.value = ''
+  announcementError.value = ''
+  if (!announcementForm.value.body.trim()) {
+    announcementError.value = 'Write the announcement first.'
+    return
+  }
+  announcementSaving.value = true
+  try {
+    const result = await api.post<{ data: { notified?: number } }>(
+      `/api/organiser/events/${id}/announcements`,
+      {
+        title: announcementForm.value.title.trim() || undefined,
+        body: announcementForm.value.body.trim(),
+        category: announcementForm.value.category,
+        pinned: announcementForm.value.pinned,
+      },
+    )
+    announcementMessage.value =
+      (result.data.notified ?? 0) > 0
+        ? `Published and sent to ${result.data.notified} Telegram attendee(s).`
+        : 'Published to attendee updates.'
+    announcementForm.value = { title: '', body: '', category: 'update', pinned: false }
+    await refresh()
+  } catch (cause) {
+    announcementError.value =
+      cause instanceof Error ? cause.message : 'Could not publish that announcement'
+  } finally {
+    announcementSaving.value = false
+  }
+}
+async function removeAnnouncement(announcement: OrgAnnouncement): Promise<void> {
+  announcementBusyId.value = announcement.id
+  announcementError.value = ''
+  try {
+    await api.remove(`/api/organiser/events/${id}/announcements/${announcement.id}`)
+    announcementMessage.value = 'Announcement removed.'
+    await refresh()
+  } catch (cause) {
+    announcementError.value =
+      cause instanceof Error ? cause.message : 'Could not remove that announcement'
+  } finally {
+    announcementBusyId.value = null
+  }
 }
 
 /* ---------------- formatting ---------------- */
@@ -1006,6 +1092,134 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
               </tbody>
             </table>
           </div>
+        </UCard>
+      </template>
+
+      <!-- ANNOUNCEMENTS -->
+      <template v-else-if="activeTab === 'announcements'">
+        <UCard v-if="canWrite('announcements')">
+          <template #header>
+            <h2 class="text-sm font-semibold">Live attendee announcements</h2>
+            <p class="text-xs text-gray-500">
+              Publish updates to Telegram attendees. Linked attendees get a Telegram
+              message and see it instantly in the mini app.
+            </p>
+          </template>
+          <div class="space-y-3">
+            <div class="flex flex-wrap gap-1">
+              <UButton
+                v-for="quick in ANNOUNCEMENT_QUICK_MESSAGES"
+                :key="quick"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                :label="quick"
+                @click="announcementForm.body = quick"
+              />
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <UFormField label="Title (optional)">
+                <UInput
+                  v-model="announcementForm.title"
+                  class="w-full"
+                  maxlength="160"
+                  placeholder="e.g. Next session"
+                />
+              </UFormField>
+              <UFormField label="Category">
+                <USelect
+                  v-model="announcementForm.category"
+                  :items="ANNOUNCEMENT_CATEGORIES"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <UFormField label="Message" required>
+              <UTextarea
+                v-model="announcementForm.body"
+                :rows="3"
+                class="w-full"
+                maxlength="1000"
+                placeholder="Meal is ready — please come to the dining hall."
+              />
+            </UFormField>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <UCheckbox v-model="announcementForm.pinned" label="Pin to top" />
+              <UButton
+                icon="i-lucide-send"
+                label="Publish announcement"
+                :loading="announcementSaving"
+                @click="publishAnnouncement"
+              />
+            </div>
+            <p v-if="announcementMessage" class="text-sm text-green-700">
+              {{ announcementMessage }}
+            </p>
+            <UAlert
+              v-if="announcementError"
+              color="error"
+              variant="subtle"
+              :description="announcementError"
+            />
+          </div>
+        </UCard>
+        <UAlert
+          v-else-if="canArea('announcements')"
+          class="mb-4"
+          color="info"
+          variant="subtle"
+          title="Read-only announcements"
+          description="You can view announcements for this programme, but your organiser access is read-only."
+        />
+        <UCard class="mt-4">
+          <template #header>
+            <h2 class="text-sm font-semibold">Published announcements</h2>
+          </template>
+          <p
+            v-if="!(payload.announcements ?? []).length"
+            class="py-4 text-sm text-gray-500"
+          >
+            No announcements published yet.
+          </p>
+          <ul v-else class="space-y-2">
+            <li
+              v-for="announcement in payload.announcements ?? []"
+              :key="announcement.id"
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="font-semibold">
+                    <span
+                      v-if="announcement.pinned"
+                      class="mr-1 text-primary-600"
+                      aria-label="Pinned"
+                      >📌</span
+                    >
+                    {{ announcement.title || 'Announcement' }}
+                  </p>
+                  <p class="mt-1 whitespace-pre-line text-gray-600 dark:text-gray-300">
+                    {{ announcement.body }}
+                  </p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    {{ announcementCategoryLabel(announcement.category) }} ·
+                    {{
+                      formatDateTime(announcement.published_at ?? announcement.created_at)
+                    }}
+                  </p>
+                </div>
+                <UButton
+                  v-if="canWrite('announcements')"
+                  size="xs"
+                  color="error"
+                  variant="ghost"
+                  label="Remove"
+                  :loading="announcementBusyId === announcement.id"
+                  @click="removeAnnouncement(announcement)"
+                />
+              </div>
+            </li>
+          </ul>
         </UCard>
       </template>
 

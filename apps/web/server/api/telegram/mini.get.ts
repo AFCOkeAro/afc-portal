@@ -263,7 +263,30 @@ export default defineEventHandler(async (event) => {
     youthAttendance: Number(row.youth_attendance_total ?? 0),
     prayerAttendance: Number(row.prayer_attendance_total ?? 0),
   }))
-  const feedbackEvents = (feedbackRes.data ?? []).map((row) => ({
+  interface FeedbackSourceRow {
+    id?: string | null
+    title?: string | null
+    start_at?: string | null
+    location?: string | null
+    branch?: string | null
+    feedback_questions?: unknown
+  }
+  const feedbackSourceRows: FeedbackSourceRow[] = [...(feedbackRes.data ?? [])]
+  for (const attendeeEvent of miniAccess?.attendeeEvents ?? []) {
+    if (!attendeeEvent.feedbackEnabled) continue
+    if (feedbackSourceRows.some((row) => String(row.id) === attendeeEvent.id)) {
+      continue
+    }
+    feedbackSourceRows.push({
+      id: attendeeEvent.id,
+      title: attendeeEvent.title,
+      start_at: attendeeEvent.startAt,
+      location: attendeeEvent.location,
+      branch: attendeeEvent.branchId,
+      feedback_questions: attendeeEvent.feedbackQuestions,
+    })
+  }
+  const feedbackEvents = feedbackSourceRows.map((row) => ({
     id: String(row.id),
     title: String(row.title ?? 'Event'),
     startAt: row.start_at ? String(row.start_at) : null,
@@ -297,6 +320,7 @@ export default defineEventHandler(async (event) => {
       events,
       reports,
       feedbackEvents,
+      attendeeEvents: miniAccess?.attendeeEvents ?? [],
       permissions: {
         canSubmitAttendance: miniAccess?.canSubmitAttendance ?? false,
         canSubmitYouthReport: miniAccess?.canSubmitYouthReport ?? false,

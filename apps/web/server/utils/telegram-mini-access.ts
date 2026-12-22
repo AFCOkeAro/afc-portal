@@ -20,6 +20,7 @@ import { can, canIgnoringSections, canSection, type PortalScope } from './portal
 import { telegramConfigFromRuntime } from './telegram'
 import { loadTelegramRecipients } from './telegram-recipients'
 import { telegramBotServerToken, verifyTelegramInitData } from './telegram-bot'
+import { loadAttendeeEvents, type AttendeeEventSummary } from './event-attendee'
 
 export interface TelegramMiniVerified {
   chatId: string
@@ -166,6 +167,8 @@ export interface TelegramMiniAccess {
     roleLabel: string
     modules: string[]
   }>
+  /** Published/closed events the linked person is registered to attend. */
+  attendeeEvents: AttendeeEventSummary[]
   /** Positional leadership level derived from branch.pastor / zone.leader / area.overseer. */
   leaderLevel: TelegramLeaderLevel | null
   leaderLabel: string | null
@@ -821,6 +824,9 @@ export async function resolveTelegramMiniAccess(
   const canViewAttendanceOverview = canSubmitAttendance || canAccessProfile
   const canViewEventsOverview = leaderEvents || can(scope, 'events', 'read')
   const canViewReportsOverview = leaderYouth || can(scope, 'youth_profiles', 'read')
+  const attendeeEvents = recipient.personId
+    ? await loadAttendeeEvents(event, token, recipient.personId).catch(() => [])
+    : []
   const roleLabel =
     leaderLabel ??
     (isYouthOfficer
@@ -867,6 +873,7 @@ export async function resolveTelegramMiniAccess(
     canViewReportsOverview,
     profileUnit,
     profileUnits,
+    attendeeEvents,
     isPastorLeader,
     isYouthOfficer,
     youthModuleKeys: positionalAccess?.youthModules ?? [],
