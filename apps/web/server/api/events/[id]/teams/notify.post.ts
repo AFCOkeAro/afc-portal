@@ -8,6 +8,7 @@ import {
 } from '../../../../utils/portal'
 import { ticketQrPng } from '../../../../utils/ticket-delivery'
 import { logCommsSend } from '../../../../utils/communication-log'
+import { isEmailBlockedForSend } from '../../../../utils/email-bounces'
 import { isMinorConfirmation } from '../../../../utils/registration-confirmation'
 import { sendTicketWhatsappDelivery } from '../../../../utils/ticket-send'
 import { directusAdminToken } from '../../../../utils/directus-admin'
@@ -207,6 +208,10 @@ export default defineEventHandler(async (event) => {
       (guidelines.length ? `Guidelines:\n- ${guidelines.join('\n- ')}\n` : '') +
       (eventRow.guidelines_url ? `Full guidelines: ${eventRow.guidelines_url}\n` : '')
     if (email) {
+      if ((await isEmailBlockedForSend(event, email)).blocked) {
+        skipped += 1
+        continue
+      }
       // Comms history: the team email is an operational send.
       const commsContact = String(email)
       try {

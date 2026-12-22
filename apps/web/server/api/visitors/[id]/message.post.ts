@@ -9,6 +9,7 @@ import {
   throwValidation,
 } from '../../../utils/portal'
 import { logCommsSend, type CommsLogConsentBasis } from '../../../utils/communication-log'
+import { assertEmailAllowedForSend } from '../../../utils/email-bounces'
 
 /**
  * POST /api/visitors/:id/message — one-off message to a single visitor.
@@ -79,6 +80,7 @@ export default defineEventHandler(async (event) => {
       data: { code: 'visitor_no_email' },
     })
   }
+  await assertEmailAllowedForSend(event, to)
   const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
   const smtpUser = String(process.env.NUXT_SMTP_USER ?? '')
   const smtpPassword = String(process.env.NUXT_SMTP_PASSWORD ?? '')

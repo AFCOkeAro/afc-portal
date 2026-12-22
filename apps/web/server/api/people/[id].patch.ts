@@ -224,6 +224,20 @@ export default defineEventHandler(async (event) => {
     payload.date_of_birth = existing.date_of_birth as string | null
     payload.is_minor = existing.is_minor as boolean | null
   }
+  const prevStoredEmail = String(existing.email ?? '')
+    .trim()
+    .toLowerCase()
+  const nextStoredEmail = String(payload.email ?? '')
+    .trim()
+    .toLowerCase()
+  if (nextStoredEmail && nextStoredEmail !== prevStoredEmail) {
+    payload.email_bounced = false
+    payload.email_bounced_at = null
+    payload.email_bounce_type = null
+    payload.email_bounce_code = null
+    payload.email_bounce_reason = null
+    payload.email_bounce_address = null
+  }
   const updated = await updateItem<Record<string, unknown>>(
     event,
     scope,

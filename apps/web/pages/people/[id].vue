@@ -1172,6 +1172,15 @@ async function setPersonStatus(status: string): Promise<void> {
                   >
                     {{ person.email_verified_at ? 'confirmed' : 'unconfirmed' }}
                   </UBadge>
+                  <UBadge
+                    v-if="person.email_bounced"
+                    color="error"
+                    variant="subtle"
+                    size="xs"
+                    :title="`Bounced ${person.email_bounced_at ?? ''}${person.email_bounce_reason ? ` — ${person.email_bounce_reason}` : ''}. Email sending is stopped for this account.`"
+                  >
+                    bounced
+                  </UBadge>
                 </li>
                 <li
                   class="flex min-h-11 items-start gap-3 rounded-md px-1 py-1.5"

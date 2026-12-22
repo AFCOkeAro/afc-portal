@@ -661,7 +661,7 @@ export default defineEventHandler(async (event) => {
       smsText: buildConfirmationSms(confirmationInput),
       registrationId: created.id,
       log: (line: string) => console.info(line),
-      transports: { email: smtpConfirmationTransport() },
+      transports: { email: smtpConfirmationTransport(event) },
     })
     confirmation = receipt.confirmation
   }

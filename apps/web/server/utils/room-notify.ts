@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3'
 import nodemailer from 'nodemailer'
 import { resolveWhatsappEnv, toE164Digits } from './whatsapp-transport'
+import { isEmailBlockedForSend } from './email-bounces'
 
 export interface RoomWelcomeRecipient {
   name: string
@@ -55,6 +56,7 @@ export async function sendRoomWelcomeEmail(
   input: RoomWelcomeInput,
 ): Promise<boolean> {
   if (!recipient.email) return false
+  if ((await isEmailBlockedForSend(event, recipient.email)).blocked) return false
   const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
   const smtpPort = Number(process.env.NUXT_SMTP_PORT ?? 587)
   const smtpUser = String(process.env.NUXT_SMTP_USER ?? '')

@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
+import { isEmailBlockedForSend } from './email-bounces'
 import { telegramConfigFromRuntime } from './telegram'
 import { loadTelegramRecipients } from './telegram-recipients'
 import {
@@ -55,6 +56,12 @@ async function sendBranchSubmissionEmails(
     ),
   ]
   if (recipients.length === 0) return 0
+  const deliverable: string[] = []
+  for (const recipient of recipients) {
+    if ((await isEmailBlockedForSend(event, recipient)).blocked) continue
+    deliverable.push(recipient)
+  }
+  if (deliverable.length === 0) return 0
   const host = String(process.env.NUXT_SMTP_HOST ?? '')
   const port = Number(process.env.NUXT_SMTP_PORT ?? 587)
   const user = String(process.env.NUXT_SMTP_USER ?? '')
@@ -82,7 +89,7 @@ async function sendBranchSubmissionEmails(
     })
     await transporter.sendMail({
       from,
-      to: recipients.join(', '),
+      to: deliverable.join(', '),
       subject: `${input.title} — ${input.branchName}`,
       text,
       html: `<div style="font-family:Arial,sans-serif;line-height:1.5;color:#111;max-width:680px;margin:0 auto"><h2>${escapeTelegramHtml(input.title)}</h2><p><strong>${escapeTelegramHtml(input.branchName)}</strong></p><p>${input.lines
@@ -91,7 +98,7 @@ async function sendBranchSubmissionEmails(
           '<br>',
         )}</p><p><a href="${escapeTelegramHtml(link)}">Open in the portal</a></p></div>`,
     })
-    return recipients.length
+    return deliverable.length
   } catch {
     return 0
   }

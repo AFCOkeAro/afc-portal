@@ -2,6 +2,7 @@ import { createError, defineEventHandler, readBody, setHeader } from 'h3'
 import { emailSchema } from '@afc/shared'
 import nodemailer from 'nodemailer'
 import { logCommsSend } from '../../utils/communication-log'
+import { assertEmailAllowedForSend } from '../../utils/email-bounces'
 import { directusFetch } from '../../utils/directus'
 import { applyPublicCors } from '../../utils/public-cors'
 import { checkPublicRateLimit, resolveRateLimitKey } from '../../utils/public-rate-limit'
@@ -165,6 +166,7 @@ export default defineEventHandler(async (event) => {
   </div>
 </div>`
 
+  await assertEmailAllowedForSend(event, to)
   const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
   const smtpUser = String(process.env.NUXT_SMTP_USER ?? '')
   const smtpPassword = String(process.env.NUXT_SMTP_PASSWORD ?? '')

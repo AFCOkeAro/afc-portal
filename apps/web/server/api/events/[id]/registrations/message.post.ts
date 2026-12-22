@@ -21,6 +21,7 @@ import {
   type MessagingTemplate,
 } from '../../../../utils/registration-messaging'
 import { logCommsSend } from '../../../../utils/communication-log'
+import { isEmailBlockedForSend } from '../../../../utils/email-bounces'
 import { buildTicketIcs, ticketQrPng } from '../../../../utils/ticket-delivery'
 import {
   resolveWhatsappEnv,
@@ -278,6 +279,16 @@ async function sendEmails(
         contact: '—',
         status: 'skipped',
         detail: 'No email address on this registration.',
+      })
+      continue
+    }
+    if ((await isEmailBlockedForSend(event, row.email)).blocked) {
+      results.push({
+        id: row.id,
+        name,
+        contact: row.email,
+        status: 'skipped',
+        detail: 'Email flagged as bounced or suppressed.',
       })
       continue
     }

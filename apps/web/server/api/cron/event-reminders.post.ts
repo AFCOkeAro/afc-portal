@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import { directusFetch } from '../../utils/directus'
+import { isEmailBlockedForSend } from '../../utils/email-bounces'
 
 /**
  * POST /api/cron/event-reminders?kind=today|weekly
@@ -101,10 +102,16 @@ export default defineEventHandler(async (event) => {
   })
   const events = response.data ?? []
 
-  const recipients = String(config.eventReminderEmails || 'events@afcokearo.org')
+  const rawRecipients = String(config.eventReminderEmails || 'events@afcokearo.org')
     .split(',')
     .map((value) => value.trim())
     .filter((value) => value.includes('@'))
+  const recipients: string[] = []
+  for (const candidate of rawRecipients) {
+    if (!(await isEmailBlockedForSend(event, candidate)).blocked) {
+      recipients.push(candidate)
+    }
+  }
   if (recipients.length === 0) {
     throw createError({
       statusCode: 503,
