@@ -310,6 +310,13 @@ export interface Person {
   email_verified_at?: string | null
   /** WhatsApp delivery receipt reached this number. Null = unverified. */
   phone_verified_at?: string | null
+  /** Hard-bounced email (migration 0258). Sending is blocked until corrected. */
+  email_bounced?: boolean
+  email_bounced_at?: string | null
+  email_bounce_type?: 'hard' | 'mailbox_full' | 'soft' | null
+  email_bounce_code?: string | null
+  email_bounce_reason?: string | null
+  email_bounce_address?: string | null
   /** Telegram personal chat id for scoped pastor reports (Dec 2026). */
   telegram_chat_id?: string | null
   telegram_report_mode?: 'staff' | 'full' | 'youth_only' | 'none' | null

@@ -67,6 +67,8 @@ const profileChecks = ref<string[]>(queryParamArray('profile_verification'))
 const reviewStates = ref<string[]>(queryParamArray('review_pending'))
 const bscIds = ref<string[]>(queryParamArray('bsc'))
 const contactChecks = ref<string[]>(queryParamArray('contact_verification'))
+/** Hard-bounced email accounts (batch 54): find addresses blocked from sends. */
+const emailBounceStates = ref<string[]>(queryParamArray('email_bounce'))
 /** Multi-select bulk bar (create household, tag, archive). Selection is
  * page-local: changing filters or page clears it so staff never act on
  * rows they can no longer see. */
@@ -195,6 +197,7 @@ watch(
     areaId,
     bscIds,
     contactChecks,
+    emailBounceStates,
     memberships,
     departmentIds,
     statuses,
@@ -323,6 +326,9 @@ const query = computed(() => ({
   ...(contactChecks.value.length > 0
     ? { contact_verification: contactChecks.value.join(',') }
     : {}),
+  ...(emailBounceStates.value.length > 0
+    ? { email_bounce: emailBounceStates.value.join(',') }
+    : {}),
   sort: peopleSortParam.value,
   ...(statuses.value.length > 0 ? { status: statuses.value.join(',') } : {}),
 }))
@@ -419,6 +425,11 @@ const contactCheckOptions = [
   { label: 'Verified (email or phone)', value: 'verified' },
 ]
 
+const emailBounceOptions = [
+  { label: 'Bounced — sending blocked', value: 'bounced' },
+  { label: 'Not bounced', value: 'not_bounced' },
+]
+
 const genderOptions = [
   { label: 'Male', value: 'male' },
   { label: 'Female', value: 'female' },
@@ -447,6 +458,7 @@ const FILTER_QUERY_KEYS = [
   'profile_verification',
   'review_pending',
   'contact_verification',
+  'email_bounce',
 ]
 /** Deep links (dashboard cards) open the panel so the applied filters show. */
 const showFilters = ref(
@@ -531,6 +543,11 @@ const activeFilterChips = computed<ActiveFilterChip[]>(() => {
       'contact',
       `Contact verification: ${optionLabels(contactCheckOptions, contactChecks.value)}`,
     )
+  if (emailBounceStates.value.length > 0)
+    push(
+      'emailBounce',
+      `Email status: ${optionLabels(emailBounceOptions, emailBounceStates.value)}`,
+    )
   return chips
 })
 
@@ -580,6 +597,9 @@ function clearOneFilter(key: string): void {
       break
     case 'contact':
       contactChecks.value = []
+      break
+    case 'emailBounce':
+      emailBounceStates.value = []
       break
   }
 }
@@ -1356,6 +1376,17 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 aria-label="Filter by contact verification"
               />
             </UFormField>
+            <UFormField label="Email status">
+              <USelectMenu
+                v-model="emailBounceStates"
+                :items="emailBounceOptions"
+                value-key="value"
+                multiple
+                placeholder="Bounced / not bounced"
+                class="w-full"
+                aria-label="Filter by email bounce status"
+              />
+            </UFormField>
           </div>
         </section>
 
@@ -1744,6 +1775,15 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                       >
                         Worker year missing
                       </UBadge>
+                      <UBadge
+                        v-if="person.email_bounced"
+                        color="error"
+                        variant="subtle"
+                        size="xs"
+                        :title="`Email bounced ${person.email_bounced_at ?? ''}${person.email_bounce_reason ? ` — ${person.email_bounce_reason}` : ''}. Sending is blocked until the address is corrected.`"
+                      >
+                        Email bounced
+                      </UBadge>
                     </span>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
                       {{ person.gender }} · {{ person.branch_name || 'No branch'
@@ -1782,13 +1822,30 @@ function profileCheckColor(person: PersonRow): 'success' | 'warning' | 'neutral'
                 v-if="personColumnVisible('email')"
                 class="px-3 py-3 text-gray-600 dark:text-gray-300"
               >
-                <a
-                  v-if="person.email"
-                  :href="`mailto:${person.email}`"
-                  class="underline-offset-2 hover:underline"
-                >
-                  {{ person.email }}
-                </a>
+                <span v-if="person.email" class="flex flex-wrap items-center gap-1.5">
+                  <a
+                    :href="`mailto:${person.email}`"
+                    class="underline-offset-2 hover:underline"
+                    :class="
+                      person.email_bounced
+                        ? 'text-red-700 line-through dark:text-red-300'
+                        : ''
+                    "
+                  >
+                    {{ person.email }}
+                  </a>
+                  <UBadge
+                    v-if="person.email_bounced"
+                    color="error"
+                    variant="subtle"
+                    size="xs"
+                    :title="
+                      person.email_bounce_reason || 'Hard bounce — sending is blocked'
+                    "
+                  >
+                    bounced
+                  </UBadge>
+                </span>
                 <span v-else>—</span>
               </td>
               <td
