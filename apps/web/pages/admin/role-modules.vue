@@ -40,6 +40,19 @@ const activeKind = ref<'youth' | 'department' | 'group'>('youth')
 const activeScope = computed<ScopeRow | null>(
   () => scopes.value.find((scope: ScopeRow) => scope.kind === activeKind.value) ?? null,
 )
+const addRoleHeading = computed(() => {
+  const label = activeScope.value?.label ?? 'Youth roles'
+  return `${label.replace(/ roles$/, '').toLowerCase()}`
+})
+const addRoleHint = computed(() => {
+  if (activeScope.value?.kind === 'department') {
+    return 'Create a custom role such as “Facilitators”, tick its modules below, then assign it on any department/group Members tab.'
+  }
+  if (activeScope.value?.kind === 'group') {
+    return 'Create a custom role such as “Group Coordinator”, tick its modules below, then assign it on any group Members tab.'
+  }
+  return 'Create a custom role such as “Facilitators”, tick its modules below, then assign it on Youth Officers.'
+})
 const selected = ref<Record<string, Record<string, string[]>>>({})
 const saving = ref(false)
 const message = ref('')
@@ -95,11 +108,13 @@ function clearAll(kind: string, roleKey: string): void {
     [kind]: { ...(selected.value[kind] ?? {}), [roleKey]: [] },
   }
 }
-async function addYouthRole(): Promise<void> {
+async function addScopeRole(): Promise<void> {
   addRoleError.value = ''
   message.value = ''
+  const scope = activeScope.value
+  if (!scope) return
   if (!newRoleLabel.value.trim()) {
-    addRoleError.value = 'Enter a role name (for example Facilitators).'
+    addRoleError.value = `Enter a ${scope.kind} role name (for example Facilitators).`
     return
   }
   addingRole.value = true
@@ -107,19 +122,18 @@ async function addYouthRole(): Promise<void> {
     const response = await api.post<{ data: { role: RoleDef } }>(
       '/api/admin/role-modules/roles',
       {
-        scope_kind: 'youth',
+        scope_kind: scope.kind,
         label: newRoleLabel.value.trim(),
         description: newRoleDescription.value.trim() || null,
       },
     )
-    message.value = `Youth role "${response.data.role.label}" added. Tick its modules and save.`
+    message.value = `${scope.label} role "${response.data.role.label}" added. Tick its modules and save.`
     newRoleLabel.value = ''
     newRoleDescription.value = ''
-    activeKind.value = 'youth'
     await refresh()
   } catch (cause) {
     addRoleError.value =
-      (cause as { message?: string })?.message ?? 'Could not add youth role'
+      (cause as { message?: string })?.message ?? `Could not add ${scope.kind} role`
   } finally {
     addingRole.value = false
   }
@@ -171,7 +185,7 @@ async function saveScope(): Promise<void> {
 
     <PageHeader
       title="Role modules"
-      description="Choose which modules each Youth, Department and Group role may open. Access is set by role, not per person, and starts at zero for every role until you tick and save its modules. Add a custom Youth role such as Facilitators below, then assign it as a Youth Officer role. Area youth leaders and area overseers always have every Youth module."
+      description="Choose which modules each Youth, Department and Group role may open. Access is set by role, not per person, and starts at zero for every role until you tick and save its modules. You can add custom Youth, Department and Group roles such as Facilitators below, then assign them on Youth Officers or department/group memberships. Area youth leaders and area overseers always have every Youth module."
     />
 
     <UAlert
@@ -201,14 +215,11 @@ async function saveScope(): Promise<void> {
       </div>
 
       <template v-if="activeScope">
-        <UCard v-if="activeScope.kind === 'youth'" class="mt-4">
+        <UCard class="mt-4">
           <template #header>
             <div>
-              <h2 class="text-base font-semibold">Add a youth role</h2>
-              <p class="text-xs text-gray-500">
-                Create a custom role such as “Facilitators”, tick its modules below, then
-                assign it on Youth Officers.
-              </p>
+              <h2 class="text-base font-semibold">Add a {{ addRoleHeading }} role</h2>
+              <p class="text-xs text-gray-500">{{ addRoleHint }}</p>
             </div>
           </template>
           <div class="flex flex-wrap items-end gap-2">
@@ -216,8 +227,12 @@ async function saveScope(): Promise<void> {
               <UInput
                 v-model="newRoleLabel"
                 class="w-56"
-                placeholder="e.g. Facilitators"
-                aria-label="New youth role name"
+                :placeholder="
+                  activeScope.kind === 'group'
+                    ? 'e.g. Group Coordinator'
+                    : 'e.g. Facilitators'
+                "
+                :aria-label="`New ${activeScope.kind} role name`"
               />
             </UFormField>
             <UFormField label="Description (optional)">
@@ -225,14 +240,14 @@ async function saveScope(): Promise<void> {
                 v-model="newRoleDescription"
                 class="w-72"
                 placeholder="Coaching class facilitators"
-                aria-label="New youth role description"
+                :aria-label="`New ${activeScope.kind} role description`"
               />
             </UFormField>
             <UButton
               icon="i-lucide-plus"
               label="Add role"
               :loading="addingRole"
-              @click="addYouthRole()"
+              @click="addScopeRole()"
             />
           </div>
           <p v-if="addRoleError" class="mt-2 text-sm text-red-600">{{ addRoleError }}</p>

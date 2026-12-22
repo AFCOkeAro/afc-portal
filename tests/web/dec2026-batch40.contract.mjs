@@ -83,10 +83,10 @@ describe('Custom positional roles and coaching module', () => {
     assert.match(post, /String\(body\?\.scope_kind \?\? 'youth'\)/)
 
     const page = codeOf('apps/web/pages/admin/role-modules.vue')
-    assert.match(page, /Add a youth role/)
+    assert.match(page, /Add a \{\{ addRoleHeading \}\} role/)
     assert.match(page, /newRoleLabel/)
     assert.match(page, /\/api\/admin\/role-modules\/roles/)
-    assert.match(page, /addYouthRole/)
+    assert.match(page, /addScopeRole/)
     assert.match(page, /role\.custom/)
     assert.match(page, /Facilitators/)
   })

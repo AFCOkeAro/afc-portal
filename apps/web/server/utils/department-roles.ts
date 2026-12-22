@@ -43,6 +43,7 @@ export function isStandardDepartmentRole(role: string): boolean {
 export function resolveDepartmentMemberRole(
   rawRole: string | null | undefined,
   customRolesRaw: unknown,
+  globalRoleKeys: readonly string[] = [],
 ): string | null {
   if (rawRole === null) return null
   // Omitted role keeps the historical default (member) for API callers.
@@ -55,6 +56,8 @@ export function resolveDepartmentMemberRole(
     (role) => role.toLowerCase() === lower,
   )
   if (match) return match
+  const globalMatch = globalRoleKeys.find((role) => role.toLowerCase() === lower)
+  if (globalMatch) return globalMatch.toLowerCase()
   throw createError({
     statusCode: 422,
     statusMessage: 'Choose a role configured for this department',

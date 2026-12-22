@@ -628,11 +628,11 @@ export async function createCustomPositionRole(
   description: string | null,
   createdBy: string | null,
 ): Promise<PositionRoleDef> {
-  if (kind !== 'youth') {
+  if (!['youth', 'department', 'group'].includes(kind)) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'Custom roles can currently be added for Youth roles',
-      data: { code: 'validation_error', fields: { scope_kind: 'Youth only' } },
+      statusMessage: 'Choose youth, department or group scope',
+      data: { code: 'validation_error', fields: { scope_kind: 'Invalid scope' } },
     })
   }
   const cleanLabel = String(label ?? '')
@@ -932,7 +932,7 @@ export async function resolvePositionalAccess(
     if (dept.status && dept.status !== 'active') continue
     const kind: PositionScopeKind =
       String(dept.department_type ?? '') === 'group' ? 'group' : 'department'
-    const roleDefs = POSITION_ROLE_CATALOG[kind]
+    const roleDefs = roleCatalog[kind]
     let roleKey = departmentRoleKey(rawRole, roleDefs)
     if (String(dept.leader_person ?? '') === person && !rawRole) roleKey = 'leader'
     const modules = (config[kind][roleKey] ?? [])

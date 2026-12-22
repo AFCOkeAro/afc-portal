@@ -16,6 +16,26 @@ const api = useApi()
 const permissions = usePermissions()
 const auth = useAuth()
 const departmentId = String(route.params.id)
+interface PositionRoleOption {
+  key: string
+  label: string
+  description?: string
+  custom?: boolean
+}
+const { data: positionRoleData } = await useAsyncData(
+  `department-position-roles-${departmentId}`,
+  () =>
+    api
+      .get<{ data: { department: PositionRoleOption[]; group: PositionRoleOption[] } }>(
+        '/api/departments/role-options',
+      )
+      .catch(() => ({
+        data: {
+          department: [] as PositionRoleOption[],
+          group: [] as PositionRoleOption[],
+        },
+      })),
+)
 const showLink = ref(false)
 const actionError = ref('')
 const saving = ref(false)
@@ -656,18 +676,45 @@ const linkSearch = ref('')
 const linkResults = ref<PersonRow[]>([])
 const linkPending = ref(false)
 const linkRole = ref('member')
-const roleOptions = computed(() => [
-  { label: 'No role', value: '' },
-  { label: 'Leader', value: 'leader' },
-  { label: 'Assistant', value: 'assistant' },
-  { label: 'Treasurer', value: 'treasurer' },
-  { label: 'Secretary', value: 'secretary' },
-  { label: 'Member', value: 'member' },
-  ...(department.value?.custom_roles ?? []).map((role) => ({
+const positionScopeKind = computed<
+  keyof { department: PositionRoleOption[]; group: PositionRoleOption[] }
+>(() => (department.value?.department_type === 'group' ? 'group' : 'department'))
+const syncedGlobalRoles = computed<PositionRoleOption[]>(() => {
+  const local = new Set(
+    (department.value?.custom_roles ?? []).map((role) => role.toLowerCase()),
+  )
+  const roleData = positionRoleData.value?.data as
+    { department: PositionRoleOption[]; group: PositionRoleOption[] } | undefined
+  const roles: PositionRoleOption[] =
+    positionScopeKind.value === 'group'
+      ? (roleData?.group ?? [])
+      : (roleData?.department ?? [])
+  return roles.filter(
+    (role: PositionRoleOption) =>
+      !local.has(role.key.toLowerCase()) && !local.has(role.label.toLowerCase()),
+  )
+})
+const roleOptions = computed(() => {
+  const standard = [
+    { label: 'No role', value: '' },
+    { label: 'Leader', value: 'leader' },
+    { label: 'Assistant', value: 'assistant' },
+    { label: 'Treasurer', value: 'treasurer' },
+    { label: 'Secretary', value: 'secretary' },
+    { label: 'Member', value: 'member' },
+  ]
+  const local = (department.value?.custom_roles ?? []).map((role: string) => ({
     label: role,
     value: role,
-  })),
-])
+  }))
+  const seen = new Set(
+    [...standard, ...local].map((option) => option.value.toLowerCase()),
+  )
+  const global = syncedGlobalRoles.value
+    .filter((role: PositionRoleOption) => !seen.has(role.key.toLowerCase()))
+    .map((role: PositionRoleOption) => ({ label: role.label, value: role.key }))
+  return [...standard, ...local, ...global]
+})
 
 const newCustomRole = ref('')
 const customRoleBusy = ref(false)
@@ -1333,7 +1380,8 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                   <p class="text-sm font-medium">Department roles</p>
                   <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                     Standard roles are Leader, Assistant, Treasurer, Secretary and Member.
-                    Add extra roles for this department; members may also have no role.
+                    Add extra roles for this department, or use roles created in Admin →
+                    Role modules for this scope; members may also have no role.
                   </p>
                   <div class="mt-2 flex flex-wrap items-center gap-1.5">
                     <span
@@ -1354,7 +1402,18 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                       </button>
                     </span>
                     <span
-                      v-if="(department.custom_roles ?? []).length === 0"
+                      v-for="role in syncedGlobalRoles"
+                      :key="`global:${role.key}`"
+                      class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 ring-1 ring-gray-200 dark:bg-gray-800 dark:text-gray-200 dark:ring-gray-700"
+                      title="Configured in Admin → Role modules"
+                    >
+                      {{ role.label }}
+                    </span>
+                    <span
+                      v-if="
+                        (department.custom_roles ?? []).length === 0 &&
+                        syncedGlobalRoles.length === 0
+                      "
                       class="text-xs text-gray-500 dark:text-gray-400"
                     >
                       No additional roles configured yet.
