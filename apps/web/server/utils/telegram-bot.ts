@@ -546,6 +546,44 @@ function linkCodeHash(code: string, pepper: string): string {
   return createHash('sha256').update(`${pepper}:${code}`).digest('hex')
 }
 
+/**
+ * An email-code Telegram link proves the same address ownership as a welcome
+ * confirmation: sync matching Directus login users linked to the person so
+ * they count as email verified and skip another login code for that address.
+ */
+async function stampMatchingTelegramUsersEmailVerified(
+  event: H3Event,
+  serverToken: string,
+  personId: string,
+  email: string,
+  verifiedAt: string,
+): Promise<void> {
+  try {
+    const users = await directusFetch<{
+      data: Array<{ id: string; email?: string | null }>
+    }>(event, '/users', {
+      accessToken: serverToken,
+      query: {
+        filter: {
+          _or: [{ person: { _eq: personId } }, { member_person: { _eq: personId } }],
+        },
+        fields: 'id,email',
+        limit: 10,
+      },
+    })
+    for (const row of users.data ?? []) {
+      if (normalizeEmail(String(row.email ?? '')) !== normalizeEmail(email)) continue
+      await directusFetch(event, `/users/${encodeURIComponent(row.id)}`, {
+        method: 'PATCH',
+        accessToken: serverToken,
+        body: { email_verified_at: verifiedAt },
+      }).catch(() => null)
+    }
+  } catch {
+    // The person record verification still stands if user sync fails.
+  }
+}
+
 function copyChatIdKeyboard(chatId: string) {
   return {
     inline_keyboard: [[{ text: 'Copy chat ID', copy_text: { text: chatId } }]],
@@ -1141,12 +1179,7 @@ export async function handleTelegramMessage(
       )
       return
     }
-    const targetPath = chatState.link_person_id
-      ? `/items/people/${chatState.link_person_id}`
-      : chatState.link_user_id
-        ? `/users/${chatState.link_user_id}`
-        : ''
-    if (!targetPath) {
+    if (!chatState.link_person_id && !chatState.link_user_id) {
       await sendTelegramChatMessage(
         token,
         chatId,
@@ -1154,12 +1187,82 @@ export async function handleTelegramMessage(
       )
       return
     }
+    const verifiedAt = new Date().toISOString()
+    const linkEmail = normalizeEmail(String(chatState.link_email ?? ''))
+    let emailVerified: boolean
     try {
-      await directusFetch(event, targetPath, {
-        method: 'PATCH',
-        accessToken: serverToken,
-        body: { telegram_chat_id: chatId },
-      })
+      if (chatState.link_person_id) {
+        const personId = String(chatState.link_person_id)
+        const person = await directusFetch<{
+          data: { email?: string | null } | null
+        }>(event, `/items/people/${encodeURIComponent(personId)}`, {
+          accessToken: serverToken,
+          query: { fields: 'email' },
+        }).catch(() => ({ data: null }))
+        emailVerified =
+          linkEmail !== '' &&
+          normalizeEmail(String(person.data?.email ?? '')) === linkEmail
+        await directusFetch(event, `/items/people/${encodeURIComponent(personId)}`, {
+          method: 'PATCH',
+          accessToken: serverToken,
+          body: {
+            telegram_chat_id: chatId,
+            ...(emailVerified ? { email_verified_at: verifiedAt } : {}),
+          },
+        })
+        if (emailVerified) {
+          await stampMatchingTelegramUsersEmailVerified(
+            event,
+            serverToken,
+            personId,
+            linkEmail,
+            verifiedAt,
+          )
+        }
+      } else {
+        const userId = String(chatState.link_user_id)
+        emailVerified = linkEmail !== ''
+        await directusFetch(event, `/users/${encodeURIComponent(userId)}`, {
+          method: 'PATCH',
+          accessToken: serverToken,
+          body: {
+            telegram_chat_id: chatId,
+            ...(emailVerified ? { email_verified_at: verifiedAt } : {}),
+          },
+        })
+        if (emailVerified) {
+          const user = await directusFetch<{
+            data: {
+              email?: string | null
+              person?: string | null
+              member_person?: string | null
+            } | null
+          }>(event, `/users/${encodeURIComponent(userId)}`, {
+            accessToken: serverToken,
+            query: { fields: 'email,person,member_person' },
+          }).catch(() => ({ data: null }))
+          const personId = user.data?.person ?? user.data?.member_person
+          if (personId && normalizeEmail(String(user.data?.email ?? '')) === linkEmail) {
+            const person = await directusFetch<{
+              data: { email?: string | null } | null
+            }>(event, `/items/people/${encodeURIComponent(personId)}`, {
+              accessToken: serverToken,
+              query: { fields: 'email' },
+            }).catch(() => ({ data: null }))
+            if (normalizeEmail(String(person.data?.email ?? '')) === linkEmail) {
+              await directusFetch(
+                event,
+                `/items/people/${encodeURIComponent(personId)}`,
+                {
+                  method: 'PATCH',
+                  accessToken: serverToken,
+                  body: { email_verified_at: verifiedAt },
+                },
+              ).catch(() => null)
+            }
+          }
+        }
+      }
     } catch {
       await sendTelegramChatMessage(
         token,
@@ -1188,6 +1291,7 @@ export async function handleTelegramMessage(
       chatId,
       [
         '✅ Success! This Telegram chat is now linked to your church account.',
+        ...(emailVerified ? ['Email verified ✓'] : []),
         ...(linkedRecipient?.name ? [`Account: ${linkedRecipient.name}`] : []),
         ...(linkedRecipient?.scopeLabel ? [`Scope: ${linkedRecipient.scopeLabel}`] : []),
         '',

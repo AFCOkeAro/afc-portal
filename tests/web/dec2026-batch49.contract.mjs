@@ -50,10 +50,7 @@ describe('Event announcements migration and attendee event access', () => {
   it('loads attendee events only for the linked person and non-cancelled registrations', () => {
     const helper = codeOf('apps/web/server/utils/event-attendee.ts')
     assert.match(helper, /export async function loadAttendeeEvents/)
-    assert.match(
-      helper,
-      /registration_status: \{ _in: \['confirmed', 'attended', 'no_show'\] \}/,
-    )
+    assert.match(helper, /registration_status: \{ _in: \['confirmed', 'attended'\] \}/)
     assert.match(helper, /person: \{ _eq: personId \}/)
     assert.match(helper, /status: \{ _in: \['published', 'closed'\] \}/)
     assert.match(helper, /export async function findAttendeeEventAccess/)
@@ -102,10 +99,7 @@ describe('Attendee public resources, badge contact scan, feedback and live updat
     assert.match(route, /findAttendeeEventAccess/)
     assert.match(route, /ticket_code: \{ _icontains: code \}/)
     assert.match(route, /event: \{ _eq: form\.event \}/)
-    assert.match(
-      route,
-      /registration_status: \{ _in: \['confirmed', 'attended', 'no_show'\] \}/,
-    )
+    assert.match(route, /registration_status: \{ _in: \['confirmed', 'attended'\] \}/)
     assert.match(route, /participant_not_found/)
     const helper = codeOf('apps/web/server/utils/event-attendee.ts')
     assert.match(helper, /alternate_phone/)

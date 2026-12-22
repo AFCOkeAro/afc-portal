@@ -438,14 +438,22 @@ function sectionTheme(key: string): SectionTheme {
   return SECTION_THEMES[Math.abs(hash)] ?? SECTION_THEMES[0]!
 }
 function syncSectionState(): void {
+  const list = sections.value
+  const currentOpen = list.find(
+    (section) => openSections.value[section.key] === true,
+  )?.key
+  const activeKey = currentOpen ?? list[0]?.key ?? ''
   const next: Record<string, boolean> = {}
-  for (const section of sections.value) {
-    next[section.key] = openSections.value[section.key] ?? true
-  }
+  for (const section of list) next[section.key] = section.key === activeKey
   openSections.value = next
 }
 function toggleSection(key: string): void {
-  openSections.value = { ...openSections.value, [key]: openSections.value[key] === false }
+  const opening = openSections.value[key] !== true
+  const next: Record<string, boolean> = {}
+  for (const section of sections.value) {
+    next[section.key] = opening && section.key === key
+  }
+  openSections.value = next
 }
 function openTile(tab: MiniTab, scannerEvent?: string): void {
   if (tab === 'scanner' && scannerEvent) scannerEventId.value = scannerEvent
@@ -3306,7 +3314,8 @@ onMounted(async () => {
             {{ data.name }}
           </p>
           <p class="text-xs text-indigo-700/80 dark:text-indigo-200/80">
-            📍 {{ data.scopeLabel }}
+            Role: <span class="font-semibold">{{ data.permissions.roleLabel }}</span> · 📍
+            {{ data.scopeLabel }}
           </p>
           <button
             type="button"
@@ -3390,7 +3399,7 @@ onMounted(async () => {
               <button
                 type="button"
                 class="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left"
-                :aria-expanded="openSections[section.key] !== false"
+                :aria-expanded="openSections[section.key] === true"
                 @click="toggleSection(section.key)"
               >
                 <span
@@ -3417,7 +3426,7 @@ onMounted(async () => {
                 </span>
                 <UIcon
                   :name="
-                    openSections[section.key] !== false
+                    openSections[section.key] === true
                       ? 'i-lucide-chevron-up'
                       : 'i-lucide-chevron-down'
                   "
@@ -3426,7 +3435,7 @@ onMounted(async () => {
                 />
               </button>
               <div
-                v-if="openSections[section.key] !== false"
+                v-if="openSections[section.key] === true"
                 class="grid grid-cols-1 gap-2 border-t p-3 min-[340px]:grid-cols-2"
                 :class="sectionTheme(section.key).divider"
               >

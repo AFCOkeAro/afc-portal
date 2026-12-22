@@ -710,10 +710,16 @@ function attendeeEventSection(access: TelegramMiniAccess): MiniSection | null {
       tab: 'feedback',
     },
   ]
+  const eventNames = events
+    .slice(0, 2)
+    .map((entry) => entry.title)
+    .join(', ')
+  const moreCount = Math.max(0, events.length - 2)
+  const eventSummary = `${eventNames}${moreCount > 0 ? ` +${moreCount} more` : ''}`
   return {
     key: 'attendee',
-    label: 'My event',
-    description: 'Updates, resources, contacts and feedback',
+    label: 'Attendee access',
+    description: `Only for events you are registered to attend · ${eventSummary}`,
     icon: 'i-lucide-ticket',
     tiles,
   }

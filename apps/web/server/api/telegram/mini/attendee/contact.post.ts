@@ -94,7 +94,7 @@ export default defineEventHandler(async (event) => {
         filter: {
           event: { _eq: form.event },
           ticket_code: { _icontains: code },
-          registration_status: { _in: ['confirmed', 'attended', 'no_show'] },
+          registration_status: { _in: ['confirmed', 'attended'] },
         },
         fields: 'id,event,person,ticket_code,registration_status',
         limit: 10,

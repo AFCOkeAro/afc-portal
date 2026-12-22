@@ -125,7 +125,7 @@ export async function loadAttendeeEvents(
       query: {
         filter: {
           person: { _eq: personId },
-          registration_status: { _in: ['confirmed', 'attended', 'no_show'] },
+          registration_status: { _in: ['confirmed', 'attended'] },
         },
         fields:
           'id,event,person,ticket_code,registration_status,email,phone,registrant_first_name,registrant_last_name,participant_category,branch,team,created_at',
@@ -224,7 +224,7 @@ export async function findAttendeeEventAccess(
         filter: {
           event: { _eq: eventId },
           person: { _eq: personId },
-          registration_status: { _in: ['confirmed', 'attended', 'no_show'] },
+          registration_status: { _in: ['confirmed', 'attended'] },
         },
         fields:
           'id,event,person,ticket_code,registration_status,email,phone,registrant_first_name,registrant_last_name,participant_category,branch,team',
@@ -329,9 +329,7 @@ export async function loadAttendeeContactDetails(
   if (
     !target ||
     String(target.event ?? '') !== eventId ||
-    !['confirmed', 'attended', 'no_show'].includes(
-      String(target.registration_status ?? ''),
-    )
+    !['confirmed', 'attended'].includes(String(target.registration_status ?? ''))
   ) {
     return null
   }
