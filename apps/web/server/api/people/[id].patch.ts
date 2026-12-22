@@ -20,6 +20,11 @@ import {
   updateItem,
 } from '../../utils/portal'
 import { notifySuperAdminsTelegramLink } from '../../utils/telegram-linked'
+import { directusAdminToken } from '../../utils/directus-admin'
+import {
+  ensureGuardianHousehold,
+  validateGuardianForPerson,
+} from '../../utils/guardian-household'
 
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -33,7 +38,7 @@ export default defineEventHandler(async (event) => {
     scope,
     'people',
     id,
-    { fields: ['id', 'date_of_birth', 'is_minor', 'email'] },
+    { fields: ['id', 'date_of_birth', 'is_minor', 'email', 'guardian'] },
   )
 
   const body = (await readBody(event)) as Record<string, unknown>
@@ -206,6 +211,11 @@ export default defineEventHandler(async (event) => {
 
   const branch = resolveBranch(scope, form.branch)
   const age = ageFromDob(form.date_of_birth)
+  const adminToken = await directusAdminToken(event).catch(() => scope.token)
+  if (form.guardian) {
+    await findScopedItem(event, scope, 'people', form.guardian, { fields: ['id'] })
+    await validateGuardianForPerson(event, adminToken, form.guardian, id)
+  }
   const payload: Record<string, unknown> = {
     ...toPersonPayload({ ...form, branch: branch ?? undefined }),
     is_minor: age !== null && age < 18,
@@ -221,6 +231,11 @@ export default defineEventHandler(async (event) => {
     id,
     payload,
   )
+  const household = form.guardian
+    ? await ensureGuardianHousehold(event, adminToken, id, form.guardian).catch(
+        () => null,
+      )
+    : null
   // Keep linked registrations reachable: a corrected person email rewrites
   // the email snapshot on their registrations so ticket resends and team
   // emails stop using the stale address. Best-effort — a sync failure never
@@ -256,5 +271,8 @@ export default defineEventHandler(async (event) => {
       registrationsSynced = 0
     }
   }
-  return { data: updated, meta: { registrationsSynced } }
+  return {
+    data: household ? { ...updated, household: household.householdId } : updated,
+    meta: { registrationsSynced },
+  }
 })

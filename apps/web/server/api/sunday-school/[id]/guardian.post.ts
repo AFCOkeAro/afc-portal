@@ -10,6 +10,11 @@ import {
   throwValidation,
   updateItem,
 } from '../../../utils/portal'
+import { directusAdminToken } from '../../../utils/directus-admin'
+import {
+  ensureGuardianHousehold,
+  validateGuardianForPerson,
+} from '../../../utils/guardian-household'
 
 const schema = z.object({
   person: z.string().uuid(),
@@ -51,8 +56,10 @@ export default defineEventHandler(async (event) => {
       data: { code: 'not_enrolled', fields: { person: 'Not enrolled in this class' } },
     })
   }
+  const adminToken = await directusAdminToken(event).catch(() => scope.token)
   if (form.guardian) {
     await findScopedItem(event, scope, 'people', form.guardian, { fields: ['id'] })
+    await validateGuardianForPerson(event, adminToken, form.guardian, form.person)
   }
   const updated = await updateItem<Record<string, unknown>>(
     event,
@@ -61,5 +68,10 @@ export default defineEventHandler(async (event) => {
     form.person,
     { guardian: form.guardian ?? null },
   )
+  if (form.guardian) {
+    await ensureGuardianHousehold(event, adminToken, form.person, form.guardian).catch(
+      () => null,
+    )
+  }
   return { data: { id: String(updated.id), guardian: form.guardian ?? null } }
 })

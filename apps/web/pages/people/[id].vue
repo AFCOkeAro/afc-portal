@@ -164,6 +164,26 @@ const guardianDisplayName = computed(() => {
       .join(' ') || 'Guardian record'
   )
 })
+function guardianNameTokens(value: string | null | undefined): string[] {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token && !['mr', 'mrs', 'miss', 'and'].includes(token))
+}
+const guardianChildRole = computed<'child' | 'relative'>(() => {
+  const guardian = guardianProfile.value
+  if (!guardian) return 'child'
+  const childTokens = guardianNameTokens(person.value?.last_name)
+  const guardianTokens = new Set([
+    ...guardianNameTokens(guardian.first_name),
+    ...guardianNameTokens(guardian.last_name),
+  ])
+  if (childTokens.length === 0 || guardianTokens.size === 0) return 'child'
+  return childTokens.some((token) => guardianTokens.has(token)) ? 'child' : 'relative'
+})
 
 /**
  * Create a household from the guardian link. Head is the guardian (the adult);
@@ -190,7 +210,7 @@ async function createHouseholdFromGuardian(): Promise<void> {
     // Read it defensively — an undefined id previously built a members URL
     // ending in "undefined" and surfaced as a Directus households failure.
     const created = await api.post<{ data: { id: string } }>('/api/households', {
-      name: `${surname} household`,
+      name: `${surname} family`,
       household_head: guardianId,
     })
     const householdId = String(created.data?.id ?? '')
@@ -205,7 +225,10 @@ async function createHouseholdFromGuardian(): Promise<void> {
     if (!guardianProfile.value?.household) linkIds.add(guardianId)
     linkIds.add(String(person.value.id))
     for (const pid of linkIds) {
-      await api.post(`/api/households/${householdId}/members`, { person: pid })
+      await api.post(`/api/households/${householdId}/members`, {
+        person: pid,
+        ...(pid === String(person.value.id) ? { role: guardianChildRole.value } : {}),
+      })
     }
     await refresh()
     if (canHouseholds.value) {

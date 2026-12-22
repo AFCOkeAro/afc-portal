@@ -20,6 +20,8 @@ import {
   requireCan,
   type PortalScope,
 } from '../../utils/portal'
+import { directusAdminToken } from '../../utils/directus-admin'
+import { ensureGuardianHousehold } from '../../utils/guardian-household'
 
 /**
  * Prior-year CSV import (AFC-485, US-U2 AC2–AC3).
@@ -597,7 +599,23 @@ async function upsertPerson(
   if (!translated.payload) {
     throw new Error(translated.errors.join('; ').slice(0, 500))
   }
-  await createItem(event, scope, 'people', translated.payload)
+  const created = await createItem<{ id: string | number }>(
+    event,
+    scope,
+    'people',
+    translated.payload,
+  )
+  const guardianId =
+    typeof translated.payload.guardian === 'string' ? translated.payload.guardian : ''
+  if (guardianId) {
+    const adminToken = await directusAdminToken(event).catch(() => scope.token)
+    await ensureGuardianHousehold(
+      event,
+      adminToken,
+      String(created.id),
+      guardianId,
+    ).catch(() => null)
+  }
   return 'imported'
 }
 

@@ -10,6 +10,10 @@ import {
   throwValidation,
   updateItem,
 } from '../../utils/portal'
+import {
+  ensureGuardianHousehold,
+  validateGuardianForPerson,
+} from '../../utils/guardian-household'
 
 const mergeSchema = z.object({
   winner_id: z.string().trim().min(1),
@@ -107,10 +111,16 @@ export default defineEventHandler(async (event) => {
       fields: ['id'],
       limit: -1,
     })
+    if ((dependants.data ?? []).length > 0) {
+      await validateGuardianForPerson(event, adminToken, winnerId, null)
+    }
     for (const row of dependants.data ?? []) {
       await updateItem(event, scope, 'people', String(row.id), {
         guardian: winnerId,
       })
+      await ensureGuardianHousehold(event, adminToken, String(row.id), winnerId).catch(
+        () => null,
+      )
     }
 
     const headed = await listItems<{ id: string; household: string | null }>(
