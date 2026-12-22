@@ -68,6 +68,8 @@ interface OrgResource {
   status: string
   visibility?: string | null
   allowed_roles?: string[] | null
+  speaker_name?: string | null
+  speaker_name_override?: string | null
   created_at?: string | null
 }
 interface OrgActivity {
@@ -556,6 +558,37 @@ function updateResourceVisibility(row: OrgResource, value: string): void {
 }
 function updateResourceStatus(row: OrgResource, value: string): void {
   void updateOrganiserResource(row, { status: value }, `Status updated for ${row.title}.`)
+}
+const editingResourceSpeakerId = ref<string | null>(null)
+const resourceSpeakerDraft = ref('')
+function startResourceSpeakerEdit(row: OrgResource): void {
+  resourceActionError.value = ''
+  editingResourceSpeakerId.value = row.id
+  resourceSpeakerDraft.value = row.speaker_name_override ?? row.speaker_name ?? ''
+}
+function cancelResourceSpeakerEdit(): void {
+  editingResourceSpeakerId.value = null
+  resourceSpeakerDraft.value = ''
+}
+async function saveResourceSpeaker(row: OrgResource): Promise<void> {
+  resourceBusyId.value = row.id
+  resourceActionMessage.value = ''
+  resourceActionError.value = ''
+  try {
+    const value = resourceSpeakerDraft.value.trim()
+    await api.patch(`/api/organiser/events/${id}/resources/${row.id}`, {
+      speaker_name_override: value === '' ? null : value,
+    })
+    editingResourceSpeakerId.value = null
+    resourceSpeakerDraft.value = ''
+    resourceActionMessage.value = `Speaker name updated for ${row.title}.`
+    await refresh()
+  } catch (cause) {
+    resourceActionError.value =
+      cause instanceof Error ? cause.message : 'Could not change the speaker name'
+  } finally {
+    resourceBusyId.value = null
+  }
 }
 function openResourceModal(): void {
   resourceForm.value = { title: '', url: '', kind: 'document', visibility: 'public' }
@@ -1303,6 +1336,7 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
               <thead>
                 <tr class="text-xs uppercase tracking-wide text-gray-500">
                   <th class="px-2 py-2 font-medium">Title</th>
+                  <th class="px-2 py-2 font-medium">Speaker</th>
                   <th class="px-2 py-2 font-medium">Kind</th>
                   <th class="px-2 py-2 font-medium">Status</th>
                   <th class="px-2 py-2 font-medium">Visibility</th>
@@ -1316,6 +1350,47 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                   :class="index % 2 === 1 ? 'bg-gray-50 dark:bg-gray-900/60' : ''"
                 >
                   <td class="px-2 py-2 font-medium">{{ r.title }}</td>
+                  <td class="min-w-40 px-2 py-2 text-xs">
+                    <span
+                      v-if="editingResourceSpeakerId === r.id"
+                      class="flex items-center gap-1"
+                    >
+                      <UInput
+                        v-model="resourceSpeakerDraft"
+                        size="xs"
+                        maxlength="200"
+                        placeholder="Speaker name"
+                        aria-label="Speaker name"
+                        class="w-36"
+                        @keyup.enter="saveResourceSpeaker(r)"
+                      />
+                      <UButton
+                        size="xs"
+                        label="Save"
+                        :loading="resourceBusyId === r.id"
+                        @click="saveResourceSpeaker(r)"
+                      />
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-x"
+                        aria-label="Cancel speaker name edit"
+                        @click="cancelResourceSpeakerEdit"
+                      />
+                    </span>
+                    <button
+                      v-else-if="canWrite('resources')"
+                      type="button"
+                      class="inline-flex max-w-44 items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-left text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                      :title="`Change speaker name for ${r.title}`"
+                      @click="startResourceSpeakerEdit(r)"
+                    >
+                      <span class="truncate">{{ r.speaker_name || 'Add name' }}</span>
+                      <UIcon name="i-lucide-pencil" class="size-3 shrink-0" />
+                    </button>
+                    <span v-else>{{ r.speaker_name || '—' }}</span>
+                  </td>
                   <td class="px-2 py-2">{{ r.kind }}</td>
                   <td class="px-2 py-2">
                     <USelect

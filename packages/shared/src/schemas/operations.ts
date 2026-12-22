@@ -419,6 +419,7 @@ export type ResourceForm = z.infer<typeof resourceFormSchema>
 
 export const resourcePatchSchema = z.object({
   speaker: optionalText(36),
+  speaker_name_override: z.string().trim().max(200).nullable().optional(),
   session: z.string().uuid('Choose a session').nullable().optional(),
   title: z.string().trim().min(1).max(200).optional(),
   kind: z.enum(RESOURCE_KINDS).optional(),

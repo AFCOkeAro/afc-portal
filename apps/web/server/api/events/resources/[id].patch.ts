@@ -121,6 +121,67 @@ export default defineEventHandler(async (event) => {
       return { data: updated }
     }
 
+    if (body.speaker !== undefined || body.speaker_name_override !== undefined) {
+      const speaker: string | null | undefined =
+        body.speaker === undefined
+          ? undefined
+          : body.speaker === null || body.speaker === ''
+            ? null
+            : String(body.speaker).trim()
+      if (speaker) {
+        const speakerRow = await findScopedItem<Record<string, unknown>>(
+          event,
+          scope,
+          'event_speakers',
+          speaker,
+          { fields: ['id', 'event'] },
+        ).catch(() => null)
+        if (!speakerRow || String(speakerRow.event) !== String(existing.event)) {
+          throw createError({
+            statusCode: 400,
+            statusMessage: 'That speaker is not booked on this event',
+            data: { code: 'validation_error', fields: { speaker: 'Not on this event' } },
+          })
+        }
+      }
+      let override: string | null | undefined
+      if (body.speaker_name_override !== undefined) {
+        const raw = body.speaker_name_override
+        if (raw !== null && typeof raw !== 'string') {
+          throw createError({
+            statusCode: 400,
+            statusMessage: 'Speaker name must be text',
+            data: {
+              code: 'validation_error',
+              fields: { speaker_name_override: 'Invalid name' },
+            },
+          })
+        }
+        const value = raw === null ? '' : String(raw).trim()
+        if (value.length > 200) {
+          throw createError({
+            statusCode: 400,
+            statusMessage: 'Speaker name must be 200 characters or fewer',
+            data: {
+              code: 'validation_error',
+              fields: { speaker_name_override: 'Too long' },
+            },
+          })
+        }
+        override = value || null
+      }
+      const updated = await updateItem<Record<string, unknown>>(
+        event,
+        scope,
+        'event_resources',
+        id,
+        {
+          ...(speaker !== undefined ? { speaker } : {}),
+          ...(override !== undefined ? { speaker_name_override: override } : {}),
+        },
+      )
+      return { data: updated }
+    }
     if (current !== 'pending') {
       throw createError({
         statusCode: 400,
