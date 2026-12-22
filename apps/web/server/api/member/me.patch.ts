@@ -279,7 +279,15 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  if (emailChanged) updates.email_verified_at = null
+  if (emailChanged) {
+    updates.email_verified_at = null
+    updates.email_bounced = false
+    updates.email_bounced_at = null
+    updates.email_bounce_type = null
+    updates.email_bounce_code = null
+    updates.email_bounce_reason = null
+    updates.email_bounce_address = null
+  }
   const merged: Record<string, unknown> = { ...existing, ...updates }
   updates.address = readableAddress(merged) || null
 

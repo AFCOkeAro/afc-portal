@@ -8,6 +8,7 @@ import {
   ticketQrPng,
 } from './ticket-delivery'
 import { logCommsSend, type CommsLogConsentBasis } from './communication-log'
+import { assertEmailAllowedForSend, isEmailBlockedForSend } from './email-bounces'
 import type {
   ConfirmationSendRequest,
   ConfirmationSendResult,
@@ -159,6 +160,7 @@ export async function sendTicketEmailDelivery(
       data: { code: 'missing_recipient' },
     })
   }
+  await assertEmailAllowedForSend(event, row.email)
 
   const code = row.ticket_code
   const name = ticketRegistrationName(row)
@@ -311,12 +313,25 @@ export async function sendTicketEmailDelivery(
  * No SMS equivalent exists yet (Termii transport pending): callers with no
  * email address must report a skipped receipt instead of sending a stub.
  */
-export function smtpConfirmationTransport(): ConfirmationTransport {
+export function smtpConfirmationTransport(
+  event?: Parameters<typeof directusFetch>[0],
+): ConfirmationTransport {
   const sent: ConfirmationSendResult[] = []
   return {
     channel: 'email',
     sent,
     async send(request: ConfirmationSendRequest): Promise<ConfirmationSendResult> {
+      if (event) {
+        const block = await isEmailBlockedForSend(event, request.to)
+        if (block.blocked) {
+          throw createError({
+            statusCode: 409,
+            statusMessage:
+              'This email address is flagged as bounced or suppressed — update the email before sending.',
+            data: { code: block.reason ?? 'email_suppressed' },
+          })
+        }
+      }
       const smtpHost = String(process.env.NUXT_SMTP_HOST ?? '')
       const smtpUser = String(process.env.NUXT_SMTP_USER ?? '')
       const smtpPassword = String(process.env.NUXT_SMTP_PASSWORD ?? '')

@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer'
 import type { H3Event } from 'h3'
 import { renderEmailTemplate } from './email-template'
+import { assertEmailAllowedForSend } from './email-bounces'
 
 /**
  * Member email transport (AFC-1314 item 2). The minimal nodemailer
@@ -50,6 +51,7 @@ export async function sendMemberPasswordResetEmail(
   event: H3Event,
   email: MemberPasswordResetEmail,
 ): Promise<void> {
+  await assertEmailAllowedForSend(event, email.to)
   const from = String(
     process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
   )
@@ -135,6 +137,7 @@ export async function sendMemberWelcomeEmail(
   event: H3Event,
   email: MemberWelcomeEmail,
 ): Promise<void> {
+  await assertEmailAllowedForSend(event, email.to)
   const from = String(
     process.env.NUXT_TICKET_FROM ?? 'YDD Lagos North <events@afcokearo.org>',
   )
@@ -200,9 +203,10 @@ export async function sendMemberWelcomeEmail(
 
 /** Send a 6-digit Telegram chat-linking code to the person's church email. */
 export async function sendTelegramLinkCodeEmail(
-  _event: H3Event,
+  event: H3Event,
   email: { to: string; firstName: string; code: string },
 ): Promise<void> {
+  await assertEmailAllowedForSend(event, email.to)
   if (!memberMailTransportConfigured()) {
     throw createError({
       statusCode: 503,
@@ -247,6 +251,7 @@ export async function sendLoginVerificationCodeEmail(
   event: H3Event,
   email: { to: string; firstName: string; code: string },
 ): Promise<void> {
+  await assertEmailAllowedForSend(event, email.to)
   if (!memberMailTransportConfigured()) {
     throw createError({
       statusCode: 503,

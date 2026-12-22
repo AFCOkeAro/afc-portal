@@ -19,6 +19,7 @@ import {
   telegramConfigured,
   telegramConfigFromRuntime,
 } from '../../utils/telegram'
+import { isEmailBlockedForSend } from '../../utils/email-bounces'
 import {
   fetchWorkerSheetRows,
   matchWorkerSheet,
@@ -398,12 +399,18 @@ export default defineEventHandler(async (event) => {
       const telegramJobs = telegramConfigured(telegram)
         ? sendTelegramText(telegram, notifyText).catch(() => [])
         : Promise.resolve([])
-      const emails = String(
+      const rawEmails = String(
         config.workerClaimNotifyEmails || config.eventReminderEmails || '',
       )
         .split(',')
         .map((v: string) => v.trim())
         .filter((v: string) => v.includes('@'))
+      const emails: string[] = []
+      for (const candidate of rawEmails) {
+        if (!(await isEmailBlockedForSend(event, candidate)).blocked) {
+          emails.push(candidate)
+        }
+      }
       const mailJobs =
         emails.length > 0
           ? (async () => {
