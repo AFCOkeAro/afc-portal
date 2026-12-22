@@ -5,7 +5,14 @@ import {
   resolveTelegramMiniAccess,
   verifyTelegramMiniRequest,
 } from '../../../../utils/telegram-mini-access'
-import { findAttendeeEventAccess } from '../../../../utils/event-attendee'
+import {
+  findAttendeeEventAccess,
+  loadAttendeeContactDetails,
+} from '../../../../utils/event-attendee'
+import {
+  attendeeDownloadUrl,
+  signAttendeeDownload,
+} from '../../../../utils/telegram-attendee-download'
 
 const schema = z.object({
   event: z.string().uuid('Choose an event'),
@@ -25,9 +32,18 @@ function normalizeScannedTicket(raw: string): string {
   return text.replace(/\s+/g, '')
 }
 
+function vcardFilename(name: string): string {
+  const base = name
+    .trim()
+    .replace(/[^a-z0-9]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+  return `${base || 'contact'}.vcf`
+}
+
 /**
  * POST /api/telegram/mini/attendee/contact — resolve another participant's
- * badge QR (ticket code) to contact details for an attendee of the same event.
+ * badge QR (ticket code) to contact details + a signed vCard download URL for
+ * an attendee of the same event.
  */
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'no-store, max-age=0')
@@ -80,8 +96,7 @@ export default defineEventHandler(async (event) => {
           ticket_code: { _icontains: code },
           registration_status: { _in: ['confirmed', 'attended', 'no_show'] },
         },
-        fields:
-          'id,event,person,registrant_first_name,registrant_last_name,email,phone,ticket_code,registration_status,participant_category,branch,team',
+        fields: 'id,event,person,ticket_code,registration_status',
         limit: 10,
       },
     },
@@ -110,72 +125,37 @@ export default defineEventHandler(async (event) => {
       data: { code: 'participant_not_found' },
     })
   }
-  const personId = target.person ? String(target.person) : null
-  const [personRes, branchRes, teamRes] = await Promise.all([
-    personId
-      ? directusFetch<{
-          data: {
-            first_name?: string | null
-            last_name?: string | null
-            preferred_name?: string | null
-            email?: string | null
-            phone?: string | null
-            alternate_phone?: string | null
-          } | null
-        }>(event, `/items/people/${personId}`, {
-          accessToken: token,
-          query: {
-            fields: 'first_name,last_name,preferred_name,email,phone,alternate_phone',
-          },
-        }).catch(() => ({ data: null }))
-      : Promise.resolve({ data: null }),
-    target.branch
-      ? directusFetch<{ data: { name?: string | null } | null }>(
-          event,
-          `/items/branches/${String(target.branch)}`,
-          { accessToken: token, query: { fields: 'name' } },
-        ).catch(() => ({ data: null }))
-      : Promise.resolve({ data: null }),
-    target.team
-      ? directusFetch<{ data: { name?: string | null } | null }>(
-          event,
-          `/items/event_teams/${String(target.team)}`,
-          { accessToken: token, query: { fields: 'name' } },
-        ).catch(() => ({ data: null }))
-      : Promise.resolve({ data: null }),
-  ])
-  const person = personRes.data
-  const firstName =
-    String(target.registrant_first_name ?? '').trim() ||
-    String(person?.preferred_name ?? person?.first_name ?? '').trim()
-  const lastName =
-    String(target.registrant_last_name ?? '').trim() ||
-    String(person?.last_name ?? '').trim()
-  const name = `${firstName} ${lastName}`.trim() || 'Participant'
+  const details = await loadAttendeeContactDetails(
+    event,
+    token,
+    form.event,
+    String(target.id),
+    access.personId,
+    context.event.title,
+  )
+  if (!details) {
+    throw createError({
+      statusCode: 404,
+      statusMessage: 'No participant badge matches that code for this event',
+      data: { code: 'participant_not_found' },
+    })
+  }
+  const downloadToken = signAttendeeDownload(event, {
+    kind: 'contact',
+    personId: access.personId,
+    eventId: form.event,
+    registrationId: details.registration_id,
+    filename: vcardFilename(details.name),
+  })
+  const vcardUrl = attendeeDownloadUrl(
+    event,
+    '/api/telegram/mini/attendee/contact/vcard',
+    downloadToken,
+  )
   return {
     data: {
-      event: context.event.id,
-      event_title: context.event.title,
-      registration_id: String(target.id),
-      ticket_code: target.ticket_code ? String(target.ticket_code) : code,
-      name,
-      first_name: firstName,
-      last_name: lastName,
-      email:
-        (target.email ? String(target.email).trim() : '') ||
-        String(person?.email ?? '').trim() ||
-        null,
-      phone:
-        (target.phone ? String(target.phone).trim() : '') ||
-        String(person?.phone ?? '').trim() ||
-        String(person?.alternate_phone ?? '').trim() ||
-        null,
-      branch_name: branchRes.data?.name ? String(branchRes.data.name) : null,
-      team_name: teamRes.data?.name ? String(teamRes.data.name) : null,
-      participant_category: target.participant_category
-        ? String(target.participant_category)
-        : null,
-      is_self: String(target.person ?? '') === String(access.personId),
+      ...details,
+      vcard_url: vcardUrl,
     },
   }
 })

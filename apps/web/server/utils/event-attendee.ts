@@ -286,3 +286,128 @@ export async function findAttendeeEventAccess(
     },
   }
 }
+
+export interface AttendeeContactDetails {
+  event: string
+  event_title: string
+  registration_id: string
+  ticket_code: string
+  name: string
+  first_name: string
+  last_name: string
+  email: string | null
+  phone: string | null
+  branch_name: string | null
+  team_name: string | null
+  participant_category: string | null
+  is_self: boolean
+}
+
+/** Resolve one confirmed/attended participant's contact card on an event. */
+export async function loadAttendeeContactDetails(
+  event: H3Event,
+  token: string,
+  eventId: string,
+  registrationId: string,
+  viewerPersonId: string | null | undefined,
+  eventTitle?: string | null,
+): Promise<AttendeeContactDetails | null> {
+  if (!token || !eventId || !registrationId) return null
+  const target = await directusFetch<{ data: RegistrationRow | null }>(
+    event,
+    `/items/event_registrations/${registrationId}`,
+    {
+      accessToken: token,
+      query: {
+        fields:
+          'id,event,person,registrant_first_name,registrant_last_name,email,phone,ticket_code,registration_status,participant_category,branch,team',
+      },
+    },
+  )
+    .then((res) => res.data)
+    .catch(() => null)
+  if (
+    !target ||
+    String(target.event ?? '') !== eventId ||
+    !['confirmed', 'attended', 'no_show'].includes(
+      String(target.registration_status ?? ''),
+    )
+  ) {
+    return null
+  }
+  const personId = target.person ? String(target.person) : null
+  const [eventRes, personRes, branchRes, teamRes] = await Promise.all([
+    eventTitle
+      ? Promise.resolve({ data: { title: eventTitle } })
+      : directusFetch<{ data: { title?: string | null } | null }>(
+          event,
+          `/items/events/${eventId}`,
+          { accessToken: token, query: { fields: 'title' } },
+        ).catch(() => ({ data: null })),
+    personId
+      ? directusFetch<{
+          data: {
+            first_name?: string | null
+            last_name?: string | null
+            preferred_name?: string | null
+            email?: string | null
+            phone?: string | null
+            alternate_phone?: string | null
+          } | null
+        }>(event, `/items/people/${personId}`, {
+          accessToken: token,
+          query: {
+            fields: 'first_name,last_name,preferred_name,email,phone,alternate_phone',
+          },
+        }).catch(() => ({ data: null }))
+      : Promise.resolve({ data: null }),
+    target.branch
+      ? directusFetch<{ data: { name?: string | null } | null }>(
+          event,
+          `/items/branches/${String(target.branch)}`,
+          { accessToken: token, query: { fields: 'name' } },
+        ).catch(() => ({ data: null }))
+      : Promise.resolve({ data: null }),
+    target.team
+      ? directusFetch<{ data: { name?: string | null } | null }>(
+          event,
+          `/items/event_teams/${String(target.team)}`,
+          { accessToken: token, query: { fields: 'name' } },
+        ).catch(() => ({ data: null }))
+      : Promise.resolve({ data: null }),
+  ])
+  const person = personRes.data
+  const firstName =
+    String(target.registrant_first_name ?? '').trim() ||
+    String(person?.preferred_name ?? person?.first_name ?? '').trim()
+  const lastName =
+    String(target.registrant_last_name ?? '').trim() ||
+    String(person?.last_name ?? '').trim()
+  const name = `${firstName} ${lastName}`.trim() || 'Participant'
+  const email =
+    (target.email ? String(target.email).trim() : '') ||
+    String(person?.email ?? '').trim() ||
+    null
+  const phone =
+    (target.phone ? String(target.phone).trim() : '') ||
+    String(person?.phone ?? '').trim() ||
+    String(person?.alternate_phone ?? '').trim() ||
+    null
+  return {
+    event: String(eventId),
+    event_title: String(eventRes.data?.title ?? 'Event'),
+    registration_id: String(target.id),
+    ticket_code: target.ticket_code ? String(target.ticket_code) : '',
+    name,
+    first_name: firstName,
+    last_name: lastName,
+    email,
+    phone,
+    branch_name: branchRes.data?.name ? String(branchRes.data.name) : null,
+    team_name: teamRes.data?.name ? String(teamRes.data.name) : null,
+    participant_category: target.participant_category
+      ? String(target.participant_category)
+      : null,
+    is_self: String(target.person ?? '') === String(viewerPersonId ?? ''),
+  }
+}

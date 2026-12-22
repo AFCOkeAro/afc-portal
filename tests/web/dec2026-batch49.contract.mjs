@@ -107,8 +107,9 @@ describe('Attendee public resources, badge contact scan, feedback and live updat
       /registration_status: \{ _in: \['confirmed', 'attended', 'no_show'\] \}/,
     )
     assert.match(route, /participant_not_found/)
-    assert.match(route, /alternate_phone/)
-    assert.match(route, /is_self:/)
+    const helper = codeOf('apps/web/server/utils/event-attendee.ts')
+    assert.match(helper, /alternate_phone/)
+    assert.match(helper, /is_self:/)
     const page = codeOf('apps/web/pages/telegram/app.vue')
     assert.match(page, /submitAttendeeContact/)
     assert.match(page, /saveAttendeeContact/)
