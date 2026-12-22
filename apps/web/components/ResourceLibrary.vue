@@ -22,6 +22,7 @@ interface LibraryItem {
   id: string
   speaker: string | null
   speaker_name: string | null
+  speaker_name_override?: string | null
   session_id: string | null
   session_name: string | null
   title: string
@@ -284,6 +285,38 @@ async function updateVisibility(item: LibraryItem, visibility: string): Promise<
   }
 }
 
+const editingSpeakerId = ref<string | null>(null)
+const speakerDraft = ref('')
+const speakerSavingId = ref<string | null>(null)
+
+function startSpeakerEdit(item: LibraryItem): void {
+  actionError.value = ''
+  editingSpeakerId.value = item.id
+  speakerDraft.value = item.speaker_name_override ?? item.speaker_name ?? ''
+}
+function cancelSpeakerEdit(): void {
+  editingSpeakerId.value = null
+  speakerDraft.value = ''
+}
+async function saveSpeakerName(item: LibraryItem): Promise<void> {
+  actionError.value = ''
+  speakerSavingId.value = item.id
+  try {
+    const value = speakerDraft.value.trim()
+    await api.patch(`/api/events/resources/${item.id}`, {
+      speaker_name_override: value === '' ? null : value,
+    })
+    editingSpeakerId.value = null
+    speakerDraft.value = ''
+    await loadLibrary()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not change the speaker name'
+  } finally {
+    speakerSavingId.value = null
+  }
+}
+
 async function removeItem(id: string): Promise<void> {
   actionError.value = ''
   try {
@@ -358,7 +391,45 @@ onMounted(() => {
             item.session_name
           }}</UBadge>
           <span class="min-w-0 flex-1 truncate font-medium">{{ item.title }}</span>
-          <span v-if="item.speaker_name" class="hidden text-xs text-gray-500 sm:inline">
+          <span v-if="editingSpeakerId === item.id" class="flex items-center gap-1">
+            <UInput
+              v-model="speakerDraft"
+              size="xs"
+              maxlength="200"
+              placeholder="Speaker name"
+              aria-label="Speaker name"
+              class="w-44"
+              @keyup.enter="saveSpeakerName(item)"
+            />
+            <UButton
+              size="xs"
+              label="Save"
+              :loading="speakerSavingId === item.id"
+              @click="saveSpeakerName(item)"
+            />
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-x"
+              aria-label="Cancel speaker name edit"
+              @click="cancelSpeakerEdit"
+            />
+          </span>
+          <button
+            v-else-if="props.canManage"
+            type="button"
+            class="inline-flex max-w-48 items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+            :title="`Change speaker name for ${item.title}`"
+            @click="startSpeakerEdit(item)"
+          >
+            <span class="truncate">Speaker: {{ item.speaker_name || 'Add name' }}</span>
+            <UIcon name="i-lucide-pencil" class="size-3 shrink-0" />
+          </button>
+          <span
+            v-else-if="item.speaker_name"
+            class="hidden text-xs text-gray-500 sm:inline"
+          >
             {{ item.speaker_name }}
           </span>
           <UButton
@@ -423,7 +494,45 @@ onMounted(() => {
           <UBadge v-else color="warning" variant="subtle">{{
             visibilityLabel(item)
           }}</UBadge>
-          <span v-if="item.speaker_name" class="hidden text-xs text-gray-500 sm:inline">
+          <span v-if="editingSpeakerId === item.id" class="flex items-center gap-1">
+            <UInput
+              v-model="speakerDraft"
+              size="xs"
+              maxlength="200"
+              placeholder="Speaker name"
+              aria-label="Speaker name"
+              class="w-44"
+              @keyup.enter="saveSpeakerName(item)"
+            />
+            <UButton
+              size="xs"
+              label="Save"
+              :loading="speakerSavingId === item.id"
+              @click="saveSpeakerName(item)"
+            />
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-x"
+              aria-label="Cancel speaker name edit"
+              @click="cancelSpeakerEdit"
+            />
+          </span>
+          <button
+            v-else-if="props.canManage"
+            type="button"
+            class="inline-flex max-w-48 items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+            :title="`Change speaker name for ${item.title}`"
+            @click="startSpeakerEdit(item)"
+          >
+            <span class="truncate">Speaker: {{ item.speaker_name || 'Add name' }}</span>
+            <UIcon name="i-lucide-pencil" class="size-3 shrink-0" />
+          </button>
+          <span
+            v-else-if="item.speaker_name"
+            class="hidden text-xs text-gray-500 sm:inline"
+          >
             {{ item.speaker_name }}
           </span>
           <UButton

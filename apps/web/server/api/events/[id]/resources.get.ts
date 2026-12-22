@@ -14,6 +14,7 @@ const FIELDS = [
   'id',
   'event',
   'speaker',
+  'speaker_name_override',
   'branch',
   'zone',
   'title',
@@ -144,13 +145,21 @@ export default defineEventHandler(async (event) => {
       )
     }
     return {
-      data: visibleRows.map((row) => ({
-        ...row,
-        speaker_name: row.speaker ? (names.get(String(row.speaker)) ?? 'Unknown') : null,
-        session_name: row.session_id
-          ? (sessionNames.get(String(row.session_id)) ?? 'Session')
-          : null,
-      })),
+      data: visibleRows.map((row) => {
+        const override =
+          typeof row.speaker_name_override === 'string'
+            ? row.speaker_name_override.trim()
+            : ''
+        return {
+          ...row,
+          speaker_name:
+            override ||
+            (row.speaker ? (names.get(String(row.speaker)) ?? 'Unknown') : null),
+          session_name: row.session_id
+            ? (sessionNames.get(String(row.session_id)) ?? 'Session')
+            : null,
+        }
+      }),
     }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error

@@ -2,7 +2,9 @@ import {
   fetchBranchNames,
   getOrganiserEventAccess,
   organiserFetch,
+  organiserToken,
 } from '../../../utils/organiser'
+import { speakerDisplayNames } from '../../../utils/session-speakers'
 
 /**
  * GET /api/organiser/events/:id — one assigned event with its allowed-area
@@ -116,13 +118,40 @@ export default defineEventHandler(async (event) => {
         query: {
           filter: { event: { _eq: id } },
           fields:
-            'id,title,source_type,kind,url,file_id,status,visibility,allowed_roles,session_id,created_at',
+            'id,title,source_type,kind,url,file_id,status,visibility,allowed_roles,session_id,created_at,speaker,speaker_name_override',
           sort: '-created_at',
           limit: 200,
         },
       },
     )
-    resources = (res.data ?? []).map((row) => ({ ...row, id: String(row.id) }))
+    const resourceRows: Array<Record<string, unknown>> = (res.data ?? []).map((row) => ({
+      ...row,
+      id: String(row.id),
+    }))
+    const resourceSpeakerIds = [
+      ...new Set(
+        resourceRows
+          .map((row) => (row.speaker ? String(row.speaker) : ''))
+          .filter(Boolean),
+      ),
+    ]
+    const speakerNames = await speakerDisplayNames(
+      event,
+      await organiserToken(event),
+      resourceSpeakerIds,
+    )
+    resources = resourceRows.map((row) => {
+      const override =
+        typeof row.speaker_name_override === 'string'
+          ? row.speaker_name_override.trim()
+          : ''
+      return {
+        ...row,
+        speaker_name:
+          override ||
+          (row.speaker ? (speakerNames.get(String(row.speaker)) ?? 'Speaker') : null),
+      }
+    })
   }
 
   let sessions: Array<Record<string, unknown>> | null = null

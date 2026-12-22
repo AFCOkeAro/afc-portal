@@ -83,6 +83,50 @@ export default defineEventHandler(async (event) => {
     patch.visibility = nextVisibility
     patch.allowed_roles = nextRoles
   }
+  if (body.speaker !== undefined) {
+    const speaker =
+      body.speaker === null || body.speaker === '' ? null : String(body.speaker).trim()
+    if (speaker) {
+      const speakerRow = await organiserFetch<{
+        data: { event?: string | null } | null
+      }>(event, `/items/event_speakers/${encodeURIComponent(speaker)}`, {
+        query: { fields: 'event' },
+      }).catch(() => null)
+      if (!speakerRow?.data || String(speakerRow.data.event ?? '') !== id) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: 'That speaker is not booked on this event',
+          data: { code: 'validation_error', fields: { speaker: 'Not on this event' } },
+        })
+      }
+    }
+    patch.speaker = speaker
+  }
+  if (body.speaker_name_override !== undefined) {
+    const raw = body.speaker_name_override
+    if (raw !== null && typeof raw !== 'string') {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Speaker name must be text',
+        data: {
+          code: 'validation_error',
+          fields: { speaker_name_override: 'Invalid name' },
+        },
+      })
+    }
+    const value = raw === null ? '' : String(raw).trim()
+    if (value.length > 200) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Speaker name must be 200 characters or fewer',
+        data: {
+          code: 'validation_error',
+          fields: { speaker_name_override: 'Too long' },
+        },
+      })
+    }
+    patch.speaker_name_override = value || null
+  }
   if (Object.keys(patch).length === 0) {
     throw createError({
       statusCode: 400,
