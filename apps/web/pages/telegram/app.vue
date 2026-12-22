@@ -504,7 +504,6 @@ async function submitBadgeScan(
       }
       if (
         preview &&
-        !preview.already &&
         (preview.accommodation_needed === null ||
           preview.accommodation_needed === undefined)
       ) {

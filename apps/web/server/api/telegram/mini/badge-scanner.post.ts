@@ -367,13 +367,29 @@ export default defineEventHandler(async (event) => {
   }
   const providedAccommodation =
     typeof form.accommodation_needed === 'boolean' ? form.accommodation_needed : null
-  const storedAccommodation =
+  let storedAccommodation =
     typeof row.accommodation_needed === 'boolean' ? row.accommodation_needed : null
-  const effectiveAccommodation =
+  let effectiveAccommodation =
     row.registration_status === 'attended'
       ? storedAccommodation
       : (providedAccommodation ?? storedAccommodation)
   if (row.registration_status === 'attended') {
+    // Legacy check-ins may have no recorded accommodation answer yet. Allow
+    // the first explicit Yes/No answer to fill that blank without overriding
+    // a previously stored true/false choice.
+    if (storedAccommodation === null && providedAccommodation !== null) {
+      try {
+        await directusFetch(event, `/items/event_registrations/${row.id}`, {
+          method: 'PATCH',
+          accessToken: token,
+          body: { accommodation_needed: providedAccommodation },
+        })
+        storedAccommodation = providedAccommodation
+        effectiveAccommodation = providedAccommodation
+      } catch {
+        // Keep the check-in result; the desk can still set accommodation.
+      }
+    }
     const scannedAt = new Date().toISOString()
     const session = await recordSession(row)
     const badgePrint = await queueTelegramBadgePrint(
@@ -388,7 +404,7 @@ export default defineEventHandler(async (event) => {
     await log('already_checked_in', row, {
       checked_in_at: row.checked_in_at ?? null,
       session,
-      accommodation_needed: storedAccommodation,
+      accommodation_needed: effectiveAccommodation,
       badge_print: badgePrint,
     })
     const room =
@@ -408,7 +424,7 @@ export default defineEventHandler(async (event) => {
         checked_in_at: row.checked_in_at ?? null,
         scanned_at: scannedAt,
         scanned_by_name: scannedByName,
-        accommodation_needed: storedAccommodation,
+        accommodation_needed: effectiveAccommodation,
         room,
         badge_print: badgePrint,
         session,
