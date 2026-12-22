@@ -45,7 +45,7 @@ describe('Custom positional roles and coaching module', () => {
       'services/directus/schema/migrations/rollback/20261222_0252_custom_position_roles.down.sql',
     )
     assert.match(down, /DROP TABLE IF EXISTS position_module_roles/)
-    assert.match(down, /DROP TRIGGER IF EXISTS youth_officers_role_catalog_check/)
+    assert.match(down, /CREATE OR REPLACE FUNCTION youth_officers_validate_role/)
     assert.match(down, /youth_head/)
   })
 
