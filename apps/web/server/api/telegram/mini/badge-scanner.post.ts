@@ -7,6 +7,7 @@ import { canAccessPrivateEvent } from '../../../utils/event-access'
 import { recordEventSessionAttendance } from '../../../utils/event-session-attendance'
 import { resolveCheckIn } from '../../../utils/event-registration-completion'
 import { logEventScan } from '../../../utils/event-scan-log'
+import { roomForRegistration } from '../../../utils/accommodation'
 import { throwStoreUnavailable } from '../../../utils/portal'
 import {
   resolveTelegramMiniAccess,
@@ -20,6 +21,8 @@ const scanSchema = z
     registration_id: z.string().uuid().optional(),
     name: z.string().trim().max(160).optional(),
     session_id: z.string().uuid().optional(),
+    accommodation_needed: z.boolean().optional(),
+    preview: z.boolean().optional(),
   })
   .refine(
     (value) =>
@@ -30,7 +33,7 @@ const scanSchema = z
   )
 
 const REGISTRATION_FIELDS =
-  'id,event,person,registrant_first_name,registrant_last_name,ticket_code,registration_status,checked_in_at,branch,team'
+  'id,event,person,registrant_first_name,registrant_last_name,ticket_code,registration_status,checked_in_at,branch,team,participant_category,accommodation_needed'
 
 interface EventRow {
   id: string
@@ -39,6 +42,7 @@ interface EventRow {
   status?: string | null
   is_private?: unknown
   private_roles?: unknown
+  is_residential?: boolean | null
 }
 
 interface RegistrationRow {
@@ -51,6 +55,16 @@ interface RegistrationRow {
   checked_in_at?: string | null
   branch?: string | null
   team?: string | null
+  participant_category?: string | null
+  accommodation_needed?: boolean | null
+}
+
+interface BadgePrintOutcome {
+  queued: boolean
+  duplicate: boolean
+  status: string | null
+  held_for_room: boolean
+  error?: string
 }
 
 function attendeeNameOf(row: RegistrationRow | undefined): string {
@@ -101,7 +115,9 @@ export default defineEventHandler(async (event) => {
     `/items/events/${form.event}`,
     {
       accessToken: token,
-      query: { fields: 'id,title,branch,status,is_private,private_roles' },
+      query: {
+        fields: 'id,title,branch,status,is_private,private_roles,is_residential',
+      },
     },
   )
     .then((res) => res.data)
@@ -303,7 +319,7 @@ export default defineEventHandler(async (event) => {
         name: form.name,
       })
   if (resolution.kind === 'not_found') {
-    await log('not_found', undefined)
+    if (!form.preview) await log('not_found', undefined)
     throw createError({
       statusCode: 404,
       statusMessage: 'No registration matches that badge for this event',
@@ -311,7 +327,7 @@ export default defineEventHandler(async (event) => {
     })
   }
   if (resolution.kind === 'ambiguous') {
-    await log('ambiguous', undefined, { count: resolution.count })
+    if (!form.preview) await log('ambiguous', undefined, { count: resolution.count })
     throw createError({
       statusCode: 409,
       statusMessage: `${resolution.count} registrations match that name — scan the badge QR or refine the name`,
@@ -320,6 +336,26 @@ export default defineEventHandler(async (event) => {
   }
   const row = resolution.row as RegistrationRow
   const attendeeName = attendeeNameOf(row)
+  if (form.preview) {
+    return {
+      data: {
+        event: form.event,
+        event_title: String(eventRow.title ?? 'Event'),
+        registration: String(row.id),
+        person: row.person ?? null,
+        attendee_name: attendeeName,
+        ticket_code: row.ticket_code ?? form.ticket_code ?? null,
+        registration_status: row.registration_status ?? 'pending',
+        already: row.registration_status === 'attended',
+        cancelled: row.registration_status === 'cancelled',
+        checked_in_at: row.checked_in_at ?? null,
+        accommodation_needed:
+          typeof row.accommodation_needed === 'boolean' ? row.accommodation_needed : null,
+        is_residential: eventRow.is_residential === true,
+        preview: true,
+      },
+    }
+  }
   if (row.registration_status === 'cancelled') {
     await log('cancelled', row)
     throw createError({
@@ -329,13 +365,36 @@ export default defineEventHandler(async (event) => {
       data: { code: 'checkin_cancelled' },
     })
   }
+  const providedAccommodation =
+    typeof form.accommodation_needed === 'boolean' ? form.accommodation_needed : null
+  const storedAccommodation =
+    typeof row.accommodation_needed === 'boolean' ? row.accommodation_needed : null
+  const effectiveAccommodation =
+    row.registration_status === 'attended'
+      ? storedAccommodation
+      : (providedAccommodation ?? storedAccommodation)
   if (row.registration_status === 'attended') {
     const scannedAt = new Date().toISOString()
     const session = await recordSession(row)
+    const badgePrint = await queueTelegramBadgePrint(
+      event,
+      token,
+      form.event,
+      eventRow,
+      row,
+      scannedBy,
+      effectiveAccommodation,
+    )
     await log('already_checked_in', row, {
       checked_in_at: row.checked_in_at ?? null,
       session,
+      accommodation_needed: storedAccommodation,
+      badge_print: badgePrint,
     })
+    const room =
+      storedAccommodation === true
+        ? await roomForRegistration(event, String(row.id))
+        : null
     return {
       data: {
         event: form.event,
@@ -349,6 +408,9 @@ export default defineEventHandler(async (event) => {
         checked_in_at: row.checked_in_at ?? null,
         scanned_at: scannedAt,
         scanned_by_name: scannedByName,
+        accommodation_needed: storedAccommodation,
+        room,
+        badge_print: badgePrint,
         session,
       },
     }
@@ -364,6 +426,9 @@ export default defineEventHandler(async (event) => {
         check_in_method: 'staff',
         check_in_device: null,
         checked_in_by: scannedBy,
+        ...(providedAccommodation !== null
+          ? { accommodation_needed: providedAccommodation }
+          : {}),
       },
     })
   } catch (error) {
@@ -371,7 +436,25 @@ export default defineEventHandler(async (event) => {
     throwStoreUnavailable(error, 'event_store', '0021')
   }
   const session = await recordSession(row)
-  await log('checked_in', row, { checked_in_at: checkedInAt, session })
+  const room =
+    effectiveAccommodation === true
+      ? await roomForRegistration(event, String(row.id))
+      : null
+  const badgePrint = await queueTelegramBadgePrint(
+    event,
+    token,
+    form.event,
+    eventRow,
+    row,
+    scannedBy,
+    effectiveAccommodation,
+  )
+  await log('checked_in', row, {
+    checked_in_at: checkedInAt,
+    session,
+    accommodation_needed: effectiveAccommodation,
+    badge_print: badgePrint,
+  })
   return {
     data: {
       event: form.event,
@@ -385,7 +468,131 @@ export default defineEventHandler(async (event) => {
       checked_in_at: checkedInAt,
       scanned_at: checkedInAt,
       scanned_by_name: scannedByName,
+      accommodation_needed: effectiveAccommodation,
+      room,
+      badge_print: badgePrint,
       session,
     },
   }
 })
+
+async function queueTelegramBadgePrint(
+  event: Parameters<typeof directusFetch>[0],
+  token: string,
+  eventId: string,
+  eventRow: EventRow,
+  row: RegistrationRow,
+  requestedBy: string | null,
+  accommodationNeeded: boolean | null,
+): Promise<BadgePrintOutcome> {
+  try {
+    const ticketCode = String(row.ticket_code ?? '').trim()
+    if (!ticketCode) {
+      return {
+        queued: false,
+        duplicate: false,
+        status: null,
+        held_for_room: false,
+        error: 'ticket_missing',
+      }
+    }
+    const existing = await directusFetch<{
+      data: Array<{ id: string; status: string }>
+    }>(event, '/items/event_print_jobs', {
+      accessToken: token,
+      query: {
+        filter: { event: { _eq: eventId }, registration: { _eq: String(row.id) } },
+        fields: 'id,status',
+        sort: '-created_at',
+        limit: 5,
+      },
+    }).catch(() => ({ data: [] as Array<{ id: string; status: string }> }))
+    const active = (existing.data ?? []).find((job) =>
+      ['queued', 'printing', 'printed'].includes(String(job.status)),
+    )
+    if (active) {
+      return {
+        queued: false,
+        duplicate: true,
+        status: String(active.status),
+        held_for_room: false,
+      }
+    }
+    let branchName: string | null = null
+    let teamName: string | null = null
+    if (row.branch) {
+      const branch = await directusFetch<{ data: Array<{ name?: string }> }>(
+        event,
+        '/items/branches',
+        {
+          accessToken: token,
+          query: {
+            filter: { id: { _eq: String(row.branch) } },
+            fields: 'name',
+            limit: 1,
+          },
+        },
+      ).catch(() => ({ data: [] }))
+      branchName = branch.data?.[0]?.name ?? null
+    }
+    if (row.team) {
+      const team = await directusFetch<{ data: Array<{ name?: string }> }>(
+        event,
+        '/items/event_teams',
+        {
+          accessToken: token,
+          query: {
+            filter: { id: { _eq: String(row.team) } },
+            fields: 'name',
+            limit: 1,
+          },
+        },
+      ).catch(() => ({ data: [] }))
+      teamName = team.data?.[0]?.name ?? null
+    }
+    const room = await roomForRegistration(event, String(row.id))
+    const now = new Date().toISOString()
+    const created = await directusFetch<{
+      data: { id: string; status: string }
+    }>(event, '/items/event_print_jobs', {
+      method: 'POST',
+      accessToken: token,
+      body: {
+        event: eventId,
+        registration: String(row.id),
+        ticket_code: ticketCode,
+        participant_name: attendeeNameOf(row),
+        event_name: String(eventRow.title ?? 'Event'),
+        branch_name: branchName,
+        team_name: teamName,
+        room_code: room?.room_code ?? null,
+        room_name: room?.name ?? null,
+        category_name: row.participant_category ?? null,
+        label_size: '60x40',
+        template: 'badge_qr_name',
+        status: 'queued',
+        is_reprint: false,
+        attempts: 0,
+        last_error: null,
+        source: 'staff',
+        requested_by: requestedBy,
+        created_at: now,
+        updated_at: now,
+      },
+    })
+    return {
+      queued: true,
+      duplicate: false,
+      status: String(created.data?.status ?? 'queued'),
+      held_for_room: accommodationNeeded === true && !room,
+    }
+  } catch {
+    return {
+      queued: false,
+      duplicate: false,
+      status: null,
+      held_for_room: false,
+      error: 'print_queue_failed',
+    }
+  }
+}
