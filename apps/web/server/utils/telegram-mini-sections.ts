@@ -224,6 +224,12 @@ const YOUTH_MODULE_LINKS: ReadonlyArray<{
     icon: 'i-lucide-briefcase',
   },
   {
+    key: 'campus_coaching',
+    label: 'Coaching',
+    to: '/youth/trackers/coaching',
+    icon: 'i-lucide-graduation-cap',
+  },
+  {
     key: 'campus_students',
     label: 'Campus Students',
     to: '/campus/students',

@@ -2,7 +2,7 @@ import { requireArea } from '../../utils/admin-guard'
 import { directusAdminToken } from '../../utils/directus-admin'
 import {
   loadPositionModuleConfig,
-  POSITION_ROLE_CATALOG,
+  loadPositionRoleCatalog,
   positionModulesFor,
   type PositionScopeKind,
 } from '../../utils/position-modules'
@@ -17,12 +17,15 @@ const SCOPE_LABELS: Record<PositionScopeKind, string> = {
 export default defineEventHandler(async (event) => {
   await requireArea(event)
   const token = await directusAdminToken(event)
-  const config = await loadPositionModuleConfig(event, token)
+  const [config, roleCatalog] = await Promise.all([
+    loadPositionModuleConfig(event, token),
+    loadPositionRoleCatalog(event, token),
+  ])
   const scopes = (['youth', 'department', 'group'] as PositionScopeKind[]).map(
     (kind) => ({
       kind,
       label: SCOPE_LABELS[kind],
-      roles: POSITION_ROLE_CATALOG[kind],
+      roles: roleCatalog[kind],
       modules: positionModulesFor(kind).map((module) => ({
         key: module.key,
         label: module.label,

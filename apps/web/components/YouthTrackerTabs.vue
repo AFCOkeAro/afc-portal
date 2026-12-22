@@ -9,6 +9,7 @@ const candidateTabs = [
   { label: 'Exams (WAEC/UTME)', to: '/youth/trackers/exams' },
   { label: 'School Leavers', to: '/youth/trackers/school-leavers' },
   { label: 'POCs', to: '/youth/trackers/pocs' },
+  { label: 'Coaching', to: '/youth/trackers/coaching' },
 ]
 const higherTabs = [
   { label: 'Undergraduate', to: '/youth/trackers/undergraduate' },

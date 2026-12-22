@@ -67,6 +67,7 @@ const LEGACY_USELECT_ALLOWLIST = [
   'apps/web/pages/youth/careers.vue',
   'apps/web/pages/youth/monthly-reports.vue',
   'apps/web/pages/youth/trackers/checklists.vue',
+  'apps/web/pages/youth/trackers/coaching.vue',
   'apps/web/pages/youth/trackers/corps-member.vue',
   'apps/web/pages/youth/trackers/graduates.vue',
   'apps/web/pages/youth/trackers/officers.vue',

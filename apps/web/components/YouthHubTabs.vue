@@ -122,6 +122,7 @@ const CANDIDATE_PATHS = [
   '/youth/trackers/secondary',
   '/youth/trackers/exams',
   '/youth/trackers/school-leavers',
+  '/youth/trackers/coaching',
   '/youth/trackers/pocs',
   '/youth/trackers/admissions',
   '/youth/trackers/checklists',

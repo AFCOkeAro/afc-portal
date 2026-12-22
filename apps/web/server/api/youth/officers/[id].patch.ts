@@ -1,10 +1,5 @@
 import { z } from 'zod'
-import {
-  YOUTH_OFFICER_ROLES,
-  YOUTH_OFFICER_SCOPE_ROLES,
-  YOUTH_OFFICER_SCOPES,
-  YOUTH_OFFICER_STATUSES,
-} from '@afc/shared'
+import { YOUTH_OFFICER_SCOPES, YOUTH_OFFICER_STATUSES } from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
 import { getPortalScope, requireCan, throwValidation } from '../../../utils/portal'
 import {
@@ -14,11 +9,12 @@ import {
   officerPerson,
   officerToken,
   resolveOfficerPlacement,
+  youthOfficerRoleAllowed,
 } from '../../../utils/youth-officers'
 
 const schema = z.object({
   person: z.string().uuid().optional(),
-  role: z.enum(YOUTH_OFFICER_ROLES).optional(),
+  role: z.string().trim().min(1).max(80).optional(),
   scope_level: z.enum(YOUTH_OFFICER_SCOPES).optional(),
   area: z.string().uuid().nullish(),
   zone: z.string().uuid().nullish(),
@@ -51,11 +47,7 @@ export default defineEventHandler(async (event) => {
   const nextRole = form.role ?? String(existing.role)
   const nextScope = form.scope_level ?? String(existing.scope_level)
   const nextIsZone = form.is_zone_officer ?? existing.is_zone_officer === true
-  if (
-    !YOUTH_OFFICER_SCOPE_ROLES[
-      nextScope as keyof typeof YOUTH_OFFICER_SCOPE_ROLES
-    ]?.includes(nextRole as never)
-  ) {
+  if (!(await youthOfficerRoleAllowed(event, nextScope, nextRole))) {
     throw createError({
       statusCode: 422,
       statusMessage: `That role is not used at ${nextScope} level`,

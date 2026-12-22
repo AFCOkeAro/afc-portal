@@ -173,7 +173,7 @@ async function saveMark() {
       description="Mark attendance per class occurrence. Re-marking the same student for the same session and date updates the row — never a duplicate (US-C2)."
     />
     <YouthHubTabs />
-    <YouthTrackerTabs active="/youth/trackers/school-leavers" />
+    <YouthTrackerTabs active="/youth/trackers/coaching" />
 
     <PermissionGate :collection="COLLECTIONS.coachingClassAttendance" action="create">
       <UCard class="mt-4">
