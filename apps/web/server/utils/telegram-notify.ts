@@ -777,11 +777,17 @@ export async function notifySpeakerRegistration(
     sex: string
     email: string
     phone: string
+    registrationRole?: 'speaker' | 'guest'
+    guestName?: string | null
   },
 ): Promise<number> {
+  const roleLabel = input.registrationRole === 'guest' ? 'Guest / Assistant' : 'Speaker'
   const lines = [
     `Event: ${input.eventTitle}`,
-    `Speaker: ${input.speakerName}`,
+    `${roleLabel}: ${input.speakerName}`,
+    ...(input.guestName && input.registrationRole !== 'guest'
+      ? [`Guest / Assistant: ${input.guestName}`]
+      : []),
     `Sex: ${input.sex === 'male' ? 'Male' : 'Female'}`,
     `Phone: ${input.phone}`,
     `Email: ${input.email}`,

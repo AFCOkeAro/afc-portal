@@ -2847,7 +2847,7 @@ const attendanceBreakdown = computed<AttendanceBreakdownRow[]>(() => {
     if (registration.registration_status !== 'attended') continue
     const category = registration.participant_category ?? 'participant'
     let label = 'Unspecified'
-    if (category === 'speaker' || category === 'volunteer') {
+    if (category === 'speaker' || category === 'volunteer' || category === 'guest') {
       label = 'Facilitator'
     } else if (category === 'senior_friend' || registration.age_group === 'adult') {
       label = 'Adult (Senior Friends)'

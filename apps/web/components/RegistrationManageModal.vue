@@ -32,6 +32,7 @@ const NEXT_STATUS: Record<string, string[]> = {
 const PARTICIPANT_OPTIONS = [
   { label: 'Participant', value: 'participant' },
   { label: 'Speaker', value: 'speaker' },
+  { label: 'Guest / Assistant', value: 'guest' },
   { label: 'Senior friend', value: 'senior_friend' },
   { label: 'Volunteer', value: 'volunteer' },
 ]

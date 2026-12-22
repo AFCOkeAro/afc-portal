@@ -470,6 +470,7 @@ export type RegistrationStatus =
 export const PARTICIPANT_CATEGORIES = [
   'participant',
   'speaker',
+  'guest',
   'senior_friend',
   'volunteer',
 ] as const
@@ -479,6 +480,7 @@ export type ParticipantCategory = (typeof PARTICIPANT_CATEGORIES)[number]
 export const PARTICIPANT_CATEGORY_LABELS: Record<ParticipantCategory, string> = {
   participant: 'Participant',
   speaker: 'Speaker',
+  guest: 'Guest / Assistant',
   senior_friend: 'Senior friend',
   volunteer: 'Volunteer',
 }

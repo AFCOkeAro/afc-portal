@@ -62,6 +62,7 @@ export const ROOM_AGE_GROUPS = ['child', 'teen', 'youth', 'adult', 'mixed'] as c
 export const ROOM_REGISTRATION_TYPES = [
   'participant',
   'speaker',
+  'guest',
   'senior_friend',
   'volunteer',
 ] as const

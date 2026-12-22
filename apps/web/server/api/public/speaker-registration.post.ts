@@ -51,13 +51,15 @@ function splitName(full: string): { first: string; last: string } {
 }
 
 /**
- * POST /api/public/speaker-registration — private speaker sign-up.
+ * POST /api/public/speaker-registration — private speaker/guest sign-up.
  *
- * A speaker is not a member: this route never writes `people` and never asks
- * for the membership form. It writes one event_registrations row with
- * `person = NULL` and `source = 'speaker'` (so the speaker appears on the
- * roster and receives a ticket), then one event_speakers row carrying the
- * contact facts and the pending status the programme team moves to booked.
+ * A speaker or guest is not a member: this route never writes `people` and
+ * never asks for the membership form. A speaker writes one event_registrations
+ * row with `person = NULL` and `source = 'speaker'`, then one event_speakers
+ * row carrying the contact facts and the pending status the programme team
+ * moves to booked. A guest/assistant writes only an event_registrations row
+ * with participant_category `guest` and source `speaker_guest`; a speaker may
+ * also add one companion guest/assistant in the same submit.
  *
  * The link token is verified against the event id before any write. The body
  * is projected onto an explicit allowlist; no other field can be set.
@@ -76,14 +78,38 @@ export default defineEventHandler(async (event) => {
   // WhatsApp ticket opt-in (unchecked by default): the same explicit-consent
   // rule as ordinary registrations — no box, no message.
   const consentWhatsapp = body?.consent_whatsapp === true
+  const registrationRoleRaw = String(body?.registration_role ?? 'speaker')
+    .trim()
+    .toLowerCase()
+  const withGuest = registrationRoleRaw === 'speaker' && body?.with_guest === true
+  const guestName = withGuest ? String(body?.guest_name ?? '').trim() : ''
+  const guestSex = withGuest ? String(body?.guest_sex ?? '').trim() : ''
+  const guestEmail = withGuest
+    ? String(body?.guest_email ?? '')
+        .trim()
+        .toLowerCase()
+    : ''
+  const guestPhone = withGuest
+    ? normalizePhoneE164(String(body?.guest_phone ?? ''))
+    : null
+  const guestConsentWhatsapp = withGuest && body?.guest_consent_whatsapp === true
 
   if (!key || (!UUID.test(key) && !SLUG.test(key))) {
     throw createError({ statusCode: 400, statusMessage: 'A valid event is required' })
   }
+  if (registrationRoleRaw !== 'speaker' && registrationRoleRaw !== 'guest') {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Select speaker or guest',
+      data: { code: 'invalid_registration_role' },
+    })
+  }
+  const registrationRole = registrationRoleRaw
+  const primaryRoleLabel = registrationRole === 'guest' ? 'guest / assistant' : 'speaker'
   if (name.length < 2 || name.length > 200) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'Enter your full name',
+      statusMessage: `Enter the ${primaryRoleLabel} full name`,
       data: { code: 'invalid_name' },
     })
   }
@@ -107,6 +133,36 @@ export default defineEventHandler(async (event) => {
       statusMessage: 'Enter a valid email address',
       data: { code: 'invalid_email' },
     })
+  }
+  if (withGuest) {
+    if (guestName.length < 2 || guestName.length > 200) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Enter the guest or assistant full name',
+        data: { code: 'invalid_guest_name' },
+      })
+    }
+    if (guestSex !== 'male' && guestSex !== 'female') {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Select the guest or assistant sex',
+        data: { code: 'invalid_guest_sex' },
+      })
+    }
+    if (!guestPhone) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Enter a valid guest or assistant phone number',
+        data: { code: 'invalid_guest_phone' },
+      })
+    }
+    if (!EMAIL.test(guestEmail) || guestEmail.length > 200) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Enter a valid guest or assistant email address',
+        data: { code: 'invalid_guest_email' },
+      })
+    }
   }
 
   const limit = checkPublicRateLimit(
@@ -172,51 +228,58 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  // One registration per contact per event. A repeat submit returns the
-  // existing row instead of creating a second speaker or a second ticket.
-  const existing = await directusFetch<{
-    data: Array<{ id: string; ticket_code: string | null }>
-  }>(event, '/items/event_registrations', {
-    accessToken: serverToken,
-    query: {
-      filter: {
-        event: { _eq: row.id },
-        source: { _eq: 'speaker' },
-        _or: [{ email: { _eq: email } }, { phone: { _eq: phone } }],
-      },
-      limit: 1,
-      fields: 'id,ticket_code',
-    },
-  })
-  if (existing.data?.[0]) {
+  // One registration per contact per role per event. A repeat submit returns
+  // the existing row instead of creating a second speaker/guest or ticket.
+  const registrationSource = registrationRole === 'guest' ? 'speaker_guest' : 'speaker'
+  const existing = await findExistingSpeakerRegistration(
+    event,
+    serverToken,
+    row.id,
+    registrationSource,
+    email,
+    phone,
+  )
+  if (existing) {
     return {
       data: {
         registered: true,
         already_registered: true,
-        ticket_code: existing.data[0].ticket_code,
+        registration_role: registrationRole,
+        ticket_code: existing.ticket_code,
+        guest: null,
         whatsapp: null,
       },
     }
   }
 
   const names = splitName(name)
+  const baseRegistration = {
+    event: row.id,
+    person: null,
+    registrant_first_name: names.first,
+    registrant_last_name: names.last,
+    email,
+    phone,
+    branch: row.branch ?? null,
+    registration_status: 'confirmed',
+  }
   const created = await directusFetch<{
     data: { id: string; ticket_code: string | null }
   }>(event, '/items/event_registrations', {
     method: 'POST',
     accessToken: serverToken,
-    body: {
-      event: row.id,
-      person: null,
-      registrant_first_name: names.first,
-      registrant_last_name: names.last,
-      email,
-      phone,
-      branch: row.branch ?? null,
-      registration_status: 'confirmed',
-      participant_category: 'speaker',
-      source: 'speaker',
-    },
+    body:
+      registrationRole === 'guest'
+        ? {
+            ...baseRegistration,
+            participant_category: 'guest',
+            source: 'speaker_guest',
+          }
+        : {
+            ...baseRegistration,
+            participant_category: 'speaker',
+            source: 'speaker',
+          },
   })
 
   let zone: string | null = null
@@ -232,22 +295,78 @@ export default defineEventHandler(async (event) => {
     zone = branches.data?.[0]?.zone ?? null
   }
 
-  await directusFetch(event, '/items/event_speakers', {
-    method: 'POST',
-    accessToken: serverToken,
-    body: {
-      event: row.id,
-      branch: row.branch ?? null,
-      zone,
-      person: null,
-      external_name: name,
-      email,
-      phone,
-      sex,
-      status: 'pending',
-      registration: created.data.id,
-    },
-  })
+  if (registrationRole === 'speaker') {
+    await directusFetch(event, '/items/event_speakers', {
+      method: 'POST',
+      accessToken: serverToken,
+      body: {
+        event: row.id,
+        branch: row.branch ?? null,
+        zone,
+        person: null,
+        external_name: name,
+        email,
+        phone,
+        sex,
+        status: 'pending',
+        registration: created.data.id,
+      },
+    })
+  }
+
+  let guest: {
+    id: string
+    name: string
+    ticket_code: string | null
+    already_registered: boolean
+    whatsapp: { outcome: string; reason: string | null } | null
+  } | null = null
+  if (withGuest) {
+    const existingGuest = await findExistingSpeakerRegistration(
+      event,
+      serverToken,
+      row.id,
+      'speaker_guest',
+      guestEmail,
+      guestPhone ?? '',
+    )
+    if (existingGuest) {
+      guest = {
+        id: existingGuest.id,
+        name: guestName,
+        ticket_code: existingGuest.ticket_code,
+        already_registered: true,
+        whatsapp: null,
+      }
+    } else {
+      const guestNames = splitName(guestName)
+      const guestCreated = await directusFetch<{
+        data: { id: string; ticket_code: string | null }
+      }>(event, '/items/event_registrations', {
+        method: 'POST',
+        accessToken: serverToken,
+        body: {
+          event: row.id,
+          person: null,
+          registrant_first_name: guestNames.first,
+          registrant_last_name: guestNames.last,
+          email: guestEmail,
+          phone: guestPhone,
+          branch: row.branch ?? null,
+          registration_status: 'confirmed',
+          participant_category: 'guest',
+          source: 'speaker_guest',
+        },
+      })
+      guest = {
+        id: guestCreated.data.id,
+        name: guestName,
+        ticket_code: guestCreated.data.ticket_code,
+        already_registered: false,
+        whatsapp: null,
+      }
+    }
+  }
 
   // Best-effort notification to the programme team / branch leadership.
   // A Telegram or email failure must never block or roll back a registration.
@@ -259,80 +378,148 @@ export default defineEventHandler(async (event) => {
     sex,
     email,
     phone,
+    registrationRole,
+    guestName: guest?.name ?? null,
   }).catch(() => 0)
 
-  // WhatsApp ticket leg (opt-in only): the same approved-template seam as
-  // ordinary registrations — same gates (template approval, consent,
-  // opt-out, rate limit), same history logging, best-effort and never a
-  // 500 over a good registration. Speakers are not team members, so the
-  // event title fills the team slot and the leg is never held for a team.
-  let whatsapp: { outcome: string; reason: string | null } | null = null
-  if (consentWhatsapp) {
-    try {
-      const wrote = await writeSpeakerWhatsappConsent(event, serverToken, phone)
-      const personConsent = wrote
-        ? await readSpeakerWhatsappConsent(event, serverToken, phone)
-        : null
-      const recipient = resolveTicketWhatsappRecipient({ phone }, personConsent)
-      const whatsappEnv = resolveWhatsappEnv(useRuntimeConfig(event))
-      const templateRef = await readSpeakerTicketWhatsappTemplate(event, serverToken)
-      const ticketCode = String(created.data.ticket_code ?? '').trim()
-      const qrMediaId =
-        whatsappEnv && ticketCode
-          ? await uploadTicketQrMedia(
-              whatsappEnv,
-              ticketQrPng(ticketCode, 16),
-              ticketCode,
-            ).catch(() => null)
-          : null
-      const confirmation = {
-        registrationId: created.data.id,
-        registrantFirstName: names.first,
-        eventTitle: row.title,
-        eventStartAt: row.start_at,
-        eventEndAt: row.end_at,
-        eventLocation: row.location,
-        eventAddress: row.address ?? null,
-        ticketCode: created.data.ticket_code,
-        registrationStatus: 'confirmed' as const,
-        ageGroup: 'adult',
-        guardianName: null,
-      }
-      const sent = await sendTicketWhatsappHook({
-        event,
-        registrationId: created.data.id,
-        confirmation,
-        recipient,
-        template: templateRef ?? { approvalStatus: null, providerTemplateId: null },
-        qrLink: whatsappEnv ? ticketQrLink(whatsappEnv.publicBaseUrl, ticketCode) : null,
-        qrMediaId,
-        teamName: row.title,
-        requireTeam: false,
-        seam: whatsappEnv
-          ? makeLiveSpeakerTicketSeam(whatsappEnv, created.data.id)
-          : undefined,
-        log: (line) => console.info(line),
-        logComms: whatsappEnv
-          ? { serverToken, messageRef: TICKET_WHATSAPP_TEMPLATE_KEY, eventId: row.id }
-          : undefined,
-        serverToken: whatsappEnv ? serverToken : undefined,
-      })
-      whatsapp = { outcome: sent.outcome, reason: sent.reason }
-    } catch {
-      // A WhatsApp failure is a logged outcome, never a registration failure.
-      if (!whatsapp) whatsapp = { outcome: 'failed', reason: 'whatsapp_failed' }
-    }
+  const whatsapp = await sendSpeakerTicketWhatsapp(
+    event,
+    serverToken,
+    row,
+    created.data,
+    { firstName: names.first, phone, consentWhatsapp },
+  )
+  if (guest && !guest.already_registered) {
+    guest.whatsapp = await sendSpeakerTicketWhatsapp(
+      event,
+      serverToken,
+      row,
+      { id: guest.id, ticket_code: guest.ticket_code },
+      {
+        firstName: splitName(guest.name).first,
+        phone: guestPhone ?? '',
+        consentWhatsapp: guestConsentWhatsapp,
+      },
+    )
   }
 
   return {
     data: {
       registered: true,
       already_registered: false,
+      registration_role: registrationRole,
       ticket_code: created.data.ticket_code,
       whatsapp,
+      guest: guest
+        ? {
+            name: guest.name,
+            ticket_code: guest.ticket_code,
+            already_registered: guest.already_registered,
+            whatsapp: guest.whatsapp,
+          }
+        : null,
     },
   }
 })
+
+async function findExistingSpeakerRegistration(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  eventId: string,
+  source: string,
+  email: string,
+  phone: string,
+): Promise<{ id: string; ticket_code: string | null } | null> {
+  const response = await directusFetch<{
+    data: Array<{ id: string; ticket_code: string | null }>
+  }>(event, '/items/event_registrations', {
+    accessToken: serverToken,
+    query: {
+      filter: {
+        event: { _eq: eventId },
+        source: { _eq: source },
+        _or: [{ email: { _eq: email } }, { phone: { _eq: phone } }],
+      },
+      limit: 1,
+      fields: 'id,ticket_code',
+    },
+  })
+  return response.data?.[0] ?? null
+}
+
+async function sendSpeakerTicketWhatsapp(
+  event: Parameters<typeof directusFetch>[0],
+  serverToken: string,
+  eventRow: EventRow,
+  registration: { id: string; ticket_code: string | null },
+  contact: { firstName: string; phone: string; consentWhatsapp: boolean },
+): Promise<{ outcome: string; reason: string | null } | null> {
+  if (!contact.consentWhatsapp) return null
+  // WhatsApp ticket leg (opt-in only): the same approved-template seam as
+  // ordinary registrations — same gates (template approval, consent,
+  // opt-out, rate limit), same history logging, best-effort and never a
+  // 500 over a good registration. Speakers/guests are not team members, so
+  // the event title fills the team slot and the leg is never held for a team.
+  let whatsapp: { outcome: string; reason: string | null } | null = null
+  try {
+    const wrote = await writeSpeakerWhatsappConsent(event, serverToken, contact.phone)
+    const personConsent = wrote
+      ? await readSpeakerWhatsappConsent(event, serverToken, contact.phone)
+      : null
+    const recipient = resolveTicketWhatsappRecipient(
+      { phone: contact.phone },
+      personConsent,
+    )
+    const whatsappEnv = resolveWhatsappEnv(useRuntimeConfig(event))
+    const templateRef = await readSpeakerTicketWhatsappTemplate(event, serverToken)
+    const ticketCode = String(registration.ticket_code ?? '').trim()
+    const qrMediaId =
+      whatsappEnv && ticketCode
+        ? await uploadTicketQrMedia(
+            whatsappEnv,
+            ticketQrPng(ticketCode, 16),
+            ticketCode,
+          ).catch(() => null)
+        : null
+    const confirmation = {
+      registrationId: registration.id,
+      registrantFirstName: contact.firstName,
+      eventTitle: eventRow.title,
+      eventStartAt: eventRow.start_at,
+      eventEndAt: eventRow.end_at,
+      eventLocation: eventRow.location,
+      eventAddress: eventRow.address ?? null,
+      ticketCode: registration.ticket_code,
+      registrationStatus: 'confirmed' as const,
+      ageGroup: 'adult',
+      guardianName: null,
+    }
+    const sent = await sendTicketWhatsappHook({
+      event,
+      registrationId: registration.id,
+      confirmation,
+      recipient,
+      template: templateRef ?? { approvalStatus: null, providerTemplateId: null },
+      qrLink: whatsappEnv ? ticketQrLink(whatsappEnv.publicBaseUrl, ticketCode) : null,
+      qrMediaId,
+      teamName: eventRow.title,
+      requireTeam: false,
+      seam: whatsappEnv
+        ? makeLiveSpeakerTicketSeam(whatsappEnv, registration.id)
+        : undefined,
+      log: (line) => console.info(line),
+      logComms: whatsappEnv
+        ? { serverToken, messageRef: TICKET_WHATSAPP_TEMPLATE_KEY, eventId: eventRow.id }
+        : undefined,
+      serverToken: whatsappEnv ? serverToken : undefined,
+    })
+    whatsapp = { outcome: sent.outcome, reason: sent.reason }
+  } catch {
+    // A WhatsApp failure is a logged outcome, never a registration failure.
+    if (!whatsapp) whatsapp = { outcome: 'failed', reason: 'whatsapp_failed' }
+  }
+  return whatsapp
+}
 
 /**
  * Event-only WhatsApp consent row (mirrors register.post.ts): the speaker

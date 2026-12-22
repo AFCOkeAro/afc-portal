@@ -73,7 +73,7 @@ async function copySpeakerLink(): Promise<void> {
     const url = response.data.url
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(url)
-      linkNotice.value = 'Speaker link copied.'
+      linkNotice.value = 'Speaker & guest link copied.'
     } else {
       linkNotice.value = url
     }
@@ -192,7 +192,7 @@ onMounted(() => {
         color="neutral"
         variant="outline"
         icon="i-lucide-link"
-        label="Copy speaker registration link"
+        label="Copy speaker & guest link"
         :loading="linkPending"
         @click="copySpeakerLink"
       />

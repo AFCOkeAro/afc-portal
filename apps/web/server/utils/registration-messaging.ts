@@ -74,6 +74,7 @@ const STATUS_LABELS: Record<RegistrationStatus, string> = {
 const CATEGORY_LABELS: Record<ParticipantCategory, string> = {
   participant: 'Participant',
   speaker: 'Speaker',
+  guest: 'Guest / Assistant',
   senior_friend: 'Senior friend',
   volunteer: 'Volunteer',
 }

@@ -130,6 +130,7 @@ const categoryOptions = [
   { label: 'Any registration type', value: 'any' },
   { label: 'Participant', value: 'participant' },
   { label: 'Speaker', value: 'speaker' },
+  { label: 'Guest / Assistant', value: 'guest' },
   { label: 'Senior friend', value: 'senior_friend' },
   { label: 'Volunteer', value: 'volunteer' },
 ]
