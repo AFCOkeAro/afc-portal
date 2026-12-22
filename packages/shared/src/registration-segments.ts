@@ -20,6 +20,7 @@ export const REGISTRATION_SEGMENTS = [
   'checked_in',
   'no_show',
   'speaker',
+  'guest',
   'senior_friend',
   'volunteer',
 ] as const
@@ -32,6 +33,7 @@ export const REGISTRATION_SEGMENT_LABELS: Record<RegistrationSegment, string> = 
   checked_in: 'Checked in',
   no_show: 'No-shows',
   speaker: 'Speakers',
+  guest: 'Guests / Assistants',
   senior_friend: 'Senior friends',
   volunteer: 'Volunteers',
 }
@@ -52,6 +54,7 @@ export function registrationMatchesSegment(
     case 'no_show':
       return row.registration_status === 'no_show'
     case 'speaker':
+    case 'guest':
     case 'senior_friend':
     case 'volunteer':
       if (row.participant_category === segment) return true
