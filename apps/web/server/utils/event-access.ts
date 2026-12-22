@@ -23,6 +23,7 @@ export const COLLABORATOR_AREAS = [
   'resources',
   'budget',
   'registration',
+  'announcements',
 ] as const
 
 export type CollaboratorArea = (typeof COLLABORATOR_AREAS)[number]

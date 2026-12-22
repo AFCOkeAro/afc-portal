@@ -37,6 +37,7 @@ const AREA_LABELS: Record<string, string> = {
   resources: 'Resources',
   budget: 'Budget & expenses',
   registration: 'Registrations & check-in',
+  announcements: 'Announcements',
 }
 const AREA_KEYS = Object.keys(AREA_LABELS)
 const PRESETS: Array<{

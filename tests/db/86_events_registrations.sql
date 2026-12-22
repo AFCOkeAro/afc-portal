@@ -433,6 +433,9 @@ ALTER TABLE event_unit_reports DROP CONSTRAINT IF EXISTS event_unit_reports_even
 DROP TABLE IF EXISTS event_print_jobs CASCADE;
 DROP TABLE IF EXISTS event_print_agents CASCADE;
 DROP TABLE IF EXISTS event_print_templates CASCADE;
+-- 0256: announcements link events; drop the register before rebuilding the
+-- bare 0021 events table. Suite 187 re-applies 0256 later.
+DROP TABLE IF EXISTS event_announcements CASCADE;
 
 \i services/directus/schema/migrations/rollback/20261020_0021_events_registrations.down.sql
 

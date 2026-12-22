@@ -55,6 +55,7 @@ const TABS = [
   { id: 'checkin', label: 'Check-in', icon: 'i-lucide-scan-line' },
   { id: 'reports', label: 'Reports', icon: 'i-lucide-chart-column' },
   { id: 'schedule', label: 'Schedule', icon: 'i-lucide-calendar-days' },
+  { id: 'announcements', label: 'Announcements', icon: 'i-lucide-megaphone' },
   { id: 'materials', label: 'Resources', icon: 'i-lucide-folder-open' },
   { id: 'flyer', label: 'Flyer', icon: 'i-lucide-image' },
   { id: 'planning', label: 'Planning', icon: 'i-lucide-notebook-pen' },
@@ -2018,6 +2019,7 @@ const shownTabs = computed<(typeof TABS)[number][]>(() =>
       (entry.id !== 'speakers' || canSpeakers.value) &&
       (entry.id !== 'flyer' || canManageFlyer.value) &&
       (entry.id !== 'organisers' || canEdit.value) &&
+      (entry.id !== 'announcements' || canEdit.value) &&
       (entry.id !== 'accommodation' ||
         (event.value?.is_residential && event.value?.event_mode !== 'virtual')) &&
       (entry.id !== 'registrations' || event.value?.registration_mode !== 'none'),
@@ -9168,6 +9170,14 @@ watch(
       <!-- AFC-844: approved library + approval queue + share form. Only
         approved rows render as the library; pending items wait for a
         manager. Scope is enforced server-side. -->
+      <section
+        v-if="tab === 'announcements' && canEdit"
+        aria-label="Announcements"
+        class="mt-4"
+      >
+        <EventAnnouncementsPanel :event-id="event.id" />
+      </section>
+
       <section v-if="tab === 'materials'" aria-label="Resources" class="mt-4">
         <ResourceLibrary
           v-if="canResources"

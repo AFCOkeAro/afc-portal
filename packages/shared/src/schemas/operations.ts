@@ -147,14 +147,15 @@ export const COLLABORATOR_AREAS = [
   'resources',
   'budget',
   'registration',
+  'announcements',
 ] as const
 
 export const collaboratorFormSchema = z
   .object({
     person: z.string().uuid('Choose a person'),
-    areas: z.array(z.enum(COLLABORATOR_AREAS)).min(1, 'Tick at least one area').max(6),
+    areas: z.array(z.enum(COLLABORATOR_AREAS)).min(1, 'Tick at least one area').max(7),
     /** Tabs the organiser can open but cannot change. */
-    read_only_areas: z.array(z.enum(COLLABORATOR_AREAS)).max(6).default([]),
+    read_only_areas: z.array(z.enum(COLLABORATOR_AREAS)).max(7).default([]),
   })
   .refine((form) => form.read_only_areas.every((area) => form.areas.includes(area)), {
     message: 'Read-only areas must be among the granted areas',

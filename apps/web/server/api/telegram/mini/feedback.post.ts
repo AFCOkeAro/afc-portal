@@ -5,6 +5,7 @@ import {
   resolveTelegramMiniAccess,
   verifyTelegramMiniRequest,
 } from '../../../utils/telegram-mini-access'
+import { findAttendeeEventAccess } from '../../../utils/event-attendee'
 
 const schema = z.object({
   event: z.string().uuid('Choose an event'),
@@ -22,13 +23,6 @@ export default defineEventHandler(async (event) => {
   if (!access) {
     throw createError({ statusCode: 401, statusMessage: 'Link this chat first' })
   }
-  if (!access.canSubmitFeedback) {
-    throw createError({
-      statusCode: 403,
-      statusMessage: 'Link this chat to submit feedback',
-      data: { code: 'forbidden' },
-    })
-  }
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) {
     throw createError({
@@ -39,6 +33,17 @@ export default defineEventHandler(async (event) => {
   }
   const form = parsed.data
   const token = access.scope.token
+  const attendeeContext = access.personId
+    ? await findAttendeeEventAccess(event, token, access.personId, form.event)
+    : null
+  const isAttendee = Boolean(attendeeContext)
+  if (!access.canSubmitFeedback && !isAttendee) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Link this chat to submit feedback',
+      data: { code: 'forbidden' },
+    })
+  }
   const eventRow = await directusFetch<{
     data: {
       id: string
@@ -54,7 +59,9 @@ export default defineEventHandler(async (event) => {
   })
     .then((res) => res.data)
     .catch(() => null)
-  if (!eventRow || eventRow.status !== 'published') {
+  const eventOpen =
+    eventRow?.status === 'published' || (isAttendee && eventRow?.status === 'closed')
+  if (!eventRow || !eventOpen) {
     throw createError({
       statusCode: 404,
       statusMessage: 'That event is not open for feedback',
@@ -82,7 +89,7 @@ export default defineEventHandler(async (event) => {
       : null
   let branchId = eventBranch
   if (branchId) {
-    if (!miniBranchInScope(access, branchId)) {
+    if (!isAttendee && !miniBranchInScope(access, branchId)) {
       throw createError({
         statusCode: 403,
         statusMessage: 'That event is outside your scope',
@@ -91,7 +98,7 @@ export default defineEventHandler(async (event) => {
     }
   } else if (branchAnswer || form.branch) {
     const chosen = branchAnswer ?? String(form.branch)
-    if (!miniBranchInScope(access, chosen)) {
+    if (!isAttendee && !miniBranchInScope(access, chosen)) {
       throw createError({
         statusCode: 403,
         statusMessage: 'That branch is outside your scope',
@@ -107,6 +114,13 @@ export default defineEventHandler(async (event) => {
       `/items/branches/${branchId}`,
       { accessToken: token, query: { fields: 'zone' } },
     ).catch(() => ({ data: null }))
+    if (!branchRow.data && isAttendee && branchId !== eventBranch) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Choose a valid branch and submit again',
+        data: { code: 'invalid_branch' },
+      })
+    }
     zone = branchRow.data?.zone ? String(branchRow.data.zone) : null
   }
   const questionKeys = new Set(
@@ -138,17 +152,23 @@ export default defineEventHandler(async (event) => {
       answers[key] = value
     }
   }
+  const attendeeRegistrationId = attendeeContext?.registration.id ?? null
   const existing = await directusFetch<{ data: Array<{ id: string }> }>(
     event,
     '/items/event_feedback',
     {
       accessToken: token,
       query: {
-        filter: {
-          event: { _eq: form.event },
-          name: { _eq: access.recipient.name },
-          source: { _eq: 'telegram' },
-        },
+        filter: attendeeRegistrationId
+          ? {
+              event: { _eq: form.event },
+              registration: { _eq: attendeeRegistrationId },
+            }
+          : {
+              event: { _eq: form.event },
+              name: { _eq: access.recipient.name },
+              source: { _eq: 'telegram' },
+            },
         fields: 'id',
         limit: 1,
       },
@@ -177,6 +197,8 @@ export default defineEventHandler(async (event) => {
           rating: form.rating ?? null,
           contact: form.contact?.trim() || null,
           answers: Object.keys(answers).length > 0 ? answers : null,
+          registration: attendeeRegistrationId,
+          ticket_code: attendeeContext?.registration.ticket_code ?? null,
           source: 'telegram',
         },
       },

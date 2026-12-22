@@ -165,6 +165,60 @@ interface MiniNewcomersData {
     stages: Array<{ key: string; visitors: number; overdue: number }>
   } | null
 }
+interface MiniAttendeeEvent {
+  id: string
+  title: string
+  startAt: string | null
+  endAt: string | null
+  location: string | null
+  branchName: string | null
+  ticketCode: string | null
+  registrationId: string
+  registrationStatus: string
+  isResidential: boolean
+}
+interface MiniAttendeeResource {
+  id: string
+  title: string
+  source_type: string
+  kind: string
+  url: string | null
+  file_id: string | null
+  session_id: string | null
+  session_name: string | null
+}
+interface MiniAttendeeAnnouncement {
+  id: string
+  title: string | null
+  body: string
+  category: string
+  pinned: boolean
+  published_at: string | null
+  created_at: string | null
+}
+interface MiniAttendeeSession {
+  id: string
+  name: string
+  date: string | null
+  start_time: string | null
+  end_time: string | null
+  venue: string | null
+}
+interface MiniAttendeeContact {
+  event: string
+  event_title: string
+  registration_id: string
+  ticket_code: string
+  name: string
+  first_name: string
+  last_name: string
+  email: string | null
+  phone: string | null
+  branch_name: string | null
+  team_name: string | null
+  participant_category: string | null
+  is_self: boolean
+}
 interface MiniData {
   linked: boolean
   chatId: string
@@ -192,6 +246,7 @@ interface MiniData {
   } | null
   events: MiniEvent[]
   reports: MiniReport[]
+  attendeeEvents?: MiniAttendeeEvent[]
   sections?: MiniSection[]
 }
 
@@ -210,6 +265,9 @@ type MiniTab =
   | 'coverage'
   | 'newcomers'
   | 'scanner'
+  | 'attendee_updates'
+  | 'attendee_resources'
+  | 'attendee_scan'
 interface MiniTile {
   key: string
   label: string
@@ -246,6 +304,9 @@ const TILE_LABELS: Record<MiniTab, string> = {
   coverage: 'Coverage',
   newcomers: 'Newcomers',
   scanner: 'Badge scanner',
+  attendee_updates: 'Live updates',
+  attendee_resources: 'Event resources',
+  attendee_scan: 'Scan contact',
 }
 const activeTileLabel = computed(() => TILE_LABELS[activeTab.value] ?? 'Page')
 function syncSectionState(): void {
@@ -1056,6 +1117,7 @@ function ensureFormDefaults(): void {
   if (!feedbackForm.branch || !branches.value.some((b) => b.id === feedbackForm.branch)) {
     feedbackForm.branch = firstBranch
   }
+  ensureAttendeeEventDefault()
 }
 
 const selectedFeedbackEvent = computed<MiniFeedbackEvent | null>(
@@ -1099,6 +1161,8 @@ async function refreshFromDashboard(): Promise<void> {
   try {
     await refreshMini()
     if (activeTab.value === 'profile') await loadProfile()
+    if (activeTab.value === 'attendee_updates') await loadAttendeeUpdates()
+    if (activeTab.value === 'attendee_resources') await loadAttendeeResources()
   } catch (cause) {
     submitError.value = submitErrorText(cause)
   }
@@ -2548,14 +2612,385 @@ async function copyChatId(): Promise<void> {
   }, 2200)
 }
 
+/* ---- Attendee features (Dec 2026): event updates, resources, contact scan ---- */
+const attendeeEvents = computed<MiniAttendeeEvent[]>(
+  () => data.value?.attendeeEvents ?? [],
+)
+const attendeeEventId = ref('')
+function ensureAttendeeEventDefault(): void {
+  if (!attendeeEvents.value.some((entry) => entry.id === attendeeEventId.value)) {
+    attendeeEventId.value = attendeeEvents.value[0]?.id ?? ''
+  }
+}
+
+async function fetchMini<T>(
+  path: string,
+  query: Record<string, unknown> = {},
+): Promise<T> {
+  const fetcher = $fetch as unknown as (
+    url: string,
+    options: {
+      headers: Record<string, string>
+      query?: Record<string, unknown>
+    },
+  ) => Promise<{ data: T }>
+  const res = await fetcher(path, { headers: miniHeaders.value, query })
+  return res.data
+}
+
+async function postMiniData<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  const fetcher = $fetch as unknown as (
+    url: string,
+    options: {
+      method: 'POST'
+      headers: Record<string, string>
+      body: Record<string, unknown>
+    },
+  ) => Promise<{ data: T }>
+  const res = await fetcher(path, {
+    method: 'POST',
+    headers: miniHeaders.value,
+    body,
+  })
+  return res.data
+}
+
+/* ---- Attendee live updates ---- */
+const attendeeUpdatesLoading = ref(false)
+const attendeeUpdatesError = ref('')
+const attendeeAnnouncements = ref<MiniAttendeeAnnouncement[]>([])
+const attendeeSessions = ref<MiniAttendeeSession[]>([])
+let attendeeUpdatesTimer: ReturnType<typeof setInterval> | null = null
+
+async function loadAttendeeUpdates(silent = false): Promise<void> {
+  if (!attendeeEventId.value) return
+  if (!silent) attendeeUpdatesLoading.value = true
+  attendeeUpdatesError.value = ''
+  try {
+    const payload = await fetchMini<{
+      announcements: MiniAttendeeAnnouncement[]
+      sessions: MiniAttendeeSession[]
+    }>('/api/telegram/mini/attendee/updates', { event: attendeeEventId.value })
+    attendeeAnnouncements.value = payload.announcements ?? []
+    attendeeSessions.value = payload.sessions ?? []
+  } catch (cause) {
+    if (!silent) attendeeUpdatesError.value = submitErrorText(cause)
+  } finally {
+    if (!silent) attendeeUpdatesLoading.value = false
+  }
+}
+function stopAttendeeUpdatesPolling(): void {
+  if (attendeeUpdatesTimer !== null) {
+    clearInterval(attendeeUpdatesTimer)
+    attendeeUpdatesTimer = null
+  }
+}
+function startAttendeeUpdatesPolling(): void {
+  stopAttendeeUpdatesPolling()
+  void loadAttendeeUpdates()
+  attendeeUpdatesTimer = setInterval(() => {
+    if (activeTab.value === 'attendee_updates' && attendeeEventId.value) {
+      void loadAttendeeUpdates(true)
+    }
+  }, 15000)
+}
+function attendeeCategoryLabel(value: string): string {
+  const labels: Record<string, string> = {
+    update: 'Update',
+    session: 'Session',
+    meal: 'Meal',
+    urgent: 'Urgent',
+    general: 'General',
+  }
+  return labels[value] ?? value
+}
+
+/* ---- Attendee public resources ---- */
+const attendeeResources = ref<MiniAttendeeResource[]>([])
+const attendeeResourcesLoading = ref(false)
+const attendeeResourcesError = ref('')
+const attendeeResourceBusy = ref<string | null>(null)
+
+async function loadAttendeeResources(): Promise<void> {
+  if (!attendeeEventId.value) return
+  attendeeResourcesLoading.value = true
+  attendeeResourcesError.value = ''
+  try {
+    const payload = await fetchMini<{ resources: MiniAttendeeResource[] }>(
+      '/api/telegram/mini/attendee/resources',
+      { event: attendeeEventId.value },
+    )
+    attendeeResources.value = payload.resources ?? []
+  } catch (cause) {
+    attendeeResourcesError.value = submitErrorText(cause)
+  } finally {
+    attendeeResourcesLoading.value = false
+  }
+}
+async function openAttendeeResource(resource: MiniAttendeeResource): Promise<void> {
+  attendeeResourcesError.value = ''
+  if (resource.source_type === 'link' && resource.url) {
+    window.open(resource.url, '_blank', 'noopener,noreferrer')
+    return
+  }
+  if (!resource.file_id || !attendeeEventId.value) return
+  attendeeResourceBusy.value = resource.id
+  try {
+    const response = await fetch(
+      `/api/telegram/mini/attendee/resources/file?event=${encodeURIComponent(attendeeEventId.value)}&file=${encodeURIComponent(resource.file_id)}`,
+      { headers: miniHeaders.value },
+    )
+    if (!response.ok) throw new Error('Could not download that resource')
+    const blob = await response.blob()
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = resource.title.trim() || 'resource'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch (cause) {
+    attendeeResourcesError.value = submitErrorText(cause)
+  } finally {
+    attendeeResourceBusy.value = null
+  }
+}
+
+/* ---- Attendee badge contact scanner ---- */
+const attendeeTicket = ref('')
+const attendeeScanLoading = ref(false)
+const attendeeScanError = ref('')
+const attendeeScanMessage = ref('')
+const attendeeContact = ref<MiniAttendeeContact | null>(null)
+const attendeeCameraActive = ref(false)
+const attendeeCameraError = ref('')
+const attendeeVideo = ref<HTMLVideoElement | null>(null)
+let attendeeStream: MediaStream | null = null
+let attendeeCameraTimer: ReturnType<typeof setTimeout> | null = null
+
+function stopAttendeeCamera(): void {
+  attendeeCameraActive.value = false
+  if (attendeeCameraTimer !== null) {
+    clearTimeout(attendeeCameraTimer)
+    attendeeCameraTimer = null
+  }
+  if (attendeeStream) {
+    for (const track of attendeeStream.getTracks()) track.stop()
+    attendeeStream = null
+  }
+  if (attendeeVideo.value) attendeeVideo.value.srcObject = null
+}
+
+async function submitAttendeeContact(rawCode?: string): Promise<void> {
+  if (!attendeeEventId.value) {
+    attendeeScanError.value = 'Choose an event first.'
+    return
+  }
+  const raw = (rawCode ?? attendeeTicket.value).trim()
+  const code = extractBadgeTicket(raw)
+  if (!code) {
+    attendeeScanError.value = 'Scan a badge or type its ticket code.'
+    return
+  }
+  attendeeScanLoading.value = true
+  attendeeScanError.value = ''
+  attendeeScanMessage.value = ''
+  attendeeContact.value = null
+  try {
+    const contact = await postMiniData<MiniAttendeeContact>(
+      '/api/telegram/mini/attendee/contact',
+      { event: attendeeEventId.value, ticket_code: code },
+    )
+    attendeeContact.value = contact
+    attendeeTicket.value = code
+  } catch (cause) {
+    attendeeScanError.value = submitErrorText(cause)
+  } finally {
+    attendeeScanLoading.value = false
+  }
+}
+
+async function startAttendeeCamera(): Promise<void> {
+  attendeeCameraError.value = ''
+  if (!attendeeEventId.value) {
+    attendeeCameraError.value = 'Choose an event first.'
+    return
+  }
+  const Detector = (
+    window as unknown as {
+      BarcodeDetector?: new (o: { formats: string[] }) => {
+        detect: (v: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>
+      }
+    }
+  ).BarcodeDetector
+  if (!navigator.mediaDevices?.getUserMedia) {
+    attendeeCameraError.value =
+      'This browser cannot open the camera. Type the ticket code instead.'
+    return
+  }
+  let jsQr: BadgeQrDecoder | null = null
+  if (!Detector) {
+    try {
+      const module = await import('jsqr')
+      jsQr = (module.default ?? module) as unknown as BadgeQrDecoder
+    } catch {
+      attendeeCameraError.value =
+        'This browser cannot scan QR codes. Type the ticket code instead.'
+      return
+    }
+  }
+  try {
+    attendeeStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' },
+    })
+    attendeeCameraActive.value = true
+    await nextTick()
+    const video = attendeeVideo.value
+    if (!video) {
+      stopAttendeeCamera()
+      return
+    }
+    video.srcObject = attendeeStream
+    await video.play()
+    const detector = Detector ? new Detector({ formats: ['qr_code'] }) : null
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    const tick = async (): Promise<void> => {
+      if (!attendeeCameraActive.value) return
+      const frame = attendeeVideo.value
+      if (frame && frame.readyState >= 2 && frame.videoWidth > 0) {
+        try {
+          let raw = ''
+          if (detector) {
+            const codes = await detector.detect(frame)
+            raw = codes.map((entry) => entry.rawValue).find((value) => value !== '') ?? ''
+          } else if (jsQr && context) {
+            canvas.width = frame.videoWidth
+            canvas.height = frame.videoHeight
+            context.drawImage(frame, 0, 0, canvas.width, canvas.height)
+            const image = context.getImageData(0, 0, canvas.width, canvas.height)
+            raw = jsQr(image.data, image.width, image.height)?.data ?? ''
+          }
+          const code = extractBadgeTicket(raw)
+          if (code) {
+            stopAttendeeCamera()
+            attendeeTicket.value = code
+            await submitAttendeeContact(code)
+            return
+          }
+        } catch {
+          // A frame the decoder cannot read is normal; keep scanning.
+        }
+      }
+      attendeeCameraTimer = setTimeout(tick, 250)
+    }
+    void tick()
+  } catch {
+    attendeeCameraError.value =
+      'Camera access was blocked or unavailable. Type the ticket code instead.'
+    stopAttendeeCamera()
+  }
+}
+
+function vcardEscape(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\r?\n/g, '\\n')
+}
+function buildAttendeeVcard(contact: MiniAttendeeContact): string {
+  const lines = [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `N:${vcardEscape(contact.last_name)};${vcardEscape(contact.first_name)};;;`,
+    `FN:${vcardEscape(contact.name)}`,
+    'ORG:Apostolic Faith Church',
+  ]
+  if (contact.phone) lines.push(`TEL;TYPE=CELL:${vcardEscape(contact.phone)}`)
+  if (contact.email) lines.push(`EMAIL;TYPE=INTERNET:${vcardEscape(contact.email)}`)
+  const meta = [
+    contact.branch_name,
+    contact.team_name,
+    contact.event_title,
+    contact.ticket_code ? `Ticket ${contact.ticket_code}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  if (meta) lines.push(`NOTE:${vcardEscape(meta)}`)
+  lines.push('END:VCARD')
+  return lines.join('\r\n')
+}
+function contactFilename(contact: MiniAttendeeContact): string {
+  const base = contact.name
+    .trim()
+    .replace(/[^a-z0-9]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+  return `${base || 'contact'}.vcf`
+}
+async function saveAttendeeContact(): Promise<void> {
+  const contact = attendeeContact.value
+  if (!contact) return
+  attendeeScanError.value = ''
+  attendeeScanMessage.value = ''
+  const vcard = buildAttendeeVcard(contact)
+  const filename = contactFilename(contact)
+  try {
+    const file = new File([vcard], filename, { type: 'text/vcard' })
+    const nav = navigator as Navigator & {
+      canShare?: (data?: { files?: File[] }) => boolean
+    }
+    if (typeof navigator.share === 'function' && nav.canShare?.({ files: [file] })) {
+      await navigator.share({ title: contact.name, files: [file] })
+      attendeeScanMessage.value = 'Contact card shared.'
+      return
+    }
+  } catch (cause) {
+    if ((cause as { name?: string })?.name === 'AbortError') return
+  }
+  try {
+    const blob = new Blob([vcard], { type: 'text/vcard;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    attendeeScanMessage.value = `Contact card downloaded (${filename}). Open it to add to your phone.`
+  } catch {
+    attendeeScanError.value = 'Could not save the contact card on this browser.'
+  }
+}
+
+watch(attendeeEventId, () => {
+  attendeeContact.value = null
+  attendeeScanError.value = ''
+  attendeeScanMessage.value = ''
+  stopAttendeeCamera()
+  if (activeTab.value === 'attendee_updates') startAttendeeUpdatesPolling()
+  if (activeTab.value === 'attendee_resources') void loadAttendeeResources()
+})
+
+onBeforeUnmount(() => {
+  stopAttendeeCamera()
+  stopAttendeeUpdatesPolling()
+})
+
 watch(activeTab, (tab: MiniTab) => {
   if (tab !== 'scanner') stopScannerCamera()
+  if (tab !== 'attendee_scan') stopAttendeeCamera()
+  if (tab !== 'attendee_updates') stopAttendeeUpdatesPolling()
   if (!miniHeaders.value['x-telegram-init-data']) return
   if (tab === 'profile') void loadProfile()
   if (tab === 'sunday_school') void loadSundaySchool()
   if (tab === 'coverage') void loadCoverage()
   if (tab === 'newcomers') void loadNewcomers()
   if (tab === 'scanner') void loadBadgeScanner()
+  if (tab === 'attendee_updates') startAttendeeUpdatesPolling()
+  if (tab === 'attendee_resources') void loadAttendeeResources()
 })
 
 onMounted(async () => {
@@ -2670,7 +3105,7 @@ onMounted(async () => {
           Area Admin Officer with your name and branch.
         </p>
       </div>
-      <template v-else-if="data && data.attendance">
+      <template v-else-if="data && (data.attendance || attendeeEvents.length > 0)">
         <div v-if="!embeddedModule" class="rounded-xl bg-white p-4 dark:bg-gray-900">
           <p class="text-sm font-semibold">{{ data.name }}</p>
           <p class="text-xs text-gray-500">📍 {{ data.scopeLabel }}</p>
@@ -4088,6 +4523,335 @@ onMounted(async () => {
                 </button>
               </template>
             </form>
+          </template>
+
+          <template v-else-if="activeTab === 'attendee_updates'">
+            <div class="space-y-4">
+              <div class="rounded-xl bg-white p-4 dark:bg-gray-900">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 class="text-sm font-semibold">📣 Live event updates</h2>
+                    <p class="text-xs text-gray-500">
+                      Announcements from your event team refresh automatically.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    class="min-h-10 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                    @click="loadAttendeeUpdates()"
+                  >
+                    ↻ Refresh
+                  </button>
+                </div>
+                <label class="mt-3 block text-xs text-gray-500">
+                  Event
+                  <select v-model="attendeeEventId" :class="inputClass" class="mt-1">
+                    <option
+                      v-for="event in attendeeEvents"
+                      :key="event.id"
+                      :value="event.id"
+                    >
+                      {{ event.title
+                      }}{{ event.startAt ? ` · ${formatDateTime(event.startAt)}` : '' }}
+                    </option>
+                  </select>
+                </label>
+                <p v-if="attendeeUpdatesLoading" class="mt-3 text-sm text-gray-500">
+                  Loading updates…
+                </p>
+                <p v-else-if="attendeeUpdatesError" class="mt-3 text-sm text-red-700">
+                  {{ attendeeUpdatesError }}
+                </p>
+                <p
+                  v-else-if="attendeeAnnouncements.length === 0"
+                  class="mt-3 text-sm text-gray-500"
+                >
+                  No announcements yet. Pull refresh to check again.
+                </p>
+                <ul v-else class="mt-3 space-y-2">
+                  <li
+                    v-for="announcement in attendeeAnnouncements"
+                    :key="announcement.id"
+                    class="rounded-lg border p-3"
+                    :class="
+                      announcement.category === 'urgent'
+                        ? 'border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/30'
+                        : announcement.category === 'meal'
+                          ? 'border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30'
+                          : 'border-gray-200 dark:border-gray-800'
+                    "
+                  >
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                      <span
+                        class="rounded-full bg-primary-100 px-2 py-0.5 font-semibold text-primary-800 dark:bg-primary-950 dark:text-primary-100"
+                      >
+                        {{ announcement.pinned ? '📌 Pinned · ' : ''
+                        }}{{ attendeeCategoryLabel(announcement.category) }}
+                      </span>
+                      <span class="text-gray-500">
+                        {{
+                          formatDateTime(
+                            announcement.published_at ?? announcement.created_at,
+                          )
+                        }}
+                      </span>
+                    </div>
+                    <p v-if="announcement.title" class="mt-2 text-sm font-semibold">
+                      {{ announcement.title }}
+                    </p>
+                    <p class="mt-1 whitespace-pre-line text-sm">
+                      {{ announcement.body }}
+                    </p>
+                  </li>
+                </ul>
+              </div>
+              <div
+                v-if="attendeeSessions.length > 0"
+                class="rounded-xl bg-white p-4 dark:bg-gray-900"
+              >
+                <h2 class="text-sm font-semibold">🗓️ Schedule</h2>
+                <ul class="mt-3 space-y-1 text-sm">
+                  <li
+                    v-for="session in attendeeSessions"
+                    :key="session.id"
+                    class="flex justify-between gap-3 border-b border-gray-100 pb-1 last:border-0 dark:border-gray-800"
+                  >
+                    <span>
+                      {{ session.name }}
+                      <span v-if="session.venue" class="text-xs text-gray-500">
+                        · {{ session.venue }}
+                      </span>
+                    </span>
+                    <span class="shrink-0 text-xs text-gray-500">
+                      <template v-if="session.date">{{
+                        formatFriendlyDate(session.date)
+                      }}</template>
+                      <template v-if="session.start_time">
+                        · {{ session.start_time }}
+                        <template v-if="session.end_time">
+                          –{{ session.end_time }}</template
+                        ></template
+                      >
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </template>
+
+          <template v-else-if="activeTab === 'attendee_resources'">
+            <div class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold">📚 Event resources</h2>
+                  <p class="text-xs text-gray-500">
+                    Public materials shared by your event team.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="min-h-10 rounded-lg border border-gray-300 px-3 text-xs font-medium dark:border-gray-700"
+                  @click="loadAttendeeResources()"
+                >
+                  ↻ Refresh
+                </button>
+              </div>
+              <label class="block text-xs text-gray-500">
+                Event
+                <select v-model="attendeeEventId" :class="inputClass" class="mt-1">
+                  <option
+                    v-for="event in attendeeEvents"
+                    :key="event.id"
+                    :value="event.id"
+                  >
+                    {{ event.title }}
+                  </option>
+                </select>
+              </label>
+              <p v-if="attendeeResourcesLoading" class="text-sm text-gray-500">
+                Loading resources…
+              </p>
+              <p v-else-if="attendeeResourcesError" class="text-sm text-red-700">
+                {{ attendeeResourcesError }}
+              </p>
+              <p v-else-if="attendeeResources.length === 0" class="text-sm text-gray-500">
+                No public resources have been shared for this event yet.
+              </p>
+              <ul v-else class="space-y-2">
+                <li
+                  v-for="resource in attendeeResources"
+                  :key="resource.id"
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+                >
+                  <span class="min-w-0">
+                    <span class="block break-words text-sm font-medium">
+                      {{ resource.title }}
+                    </span>
+                    <span class="block text-xs capitalize text-gray-500">
+                      {{ resource.kind }} · {{ resource.source_type }}
+                      <span v-if="resource.session_name">
+                        · {{ resource.session_name }}
+                      </span>
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    class="min-h-10 shrink-0 rounded-lg bg-primary-600 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                    :disabled="attendeeResourceBusy === resource.id"
+                    @click="openAttendeeResource(resource)"
+                  >
+                    {{
+                      attendeeResourceBusy === resource.id
+                        ? 'Opening…'
+                        : resource.source_type === 'upload'
+                          ? 'Download'
+                          : 'Open link'
+                    }}
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </template>
+
+          <template v-else-if="activeTab === 'attendee_scan'">
+            <div class="space-y-4 rounded-xl bg-white p-4 dark:bg-gray-900">
+              <div>
+                <h2 class="text-sm font-semibold">📇 Scan participant badge</h2>
+                <p class="text-xs text-gray-500">
+                  Scan another participant's badge to view their contact details and save
+                  them to your phone.
+                </p>
+              </div>
+              <label class="block text-xs text-gray-500">
+                Event
+                <select v-model="attendeeEventId" :class="inputClass" class="mt-1">
+                  <option
+                    v-for="event in attendeeEvents"
+                    :key="event.id"
+                    :value="event.id"
+                  >
+                    {{ event.title }}
+                  </option>
+                </select>
+              </label>
+              <div
+                class="overflow-hidden rounded-xl border border-gray-200 bg-black dark:border-gray-800"
+              >
+                <video
+                  v-show="attendeeCameraActive"
+                  ref="attendeeVideo"
+                  class="aspect-square w-full object-cover"
+                  muted
+                  playsinline
+                />
+                <div
+                  v-if="!attendeeCameraActive"
+                  class="flex aspect-square w-full items-center justify-center p-4 text-center text-xs text-gray-400"
+                >
+                  Tap “Open camera” to scan a participant badge QR.
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-if="!attendeeCameraActive"
+                  type="button"
+                  class="min-h-11 flex-1 rounded-lg bg-primary-600 px-3 text-sm font-semibold text-white"
+                  @click="startAttendeeCamera()"
+                >
+                  Open camera
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="min-h-11 flex-1 rounded-lg border border-gray-300 px-3 text-sm font-semibold dark:border-gray-700"
+                  @click="stopAttendeeCamera()"
+                >
+                  Stop camera
+                </button>
+              </div>
+              <p
+                v-if="attendeeCameraError"
+                class="text-xs text-amber-700 dark:text-amber-300"
+              >
+                {{ attendeeCameraError }}
+              </p>
+              <form class="flex gap-2" @submit.prevent="submitAttendeeContact()">
+                <input
+                  v-model="attendeeTicket"
+                  :class="inputClass"
+                  placeholder="Or type ticket code"
+                  aria-label="Participant ticket code"
+                />
+                <button
+                  type="submit"
+                  :disabled="attendeeScanLoading"
+                  class="min-h-11 shrink-0 rounded-lg bg-primary-600 px-3 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {{ attendeeScanLoading ? 'Looking…' : 'Find' }}
+                </button>
+              </form>
+              <p v-if="attendeeScanError" class="text-sm text-red-700">
+                {{ attendeeScanError }}
+              </p>
+              <p v-if="attendeeScanMessage" class="text-sm text-green-700">
+                {{ attendeeScanMessage }}
+              </p>
+              <div
+                v-if="attendeeContact"
+                class="rounded-xl border border-green-200 bg-green-50 p-4 text-sm dark:border-green-900 dark:bg-green-950/30"
+              >
+                <p class="text-base font-semibold">{{ attendeeContact.name }}</p>
+                <p
+                  v-if="
+                    attendeeContact.branch_name ||
+                    attendeeContact.team_name ||
+                    attendeeContact.participant_category
+                  "
+                  class="mt-0.5 text-xs text-gray-600 dark:text-gray-300"
+                >
+                  {{
+                    [
+                      attendeeContact.branch_name,
+                      attendeeContact.team_name,
+                      attendeeContact.participant_category,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  }}
+                </p>
+                <div class="mt-2 space-y-1">
+                  <p v-if="attendeeContact.phone">
+                    Phone:
+                    <a
+                      :href="`tel:${attendeeContact.phone}`"
+                      class="font-medium text-primary-700 underline dark:text-primary-300"
+                      >{{ attendeeContact.phone }}</a
+                    >
+                  </p>
+                  <p v-if="attendeeContact.email">
+                    Email:
+                    <a
+                      :href="`mailto:${attendeeContact.email}`"
+                      class="break-all font-medium text-primary-700 underline dark:text-primary-300"
+                      >{{ attendeeContact.email }}</a
+                    >
+                  </p>
+                  <p
+                    v-if="!attendeeContact.phone && !attendeeContact.email"
+                    class="text-xs text-gray-500"
+                  >
+                    No phone or email is recorded for this participant.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="mt-3 min-h-11 w-full rounded-lg bg-primary-600 px-3 text-sm font-semibold text-white"
+                  @click="saveAttendeeContact()"
+                >
+                  Save contact to phone
+                </button>
+              </div>
+            </div>
           </template>
 
           <template v-else-if="activeTab === 'coverage'">

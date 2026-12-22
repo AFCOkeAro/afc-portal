@@ -23,6 +23,7 @@ export const ORGANISER_AREA_LABELS: Record<CollaboratorArea, string> = {
   resources: 'Resources',
   budget: 'Budget & expenses',
   registration: 'Registrations & check-in',
+  announcements: 'Announcements',
 }
 
 export interface YouthOfficerScope {

@@ -33,6 +33,9 @@ export type MiniTabKey =
   | 'coverage'
   | 'newcomers'
   | 'scanner'
+  | 'attendee_updates'
+  | 'attendee_resources'
+  | 'attendee_scan'
 
 export interface MiniTileDef {
   key: string
@@ -520,7 +523,14 @@ const ORGANISER_TILE_DEFS: ReadonlyArray<{
   label: string
   description: string
   icon: string
-  tab: 'overview' | 'schedule' | 'speakers' | 'resources' | 'budget' | 'registration'
+  tab:
+    | 'overview'
+    | 'schedule'
+    | 'speakers'
+    | 'resources'
+    | 'budget'
+    | 'registration'
+    | 'announcements'
 }> = [
   {
     area: 'details',
@@ -563,6 +573,13 @@ const ORGANISER_TILE_DEFS: ReadonlyArray<{
     description: 'Open registrations and check-in',
     icon: 'i-lucide-clipboard-list',
     tab: 'registration',
+  },
+  {
+    area: 'announcements',
+    label: 'Announcements',
+    description: 'Post live updates for attendees',
+    icon: 'i-lucide-megaphone',
+    tab: 'announcements',
   },
 ]
 
@@ -659,6 +676,49 @@ function toPublicTile(tile: MiniTileDef): MiniTile {
   }
 }
 
+/** Attendee area: updates, public resources, badge contact scan and feedback. */
+function attendeeEventSection(access: TelegramMiniAccess): MiniSection | null {
+  const events = access.attendeeEvents ?? []
+  if (events.length === 0) return null
+  const tiles: MiniTile[] = [
+    {
+      key: 'attendee_updates',
+      label: 'Live updates',
+      description: 'Announcements and schedule for your event',
+      icon: 'i-lucide-megaphone',
+      tab: 'attendee_updates',
+    },
+    {
+      key: 'attendee_resources',
+      label: 'Resources',
+      description: 'Public resources for your event',
+      icon: 'i-lucide-folder-open',
+      tab: 'attendee_resources',
+    },
+    {
+      key: 'attendee_scan',
+      label: 'Scan contact',
+      description: 'Scan a participant badge and save their contact',
+      icon: 'i-lucide-contact',
+      tab: 'attendee_scan',
+    },
+    {
+      key: 'attendee_feedback',
+      label: 'Event feedback',
+      description: 'Send feedback for your event',
+      icon: 'i-lucide-message-square',
+      tab: 'feedback',
+    },
+  ]
+  return {
+    key: 'attendee',
+    label: 'My event',
+    description: 'Updates, resources, contacts and feedback',
+    icon: 'i-lucide-ticket',
+    tiles,
+  }
+}
+
 export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   const sections: MiniSection[] = []
   const organiserSections = organiserEventSections(access)
@@ -708,10 +768,14 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
     })
   }
 
+  const attendeeSectionDef = attendeeEventSection(access)
+  if (attendeeSectionDef) sections.unshift(attendeeSectionDef)
+
   // Event organisers get their assigned programme areas as Telegram tiles
-  // (details/schedule/speakers/resources/budget/registration), opening the
-  // organiser workspace inside the mini app at the requested tab. Badge
-  // scanner for writable registration is a tile inside that event section.
+  // (details/schedule/speakers/resources/budget/registration/announcements),
+  // opening the organiser workspace inside the mini app at the requested tab.
+  // Badge scanner for writable registration is a tile inside that event
+  // section.
   if (organiserSections.length > 0) sections.push(...organiserSections)
   const departmentSections = departmentModuleSections(access)
   if (departmentSections.length > 0) sections.push(...departmentSections)

@@ -238,6 +238,24 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  let announcements: Array<Record<string, unknown>> | null = null
+  if (areas.includes('announcements')) {
+    const res = await organiserFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/event_announcements',
+      {
+        query: {
+          filter: { event: { _eq: id } },
+          fields:
+            'id,event,title,body,category,pinned,is_active,published_at,expires_at,created_at',
+          sort: ['-pinned', '-published_at'],
+          limit: 100,
+        },
+      },
+    ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+    announcements = (res.data ?? []).map((row) => ({ ...row, id: String(row.id) }))
+  }
+
   return {
     data: {
       event: {
@@ -253,6 +271,7 @@ export default defineEventHandler(async (event) => {
       resources,
       sessions,
       finance,
+      announcements,
     },
   }
 })

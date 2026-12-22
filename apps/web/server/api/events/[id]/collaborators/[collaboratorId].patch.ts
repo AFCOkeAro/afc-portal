@@ -12,8 +12,8 @@ import {
 } from '../../../../utils/portal'
 
 const patchSchema = z.object({
-  areas: z.array(z.enum(COLLABORATOR_AREAS)).min(1).max(6).optional(),
-  read_only_areas: z.array(z.enum(COLLABORATOR_AREAS)).max(6).optional(),
+  areas: z.array(z.enum(COLLABORATOR_AREAS)).min(1).max(7).optional(),
+  read_only_areas: z.array(z.enum(COLLABORATOR_AREAS)).max(7).optional(),
 })
 
 /**
