@@ -105,7 +105,7 @@ describe('Telegram and portal honor positional role modules', () => {
       sections,
       /const departmentSections = departmentModuleSections\(access\)/,
     )
-    assert.match(sections, /!\(access\.youthModuleKeys\?\.length > 0\)/)
+    assert.match(sections, /section\.key !== 'youth'/)
   })
 
   it('injects positional grants/scopes into portal and /me/permissions', () => {
