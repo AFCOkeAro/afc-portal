@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import {
+  STAFF_ROLES,
   isMemberOnlyStaffRoles,
   resolvePrayerRoomTimes,
   userStaffRoles,
@@ -733,15 +734,25 @@ export async function resolveTelegramMiniAccess(
         : leaderLevel === 'branch'
           ? 'Branch pastor'
           : null
-  const leaderUsher = leaderLevel !== null && canSection(scope, 'usher')
-  const leaderOffice = leaderLevel !== null && canSection(scope, 'office')
+  // When an administrator assigns an explicit custom staff role (for
+  // example read-only module roles to a pastor), those grants are the
+  // authority. Positional-leader fallbacks below must not re-open write
+  // actions the custom role deliberately withheld.
+  const builtInOrMemberRoles = new Set<string>([...STAFF_ROLES, 'member'])
+  const hasExplicitCustomRole = roles.some(
+    (entry) => !builtInOrMemberRoles.has(String(entry)),
+  )
+  const positionalPastorFallback = isPastorLeader && !hasExplicitCustomRole
+  const leaderUsher = positionalPastorFallback && canSection(scope, 'usher')
+  const leaderOffice = positionalPastorFallback && canSection(scope, 'office')
   // Branch/zonal positional leaders do not see Youth modules; active youth
   // officers and area overseers do (unless the Youth section is revoked).
   const leaderYouth =
+    !hasExplicitCustomRole &&
     canSection(scope, 'youth') &&
     leaderLevel !== 'branch' &&
     (isYouthOfficer || leaderLevel === 'area')
-  const leaderEvents = leaderLevel !== null && canSection(scope, 'events')
+  const leaderEvents = positionalPastorFallback && canSection(scope, 'events')
   const canSubmitYouthReport =
     leaderYouth ||
     can(scope, 'youth_profiles', 'create') ||
@@ -759,7 +770,7 @@ export async function resolveTelegramMiniAccess(
     canSection(scope, 'events') &&
     can(scope, 'event_feedback', 'create')
   const canSubmitSundaySchool =
-    isPastorLeader ||
+    positionalPastorFallback ||
     (can(scope, 'sunday_school_registers', 'read') &&
       can(scope, 'sunday_school_registers', 'create') &&
       can(scope, 'sunday_school_attendance', 'read') &&
@@ -769,15 +780,16 @@ export async function resolveTelegramMiniAccess(
       can(scope, 'sunday_school_classes', 'read') &&
       can(scope, 'people', 'read'))
   const canCreateSundaySchoolClass =
-    can(scope, 'sunday_school_classes', 'create') || isPastorLeader
+    can(scope, 'sunday_school_classes', 'create') || positionalPastorFallback
   const canEnrolSundaySchool =
-    isPastorLeader ||
+    positionalPastorFallback ||
     (can(scope, 'sunday_school_classes', 'update') &&
       can(scope, 'people', 'update') &&
       can(scope, 'sunday_school_enrolments', 'create'))
-  const canViewBscs = can(scope, 'bible_study_centres', 'read') || isPastorLeader
+  const canViewBscs =
+    can(scope, 'bible_study_centres', 'read') || positionalPastorFallback
   const canViewConferenceCentres =
-    can(scope, 'conference_centres', 'read') || isPastorLeader
+    can(scope, 'conference_centres', 'read') || positionalPastorFallback
   const canViewCoverage = leaderYouth || can(scope, 'youth_officers', 'read')
   const canManageNewcomers = leaderUsher || can(scope, 'visitors', 'read')
   const canCreateNewcomer = leaderUsher || can(scope, 'visitors', 'create')
@@ -799,7 +811,7 @@ export async function resolveTelegramMiniAccess(
   const canViewProfile =
     canSection(scope, 'profile') && Boolean(profileUnit && profileUnits.length > 0)
   const hasProfileGrant =
-    isPastorLeader ||
+    positionalPastorFallback ||
     (!memberOnlyAccount &&
       (can(scope, 'people', 'read') ||
         can(scope, 'branches', 'read') ||

@@ -98,7 +98,7 @@ describe('Sunday School class age policy + Telegram enrolment', () => {
   it('lets branch pastors enrol students in Telegram with the shared eligibility rules', () => {
     const access = codeOf('apps/web/server/utils/telegram-mini-access.ts')
     assert.match(access, /canEnrolSundaySchool/)
-    assert.match(access, /isPastorLeader \|\|/)
+    assert.match(access, /positionalPastorFallback \|\|/)
     const mini = codeOf('apps/web/server/api/telegram/mini.get.ts')
     assert.match(mini, /canEnrolSundaySchool: miniAccess\?\.canEnrolSundaySchool/)
     assert.ok(

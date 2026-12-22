@@ -95,16 +95,16 @@ describe('Positional Telegram access for pastor / zonal pastor / area overseer',
     const access = codeOf('apps/web/server/utils/telegram-mini-access.ts')
     assert.match(
       access,
-      /const leaderUsher = leaderLevel !== null && canSection\(scope, 'usher'\)/,
+      /const leaderUsher = positionalPastorFallback && canSection\(scope, 'usher'\)/,
     )
     assert.match(access, /const leaderYouth =/)
     assert.match(
       access,
-      /const leaderOffice = leaderLevel !== null && canSection\(scope, 'office'\)/,
+      /const leaderOffice = positionalPastorFallback && canSection\(scope, 'office'\)/,
     )
     assert.match(
       access,
-      /const leaderEvents = leaderLevel !== null && canSection\(scope, 'events'\)/,
+      /const leaderEvents = positionalPastorFallback && canSection\(scope, 'events'\)/,
     )
     assert.match(access, /const canSubmitYouthReport =\s*\n?\s*leaderYouth \|\|/)
     assert.match(access, /const canSubmitAttendance =\s*\n?\s*leaderUsher \|\|/)

@@ -53,7 +53,7 @@ describe('Telegram Quarterly Report is not a Youth-report side effect', () => {
     )
     assert.match(
       access,
-      /const leaderOffice = leaderLevel !== null && canSection\(scope, 'office'\)/,
+      /const leaderOffice = positionalPastorFallback && canSection\(scope, 'office'\)/,
     )
     const quarterlyBlock = access.slice(
       access.indexOf('const canSubmitQuarterlyReport'),
