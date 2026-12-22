@@ -13,6 +13,7 @@ import {
   isEligibleGuardianRow,
 } from '../../utils/guardian-household'
 import { signMembershipToken, verifyMembershipToken } from '../../utils/membership-token'
+import { signTurnstileReceipt } from '../../utils/turnstile-receipt'
 import {
   MEMBER_PASSWORD_RESET_EXPIRY_MINUTES,
   hashMemberResetToken,
@@ -1292,7 +1293,13 @@ export default defineEventHandler(async (event) => {
       statusCode: 409,
       statusMessage:
         'A membership may already exist for this email or phone. Contact the church office or use member login.',
-      data: { code: 'membership_exists' },
+      data: {
+        code: 'membership_exists',
+        // The WordPress one-action flow continues to the event step after
+        // this partial-match 409. The one-use Turnstile token was consumed
+        // above, so carry a short-lived signed proof for the event call.
+        turnstile_receipt: signTurnstileReceipt(event, email, phone),
+      },
     })
   }
 

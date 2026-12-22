@@ -10,6 +10,7 @@ import {
 import { DirectusAuthError, directusFetch } from '../utils/directus'
 import { isEventId } from '../utils/event-ids'
 import { verifyMembershipToken } from '../utils/membership-token'
+import { verifyTurnstileReceipt } from '../utils/turnstile-receipt'
 import { verifyTurnstileIfConfigured } from '../utils/turnstile'
 import {
   resolveRegistrationIdentity,
@@ -303,9 +304,20 @@ export default defineEventHandler(async (event) => {
     }
   }
   if (!membershipClaim || !membershipClaim.tv) {
-    // Turnstile before any seat work: enforced only when the deploy configured
-    // it, fail-closed in production when it did not (H2/H3 decision).
-    await verifyTurnstileIfConfigured(event, rawBody, 'register')
+    // A WordPress partial-match 409 on step 1 already redeemed the one-use
+    // Turnstile token and issued a short-lived signed receipt bound to the
+    // same contact; accept it for this event step. Otherwise verify normally.
+    const receiptOk = verifyTurnstileReceipt(
+      event,
+      rawBody.turnstile_receipt,
+      form.email ?? '',
+      form.phone ?? '',
+    )
+    if (!receiptOk) {
+      // Turnstile before any seat work: enforced only when the deploy configured
+      // it, fail-closed in production when it did not (H2/H3 decision).
+      await verifyTurnstileIfConfigured(event, rawBody, 'register')
+    }
   }
 
   // Identity resolution state (AFC-1403 §8). A membership claim already
