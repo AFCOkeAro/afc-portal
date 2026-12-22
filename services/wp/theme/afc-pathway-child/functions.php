@@ -1023,6 +1023,7 @@ function afc_handle_ystc_register() {
 		}
 	);
 
+	$turnstile_receipt = '';
 	$membership_response = afc_post_json( afc_portal_membership_url(), $membership_payload, wp_generate_uuid4() );
 	if ( is_wp_error( $membership_response ) ) {
 		afc_registration_redirect( 'error' );
@@ -1032,13 +1033,18 @@ function afc_handle_ystc_register() {
 		afc_redirect_verification_failed();
 	}
 	if ( 409 === $membership_code ) {
-		// Existing member: continue to the event step WITHOUT a token.
-		// The portal matches surname + contact itself there (link, create
-		// or escalate) and provisions sign-in, so a known member is never
-		// stranded at a dead end. No PII is logged.
+		// Partial existing-member match: continue to the event step WITHOUT
+		// a person claim (the portal resolves surname + contact itself, so a
+		// known member is never stranded). Step 1 already redeemed the
+		// single-use Turnstile token, so carry its short-lived signed
+		// receipt to the event call instead of resending the spent token.
+		$membership_body   = json_decode( wp_remote_retrieve_body( $membership_response ), true );
+		$turnstile_receipt = ( is_array( $membership_body ) && isset( $membership_body['data']['turnstile_receipt'] ) && is_string( $membership_body['data']['turnstile_receipt'] ) )
+			? sanitize_text_field( $membership_body['data']['turnstile_receipt'] )
+			: '';
 		$membership_token = '';
 		$person_id        = '';
-		error_log( 'afc_registration_membership_exists_continue' );
+		error_log( 'afc_registration_membership_exists_continue receipt=' . ( '' !== $turnstile_receipt ? '1' : '0' ) );
 	} else {
 		if ( 400 === $membership_code ) {
 			$membership_body = json_decode( wp_remote_retrieve_body( $membership_response ), true );
@@ -1087,6 +1093,9 @@ function afc_handle_ystc_register() {
 	// path skips verification via tv, but the token-less path must pass
 	// the challenge itself.
 	$event_payload['turnstile_token'] = $turnstile;
+	if ( '' !== $turnstile_receipt ) {
+		$event_payload['turnstile_receipt'] = $turnstile_receipt;
+	}
 	if ( '' !== $membership_token ) {
 		$event_payload['membership_token'] = $membership_token;
 	}
