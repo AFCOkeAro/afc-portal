@@ -534,35 +534,57 @@ export default defineEventHandler(async (event) => {
             ),
         ),
       ]
-      const departmentNames = new Map<string, string>()
+      const departmentsById = new Map<
+        string,
+        { name: string; parent_department: string | null }
+      >()
       if (departmentIds.length > 0) {
-        const departments = await listItems<{ id: string | number; name: string }>(
-          event,
-          scope,
-          'departments',
-          {
-            filter: { id: { _in: departmentIds } },
-            fields: ['id', 'name'],
-            limit: departmentIds.length,
-          },
-        )
+        const departments = await listItems<{
+          id: string | number
+          name: string
+          parent_department?: string | null
+        }>(event, scope, 'departments', {
+          filter: { id: { _in: departmentIds } },
+          fields: ['id', 'name', 'parent_department'],
+          limit: departmentIds.length,
+        })
         for (const department of departments.data) {
-          departmentNames.set(String(department.id), department.name)
+          departmentsById.set(String(department.id), {
+            name: department.name,
+            parent_department: department.parent_department
+              ? String(department.parent_department)
+              : null,
+          })
         }
       }
-      const byPerson = new Map<string, string[]>()
+      const byPersonIds = new Map<string, string[]>()
       for (const link of links.data) {
         if (!link.people || !link.departments) continue
-        const name = departmentNames.get(String(link.departments))
-        if (!name) continue
-        const list = byPerson.get(String(link.people)) ?? []
-        if (!list.includes(name)) list.push(name)
-        byPerson.set(String(link.people), list)
+        const departmentId = String(link.departments)
+        if (!departmentsById.has(departmentId)) continue
+        const list = byPersonIds.get(String(link.people)) ?? []
+        if (!list.includes(departmentId)) list.push(departmentId)
+        byPersonIds.set(String(link.people), list)
       }
       for (const row of rows) {
-        row.department_names = (byPerson.get(row.id) ?? []).sort((a, b) =>
-          a.localeCompare(b),
-        )
+        const linkedIds = byPersonIds.get(row.id) ?? []
+        const linkedSet = new Set(linkedIds)
+        const names: string[] = []
+        for (const departmentId of linkedIds) {
+          const department = departmentsById.get(departmentId)
+          if (!department) continue
+          // Branch ministry children mirror their area parent (0245). When
+          // both links exist, show the parent unit once, not "X" and "X — Branch".
+          if (
+            department.parent_department &&
+            linkedSet.has(department.parent_department) &&
+            departmentsById.has(department.parent_department)
+          ) {
+            continue
+          }
+          if (!names.includes(department.name)) names.push(department.name)
+        }
+        row.department_names = names.sort((a, b) => a.localeCompare(b))
       }
     } catch {
       // Enrichment only: the list itself already succeeded.

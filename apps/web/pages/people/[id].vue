@@ -897,8 +897,23 @@ function departmentLevelLabel(row: {
   if (row.area_name) return 'Area'
   return 'Area-wide'
 }
-/** Same department at branch/zone/area collapses to one row with levels. */
+function departmentScopeLabel(row: {
+  branch_name?: string | null
+  zone_name?: string | null
+  area_name?: string | null
+}): string {
+  const level = departmentLevelLabel(row)
+  const name = row.branch_name ?? row.zone_name ?? row.area_name
+  return name && name !== level ? `${level} · ${name}` : level
+}
+/**
+ * Same department at branch/zone/area collapses to one row with levels.
+ * Branch ministry children (migration 0245) also fold into their area parent
+ * so a person linked at both levels does not look duplicated.
+ */
 const groupedDepartments = computed(() => {
+  const memberships = person.value?.departments ?? []
+  const byId = new Map(memberships.map((membership) => [membership.id, membership]))
   const groups = new Map<
     string,
     {
@@ -910,14 +925,18 @@ const groupedDepartments = computed(() => {
       entries: PersonDepartmentMembership[]
     }
   >()
-  for (const membership of person.value?.departments ?? []) {
-    const key = membership.name.trim().toLowerCase()
+  for (const membership of memberships) {
+    const parent = membership.parent_department
+      ? byId.get(membership.parent_department)
+      : undefined
+    const anchor = parent ?? membership
+    const key = anchor.name.trim().toLowerCase()
     let group = groups.get(key)
     if (!group) {
       group = {
         key,
-        id: membership.id,
-        name: membership.name,
+        id: anchor.id,
+        name: anchor.name,
         roles: new Set<string>(),
         levels: new Set<string>(),
         entries: [],
@@ -925,7 +944,7 @@ const groupedDepartments = computed(() => {
       groups.set(key, group)
     }
     if (membership.role) group.roles.add(membership.role)
-    group.levels.add(departmentLevelLabel(membership))
+    group.levels.add(departmentScopeLabel(membership))
     group.entries.push(membership)
   }
   return [...groups.values()].map((group) => ({
@@ -935,16 +954,12 @@ const groupedDepartments = computed(() => {
         ? [...group.roles].map((role) => role.replace(/_/g, ' ')).join(', ')
         : 'No role',
     levelLabel: [...group.levels].join(', '),
-    scopeTitle: group.entries
-      .map((entry) => {
-        const level = departmentLevelLabel(entry)
-        const name =
-          entry.branch_name ?? entry.zone_name ?? entry.area_name ?? 'Area-wide'
-        return `${level}${name && name !== level ? ` · ${name}` : ''}`
-      })
-      .join('; '),
+    scopeTitle: group.entries.map((entry) => departmentScopeLabel(entry)).join('; '),
   }))
 })
+const leadershipRoleCount = computed(
+  () => leadershipRoles.value.length + groupedDepartments.value.length,
+)
 const canComms = computed(() => permissions.can(COLLECTIONS.communications, 'read'))
 
 interface PersonCommRow {
@@ -2028,10 +2043,8 @@ async function setPersonStatus(status: string): Promise<void> {
                   <div class="flex items-center justify-between">
                     <h2 class="text-base font-semibold" tabindex="-1">Leadership</h2>
                     <span class="text-xs text-gray-500 dark:text-gray-400">
-                      {{ leadershipRoles.length + person.departments.length }} role{{
-                        leadershipRoles.length + person.departments.length === 1
-                          ? ''
-                          : 's'
+                      {{ leadershipRoleCount }} role{{
+                        leadershipRoleCount === 1 ? '' : 's'
                       }}
                     </span>
                   </div>

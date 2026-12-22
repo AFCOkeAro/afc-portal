@@ -220,6 +220,7 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
     string,
     {
       name: string
+      parent_department: string | null
       branch: string | null
       zone: string | null
       area: string | null
@@ -231,17 +232,21 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
     const departments = await listItems<{
       id: string | number
       name: string
+      parent_department: string | null
       branch: string | null
       zone: string | null
       area: string | null
     }>(event, scope, 'departments', {
       filter: { id: { _in: membershipDepartmentIds } },
-      fields: ['id', 'name', 'branch', 'zone', 'area'],
+      fields: ['id', 'name', 'parent_department', 'branch', 'zone', 'area'],
       limit: membershipDepartmentIds.length,
     })
     for (const department of departments.data) {
       membershipDepartments.set(String(department.id), {
         name: department.name,
+        parent_department: department.parent_department
+          ? String(department.parent_department)
+          : null,
         branch: department.branch ? String(department.branch) : null,
         zone: department.zone ? String(department.zone) : null,
         area: department.area ? String(department.area) : null,
@@ -556,6 +561,7 @@ export default defineEventHandler(async (event): Promise<PersonDetail> => {
               ? String(link.role)
               : null,
           joined_at: link.joined_at,
+          parent_department: department.parent_department,
           branch: department.branch,
           zone: department.zone,
           area: department.area,
