@@ -10,7 +10,8 @@ import {
   verifyTelegramMiniRequest,
 } from '../../../utils/telegram-mini-access'
 
-const EVENT_FIELDS = 'id,title,start_at,location,branch,status,is_private,private_roles'
+const EVENT_FIELDS =
+  'id,title,start_at,location,branch,status,is_private,private_roles,is_residential'
 const SCAN_FIELDS =
   'id,event,registration,person,ticket_code,attendee_name,result,scanned_by,scanned_by_name,scanned_by_role,source,scanned_at'
 const SESSION_FIELDS =
@@ -25,6 +26,7 @@ interface EventRow {
   status?: string | null
   is_private?: unknown
   private_roles?: unknown
+  is_residential?: boolean | null
 }
 
 interface SessionRow {
@@ -126,6 +128,7 @@ export default defineEventHandler(async (event) => {
     branch: row.branch ? String(row.branch) : null,
     branch_name: row.branch ? (branchNames.get(String(row.branch)) ?? null) : null,
     status: String(row.status ?? ''),
+    is_residential: row.is_residential === true,
   }))
 
   let scans: Array<Record<string, unknown>> = []

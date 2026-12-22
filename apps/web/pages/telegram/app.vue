@@ -275,6 +275,7 @@ interface MiniScannerEvent {
   start_at: string | null
   location: string | null
   branch_name: string | null
+  is_residential: boolean
 }
 interface MiniScannerSession {
   id: string
@@ -294,6 +295,13 @@ interface MiniScannerSessionResult {
   returned: boolean
   returned_at: string | null
 }
+interface MiniScannerBadgePrint {
+  queued?: boolean
+  duplicate?: boolean
+  status?: string | null
+  held_for_room?: boolean
+  error?: string
+}
 interface MiniScannerResult {
   attendee_name: string
   ticket_code: string | null
@@ -301,7 +309,23 @@ interface MiniScannerResult {
   already: boolean
   scanned_at: string
   scanned_by_name: string
+  accommodation_needed?: boolean | null
+  room?: { name?: string; room_code?: string | null } | null
+  badge_print?: MiniScannerBadgePrint | null
   session: MiniScannerSessionResult | null
+}
+interface MiniScannerPreview {
+  attendee_name: string
+  ticket_code: string | null
+  already: boolean
+  cancelled?: boolean
+  accommodation_needed: boolean | null
+  is_residential: boolean
+}
+interface MiniScannerPending {
+  code: string
+  attendeeName: string
+  storedAccommodation: boolean | null
 }
 interface MiniScannerScan {
   id: string
@@ -320,6 +344,7 @@ const scannerSessionId = ref('')
 const scannerScans = ref<MiniScannerScan[]>([])
 const scannerBusy = ref(false)
 const scannerResult = ref<MiniScannerResult | null>(null)
+const scannerPending = ref<MiniScannerPending | null>(null)
 const scannerTicket = ref('')
 const scannerCameraActive = ref(false)
 const scannerCameraError = ref('')
@@ -330,6 +355,7 @@ let scannerTimer: ReturnType<typeof setTimeout> | null = null
 async function loadBadgeScanner(): Promise<void> {
   scannerLoading.value = true
   scannerError.value = ''
+  scannerPending.value = null
   try {
     const fetcher = $fetch as unknown as (
       url: string,
@@ -424,7 +450,10 @@ function persistScannerSessionLock(): void {
   }
 }
 
-async function submitBadgeScan(rawCode: string): Promise<void> {
+async function submitBadgeScan(
+  rawCode: string,
+  answer?: { accommodationNeeded?: boolean },
+): Promise<void> {
   const code = rawCode.trim()
   if (!scannerEventId.value) {
     scannerError.value = 'Choose an event first'
@@ -437,8 +466,12 @@ async function submitBadgeScan(rawCode: string): Promise<void> {
   scannerBusy.value = true
   scannerError.value = ''
   scannerResult.value = null
-  try {
-    const res = await (
+  const postScan = (
+    body: Record<string, unknown>,
+  ): Promise<{
+    data: MiniScannerResult & Partial<MiniScannerPreview>
+  }> =>
+    (
       $fetch as unknown as (
         url: string,
         options: {
@@ -446,7 +479,7 @@ async function submitBadgeScan(rawCode: string): Promise<void> {
           headers: Record<string, string>
           body: Record<string, unknown>
         },
-      ) => Promise<{ data: MiniScannerResult }>
+      ) => Promise<{ data: MiniScannerResult & Partial<MiniScannerPreview> }>
     )('/api/telegram/mini/badge-scanner', {
       method: 'POST',
       headers: miniHeaders.value,
@@ -454,8 +487,41 @@ async function submitBadgeScan(rawCode: string): Promise<void> {
         event: scannerEventId.value,
         ticket_code: code,
         ...(scannerSessionId.value ? { session_id: scannerSessionId.value } : {}),
+        ...body,
       },
     })
+  try {
+    const selectedEvent = scannerEvents.value.find(
+      (entry) => entry.id === scannerEventId.value,
+    )
+    if (selectedEvent?.is_residential && answer?.accommodationNeeded === undefined) {
+      const previewRes = await postScan({ preview: true })
+      const preview = previewRes.data
+      if (preview?.cancelled) {
+        scannerError.value =
+          'That registration was cancelled — re-register instead of checking in'
+        return
+      }
+      if (
+        preview &&
+        !preview.already &&
+        (preview.accommodation_needed === null ||
+          preview.accommodation_needed === undefined)
+      ) {
+        scannerPending.value = {
+          code: preview.ticket_code || code,
+          attendeeName: preview.attendee_name || code,
+          storedAccommodation: preview.accommodation_needed ?? null,
+        }
+        return
+      }
+    }
+    const res = await postScan(
+      answer?.accommodationNeeded === undefined
+        ? {}
+        : { accommodation_needed: answer.accommodationNeeded },
+    )
+    scannerPending.value = null
     scannerResult.value = res.data
     scannerTicket.value = ''
     await loadBadgeScanner()
@@ -466,6 +532,40 @@ async function submitBadgeScan(rawCode: string): Promise<void> {
   } finally {
     scannerBusy.value = false
   }
+}
+
+async function answerScannerAccommodation(needed: boolean): Promise<void> {
+  const pending = scannerPending.value
+  if (!pending) return
+  scannerPending.value = null
+  await submitBadgeScan(pending.code, { accommodationNeeded: needed })
+}
+
+function cancelScannerAccommodation(): void {
+  scannerPending.value = null
+  scannerError.value = ''
+}
+
+function scannerBadgePrintMessage(print: MiniScannerBadgePrint): string {
+  if (print.error === 'ticket_missing') {
+    return 'Checked in, but the ticket code is missing so no badge was queued.'
+  }
+  if (print.error) {
+    return 'Checked in, but the badge print could not be queued. Use the print desk to retry.'
+  }
+  if (print.duplicate && print.status === 'printed') {
+    return 'Badge already printed — ask the desk for a reprint if needed.'
+  }
+  if (print.duplicate) {
+    return `Badge already ${print.status ?? 'queued'} in the print queue.`
+  }
+  if (print.queued && print.held_for_room) {
+    return 'Badge queued — it will print after a room is allocated.'
+  }
+  if (print.queued) {
+    return 'Badge queued — the print desk will print it automatically.'
+  }
+  return `Badge print: ${print.status ?? 'pending'}.`
 }
 
 function extractBadgeTicket(raw: string): string {
@@ -5739,6 +5839,42 @@ onMounted(async () => {
                 </form>
               </div>
               <div
+                v-if="scannerPending"
+                class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+              >
+                <p class="font-semibold">Accommodation needed?</p>
+                <p class="mt-1 text-xs">
+                  Does <strong>{{ scannerPending.attendeeName }}</strong> need
+                  accommodation for this residential event?
+                </p>
+                <div class="mt-3 grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    class="min-h-11 rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                    :disabled="scannerBusy"
+                    @click="answerScannerAccommodation(true)"
+                  >
+                    Yes — needs accommodation
+                  </button>
+                  <button
+                    type="button"
+                    class="min-h-11 rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold dark:border-gray-700"
+                    :disabled="scannerBusy"
+                    @click="answerScannerAccommodation(false)"
+                  >
+                    No — day attendee
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="mt-2 min-h-9 text-xs text-gray-600 underline dark:text-gray-300"
+                  :disabled="scannerBusy"
+                  @click="cancelScannerAccommodation"
+                >
+                  Cancel scan
+                </button>
+              </div>
+              <div
                 v-if="scannerResult"
                 class="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-900 dark:border-green-900 dark:bg-green-950/40 dark:text-green-100"
               >
@@ -5766,6 +5902,28 @@ onMounted(async () => {
                     >
                   </template>
                   <template v-else> Added to {{ scannerResult.session.name }} </template>
+                </p>
+                <p
+                  v-if="scannerResult.accommodation_needed === true"
+                  class="mt-1 text-xs font-medium"
+                >
+                  Accommodation: needed
+                </p>
+                <p
+                  v-else-if="scannerResult.accommodation_needed === false"
+                  class="mt-1 text-xs font-medium"
+                >
+                  Accommodation: not needed
+                </p>
+                <p v-if="scannerResult.room" class="mt-1 text-xs font-medium">
+                  Room:
+                  {{ scannerResult.room.name
+                  }}<template v-if="scannerResult.room.room_code">
+                    ({{ scannerResult.room.room_code }})</template
+                  >
+                </p>
+                <p v-if="scannerResult.badge_print" class="mt-1 text-xs font-medium">
+                  {{ scannerBadgePrintMessage(scannerResult.badge_print) }}
                 </p>
                 <p class="mt-1 text-xs">
                   Ticket: {{ scannerResult.ticket_code || '—' }} ·
