@@ -1,10 +1,5 @@
 import { z } from 'zod'
-import {
-  YOUTH_OFFICER_ROLES,
-  YOUTH_OFFICER_SCOPE_ROLES,
-  YOUTH_OFFICER_SCOPES,
-  YOUTH_OFFICER_STATUSES,
-} from '@afc/shared'
+import { YOUTH_OFFICER_SCOPES, YOUTH_OFFICER_STATUSES } from '@afc/shared'
 import { directusFetch } from '../../../utils/directus'
 import { getPortalScope, requireCan, throwValidation } from '../../../utils/portal'
 import {
@@ -13,11 +8,12 @@ import {
   officerPerson,
   officerToken,
   resolveOfficerPlacement,
+  youthOfficerRoleAllowed,
 } from '../../../utils/youth-officers'
 
 const schema = z.object({
   person: z.string().uuid('Choose a person from the church database'),
-  role: z.enum(YOUTH_OFFICER_ROLES),
+  role: z.string().trim().min(1).max(80),
   scope_level: z.enum(YOUTH_OFFICER_SCOPES),
   area: z.string().uuid().nullish(),
   zone: z.string().uuid().nullish(),
@@ -34,7 +30,7 @@ export default defineEventHandler(async (event) => {
   const parsed = schema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
-  if (!YOUTH_OFFICER_SCOPE_ROLES[form.scope_level].includes(form.role)) {
+  if (!(await youthOfficerRoleAllowed(event, form.scope_level, form.role))) {
     throw createError({
       statusCode: 422,
       statusMessage: `That role is not used at ${form.scope_level} level`,

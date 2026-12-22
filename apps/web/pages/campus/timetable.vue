@@ -282,7 +282,7 @@ async function saveSlot() {
       </template>
     </PageHeader>
     <YouthHubTabs />
-    <YouthTrackerTabs active="/youth/trackers/school-leavers" />
+    <YouthTrackerTabs active="/youth/trackers/coaching" />
 
     <UAlert
       v-if="clashWarning"

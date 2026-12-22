@@ -5,7 +5,7 @@ import {
   forgetPositionModuleCache,
   isValidPositionModule,
   loadPositionModuleConfig,
-  POSITION_ROLE_CATALOG,
+  loadPositionRoleCatalog,
   type PositionScopeKind,
 } from '../../utils/position-modules'
 
@@ -26,7 +26,8 @@ export default defineEventHandler(async (event) => {
     body?.roles && typeof body.roles === 'object' && !Array.isArray(body.roles)
       ? (body.roles as Record<string, unknown>)
       : {}
-  const roleKeys = new Set(POSITION_ROLE_CATALOG[kind].map((role) => role.key))
+  const roleCatalog = await loadPositionRoleCatalog(event, adminToken)
+  const roleKeys = new Set(roleCatalog[kind].map((role) => role.key))
   const now = new Date().toISOString()
   for (const [roleKey, rawList] of Object.entries(rolesInput)) {
     if (!roleKeys.has(roleKey)) continue

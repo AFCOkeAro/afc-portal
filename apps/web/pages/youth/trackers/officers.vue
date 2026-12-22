@@ -39,6 +39,38 @@ const { data, pending, error, refresh } = await useAsyncData('youth-officers', (
 )
 const rows = computed<OfficerRow[]>(() => data.value?.data ?? [])
 
+interface YouthRoleDef {
+  key: string
+  label: string
+  description?: string
+  custom?: boolean
+}
+const { data: roleCatalogData } = await useAsyncData('youth-officer-roles', () =>
+  api
+    .get<{ data: { roles: YouthRoleDef[] } }>('/api/youth/officer-roles')
+    .catch(() => ({ data: { roles: [] as YouthRoleDef[] } })),
+)
+const customYouthRoles = computed<YouthRoleDef[]>(
+  () =>
+    roleCatalogData.value?.data?.roles?.filter((role: YouthRoleDef) => role.custom) ?? [],
+)
+const allRoleChoices = computed<YouthRoleDef[]>(() => [
+  ...YOUTH_OFFICER_ROLES.map((key) => ({
+    key,
+    label: YOUTH_OFFICER_ROLE_LABELS[key] ?? key,
+  })),
+  ...customYouthRoles.value.filter(
+    (role: YouthRoleDef) => !YOUTH_OFFICER_ROLES.includes(role.key as never),
+  ),
+])
+function roleLabel(value: string): string {
+  return (
+    customYouthRoles.value.find((role: YouthRoleDef) => role.key === value)?.label ??
+    YOUTH_OFFICER_ROLE_LABELS[value] ??
+    value
+  )
+}
+
 interface CoverageItem {
   id: string
   name: string
@@ -262,13 +294,13 @@ const scopeFilterOptions = [
     value,
   })),
 ]
-const roleFilterOptions = [
+const roleFilterOptions = computed(() => [
   { label: 'Any role', value: 'all' },
-  ...YOUTH_OFFICER_ROLES.map((value: string) => ({
-    label: YOUTH_OFFICER_ROLE_LABELS[value] ?? value,
-    value,
+  ...allRoleChoices.value.map((role: YouthRoleDef) => ({
+    label: role.label,
+    value: role.key,
   })),
-]
+])
 const zoneFilterOptions = computed(() => [
   { label: 'All zones', value: 'all' },
   ...[
@@ -312,7 +344,7 @@ function sortValue(row: OfficerRow, key: string): string | number {
     case 'person':
       return row.person_name ?? ''
     case 'role':
-      return YOUTH_OFFICER_ROLE_LABELS[row.role] ?? row.role
+      return roleLabel(row.role)
     case 'scope_level':
       return { area: 0, zone: 1, branch: 2 }[row.scope_level] ?? 9
     case 'branch':
@@ -355,7 +387,7 @@ const columns: TableColumnDef<OfficerRow>[] = [
   {
     key: 'role',
     label: 'Role',
-    value: (r) => YOUTH_OFFICER_ROLE_LABELS[r.role] ?? r.role,
+    value: (r) => roleLabel(r.role),
   },
   {
     key: 'scope_level',
@@ -408,11 +440,15 @@ const personDetail = ref<PersonDetail | null>(null)
 const personLoading = ref(false)
 const personError = ref('')
 
-const roleOptions = computed(() =>
-  YOUTH_OFFICER_SCOPE_ROLES[
+const roleOptions = computed(() => [
+  ...YOUTH_OFFICER_SCOPE_ROLES[
     form.value.scope_level as keyof typeof YOUTH_OFFICER_SCOPE_ROLES
-  ].map((role) => ({ label: YOUTH_OFFICER_ROLE_LABELS[role] ?? role, value: role })),
-)
+  ].map((role: string) => ({ label: roleLabel(role), value: role })),
+  ...customYouthRoles.value.map((role: YouthRoleDef) => ({
+    label: role.label,
+    value: role.key,
+  })),
+])
 const canBeZoneOfficer = computed(
   () =>
     form.value.scope_level === 'branch' &&
@@ -420,12 +456,10 @@ const canBeZoneOfficer = computed(
 )
 
 function normalizeRole(): void {
-  const allowed =
-    YOUTH_OFFICER_SCOPE_ROLES[
-      form.value.scope_level as keyof typeof YOUTH_OFFICER_SCOPE_ROLES
-    ]
-  if (!allowed.includes(form.value.role as never))
-    form.value.role = allowed[0] ?? 'youth_leader'
+  const allowed = roleOptions.value.map(
+    (option: { label: string; value: string }) => option.value,
+  )
+  if (!allowed.includes(form.value.role)) form.value.role = allowed[0] ?? 'youth_leader'
   if (form.value.scope_level !== 'branch') form.value.is_zone_officer = false
 }
 
@@ -923,7 +957,7 @@ async function removeOfficer(row: OfficerRow): Promise<void> {
               </td>
               <td v-if="isVisible('role')" class="px-3 py-2">
                 <UBadge color="neutral" variant="subtle">
-                  {{ YOUTH_OFFICER_ROLE_LABELS[r.role] ?? r.role }}
+                  {{ roleLabel(r.role) }}
                 </UBadge>
               </td>
               <td v-if="isVisible('scope_level')" class="px-3 py-2">

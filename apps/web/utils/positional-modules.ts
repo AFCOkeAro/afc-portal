@@ -17,6 +17,7 @@ const YOUTH_EXACT_PATH_MODULES: Record<string, string> = {
   '/youth/trackers/secondary': 'youth_secondary',
   '/youth/trackers/exams': 'youth_exams',
   '/youth/trackers/school-leavers': 'youth_school_leavers',
+  '/youth/trackers/coaching': 'campus_coaching',
   '/youth/trackers/pocs': 'youth_pocs',
   '/youth/trackers/admissions': 'youth_admissions',
   '/youth/trackers/checklists': 'youth_checklists',

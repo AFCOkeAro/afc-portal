@@ -13,6 +13,7 @@ interface RoleDef {
   key: string
   label: string
   description: string
+  custom?: boolean
 }
 interface ModuleDef {
   key: string
@@ -43,6 +44,10 @@ const selected = ref<Record<string, Record<string, string[]>>>({})
 const saving = ref(false)
 const message = ref('')
 const saveError = ref('')
+const newRoleLabel = ref('')
+const newRoleDescription = ref('')
+const addingRole = ref(false)
+const addRoleError = ref('')
 
 watch(
   scopes,
@@ -90,6 +95,36 @@ function clearAll(kind: string, roleKey: string): void {
     [kind]: { ...(selected.value[kind] ?? {}), [roleKey]: [] },
   }
 }
+async function addYouthRole(): Promise<void> {
+  addRoleError.value = ''
+  message.value = ''
+  if (!newRoleLabel.value.trim()) {
+    addRoleError.value = 'Enter a role name (for example Facilitators).'
+    return
+  }
+  addingRole.value = true
+  try {
+    const response = await api.post<{ data: { role: RoleDef } }>(
+      '/api/admin/role-modules/roles',
+      {
+        scope_kind: 'youth',
+        label: newRoleLabel.value.trim(),
+        description: newRoleDescription.value.trim() || null,
+      },
+    )
+    message.value = `Youth role "${response.data.role.label}" added. Tick its modules and save.`
+    newRoleLabel.value = ''
+    newRoleDescription.value = ''
+    activeKind.value = 'youth'
+    await refresh()
+  } catch (cause) {
+    addRoleError.value =
+      (cause as { message?: string })?.message ?? 'Could not add youth role'
+  } finally {
+    addingRole.value = false
+  }
+}
+
 async function saveScope(): Promise<void> {
   const scope = activeScope.value
   if (!scope) return
@@ -136,7 +171,7 @@ async function saveScope(): Promise<void> {
 
     <PageHeader
       title="Role modules"
-      description="Choose which modules each Youth, Department and Group role may open. Access is set by role, not per person, and starts at zero for every role until you tick and save its modules. Area youth leaders and area overseers always have every Youth module."
+      description="Choose which modules each Youth, Department and Group role may open. Access is set by role, not per person, and starts at zero for every role until you tick and save its modules. Add a custom Youth role such as Facilitators below, then assign it as a Youth Officer role. Area youth leaders and area overseers always have every Youth module."
     />
 
     <UAlert
@@ -166,12 +201,54 @@ async function saveScope(): Promise<void> {
       </div>
 
       <template v-if="activeScope">
+        <UCard v-if="activeScope.kind === 'youth'" class="mt-4">
+          <template #header>
+            <div>
+              <h2 class="text-base font-semibold">Add a youth role</h2>
+              <p class="text-xs text-gray-500">
+                Create a custom role such as “Facilitators”, tick its modules below, then
+                assign it on Youth Officers.
+              </p>
+            </div>
+          </template>
+          <div class="flex flex-wrap items-end gap-2">
+            <UFormField label="Role name" required>
+              <UInput
+                v-model="newRoleLabel"
+                class="w-56"
+                placeholder="e.g. Facilitators"
+                aria-label="New youth role name"
+              />
+            </UFormField>
+            <UFormField label="Description (optional)">
+              <UInput
+                v-model="newRoleDescription"
+                class="w-72"
+                placeholder="Coaching class facilitators"
+                aria-label="New youth role description"
+              />
+            </UFormField>
+            <UButton
+              icon="i-lucide-plus"
+              label="Add role"
+              :loading="addingRole"
+              @click="addYouthRole()"
+            />
+          </div>
+          <p v-if="addRoleError" class="mt-2 text-sm text-red-600">{{ addRoleError }}</p>
+        </UCard>
+
         <div class="mt-4 space-y-4">
           <UCard v-for="role in activeScope.roles" :key="role.key">
             <template #header>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 class="text-base font-semibold">{{ role.label }}</h2>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <h2 class="text-base font-semibold">{{ role.label }}</h2>
+                    <UBadge v-if="role.custom" color="info" variant="subtle" size="xs">
+                      Custom
+                    </UBadge>
+                  </div>
                   <p class="text-xs text-gray-500">{{ role.description }}</p>
                 </div>
                 <div class="flex gap-1">

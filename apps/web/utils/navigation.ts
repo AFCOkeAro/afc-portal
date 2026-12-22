@@ -534,6 +534,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Coaching',
+    to: '/youth/trackers/coaching',
+    icon: 'i-lucide-graduation-cap',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
     label: 'Higher education',
     to: '/youth/trackers/undergraduate',
     icon: 'i-lucide-graduation-cap',

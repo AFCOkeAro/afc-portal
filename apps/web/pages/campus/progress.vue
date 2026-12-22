@@ -178,7 +178,7 @@ async function saveProgress() {
       </template>
     </PageHeader>
     <YouthHubTabs />
-    <YouthTrackerTabs active="/youth/trackers/school-leavers" />
+    <YouthTrackerTabs active="/youth/trackers/coaching" />
 
     <UCard class="mt-4">
       <div class="grid gap-3 sm:grid-cols-2">

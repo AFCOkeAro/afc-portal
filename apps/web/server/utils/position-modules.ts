@@ -26,6 +26,7 @@ export interface PositionRoleDef {
   key: string
   label: string
   description: string
+  custom?: boolean
 }
 
 const g = (collection: string, action: PermissionAction) => ({
@@ -251,6 +252,35 @@ export const YOUTH_POSITION_MODULES: PositionModuleDef[] = [
     'Careers and entrepreneurship',
     'i-lucide-briefcase',
     yReadWrite,
+  ),
+  youthModule(
+    'campus_coaching',
+    'Coaching',
+    'Coaching programmes, facilitators, timetable, coverage, attendance and assessments',
+    'i-lucide-graduation-cap',
+    [
+      g('youth_profiles', 'read'),
+      g('campus_students', 'read'),
+      g('coaching_programmes', 'read'),
+      g('coaching_programmes', 'create'),
+      g('coaching_programmes', 'update'),
+      g('coaching_facilitators', 'read'),
+      g('coaching_facilitators', 'create'),
+      g('coaching_facilitators', 'update'),
+      g('coaching_timetable', 'read'),
+      g('coaching_timetable', 'create'),
+      g('coaching_timetable', 'update'),
+      g('coaching_students', 'read'),
+      g('coaching_students', 'create'),
+      g('coaching_students', 'update'),
+      g('coaching_class_attendance', 'read'),
+      g('coaching_class_attendance', 'create'),
+      g('coaching_class_attendance', 'update'),
+      g('coaching_progress', 'read'),
+      g('coaching_progress', 'create'),
+      g('coaching_progress', 'update'),
+      g('people', 'read'),
+    ],
   ),
   youthModule(
     'campus_students',
@@ -522,6 +552,162 @@ export async function loadPositionModuleConfig(
   return config
 }
 
+export interface CustomPositionRoleRow {
+  id?: string
+  scope_kind?: string | null
+  role_key?: string | null
+  label?: string | null
+  description?: string | null
+}
+
+export function positionRoleKeyFromLabel(label: string): string {
+  return String(label ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 80)
+}
+
+export async function loadCustomPositionRoles(
+  event: H3Event,
+  token: string,
+  kind?: PositionScopeKind,
+): Promise<Record<PositionScopeKind, PositionRoleDef[]>> {
+  const empty: Record<PositionScopeKind, PositionRoleDef[]> = {
+    youth: [],
+    department: [],
+    group: [],
+  }
+  if (!token) return empty
+  const rows = await directusFetch<{ data: CustomPositionRoleRow[] }>(
+    event,
+    '/items/position_module_roles',
+    {
+      accessToken: token,
+      query: {
+        fields: 'id,scope_kind,role_key,label,description',
+        sort: 'label',
+        limit: -1,
+        ...(kind ? { filter: { scope_kind: { _eq: kind } } } : {}),
+      },
+    },
+  ).catch(() => ({ data: [] as CustomPositionRoleRow[] }))
+  for (const row of rows.data ?? []) {
+    const scopeKind = String(row.scope_kind ?? '') as PositionScopeKind
+    if (!['youth', 'department', 'group'].includes(scopeKind)) continue
+    const key = String(row.role_key ?? '').trim()
+    if (!key) continue
+    empty[scopeKind].push({
+      key,
+      label: String(row.label ?? key),
+      description: String(row.description ?? 'Custom positional role'),
+      custom: true,
+    })
+  }
+  return empty
+}
+
+export async function loadPositionRoleCatalog(
+  event: H3Event,
+  token: string,
+): Promise<Record<PositionScopeKind, PositionRoleDef[]>> {
+  const custom = await loadCustomPositionRoles(event, token)
+  return {
+    youth: [...POSITION_ROLE_CATALOG.youth, ...custom.youth],
+    department: [...POSITION_ROLE_CATALOG.department, ...custom.department],
+    group: [...POSITION_ROLE_CATALOG.group, ...custom.group],
+  }
+}
+
+export async function createCustomPositionRole(
+  event: H3Event,
+  token: string,
+  kind: PositionScopeKind,
+  label: string,
+  description: string | null,
+  createdBy: string | null,
+): Promise<PositionRoleDef> {
+  if (kind !== 'youth') {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Custom roles can currently be added for Youth roles',
+      data: { code: 'validation_error', fields: { scope_kind: 'Youth only' } },
+    })
+  }
+  const cleanLabel = String(label ?? '')
+    .trim()
+    .slice(0, 120)
+  if (!cleanLabel) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Enter a role name',
+      data: { code: 'validation_error', fields: { label: 'Required' } },
+    })
+  }
+  const key = positionRoleKeyFromLabel(cleanLabel)
+  if (!key) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Role name needs letters or numbers',
+      data: { code: 'validation_error', fields: { label: 'Use letters or numbers' } },
+    })
+  }
+  if (POSITION_ROLE_CATALOG[kind].some((role) => role.key === key)) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: `A built-in role already uses "${key}"`,
+      data: { code: 'role_exists', fields: { label: 'Choose another name' } },
+    })
+  }
+  const existing = await directusFetch<{ data: Array<{ id: string }> }>(
+    event,
+    '/items/position_module_roles',
+    {
+      accessToken: token,
+      query: {
+        filter: {
+          _and: [{ scope_kind: { _eq: kind } }, { role_key: { _eq: key } }],
+        },
+        fields: 'id',
+        limit: 1,
+      },
+    },
+  ).catch(() => ({ data: [] as Array<{ id: string }> }))
+  if ((existing.data ?? []).length > 0) {
+    throw createError({
+      statusCode: 409,
+      statusMessage: `The role "${cleanLabel}" already exists`,
+      data: { code: 'role_exists', fields: { label: 'Already exists' } },
+    })
+  }
+  const now = new Date().toISOString()
+  const created = await directusFetch<{
+    data: { id: string; role_key: string; label: string; description?: string | null }
+  }>(event, '/items/position_module_roles', {
+    method: 'POST',
+    accessToken: token,
+    body: {
+      scope_kind: kind,
+      role_key: key,
+      label: cleanLabel,
+      description: description ? String(description).trim().slice(0, 500) : null,
+      created_by: createdBy,
+      created_at: now,
+      updated_at: now,
+    },
+  })
+  forgetPositionModuleCache()
+  return {
+    key: String(created.data?.role_key ?? key),
+    label: String(created.data?.label ?? cleanLabel),
+    description: String(
+      created.data?.description ?? description ?? 'Custom positional role',
+    ),
+    custom: true,
+  }
+}
+
 export interface PositionalDepartmentAssignment {
   id: string
   name: string
@@ -621,7 +807,10 @@ export async function resolvePositionalAccess(
   if (!person || !token) return EMPTY_ACCESS
   const cached = accessCache.get(person)
   if (cached && Date.now() - cached.at < CONFIG_TTL_MS) return cached.value
-  const config = await loadPositionModuleConfig(event, token)
+  const [config, roleCatalog] = await Promise.all([
+    loadPositionModuleConfig(event, token),
+    loadPositionRoleCatalog(event, token),
+  ])
   const [officersRes, pocsRes, linksRes, ledDeptRes, areaRes] = await Promise.all([
     directusFetch<{ data: YouthOfficerRow[] }>(event, '/items/youth_officers', {
       accessToken: token,
@@ -689,17 +878,18 @@ export async function resolvePositionalAccess(
       : { data: [] as DepartmentRow[] }
 
   const officerRows = officersRes.data ?? []
+  const youthCatalogKeys = new Set(roleCatalog.youth.map((role) => role.key))
   const youthRoleSet = new Set<string>()
   for (const officer of officerRows) {
-    const role = normalizeRoleKey(officer.role)
-    if (role === 'youth_leader' || role === 'youth_head') youthRoleSet.add('youth_leader')
-    else if (role === 'secretary') youthRoleSet.add('secretary')
-    else if (role === 'care_empowerment' || role === 'c_e' || role === 'ce')
-      youthRoleSet.add('care_empowerment')
+    let role = normalizeRoleKey(officer.role)
+    if (role === 'youth_head') role = 'youth_leader'
+    else if (role === 'c_e' || role === 'ce' || role === 'care_and_empowerment')
+      role = 'care_empowerment'
+    if (youthCatalogKeys.has(role)) youthRoleSet.add(role)
   }
   if ((pocsRes.data ?? []).length > 0) youthRoleSet.add('pocs')
   const youthRoles = [...youthRoleSet]
-  const youthRoleLabels = POSITION_ROLE_CATALOG.youth
+  const youthRoleLabels = roleCatalog.youth
     .filter((role) => youthRoleSet.has(role.key))
     .map((role) => role.label)
   const youthAreaLeader =

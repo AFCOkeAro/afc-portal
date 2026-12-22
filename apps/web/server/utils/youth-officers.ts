@@ -1,8 +1,10 @@
 import type { H3Event } from 'h3'
-import type { YouthOfficerRole, YouthOfficerScope } from '@afc/shared'
+import { YOUTH_OFFICER_SCOPE_ROLES } from '@afc/shared'
+import type { YouthOfficerScope } from '@afc/shared'
 import { directusFetch } from './directus'
 import { directusAdminToken } from './directus-admin'
 import { scopeZoneIds, type PortalScope } from './portal'
+import { loadPositionRoleCatalog } from './position-modules'
 
 export const YOUTH_OFFICER_FIELDS = [
   'id',
@@ -156,18 +158,33 @@ export async function enrichOfficers(
 
 export interface OfficerPlacement {
   scope_level: YouthOfficerScope
-  role: YouthOfficerRole
+  role: string
   area: string | null
   zone: string | null
   branch: string | null
   is_zone_officer: boolean
 }
 
+export async function youthOfficerRoleAllowed(
+  event: H3Event,
+  scopeLevel: string,
+  role: string,
+): Promise<boolean> {
+  const cleanRole = String(role ?? '').trim()
+  if (!cleanRole) return false
+  const allowedBuiltIn =
+    YOUTH_OFFICER_SCOPE_ROLES[scopeLevel as keyof typeof YOUTH_OFFICER_SCOPE_ROLES]
+  if (allowedBuiltIn?.includes(cleanRole as never)) return true
+  const token = await officerToken(event)
+  const catalog = await loadPositionRoleCatalog(event, token)
+  return catalog.youth.some((entry) => entry.custom && entry.key === cleanRole)
+}
+
 export async function resolveOfficerPlacement(
   event: H3Event,
   scope: PortalScope,
   form: {
-    role: YouthOfficerRole
+    role: string
     scope_level: YouthOfficerScope
     area?: string | null
     zone?: string | null

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'staff' })
-await navigateTo('/youth/trackers/school-leavers', { replace: true })
+await navigateTo('/youth/trackers/coaching', { replace: true })
 </script>
 
 <template>
