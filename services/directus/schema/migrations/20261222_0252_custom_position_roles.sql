@@ -29,6 +29,37 @@ ALTER TABLE youth_officers
   ADD CONSTRAINT youth_officers_role_check
   CHECK (role ~ '^[a-z0-9_]{1,80}$');
 
+-- Accept built-in officer roles plus Youth roles created in
+-- position_module_roles; unknown values still fail check_violation (23514).
+CREATE OR REPLACE FUNCTION youth_officers_validate_role()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.role = ANY (ARRAY[
+    'youth_head', 'youth_leader', 'secretary',
+    'care_empowerment', 'outreach', 'youth_usher'
+  ]) THEN
+    RETURN NEW;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM position_module_roles
+    WHERE scope_kind = 'youth' AND role_key = NEW.role
+  ) THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'unknown youth officer role %', NEW.role
+    USING ERRCODE = '23514';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS youth_officers_role_catalog_check ON youth_officers;
+CREATE TRIGGER youth_officers_role_catalog_check
+  BEFORE INSERT OR UPDATE OF role ON youth_officers
+  FOR EACH ROW EXECUTE FUNCTION youth_officers_validate_role();
+
 DO $$
 BEGIN
   IF to_regclass('public.directus_collections') IS NULL THEN

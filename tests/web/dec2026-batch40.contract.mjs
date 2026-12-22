@@ -35,10 +35,17 @@ describe('Custom positional roles and coaching module', () => {
     )
     assert.match(up, /DROP CONSTRAINT IF EXISTS youth_officers_role_check/)
     assert.match(up, /CHECK \(role ~ '\^\[a-z0-9_\]\{1,80\}\$'\)/)
+    assert.match(up, /CREATE OR REPLACE FUNCTION youth_officers_validate_role\(\)/)
+    assert.match(
+      up,
+      /position_module_roles\s+WHERE scope_kind = 'youth' AND role_key = NEW\.role/,
+    )
+    assert.match(up, /CREATE TRIGGER youth_officers_role_catalog_check/)
     const down = read(
       'services/directus/schema/migrations/rollback/20261222_0252_custom_position_roles.down.sql',
     )
     assert.match(down, /DROP TABLE IF EXISTS position_module_roles/)
+    assert.match(down, /DROP TRIGGER IF EXISTS youth_officers_role_catalog_check/)
     assert.match(down, /youth_head/)
   })
 
