@@ -293,6 +293,13 @@ export default defineEventHandler(async (event) => {
     message:
       'contact_verification must be unverified_email, unverified_phone or verified',
   })
+  // Hard-bounced email accounts (batch 54): staff find and correct addresses
+  // that are blocked from future sends. Several values union.
+  const emailBounceStates = multiQueryValues(query.email_bounce, {
+    allowed: ['bounced', 'not_bounced'],
+    code: 'invalid_email_bounce',
+    message: 'email_bounce must be bounced or not_bounced',
+  })
 
   type ContactPredicate = Record<string, unknown>
   const contactPredicates = (states: string[]): ContactPredicate[] => {
@@ -438,6 +445,20 @@ export default defineEventHandler(async (event) => {
         ? {
             _or: contactPredicates(contactStates),
           }
+        : undefined,
+      emailBounceStates &&
+        !(
+          emailBounceStates.includes('bounced') &&
+          emailBounceStates.includes('not_bounced')
+        )
+        ? emailBounceStates.includes('bounced')
+          ? { email_bounced: { _eq: true } }
+          : {
+              _or: [
+                { email_bounced: { _eq: false } },
+                { email_bounced: { _null: true } },
+              ],
+            }
         : undefined,
       scopeFilter(scope),
     ),

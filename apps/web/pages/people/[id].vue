@@ -1311,6 +1311,30 @@ async function setPersonStatus(status: string): Promise<void> {
                 </li>
               </ul>
               <div
+                v-if="person.email_bounced"
+                class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+                role="status"
+              >
+                <p class="flex items-center gap-2 font-medium">
+                  <UIcon name="i-lucide-shield-alert" class="size-4 shrink-0" />
+                  Email bounced — sending is blocked
+                </p>
+                <p class="mt-1 break-words">
+                  {{
+                    person.email_bounce_reason || 'The mail server rejected this address.'
+                  }}
+                </p>
+                <p class="mt-1 text-xs opacity-80">
+                  <span v-if="person.email_bounce_code">
+                    SMTP {{ person.email_bounce_code }} ·
+                  </span>
+                  <span v-if="person.email_bounced_at">
+                    {{ formatCommsDate(person.email_bounced_at || '') }} ·
+                  </span>
+                  Change the email address above to clear this block.
+                </p>
+              </div>
+              <div
                 v-if="person.safeguarding_flag"
                 class="mt-4 flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
               >
