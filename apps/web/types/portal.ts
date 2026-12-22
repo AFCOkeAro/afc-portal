@@ -154,6 +154,8 @@ export interface PersonDepartmentMembership {
   name: string
   role: string | null
   joined_at: string | null
+  /** Area/zone parent for branch ministry children (migration 0245). */
+  parent_department?: string | null
   /** Placement of the department row itself (differentiation by level). */
   branch: string | null
   zone: string | null
