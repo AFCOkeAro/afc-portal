@@ -661,12 +661,15 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   )
   const memberOnlyAccount =
     !access.isPastorLeader &&
-    !access.isYouthOfficer &&
-    !(access.youthModuleKeys?.length > 0) &&
     (access.roles.length === 0 ||
       access.roles.every((role) => role === 'none' || role === 'member'))
   for (const section of MINI_SECTION_DEFS) {
-    if (memberOnlyAccount && section.key !== 'registration') continue
+    // Member / No Access accounts only get their configured Youth modules,
+    // badge scanner registration, and their assigned organiser/department
+    // sections. Shared collection grants (e.g. branches:read from Youth
+    // Documents) must not conjure staff Office/Worship/Events/People menus.
+    if (memberOnlyAccount && section.key !== 'registration' && section.key !== 'youth')
+      continue
     if (
       section.key === 'registration' &&
       organiserHasScanner &&

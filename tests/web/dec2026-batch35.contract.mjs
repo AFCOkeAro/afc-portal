@@ -106,7 +106,8 @@ describe('Youth modules and youth-officer positional access', () => {
     )
     assert.match(access, /isYouthOfficer\s*\n?\s*\? 'Youth officer'/)
     const sections = codeOf('apps/web/server/utils/telegram-mini-sections.ts')
-    assert.match(sections, /!access\.isPastorLeader &&\s*\n?\s*!access\.isYouthOfficer/)
+    assert.match(sections, /!access\.isPastorLeader/)
+    assert.match(sections, /function youthBlockedForPastor/)
   })
 
   it('prioritises church leadership pointers over youth-officer scope', () => {
