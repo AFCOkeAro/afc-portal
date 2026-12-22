@@ -162,11 +162,54 @@ export function moduleCollections(module: ModuleDef): string[] {
   ].filter((name) => name !== 'directus_users' && name !== 'registration')
 }
 
+/**
+ * Focused ministry presets that do not map 1:1 to a navigation group:
+ * Ushers record weekly attendance sheets (including special programs) and
+ * Welfare/Newcomers follow-up manages visitors without granting finance or
+ * other modules. Module managers creates a scoped custom role per level.
+ */
+export const SERVICE_MODULE_PRESETS: ModuleDef[] = [
+  {
+    key: 'ushers_attendance',
+    label: 'Ushers — weekly attendance & special programs',
+    to: '/attendance/weekly',
+    icon: 'i-lucide-clipboard-list',
+    collections: [
+      'attendance_sessions',
+      'attendance_sheets',
+      'attendance_records',
+      'attendance_counts',
+      'service_type_definitions',
+      'branches',
+      'people',
+    ],
+    roles: [],
+  },
+  {
+    key: 'newcomers',
+    label: 'Newcomers — welfare follow-up',
+    to: '/visitors',
+    icon: 'i-lucide-user-plus',
+    collections: [
+      'visitors',
+      'visitor_follow_ups',
+      'visitor_journey_stages',
+      'visitor_journey_transitions',
+      'people',
+      'branches',
+    ],
+    roles: [],
+  },
+]
+
 export function moduleManagerCatalog(): ModuleDef[] {
-  return buildModules().map((module) => ({
-    ...module,
-    collections: moduleCollections(module),
-  }))
+  return [
+    ...buildModules().map((module) => ({
+      ...module,
+      collections: moduleCollections(module),
+    })),
+    ...SERVICE_MODULE_PRESETS,
+  ]
 }
 
 export function moduleRoleName(moduleKey: string, level: ModuleAccessLevel): string {

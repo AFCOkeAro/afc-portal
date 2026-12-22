@@ -93,7 +93,7 @@ describe('Telegram mini app denies member/no-access accounts', () => {
       /const canSubmitFeedback =\s*\n?\s*Boolean\(recipient\.personId \|\| recipient\.userId\) &&\s*\n?\s*canSection\(scope, 'events'\) &&\s*\n?\s*can\(scope, 'event_feedback', 'create'\)/,
     )
     assert.match(access, /const hasProfileGrant =/)
-    assert.match(access, /isPastorLeader \|\|/)
+    assert.match(access, /positionalPastorFallback \|\|/)
     assert.match(access, /!memberOnlyAccount &&/)
     assert.match(access, /can\(scope, 'people', 'read'\)/)
     assert.match(access, /const canAccessProfile = canViewProfile && hasProfileGrant/)

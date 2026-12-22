@@ -102,7 +102,7 @@ describe('Youth modules and youth-officer positional access', () => {
     assert.match(access, /readOnly: new Set<string>\(officerAreas\)/)
     assert.match(
       access,
-      /const leaderYouth =\s*\n?\s*canSection\(scope, 'youth'\) &&\s*\n?\s*leaderLevel !== 'branch' &&\s*\n?\s*\(isYouthOfficer \|\| leaderLevel === 'area'\)/,
+      /const leaderYouth =\s*\n?\s*!hasExplicitCustomRole &&\s*\n?\s*canSection\(scope, 'youth'\) &&\s*\n?\s*leaderLevel !== 'branch' &&\s*\n?\s*\(isYouthOfficer \|\| leaderLevel === 'area'\)/,
     )
     assert.match(access, /isYouthOfficer\s*\n?\s*\? 'Youth officer'/)
     const sections = codeOf('apps/web/server/utils/telegram-mini-sections.ts')

@@ -1257,7 +1257,10 @@ if (tab.value === 'people') void ensurePeopleLookups()
           <p class="mt-1 text-sm text-gray-500">
             Assign a person to a module as read-only, write-only or read &amp; write. Each
             preset creates a scoped custom role (only that module's collections); the
-            person only sees the module(s) granted to their role.
+            person only sees the module(s) granted to their role. Focused presets include
+            Ushers (weekly attendance &amp; special programs) and Newcomers (welfare
+            follow-up). For a view-only Pastor, assign Read only presets for the chosen
+            modules and avoid adding a write role.
           </p>
         </template>
         <div class="space-y-4">
