@@ -6,10 +6,16 @@ import {
   verifyTelegramMiniRequest,
 } from '../../../../utils/telegram-mini-access'
 import { findAttendeeEventAccess } from '../../../../utils/event-attendee'
+import {
+  attendeeDownloadUrl,
+  signAttendeeDownload,
+} from '../../../../utils/telegram-attendee-download'
 
 /**
  * GET /api/telegram/mini/attendee/resources?event=<id>
  * Approved public resources for an event the linked chat is registered for.
+ * Upload rows carry a short-lived signed download_url usable without headers
+ * so Telegram's own download/openLink API can fetch the file.
  */
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'no-store, max-age=0')
@@ -90,31 +96,47 @@ export default defineEventHandler(async (event) => {
       sessionNames.set(String(row.id), String(row.session_name ?? 'Session'))
     }
   }
+  const resources = rows.map((row) => {
+    const sourceType = String(row.source_type ?? 'link')
+    const title = String(row.title ?? 'Resource')
+    const fileId = sourceType === 'upload' && row.file_id ? String(row.file_id) : null
+    let downloadUrl: string | null = null
+    if (fileId) {
+      const downloadToken = signAttendeeDownload(event, {
+        kind: 'resource',
+        personId: access.personId as string,
+        eventId,
+        fileId,
+        filename: title,
+      })
+      downloadUrl = attendeeDownloadUrl(
+        event,
+        '/api/telegram/mini/attendee/resources/file',
+        downloadToken,
+      )
+    }
+    return {
+      id: String(row.id),
+      title,
+      source_type: sourceType,
+      kind: String(row.kind ?? 'other'),
+      url: sourceType === 'link' && row.url ? String(row.url) : null,
+      file_id: fileId,
+      download_url: downloadUrl,
+      session_id: typeof row.session_id === 'string' ? row.session_id : null,
+      session_name:
+        typeof row.session_id === 'string' && row.session_id
+          ? (sessionNames.get(row.session_id) ?? 'Session')
+          : null,
+    }
+  })
   return {
     data: {
       event: {
         id: context.event.id,
         title: context.event.title,
       },
-      resources: rows.map((row) => ({
-        id: String(row.id),
-        title: String(row.title ?? 'Resource'),
-        source_type: String(row.source_type ?? 'link'),
-        kind: String(row.kind ?? 'other'),
-        url:
-          String(row.source_type ?? 'link') === 'link' && row.url
-            ? String(row.url)
-            : null,
-        file_id:
-          String(row.source_type ?? 'link') === 'upload' && row.file_id
-            ? String(row.file_id)
-            : null,
-        session_id: typeof row.session_id === 'string' ? row.session_id : null,
-        session_name:
-          typeof row.session_id === 'string' && row.session_id
-            ? (sessionNames.get(row.session_id) ?? 'Session')
-            : null,
-      })),
+      resources,
     },
   }
 })
