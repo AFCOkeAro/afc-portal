@@ -2,11 +2,17 @@ import { personFormNeedsGuardian, personFormSchema, toPersonPayload } from '@afc
 import {
   ageFromDob,
   createItem,
+  findScopedItem,
   getPortalScope,
   requireCan,
   resolveBranch,
   throwValidation,
 } from '../../utils/portal'
+import { directusAdminToken } from '../../utils/directus-admin'
+import {
+  ensureGuardianHousehold,
+  validateGuardianForPerson,
+} from '../../utils/guardian-household'
 
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
@@ -29,11 +35,28 @@ export default defineEventHandler(async (event) => {
 
   const branch = resolveBranch(scope, form.branch)
   const age = ageFromDob(form.date_of_birth)
+  const adminToken = await directusAdminToken(event).catch(() => scope.token)
+  if (form.guardian) {
+    await findScopedItem(event, scope, 'people', form.guardian, { fields: ['id'] })
+    await validateGuardianForPerson(event, adminToken, form.guardian, null)
+  }
   const created = await createItem<Record<string, unknown>>(event, scope, 'people', {
     ...toPersonPayload({ ...form, branch: branch ?? undefined }),
     is_minor: age !== null && age < 18,
     status: 'active',
   })
+  const createdId = String(created.id)
+  const household = form.guardian
+    ? await ensureGuardianHousehold(event, adminToken, createdId, form.guardian).catch(
+        () => null,
+      )
+    : null
 
-  return { data: { ...created, id: String(created.id) } }
+  return {
+    data: {
+      ...created,
+      id: createdId,
+      ...(household ? { household: household.householdId } : {}),
+    },
+  }
 })

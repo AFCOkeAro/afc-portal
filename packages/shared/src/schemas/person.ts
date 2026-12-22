@@ -60,7 +60,12 @@ export const personFormSchema = z.object({
   branch: optionalText(36),
   membership_status: z.enum(MEMBERSHIP_STATUSES).default('member'),
   member_since: optionalDateInput,
-  guardian: optionalText(36),
+  guardian: optionalText(36).refine(
+    (value) =>
+      value === undefined ||
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value),
+    { message: 'Choose the guardian from an adult person record' },
+  ),
   consent_data: z.boolean().default(false),
   consent_media: z.boolean().default(false),
   /**

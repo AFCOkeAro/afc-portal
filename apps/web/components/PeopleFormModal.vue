@@ -41,6 +41,45 @@ const api = useApi()
 const saving = ref(false)
 const formError = ref('')
 const fieldErrors = ref<Record<string, string>>({})
+const {
+  personOptions: guardianOptions,
+  personPending: guardianPending,
+  onPersonSearch: onGuardianSearch,
+} = usePersonSearch({ query: { eligible_guardian: '1' } })
+const currentGuardianOption = ref<{ label: string; value: string } | null>(null)
+const guardianItems = computed(() => {
+  const items = guardianOptions.value.filter(
+    (option) => option.value !== props.person?.id,
+  )
+  if (
+    currentGuardianOption.value &&
+    !items.some((option) => option.value === currentGuardianOption.value?.value)
+  ) {
+    items.unshift(currentGuardianOption.value)
+  }
+  return items
+})
+async function loadGuardianOption(id: string): Promise<void> {
+  if (!id) {
+    currentGuardianOption.value = null
+    return
+  }
+  if (currentGuardianOption.value?.value === id) return
+  try {
+    const person = await api.get<PersonRow>(`/api/people/${id}`)
+    const name =
+      [person.last_name, person.preferred_name || person.first_name]
+        .filter(Boolean)
+        .join(' ') || 'Guardian'
+    const suffix = [person.branch_name, person.phone].filter(Boolean).join(' · ')
+    currentGuardianOption.value = {
+      label: suffix ? `${name} — ${suffix}` : name,
+      value: id,
+    }
+  } catch {
+    currentGuardianOption.value = { label: `Guardian ${id}`, value: id }
+  }
+}
 
 const empty = (): PersonFormInput => ({
   first_name: '',
@@ -233,6 +272,16 @@ watch(
         other_branch: person.other_branch ?? '',
       })
     }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [props.open, form.guardian] as const,
+  ([open, guardian]: readonly [boolean, string | undefined]) => {
+    if (!open) return
+    if (guardian) void loadGuardianOption(String(guardian))
+    else currentGuardianOption.value = null
   },
   { immediate: true },
 )
@@ -570,13 +619,17 @@ async function submit(): Promise<void> {
         <UFormField
           v-if="isMinor || form.guardian"
           label="Guardian"
-          hint="Required for a person under 18."
+          hint="Required for a person under 18. Choose an active adult (18+) person record — not this person or another minor. A household is created/linked automatically."
           :error="fieldErrors.guardian"
         >
-          <UInput
+          <EntitySelect
             v-model="form.guardian"
+            :items="guardianItems"
+            server-search
+            :loading="guardianPending"
+            placeholder="Search by name or phone…"
             class="w-full"
-            placeholder="Guardian name and phone"
+            @update:search-term="onGuardianSearch"
           />
         </UFormField>
 

@@ -43,6 +43,7 @@ import {
 } from './whatsapp-transport'
 import { flagProfileForReview } from './profile-review'
 import { signEmailConfirmToken } from './email-confirm'
+import { ensureGuardianHousehold, isEligibleGuardianRow } from './guardian-household'
 
 export type RegistrationIdentityStatus =
   'member-claim' | 'linked' | 'created' | 'ambiguous' | 'unmatched'
@@ -332,6 +333,17 @@ function splitName(value: string): { first: string; last: string } {
   return { first: parts[0]!, last: parts.slice(1).join(' ') }
 }
 
+interface GuardianCandidate {
+  id: string
+  first_name: string | null
+  last_name: string | null
+  phone: string | null
+  email: string | null
+  date_of_birth: string | null
+  is_minor: boolean | null
+  status: string | null
+}
+
 /** Best-effort guardian link-or-create for a minor. Never throws. */
 async function linkGuardian(
   event: DirectusEvent,
@@ -346,14 +358,14 @@ async function linkGuardian(
     const clauses: Record<string, unknown>[] = []
     if (email !== '') clauses.push({ email: { _icontains: email } })
     if (phone.length >= 7) clauses.push({ phone: { _icontains: phone.slice(-7) } })
-    const rows = await directusFetch<{ data: IdentityCandidate[] }>(
+    const rows = await directusFetch<{ data: GuardianCandidate[] }>(
       event,
       '/items/people',
       {
         accessToken: serverToken,
         query: {
           filter: JSON.stringify({ _or: clauses }),
-          fields: 'id,first_name,last_name,phone,email',
+          fields: 'id,first_name,last_name,phone,email,date_of_birth,is_minor,status',
           limit: 10,
         },
       },
@@ -361,7 +373,7 @@ async function linkGuardian(
     const hit = (rows?.data ?? []).find((row) => {
       const emailHit = email !== '' && normalizeEmail(row.email) === email
       const phoneHit = phone !== '' && normalizePhoneDigits(row.phone) === phone
-      return emailHit || phoneHit
+      return (emailHit || phoneHit) && isEligibleGuardianRow(row)
     })
     if (hit) return hit.id
     const name = splitName(form.guardianName)
@@ -526,6 +538,9 @@ export async function resolveRegistrationIdentity(
     ).catch(() => null)
     const pid = created?.data?.id ?? null
     if (!pid) return IDENTITY_UNMATCHED
+    if (guardianId) {
+      await ensureGuardianHousehold(event, serverToken, pid, guardianId).catch(() => null)
+    }
     await flagProfileForReview(event, serverToken, {
       personId: pid,
       displayName: childName,

@@ -8,6 +8,10 @@ import {
 import { flagProfileForReview } from '../../utils/profile-review'
 import { z } from 'zod'
 import { DirectusAuthError, directusFetch } from '../../utils/directus'
+import {
+  ensureGuardianHousehold,
+  isEligibleGuardianRow,
+} from '../../utils/guardian-household'
 import { signMembershipToken, verifyMembershipToken } from '../../utils/membership-token'
 import {
   MEMBER_PASSWORD_RESET_EXPIRY_MINUTES,
@@ -341,7 +345,7 @@ async function findPeople(
     query: {
       filter: JSON.stringify(query),
       fields:
-        'id,first_name,last_name,email,phone,date_of_birth,membership_status,person_type',
+        'id,first_name,last_name,email,phone,date_of_birth,membership_status,person_type,is_minor,status',
       limit: 20,
     },
   })
@@ -1172,7 +1176,11 @@ export default defineEventHandler(async (event) => {
             const phoneMatch = guardianPhone
               ? normalizePhoneOrNull(row.phone) === guardianPhone
               : false
-            return emailMatch || phoneMatch
+            return (
+              row.id !== exact.id &&
+              (emailMatch || phoneMatch) &&
+              isEligibleGuardianRow(row)
+            )
           }),
         )
         .catch(() => undefined)
@@ -1203,6 +1211,7 @@ export default defineEventHandler(async (event) => {
     }
     const snapshot = diffProfileSnapshot(stored, supersede, Object.keys(supersede))
     const changed = Object.keys(snapshot)
+    let profilePatched = true
     try {
       await directusFetch(event, `/items/people/${exact.id}`, {
         method: 'PATCH',
@@ -1212,6 +1221,21 @@ export default defineEventHandler(async (event) => {
     } catch {
       // The membership is already known; a profile refresh failure must not
       // block the event step. Staff can correct the row from the portal.
+      profilePatched = false
+    }
+    const householdGuardianId =
+      profilePatched && typeof supersede.guardian === 'string' && supersede.guardian
+        ? supersede.guardian
+        : typeof stored.guardian === 'string' && stored.guardian
+          ? stored.guardian
+          : ''
+    if (householdGuardianId) {
+      await ensureGuardianHousehold(
+        event,
+        serverToken,
+        exact.id,
+        householdGuardianId,
+      ).catch(() => null)
     }
     const review =
       changed.length > 0
@@ -1296,7 +1320,7 @@ export default defineEventHandler(async (event) => {
       const phoneMatch = guardianPhone
         ? normalizePhoneOrNull(row.phone) === guardianPhone
         : false
-      return emailMatch || phoneMatch
+      return (emailMatch || phoneMatch) && isEligibleGuardianRow(row)
     })
     if (guardianExact) {
       guardianId = guardianExact.id
@@ -1341,6 +1365,11 @@ export default defineEventHandler(async (event) => {
     status: 'active',
     ...profileFields,
   })
+  if (guardianId) {
+    await ensureGuardianHousehold(event, serverToken, createdId, guardianId).catch(
+      () => null,
+    )
+  }
 
   await writeWhatsappConsent(
     event,

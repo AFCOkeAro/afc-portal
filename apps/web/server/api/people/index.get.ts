@@ -119,6 +119,34 @@ export default defineEventHandler(async (event) => {
   const statuses = multiQueryValues(query.status)
   const statusFilter =
     !statuses || statuses.includes('all') ? undefined : { status: { _in: statuses } }
+  const eligibleGuardian =
+    query.eligible_guardian === '1' || query.eligible_guardian === 'true'
+  const guardianNow = new Date()
+  const adultCutoff = new Date(
+    Date.UTC(
+      guardianNow.getUTCFullYear() - 18,
+      guardianNow.getUTCMonth(),
+      guardianNow.getUTCDate(),
+    ),
+  )
+    .toISOString()
+    .slice(0, 10)
+  const eligibleGuardianFilter = eligibleGuardian
+    ? {
+        _and: [
+          { status: { _eq: 'active' } },
+          {
+            _or: [{ is_minor: { _eq: false } }, { is_minor: { _null: true } }],
+          },
+          {
+            _or: [
+              { date_of_birth: { _null: true } },
+              { date_of_birth: { _lte: adultCutoff } },
+            ],
+          },
+        ],
+      }
+    : undefined
 
   // Dashboard deep-link filters (AFC-576): the summary cards link here with
   // ?gender= / ?age_bucket= / ?household=unlinked, so the filtered list must
@@ -367,6 +395,7 @@ export default defineEventHandler(async (event) => {
   const result = await listItems<PersonRow>(event, scope, 'people', {
     filter: mergeFilters(
       statusFilter,
+      eligibleGuardianFilter,
       membershipStatuses ? { membership_status: { _in: membershipStatuses } } : undefined,
       branch ? { branch: { _in: branch } } : undefined,
       sundaySchoolClass ? { sunday_school_class: { _eq: sundaySchoolClass } } : undefined,

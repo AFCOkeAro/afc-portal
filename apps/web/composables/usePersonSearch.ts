@@ -1,4 +1,10 @@
+import type { ComputedRef } from 'vue'
 import type { Paginated, PersonRow } from '~/types/portal'
+
+export interface PersonSearchOption {
+  label: string
+  value: string
+}
 
 /**
  * usePersonSearch — debounced server-side person lookup for EntitySelect
@@ -21,7 +27,11 @@ import type { Paginated, PersonRow } from '~/types/portal'
  * />
  * ```
  */
-export function usePersonSearch() {
+export function usePersonSearch(
+  options: {
+    query?: Record<string, string | number | undefined>
+  } = {},
+) {
   const api = useApi()
   const term = ref('')
 
@@ -33,6 +43,7 @@ export function usePersonSearch() {
     () =>
       api.get<Paginated<PersonRow>>('/api/people', {
         query: {
+          ...(options.query ?? {}),
           ...(term.value.trim() ? { search: term.value.trim() } : {}),
           limit: 25,
         },
@@ -42,7 +53,7 @@ export function usePersonSearch() {
 
   // Labels differentiate same-name people (board Dec 2026): name plus
   // branch and phone when the row carries them.
-  const personOptions = computed(() =>
+  const personOptions: ComputedRef<PersonSearchOption[]> = computed(() =>
     (data.value?.data ?? []).map((row) => {
       const name = [row.last_name, row.preferred_name || row.first_name]
         .filter(Boolean)
@@ -52,7 +63,7 @@ export function usePersonSearch() {
     }),
   )
 
-  const personById = computed(() => {
+  const personById: ComputedRef<Map<string, PersonRow>> = computed(() => {
     const map = new Map<string, PersonRow>()
     for (const row of data.value?.data ?? []) map.set(row.id, row)
     return map
