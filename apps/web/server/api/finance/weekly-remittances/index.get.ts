@@ -14,6 +14,8 @@ const FIELDS = [
   'period_month',
   'week_no',
   'week_date',
+  'bank_amount',
+  'cash_amount',
   'tithes_offerings',
   'payments',
   'notes',
@@ -80,6 +82,8 @@ export default defineEventHandler(async (event) => {
       ? row
       : {
           ...row,
+          bank_amount: null,
+          cash_amount: null,
           tithes_offerings: null,
           payments: [],
         },

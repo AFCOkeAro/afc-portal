@@ -32,6 +32,21 @@ export default defineEventHandler(async (event) => {
   for (const [key, value] of Object.entries(patch)) {
     if (value !== undefined) body[key] = value
   }
+  if (patch.person !== undefined) body.person = patch.person ?? null
+  if (patch.branch !== undefined) {
+    body.branch = patch.branch ?? null
+    if (patch.branch) {
+      const branchRes = await listItems<{ id: string; name: string }>(
+        event,
+        scope,
+        'branches',
+        { filter: { id: { _eq: patch.branch } }, fields: ['id', 'name'], limit: 1 },
+      ).catch(() => ({ data: [] as Array<{ id: string; name: string }> }))
+      if (branchRes.data[0]?.name) body.zone_branch = branchRes.data[0].name
+    } else {
+      body.zone_branch = null
+    }
+  }
   if (patch.zone_branch !== undefined && !patch.zone_branch) body.zone_branch = null
   if (patch.notes !== undefined && !patch.notes) body.notes = null
   const updated = await updateItem<Record<string, unknown>>(

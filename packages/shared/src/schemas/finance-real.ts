@@ -120,6 +120,8 @@ export const FINANCE_PAYMENT_LABELS: Record<FinancePaymentType, string> = {
 
 export const financePaymentSchema = z.object({
   type: z.enum(FINANCE_PAYMENT_TYPES),
+  /** Optional chart-of-accounts line paid; shown with its scope code in the UI. */
+  account: uuidSchema.optional(),
   amount: requiredMoneySchema,
   teller: optionalText(120),
   bank: optionalText(120),
@@ -134,7 +136,9 @@ export const financeWeeklyRemittanceFormSchema = z.object({
   period_month: monthSchema,
   week_no: z.coerce.number().int().min(1).max(5),
   week_date: optionalDateInput,
-  tithes_offerings: requiredMoneySchema,
+  bank_amount: lineAmount,
+  cash_amount: lineAmount,
+  tithes_offerings: requiredMoneySchema.optional(),
   payments: z.array(financePaymentSchema).max(60).default([]),
   notes: optionalNote(),
   status: z.enum(['draft', 'submitted', 'confirmed']).default('draft'),
@@ -209,8 +213,9 @@ export const financeAccountPatchSchema = financeAccountFormSchema.partial()
 /** Staff allowance schedule (Treasury workbook). Sensitive: area+ only. */
 export const financeAllowanceFormSchema = z.object({
   region: z.string().trim().min(1).max(120).default('LAGOS'),
-  district: z.string().trim().min(1).max(120),
-  serial_no: z.coerce.number().int().min(1).max(9999).optional(),
+  area: z.string().trim().min(1).max(120),
+  person: uuidSchema.nullish(),
+  branch: uuidSchema.nullish(),
   name: z.string().trim().min(1).max(200),
   designation: z.string().trim().min(1).max(160),
   zone_branch: optionalText(160),

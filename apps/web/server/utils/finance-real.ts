@@ -231,6 +231,8 @@ export function normalisePayments(value: unknown): FinancePaymentLike[] {
 
 export interface WeeklyMonthSummary {
   period_month: string
+  bank_total: number
+  cash_total: number
   income: number
   mf: number | null
   area_retained: number
@@ -251,13 +253,39 @@ export function summariseWeeklyMonths(
 ): WeeklyMonthSummary[] {
   const months = new Map<
     string,
-    { income: number; entries: number; payments: FinancePaymentLike[] }
+    {
+      bank: number
+      cash: number
+      income: number
+      entries: number
+      payments: FinancePaymentLike[]
+    }
   >()
   for (const row of rows) {
     const key = String(row.period_month ?? '').slice(0, 7)
     if (!key) continue
-    const current = months.get(key) ?? { income: 0, entries: 0, payments: [] }
-    current.income += roundMoney(Math.max(0, moneyNumber(row.tithes_offerings)))
+    const current = months.get(key) ?? {
+      bank: 0,
+      cash: 0,
+      income: 0,
+      entries: 0,
+      payments: [],
+    }
+    const hasBank =
+      row.bank_amount !== undefined &&
+      row.bank_amount !== null &&
+      String(row.bank_amount) !== ''
+    const hasCash =
+      row.cash_amount !== undefined &&
+      row.cash_amount !== null &&
+      String(row.cash_amount) !== ''
+    const fallbackTotal = moneyNumber(row.tithes_offerings ?? 0)
+    const rowBank =
+      !hasBank && !hasCash ? fallbackTotal : hasBank ? moneyNumber(row.bank_amount) : 0
+    const rowCash = !hasBank && !hasCash ? 0 : hasCash ? moneyNumber(row.cash_amount) : 0
+    current.bank += roundMoney(Math.max(0, rowBank))
+    current.cash += roundMoney(Math.max(0, rowCash))
+    current.income += roundMoney(Math.max(0, rowBank) + Math.max(0, rowCash))
     current.entries += 1
     current.payments.push(...normalisePayments(row.payments))
     months.set(key, current)
@@ -289,6 +317,8 @@ export function summariseWeeklyMonths(
       const remittancePaidRounded = roundMoney(remittancePaid)
       return {
         period_month: period,
+        bank_total: roundMoney(bucket.bank),
+        cash_total: roundMoney(bucket.cash),
         income: computation.income,
         mf: computation.mf,
         area_retained: computation.area_retained,

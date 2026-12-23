@@ -121,10 +121,10 @@ describe('batch 84 — allowance schedule UI', () => {
   it('renders all workbook allowance columns, totals, filters and CRUD', () => {
     for (const label of [
       'Region',
-      'District',
+      'Area',
       'Name',
       'Designation',
-      'Zone / Branch',
+      'Branch',
       'Basic stipend',
       'Data allowance',
       'Housekeep allowance',

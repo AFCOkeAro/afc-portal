@@ -1,10 +1,11 @@
-import { getPortalScope, listItems, requireCan } from '../../../utils/portal'
+import { branchNames, getPortalScope, listItems, requireCan } from '../../../utils/portal'
 
 const ALLOWANCE_FIELDS = [
   'id',
   'region',
-  'district',
-  'serial_no',
+  'area',
+  'person',
+  'branch',
   'name',
   'designation',
   'zone_branch',
@@ -29,10 +30,8 @@ export default defineEventHandler(async (event) => {
   const query = getQuery(event)
   const region =
     typeof query.region === 'string' && query.region !== '' ? query.region : undefined
-  const district =
-    typeof query.district === 'string' && query.district !== ''
-      ? query.district
-      : undefined
+  const area =
+    typeof query.area === 'string' && query.area !== '' ? query.area : undefined
   const active = typeof query.active === 'string' ? query.active : 'all'
   const search =
     typeof query.search === 'string' && query.search.trim().length > 0
@@ -45,7 +44,7 @@ export default defineEventHandler(async (event) => {
     {
       filter: {
         ...(region ? { region: { _eq: region } } : {}),
-        ...(district ? { district: { _eq: district } } : {}),
+        ...(area ? { area: { _eq: area } } : {}),
         ...(active === 'active'
           ? { active: { _eq: true } }
           : active === 'inactive'
@@ -53,13 +52,25 @@ export default defineEventHandler(async (event) => {
             : {}),
       },
       fields: ALLOWANCE_FIELDS,
-      sort: 'district,serial_no,name',
+      sort: 'area,name',
       search,
       limit: -1,
     },
   )
+  let branchLookup = new Map<string, string>()
+  try {
+    branchLookup = await branchNames(event, scope)
+  } catch {
+    branchLookup = new Map()
+  }
   return {
-    data: result.data.map((row) => ({ ...row, id: String(row.id) })),
+    data: result.data.map((row) => ({
+      ...row,
+      id: String(row.id),
+      branch_name: row.branch
+        ? (branchLookup.get(String(row.branch)) ?? row.zone_branch ?? null)
+        : (row.zone_branch ?? null),
+    })),
     meta: { total: result.meta.total },
   }
 })

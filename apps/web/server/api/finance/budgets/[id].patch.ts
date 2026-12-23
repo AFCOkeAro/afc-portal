@@ -37,12 +37,12 @@ export default defineEventHandler(async (event) => {
   if (!existing) {
     throw createError({ statusCode: 404, statusMessage: 'That budget was not found' })
   }
-  if (String(existing.scope_type) !== 'branch') {
+  if (String(existing.scope_type) === 'zone') {
     throw createError({
       statusCode: 422,
       statusMessage:
-        'Budgets are captured per branch only; zone and area budgets are summed from their branches.',
-      data: { code: 'budget_branch_only' },
+        'Zone budgets are calculated from the sum of branch budgets and cannot be edited directly.',
+      data: { code: 'budget_zone_consolidated' },
     })
   }
   const visibleZones = await scopeZoneIds(event, scope)
@@ -63,12 +63,12 @@ export default defineEventHandler(async (event) => {
   const parsed = financeBudgetPatchSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const patch = parsed.data
-  if (patch.scope_type !== undefined && patch.scope_type !== 'branch') {
+  if (patch.scope_type !== undefined && patch.scope_type === 'zone') {
     throw createError({
       statusCode: 422,
       statusMessage:
-        'Budgets are captured per branch only; zone and area budgets are summed from their branches.',
-      data: { code: 'budget_branch_only' },
+        'Zone budgets are calculated from the sum of branch budgets and cannot be edited directly.',
+      data: { code: 'budget_zone_consolidated' },
     })
   }
   const body: Record<string, unknown> = { updated_at: new Date().toISOString() }
