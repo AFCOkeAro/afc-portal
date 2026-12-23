@@ -248,19 +248,49 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    // Weekly remittance, monthly report and deductions all live on the
-    // finance records surface; formulas, returns and summary also have
-    // sidebar entries (AFC-822).
+    // Real finance hub (batch 80): workbook chart, weekly remittances,
+    // monthly statements, budgets and current 2026 formula.
     label: 'Finance',
-    to: '/finance/records',
+    to: '/finance',
     icon: 'i-lucide-landmark',
     requires: ['branch_financial_records', 'read'],
     group: 'finance',
     inSidebar: true,
   },
   {
-    // AFC-822: exposed next to Finance; previously reachable only in-page.
-    label: 'Formulas',
+    label: 'Weekly remittances',
+    to: '/finance?tab=weekly',
+    icon: 'i-lucide-calendar-days',
+    requires: ['branch_financial_records', 'read'],
+    group: 'finance',
+    inSidebar: true,
+  },
+  {
+    label: 'Monthly statements',
+    to: '/finance?tab=statements',
+    icon: 'i-lucide-file-text',
+    requires: ['branch_financial_records', 'read'],
+    group: 'finance',
+    inSidebar: true,
+  },
+  {
+    label: 'Budgets',
+    to: '/finance?tab=budgets',
+    icon: 'i-lucide-target',
+    requires: ['branch_financial_records', 'read'],
+    group: 'finance',
+    inSidebar: true,
+  },
+  {
+    label: 'Chart of accounts',
+    to: '/finance?tab=chart',
+    icon: 'i-lucide-list-tree',
+    requires: ['finance_account_codes', 'read'],
+    group: 'finance',
+    inSidebar: true,
+  },
+  {
+    label: 'Current formula',
     to: '/finance/formulas',
     icon: 'i-lucide-notebook-text',
     requires: ['branch_financial_records', 'read'],
@@ -268,22 +298,30 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    // AFC-822: exposed next to Finance; previously reachable only in-page.
-    label: 'Returns',
-    to: '/finance/returns',
-    icon: 'i-lucide-clipboard-check',
+    // Legacy simplified routes remain as hidden redirect shims for old
+    // bookmarks while old records stay preserved in the database.
+    label: 'Legacy records',
+    to: '/finance/records',
+    icon: 'i-lucide-archive',
     requires: ['branch_financial_records', 'read'],
     group: 'finance',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
-    // AFC-822: exposed next to Finance; previously reachable only in-page.
-    label: 'Finance summary',
-    to: '/finance/summary',
-    icon: 'i-lucide-chart-column',
+    label: 'Legacy returns',
+    to: '/finance/returns',
+    icon: 'i-lucide-archive',
     requires: ['branch_financial_records', 'read'],
     group: 'finance',
-    inSidebar: true,
+    inSidebar: false,
+  },
+  {
+    label: 'Legacy summary',
+    to: '/finance/summary',
+    icon: 'i-lucide-archive',
+    requires: ['branch_financial_records', 'read'],
+    group: 'finance',
+    inSidebar: false,
   },
   {
     // Phase 2: shared finance chart of accounts.

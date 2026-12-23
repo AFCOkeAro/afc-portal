@@ -1,33 +1,39 @@
 <script setup lang="ts">
 /**
- * Merged finance hub (board request Dec 2026): dashboard, summary, records
- * and returns on one tabbed page. Formulas stays its own page (board config,
- * rarely used) and remains linked from the tab strip. Old routes redirect in.
+ * Finance hub (batch 80 — real workbook model): dashboard, weekly
+ * remittances, monthly statements, quarter budgets and chart of accounts.
+ * Legacy redirects map to the nearest new tab.
  */
 definePageMeta({ middleware: 'staff' })
 
 const route = useRoute()
-type Tab = 'dashboard' | 'summary' | 'records' | 'returns'
-const tab = ref<Tab>(
-  route.query.tab === 'summary' ||
-    route.query.tab === 'records' ||
-    route.query.tab === 'returns'
-    ? (route.query.tab as Tab)
-    : 'dashboard',
-)
+type Tab = 'dashboard' | 'weekly' | 'statements' | 'budgets' | 'chart'
+const VALID_TABS: Tab[] = ['dashboard', 'weekly', 'statements', 'budgets', 'chart']
+const LEGACY_TABS: Record<string, Tab> = {
+  records: 'statements',
+  summary: 'statements',
+  returns: 'weekly',
+}
+function normaliseTab(raw: unknown): Tab {
+  if (typeof raw !== 'string') return 'dashboard'
+  if (VALID_TABS.includes(raw as Tab)) return raw as Tab
+  return LEGACY_TABS[raw] ?? 'dashboard'
+}
+
+const tab = ref<Tab>(normaliseTab(route.query.tab))
 watch(
   () => route.query.tab,
   (value: unknown) => {
-    if (value === 'summary' || value === 'records' || value === 'returns') {
-      tab.value = value
-    }
+    tab.value = normaliseTab(value)
   },
 )
+
 const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   { id: 'dashboard', label: 'Dashboard', icon: 'i-lucide-layout-dashboard' },
-  { id: 'summary', label: 'Summary', icon: 'i-lucide-table' },
-  { id: 'records', label: 'Records', icon: 'i-lucide-file-text' },
-  { id: 'returns', label: 'Returns', icon: 'i-lucide-repeat' },
+  { id: 'weekly', label: 'Weekly remittances', icon: 'i-lucide-calendar-days' },
+  { id: 'statements', label: 'Monthly statements', icon: 'i-lucide-file-text' },
+  { id: 'budgets', label: 'Budgets', icon: 'i-lucide-target' },
+  { id: 'chart', label: 'Chart of accounts', icon: 'i-lucide-list-tree' },
 ]
 </script>
 
@@ -35,7 +41,7 @@ const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   <div>
     <PageHeader
       title="Finance"
-      description="Capture, monthly WECA summary, records and returns — one hub, board-ratified formula."
+      description="Treasury workbook chart, weekly remittances, monthly branch/area statements and quarter budget review — current WECA 2026 formula."
     />
     <div class="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Finance sections">
       <UButton
@@ -55,14 +61,15 @@ const tabs: Array<{ id: Tab; label: string; icon: string }> = [
         color="neutral"
         variant="ghost"
         icon="i-lucide-calculator"
-        label="Formulas"
+        label="Current formula"
         to="/finance/formulas"
       />
     </div>
 
-    <FinanceDashboardView v-if="tab === 'dashboard'" />
-    <FinanceSummaryView v-else-if="tab === 'summary'" />
-    <FinanceRecordsView v-else-if="tab === 'records'" />
-    <FinanceReturnsView v-else-if="tab === 'returns'" />
+    <FinanceRealDashboard v-if="tab === 'dashboard'" />
+    <FinanceRealWeekly v-else-if="tab === 'weekly'" />
+    <FinanceRealStatements v-else-if="tab === 'statements'" />
+    <FinanceRealBudgets v-else-if="tab === 'budgets'" />
+    <FinanceRealChart v-else />
   </div>
 </template>
