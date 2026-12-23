@@ -394,6 +394,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Weekly Teaching Roster',
+    to: '/sunday-school/teaching-roster',
+    icon: 'i-lucide-user-check',
+    requires: ['sunday_school_registers', 'read'],
+    group: 'sunday_school',
+    inSidebar: true,
+  },
+  {
     label: 'Teachers Conference',
     to: '/sunday-school/teachers-conference',
     icon: 'i-lucide-users',

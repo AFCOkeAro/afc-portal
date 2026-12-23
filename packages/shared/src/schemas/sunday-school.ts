@@ -187,6 +187,24 @@ export const sundaySchoolRegisterPatchSchema = z.object({
   notes: z.string().trim().max(1000).nullable().optional(),
 })
 
+export const teachingRosterAssignmentSchema = z.object({
+  class: uuidSchema,
+  teacher_person: uuidSchema.nullable().optional(),
+  teacher_assistant_person: uuidSchema.nullable().optional(),
+})
+
+export type TeachingRosterAssignment = z.infer<typeof teachingRosterAssignmentSchema>
+
+export const teachingRosterSaveSchema = z.object({
+  service_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'service_date must be YYYY-MM-DD'),
+  branch: uuidSchema.nullable().optional(),
+  assignments: z.array(teachingRosterAssignmentSchema).max(500),
+})
+
+export type TeachingRosterSave = z.infer<typeof teachingRosterSaveSchema>
+
 export const sundaySchoolAttendanceMarkSchema = z.object({
   present: z.array(uuidSchema).max(5000),
 })

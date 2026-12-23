@@ -7,6 +7,7 @@ import {
   teachersConferenceInfoForDate,
 } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import TeachingRosterBoard from '~/components/TeachingRosterBoard.vue'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -95,6 +96,20 @@ async function loadConferences(): Promise<void> {
 }
 
 const selected = ref<ConferenceRow | null>(null)
+
+/** The Sunday served by the selected conference (or the date being opened). */
+function nextSundayIso(value: string): string {
+  if (!value) return ''
+  const date = new Date(`${value}T12:00:00`)
+  if (Number.isNaN(date.getTime())) return ''
+  const add = date.getDay() === 0 ? 0 : 7 - date.getDay()
+  date.setDate(date.getDate() + add)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+const rosterBranch = computed(() => selected.value?.branch ?? branch.value)
+const rosterSunday = computed(() =>
+  nextSundayIso(selected.value?.conference_date ?? conferenceDate.value),
+)
 const teachers = ref<TeacherRow[]>([])
 const statusMap = ref<Record<string, string>>({})
 const statusOptions = CONFERENCE_ATTENDANCE_STATUSES.map((status: string) => ({
@@ -548,6 +563,14 @@ onMounted(() => {
         </UCard>
       </div>
     </div>
+
+    <TeachingRosterBoard
+      class="mt-4"
+      :branch="rosterBranch"
+      :service-date="rosterSunday"
+      lock-branch
+      heading="Central weekly teaching assignment"
+    />
 
     <UModal
       v-model:open="showStatusPicker"
