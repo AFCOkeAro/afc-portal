@@ -14,24 +14,15 @@ export default defineEventHandler(async (event) => {
   const parsed = financeAllowanceFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
-  let serialNo = form.serial_no ?? null
-  if (serialNo === null) {
-    const existing = await listItems<{ serial_no?: number | null }>(
+  let branchName = form.zone_branch ?? null
+  if (form.branch) {
+    const branchRes = await listItems<{ id: string; name: string }>(
       event,
       scope,
-      'finance_allowances',
-      {
-        filter: { district: { _eq: form.district } },
-        fields: ['id', 'serial_no'],
-        sort: '-serial_no',
-        limit: 50,
-      },
-    )
-    const max = existing.data.reduce(
-      (value, row) => Math.max(value, Number(row.serial_no ?? 0)),
-      0,
-    )
-    serialNo = max + 1
+      'branches',
+      { filter: { id: { _eq: form.branch } }, fields: ['id', 'name'], limit: 1 },
+    ).catch(() => ({ data: [] as Array<{ id: string; name: string }> }))
+    if (branchRes.data[0]?.name) branchName = branchRes.data[0].name
   }
   const created = await createItem<Record<string, unknown>>(
     event,
@@ -39,11 +30,12 @@ export default defineEventHandler(async (event) => {
     'finance_allowances',
     {
       region: form.region,
-      district: form.district,
-      serial_no: serialNo,
+      area: form.area,
+      person: form.person ?? null,
+      branch: form.branch ?? null,
       name: form.name,
       designation: form.designation,
-      zone_branch: form.zone_branch ?? null,
+      zone_branch: branchName,
       basic_stipend: form.basic_stipend,
       data_allowance: form.data_allowance,
       housekeep_allowance: form.housekeep_allowance,

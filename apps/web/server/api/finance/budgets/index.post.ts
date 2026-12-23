@@ -20,12 +20,12 @@ export default defineEventHandler(async (event) => {
   const parsed = financeBudgetFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
-  if (form.scope_type !== 'branch') {
+  if (form.scope_type === 'zone') {
     throw createError({
       statusCode: 422,
       statusMessage:
-        'Budgets are captured per branch only; zone and area budgets are summed from their branches.',
-      data: { code: 'budget_branch_only' },
+        'Zone budgets are calculated from the sum of branch budgets; capture branch budgets or an area budget instead.',
+      data: { code: 'budget_zone_consolidated' },
     })
   }
   const visibleZones = await scopeZoneIds(event, scope)

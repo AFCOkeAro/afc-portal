@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import type { BranchSummary } from '~/types/portal'
 import { formatNaira } from '~/utils/finance-real'
 
 interface AllowanceRow {
   id: string
   region: string
-  district: string
-  serial_no: number | null
+  area: string
+  person: string | null
+  branch: string | null
+  branch_name: string | null
   name: string
   designation: string
   zone_branch: string | null
@@ -32,16 +35,45 @@ const AMOUNT_FIELDS = [
   'others_allowance',
 ] as const
 
-type AmountField = (typeof AMOUNT_FIELDS)[number]
-
 const api = useApi()
 const search = ref('')
-const districtFilter = ref('all')
+const areaFilter = ref('all')
 const activeFilter = ref('all')
+
+const { data: refsData } = await useAsyncData('finance-allowance-refs', async () => {
+  const [branches, areas] = await Promise.all([
+    api.get<BranchSummary[]>('/api/branches').catch(() => [] as BranchSummary[]),
+    api
+      .get<Array<{ id: string; name: string }>>('/api/areas')
+      .catch(() => [] as Array<{ id: string; name: string }>),
+  ])
+  return { branches, areas }
+})
+const branches = computed<BranchSummary[]>(() => refsData.value?.branches ?? [])
+const areaRows = computed<Array<{ id: string; name: string }>>(
+  () => refsData.value?.areas ?? [],
+)
+const areaNameById = computed(
+  () =>
+    new Map(
+      areaRows.value.map((area: { id: string; name: string }) => [
+        String(area.id),
+        area.name,
+      ]),
+    ),
+)
+const branchOptions = computed(() =>
+  branches.value.map((branch: BranchSummary) => ({
+    label: branch.name,
+    value: branch.id,
+  })),
+)
+
+const { personOptions, personPending, onPersonSearch, personById } = usePersonSearch()
 
 const query = computed(() => ({
   ...(search.value.trim() ? { search: search.value.trim() } : {}),
-  ...(districtFilter.value !== 'all' ? { district: districtFilter.value } : {}),
+  ...(areaFilter.value !== 'all' ? { area: areaFilter.value } : {}),
   ...(activeFilter.value !== 'all' ? { active: activeFilter.value } : {}),
 }))
 
@@ -56,13 +88,11 @@ const { data, pending, error, refresh } = await useAsyncData(
 )
 
 const rows = computed<AllowanceRow[]>(() => (data.value?.data as AllowanceRow[]) ?? [])
-const districtOptions = computed(() => {
-  const districts = [
-    ...new Set(rows.value.map((row: AllowanceRow) => row.district)),
-  ].sort()
+const areaFilterOptions = computed(() => {
+  const areas = [...new Set(rows.value.map((row: AllowanceRow) => row.area))].sort()
   return [
-    { label: 'All districts', value: 'all' },
-    ...districts.map((district) => ({ label: district, value: district })),
+    { label: 'All areas', value: 'all' },
+    ...areas.map((area) => ({ label: area, value: area })),
   ]
 })
 const activeOptions = [
@@ -94,8 +124,9 @@ const saving = ref(false)
 const formError = ref('')
 const form = reactive({
   region: 'LAGOS',
-  district: '',
-  serial_no: '',
+  area: '',
+  person: '',
+  branch: '',
   name: '',
   designation: '',
   zone_branch: '',
@@ -111,7 +142,23 @@ const form = reactive({
   notes: '',
 })
 
-function emptyAmounts(): Record<AmountField, string> {
+const areaSelectOptions = computed(() => {
+  const names = areaRows.value.map((area: { id: string; name: string }) => area.name)
+  if (form.area && !names.includes(form.area)) names.push(form.area)
+  return names.sort().map((name: string) => ({ label: name, value: name }))
+})
+const personSelectOptions = computed(() => {
+  const options = [...personOptions.value]
+  if (form.person && !options.some((option) => option.value === form.person)) {
+    options.unshift({
+      label: form.name ? `${form.name} — current` : 'Current person',
+      value: form.person,
+    })
+  }
+  return options
+})
+
+function emptyAmounts(): Record<string, string> {
   return {
     basic_stipend: '',
     data_allowance: '',
@@ -124,13 +171,40 @@ function emptyAmounts(): Record<AmountField, string> {
   }
 }
 
+function onPersonSelected(value: string | string[] | undefined): void {
+  const id = typeof value === 'string' ? value : ''
+  form.person = id
+  if (!id) return
+  const person = personById.value.get(id)
+  if (!person) return
+  const name = [person.last_name, person.preferred_name || person.first_name]
+    .filter(Boolean)
+    .join(' ')
+    .trim()
+  if (name) form.name = name
+}
+
+function onBranchSelected(value: string | string[] | undefined): void {
+  const id = typeof value === 'string' ? value : ''
+  form.branch = id
+  const branch = branches.value.find((row: BranchSummary) => row.id === id)
+  if (!branch) {
+    form.zone_branch = ''
+    return
+  }
+  form.zone_branch = branch.name
+  const areaName = branch.area ? areaNameById.value.get(String(branch.area)) : undefined
+  if (areaName) form.area = areaName
+}
+
 function openCreate(): void {
   editingId.value = ''
   formError.value = ''
   Object.assign(form, {
     region: 'LAGOS',
-    district: districtFilter.value !== 'all' ? districtFilter.value : '',
-    serial_no: '',
+    area: areaFilter.value !== 'all' ? areaFilter.value : '',
+    person: '',
+    branch: '',
     name: '',
     designation: '',
     zone_branch: '',
@@ -146,8 +220,9 @@ function openEdit(row: AllowanceRow): void {
   formError.value = ''
   Object.assign(form, {
     region: row.region,
-    district: row.district,
-    serial_no: row.serial_no != null ? String(row.serial_no) : '',
+    area: row.area,
+    person: row.person ?? '',
+    branch: row.branch ?? '',
     name: row.name,
     designation: row.designation,
     zone_branch: row.zone_branch ?? '',
@@ -167,17 +242,30 @@ function openEdit(row: AllowanceRow): void {
 
 async function save(): Promise<void> {
   formError.value = ''
-  if (!form.district.trim() || !form.name.trim() || !form.designation.trim()) {
-    formError.value = 'District, name and designation are required.'
+  if (!form.person) {
+    formError.value = 'Choose the person from the list.'
+    return
+  }
+  if (!form.name.trim()) {
+    formError.value = 'The person name could not be resolved; choose the person again.'
+    return
+  }
+  if (!form.branch) {
+    formError.value = 'Choose the branch (church) from the list.'
+    return
+  }
+  if (!form.area.trim() || !form.designation.trim()) {
+    formError.value = 'Area and designation are required.'
     return
   }
   const payload = {
     region: form.region.trim() || 'LAGOS',
-    district: form.district.trim(),
-    ...(form.serial_no ? { serial_no: Number(form.serial_no) } : {}),
+    area: form.area.trim(),
+    person: form.person,
+    branch: form.branch,
     name: form.name.trim(),
     designation: form.designation.trim(),
-    ...(form.zone_branch ? { zone_branch: form.zone_branch.trim() } : {}),
+    zone_branch: form.zone_branch,
     basic_stipend: String(form.basic_stipend || '0'),
     data_allowance: String(form.data_allowance || '0'),
     housekeep_allowance: String(form.housekeep_allowance || '0'),
@@ -262,12 +350,12 @@ async function removeRow(row: AllowanceRow): Promise<void> {
           <UInput
             v-model="search"
             icon="i-lucide-search"
-            placeholder="Name, designation, zone/branch…"
+            placeholder="Name, designation, branch…"
             class="w-64"
           />
         </UFormField>
-        <UFormField label="District">
-          <USelect v-model="districtFilter" :items="districtOptions" class="w-48" />
+        <UFormField label="Area">
+          <USelect v-model="areaFilter" :items="areaFilterOptions" class="w-48" />
         </UFormField>
         <UFormField label="Status">
           <USelect v-model="activeFilter" :items="activeOptions" class="w-40" />
@@ -305,12 +393,11 @@ async function removeRow(row: AllowanceRow): Promise<void> {
         <table class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
-              <th class="px-2 py-2 font-medium">S/N</th>
               <th class="px-2 py-2 font-medium">Region</th>
-              <th class="px-2 py-2 font-medium">District</th>
+              <th class="px-2 py-2 font-medium">Area</th>
               <th class="px-2 py-2 font-medium">Name</th>
               <th class="px-2 py-2 font-medium">Designation</th>
-              <th class="px-2 py-2 font-medium">Zone / Branch</th>
+              <th class="px-2 py-2 font-medium">Branch</th>
               <th class="px-2 py-2 font-medium">Basic stipend</th>
               <th class="px-2 py-2 font-medium">Data</th>
               <th class="px-2 py-2 font-medium">Housekeep</th>
@@ -326,12 +413,11 @@ async function removeRow(row: AllowanceRow): Promise<void> {
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
             <tr v-for="row in rows" :key="row.id">
-              <td class="px-2 py-2">{{ row.serial_no ?? '—' }}</td>
               <td class="px-2 py-2">{{ row.region }}</td>
-              <td class="px-2 py-2">{{ row.district }}</td>
+              <td class="px-2 py-2">{{ row.area }}</td>
               <td class="px-2 py-2 font-medium">{{ row.name }}</td>
               <td class="px-2 py-2">{{ row.designation }}</td>
-              <td class="px-2 py-2">{{ row.zone_branch || '—' }}</td>
+              <td class="px-2 py-2">{{ row.branch_name || row.zone_branch || '—' }}</td>
               <td class="px-2 py-2">{{ formatNaira(row.basic_stipend) }}</td>
               <td class="px-2 py-2">{{ formatNaira(row.data_allowance) }}</td>
               <td class="px-2 py-2">{{ formatNaira(row.housekeep_allowance) }}</td>
@@ -394,23 +480,44 @@ async function removeRow(row: AllowanceRow): Promise<void> {
           :description="formError"
         />
         <div class="grid gap-3 sm:grid-cols-3">
+          <UFormField label="Person" required class="sm:col-span-2">
+            <EntitySelect
+              v-model="form.person"
+              :items="personSelectOptions"
+              :loading="personPending"
+              server-search
+              placeholder="Type a name to search…"
+              class="w-full"
+              aria-label="Allowance person"
+              @update:model-value="onPersonSelected"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UFormField label="Name (auto from person)">
+            <UInput :model-value="form.name" disabled class="w-full" />
+          </UFormField>
           <UFormField label="Region" required>
             <UInput v-model="form.region" class="w-full" />
           </UFormField>
-          <UFormField label="District" required>
-            <UInput v-model="form.district" class="w-full" />
+          <UFormField label="Area" required>
+            <USelect
+              v-model="form.area"
+              :items="areaSelectOptions"
+              class="w-full"
+              placeholder="Choose area"
+            />
           </UFormField>
-          <UFormField label="S/N">
-            <UInput v-model="form.serial_no" type="number" min="1" class="w-full" />
-          </UFormField>
-          <UFormField label="Name" required class="sm:col-span-2">
-            <UInput v-model="form.name" class="w-full" />
+          <UFormField label="Branch" required>
+            <USelect
+              v-model="form.branch"
+              :items="branchOptions"
+              class="w-full"
+              placeholder="Choose branch"
+              @update:model-value="onBranchSelected"
+            />
           </UFormField>
           <UFormField label="Designation" required>
             <UInput v-model="form.designation" class="w-full" />
-          </UFormField>
-          <UFormField label="Zone / Branch">
-            <UInput v-model="form.zone_branch" class="w-full" />
           </UFormField>
           <UFormField label="Basic stipend">
             <UInput

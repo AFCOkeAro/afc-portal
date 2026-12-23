@@ -1,10 +1,5 @@
 <script setup lang="ts">
 import {
-  FINANCE_PAYMENT_LABELS,
-  FINANCE_PAYMENT_TYPES,
-  type FinancePaymentType,
-} from '@afc/shared'
-import {
   dateToMonthInput,
   formatNaira,
   formatSignedNaira,
@@ -13,11 +8,32 @@ import {
 
 interface WeeklyPayment {
   type: string
+  account?: string | null
   amount: string
   teller?: string | null
   bank?: string | null
   paid_on?: string | null
   note?: string | null
+}
+
+interface WeeklyPaymentForm {
+  account: string
+  type: string
+  amount: string
+  teller: string
+  bank: string
+  paid_on: string
+  note: string
+}
+
+interface ChartAccountRow {
+  id: string
+  sage_code: string | null
+  qb_code: string | null
+  name: string
+  section: string
+  scope_level: string
+  active: boolean
 }
 
 interface WeeklyRow {
@@ -27,6 +43,8 @@ interface WeeklyRow {
   period_month: string
   week_no: number
   week_date: string | null
+  bank_amount: string | null
+  cash_amount: string | null
   tithes_offerings: string | null
   payments: WeeklyPayment[]
   notes: string | null
@@ -35,6 +53,8 @@ interface WeeklyRow {
 
 interface WeeklySummaryRow {
   period_month: string
+  bank_total: number
+  cash_total: number
   income: number
   mf: number | null
   area_retained: number
@@ -78,10 +98,6 @@ const statusOptions = [
   { label: 'Submitted', value: 'submitted' },
   { label: 'Confirmed', value: 'confirmed' },
 ]
-const paymentOptions = FINANCE_PAYMENT_TYPES.map((value) => ({
-  label: FINANCE_PAYMENT_LABELS[value as FinancePaymentType],
-  value,
-}))
 
 const query = computed(() => ({
   year: String(year.value),
@@ -90,6 +106,31 @@ const query = computed(() => ({
   ...(status.value !== 'all' ? { status: status.value } : {}),
   limit: 100,
 }))
+
+const { data: chartData } = await useAsyncData('finance-real-weekly-chart', () =>
+  api.get<{ data: ChartAccountRow[] }>('/api/finance/chart', {
+    query: { active: 'active' },
+  }),
+)
+const branchChartAccounts = computed<ChartAccountRow[]>(() =>
+  ((chartData.value?.data ?? []) as ChartAccountRow[]).filter(
+    (account: ChartAccountRow) =>
+      account.scope_level === 'branch' || account.scope_level === 'both',
+  ),
+)
+const paymentAccountOptions = computed(() => [
+  ...branchChartAccounts.value.map((account: ChartAccountRow) => {
+    const code = [account.sage_code, account.qb_code].filter(Boolean).join(' / ')
+    return {
+      label: `${code ? `${code} · ` : ''}${account.name}`,
+      value: account.id,
+    }
+  }),
+  {
+    label: 'Manual · Faith City Project (2026 formula input — no chart code)',
+    value: 'manual:faith_city',
+  },
+])
 
 const { data, pending, error, refresh } = await useAsyncData(
   'finance-real-weekly',
@@ -116,10 +157,55 @@ const form = reactive({
   period_month: '',
   week_no: 1,
   week_date: '',
-  tithes_offerings: '',
+  bank_amount: '',
+  cash_amount: '',
   notes: '',
-  payments: [] as WeeklyPayment[],
+  payments: [] as WeeklyPaymentForm[],
 })
+
+function paymentAccountValue(payment: WeeklyPayment): string {
+  if (payment.account) return payment.account
+  if (payment.type === 'faith_city') return 'manual:faith_city'
+  const namePart: Record<string, string> = {
+    mf: 'missionary',
+    intervention: 'intervention',
+    area: 'joint activities',
+    savings: 'savings',
+    project: 'project',
+  }
+  const needle = namePart[payment.type]
+  if (needle) {
+    const match = branchChartAccounts.value.find((account: ChartAccountRow) =>
+      account.name.toLowerCase().includes(needle),
+    )
+    if (match) return match.id
+  }
+  return 'manual:faith_city'
+}
+
+function paymentTypeForAccount(accountId: string): string {
+  if (accountId.startsWith('manual:')) return accountId.slice('manual:'.length) || 'other'
+  const account = branchChartAccounts.value.find(
+    (row: ChartAccountRow) => row.id === accountId,
+  )
+  const name = (account?.name ?? '').toLowerCase()
+  if (name.includes('intervention')) return 'intervention'
+  if (name.includes('missionary')) return 'mf'
+  if (name.includes('joint activities')) return 'area'
+  if (name.includes('savings')) return 'savings'
+  if (name.includes('project')) return 'project'
+  return 'other'
+}
+
+function rowBank(row: WeeklyRow): number {
+  return Number(row.bank_amount ?? row.tithes_offerings ?? 0)
+}
+function rowCash(row: WeeklyRow): number {
+  return Number(row.cash_amount ?? 0)
+}
+function rowTotal(row: WeeklyRow): number {
+  return rowBank(row) + rowCash(row)
+}
 
 function openCreate(): void {
   editingId.value = ''
@@ -161,9 +247,11 @@ function openEdit(row: WeeklyRow): void {
     period_month: dateToMonthInput(row.period_month),
     week_no: row.week_no,
     week_date: row.week_date ?? '',
-    tithes_offerings: row.tithes_offerings ?? '',
+    bank_amount: row.bank_amount ?? row.tithes_offerings ?? '',
+    cash_amount: row.cash_amount ?? '',
     notes: row.notes ?? '',
     payments: ((row.payments ?? []) as WeeklyPayment[]).map((payment: WeeklyPayment) => ({
+      account: paymentAccountValue(payment),
       type: payment.type,
       amount: payment.amount ?? '',
       teller: payment.teller ?? '',
@@ -177,7 +265,8 @@ function openEdit(row: WeeklyRow): void {
 
 function addPayment(): void {
   form.payments.push({
-    type: 'mf',
+    account: '',
+    type: 'other',
     amount: '',
     teller: '',
     bank: '',
@@ -206,17 +295,26 @@ async function save(): Promise<void> {
     period_month: monthInputToDate(form.period_month),
     week_no: Number(form.week_no) || 1,
     ...(form.week_date ? { week_date: form.week_date } : {}),
-    tithes_offerings: String(form.tithes_offerings || '0'),
-    payments: (form.payments as WeeklyPayment[])
-      .filter((payment: WeeklyPayment) => String(payment.amount ?? '').trim().length > 0)
-      .map((payment: WeeklyPayment) => ({
-        type: payment.type,
-        amount: String(payment.amount),
-        ...(payment.teller ? { teller: payment.teller } : {}),
-        ...(payment.bank ? { bank: payment.bank } : {}),
-        ...(payment.paid_on ? { paid_on: payment.paid_on } : {}),
-        ...(payment.note ? { note: payment.note } : {}),
-      })),
+    bank_amount: String(form.bank_amount || '0'),
+    cash_amount: String(form.cash_amount || '0'),
+    payments: form.payments
+      .filter(
+        (payment: WeeklyPaymentForm) => String(payment.amount ?? '').trim().length > 0,
+      )
+      .map((payment: WeeklyPaymentForm) => {
+        const manual = !payment.account || payment.account.startsWith('manual:')
+        return {
+          type: manual
+            ? paymentTypeForAccount(payment.account || 'manual:faith_city')
+            : paymentTypeForAccount(payment.account),
+          ...(!manual ? { account: payment.account } : {}),
+          amount: String(payment.amount),
+          ...(payment.teller ? { teller: payment.teller } : {}),
+          ...(payment.bank ? { bank: payment.bank } : {}),
+          ...(payment.paid_on ? { paid_on: payment.paid_on } : {}),
+          ...(payment.note ? { note: payment.note } : {}),
+        }
+      }),
     ...(form.notes ? { notes: form.notes } : {}),
   }
   try {
@@ -311,6 +409,10 @@ function paymentTotal(row: WeeklyRow): number {
           >Formula: <strong>{{ formulaVersion }}</strong></span
         >
         <span>Thresholds apply to the month total, not a single week.</span>
+        <span
+          >Each week is confirmed separately; confirming a week locks it. The month
+          summary sums weeks 1–5.</span
+        >
       </div>
     </UCard>
 
@@ -323,7 +425,9 @@ function paymentTotal(row: WeeklyRow): number {
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-2 py-2 font-medium">Month</th>
-              <th class="px-2 py-2 font-medium">Tithes &amp; Offerings</th>
+              <th class="px-2 py-2 font-medium">Bank total</th>
+              <th class="px-2 py-2 font-medium">Cash total</th>
+              <th class="px-2 py-2 font-medium">Income total</th>
               <th class="px-2 py-2 font-medium">Missionary Funds</th>
               <th class="px-2 py-2 font-medium">Intervention</th>
               <th class="px-2 py-2 font-medium">Faith City</th>
@@ -337,6 +441,8 @@ function paymentTotal(row: WeeklyRow): number {
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
             <tr v-for="row in summary" :key="row.period_month">
               <td class="px-2 py-2 font-medium">{{ row.period_month }}</td>
+              <td class="px-2 py-2">{{ formatNaira(row.bank_total) }}</td>
+              <td class="px-2 py-2">{{ formatNaira(row.cash_total) }}</td>
               <td class="px-2 py-2">{{ formatNaira(row.income) }}</td>
               <td class="px-2 py-2">
                 {{ row.mf === null ? 'Below band' : formatNaira(row.mf) }}
@@ -383,7 +489,9 @@ function paymentTotal(row: WeeklyRow): number {
               <th class="px-2 py-2 font-medium">Month</th>
               <th class="px-2 py-2 font-medium">Week</th>
               <th class="px-2 py-2 font-medium">Branch</th>
-              <th class="px-2 py-2 font-medium">Tithes &amp; Offerings</th>
+              <th class="px-2 py-2 font-medium">Bank</th>
+              <th class="px-2 py-2 font-medium">Cash</th>
+              <th class="px-2 py-2 font-medium">Week total</th>
               <th class="px-2 py-2 font-medium">Payments</th>
               <th class="px-2 py-2 font-medium">Status</th>
               <th class="px-2 py-2 font-medium">Actions</th>
@@ -395,11 +503,13 @@ function paymentTotal(row: WeeklyRow): number {
               <td class="px-2 py-2">Week {{ row.week_no }}</td>
               <td class="px-2 py-2">{{ row.branch_name || '—' }}</td>
               <td class="px-2 py-2">
-                {{
-                  row.tithes_offerings === null
-                    ? 'Restricted'
-                    : formatNaira(row.tithes_offerings)
-                }}
+                {{ row.bank_amount === null ? 'Restricted' : formatNaira(rowBank(row)) }}
+              </td>
+              <td class="px-2 py-2">
+                {{ row.cash_amount === null ? 'Restricted' : formatNaira(rowCash(row)) }}
+              </td>
+              <td class="px-2 py-2 font-medium">
+                {{ row.bank_amount === null ? 'Restricted' : formatNaira(rowTotal(row)) }}
               </td>
               <td class="px-2 py-2">
                 {{ amountsVisible ? formatNaira(paymentTotal(row)) : 'Restricted' }}
@@ -434,7 +544,7 @@ function paymentTotal(row: WeeklyRow): number {
                     size="xs"
                     color="warning"
                     variant="outline"
-                    label="Submit"
+                    label="Submit week"
                     @click="advance(row, 'submitted')"
                   />
                   <UButton
@@ -442,7 +552,7 @@ function paymentTotal(row: WeeklyRow): number {
                     size="xs"
                     color="success"
                     variant="outline"
-                    label="Confirm"
+                    label="Confirm week"
                     @click="advance(row, 'confirmed')"
                   />
                 </div>
@@ -488,12 +598,30 @@ function paymentTotal(row: WeeklyRow): number {
           <UFormField label="Week date">
             <UInput v-model="form.week_date" type="date" class="w-full" />
           </UFormField>
-          <UFormField label="Tithes & Offerings" required>
+          <UFormField label="Bank amount" required>
             <UInput
-              v-model="form.tithes_offerings"
+              v-model="form.bank_amount"
               type="number"
               min="0"
               step="0.01"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Cash amount" required>
+            <UInput
+              v-model="form.cash_amount"
+              type="number"
+              min="0"
+              step="0.01"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Week total">
+            <UInput
+              :model-value="
+                formatNaira(Number(form.bank_amount || 0) + Number(form.cash_amount || 0))
+              "
+              disabled
               class="w-full"
             />
           </UFormField>
@@ -520,8 +648,14 @@ function paymentTotal(row: WeeklyRow): number {
             :key="index"
             class="mb-3 grid gap-2 rounded-lg border border-gray-200 p-2 sm:grid-cols-3 dark:border-gray-800"
           >
-            <UFormField label="Type">
-              <USelect v-model="payment.type" :items="paymentOptions" class="w-full" />
+            <UFormField label="Chart account">
+              <EntitySelect
+                v-model="payment.account"
+                :items="paymentAccountOptions"
+                placeholder="Choose chart account…"
+                class="w-full"
+                aria-label="Payment chart account"
+              />
             </UFormField>
             <UFormField label="Amount">
               <UInput

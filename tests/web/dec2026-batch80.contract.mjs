@@ -204,7 +204,7 @@ describe('batch 80 — finance UI surfaces', () => {
     assert.match(src, /Area 5%/)
     assert.match(src, /Savings 5%/)
     assert.match(src, /Missionary Funds/)
-    assert.match(src, /FINANCE_PAYMENT_LABELS/)
+    assert.match(src, /paymentAccountOptions/)
     assert.match(src, /\/api\/finance\/weekly-remittances/)
   })
 

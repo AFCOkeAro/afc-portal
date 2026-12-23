@@ -1,4 +1,5 @@
 import { financeWeeklyRemittanceFormSchema } from '@afc/shared'
+import { moneyNumber, roundMoney } from '../../../utils/finance-real'
 import {
   createItem,
   getPortalScope,
@@ -46,6 +47,8 @@ export default defineEventHandler(async (event) => {
       data: { code: 'week_exists', id: String(existing.data[0].id) },
     })
   }
+  const bank = roundMoney(Math.max(0, moneyNumber(form.bank_amount)))
+  const cash = roundMoney(Math.max(0, moneyNumber(form.cash_amount)))
   const created = await createItem<Record<string, unknown>>(
     event,
     scope,
@@ -55,7 +58,9 @@ export default defineEventHandler(async (event) => {
       period_month: form.period_month,
       week_no: form.week_no,
       week_date: form.week_date ?? null,
-      tithes_offerings: form.tithes_offerings,
+      bank_amount: bank.toFixed(2),
+      cash_amount: cash.toFixed(2),
+      tithes_offerings: roundMoney(bank + cash).toFixed(2),
       payments: form.payments,
       notes: form.notes ?? null,
       status: 'draft',

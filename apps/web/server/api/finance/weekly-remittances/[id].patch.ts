@@ -7,6 +7,7 @@ import {
   throwValidation,
   updateItem,
 } from '../../../utils/portal'
+import { moneyNumber, roundMoney } from '../../../utils/finance-real'
 
 const TRANSITIONS: Record<string, string | undefined> = {
   draft: 'submitted',
@@ -25,7 +26,18 @@ export default defineEventHandler(async (event) => {
     scope,
     'finance_weekly_remittances',
     id,
-    { fields: ['id', 'branch', 'period_month', 'week_no', 'status'] },
+    {
+      fields: [
+        'id',
+        'branch',
+        'period_month',
+        'week_no',
+        'status',
+        'bank_amount',
+        'cash_amount',
+        'tithes_offerings',
+      ],
+    },
   )
   const currentStatus = String(existing.status ?? 'draft')
   if (currentStatus === 'confirmed') {
@@ -49,7 +61,35 @@ export default defineEventHandler(async (event) => {
   if (patch.period_month !== undefined) body.period_month = patch.period_month
   if (patch.week_no !== undefined) body.week_no = patch.week_no
   if (patch.week_date !== undefined) body.week_date = patch.week_date ?? null
-  if (patch.tithes_offerings !== undefined) body.tithes_offerings = patch.tithes_offerings
+  if (patch.bank_amount !== undefined || patch.cash_amount !== undefined) {
+    const currentBank =
+      existing.bank_amount !== undefined && existing.bank_amount !== null
+        ? moneyNumber(existing.bank_amount)
+        : moneyNumber(existing.tithes_offerings)
+    const currentCash =
+      existing.cash_amount !== undefined && existing.cash_amount !== null
+        ? moneyNumber(existing.cash_amount)
+        : 0
+    const bank =
+      patch.bank_amount !== undefined
+        ? roundMoney(Math.max(0, moneyNumber(patch.bank_amount)))
+        : roundMoney(Math.max(0, currentBank))
+    const cash =
+      patch.cash_amount !== undefined
+        ? roundMoney(Math.max(0, moneyNumber(patch.cash_amount)))
+        : roundMoney(Math.max(0, currentCash))
+    body.bank_amount = bank.toFixed(2)
+    body.cash_amount = cash.toFixed(2)
+    body.tithes_offerings = roundMoney(bank + cash).toFixed(2)
+  } else if (patch.tithes_offerings !== undefined) {
+    body.bank_amount = roundMoney(
+      Math.max(0, moneyNumber(patch.tithes_offerings)),
+    ).toFixed(2)
+    body.cash_amount = '0.00'
+    body.tithes_offerings = roundMoney(
+      Math.max(0, moneyNumber(patch.tithes_offerings)),
+    ).toFixed(2)
+  }
   if (patch.payments !== undefined) body.payments = patch.payments
   if (patch.notes !== undefined) body.notes = patch.notes ?? null
   if (patch.status !== undefined && patch.status !== currentStatus) {

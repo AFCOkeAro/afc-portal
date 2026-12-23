@@ -37,13 +37,13 @@ describe('batch 83 — branch-only budgets with zone/area roll-up', () => {
     assert.ok(existsSync(path.join(root, 'tests/db/202_branch_only_budgets.sql')))
   })
 
-  it('budget routes reject zone/area creation and keep branch writes only', () => {
+  it('budget routes reject zone only and allow branch/area writes', () => {
     const post = codeOf('apps/web/server/api/finance/budgets/index.post.ts')
-    assert.match(post, /budget_branch_only/)
-    assert.match(post, /Budgets are captured per branch only/)
+    assert.match(post, /budget_zone_consolidated/)
+    assert.match(post, /Zone budgets are calculated from the sum of branch budgets/)
     const patch = codeOf('apps/web/server/api/finance/budgets/[id].patch.ts')
-    assert.match(patch, /budget_branch_only/)
-    assert.match(patch, /String\(existing\.scope_type\) !== 'branch'/)
+    assert.match(patch, /budget_zone_consolidated/)
+    assert.match(patch, /String\(existing\.scope_type\) === 'zone'/)
   })
 
   it('GET budgets aggregates branch budgets and actuals for zone/area targets', () => {
@@ -54,18 +54,18 @@ describe('batch 83 — branch-only budgets with zone/area roll-up', () => {
     assert.match(get, /scope_id: \{ _in: aggregateBranchIds \}/)
     assert.match(get, /branch_budgets: budgets\.length/)
     assert.match(get, /aggregate: true/)
-    assert.match(get, /actualsForBranches\(aggregateBranchIds\)/)
+    assert.match(get, /actualsForScope\('branch', aggregateBranchIds\)/)
     assert.match(get, /buildRows\('branch', budgetByAccount, actuals\)/)
   })
 
   it('budget UI shows zone/area roll-up and only edits branch budgets', () => {
     const ui = codeOf('apps/web/components/FinanceRealBudgets.vue')
-    assert.match(ui, /Zone and area budgets are the sum of branch budgets/)
-    assert.match(ui, /Sum of \{\{ budget\.branch_budgets \?\? 0 \}\}/)
-    assert.match(ui, /Calculate|canEditBudget|isBranchScope/)
-    assert.match(ui, /Branch only/)
-    assert.match(ui, /v-if="isBranchScope"/)
-    assert.match(ui, /scope_type: 'branch'/)
+    assert.match(ui, /Zone budget is the sum of branch budgets/)
+    assert.match(ui, /Area budget uses area accounts/)
+    assert.match(ui, /canEditBudget/)
+    assert.match(ui, /isZoneScope/)
+    assert.match(ui, /v-if="!isZoneScope"/)
+    assert.match(ui, /scope_type: form\.scope_type/)
   })
 })
 
