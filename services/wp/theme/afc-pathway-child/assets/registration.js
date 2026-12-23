@@ -747,6 +747,39 @@
     if (field && value) field.value = value
   }
 
+  // Nigeria-only geocode guard: OpenStreetMap/Photon can return a same-named
+  // village abroad (e.g. Itoki in Cameroon) for a Nigerian address search.
+  // Restrict the lookup and reject any result outside Nigeria's bounding box.
+  var NG_BBOX = '2.5,4.0,15.5,14.0'
+  function isNigeriaFeature(feature) {
+    if (!feature || !feature.properties || !feature.geometry) return false
+    var props = feature.properties
+    var countryCode = String(props.countrycode || '').toUpperCase()
+    var country = String(props.country || '').toLowerCase()
+    if (countryCode && countryCode !== 'NG') return false
+    if (!countryCode && country && country !== 'nigeria') return false
+    var coords = feature.geometry.coordinates || []
+    var lng = Number(coords[0])
+    var lat = Number(coords[1])
+    return (
+      isFinite(lat) && isFinite(lng) && lat >= 4 && lat <= 14 && lng >= 2.5 && lng <= 15.5
+    )
+  }
+
+  function clearAddressCoords() {
+    var lat = document.getElementById('afc-address-latitude')
+    var lng = document.getElementById('afc-address-longitude')
+    if (!lat && !lng) return
+    if ((lat && lat.value !== '') || (lng && lng.value !== '')) {
+      if (lat) lat.value = ''
+      if (lng) lng.value = ''
+      if (addressHelp) {
+        addressHelp.textContent =
+          'Address changed — choose a suggestion again to place the updated address on the map.'
+      }
+    }
+  }
+
   function component(components, type) {
     for (var i = 0; i < components.length; i += 1) {
       if (components[i].types.indexOf(type) !== -1) {
@@ -810,7 +843,7 @@
   }
 
   function fillAddressFromPhoton(feature) {
-    if (!feature || !feature.properties) return
+    if (!isNigeriaFeature(feature)) return
     var props = feature.properties
     var street = String(props.street || '').trim()
     var name = String(props.name || '').trim()
@@ -842,6 +875,7 @@
 
   function renderAddressResults(features) {
     if (!addressResults) return
+    features = (features || []).filter(isNigeriaFeature)
     addressResults.innerHTML = ''
     if (!features.length) {
       var empty = document.createElement('button')
@@ -885,7 +919,8 @@
     fetch(
       'https://photon.komoot.io/api/?q=' +
         encodeURIComponent(query) +
-        '&limit=6&lang=en&lat=6.7&lon=3.3',
+        '&limit=6&lang=en&lat=6.7&lon=3.3&bbox=' +
+        NG_BBOX,
     )
       .then(function (response) {
         if (!response.ok) throw new Error('address lookup failed')
@@ -923,6 +958,22 @@
         'Start typing and pick a suggestion from OpenStreetMap, or type the address below. Country defaults to Nigeria.'
     }
   }
+
+  // Manual correction after picking a suggestion must not leave the old
+  // suggestion's hidden coordinates attached to the new address text.
+  ;[
+    'afc-house-number',
+    'afc-street',
+    'afc-bus-stop',
+    'afc-landmark',
+    'afc-lga',
+    'afc-city',
+    'afc-state',
+    'afc-country',
+  ].forEach(function (id) {
+    var field = document.getElementById(id)
+    if (field) field.addEventListener('input', clearAddressCoords)
+  })
 
   function googleComponent(components, type) {
     for (var i = 0; i < (components || []).length; i += 1) {
