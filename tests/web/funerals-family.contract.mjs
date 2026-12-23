@@ -90,11 +90,11 @@ describe('AFC-884 funeral flow', () => {
     assert.match(src, /history and cannot change/, 'held/cancelled locked')
   })
 
-  it('the register appears under Family with gated pages', () => {
+  it('the register appears under Church Office with gated pages', () => {
     assert.match(
       codeOf('apps/web/utils/navigation.ts'),
       /to: '\/funerals'/,
-      'nav entry under Family',
+      'nav entry under Church Office',
     )
     assert.match(
       codeOf('apps/web/utils/navigation.ts'),

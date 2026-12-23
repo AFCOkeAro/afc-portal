@@ -22,17 +22,17 @@ describe('people hub nav (one entry, lists live under tabs)', () => {
     )
   })
 
-  it('tags and worker claims moved to Admin', () => {
+  it('tags stay in Admin and workers moved to Church Office', () => {
     assert.match(src, /label: 'Tags'[\s\S]*?to: '\/tags'[\s\S]*?group: 'admin'/)
-    assert.match(src, /label: 'Worker claims'[\s\S]*?group: 'admin'/)
+    assert.match(
+      src,
+      /label: 'Workers'[\s\S]*?to: '\/workers\/claims'[\s\S]*?group: 'office'/,
+    )
   })
 
   it('the gates travelled with the entries', () => {
     assert.match(src, /label: 'Tags'[\s\S]*?requires: \['people', 'update'\]/)
-    assert.match(
-      src,
-      /label: 'Worker claims'[\s\S]*?requires: \['worker_claims', 'read'\]/,
-    )
+    assert.match(src, /label: 'Workers'[\s\S]*?requires: \['worker_claims', 'read'\]/)
     assert.match(src, /label: 'People'[\s\S]*?requires: \['people', 'read'\]/)
   })
 })
@@ -43,6 +43,7 @@ describe('people hub tabs (Dashboard / People / Household)', () => {
     assert.match(src, /label: 'Dashboard', to: '\/people\/dashboard'/)
     assert.match(src, /label: 'People', to: '\/people'/)
     assert.match(src, /label: 'Household', to: '\/households'/)
+    assert.match(src, /label: 'Map', to: '\/map'/)
     assert.doesNotMatch(src, /People list/)
     assert.doesNotMatch(src, /Household list/)
   })

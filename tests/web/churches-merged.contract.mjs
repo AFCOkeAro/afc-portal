@@ -82,9 +82,9 @@ describe('bscs list: geo + contact, named fail-closed errors', () => {
 describe('navigation: single Churches entry', () => {
   const src = read('apps/web/utils/navigation.ts')
 
-  it('has exactly one sidebar Churches entry pointing at /churches', () => {
-    const hits = src.match(/label: 'Churches'/g) ?? []
-    assert.equal(hits.length, 1, `expected 1 Churches entry, found ${hits.length}`)
+  it('has exactly one sidebar Church Profiles entry pointing at /churches', () => {
+    const hits = src.match(/label: 'Church Profiles'/g) ?? []
+    assert.equal(hits.length, 1, `expected 1 Church Profiles entry, found ${hits.length}`)
     assert.match(src, /to: '\/churches'/)
   })
 

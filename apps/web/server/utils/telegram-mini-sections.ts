@@ -515,7 +515,7 @@ const SECTION_WEB_GROUP: Partial<Record<string, NavigationGroup>> = {
   youth: 'youth',
   office: 'office',
   events: 'events',
-  worship: 'worship',
+  worship: 'sunday_school',
 }
 
 const ORGANISER_TILE_DEFS: ReadonlyArray<{

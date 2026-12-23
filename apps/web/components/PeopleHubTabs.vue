@@ -7,13 +7,14 @@
  * is set by the page; navigation is plain route links.
  */
 defineProps<{
-  active: 'dashboard' | 'people' | 'households'
+  active: 'dashboard' | 'people' | 'households' | 'map'
 }>()
 
 const tabs = [
   { label: 'Dashboard', to: '/people/dashboard', key: 'dashboard' },
   { label: 'People', to: '/people', key: 'people' },
   { label: 'Household', to: '/households', key: 'households' },
+  { label: 'Map', to: '/map', key: 'map' },
 ] as const
 </script>
 

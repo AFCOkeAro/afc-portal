@@ -239,7 +239,7 @@ const statusOptions = [
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="communications" active="/communications/history" />
+    <SectionHubTabs group="admin" active="/communications/history" />
 
     <div
       class="mb-4 flex gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"

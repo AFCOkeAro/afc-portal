@@ -23,12 +23,13 @@ const sectionLabel = computed(() => driveModuleLabel(props.module))
 const libraryTitle = computed(() => {
   if (props.module === 'church_office') return 'Church Office documents'
   if (props.module === 'youth') return 'Youth documents'
-  if (props.module === 'events') return 'Event documents'
+  if (props.module === 'events') return 'Event Drive — planning files'
   return `${sectionLabel.value} documents`
 })
-const libraryDescription = computed(
-  () =>
-    `Google Drive folders and documents linked for ${sectionLabel.value} — files stay in Google Drive and open or download through the portal.`,
+const libraryDescription = computed(() =>
+  props.module === 'events'
+    ? 'Google Drive folders for event planning files and internal team collaboration — separate from participant Resources.'
+    : `Google Drive folders and documents linked for ${sectionLabel.value} — files stay in Google Drive and open or download through the portal.`,
 )
 
 interface DriveLink {

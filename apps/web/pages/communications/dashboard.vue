@@ -111,7 +111,7 @@ const guideCards = [
       title="Communications dashboard"
       description="Templates → workflows & triggers → messages & deliveries. This hub explains which tool does what; the lists stay one tab away."
     />
-    <SectionHubTabs group="communications" active="dashboard" />
+    <SectionHubTabs group="admin" active="dashboard" />
 
     <UAlert
       class="mb-4"

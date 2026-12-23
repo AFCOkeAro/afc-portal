@@ -209,7 +209,7 @@ async function pauseAll(): Promise<void> {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="communications" active="/campaigns" />
+    <SectionHubTabs group="admin" active="/campaigns" />
 
     <PermissionGate :collection="COLLECTIONS.communications" action="create">
       <UCard v-if="canPauseAll" class="mb-4 border-red-200 dark:border-red-900">

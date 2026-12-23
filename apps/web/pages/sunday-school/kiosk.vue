@@ -304,7 +304,7 @@ function openAnotherClass(): void {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="worship" active="/sunday-school" />
+    <SectionHubTabs group="sunday_school" active="/sunday-school/kiosk" />
 
     <UAlert
       v-if="classesError"

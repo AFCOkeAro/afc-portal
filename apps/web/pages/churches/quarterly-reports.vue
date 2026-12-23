@@ -559,7 +559,7 @@ async function save(status: 'draft' | 'submitted'): Promise<void> {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="worship" active="/churches/quarterly-reports" />
+    <SectionHubTabs group="office" active="/churches/quarterly-reports" />
     <p class="mb-4 text-xs text-gray-500">
       Public form for branches:
       <NuxtLink to="/church-quarterly-report" class="font-mono underline" target="_blank">

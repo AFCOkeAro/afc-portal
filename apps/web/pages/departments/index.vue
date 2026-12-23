@@ -492,7 +492,7 @@ const createBranchOptions = computed(() => [
       title="Departments"
       description="Ministry units, area Groups and Sunday School classes — with their members, within the branches this account can see."
     />
-    <SectionHubTabs group="office" active="/departments" />
+    <SectionHubTabs group="departments" active="dashboard" />
 
     <DashboardStrip :items="stripItems" />
 

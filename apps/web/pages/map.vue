@@ -297,7 +297,7 @@ onMounted(() => {
       title="Map"
       description="Areas, zones, branches, BSCs, conference centres, households and people with the links between them."
     />
-    <SectionHubTabs group="dashboard" active="/map" />
+    <SectionHubTabs group="office" active="/map" />
 
     <UCard class="mt-4">
       <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-5">

@@ -387,7 +387,7 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
       title="Automations"
       description="When X happens, do Y — step by step. Journeys (campaigns), wait-then-send timelines, run guardrails and task checklists in one studio."
     />
-    <SectionHubTabs group="communications" active="/automations" />
+    <SectionHubTabs group="admin" active="/automations" />
 
     <UTabs
       :items="studioTabs"

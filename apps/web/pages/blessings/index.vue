@@ -258,7 +258,7 @@ const sortOptions = [
         </PermissionGate>
       </template>
     </PageHeader>
-    <SectionHubTabs group="worship" active="/blessings" />
+    <SectionHubTabs group="reports" active="/blessings" />
 
     <CustomFormRenderer module="blessings" class="mt-4" />
 

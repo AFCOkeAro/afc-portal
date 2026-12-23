@@ -151,7 +151,7 @@ async function submitPlan(): Promise<void> {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="worship" active="/services/templates" />
+    <SectionHubTabs group="office" active="/services/templates" />
 
     <PermissionGate :collection="COLLECTIONS.sundayServices" action="read">
       <UAlert

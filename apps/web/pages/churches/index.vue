@@ -396,7 +396,7 @@ function clearFilters(): void {
       title="Churches"
       description="Zones, branches, Bible Study Centres and Conference Centres in one place. Oke Aro is the Area and zonal headquarters; zonal HQ branches are marked on the map. Rows without coordinates are listed in the table below — never plotted at 0,0."
     />
-    <SectionHubTabs group="worship" active="/churches" />
+    <SectionHubTabs group="office" active="/churches" />
 
     <DashboardStrip :items="stripItems" />
 

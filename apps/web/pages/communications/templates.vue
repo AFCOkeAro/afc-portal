@@ -250,7 +250,7 @@ async function save(): Promise<void> {
 
 <template>
   <div class="space-y-4">
-    <SectionHubTabs group="communications" active="/communications/templates" />
+    <SectionHubTabs group="admin" active="/communications/templates" />
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 class="text-xl font-semibold">Message templates</h1>
