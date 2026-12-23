@@ -7,7 +7,7 @@ import SectionHubTabs from '~/components/SectionHubTabs.vue'
  * Merged Churches surface (AFC-672).
  *
  * One menu for zones + branches + Bible Study Centres + Conference Centres
- * with a kind filter (All/Zones/Branches/BSC/Conference), the shared
+ * with kind tabs (All/Zones/Branches/BSC/Conference), the shared
  * PageFilterBar (area > zone > branch cascade), text search, a list/map
  * toggle, and per-pin tooltips with contact details.
  *
@@ -36,12 +36,12 @@ const route = useRoute()
 const router = useRouter()
 
 type Kind = 'all' | 'zones' | 'branches' | 'bscs' | 'conference'
-const KIND_OPTIONS = [
-  { label: 'All', value: 'all' },
-  { label: 'Zones', value: 'zones' },
-  { label: 'Branches', value: 'branches' },
-  { label: 'BSC', value: 'bscs' },
-  { label: 'Conference', value: 'conference' },
+const KIND_TABS = [
+  { label: 'All', value: 'all', icon: 'i-lucide-layers' },
+  { label: 'Zones', value: 'zones', icon: 'i-lucide-map' },
+  { label: 'Branches', value: 'branches', icon: 'i-lucide-church' },
+  { label: 'BSC', value: 'bscs', icon: 'i-lucide-book-open' },
+  { label: 'Conference', value: 'conference', icon: 'i-lucide-tent' },
 ] as const
 
 /** Minimal Conference Centre row (mirrors ConferenceCentreSummary). */
@@ -86,6 +86,13 @@ const canBranches = computed(() => permissions.can(COLLECTIONS.branches, 'read')
 const canZones = computed(() => permissions.can(COLLECTIONS.zones, 'read'))
 const canBscs = computed(() => permissions.can(COLLECTIONS.bibleStudyCentres, 'read'))
 const canConf = computed(() => permissions.can(COLLECTIONS.conferenceCentres, 'read'))
+const kindAvailable = computed<Record<Kind, boolean>>(() => ({
+  all: true,
+  zones: canZones.value,
+  branches: canBranches.value,
+  bscs: canBscs.value,
+  conference: canConf.value,
+}))
 
 const scopeQuery = computed(() => ({
   ...(pageScope.value.area ? { area: pageScope.value.area } : {}),
@@ -295,6 +302,12 @@ const pickedBranchZone = computed(
     (branchRows.value ?? []).find((b) => b.id === pageScope.value.branch)?.zone ?? null,
 )
 
+function kindCount(value: Kind): number {
+  return value === 'all'
+    ? pins.value.length
+    : pins.value.filter((pin: ChurchPin) => pin.kind === value).length
+}
+
 const filtered = computed(() => {
   const term = search.value.trim().toLowerCase()
   const { area, zone, branch } = pageScope.value
@@ -412,19 +425,24 @@ function clearFilters(): void {
 
     <UCard class="mt-4">
       <PageFilterBar v-model:scope="pageScope" class="mb-1" />
+      <nav
+        aria-label="Church profile sections"
+        class="mb-3 flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900"
+      >
+        <UButton
+          v-for="tab in KIND_TABS"
+          :key="tab.value"
+          size="sm"
+          :icon="tab.icon"
+          :variant="kind === tab.value ? 'soft' : 'ghost'"
+          :color="kind === tab.value ? 'primary' : 'neutral'"
+          :label="`${tab.label} (${kindCount(tab.value)})`"
+          :disabled="!kindAvailable[tab.value]"
+          :aria-pressed="kind === tab.value"
+          @click="kind = tab.value"
+        />
+      </nav>
       <div class="flex flex-col gap-3 md:flex-row md:items-end">
-        <div class="w-full md:w-56">
-          <label for="churches-kind" class="mb-1 block text-sm font-medium">Kind</label>
-          <USelectMenu
-            id="churches-kind"
-            v-model="kind"
-            :items="[...KIND_OPTIONS]"
-            value-key="value"
-            label-key="label"
-            aria-label="Filter by kind"
-            class="w-full"
-          />
-        </div>
         <div class="w-full md:flex-1">
           <label for="churches-search" class="mb-1 block text-sm font-medium"
             >Search</label
