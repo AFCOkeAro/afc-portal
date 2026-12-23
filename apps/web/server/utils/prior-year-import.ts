@@ -276,7 +276,6 @@ export interface ValidatedImport {
   errors: RowError[]
 }
 
-const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])-01$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -327,10 +326,9 @@ function isMoney(value: string): boolean {
 }
 
 function checkDate(value: string): string | null {
-  if (!DATE_RE.test(value.trim())) return 'expected YYYY-MM-DD'
-  const date = new Date(`${value.trim()}T00:00:00Z`)
-  if (Number.isNaN(date.getTime())) return 'not a calendar date'
-  return null
+  // One strict sequence for every CSV/XLSX date cell: exact YYYY-MM-DD and a
+  // real calendar date (rejects 2025-02-31, 12/06/2025, 2025-6-12, etc.).
+  return strictDateError(value)
 }
 
 /**

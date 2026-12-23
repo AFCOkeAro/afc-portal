@@ -222,14 +222,20 @@ function sheetXml(sheet: XlsxSheet): string {
       .join('')
     rows.push(`<row r="${number}">${cells}</row>`)
   })
-  const cols = sheet.widths
-    ? `<cols>${Object.entries(sheet.widths)
-        .map(
-          ([index, width]) =>
-            `<col min="${index}" max="${index}" width="${width}" customWidth="1"/>`,
-        )
-        .join('')}</cols>`
-    : ''
+  const columnIndexes = new Set<number>()
+  for (const key of Object.keys(sheet.widths ?? {})) columnIndexes.add(Number(key))
+  for (const index of sheet.dateColumns ?? []) columnIndexes.add(index)
+  const cols =
+    columnIndexes.size > 0
+      ? `<cols>${[...columnIndexes]
+          .sort((a, b) => a - b)
+          .map((index) => {
+            const width = sheet.widths?.[index]
+            const dateStyle = sheet.dateColumns?.includes(index) ? ' style="2"' : ''
+            return `<col min="${index}" max="${index}"${width ? ` width="${width}"` : ''}${width ? ' customWidth="1"' : ''}${dateStyle}/>`
+          })
+          .join('')}</cols>`
+      : ''
   const validations =
     sheet.validations && sheet.validations.length > 0
       ? `<dataValidations count="${sheet.validations.length}">${sheet.validations
