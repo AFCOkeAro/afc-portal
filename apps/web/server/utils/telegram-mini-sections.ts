@@ -333,7 +333,7 @@ function youthPortalTiles(access: TelegramMiniAccess): MiniTileDef[] {
   // Future Youth navigation entries appear automatically for staff accounts
   // (same permission gate as the web sidebar) without duplicating paths.
   for (const item of NAVIGATION) {
-    if (item.group !== 'youth' || seen.has(item.to)) continue
+    if (item.group !== 'youth' || item.inSidebar === false || seen.has(item.to)) continue
     const tile = portalTile(access, {
       key: `portal:${item.to}`,
       label: item.label,
@@ -356,7 +356,7 @@ function webPortalSectionTiles(
   if (group === 'youth') return youthPortalTiles(access)
   const tiles: MiniTileDef[] = []
   for (const item of NAVIGATION) {
-    if (item.group !== group) continue
+    if (item.group !== group || item.inSidebar === false) continue
     const tile = portalTile(access, {
       key: `portal:${item.to}`,
       label: item.label,
