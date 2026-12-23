@@ -21,6 +21,10 @@ import { telegramConfigFromRuntime } from './telegram'
 import { loadTelegramRecipients } from './telegram-recipients'
 import { telegramBotServerToken, verifyTelegramInitData } from './telegram-bot'
 import { loadAttendeeEvents, type AttendeeEventSummary } from './event-attendee'
+import {
+  exceptionsAsOverrides,
+  loadUserPermissionExceptions,
+} from './permission-exceptions'
 
 export interface TelegramMiniVerified {
   chatId: string
@@ -372,6 +376,17 @@ export async function resolveTelegramMiniAccess(
     ? await resolvePositionalAccess(event, token, recipient.personId).catch(() => null)
     : null
   if (positionalAccess?.grants.length) customGrants.push(...positionalAccess.grants)
+  const exceptionUserId = userRow?.id ?? recipient.userId ?? null
+  if (exceptionUserId) {
+    const exceptionRows = await loadUserPermissionExceptions(
+      event,
+      String(exceptionUserId),
+      {
+        token,
+      },
+    ).catch(() => [])
+    if (exceptionRows.length > 0) overrides.push(...exceptionsAsOverrides(exceptionRows))
+  }
   let isYouthOfficer = Boolean(
     positionalAccess?.youthRoles.length || positionalAccess?.youthAreaLeader,
   )

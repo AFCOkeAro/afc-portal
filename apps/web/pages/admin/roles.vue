@@ -30,11 +30,12 @@ const canManageRoles = computed(
   () => sessionRole.value === 'super_admin' || sessionRole.value === 'area_admin',
 )
 
-type TabId = 'reference' | 'roles' | 'people'
+type TabId = 'reference' | 'roles' | 'people' | 'effective'
 const tab = ref<TabId>('people')
 const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'people', label: 'Assign access', icon: 'i-lucide-user-cog' },
   { id: 'roles', label: 'Roles & permissions', icon: 'i-lucide-shield-check' },
+  { id: 'effective', label: 'Effective access', icon: 'i-lucide-eye' },
   { id: 'reference', label: 'Bundles & modules', icon: 'i-lucide-layout-grid' },
 ]
 interface ManagerModule {
@@ -456,6 +457,274 @@ async function addPermission(): Promise<void> {
   }
 }
 
+/* ---------------- Effective access tab (batch 59) ---------------- */
+interface EffectiveGrant {
+  collection: string
+  action: string
+  sources: string[]
+}
+interface EffectiveException {
+  id: string
+  collection: string
+  action: string
+  effect: 'grant' | 'revoke'
+  reason: string
+  expires_at: string
+  created_at: string
+  revoked_at: string | null
+  revoked_by: string | null
+  created_by: string | null
+  active: boolean
+}
+interface EffectivePreview {
+  user: { id: string; email: string | null; name: string; status: string | null }
+  roles: string[]
+  primary_role: string
+  scope: {
+    is_area: boolean
+    branch_ids: string[]
+    zone_ids: string[]
+    area_id: string | null
+    branch_names: string[]
+    zone_names: string[]
+    area_name: string | null
+  }
+  scoped: boolean
+  positional_only: boolean
+  hidden_fields: Record<string, string[]>
+  sections: Array<{
+    key: string
+    label: string
+    allowed: boolean
+    collections: string[]
+  }>
+  menu: Array<{
+    key: string
+    label: string
+    to: string
+    icon: string
+    items: Array<{ label: string; to: string }>
+  }>
+  grants: EffectiveGrant[]
+  exceptions: EffectiveException[]
+}
+interface PermissionAuditEntry {
+  id: string
+  actor_id: string | null
+  target_user_id: string | null
+  event_type: string
+  summary: string
+  detail: Record<string, unknown> | null
+  created_at: string
+}
+const effectiveUserId = ref('')
+const effectiveData = ref<EffectivePreview | null>(null)
+const effectivePending = ref(false)
+const effectiveError = ref('')
+const effectiveNotice = ref('')
+const effectiveAudit = ref<PermissionAuditEntry[]>([])
+const effectiveAuditPending = ref(false)
+const exceptionForm = ref({
+  collection: '',
+  action: 'read',
+  effect: 'grant',
+  reason: '',
+  expiresIn: '24h',
+})
+const savingException = ref(false)
+const revokingExceptionId = ref('')
+const exceptionExpiryOptions = [
+  { label: '1 hour', value: '1h' },
+  { label: '8 hours', value: '8h' },
+  { label: '24 hours', value: '24h' },
+  { label: '7d', value: '7d' },
+  { label: '30d', value: '30d' },
+]
+const exceptionEffectOptions = [
+  { label: 'Grant capability', value: 'grant' },
+  { label: 'Revoke capability', value: 'revoke' },
+]
+const portalCollectionOptions = computed(() => {
+  const names = new Set<string>()
+  for (const name of collections.value) {
+    if (!name.startsWith('directus_')) names.add(name)
+  }
+  return [...names].sort().map((name) => ({ label: name, value: name }))
+})
+const effectiveUserOptions = computed(() =>
+  users.value.map((user: AdminUser) => ({
+    label: `${displayName(user)} — ${user.email}`,
+    value: user.id,
+  })),
+)
+const effectiveGrantGroups = computed<
+  Array<{ collection: string; actions: Array<{ action: string; sources: string[] }> }>
+>(() => {
+  const groups = new Map<
+    string,
+    { collection: string; actions: Array<{ action: string; sources: string[] }> }
+  >()
+  for (const grant of effectiveData.value?.grants ?? []) {
+    const group: {
+      collection: string
+      actions: Array<{ action: string; sources: string[] }>
+    } = groups.get(grant.collection) ?? {
+      collection: grant.collection,
+      actions: [],
+    }
+    group.actions.push({ action: grant.action, sources: grant.sources })
+    groups.set(grant.collection, group)
+  }
+  return [...groups.values()]
+})
+const activeExceptions = computed<EffectiveException[]>(
+  () =>
+    effectiveData.value?.exceptions.filter((row: EffectiveException) => row.active) ?? [],
+)
+const inactiveExceptions = computed<EffectiveException[]>(
+  () =>
+    effectiveData.value?.exceptions.filter((row: EffectiveException) => !row.active) ??
+    [],
+)
+const hiddenFieldRows = computed<Array<[string, string[]]>>(() =>
+  Object.entries(
+    effectiveData.value?.hidden_fields ?? ({} as Record<string, string[]>),
+  ).filter(([, fields]) => Array.isArray(fields) && fields.length > 0),
+)
+
+function formatDateTime(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString()
+}
+
+function expiryIso(value: string): string {
+  const hours: Record<string, number> = {
+    '1h': 1,
+    '8h': 8,
+    '24h': 24,
+    '7d': 24 * 7,
+    '30d': 24 * 30,
+  }
+  return new Date(Date.now() + (hours[value] ?? 24) * 60 * 60 * 1000).toISOString()
+}
+
+async function loadEffectiveAudit(): Promise<void> {
+  if (!canManageRoles.value) return
+  effectiveAuditPending.value = true
+  try {
+    const res = await api.get<{ data: PermissionAuditEntry[] }>(
+      '/api/admin/permission-audit',
+      {
+        query: {
+          limit: 25,
+          ...(effectiveUserId.value ? { target_user_id: effectiveUserId.value } : {}),
+        },
+      },
+    )
+    effectiveAudit.value = res.data ?? []
+  } catch {
+    effectiveAudit.value = []
+  } finally {
+    effectiveAuditPending.value = false
+  }
+}
+
+async function loadEffective(id = effectiveUserId.value): Promise<void> {
+  if (!id) {
+    effectiveData.value = null
+    return
+  }
+  effectivePending.value = true
+  effectiveError.value = ''
+  try {
+    const res = await api.get<{ data: EffectivePreview }>(
+      `/api/admin/users/${id}/effective`,
+    )
+    effectiveData.value = res.data
+    if (
+      !exceptionForm.value.collection ||
+      !portalCollectionOptions.value.some(
+        (option: { label: string; value: string }) =>
+          option.value === exceptionForm.value.collection,
+      )
+    ) {
+      exceptionForm.value.collection = portalCollectionOptions.value[0]?.value ?? ''
+    }
+    await loadEffectiveAudit()
+  } catch (cause) {
+    effectiveData.value = null
+    effectiveError.value =
+      (cause as { message?: string }).message ??
+      'Could not load the effective access preview'
+  } finally {
+    effectivePending.value = false
+  }
+}
+
+function previewUser(user: AdminUser): void {
+  tab.value = 'effective'
+  if (effectiveUserId.value === user.id) void loadEffective(user.id)
+  else effectiveUserId.value = user.id
+}
+
+async function createException(): Promise<void> {
+  if (!effectiveUserId.value) return
+  effectiveError.value = ''
+  effectiveNotice.value = ''
+  if (!exceptionForm.value.collection) {
+    effectiveError.value = 'Choose a collection'
+    return
+  }
+  if (exceptionForm.value.reason.trim().length < 5) {
+    effectiveError.value = 'Give a reason of at least 5 characters'
+    return
+  }
+  savingException.value = true
+  try {
+    await api.post(`/api/admin/users/${effectiveUserId.value}/exceptions`, {
+      collection: exceptionForm.value.collection,
+      action: exceptionForm.value.action,
+      effect: exceptionForm.value.effect,
+      reason: exceptionForm.value.reason.trim(),
+      expires_at: expiryIso(exceptionForm.value.expiresIn),
+    })
+    effectiveNotice.value = 'Temporary exception saved.'
+    exceptionForm.value.reason = ''
+    await loadEffective()
+  } catch (cause) {
+    effectiveError.value =
+      (cause as { message?: string }).message ?? 'Could not save the exception'
+  } finally {
+    savingException.value = false
+  }
+}
+
+async function revokeException(row: EffectiveException): Promise<void> {
+  if (!effectiveUserId.value) return
+  effectiveError.value = ''
+  effectiveNotice.value = ''
+  revokingExceptionId.value = row.id
+  try {
+    await api.remove(`/api/admin/users/${effectiveUserId.value}/exceptions/${row.id}`)
+    effectiveNotice.value = 'Exception revoked.'
+    await loadEffective()
+  } catch (cause) {
+    effectiveError.value =
+      (cause as { message?: string }).message ?? 'Could not revoke the exception'
+  } finally {
+    revokingExceptionId.value = ''
+  }
+}
+
+watch(effectiveUserId, (id: string) => {
+  if (id) void loadEffective(id)
+  else {
+    effectiveData.value = null
+    void loadEffectiveAudit()
+  }
+})
+
 /* ---------------- People tab ---------------- */
 const userSearch = ref('')
 const users = ref<AdminUser[]>([])
@@ -748,7 +1017,8 @@ async function ensurePeopleLookups(): Promise<void> {
 }
 
 watch(tab, (next: TabId) => {
-  if (next === 'people') void ensurePeopleLookups()
+  if (next === 'people' || next === 'effective') void ensurePeopleLookups()
+  if (next === 'effective') void loadEffectiveAudit()
 })
 
 function openAdder(): void {
@@ -1111,12 +1381,12 @@ if (tab.value === 'people') void ensurePeopleLookups()
             </dd>
           </div>
           <div class="sm:col-span-2">
-            <dt class="font-semibold">Preview scope</dt>
+            <dt class="font-semibold">Preview scope &amp; effective access</dt>
             <dd class="text-gray-500">
-              A 30-minute audited preview from the Preview scope page that shows the
-              portal as a branch, zone or person — useful to confirm what someone can see
-              without changing their account. Area and zone admins can only assign people
-              inside branches they cover.
+              Preview scope signs in as a branch, zone or person for 30 minutes. The
+              Effective access tab shows the same capability view read-only for any
+              account, and area/super admins can add a temporary, reasoned grant or revoke
+              with an automatic expiry and audit entry.
             </dd>
           </div>
         </dl>
@@ -1626,6 +1896,412 @@ if (tab.value === 'people') void ensurePeopleLookups()
         </UCard>
       </div>
 
+      <!-- EFFECTIVE ACCESS -->
+      <UCard v-if="tab === 'effective'" class="mb-4">
+        <template #header>
+          <div>
+            <h2 class="font-semibold">
+              Effective access preview &amp; temporary exceptions
+            </h2>
+            <p class="mt-1 text-sm text-gray-500">
+              See exactly what an account can open — roles, scope, section gates,
+              capabilities and sidebar menu — without signing in as them. Area and super
+              admins can add time-limited per-user grants or revokes with a reason; every
+              change and preview is recorded in the audit trail.
+            </p>
+          </div>
+        </template>
+
+        <div class="flex flex-wrap items-end gap-2">
+          <UInput
+            v-model="userSearch"
+            placeholder="Search any account by name or email…"
+            icon="i-lucide-search"
+            class="min-w-60 flex-1"
+            @keyup.enter="searchUsers()"
+          />
+          <UButton
+            label="Search"
+            icon="i-lucide-search"
+            color="neutral"
+            variant="outline"
+            :loading="usersPending"
+            @click="searchUsers()"
+          />
+          <USelect
+            v-model="effectiveUserId"
+            :items="effectiveUserOptions"
+            placeholder="Choose an account to preview"
+            class="min-w-72 flex-1"
+          />
+          <UButton
+            v-if="effectiveUserId"
+            label="Refresh"
+            icon="i-lucide-refresh-cw"
+            color="neutral"
+            variant="outline"
+            :loading="effectivePending"
+            @click="loadEffective(effectiveUserId)"
+          />
+        </div>
+        <p class="mt-1.5 text-xs text-gray-500">
+          Leave the search empty to list accounts with staff roles; search to find a
+          member or no-access account too.
+        </p>
+        <p v-if="effectiveError !== ''" class="mt-2 text-xs text-red-600">
+          {{ effectiveError }}
+        </p>
+        <p
+          v-if="effectiveNotice !== ''"
+          class="mt-2 text-xs text-green-700 dark:text-green-300"
+        >
+          {{ effectiveNotice }}
+        </p>
+
+        <div v-if="effectivePending" class="flex justify-center py-8">
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-6 animate-spin text-gray-400"
+          />
+        </div>
+
+        <div v-else-if="effectiveData" class="mt-4 space-y-4">
+          <div
+            class="grid gap-3 rounded-xl border border-gray-200 p-3 text-sm md:grid-cols-4 dark:border-gray-800"
+          >
+            <div>
+              <p class="text-xs uppercase tracking-wide text-gray-500">Account</p>
+              <p class="mt-0.5 font-medium">{{ effectiveData.user.name }}</p>
+              <p class="font-mono text-xs text-gray-500">
+                {{ effectiveData.user.email }}
+              </p>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wide text-gray-500">Roles</p>
+              <div class="mt-1 flex flex-wrap gap-1">
+                <UBadge
+                  v-for="role in effectiveData.roles"
+                  :key="role"
+                  color="primary"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ role }}
+                </UBadge>
+                <span
+                  v-if="effectiveData.roles.length === 0"
+                  class="text-xs text-gray-400"
+                >
+                  none
+                </span>
+              </div>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wide text-gray-500">Scope</p>
+              <p class="mt-0.5 text-xs">
+                <template v-if="effectiveData.scope.is_area">Area-wide</template>
+                <template v-else>
+                  {{
+                    [
+                      ...(effectiveData.scope.area_name
+                        ? [effectiveData.scope.area_name]
+                        : []),
+                      ...effectiveData.scope.zone_names,
+                      ...effectiveData.scope.branch_names,
+                    ].join(' · ') || 'No scope resolved'
+                  }}
+                </template>
+              </p>
+              <p class="mt-0.5 text-xs text-gray-500">
+                {{
+                  effectiveData.scoped ? 'Scoped session' : 'Unscoped — no capabilities'
+                }}
+                <span v-if="effectiveData.positional_only"> · positional only</span>
+              </p>
+            </div>
+            <div>
+              <p class="text-xs uppercase tracking-wide text-gray-500">
+                Effective grants / hidden fields
+              </p>
+              <p class="mt-0.5 text-sm font-semibold">
+                {{ effectiveData.grants.length }} grants
+                <span class="text-xs font-normal text-gray-500">
+                  · {{ hiddenFieldRows.length }} restricted collections
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-semibold">Section gates</h3>
+            <div class="mt-1.5 flex flex-wrap gap-1.5">
+              <UBadge
+                v-for="section in effectiveData.sections"
+                :key="section.key"
+                :color="section.allowed ? 'success' : 'error'"
+                variant="subtle"
+                size="xs"
+              >
+                {{ section.label }}: {{ section.allowed ? 'allowed' : 'blocked' }}
+              </UBadge>
+            </div>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-semibold">Visible sidebar menu</h3>
+            <div class="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              <div
+                v-for="section in effectiveData.menu"
+                :key="section.key"
+                class="rounded-lg border border-gray-200 p-2.5 dark:border-gray-800"
+              >
+                <p class="text-xs font-semibold text-gray-900 dark:text-white">
+                  {{ section.label }}
+                </p>
+                <div class="mt-1 flex flex-wrap gap-1">
+                  <UBadge
+                    v-for="item in section.items"
+                    :key="item.to"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{ item.label }}
+                  </UBadge>
+                  <span v-if="section.items.length === 0" class="text-xs text-gray-400">
+                    No entries
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid gap-4 lg:grid-cols-2">
+            <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+              <h3 class="text-sm font-semibold">Effective capabilities</h3>
+              <p class="mt-0.5 text-xs text-gray-500">
+                Sources show whether a grant comes from a role profile, custom role,
+                positional role, role override or temporary exception.
+              </p>
+              <div v-if="effectiveGrantGroups.length > 0" class="mt-2 space-y-1.5">
+                <div
+                  v-for="group in effectiveGrantGroups"
+                  :key="group.collection"
+                  class="flex flex-wrap items-center gap-1.5 text-xs"
+                >
+                  <span
+                    class="min-w-40 font-mono font-medium text-gray-700 dark:text-gray-200"
+                  >
+                    {{ group.collection }}
+                  </span>
+                  <UBadge
+                    v-for="entry in group.actions"
+                    :key="entry.action"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    :title="entry.sources.join(', ')"
+                  >
+                    {{ entry.action }}
+                    <span v-if="entry.sources.length > 0" class="ml-1 opacity-70">
+                      ({{ entry.sources.join(', ') }})
+                    </span>
+                  </UBadge>
+                </div>
+              </div>
+              <p v-else class="mt-2 text-xs text-gray-400">No effective capabilities.</p>
+              <div v-if="hiddenFieldRows.length > 0" class="mt-3">
+                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Restricted fields
+                </p>
+                <ul class="mt-1 space-y-0.5 text-xs text-gray-500">
+                  <li v-for="[collection, fields] in hiddenFieldRows" :key="collection">
+                    <span class="font-mono">{{ collection }}:</span>
+                    {{ fields.join(', ') }}
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-sm font-semibold">
+                  Temporary exceptions ({{ activeExceptions.length }} active)
+                </h3>
+              </div>
+              <div v-if="activeExceptions.length > 0" class="mt-2 space-y-2">
+                <div
+                  v-for="row in activeExceptions"
+                  :key="row.id"
+                  class="rounded-lg border border-gray-200 p-2 text-xs dark:border-gray-800"
+                >
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <UBadge
+                      :color="row.effect === 'grant' ? 'success' : 'error'"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ row.effect === 'grant' ? 'Grant' : 'Revoke' }}
+                    </UBadge>
+                    <span class="font-mono">{{ row.collection }}:{{ row.action }}</span>
+                    <span class="text-gray-500"
+                      >until {{ formatDateTime(row.expires_at) }}</span
+                    >
+                    <UButton
+                      v-if="canManageRoles"
+                      label="Revoke"
+                      color="error"
+                      variant="ghost"
+                      size="xs"
+                      class="ml-auto"
+                      :loading="revokingExceptionId === row.id"
+                      @click="revokeException(row)"
+                    />
+                  </div>
+                  <p class="mt-1 text-gray-600 dark:text-gray-300">{{ row.reason }}</p>
+                </div>
+              </div>
+              <p v-else class="mt-2 text-xs text-gray-400">No active exceptions.</p>
+
+              <div
+                v-if="canManageRoles && effectiveUserId"
+                class="mt-4 border-t border-gray-200 pt-3 dark:border-gray-800"
+              >
+                <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                  Add temporary exception
+                </h4>
+                <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                  <UFormField label="Collection">
+                    <USelect
+                      v-model="exceptionForm.collection"
+                      :items="portalCollectionOptions"
+                      placeholder="Choose collection"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Action">
+                    <USelect
+                      v-model="exceptionForm.action"
+                      :items="actionOptions"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Effect">
+                    <USelect
+                      v-model="exceptionForm.effect"
+                      :items="exceptionEffectOptions"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Expires in">
+                    <USelect
+                      v-model="exceptionForm.expiresIn"
+                      :items="exceptionExpiryOptions"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Reason (required, audited)" class="sm:col-span-2">
+                    <UInput
+                      v-model="exceptionForm.reason"
+                      placeholder="e.g. Covering branch check-ins while secretary is away"
+                      class="w-full"
+                    />
+                  </UFormField>
+                </div>
+                <UButton
+                  class="mt-2"
+                  label="Save temporary exception"
+                  icon="i-lucide-shield-plus"
+                  size="xs"
+                  :loading="savingException"
+                  @click="createException()"
+                />
+              </div>
+
+              <details v-if="inactiveExceptions.length > 0" class="mt-3 text-xs">
+                <summary class="cursor-pointer text-gray-500">
+                  History ({{ inactiveExceptions.length }} expired/revoked)
+                </summary>
+                <ul class="mt-1.5 space-y-1">
+                  <li
+                    v-for="row in inactiveExceptions"
+                    :key="row.id"
+                    class="text-gray-500"
+                  >
+                    <span class="font-mono">{{ row.collection }}:{{ row.action }}</span>
+                    {{ row.effect }} · until {{ formatDateTime(row.expires_at) }}
+                    <span v-if="row.revoked_at">
+                      · revoked {{ formatDateTime(row.revoked_at) }}</span
+                    >
+                    <span v-else> · expired</span>
+                  </li>
+                </ul>
+              </details>
+            </div>
+          </div>
+        </div>
+        <EmptyState
+          v-else
+          class="mt-4"
+          title="Choose an account to preview"
+          description="Search for an account or pick one from the list above to see its effective menu, capabilities and temporary exceptions."
+        />
+
+        <div
+          v-if="canManageRoles"
+          class="mt-4 border-t border-gray-200 pt-3 dark:border-gray-800"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold">
+              Audit trail
+              <span class="text-xs font-normal text-gray-500">
+                {{ effectiveUserId ? '· selected account' : '· recent' }}
+              </span>
+            </h3>
+            <UButton
+              label="Refresh audit"
+              icon="i-lucide-refresh-cw"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              :loading="effectiveAuditPending"
+              @click="loadEffectiveAudit()"
+            />
+          </div>
+          <div
+            v-if="effectiveAuditPending && effectiveAudit.length === 0"
+            class="mt-2 text-xs text-gray-500"
+          >
+            Loading audit trail…
+          </div>
+          <div v-else-if="effectiveAudit.length > 0" class="mt-2 overflow-x-auto">
+            <table class="min-w-full text-xs">
+              <thead>
+                <tr class="text-left uppercase tracking-wide text-gray-500">
+                  <th class="px-2 py-1.5 font-medium">When</th>
+                  <th class="px-2 py-1.5 font-medium">Event</th>
+                  <th class="px-2 py-1.5 font-medium">Summary</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="entry in effectiveAudit" :key="entry.id">
+                  <td class="whitespace-nowrap px-2 py-1.5 text-gray-500">
+                    {{ formatDateTime(entry.created_at) }}
+                  </td>
+                  <td class="px-2 py-1.5">
+                    <UBadge color="neutral" variant="subtle" size="xs">
+                      {{ entry.event_type }}
+                    </UBadge>
+                  </td>
+                  <td class="px-2 py-1.5">{{ entry.summary }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="mt-2 text-xs text-gray-400">No audit entries yet.</p>
+        </div>
+      </UCard>
+
       <!-- PEOPLE -->
       <UCard v-if="tab === 'people'">
         <template #header>
@@ -1784,13 +2460,23 @@ if (tab.value === 'people') void ensurePeopleLookups()
                 <td class="px-3 py-2 text-gray-500">{{ coverageLabel(user) }}</td>
                 <td class="px-3 py-2 text-gray-500">{{ user.status }}</td>
                 <td class="px-3 py-2 text-right">
-                  <UButton
-                    label="Edit"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    @click="openEditor(user)"
-                  />
+                  <div class="flex justify-end gap-1">
+                    <UButton
+                      label="Preview"
+                      icon="i-lucide-eye"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      @click="previewUser(user)"
+                    />
+                    <UButton
+                      label="Edit"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      @click="openEditor(user)"
+                    />
+                  </div>
                 </td>
               </tr>
             </tbody>

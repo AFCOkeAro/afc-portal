@@ -29,6 +29,10 @@ import {
   type RoleOverride,
 } from '../../utils/custom-grants'
 import { sectionAllowedForRoles } from '../../utils/section-access'
+import {
+  applyUserPermissionExceptions,
+  loadUserPermissionExceptions,
+} from '../../utils/permission-exceptions'
 
 /**
  * GET /api/me/permissions
@@ -99,6 +103,13 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
     customGrantsAll.push(grant)
     merged.set(`${grant.collection}:${grant.action}`, grant)
   }
+  const userExceptions = await loadUserPermissionExceptions(event, session.user.id).catch(
+    () => [],
+  )
+  const grantsBeforeSections =
+    userExceptions.length > 0
+      ? applyUserPermissionExceptions([...merged.values()], userExceptions)
+      : [...merged.values()]
   // Group-level section gates: filter denied-section collections out of the
   // capability list so navigation/pages hide as a unit, and report the map
   // for callers that want to check a section directly.
@@ -114,13 +125,13 @@ export default defineEventHandler(async (event): Promise<CapabilitiesPayload> =>
   const positionalOnly =
     isMemberOnlyStaffRoles(roles.map(String)) && Boolean(session.user.personId)
   if (positionalOnly) {
-    grants = sortGrants([...merged.values()]).filter((grant) =>
+    grants = sortGrants(grantsBeforeSections).filter((grant) =>
       sectionsForCollection(grant.collection).every((key) => sections[key] !== false),
     )
   } else if (!scoped) {
     grants = []
   } else {
-    grants = sortGrants([...merged.values()]).filter((grant) =>
+    grants = sortGrants(grantsBeforeSections).filter((grant) =>
       sectionsForCollection(grant.collection).every((key) => sections[key] !== false),
     )
   }
