@@ -25,8 +25,8 @@ import {
  * surfaces one short error line). The bell never shows what the session
  * could not fetch itself.
  *
- * A server-backed notification centre is explicitly out of scope and is the
- * tracked follow-up.
+ * The full-page Notifications centre shares these same permission-scoped
+ * feeds and read state; there is still no server-backed notification table.
  */
 
 interface AnnouncementRow {
@@ -278,6 +278,19 @@ onUnmounted(() => {
 
     <template #content>
       <div class="max-h-[70vh] w-80 overflow-y-auto p-2 sm:w-96">
+        <div
+          class="mb-1 flex items-center justify-between gap-2 border-b border-gray-100 px-1 pb-2 dark:border-gray-800"
+        >
+          <p class="text-sm font-semibold">Notifications</p>
+          <UButton
+            to="/notifications"
+            color="neutral"
+            variant="link"
+            size="xs"
+            label="Open notification centre"
+            @click="open = false"
+          />
+        </div>
         <div v-if="loading && totalCount === 0" class="flex justify-center py-8">
           <UIcon
             name="i-lucide-loader-circle"

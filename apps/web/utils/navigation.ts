@@ -185,6 +185,16 @@ export const NAVIGATION: readonly NavigationItem[] = [
     group: 'dashboard',
     inSidebar: true,
   },
+  {
+    // Full-page view of the header bell feeds; the page gates each source
+    // separately, so it is also directly reachable from the bell.
+    label: 'Notifications',
+    to: '/notifications',
+    icon: 'i-lucide-bell',
+    requires: ['people', 'read'],
+    group: 'dashboard',
+    inSidebar: true,
+  },
 
   // Office Admin
   {
@@ -928,7 +938,13 @@ export function navigationMatchForPath(path: string): NavigationPathMatch {
  */
 export function navigationPathAllowed(path: string, can: CapabilityCheck): boolean {
   if (path === '/organiser' || path.startsWith('/organiser/')) return true
-  if (path === '/no-access' || path === '/settings' || path === '/offline') return true
+  if (
+    path === '/no-access' ||
+    path === '/settings' ||
+    path === '/offline' ||
+    path === '/notifications'
+  )
+    return true
   const match = navigationMatchForPath(path)
   if (match.item) {
     if (!navigationItemAllowed(match.item, can)) return false
