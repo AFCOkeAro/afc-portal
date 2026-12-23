@@ -401,6 +401,26 @@ export function examBreakdown(exam: string, raw: unknown): ExamBreakdown {
   }
 }
 
+/** Campus institution/campus matching states (batch 78). */
+export const CAMPUS_INSTITUTION_MATCH_STATUSES = [
+  'unmatched',
+  'matched',
+  'needs_call',
+] as const
+export type CampusInstitutionMatchStatus =
+  (typeof CAMPUS_INSTITUTION_MATCH_STATUSES)[number]
+
+/** Computed year on campus from admission year (e.g. admitted 2024 => 3 in 2026). */
+export function computeYearOnCampus(
+  admissionYear: number | null | undefined,
+  nowYear: number = new Date().getFullYear(),
+): number | null {
+  if (admissionYear === null || admissionYear === undefined) return null
+  const year = Number(admissionYear)
+  if (!Number.isInteger(year) || year < 1900 || year > 2200) return null
+  return Math.max(1, nowYear - year + 1)
+}
+
 /* ---------------- Candidate checklist (YDD WAEC/JAMB checklist) ---------------- */
 
 export interface ChecklistGroup {

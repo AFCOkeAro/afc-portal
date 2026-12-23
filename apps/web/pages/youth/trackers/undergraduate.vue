@@ -2,9 +2,11 @@
 import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import {
+  AFCF_JAMBITES_URL,
   UNDERGRADUATE_CONTACT_MODE_LABELS,
   UNDERGRADUATE_CONTACT_MODES,
   YOUTH_OFFICER_ROLE_LABELS,
+  computeYearOnCampus,
 } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
@@ -20,9 +22,13 @@ interface UnderRow {
   institution: string | null
   institution_name: string | null
   institution_town: string | null
+  campus: string | null
+  campus_match_status: string | null
+  campus_match_note: string | null
   course: string | null
   level: string | null
   admission_year: number | null
+  year_on_campus: number | null
   graduation_year: number | null
   afcf_handshake_status: string | null
   afcf_handshake_date: string | null
@@ -76,6 +82,182 @@ const officersData = await useAsyncData('youth-undergraduate-officers', async ()
   }
 })
 const officers = computed<OfficerLite[]>(() => officersData.data.value?.data ?? [])
+
+interface CampusLocationOption {
+  id: string
+  name: string
+  town?: string | null
+  state?: string | null
+}
+interface InstitutionDirectory {
+  id: string
+  name: string
+  town?: string | null
+  state?: string | null
+  campuses: CampusLocationOption[]
+}
+const { data: institutionsResponse } = await useAsyncData(
+  'campus-institutions-directory',
+  async () => {
+    try {
+      return await api.get<{ data: InstitutionDirectory[] }>('/api/campus/institutions')
+    } catch {
+      return { data: [] as InstitutionDirectory[] }
+    }
+  },
+)
+const institutions = computed<InstitutionDirectory[]>(
+  () => institutionsResponse.value?.data ?? [],
+)
+const institutionOptions = computed(() =>
+  institutions.value.map((row: InstitutionDirectory) => ({
+    label: row.name,
+    value: row.id,
+  })),
+)
+function campusOptionsFor(
+  institutionId: string,
+  currentCampus?: string | null,
+): Array<{ label: string; value: string }> {
+  const institution = institutions.value.find(
+    (row: InstitutionDirectory) => row.id === institutionId,
+  )
+  const options = (institution?.campuses ?? []).map((campus: CampusLocationOption) => ({
+    label: campus.name,
+    value: campus.name,
+  }))
+  if (
+    currentCampus &&
+    !options.some(
+      (option: { label: string; value: string }) => option.value === currentCampus,
+    )
+  ) {
+    options.unshift({ label: currentCampus, value: currentCampus })
+  }
+  return options
+}
+
+interface MatchRow {
+  raw_institution: string
+  student_count: number
+  campus_student_count: number
+  matched_count: number
+  needs_call_count: number
+  institution: string | null
+  campus: string | null
+  status: string
+  note: string | null
+  updated_at: string | null
+}
+const matchingOpen = ref(false)
+const matchingPending = ref(false)
+const matchingError = ref('')
+const matchingNotice = ref('')
+const matchingRows = ref<MatchRow[]>([])
+const matchForms = ref<
+  Record<string, { institution: string; campus: string; note: string }>
+>({})
+const matchSaving = ref<string | null>(null)
+
+function ensureMatchForm(raw: string): {
+  institution: string
+  campus: string
+  note: string
+} {
+  const existing = matchForms.value[raw]
+  if (existing) return existing
+  const created = { institution: '', campus: '', note: '' }
+  matchForms.value = { ...matchForms.value, [raw]: created }
+  return created
+}
+function matchFormFor(raw: string): {
+  institution: string
+  campus: string
+  note: string
+} {
+  return matchForms.value[raw] ?? { institution: '', campus: '', note: '' }
+}
+function setMatchField(
+  raw: string,
+  field: 'institution' | 'campus' | 'note',
+  value: string,
+): void {
+  const form = ensureMatchForm(raw)
+  const next = { ...form, [field]: value }
+  if (field === 'institution') next.campus = ''
+  matchForms.value = { ...matchForms.value, [raw]: next }
+}
+
+async function loadMatching(): Promise<void> {
+  matchingPending.value = true
+  matchingError.value = ''
+  try {
+    const res = await api.get<{ data: { rows: MatchRow[] } }>(
+      '/api/campus/institution-matching',
+    )
+    matchingRows.value = res.data.rows ?? []
+    const forms: Record<string, { institution: string; campus: string; note: string }> =
+      {}
+    for (const row of matchingRows.value) {
+      forms[row.raw_institution] = {
+        institution: row.institution ?? '',
+        campus: row.campus ?? '',
+        note: '',
+      }
+    }
+    matchForms.value = forms
+  } catch (cause) {
+    matchingError.value =
+      cause instanceof Error ? cause.message : 'Could not load institution matching'
+  } finally {
+    matchingPending.value = false
+  }
+}
+
+function openMatching(): void {
+  matchingOpen.value = true
+  matchingNotice.value = ''
+  void loadMatching()
+}
+
+async function saveMatch(row: MatchRow, status: 'matched' | 'needs_call'): Promise<void> {
+  const form = matchFormFor(row.raw_institution)
+  if (status === 'matched' && !form.institution) {
+    matchingError.value = 'Choose the institution before matching this record.'
+    return
+  }
+  if (status === 'needs_call' && form.note.trim() === '') {
+    matchingError.value = 'Add a call report / note before logging not sure.'
+    return
+  }
+  matchSaving.value = `${row.raw_institution}:${status}`
+  matchingError.value = ''
+  matchingNotice.value = ''
+  try {
+    const res = await api.post<{ data: { matched_students: number } }>(
+      '/api/campus/institution-matching',
+      {
+        raw_institution: row.raw_institution,
+        institution: form.institution || null,
+        campus: form.campus || null,
+        status,
+        note: form.note.trim() || null,
+        apply: true,
+      },
+    )
+    matchingNotice.value =
+      status === 'matched'
+        ? `Matched ${res.data.matched_students} student record(s) to ${form.institution ? (institutions.value.find((i: InstitutionDirectory) => i.id === form.institution)?.name ?? 'institution') : 'institution'}.`
+        : `Call report logged for “${row.raw_institution}”.`
+    await loadMatching()
+    await refresh()
+  } catch (cause) {
+    matchingError.value =
+      cause instanceof Error ? cause.message : 'Could not save the match report'
+  } finally {
+    matchSaving.value = null
+  }
+}
 
 const search = ref('')
 const levelFilter = ref('all')
@@ -158,12 +340,16 @@ function sortValue(row: UnderRow, key: string): string | number {
       return row.person_name ?? ''
     case 'institution':
       return row.institution_name ?? ''
+    case 'campus':
+      return row.campus ?? ''
     case 'course':
       return row.course ?? ''
     case 'level':
       return LEVEL_LABELS[row.level ?? ''] ?? row.level ?? ''
     case 'admission_year':
       return row.admission_year ?? 0
+    case 'year_on_campus':
+      return row.year_on_campus ?? 0
     case 'graduation_year':
       return row.graduation_year ?? 0
     case 'afcf':
@@ -211,6 +397,7 @@ function toggleSort(key: string): void {
 const columns: TableColumnDef<UnderRow>[] = [
   { key: 'person', label: 'Student', value: (r) => r.person_name ?? '' },
   { key: 'institution', label: 'Institution', value: (r) => r.institution_name ?? '' },
+  { key: 'campus', label: 'Campus', value: (r) => r.campus ?? '' },
   { key: 'course', label: 'Course', value: (r) => r.course ?? '' },
   {
     key: 'level',
@@ -221,6 +408,11 @@ const columns: TableColumnDef<UnderRow>[] = [
     key: 'admission_year',
     label: 'Admission year',
     value: (r) => r.admission_year ?? '',
+  },
+  {
+    key: 'year_on_campus',
+    label: 'Year on campus',
+    value: (r) => r.year_on_campus ?? '',
   },
   {
     key: 'graduation_year',
@@ -281,8 +473,55 @@ function exportCsv(): void {
 
 const notice = ref('')
 const actionError = ref('')
-const busyId = ref<string | null>(null)
 const selectedIds = ref<string[]>([])
+
+function countByKey<T>(
+  items: T[],
+  keyFn: (item: T) => string | null,
+): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const item of items) {
+    const key = keyFn(item)
+    if (!key) continue
+    counts[key] = (counts[key] ?? 0) + 1
+  }
+  return counts
+}
+const levelCounts = computed(() =>
+  countByKey(rows.value, (row: UnderRow) => row.level ?? 'other'),
+)
+const admissionYearCounts = computed(() =>
+  countByKey(rows.value, (row: UnderRow) =>
+    row.admission_year == null ? null : String(row.admission_year),
+  ),
+)
+const yearOnCampusCounts = computed(() =>
+  countByKey(rows.value, (row: UnderRow) =>
+    row.year_on_campus == null ? null : String(row.year_on_campus),
+  ),
+)
+const campusMatchCounts = computed(() => {
+  const counts = { unmatched: 0, matched: 0, needs_call: 0 }
+  for (const row of rows.value) {
+    const key = row.campus_match_status ?? 'unmatched'
+    if (key === 'matched') counts.matched += 1
+    else if (key === 'needs_call') counts.needs_call += 1
+    else counts.unmatched += 1
+  }
+  return counts
+})
+function sortedCountEntries(
+  counts: Record<string, number>,
+  direction: 'asc' | 'desc' = 'desc',
+): Array<{ key: string; count: number }> {
+  return Object.entries(counts)
+    .map(([key, count]) => ({ key, count }))
+    .sort((a, b) =>
+      direction === 'asc'
+        ? Number(a.key) - Number(b.key)
+        : Number(b.key) - Number(a.key) || a.key.localeCompare(b.key),
+    )
+}
 const bulkOfficer = ref('__none__')
 const bulkAssigning = ref(false)
 const allSelected = computed(
@@ -366,28 +605,11 @@ async function assignBulkOfficer(): Promise<void> {
   }
 }
 
-async function checkInToday(row: UnderRow): Promise<void> {
-  if (!row.campus_student_id) return
-  busyId.value = row.id
-  actionError.value = ''
-  notice.value = ''
-  try {
-    await api.patch(`/api/campus/students/${row.campus_student_id}`, {
-      checkin_date: todayIso(),
-    })
-    notice.value = `YDD check-in recorded for ${row.person_name ?? 'student'}.`
-    await refresh()
-  } catch (cause) {
-    actionError.value =
-      cause instanceof Error ? cause.message : 'Could not record check-in'
-  } finally {
-    busyId.value = null
-  }
-}
-
 const showEdit = ref(false)
 const editing = ref<UnderRow | null>(null)
 const editForm = ref({
+  institution: '',
+  campus: '',
   course: '',
   level: 'freshman',
   admission_year: '',
@@ -395,11 +617,13 @@ const editForm = ref({
   afcf_handshake_status: 'not_contacted',
   afcf_handshake_date: '',
   school_branch: '',
-  checkin_date: '',
   next_checkup_date: '',
   home_officer: '__none__',
   notes: '',
 })
+const editCampusOptions = computed(() =>
+  campusOptionsFor(editForm.value.institution, editForm.value.campus),
+)
 const saving = ref(false)
 const formError = ref('')
 
@@ -424,6 +648,8 @@ function openEdit(row: UnderRow): void {
   if (!row.campus_student_id) return
   editing.value = row
   editForm.value = {
+    institution: row.institution ?? '',
+    campus: row.campus ?? '',
     course: row.course ?? '',
     level: row.level ?? 'freshman',
     admission_year: row.admission_year != null ? String(row.admission_year) : '',
@@ -431,7 +657,6 @@ function openEdit(row: UnderRow): void {
     afcf_handshake_status: row.afcf_handshake_status ?? 'not_contacted',
     afcf_handshake_date: row.afcf_handshake_date ?? '',
     school_branch: row.school_branch ?? '',
-    checkin_date: row.checkin_date ?? '',
     next_checkup_date: row.next_checkup_date ?? '',
     home_officer: row.home_officer ?? '__none__',
     notes: row.notes ?? '',
@@ -576,7 +801,14 @@ async function saveEdit(): Promise<void> {
   saving.value = true
   formError.value = ''
   try {
+    const campusName = editForm.value.campus.trim()
     await api.patch(`/api/campus/students/${editing.value.campus_student_id}`, {
+      institution: editForm.value.institution || null,
+      campus: campusName || null,
+      campus_match_status:
+        editForm.value.institution && campusName
+          ? 'matched'
+          : (editing.value.campus_match_status ?? 'unmatched'),
       course: editForm.value.course.trim() || null,
       level: editForm.value.level,
       admission_year: editForm.value.admission_year
@@ -588,7 +820,6 @@ async function saveEdit(): Promise<void> {
       afcf_handshake_status: editForm.value.afcf_handshake_status,
       afcf_handshake_date: editForm.value.afcf_handshake_date || null,
       school_branch: editForm.value.school_branch.trim() || null,
-      checkin_date: editForm.value.checkin_date || null,
       next_checkup_date: editForm.value.next_checkup_date || null,
       home_officer:
         editForm.value.home_officer === '__none__' ? null : editForm.value.home_officer,
@@ -609,11 +840,32 @@ async function saveEdit(): Promise<void> {
   <div>
     <PageHeader
       title="Undergraduate tracker"
-      description="Institution, course, level, admission year, expected graduation, AFCF handshake, YDD check-in, home & school branch churches, home youth officer and campus coordinator. People marked Undergraduate on their church profile are automatically enrolled as campus students on read."
-    />
+      description="Institution, campus, course, level, admission year, year on campus, expected graduation, AFCF handshake, YDD check-in (via call/chat log), home & school branch churches, home youth officer and campus coordinator. People marked Undergraduate on their church profile are automatically enrolled as campus students on read."
+    >
+      <template #actions>
+        <UButton
+          :to="AFCF_JAMBITES_URL"
+          target="_blank"
+          external
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-external-link"
+          label="AFCF portal"
+        />
+      </template>
+    </PageHeader>
     <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/undergraduate" />
-    <div class="mb-3 flex justify-end">
+    <div class="mb-3 flex flex-wrap justify-end gap-2">
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        icon="i-lucide-building-2"
+        label="Institution & campus matching"
+        @click="openMatching"
+      />
       <UButton
         to="/youth/trackers/admissions"
         color="neutral"
@@ -647,6 +899,90 @@ async function saveEdit(): Promise<void> {
       title="Done"
       :description="notice"
     />
+
+    <UCard v-if="!error" class="mb-4">
+      <div class="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            By admission year
+          </p>
+          <div class="mt-1 flex flex-wrap gap-1.5">
+            <UBadge
+              v-for="entry in sortedCountEntries(admissionYearCounts, 'desc')"
+              :key="entry.key"
+              color="info"
+              variant="subtle"
+            >
+              {{ entry.key }}: {{ entry.count }}
+            </UBadge>
+            <span
+              v-if="Object.keys(admissionYearCounts).length === 0"
+              class="text-xs text-gray-400"
+            >
+              No admission years recorded
+            </span>
+          </div>
+        </div>
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            By level
+          </p>
+          <div class="mt-1 flex flex-wrap gap-1.5">
+            <UBadge
+              v-for="entry in Object.entries(levelCounts)"
+              :key="entry[0]"
+              color="neutral"
+              variant="subtle"
+            >
+              {{ LEVEL_LABELS[entry[0]] ?? entry[0] }}: {{ entry[1] }}
+            </UBadge>
+            <span
+              v-if="Object.keys(levelCounts).length === 0"
+              class="text-xs text-gray-400"
+            >
+              No levels recorded
+            </span>
+          </div>
+        </div>
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Year on campus
+          </p>
+          <div class="mt-1 flex flex-wrap gap-1.5">
+            <UBadge
+              v-for="entry in sortedCountEntries(yearOnCampusCounts, 'asc')"
+              :key="entry.key"
+              color="success"
+              variant="subtle"
+            >
+              Year {{ entry.key }}: {{ entry.count }}
+            </UBadge>
+            <span
+              v-if="Object.keys(yearOnCampusCounts).length === 0"
+              class="text-xs text-gray-400"
+            >
+              No year-on-campus counts
+            </span>
+          </div>
+        </div>
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Campus matching
+          </p>
+          <div class="mt-1 flex flex-wrap gap-1.5">
+            <UBadge color="success" variant="subtle">
+              Matched: {{ campusMatchCounts.matched }}
+            </UBadge>
+            <UBadge color="warning" variant="subtle">
+              Needs call: {{ campusMatchCounts.needs_call }}
+            </UBadge>
+            <UBadge color="neutral" variant="subtle">
+              Unmatched: {{ campusMatchCounts.unmatched }}
+            </UBadge>
+          </div>
+        </div>
+      </div>
+    </UCard>
 
     <UCard v-if="!error">
       <div class="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
@@ -752,6 +1088,14 @@ async function saveEdit(): Promise<void> {
                 @sort="toggleSort"
               />
               <SortableTh
+                v-if="isVisible('campus')"
+                label="Campus"
+                column-key="campus"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
                 v-if="isVisible('course')"
                 label="Course"
                 column-key="course"
@@ -771,6 +1115,14 @@ async function saveEdit(): Promise<void> {
                 v-if="isVisible('admission_year')"
                 label="Adm. year"
                 column-key="admission_year"
+                :sort-key="sortKey"
+                :sort-dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                v-if="isVisible('year_on_campus')"
+                label="Year on campus"
+                column-key="year_on_campus"
                 :sort-key="sortKey"
                 :sort-dir="sortDir"
                 @sort="toggleSort"
@@ -879,12 +1231,27 @@ async function saveEdit(): Promise<void> {
               <td v-if="isVisible('institution')" class="px-3 py-2">
                 {{ r.institution_name ?? '—' }}
               </td>
+              <td v-if="isVisible('campus')" class="px-3 py-2">
+                <span v-if="r.campus">{{ r.campus }}</span>
+                <UBadge
+                  v-else-if="r.campus_match_status === 'needs_call'"
+                  color="warning"
+                  variant="subtle"
+                  size="xs"
+                >
+                  Needs call
+                </UBadge>
+                <span v-else class="text-gray-400">—</span>
+              </td>
               <td v-if="isVisible('course')" class="px-3 py-2">{{ r.course ?? '—' }}</td>
               <td v-if="isVisible('level')" class="px-3 py-2">
                 {{ LEVEL_LABELS[r.level ?? ''] ?? r.level ?? '—' }}
               </td>
               <td v-if="isVisible('admission_year')" class="px-3 py-2">
                 {{ r.admission_year ?? '—' }}
+              </td>
+              <td v-if="isVisible('year_on_campus')" class="px-3 py-2">
+                {{ r.year_on_campus ?? '—' }}
               </td>
               <td v-if="isVisible('graduation_year')" class="px-3 py-2">
                 {{ r.graduation_year ?? '—' }}
@@ -962,7 +1329,7 @@ async function saveEdit(): Promise<void> {
                 <span v-else class="text-gray-400">No contact yet</span>
               </td>
               <td class="px-3 py-2">
-                <div class="flex flex-wrap gap-1">
+                <div class="flex flex-wrap items-center gap-1">
                   <template v-if="r.campus_student_id">
                     <UButton
                       size="xs"
@@ -972,50 +1339,37 @@ async function saveEdit(): Promise<void> {
                       label="Log call/chat"
                       @click="openContact(r)"
                     />
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="outline"
-                      icon="i-lucide-check"
-                      label="Check in today"
-                      :loading="busyId === r.id"
-                      @click="checkInToday(r)"
-                    />
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-lucide-pencil"
-                      label="Edit"
-                      @click="openEdit(r)"
-                    />
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-lucide-folder-open"
-                      label="Campus record"
-                      :to="`/campus/students/${r.campus_student_id}`"
-                    />
+                    <UTooltip text="Edit undergraduate record">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-pencil"
+                        aria-label="Edit undergraduate record"
+                        @click="openEdit(r)"
+                      />
+                    </UTooltip>
+                    <UTooltip text="Open campus care record">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-building-2"
+                        aria-label="Open campus care record"
+                        :to="`/campus/students/${r.campus_student_id}`"
+                      />
+                    </UTooltip>
                   </template>
-                  <UButton
-                    :to="`/people/${r.person}`"
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-external-link"
-                    label="Open person"
-                  />
-                  <UButton
-                    :to="r.afcf_portal_url"
-                    target="_blank"
-                    external
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-external-link"
-                    label="AFCF"
-                  />
+                  <UTooltip text="Open person profile">
+                    <UButton
+                      :to="`/people/${r.person}`"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-user"
+                      aria-label="Open person profile"
+                    />
+                  </UTooltip>
                 </div>
               </td>
             </tr>
@@ -1031,6 +1385,39 @@ async function saveEdit(): Promise<void> {
           <span v-if="editing?.institution_name"> · {{ editing.institution_name }}</span>
         </p>
         <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Institution" class="sm:col-span-2">
+            <USelect
+              :model-value="editForm.institution"
+              :items="institutionOptions"
+              placeholder="Choose institution…"
+              class="w-full"
+              @update:model-value="
+                (value: string) => {
+                  editForm.institution = value
+                  editForm.campus = ''
+                }
+              "
+            />
+          </UFormField>
+          <UFormField label="Campus">
+            <USelect
+              v-model="editForm.campus"
+              :items="editCampusOptions"
+              placeholder="Choose campus…"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Year on campus (computed)">
+            <UInput
+              :model-value="
+                editForm.admission_year
+                  ? (computeYearOnCampus(Number(editForm.admission_year)) ?? '')
+                  : ''
+              "
+              disabled
+              class="w-full"
+            />
+          </UFormField>
           <UFormField label="Course">
             <UInput v-model="editForm.course" class="w-full" />
           </UFormField>
@@ -1080,9 +1467,6 @@ async function saveEdit(): Promise<void> {
           </UFormField>
           <UFormField label="AFCF handshake date">
             <UInput v-model="editForm.afcf_handshake_date" type="date" class="w-full" />
-          </UFormField>
-          <UFormField label="Regular YDD official check-in">
-            <UInput v-model="editForm.checkin_date" type="date" class="w-full" />
           </UFormField>
           <UFormField label="Next check-up">
             <UInput v-model="editForm.next_checkup_date" type="date" class="w-full" />
@@ -1307,6 +1691,134 @@ async function saveEdit(): Promise<void> {
             label="Save contact record"
             :loading="contactSaving"
             @click="saveContact"
+          />
+        </div>
+      </template>
+    </UModal>
+    <UModal
+      v-model:open="matchingOpen"
+      title="Institution & campus matching"
+      description="Match the free-text institution names on people profiles to the campus directory. If you are not sure, log a call report instead of guessing."
+      :dismissible="false"
+    >
+      <template #body>
+        <UAlert
+          v-if="matchingNotice"
+          class="mb-3"
+          color="success"
+          variant="subtle"
+          :title="matchingNotice"
+        />
+        <UAlert
+          v-if="matchingError"
+          class="mb-3"
+          color="error"
+          variant="subtle"
+          title="Matching error"
+          :description="matchingError"
+        />
+        <div v-if="matchingPending" class="flex justify-center py-6">
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-5 animate-spin text-gray-400"
+          />
+        </div>
+        <p v-else-if="matchingRows.length === 0" class="text-sm text-gray-500">
+          No free-text institution records found.
+        </p>
+        <div v-else class="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+          <div
+            v-for="row in matchingRows"
+            :key="row.raw_institution"
+            class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-medium">{{ row.raw_institution }}</span>
+              <UBadge color="neutral" variant="subtle">
+                {{ row.student_count }} student{{ row.student_count === 1 ? '' : 's' }}
+              </UBadge>
+              <UBadge
+                :color="row.status === 'matched' ? 'success' : 'warning'"
+                variant="subtle"
+              >
+                {{ row.status.replace(/_/g, ' ') }}
+              </UBadge>
+              <span v-if="row.matched_count > 0" class="text-xs text-gray-500">
+                {{ row.matched_count }} matched
+              </span>
+            </div>
+            <div class="mt-2 grid gap-2 sm:grid-cols-2">
+              <USelect
+                :model-value="matchFormFor(row.raw_institution).institution"
+                :items="institutionOptions"
+                placeholder="Choose institution…"
+                class="w-full"
+                aria-label="Match institution"
+                @update:model-value="
+                  (value: string) =>
+                    setMatchField(row.raw_institution, 'institution', value)
+                "
+              />
+              <USelect
+                :model-value="matchFormFor(row.raw_institution).campus"
+                :items="
+                  campusOptionsFor(
+                    matchFormFor(row.raw_institution).institution,
+                    matchFormFor(row.raw_institution).campus,
+                  )
+                "
+                placeholder="Choose campus…"
+                class="w-full"
+                aria-label="Match campus"
+                @update:model-value="
+                  (value: string) => setMatchField(row.raw_institution, 'campus', value)
+                "
+              />
+              <UInput
+                :model-value="matchFormFor(row.raw_institution).note"
+                placeholder="Call report / reason not sure"
+                class="w-full sm:col-span-2"
+                @update:model-value="
+                  (value: string) => setMatchField(row.raw_institution, 'note', value)
+                "
+              />
+            </div>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <UButton
+                size="xs"
+                color="primary"
+                icon="i-lucide-check"
+                label="Match students"
+                :disabled="!matchFormFor(row.raw_institution).institution"
+                :loading="matchSaving === `${row.raw_institution}:matched`"
+                @click="saveMatch(row, 'matched')"
+              />
+              <UButton
+                size="xs"
+                color="warning"
+                variant="outline"
+                icon="i-lucide-phone-call"
+                label="Not sure — log call"
+                :loading="matchSaving === `${row.raw_institution}:needs_call`"
+                @click="saveMatch(row, 'needs_call')"
+              />
+            </div>
+            <p v-if="row.note" class="mt-1 text-xs text-gray-500">
+              Last report: {{ row.note }}
+              <span v-if="row.updated_at">
+                · {{ new Date(row.updated_at).toLocaleString() }}
+              </span>
+            </p>
+          </div>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Close"
+            @click="matchingOpen = false"
           />
         </div>
       </template>

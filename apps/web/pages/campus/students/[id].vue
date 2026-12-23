@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
-import { COLLECTIONS } from '@afc/shared'
+import { COLLECTIONS, computeYearOnCampus } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
 
@@ -19,8 +19,15 @@ interface StudentDetail {
   mentor_name?: string | null
   poc_person?: string | null
   poc_name?: string | null
+  institution?: string | null
+  institution_name?: string | null
+  campus?: string | null
+  campus_match_status?: string | null
+  campus_match_note?: string | null
   course?: string | null
   level?: string | null
+  admission_year?: number | null
+  graduation_year?: number | null
   afcf_handshake_status?: string | null
   afcmf_linked?: boolean | null
   nysc_status?: string | null
@@ -53,6 +60,54 @@ const support = await useAsyncData('campus-student-support', () =>
 
 const row = computed(() => data.value?.data ?? null)
 const supportRows = computed(() => support.data.value?.data ?? [])
+
+interface InstitutionDirectory {
+  id: string
+  name: string
+  campuses: Array<{ id: string; name: string }>
+}
+const { data: institutionsResponse } = await useAsyncData(
+  'campus-student-institutions',
+  async () => {
+    try {
+      return await api.get<{ data: InstitutionDirectory[] }>('/api/campus/institutions')
+    } catch {
+      return { data: [] as InstitutionDirectory[] }
+    }
+  },
+)
+const institutions = computed<InstitutionDirectory[]>(
+  () => institutionsResponse.value?.data ?? [],
+)
+const institutionOptions = computed(() =>
+  institutions.value.map((entry: InstitutionDirectory) => ({
+    label: entry.name,
+    value: entry.id,
+  })),
+)
+const campusOptions = computed(() => {
+  const entry = institutions.value.find(
+    (item: InstitutionDirectory) => item.id === form.institution,
+  )
+  const options = (entry?.campuses ?? []).map((campus: { id: string; name: string }) => ({
+    label: campus.name,
+    value: campus.name,
+  }))
+  if (
+    form.campus &&
+    !options.some(
+      (option: { label: string; value: string }) => option.value === form.campus,
+    )
+  ) {
+    options.unshift({ label: form.campus, value: form.campus })
+  }
+  return options
+})
+const yearOnCampus = computed(() =>
+  computeYearOnCampus(
+    row.value?.admission_year == null ? null : Number(row.value.admission_year),
+  ),
+)
 const supportSearch = ref('')
 const filteredSupportRows = computed(() => {
   const q = supportSearch.value.trim().toLowerCase()
@@ -78,6 +133,9 @@ const formError = ref<string | null>(null)
 const savedNote = ref<string | null>(null)
 
 const form = reactive({
+  institution: '',
+  campus: '',
+  admission_year: '',
   level: '',
   graduation_year: '',
   mentor_person: '',
@@ -95,7 +153,13 @@ watch(
   row,
   (current: StudentDetail | null) => {
     if (!current) return
+    form.institution = current.institution ?? ''
+    form.campus = current.campus ?? ''
+    form.admission_year =
+      current.admission_year != null ? String(current.admission_year) : ''
     form.level = current.level ?? ''
+    form.graduation_year =
+      current.graduation_year != null ? String(current.graduation_year) : ''
     form.mentor_person = current.mentor_person ?? ''
     form.poc_person = current.poc_person ?? ''
     form.afcf_handshake_status = current.afcf_handshake_status ?? ''
@@ -134,6 +198,15 @@ async function saveChanges() {
   savedNote.value = null
   try {
     const body: Record<string, unknown> = {}
+    body.institution = form.institution || null
+    body.campus = form.campus || null
+    body.campus_match_status =
+      form.institution && form.campus
+        ? 'matched'
+        : row.value?.campus_match_status === 'needs_call'
+          ? 'needs_call'
+          : 'unmatched'
+    body.admission_year = form.admission_year === '' ? null : Number(form.admission_year)
     if (form.level) body.level = form.level
     if (form.graduation_year !== '') body.graduation_year = Number(form.graduation_year)
     body.mentor_person = form.mentor_person || null
@@ -198,8 +271,26 @@ async function saveChanges() {
             <dd class="mt-1 text-sm">{{ row.course ?? '—' }}</dd>
           </div>
           <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">Institution</dt>
+            <dd class="mt-1 text-sm">
+              {{ row.institution_name || row.institution || '—' }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">Campus</dt>
+            <dd class="mt-1 text-sm">{{ row.campus || '—' }}</dd>
+          </div>
+          <div>
             <dt class="text-xs uppercase tracking-wide text-gray-500">Level</dt>
             <dd class="mt-1 text-sm">{{ (row.level ?? '—').replace(/_/g, ' ') }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">Admission year</dt>
+            <dd class="mt-1 text-sm">{{ row.admission_year ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">Year on campus</dt>
+            <dd class="mt-1 text-sm">{{ yearOnCampus ?? '—' }}</dd>
           </div>
           <div>
             <dt class="text-xs uppercase tracking-wide text-gray-500">Mentor</dt>
@@ -241,6 +332,47 @@ async function saveChanges() {
       <PermissionGate :collection="COLLECTIONS.campusStudents" action="update">
         <UCard class="mt-4">
           <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveChanges">
+            <UFormField label="Institution">
+              <USelect
+                :model-value="form.institution"
+                :items="institutionOptions"
+                placeholder="Choose institution…"
+                class="w-full"
+                @update:model-value="
+                  (value: string) => {
+                    form.institution = value
+                    form.campus = ''
+                  }
+                "
+              />
+            </UFormField>
+            <UFormField label="Campus">
+              <USelect
+                v-model="form.campus"
+                :items="campusOptions"
+                placeholder="Choose campus…"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Admission year">
+              <UInput
+                v-model="form.admission_year"
+                inputmode="numeric"
+                placeholder="e.g. 2024"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Year on campus (computed)">
+              <UInput
+                :model-value="
+                  form.admission_year
+                    ? (computeYearOnCampus(Number(form.admission_year)) ?? '')
+                    : ''
+                "
+                disabled
+                class="w-full"
+              />
+            </UFormField>
             <UFormField label="Level (never regresses)">
               <USelect
                 v-model="form.level"

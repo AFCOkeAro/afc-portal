@@ -121,7 +121,13 @@ const { data, pending } = await useAsyncData('youth-dashboard-full', async () =>
     getOr<{
       data?: {
         secondary?: { total: number }
-        undergraduate?: { total: number }
+        undergraduate?: {
+          total: number
+          byLevel?: Record<string, number>
+          byAdmissionYear?: Record<string, number>
+          byYearOnCampus?: Record<string, number>
+          byCampusMatch?: Record<string, number>
+        }
         graduates?: { total: number }
         exams?: { resultsTotal: number }
       }
@@ -234,6 +240,10 @@ const stats = computed(() => {
     branchMissing: v.coverage?.branches.missing ?? 0,
     candidateTotal: v.trackers.secondary?.total ?? 0,
     undergradTotal: v.trackers.undergraduate?.total ?? 0,
+    undergradByLevel: v.trackers.undergraduate?.byLevel ?? {},
+    undergradByAdmissionYear: v.trackers.undergraduate?.byAdmissionYear ?? {},
+    undergradByYearOnCampus: v.trackers.undergraduate?.byYearOnCampus ?? {},
+    undergradByCampusMatch: v.trackers.undergraduate?.byCampusMatch ?? {},
     graduateTotal: v.trackers.graduates?.total ?? 0,
     examResults: v.trackers.exams?.resultsTotal ?? 0,
   }
@@ -335,6 +345,94 @@ const stats = computed(() => {
             to="/youth/trackers/reports"
           />
         </div>
+        <UCard class="mt-3">
+          <div class="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Undergrad by admission year
+              </p>
+              <div class="mt-1 flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="entry in Object.entries(stats.undergradByAdmissionYear)"
+                  :key="entry[0]"
+                  color="info"
+                  variant="subtle"
+                >
+                  {{ entry[0] }}: {{ entry[1] }}
+                </UBadge>
+                <span
+                  v-if="Object.keys(stats.undergradByAdmissionYear).length === 0"
+                  class="text-xs text-gray-400"
+                >
+                  None recorded
+                </span>
+              </div>
+            </div>
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Undergrad by level
+              </p>
+              <div class="mt-1 flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="entry in Object.entries(stats.undergradByLevel)"
+                  :key="entry[0]"
+                  color="neutral"
+                  variant="subtle"
+                >
+                  {{ entry[0] }}: {{ entry[1] }}
+                </UBadge>
+                <span
+                  v-if="Object.keys(stats.undergradByLevel).length === 0"
+                  class="text-xs text-gray-400"
+                >
+                  None recorded
+                </span>
+              </div>
+            </div>
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Undergrad year on campus
+              </p>
+              <div class="mt-1 flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="entry in Object.entries(stats.undergradByYearOnCampus)"
+                  :key="entry[0]"
+                  color="success"
+                  variant="subtle"
+                >
+                  Year {{ entry[0] }}: {{ entry[1] }}
+                </UBadge>
+                <span
+                  v-if="Object.keys(stats.undergradByYearOnCampus).length === 0"
+                  class="text-xs text-gray-400"
+                >
+                  None recorded
+                </span>
+              </div>
+            </div>
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Campus matching
+              </p>
+              <div class="mt-1 flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="entry in Object.entries(stats.undergradByCampusMatch)"
+                  :key="entry[0]"
+                  color="warning"
+                  variant="subtle"
+                >
+                  {{ entry[0] }}: {{ entry[1] }}
+                </UBadge>
+                <span
+                  v-if="Object.keys(stats.undergradByCampusMatch).length === 0"
+                  class="text-xs text-gray-400"
+                >
+                  None recorded
+                </span>
+              </div>
+            </div>
+          </div>
+        </UCard>
       </section>
 
       <section>

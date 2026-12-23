@@ -2,6 +2,7 @@
 import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import CandidateChecklistModal from '~/components/CandidateChecklistModal.vue'
+import CandidateChecklistTemplateModal from '~/components/CandidateChecklistTemplateModal.vue'
 import type { CandidateChecklistRow } from '~/types/youth-checklist'
 import { COLLECTIONS } from '@afc/shared'
 import type { ExamResultRow } from '~/types/exam'
@@ -13,6 +14,9 @@ const permissions = usePermissions()
 
 const canCreateResult = computed(() => permissions.can(COLLECTIONS.examResults, 'create'))
 const canUpdateResult = computed(() => permissions.can(COLLECTIONS.examResults, 'update'))
+const canEditChecklist = computed(() =>
+  permissions.can(COLLECTIONS.youthProfiles, 'update'),
+)
 
 interface SchoolLeaverRow {
   id: string
@@ -76,6 +80,7 @@ function checklistFor(row: SchoolLeaverRow): CandidateChecklistRow | undefined {
   return checklistByPerson.value.get(String(row.person ?? ''))
 }
 const checklistOpen = ref(false)
+const checklistTemplateOpen = ref(false)
 const checklistRow = ref<CandidateChecklistRow | null>(null)
 function openChecklist(row: SchoolLeaverRow): void {
   const found = checklistFor(row)
@@ -216,6 +221,15 @@ function openEditResult(result: ExamResultRow): void {
               {{ missingResultCount }} result{{ missingResultCount === 1 ? '' : 's' }}
               missing
             </UBadge>
+            <UButton
+              v-if="canEditChecklist"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-list-checks"
+              label="Edit checklist template"
+              @click="checklistTemplateOpen = true"
+            />
             <UButton
               size="xs"
               color="neutral"
@@ -383,6 +397,10 @@ function openEditResult(result: ExamResultRow): void {
       v-model:open="checklistOpen"
       :row="checklistRow"
       @updated="onChecklistUpdated"
+    />
+    <CandidateChecklistTemplateModal
+      v-model:open="checklistTemplateOpen"
+      @saved="refresh()"
     />
   </div>
 </template>

@@ -2,12 +2,17 @@
 import YouthHubTabs from '~/components/YouthHubTabs.vue'
 import YouthTrackerTabs from '~/components/YouthTrackerTabs.vue'
 import CandidateChecklistModal from '~/components/CandidateChecklistModal.vue'
+import CandidateChecklistTemplateModal from '~/components/CandidateChecklistTemplateModal.vue'
 import type { CandidateChecklistRow } from '~/types/youth-checklist'
-import { YOUTH_SECONDARY_CLASS_LABELS } from '@afc/shared'
+import { COLLECTIONS, YOUTH_SECONDARY_CLASS_LABELS } from '@afc/shared'
 
 definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
+const permissions = usePermissions()
+const canEditTemplate = computed(() =>
+  permissions.can(COLLECTIONS.youthProfiles, 'update'),
+)
 
 interface ChecklistRow {
   id: string
@@ -22,8 +27,9 @@ interface ChecklistRow {
   progress: { done: number; total: number; percent: number }
 }
 
-const { data, pending, error } = await useAsyncData('youth-trackers-checklists', () =>
-  api.get<{ data: ChecklistRow[] }>('/api/youth/trackers/checklists'),
+const { data, pending, error, refresh } = await useAsyncData(
+  'youth-trackers-checklists',
+  () => api.get<{ data: ChecklistRow[] }>('/api/youth/trackers/checklists'),
 )
 const rows = computed<ChecklistRow[]>(() => data.value?.data ?? [])
 
@@ -94,6 +100,7 @@ function exportCsv(): void {
 }
 
 const showChecklist = ref(false)
+const showTemplate = ref(false)
 const editing = ref<ChecklistRow | null>(null)
 
 const checklistModalRow = computed<CandidateChecklistRow | null>(
@@ -141,6 +148,16 @@ function onChecklistUpdated(payload: {
     <YouthHubTabs />
     <YouthTrackerTabs active="/youth/trackers/checklists" />
 
+    <div v-if="canEditTemplate" class="mb-3 flex justify-end">
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="sm"
+        icon="i-lucide-list-checks"
+        label="Edit checklist template"
+        @click="showTemplate = true"
+      />
+    </div>
     <UAlert
       v-if="error"
       color="error"
@@ -277,5 +294,6 @@ function onChecklistUpdated(payload: {
       :row="checklistModalRow"
       @updated="onChecklistUpdated"
     />
+    <CandidateChecklistTemplateModal v-model:open="showTemplate" @saved="refresh()" />
   </div>
 </template>

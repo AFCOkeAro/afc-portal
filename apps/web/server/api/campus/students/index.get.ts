@@ -1,3 +1,5 @@
+import { computeYearOnCampus } from '@afc/shared'
+import { loadCampusDirectory } from '../../../utils/campus-institutions'
 import {
   campusStudentScopeFilter,
   CAMPUS_STUDENT_FIELDS,
@@ -86,12 +88,27 @@ export default defineEventHandler(async (event) => {
   }
   const nameOf = (value: unknown): string | null =>
     typeof value === 'string' && value ? (personNames.get(value) ?? null) : null
+  const institutionNames = new Map<string, string>()
+  try {
+    const directory = await loadCampusDirectory(event)
+    for (const row of directory) {
+      institutionNames.set(row.id, row.name)
+    }
+  } catch {
+    // Institution names are best-effort enrichment.
+  }
   return {
     data: stripped.map((row: Record<string, unknown>) => ({
       ...row,
       person_name: nameOf(row.person),
       mentor_name: nameOf(row.mentor_person),
       poc_name: nameOf(row.poc_person),
+      institution_name: row.institution
+        ? (institutionNames.get(String(row.institution)) ?? null)
+        : null,
+      year_on_campus: computeYearOnCampus(
+        row.admission_year == null ? null : Number(row.admission_year),
+      ),
     })),
     meta: { total: result.meta.total, page, limit },
   }
