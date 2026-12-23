@@ -107,6 +107,49 @@ export default defineEventHandler(async (event) => {
   try {
     // Resolve/create the sheet row.
     let sheetId: string | null = form.id ?? null
+    if (sheetId && form.kind !== 'special') {
+      const currentRes = await weeklyFetch<{
+        data: Array<{ id: string; service_date?: string | null }>
+      }>(event, token, `/items/attendance_sheets/${sheetId}`, {
+        query: { fields: 'id,service_date' },
+      }).catch(() => ({
+        data: [] as Array<{ id: string; service_date?: string | null }>,
+      }))
+      const current = currentRes.data[0]
+      if (
+        current &&
+        String(current.service_date ?? '') !== '' &&
+        String(current.service_date).slice(0, 10) !== form.service_date
+      ) {
+        const conflict = await weeklyFetch<{ data: Array<{ id: string }> }>(
+          event,
+          token,
+          '/items/attendance_sheets',
+          {
+            query: {
+              filter: {
+                _and: [
+                  { id: { _neq: sheetId } },
+                  { branch: { _eq: form.branch } },
+                  { service_date: { _eq: form.service_date } },
+                  { kind: { _eq: form.kind } },
+                ],
+              },
+              fields: 'id',
+              limit: 1,
+            },
+          },
+        )
+        if (conflict.data[0]) {
+          throw createError({
+            statusCode: 409,
+            statusMessage:
+              'A sheet already exists for that branch and date. Open that sheet instead of moving this one onto it.',
+            data: { code: 'sheet_date_conflict', id: String(conflict.data[0].id) },
+          })
+        }
+      }
+    }
     let sheetZone: string | null = null
     let prayerRoomTimes: [string, string] = resolvePrayerRoomTimes()
     if (!sheetId && form.kind !== 'special') {
@@ -412,6 +455,7 @@ export default defineEventHandler(async (event) => {
               age_group: entry.age_group,
               address: entry.address || null,
               notes: entry.notes || null,
+              visit_date: form.service_date,
               updated_at: new Date().toISOString(),
             },
           })
