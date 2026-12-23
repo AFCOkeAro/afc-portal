@@ -15,6 +15,27 @@ const currentPeriod = first.toISOString().slice(0, 7)
 /** Starts on the current month, then snaps to the latest month with data. */
 const period = ref(currentPeriod)
 const periodDirty = ref(false)
+const selectedYear = computed({
+  get: () => period.value.slice(0, 4),
+  set: (value: string) => {
+    const month = period.value.slice(5, 7) || currentPeriod.slice(5, 7)
+    period.value = `${value}-${month}`
+    periodDirty.value = true
+  },
+})
+const yearOptions = computed(() => {
+  const current = new Date().getFullYear()
+  const years = new Set<string>([
+    String(current),
+    String(current - 1),
+    String(current - 2),
+  ])
+  const m = period.value.slice(0, 4)
+  if (/^\d{4}$/.test(m)) years.add(m)
+  return [...years]
+    .sort((a, b) => Number(b) - Number(a))
+    .map((value) => ({ label: value, value }))
+})
 const granularity = ref<'month' | 'quarter' | 'year'>('month')
 const granularityOptions = [
   { label: 'Month', value: 'month' },
@@ -213,6 +234,13 @@ function formatMoney(value: unknown): string {
               size="xs"
               class="w-28"
               aria-label="WECA summary window"
+            />
+            <USelect
+              v-model="selectedYear"
+              :items="yearOptions"
+              size="xs"
+              class="w-24"
+              aria-label="WECA summary year"
             />
             <UInput
               v-model="period"

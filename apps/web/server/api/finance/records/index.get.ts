@@ -61,6 +61,8 @@ export default defineEventHandler(async (event) => {
       ? { branch: { _eq: branch } }
       : undefined
   const month = typeof query.month === 'string' ? query.month : undefined
+  const year =
+    typeof query.year === 'string' && /^\d{4}$/.test(query.year) ? query.year : undefined
   const status = typeof query.status === 'string' ? query.status : undefined
 
   const result = await listItems<Record<string, unknown>>(
@@ -71,6 +73,14 @@ export default defineEventHandler(async (event) => {
       filter: mergeFilters(
         branchFilter,
         month ? { month: { _eq: month } } : undefined,
+        year
+          ? {
+              _and: [
+                { month: { _gte: `${year}-01-01` } },
+                { month: { _lte: `${year}-12-31` } },
+              ],
+            }
+          : undefined,
         status && status !== 'all' ? { status: { _eq: status } } : undefined,
         scopeFilter(scope),
       ),

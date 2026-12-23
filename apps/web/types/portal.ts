@@ -765,6 +765,7 @@ export interface AttendanceReport {
     zoneIds: string[] | null
     area: string | null
     session_type: string | null
+    special_program: string | null
     group_by: AttendanceReportGroup
     period: AttendanceReportPeriod
   }

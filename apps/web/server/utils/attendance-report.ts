@@ -141,6 +141,7 @@ export interface SplitAggregateOptions {
   scope?: PortalScope
   groupBy: 'branch' | 'zone'
   sessionType?: string
+  specialProgram?: string
   branch?: string | null
   zone?: string | null
   zoneIds?: string[] | null
@@ -167,6 +168,39 @@ export async function collectSplitAggregate(
 ): Promise<SplitAggregate> {
   const names = await branchNames(event, scope)
   const zones = await zoneNames(event, scope)
+
+  // Special-programme filter: resolve the special attendance sheets first,
+  // then restrict sessions to those sheets.
+  let specialSheetFilter: Record<string, unknown> | undefined
+  if (options.specialProgram) {
+    try {
+      const sheetRows = await listItems<{ id: string | number }>(
+        event,
+        scope,
+        'attendance_sheets',
+        {
+          filter: mergeFilters(
+            { kind: { _eq: 'special' } },
+            { special_program: { _eq: options.specialProgram } },
+            { service_date: { _gte: options.from, _lte: options.to } },
+            options.branch ? { branch: { _eq: options.branch } } : undefined,
+            options.zone ? { zone: { _eq: options.zone } } : undefined,
+            options.zoneIds ? { zone: { _in: options.zoneIds } } : undefined,
+            scopeFilter(scope),
+            zoneScopeFilter(scope),
+          ),
+          fields: ['id'],
+          limit: -1,
+        },
+      )
+      const ids = sheetRows.data.map((row) => String(row.id))
+      specialSheetFilter = ids.length
+        ? { sheet_id: { _in: ids } }
+        : { id: { _eq: '00000000-0000-0000-0000-000000000000' } }
+    } catch {
+      specialSheetFilter = { id: { _eq: '00000000-0000-0000-0000-000000000000' } }
+    }
+  }
 
   const grouped = new Map<string, AttendanceSplitRow>()
   const seenSessions = new Set<string>()
@@ -195,6 +229,7 @@ export async function collectSplitAggregate(
           options.sessionType
             ? { session_type: { _eq: options.sessionType } }
             : undefined,
+          specialSheetFilter,
           options.branch ? { branch: { _eq: options.branch } } : undefined,
           options.zone ? { zone: { _eq: options.zone } } : undefined,
           options.zoneIds ? { zone: { _in: options.zoneIds } } : undefined,
@@ -581,6 +616,7 @@ export async function buildAttendanceReport(
   const aggregate = await collectSplitAggregate(event, activeScope, {
     groupBy: query.group_by,
     sessionType: query.session_type,
+    specialProgram: query.special_program,
     branch: requestedBranch,
     zone: effectiveZone,
     zoneIds: effectiveZoneIds,
@@ -601,6 +637,7 @@ export async function buildAttendanceReport(
     const prior = await collectSplitAggregate(event, activeScope, {
       groupBy: query.group_by,
       sessionType: query.session_type,
+      specialProgram: query.special_program,
       branch: requestedBranch,
       zone: effectiveZone,
       zoneIds: effectiveZoneIds,
@@ -631,6 +668,7 @@ export async function buildAttendanceReport(
       const prev = await collectSplitAggregate(event, activeScope, {
         groupBy: query.group_by,
         sessionType: query.session_type,
+        specialProgram: query.special_program,
         branch: requestedBranch,
         zone: effectiveZone,
         zoneIds: effectiveZoneIds,
@@ -672,6 +710,7 @@ export async function buildAttendanceReport(
       zoneIds: effectiveZoneIds,
       area: requestedArea,
       session_type: query.session_type ?? null,
+      special_program: query.special_program ?? null,
       group_by: query.group_by,
       period: query.period,
     },
