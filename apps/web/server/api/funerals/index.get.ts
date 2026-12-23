@@ -16,6 +16,8 @@ const FIELDS = [
   'stage',
   'service_of_songs_date',
   'funeral_date',
+  'programme_approved_by',
+  'programme_approved_at',
   'created_at',
 ]
 

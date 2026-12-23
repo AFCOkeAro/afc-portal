@@ -725,6 +725,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    // Restructure Phase 3: central human approval inbox over existing module queues.
+    label: 'Approval Flow',
+    to: '/admin/approvals',
+    icon: 'i-lucide-clipboard-check',
+    requires: ['people', 'read'],
+    group: 'admin',
+    inSidebar: true,
+  },
+  {
     label: 'New communication',
     to: '/communications/new',
     icon: 'i-lucide-square-pen',
