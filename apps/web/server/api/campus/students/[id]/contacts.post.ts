@@ -8,6 +8,7 @@ import {
   getPortalScope,
   requireCan,
   throwValidation,
+  updateItem,
 } from '../../../../utils/portal'
 
 const contactSchema = z
@@ -61,6 +62,7 @@ export default defineEventHandler(async (event) => {
     [scope.session.user.firstName, scope.session.user.email]
       .filter((part) => typeof part === 'string' && part.trim() !== '')
       .map((part) => String(part).trim())[0] ?? null
+  const contactDate = form.contact_date ?? new Date().toISOString().slice(0, 10)
   const created = await directusFetch<{ data: Record<string, unknown> }>(
     event,
     '/items/undergraduate_contact_logs',
@@ -69,7 +71,7 @@ export default defineEventHandler(async (event) => {
       accessToken: serverToken,
       body: {
         campus_student: id,
-        contact_date: form.contact_date ?? new Date().toISOString().slice(0, 10),
+        contact_date: contactDate,
         contact_mode: form.contact_mode,
         summary_note: form.summary_note,
         other_mode_detail:
@@ -89,5 +91,11 @@ export default defineEventHandler(async (event) => {
       },
     },
   )
+  // Every check-in carries the call/chat note recorded above, so the log
+  // date is the campus student's latest check-in date.
+  await updateItem(event, scope, 'campus_students', id, {
+    checkin_date: contactDate,
+    updated_at: new Date().toISOString(),
+  }).catch(() => undefined)
   return { data: { ...created.data, id: String(created.data.id) } }
 })

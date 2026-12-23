@@ -317,7 +317,10 @@ const zoneOptions = computed(() => [
 
 const typeOptions = [
   { label: 'Any type', value: 'all' },
-  ...CELEBRATION_TYPES.map((value) => ({ label: value.replace(/_/g, ' '), value })),
+  ...CELEBRATION_TYPES.map((value) => ({
+    label: value === 'new_birth' ? 'New birth' : value.replace(/_/g, ' '),
+    value,
+  })),
 ]
 
 const visibilityOptions = [
@@ -351,7 +354,7 @@ const sortOptions = [
 
 function typeLabel(row: CelebrationRow): string {
   if (row.title) return row.title
-  return row.type.replace(/_/g, ' ')
+  return row.type === 'new_birth' ? 'New birth' : row.type.replace(/_/g, ' ')
 }
 
 function formatDate(value: string, recurring: boolean): string {

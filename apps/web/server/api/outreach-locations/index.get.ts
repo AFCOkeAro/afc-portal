@@ -1,4 +1,5 @@
 import {
+  branchNames,
   getPortalScope,
   listItems,
   mergeFilters,
@@ -18,6 +19,7 @@ const FIELDS = [
   'contact_name',
   'contact_phone',
   'visiting_days',
+  'status',
   'notes',
   'created_by',
   'created_at',
@@ -34,6 +36,8 @@ export default defineEventHandler(async (event) => {
   const query = getQuery(event)
   const branch = typeof query.branch === 'string' ? query.branch : undefined
   const category = typeof query.category === 'string' ? query.category : undefined
+  const status =
+    query.status === 'active' || query.status === 'inactive' ? query.status : undefined
   const search =
     typeof query.search === 'string' ? query.search.trim().slice(0, 120) : undefined
   try {
@@ -45,16 +49,24 @@ export default defineEventHandler(async (event) => {
         filter: mergeFilters(
           branch ? { branch: { _eq: branch } } : undefined,
           category ? { category: { _eq: category } } : undefined,
+          status ? { status: { _eq: status } } : undefined,
           scopeFilter(scope),
         ),
         fields: FIELDS,
         sort: 'name',
         page: 1,
-        limit: 100,
+        limit: 500,
         search: search || undefined,
       },
     )
-    return { data: result.data }
+    const names = await branchNames(event, scope).catch(() => new Map<string, string>())
+    return {
+      data: result.data.map((row) => ({
+        ...row,
+        branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
+      })),
+      meta: result.meta,
+    }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'outreach_store', '0051')

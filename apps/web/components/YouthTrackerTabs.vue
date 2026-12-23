@@ -8,6 +8,8 @@ const candidateTabs = [
   { label: 'Secondary (JSS/SSS)', to: '/youth/trackers/secondary' },
   { label: 'Exams (WAEC/UTME)', to: '/youth/trackers/exams' },
   { label: 'School Leavers', to: '/youth/trackers/school-leavers' },
+  { label: 'Admissions', to: '/youth/trackers/admissions' },
+  { label: 'Checklists', to: '/youth/trackers/checklists' },
   { label: 'POCs', to: '/youth/trackers/pocs' },
   { label: 'Coaching', to: '/youth/trackers/coaching' },
 ]

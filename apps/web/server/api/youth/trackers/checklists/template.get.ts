@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
   requireCan(scope, 'youth_profiles', 'read')
   const rawYear = Number(getQuery(event).year)
   const year =
-    Number.isInteger(rawYear) && rawYear >= 2000 && rawYear <= 2100
+    Number.isInteger(rawYear) && rawYear >= 0 && rawYear <= 2100
       ? rawYear
       : new Date().getFullYear()
   const template = await getChecklistTemplate(event, year)

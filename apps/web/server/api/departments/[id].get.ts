@@ -55,6 +55,8 @@ export interface DepartmentMemberRow {
   scope_zone_name: string | null
   membership_status: string
   status: string
+  /** Junction status (active / inactive). */
+  member_status: string
   joined_at: string | null
 }
 
@@ -62,6 +64,8 @@ export interface DepartmentDetail extends Department {
   branch_name: string | null
   zone_name: string | null
   area_name: string | null
+  zone_leader_name: string | null
+  area_leader_name: string | null
   parent_name: string | null
   children: Array<{
     id: string
@@ -122,9 +126,9 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
       branch: string | null
       zone: string | null
     }>(event, scope, 'people_departments', {
-      filter: {
-        _and: [{ departments: { _eq: id } }, { status: { _eq: 'active' } }],
-      },
+      // Active + inactive: inactive rows stay visible so staff can
+      // reactivate a former member without re-linking from scratch.
+      filter: { departments: { _eq: id } },
       fields: ['id', 'people', 'role', 'joined_at', 'status', 'branch', 'zone'],
       limit: -1,
     })
@@ -134,7 +138,7 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
   }
 
   const canViewMembers = positionalDepartmentAllows(scope, id, 'members')
-  const memberCount = links.data.length
+  const memberCount = links.data.filter((link) => link.status === 'active').length
   const personIds = canViewMembers
     ? [
         ...new Set(
@@ -199,6 +203,7 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
       branch_name: person.branch ? (names.get(String(person.branch)) ?? null) : null,
       membership_status: String(person.membership_status ?? ''),
       status: String(person.status ?? ''),
+      member_status: String(link.status ?? 'active'),
       joined_at: link.joined_at,
       scope_branch_name: link.branch ? (names.get(String(link.branch)) ?? null) : null,
       scope_zone_name: link.zone ? (zoneNames.get(String(link.zone)) ?? null) : null,
@@ -206,6 +211,43 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
   }
   members.sort((a, b) => a.display_name.localeCompare(b.display_name))
 
+  // Effective leader for Minister/Pastor units (pastor doubles as leader).
+  const isPastorMinistry =
+    /^MINISTERS|^PASTORS/i.test(String(department.code ?? '')) ||
+    /^minister\b|^pastor\b/i.test(String(department.name ?? ''))
+  if (!department.leader_person && isPastorMinistry) {
+    try {
+      if (department.branch) {
+        const branch = await listItems<{ pastor: string | null }>(
+          event,
+          scope,
+          'branches',
+          {
+            filter: { id: { _eq: String(department.branch) } },
+            fields: ['pastor'],
+            limit: 1,
+          },
+        )
+        if (branch.data[0]?.pastor) department.leader_person = branch.data[0].pastor
+      } else if (department.zone) {
+        const zone = await listItems<{ leader: string | null }>(event, scope, 'zones', {
+          filter: { id: { _eq: String(department.zone) } },
+          fields: ['leader'],
+          limit: 1,
+        })
+        if (zone.data[0]?.leader) department.leader_person = zone.data[0].leader
+      } else if (department.area) {
+        const area = await listItems<{ overseer: string | null }>(event, scope, 'areas', {
+          filter: { id: { _eq: String(department.area) } },
+          fields: ['overseer'],
+          limit: 1,
+        })
+        if (area.data[0]?.overseer) department.leader_person = area.data[0].overseer
+      }
+    } catch {
+      // Leader pointer enrichment only.
+    }
+  }
   let leaderName: string | null = null
   if (department.leader_person) {
     const leader = peopleById.get(String(department.leader_person))
@@ -293,6 +335,99 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
     // Links are navigation aids; the department itself already loaded.
   }
 
+  let zoneLeaderName: string | null = null
+  let areaLeaderName: string | null = null
+  let zoneIdForRow = department.zone ? String(department.zone) : null
+  let areaIdForRow = department.area ? String(department.area) : null
+  if (department.branch) {
+    try {
+      const br = await listItems<{ zone: string | null; area: string | null }>(
+        event,
+        scope,
+        'branches',
+        {
+          filter: { id: { _eq: String(department.branch) } },
+          fields: ['zone', 'area'],
+          limit: 1,
+        },
+      )
+      zoneIdForRow = zoneIdForRow ?? (br.data[0]?.zone ? String(br.data[0].zone) : null)
+      areaIdForRow = areaIdForRow ?? (br.data[0]?.area ? String(br.data[0].area) : null)
+    } catch {
+      // Labels only.
+    }
+  }
+  if (zoneIdForRow) {
+    try {
+      const zone = await listItems<{ name: string; leader: string | null }>(
+        event,
+        scope,
+        'zones',
+        { filter: { id: { _eq: zoneIdForRow } }, fields: ['name', 'leader'], limit: 1 },
+      )
+      if (zone.data[0]) {
+        zoneNames.set(zoneIdForRow, zone.data[0].name)
+        if (zone.data[0].leader) {
+          const leaderRow = await listItems<Record<string, unknown>>(
+            event,
+            scope,
+            'people',
+            {
+              filter: { id: { _eq: String(zone.data[0].leader) } },
+              fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+              limit: 1,
+            },
+          )
+          const found = leaderRow.data[0]
+          if (found) {
+            zoneLeaderName = fullName(
+              found.first_name as string | null,
+              found.last_name as string | null,
+              found.preferred_name as string | null | undefined,
+            )
+          }
+        }
+      }
+    } catch {
+      // Labels only.
+    }
+  }
+  if (areaIdForRow) {
+    try {
+      const area = await listItems<{ name: string; overseer: string | null }>(
+        event,
+        scope,
+        'areas',
+        { filter: { id: { _eq: areaIdForRow } }, fields: ['name', 'overseer'], limit: 1 },
+      )
+      if (area.data[0]) {
+        areaNames.set(areaIdForRow, area.data[0].name)
+        if (area.data[0].overseer) {
+          const leaderRow = await listItems<Record<string, unknown>>(
+            event,
+            scope,
+            'people',
+            {
+              filter: { id: { _eq: String(area.data[0].overseer) } },
+              fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+              limit: 1,
+            },
+          )
+          const found = leaderRow.data[0]
+          if (found) {
+            areaLeaderName = fullName(
+              found.first_name as string | null,
+              found.last_name as string | null,
+              found.preferred_name as string | null | undefined,
+            )
+          }
+        }
+      }
+    } catch {
+      // Labels only.
+    }
+  }
+
   return {
     ...(department as unknown as Department),
     id: String(department.id),
@@ -300,8 +435,10 @@ export default defineEventHandler(async (event): Promise<DepartmentDetail> => {
     branch_name: department.branch
       ? (names.get(String(department.branch)) ?? null)
       : null,
-    zone_name: department.zone ? (zoneNames.get(String(department.zone)) ?? null) : null,
-    area_name: department.area ? (areaNames.get(String(department.area)) ?? null) : null,
+    zone_name: zoneIdForRow ? (zoneNames.get(zoneIdForRow) ?? null) : null,
+    area_name: areaIdForRow ? (areaNames.get(areaIdForRow) ?? null) : null,
+    zone_leader_name: zoneLeaderName,
+    area_leader_name: areaLeaderName,
     parent_name: parentName,
     children,
     leader_name: leaderName,

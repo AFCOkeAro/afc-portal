@@ -3,6 +3,7 @@ import {
   AFCF_PORTAL_URL,
   CANDIDATE_CHECKLIST_KEYS,
   checklistProgress,
+  computeYearOnCampus,
   examBreakdown,
 } from '@afc/shared'
 import { can, getPortalScope, listItems, requireCan } from '../../../utils/portal'
@@ -196,6 +197,30 @@ export default defineEventHandler(async (event) => {
         byLevel: undergrad.reduce<Record<string, number>>((acc, row) => {
           const key = String(row.level ?? 'unknown')
           acc[key] = (acc[key] ?? 0) + 1
+          return acc
+        }, {}),
+        byAdmissionYear: undergrad.reduce<Record<string, number>>((acc, row) => {
+          if (row.admission_year == null) return acc
+          const key = String(row.admission_year)
+          acc[key] = (acc[key] ?? 0) + 1
+          return acc
+        }, {}),
+        byYearOnCampus: undergrad.reduce<Record<string, number>>((acc, row) => {
+          const yearOn = computeYearOnCampus(
+            row.admission_year == null ? null : Number(row.admission_year),
+          )
+          if (yearOn == null) return acc
+          acc[String(yearOn)] = (acc[String(yearOn)] ?? 0) + 1
+          return acc
+        }, {}),
+        byCampusMatch: undergrad.reduce<Record<string, number>>((acc, row) => {
+          const key = String(row.campus_match_status ?? 'unmatched')
+          acc[key] = (acc[key] ?? 0) + 1
+          return acc
+        }, {}),
+        campuses: undergrad.reduce<Record<string, number>>((acc, row) => {
+          const campus = String(row.campus ?? '').trim()
+          if (campus) acc[campus] = (acc[campus] ?? 0) + 1
           return acc
         }, {}),
       },

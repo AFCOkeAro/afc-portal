@@ -15,6 +15,12 @@ const currentPeriod = first.toISOString().slice(0, 7)
 /** Starts on the current month, then snaps to the latest month with data. */
 const period = ref(currentPeriod)
 const periodDirty = ref(false)
+const granularity = ref<'month' | 'quarter' | 'year'>('month')
+const granularityOptions = [
+  { label: 'Month', value: 'month' },
+  { label: 'Quarter', value: 'quarter' },
+  { label: 'Year', value: 'year' },
+]
 
 interface PaginatedResponse {
   data: Record<string, unknown>[]
@@ -71,7 +77,7 @@ watchEffect(() => {
 
 const wecaItems = computed(() => {
   const get = (raw: unknown): number => {
-    const n = Number(raw ?? 0)
+    const n = Number(String(raw ?? 0).replace(/,/g, ''))
     return Number.isFinite(n) ? n : 0
   }
   return [
@@ -89,18 +95,47 @@ const wecaItems = computed(() => {
   ]
 })
 
+const summaryRange = computed(() => {
+  const m = period.value
+  const year = Number(m.slice(0, 4))
+  const month = Number(m.slice(5, 7))
+  if (granularity.value === 'quarter') {
+    const firstQ = Math.floor((month - 1) / 3) * 3 + 1
+    const lastQ = firstQ + 2
+    return {
+      from: `${year}-${String(firstQ).padStart(2, '0')}`,
+      to: `${year}-${String(lastQ).padStart(2, '0')}`,
+    }
+  }
+  if (granularity.value === 'year') {
+    return { from: `${year}-01`, to: `${year}-12` }
+  }
+  return { from: m, to: m }
+})
+const periodLabel = computed(() => {
+  if (granularity.value === 'month') return period.value
+  const range = summaryRange.value
+  if (granularity.value === 'year') return range.from.slice(0, 4)
+  return `${range.from} → ${range.to}`
+})
+const summaryQuery = computed(() => ({
+  from: summaryRange.value.from,
+  to: summaryRange.value.to,
+  ...scopeQuery.value,
+}))
+
 const { data: summaryData } = await useAsyncData(
   'finance-dashboard-summary',
   async () => {
     try {
       return await api.get<{ data: FinanceSummary }>('/api/finance/summary', {
-        query: { period: period.value, ...scopeQuery.value },
+        query: summaryQuery.value,
       })
     } catch {
       return null
     }
   },
-  { watch: [period, scopeQuery] },
+  { watch: [summaryQuery] },
 )
 const summary = computed(() => summaryData.value?.data ?? null)
 
@@ -124,7 +159,7 @@ function formatWeca(value: number): string {
 
 function formatMoney(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'
-  const parsed = Number(value)
+  const parsed = Number(String(value).replace(/,/g, ''))
   if (!Number.isFinite(parsed)) return '—'
   return `₦${parsed.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
@@ -169,9 +204,31 @@ function formatMoney(value: unknown): string {
 
     <UCard class="mt-4">
       <template #header>
-        <div class="flex items-baseline justify-between gap-2">
-          <h2 class="text-sm font-semibold">Monthly WECA · {{ period }}</h2>
-          <UButton to="/finance/summary" size="xs" variant="ghost" label="Open summary" />
+        <div class="flex flex-wrap items-end justify-between gap-2">
+          <h2 class="text-sm font-semibold">WECA summary · {{ periodLabel }}</h2>
+          <div class="flex flex-wrap items-end gap-2">
+            <USelect
+              v-model="granularity"
+              :items="granularityOptions"
+              size="xs"
+              class="w-28"
+              aria-label="WECA summary window"
+            />
+            <UInput
+              v-model="period"
+              type="month"
+              size="xs"
+              class="w-36"
+              aria-label="WECA summary anchor month"
+              @update:model-value="periodDirty = true"
+            />
+            <UButton
+              to="/finance/summary"
+              size="xs"
+              variant="ghost"
+              label="Open summary"
+            />
+          </div>
         </div>
       </template>
       <BarChart :items="wecaItems" :format="formatWeca" />

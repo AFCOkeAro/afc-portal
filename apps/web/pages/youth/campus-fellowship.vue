@@ -8,8 +8,12 @@ interface CampusStudent {
   person?: string | null
   person_name?: string | null
   institution?: string | null
+  institution_name?: string | null
+  campus?: string | null
   course?: string | null
   level?: string | null
+  admission_year?: number | null
+  year_on_campus?: number | null
   status: string
   branch?: string | null
   branch_name?: string | null
@@ -240,6 +244,8 @@ const filteredStudents = computed(() => {
     return [
       row.person_name,
       row.institution,
+      row.institution_name,
+      row.campus,
       row.course,
       row.branch_name,
       row.mentor_name,
@@ -255,8 +261,23 @@ const filteredStudents = computed(() => {
 
 const columns: TableColumnDef<CampusStudent>[] = [
   { key: 'student', label: 'Student', value: (r) => r.person_name ?? '' },
-  { key: 'institution', label: 'Institution', value: (r) => r.institution ?? '' },
+  {
+    key: 'institution',
+    label: 'Institution',
+    value: (r) => r.institution_name ?? r.institution ?? '',
+  },
+  { key: 'campus', label: 'Campus', value: (r) => r.campus ?? '' },
   { key: 'course', label: 'Course', value: (r) => r.course ?? '' },
+  {
+    key: 'admission_year',
+    label: 'Admission year',
+    value: (r) => r.admission_year ?? '',
+  },
+  {
+    key: 'year_on_campus',
+    label: 'Year on campus',
+    value: (r) => r.year_on_campus ?? '',
+  },
   {
     key: 'level',
     label: 'Level',
@@ -705,7 +726,14 @@ const quickLinks = [
                   <th v-if="isVisible('institution')" class="px-3 py-2 font-medium">
                     Institution
                   </th>
+                  <th v-if="isVisible('campus')" class="px-3 py-2 font-medium">Campus</th>
                   <th v-if="isVisible('course')" class="px-3 py-2 font-medium">Course</th>
+                  <th v-if="isVisible('admission_year')" class="px-3 py-2 font-medium">
+                    Admission year
+                  </th>
+                  <th v-if="isVisible('year_on_campus')" class="px-3 py-2 font-medium">
+                    Year on campus
+                  </th>
                   <th v-if="isVisible('level')" class="px-3 py-2 font-medium">Level</th>
                   <th v-if="isVisible('status')" class="px-3 py-2 font-medium">Status</th>
                   <th v-if="isVisible('branch')" class="px-3 py-2 font-medium">Branch</th>
@@ -734,10 +762,19 @@ const quickLinks = [
                     </NuxtLink>
                   </td>
                   <td v-if="isVisible('institution')" class="px-3 py-2">
-                    {{ student.institution || '—' }}
+                    {{ student.institution_name || student.institution || '—' }}
+                  </td>
+                  <td v-if="isVisible('campus')" class="px-3 py-2">
+                    {{ student.campus || '—' }}
                   </td>
                   <td v-if="isVisible('course')" class="px-3 py-2">
                     {{ student.course || '—' }}
+                  </td>
+                  <td v-if="isVisible('admission_year')" class="px-3 py-2">
+                    {{ student.admission_year ?? '—' }}
+                  </td>
+                  <td v-if="isVisible('year_on_campus')" class="px-3 py-2">
+                    {{ student.year_on_campus ?? '—' }}
                   </td>
                   <td v-if="isVisible('level')" class="px-3 py-2">
                     {{ LEVEL_LABELS[student.level ?? ''] ?? student.level ?? '—' }}

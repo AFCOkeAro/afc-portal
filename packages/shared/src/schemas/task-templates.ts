@@ -185,3 +185,20 @@ export const taskFromTemplateSchema = z.object({
   assignee_person: z.string().trim().min(1).max(36).nullable().optional(),
 })
 export type TaskFromTemplate = z.infer<typeof taskFromTemplateSchema>
+
+/** PATCH /api/tasks/templates/:id body — editable checklist definition. */
+export const taskTemplateUpdateSchema = z.object({
+  label: z.string().trim().min(1, 'Name the checklist').max(160),
+  description: z.string().trim().min(1, 'Describe the checklist').max(1000),
+  steps: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1, 'Each step needs a title').max(240),
+        priority: z.enum(['low', 'normal', 'high', 'urgent']).default('normal'),
+        dueOffsetDays: z.number().int().min(-365).max(365).nullable().default(null),
+      }),
+    )
+    .min(1, 'Keep at least one step')
+    .max(60),
+})
+export type TaskTemplateUpdate = z.infer<typeof taskTemplateUpdateSchema>

@@ -42,8 +42,11 @@ const branchOptions = computed(() =>
   props.branches.map((row) => ({ label: row.name, value: row.id })),
 )
 
+const TYPE_LABELS: Record<string, string> = {
+  new_birth: 'New birth',
+}
 const typeOptions = CELEBRATION_TYPES.map((value) => ({
-  label: value.replace(/_/g, ' '),
+  label: TYPE_LABELS[value] ?? value.replace(/_/g, ' '),
   value,
 }))
 

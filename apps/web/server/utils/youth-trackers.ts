@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { AFCF_PORTAL_URL } from '@afc/shared'
+import { AFCF_PORTAL_URL, computeYearOnCampus } from '@afc/shared'
 import { directusFetch } from './directus'
 import { directusAdminToken } from './directus-admin'
 import {
@@ -276,6 +276,9 @@ export async function campusTrackerRows(
       ...row,
       person_name: person?.name ?? null,
       institution_name: inst?.name ?? null,
+      year_on_campus: computeYearOnCampus(
+        row.admission_year == null ? null : Number(row.admission_year),
+      ),
       institution_town: inst?.town ?? null,
       institution_state: inst?.state ?? null,
       coordinator_name: coordinator?.name ?? null,

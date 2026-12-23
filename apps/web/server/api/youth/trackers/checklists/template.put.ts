@@ -13,11 +13,11 @@ const groupSchema = z.object({
   items: z.array(itemSchema).min(1).max(100),
 })
 const schema = z.object({
-  year: z.number().int().min(2000).max(2100),
+  year: z.number().int().min(0).max(2100),
   groups: z.array(groupSchema).min(1).max(30),
 })
 
-/** PUT /api/youth/trackers/checklists/template — edit one year's checklist template. */
+/** PUT /api/youth/trackers/checklists/template — edit one year's checklist template (year 0 = all-years default). */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'youth_profiles', 'update')

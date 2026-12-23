@@ -248,9 +248,19 @@ export interface DepartmentRow extends Department {
   branch_name: string | null
   zone_name: string | null
   area_name: string | null
+  zone_leader_name?: string | null
+  area_leader_name?: string | null
   parent_name: string | null
   leader_name: string | null
   member_count: number
+  children?: Array<{
+    id: string
+    name: string
+    department_type: string
+    branch_name: string | null
+    zone_name: string | null
+    area_name: string | null
+  }>
 }
 
 export interface DepartmentMemberRow {
@@ -264,6 +274,8 @@ export interface DepartmentMemberRow {
   scope_zone_name: string | null
   membership_status: string
   status: string
+  /** Junction status (active / inactive) for the membership row. */
+  member_status: string
   joined_at: string | null
 }
 

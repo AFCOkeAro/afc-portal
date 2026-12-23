@@ -1,18 +1,15 @@
 <script setup lang="ts">
-import { OUTREACH_LOCATION_CATEGORIES, OUTREACH_LOCATION_OWNERSHIP } from '@afc/shared'
+import {
+  OUTREACH_LOCATION_CATEGORIES,
+  OUTREACH_LOCATION_CATEGORY_LABELS,
+  OUTREACH_LOCATION_OWNERSHIP,
+} from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import { formatInt } from '~/utils/format'
 
 definePageMeta({ middleware: 'staff' })
 
-const CATEGORY_LABELS: Record<string, string> = {
-  primary_school: 'Primary school',
-  secondary_school: 'Secondary school',
-  prison: 'Prison',
-  skills_centre: 'Skills centre',
-  hospital: 'Hospital',
-  other: 'Other',
-}
+const CATEGORY_LABELS: Record<string, string> = OUTREACH_LOCATION_CATEGORY_LABELS
 
 interface OutreachReportRow {
   id: string

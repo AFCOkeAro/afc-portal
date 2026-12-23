@@ -272,26 +272,53 @@ export type SessionActivityPatch = z.infer<typeof sessionActivityPatchSchema>
 export const OUTREACH_LOCATION_CATEGORIES = [
   'primary_school',
   'secondary_school',
+  'primary_secondary',
+  'nursery_primary',
+  'nursery_only',
   'prison',
   'skills_centre',
   'hospital',
   'other',
 ] as const
+
+export const OUTREACH_LOCATION_CATEGORY_LABELS: Record<string, string> = {
+  primary_school: 'Primary school',
+  secondary_school: 'Secondary school',
+  primary_secondary: 'Primary & secondary school',
+  nursery_primary: 'Nursery & primary school',
+  nursery_only: 'Nursery only',
+  prison: 'Prison',
+  skills_centre: 'Skills centre',
+  hospital: 'Hospital',
+  other: 'Other',
+}
+
+export const OUTREACH_LOCATION_STATUSES = ['active', 'inactive'] as const
 export const OUTREACH_LOCATION_OWNERSHIP = ['private', 'public'] as const
+export const OUTREACH_VISITING_DAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const
 /**
  * AVS mission field (AFC-841). Branch/zone stamp server-side from the
  * caller's scope (0044 choice-8); contact + visiting days are free text.
  */
 export const outreachLocationFormSchema = z.object({
-  branch: optionalText(36),
+  branch: optionalText(36).nullable(),
   name: z.string().trim().min(1, 'Name the location').max(200),
   category: z.enum(OUTREACH_LOCATION_CATEGORIES),
-  address: optionalText(1000),
+  address: optionalText(1000).nullable(),
   ownership: z.enum(OUTREACH_LOCATION_OWNERSHIP).default('private'),
-  contact_name: optionalText(200),
-  contact_phone: optionalText(40),
-  visiting_days: optionalText(200),
-  notes: optionalText(2000),
+  contact_name: optionalText(200).nullable(),
+  contact_phone: optionalText(40).nullable(),
+  visiting_days: optionalText(200).nullable(),
+  status: z.enum(OUTREACH_LOCATION_STATUSES).default('active'),
+  notes: optionalText(2000).nullable(),
 })
 export type OutreachLocationForm = z.infer<typeof outreachLocationFormSchema>
 export const outreachLocationPatchSchema = outreachLocationFormSchema.partial()

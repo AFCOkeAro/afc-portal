@@ -18,6 +18,11 @@ import {
 const studentFormSchema = z.object({
   person: z.string().uuid('Choose a person'),
   institution: z.string().uuid().nullish(),
+  campus: z.string().trim().max(200).nullish(),
+  campus_match_status: z
+    .enum(['unmatched', 'matched', 'needs_call'])
+    .default('unmatched'),
+  campus_match_note: z.string().trim().max(2000).nullish(),
   course: z.string().max(200).nullish(),
   level: z
     .enum([
@@ -127,6 +132,9 @@ export default defineEventHandler(async (event) => {
     {
       person: form.person,
       institution: form.institution ?? null,
+      campus: form.campus ?? null,
+      campus_match_status: form.campus_match_status,
+      campus_match_note: form.campus_match_note ?? null,
       course: form.course ?? null,
       level: form.level,
       admission_year: form.admission_year ?? null,

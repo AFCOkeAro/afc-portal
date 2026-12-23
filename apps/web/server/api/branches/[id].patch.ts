@@ -9,6 +9,7 @@ import {
   throwValidation,
   updateItem,
 } from '../../utils/portal'
+import { syncPastorMinistryLeader } from '../../utils/ministry-leader-sync'
 
 /**
  * PATCH /api/branches/:id — edit branch details (pastor/acting flag, name,
@@ -90,6 +91,15 @@ export default defineEventHandler(async (event) => {
       id,
       patch,
     )
+    if (form.pastor !== undefined) {
+      await syncPastorMinistryLeader(
+        event,
+        scope,
+        'branch',
+        id,
+        (updated.pastor as string | null) ?? null,
+      ).catch(() => {})
+    }
     return {
       data: {
         ...updated,

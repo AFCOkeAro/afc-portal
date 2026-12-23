@@ -200,6 +200,26 @@ function removeItem(groupIndex: number, itemIndex: number): void {
   draftGroups.value[groupIndex]?.items.splice(itemIndex, 1)
 }
 
+function moveGroup(index: number, delta: number): void {
+  const target = index + delta
+  if (target < 0 || target >= draftGroups.value.length) return
+  const copy = [...draftGroups.value]
+  const [entry] = copy.splice(index, 1)
+  if (entry) copy.splice(target, 0, entry)
+  draftGroups.value = copy
+}
+
+function moveItem(groupIndex: number, itemIndex: number, delta: number): void {
+  const group = draftGroups.value[groupIndex]
+  if (!group) return
+  const target = itemIndex + delta
+  if (target < 0 || target >= group.items.length) return
+  const copy = [...group.items]
+  const [entry] = copy.splice(itemIndex, 1)
+  if (entry) copy.splice(target, 0, entry)
+  group.items = copy
+}
+
 async function saveTemplate(): Promise<void> {
   templateSaving.value = true
   templateError.value = ''
@@ -289,8 +309,26 @@ async function saveTemplate(): Promise<void> {
           :key="`${group.key}-${gi}`"
           class="rounded-lg border border-gray-200 p-3 dark:border-gray-800"
         >
-          <div class="mb-2 flex items-center gap-2">
+          <div class="mb-2 flex items-center gap-1.5">
             <UInput v-model="group.title" class="flex-1" aria-label="Group title" />
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-arrow-up"
+              aria-label="Move group up"
+              :disabled="gi === 0"
+              @click="moveGroup(gi, -1)"
+            />
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-arrow-down"
+              aria-label="Move group down"
+              :disabled="gi === draftGroups.length - 1"
+              @click="moveGroup(gi, 1)"
+            />
             <UButton
               size="xs"
               color="error"
@@ -310,6 +348,24 @@ async function saveTemplate(): Promise<void> {
                 v-model="item.label"
                 class="flex-1"
                 aria-label="Checklist item label"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-arrow-up"
+                aria-label="Move item up"
+                :disabled="ii === 0"
+                @click="moveItem(gi, ii, -1)"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-arrow-down"
+                aria-label="Move item down"
+                :disabled="ii === group.items.length - 1"
+                @click="moveItem(gi, ii, 1)"
               />
               <UButton
                 size="xs"

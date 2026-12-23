@@ -9,6 +9,7 @@ import {
   throwValidation,
   updateItem,
 } from '../../utils/portal'
+import { syncPastorMinistryLeader } from '../../utils/ministry-leader-sync'
 
 /** PATCH /api/zones/:id — assign or clear the Zonal Pastor/Leader (and acting flag). */
 export default defineEventHandler(async (event) => {
@@ -70,6 +71,15 @@ export default defineEventHandler(async (event) => {
       id,
       patch,
     )
+    if (form.leader !== undefined) {
+      await syncPastorMinistryLeader(
+        event,
+        scope,
+        'zone',
+        id,
+        (updated.leader as string | null) ?? null,
+      ).catch(() => {})
+    }
     return {
       data: {
         id,

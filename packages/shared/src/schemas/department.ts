@@ -64,6 +64,9 @@ export const departmentMemberLinkSchema = z.object({
   /** Free role string validated against standard + department.custom_roles;
    *  null (or omitted) means the member has no role. */
   role: z.string().trim().max(60).nullable().optional(),
+  /** Area-level department links may name the lower-level (branch/zone)
+   *  department the person also belongs to (batch 75). */
+  lower_department: uuidSchema.nullable().optional(),
 })
 export type DepartmentMemberLink = z.infer<typeof departmentMemberLinkSchema>
 

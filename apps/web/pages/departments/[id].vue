@@ -632,6 +632,42 @@ async function saveGuide(): Promise<void> {
 const memberIds = computed(
   () => new Set((department.value?.members ?? []).map((member) => member.id)),
 )
+const activeMembers = computed(() =>
+  (department.value?.members ?? []).filter(
+    (member) => (member.member_status ?? 'active') === 'active',
+  ),
+)
+const inactiveMembers = computed(() =>
+  (department.value?.members ?? []).filter(
+    (member) => (member.member_status ?? 'active') !== 'active',
+  ),
+)
+const memberStatusSaving = ref<string | null>(null)
+async function setMemberActive(personId: string, active: boolean): Promise<void> {
+  const member = (department.value?.members ?? []).find((row) => row.id === personId)
+  if (!member) return
+  memberStatusSaving.value = personId
+  actionError.value = ''
+  try {
+    if (active) {
+      await api.post(`/api/departments/${departmentId}/members`, {
+        person: personId,
+        role: member.role ?? null,
+      })
+    } else {
+      await api.remove(`/api/departments/${departmentId}/members`, {
+        query: { person: personId },
+      })
+    }
+    await refresh()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ??
+      `Could not set that member ${active ? 'active' : 'inactive'}`
+  } finally {
+    memberStatusSaving.value = null
+  }
+}
 
 /** Leadership roles for the left-rail panel (leader first). */
 const ROLE_ORDER: Record<string, number> = {
@@ -642,7 +678,12 @@ const ROLE_ORDER: Record<string, number> = {
 }
 const leadershipMembers = computed(() =>
   (department.value?.members ?? [])
-    .filter((member) => member.role != null && member.role !== 'member')
+    .filter(
+      (member) =>
+        (member.member_status ?? 'active') === 'active' &&
+        member.role != null &&
+        member.role !== 'member',
+    )
     .sort(
       (a, b) =>
         (ROLE_ORDER[a.role ?? ''] ?? 9) - (ROLE_ORDER[b.role ?? ''] ?? 9) ||
@@ -676,6 +717,33 @@ const linkSearch = ref('')
 const linkResults = ref<PersonRow[]>([])
 const linkPending = ref(false)
 const linkRole = ref('member')
+const linkLowerDept = ref('')
+const isAreaLevelDepartment = computed(
+  () => !department.value?.branch && !department.value?.zone,
+)
+const lowerDepartmentOptions = computed(() =>
+  (department.value?.children ?? []).map((child) => ({
+    label: `${child.name} · ${
+      child.branch_name
+        ? `Branch · ${child.branch_name}`
+        : child.zone_name
+          ? `Zone · ${child.zone_name}`
+          : 'Area-wide'
+    }`,
+    value: child.id,
+  })),
+)
+const lowerLevelOptions = computed(() => [
+  { label: 'Choose a lower-level department…', value: '' },
+  ...lowerDepartmentOptions.value,
+])
+function openChildDepartment(childId: string): void {
+  if (!childId) return
+  void navigateTo(`/departments/${childId}`)
+}
+watch(showLink, (open: boolean) => {
+  if (open) linkLowerDept.value = ''
+})
 const positionScopeKind = computed<
   keyof { department: PositionRoleOption[]; group: PositionRoleOption[] }
 >(() => (department.value?.department_type === 'group' ? 'group' : 'department'))
@@ -798,30 +866,16 @@ async function linkMember(personId: string): Promise<void> {
     await api.post(`/api/departments/${departmentId}/members`, {
       person: personId,
       role: linkRole.value === '' ? null : linkRole.value,
+      ...(linkLowerDept.value !== '' ? { lower_department: linkLowerDept.value } : {}),
     })
     showLink.value = false
     linkSearch.value = ''
+    linkLowerDept.value = ''
     linkResults.value = []
     await refresh()
   } catch (cause) {
     actionError.value =
       (cause as { message?: string }).message ?? 'Could not link that member'
-  } finally {
-    saving.value = false
-  }
-}
-
-async function unlinkMember(personId: string): Promise<void> {
-  saving.value = true
-  actionError.value = ''
-  try {
-    await api.remove(`/api/departments/${departmentId}/members`, {
-      query: { person: personId },
-    })
-    await refresh()
-  } catch (cause) {
-    actionError.value =
-      (cause as { message?: string }).message ?? 'Could not unlink that member'
   } finally {
     saving.value = false
   }
@@ -1055,6 +1109,36 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                 <dt class="text-gray-500 dark:text-gray-400">Branch</dt>
                 <dd class="text-right">{{ department.branch_name || 'Area-wide' }}</dd>
               </div>
+              <div
+                v-if="department.zone_name || department.zone_leader_name"
+                class="flex justify-between gap-4"
+              >
+                <dt class="text-gray-500 dark:text-gray-400">Zone</dt>
+                <dd class="text-right">
+                  {{ department.zone_name || '—' }}
+                  <span
+                    v-if="department.zone_leader_name"
+                    class="block text-xs text-gray-500 dark:text-gray-400"
+                  >
+                    Zone leader: {{ department.zone_leader_name }}
+                  </span>
+                </dd>
+              </div>
+              <div
+                v-if="department.area_name || department.area_leader_name"
+                class="flex justify-between gap-4"
+              >
+                <dt class="text-gray-500 dark:text-gray-400">Area</dt>
+                <dd class="text-right">
+                  {{ department.area_name || '—' }}
+                  <span
+                    v-if="department.area_leader_name"
+                    class="block text-xs text-gray-500 dark:text-gray-400"
+                  >
+                    Area leader: {{ department.area_leader_name }}
+                  </span>
+                </dd>
+              </div>
               <div v-if="department.parent_name" class="flex justify-between gap-4">
                 <dt class="text-gray-500 dark:text-gray-400">Level above</dt>
                 <dd class="text-right">
@@ -1070,26 +1154,15 @@ async function saveLeaderActing(value: unknown): Promise<void> {
               </div>
               <div v-if="department.children.length > 0">
                 <dt class="text-gray-500 dark:text-gray-400">Lower-level departments</dt>
-                <ul class="mt-1 space-y-1 text-right">
-                  <li v-for="child in department.children" :key="child.id">
-                    <NuxtLink
-                      :to="`/departments/${child.id}`"
-                      class="text-primary-700 underline-offset-2 hover:underline dark:text-afc-300"
-                    >
-                      {{ child.name }}
-                    </NuxtLink>
-                    <span class="text-xs text-gray-500 dark:text-gray-400">
-                      ·
-                      {{
-                        child.branch_name
-                          ? `Branch · ${child.branch_name}`
-                          : child.zone_name
-                            ? `Zone · ${child.zone_name}`
-                            : 'Area-wide'
-                      }}
-                    </span>
-                  </li>
-                </ul>
+                <dd class="mt-1">
+                  <USelect
+                    :model-value="''"
+                    :items="lowerLevelOptions"
+                    class="w-full"
+                    aria-label="Open a lower-level department"
+                    @update:model-value="openChildDepartment"
+                  />
+                </dd>
               </div>
               <div class="flex justify-between gap-4">
                 <dt class="text-gray-500 dark:text-gray-400">Funds feature</dt>
@@ -1460,7 +1533,7 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                 />
                 <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
                   <li
-                    v-for="member in department.members"
+                    v-for="member in activeMembers"
                     :key="member.id"
                     class="flex items-center justify-between gap-3 py-3"
                   >
@@ -1507,14 +1580,53 @@ async function saveLeaderActing(value: unknown): Promise<void> {
                         color="neutral"
                         variant="ghost"
                         size="xs"
-                        icon="i-lucide-unlink"
-                        aria-label="Unlink member"
-                        :disabled="saving"
-                        @click="unlinkMember(member.id)"
+                        icon="i-lucide-user-x"
+                        :aria-label="`Set ${member.display_name} inactive`"
+                        :loading="memberStatusSaving === member.id"
+                        @click="setMemberActive(member.id, false)"
                       />
                     </div>
                   </li>
                 </ul>
+                <div
+                  v-if="inactiveMembers.length > 0"
+                  class="mt-5 border-t border-gray-200 pt-3 dark:border-gray-800"
+                >
+                  <p
+                    class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                  >
+                    Inactive members ({{ inactiveMembers.length }})
+                  </p>
+                  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <li
+                      v-for="member in inactiveMembers"
+                      :key="member.id"
+                      class="flex items-center justify-between gap-3 py-2 opacity-70"
+                    >
+                      <div class="min-w-0">
+                        <NuxtLink
+                          :to="`/people/${member.id}`"
+                          class="text-sm font-medium text-gray-700 hover:text-primary-600 dark:text-gray-200"
+                        >
+                          {{ member.display_name }}
+                        </NuxtLink>
+                        <span class="ml-1 text-xs capitalize text-gray-500">
+                          · {{ member.role || 'No role' }} · inactive
+                        </span>
+                      </div>
+                      <UButton
+                        v-if="canUnlink"
+                        color="neutral"
+                        variant="outline"
+                        size="xs"
+                        icon="i-lucide-user-check"
+                        :label="`Set ${member.display_name} active`"
+                        :loading="memberStatusSaving === member.id"
+                        @click="setMemberActive(member.id, true)"
+                      />
+                    </li>
+                  </ul>
+                </div>
               </UCard>
             </template>
 
@@ -2027,6 +2139,18 @@ async function saveLeaderActing(value: unknown): Promise<void> {
           <div class="space-y-4">
             <UFormField label="Role">
               <USelect v-model="linkRole" :items="roleOptions" class="w-full" />
+            </UFormField>
+            <UFormField
+              v-if="isAreaLevelDepartment && lowerDepartmentOptions.length > 0"
+              label="Lower-level department"
+              hint="Optional — also place this person in their branch/zone unit"
+            >
+              <USelect
+                v-model="linkLowerDept"
+                :items="lowerDepartmentOptions"
+                placeholder="No lower-level placement"
+                class="w-full"
+              />
             </UFormField>
             <UInput
               v-model="linkSearch"

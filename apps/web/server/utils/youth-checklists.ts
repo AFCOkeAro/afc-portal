@@ -66,7 +66,7 @@ export async function getChecklistTemplate(
   year: number,
 ): Promise<{ groups: ChecklistGroup[]; custom: boolean }> {
   const templates = await loadChecklistTemplates(event)
-  const custom = templates.get(year)
+  const custom = templates.get(year) ?? templates.get(0)
   return custom
     ? { groups: custom, custom: true }
     : { groups: defaultChecklistGroups(), custom: false }
@@ -109,7 +109,7 @@ export function checklistTemplateOrDefault(
   templates: Map<number, ChecklistGroup[]>,
   year: number,
 ): ChecklistGroup[] {
-  return templates.get(year) ?? CANDIDATE_CHECKLIST
+  return templates.get(year) ?? templates.get(0) ?? CANDIDATE_CHECKLIST
 }
 
 export async function archiveChecklistYear(

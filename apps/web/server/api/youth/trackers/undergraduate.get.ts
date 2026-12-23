@@ -1,4 +1,8 @@
-import { AFCF_JAMBITES_URL, YOUTH_OFFICER_ROLE_LABELS } from '@afc/shared'
+import {
+  AFCF_JAMBITES_URL,
+  YOUTH_OFFICER_ROLE_LABELS,
+  computeYearOnCampus,
+} from '@afc/shared'
 import {
   branchCollectionScope,
   can,
@@ -167,6 +171,9 @@ export default defineEventHandler(async (event) => {
       person: pid,
       person_name: personNameFromRow(person),
       institution: null,
+      campus: null,
+      campus_match_status: 'unmatched',
+      campus_match_note: null,
       institution_name:
         typeof person.institution === 'string' && person.institution.trim().length > 0
           ? person.institution.trim()
@@ -246,7 +253,7 @@ export default defineEventHandler(async (event) => {
     if (afcf && row.afcf_handshake_status !== afcf) return false
     if (search) {
       const hay =
-        `${row.person_name ?? ''} ${row.course ?? ''} ${row.institution_name ?? ''} ${row.branch_name ?? ''} ${row.zone_name ?? ''}`.toLowerCase()
+        `${row.person_name ?? ''} ${row.course ?? ''} ${row.institution_name ?? ''} ${row.campus ?? ''} ${row.branch_name ?? ''} ${row.zone_name ?? ''}`.toLowerCase()
       if (!hay.includes(search)) return false
     }
     return true
@@ -300,8 +307,10 @@ export default defineEventHandler(async (event) => {
   const data: Array<Record<string, unknown>> = filtered.map((row) => {
     const summary =
       row.source === 'campus' ? contactSummary.get(String(row.id)) : undefined
+    const admissionYear = row.admission_year == null ? null : Number(row.admission_year)
     return {
       ...row,
+      year_on_campus: computeYearOnCampus(admissionYear),
       contact_count: summary?.count ?? 0,
       last_contact_date: summary?.last_date ?? null,
       last_contact_mode: summary?.last_mode ?? null,
@@ -310,5 +319,36 @@ export default defineEventHandler(async (event) => {
   data.sort((a, b) =>
     String(a.person_name ?? '').localeCompare(String(b.person_name ?? '')),
   )
-  return { data, meta: { total: data.length } }
+  const byAdmissionYear: Record<string, number> = {}
+  const byLevel: Record<string, number> = {}
+  const byYearOnCampus: Record<string, number> = {}
+  const byCampusMatch: Record<string, number> = {
+    unmatched: 0,
+    matched: 0,
+    needs_call: 0,
+  }
+  for (const row of data) {
+    const admission = row.admission_year == null ? null : String(row.admission_year)
+    if (admission) byAdmissionYear[admission] = (byAdmissionYear[admission] ?? 0) + 1
+    const levelKey = String(row.level ?? 'other')
+    byLevel[levelKey] = (byLevel[levelKey] ?? 0) + 1
+    const yearOn = row.year_on_campus == null ? null : String(row.year_on_campus)
+    if (yearOn) byYearOnCampus[yearOn] = (byYearOnCampus[yearOn] ?? 0) + 1
+    const match = String(row.campus_match_status ?? 'unmatched')
+    byCampusMatch[match] = (byCampusMatch[match] ?? 0) + 1
+  }
+  return {
+    data,
+    meta: {
+      total: data.length,
+      byAdmissionYear,
+      byLevel,
+      byYearOnCampus,
+      byCampusMatch,
+      checkedIn: data.filter(
+        (row) =>
+          typeof row.checkin_date === 'string' && String(row.checkin_date).length > 0,
+      ).length,
+    },
+  }
 })

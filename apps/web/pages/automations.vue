@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { COLLECTIONS, TASK_TEMPLATES, expandTaskTemplate } from '@afc/shared'
+import {
+  COLLECTIONS,
+  TASK_TEMPLATES,
+  expandTaskTemplate,
+  type TaskTemplate,
+} from '@afc/shared'
 import type { TriggerChainView } from '~/components/WorkflowTriggerChain.vue'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import WorkflowTriggerChain from '~/components/WorkflowTriggerChain.vue'
@@ -326,13 +331,120 @@ const {
 )
 const chain = computed(() => chainData.value?.data ?? null)
 
-/* ---- Checklists (task templates fan out to tasks) ---- */
+/* ---- Checklists (task templates fan out to tasks; editable via 0272) ---- */
 
 const openTemplate = ref<string | null>(null)
 const applyForm = ref<Record<string, { branch: string; baseDate: string }>>({})
 const applying = ref(false)
 const applyError = ref('')
 const applyDone = ref('')
+
+const { data: checklistTemplatesData, refresh: refreshChecklistTemplates } = useAsyncData<
+  TaskTemplate[]
+>(
+  'automations-task-templates',
+  async () => {
+    try {
+      const res = await api.get<{ data: TaskTemplate[] }>('/api/tasks/templates')
+      return res.data ?? []
+    } catch {
+      return [...TASK_TEMPLATES]
+    }
+  },
+  { default: () => [...TASK_TEMPLATES] },
+)
+const checklistTemplates = computed<TaskTemplate[]>(() => {
+  const rows = checklistTemplatesData.value
+  return rows && rows.length > 0 ? rows : [...TASK_TEMPLATES]
+})
+const canEditChecklist = computed(() => permissions.can(COLLECTIONS.tasks, 'update'))
+const editTemplateOpen = ref(false)
+const editTemplateId = ref('')
+const editTemplateSaving = ref(false)
+const editTemplateError = ref('')
+const editTemplateForm = ref<{
+  label: string
+  description: string
+  steps: Array<{ title: string; priority: string; dueOffsetDays: number | null }>
+}>({ label: '', description: '', steps: [] })
+
+function openChecklistEdit(template: TaskTemplate): void {
+  editTemplateId.value = template.id
+  editTemplateForm.value = {
+    label: template.label,
+    description: template.description,
+    steps: template.steps.map((step) => ({
+      title: step.title,
+      priority: step.priority,
+      dueOffsetDays: step.dueOffsetDays,
+    })),
+  }
+  editTemplateError.value = ''
+  editTemplateOpen.value = true
+}
+function addChecklistStep(): void {
+  editTemplateForm.value.steps = [
+    ...editTemplateForm.value.steps,
+    { title: '', priority: 'normal', dueOffsetDays: null },
+  ]
+}
+function removeChecklistStep(index: number): void {
+  editTemplateForm.value.steps = editTemplateForm.value.steps.filter(
+    (
+      _step: { title: string; priority: string; dueOffsetDays: number | null },
+      idx: number,
+    ) => idx !== index,
+  )
+}
+async function saveChecklistEdit(): Promise<void> {
+  editTemplateError.value = ''
+  if (editTemplateForm.value.label.trim() === '') {
+    editTemplateError.value = 'Name the checklist.'
+    return
+  }
+  if (editTemplateForm.value.steps.length === 0) {
+    editTemplateError.value = 'Keep at least one step.'
+    return
+  }
+  if (
+    editTemplateForm.value.steps.some(
+      (step: { title: string }) => step.title.trim() === '',
+    )
+  ) {
+    editTemplateError.value = 'Each step needs a title.'
+    return
+  }
+  editTemplateSaving.value = true
+  try {
+    await api.patch(`/api/tasks/templates/${editTemplateId.value}`, {
+      label: editTemplateForm.value.label.trim(),
+      description: editTemplateForm.value.description.trim(),
+      steps: editTemplateForm.value.steps.map(
+        (step: { title: string; priority: string; dueOffsetDays: number | null }) => {
+          const offset = Number(step.dueOffsetDays)
+          return {
+            title: step.title.trim(),
+            priority: (step.priority || 'normal') as 'low' | 'normal' | 'high' | 'urgent',
+            dueOffsetDays:
+              step.dueOffsetDays === null ||
+              step.dueOffsetDays === undefined ||
+              String(step.dueOffsetDays) === '' ||
+              !Number.isFinite(offset)
+                ? null
+                : Math.trunc(offset),
+          }
+        },
+      ),
+    })
+    editTemplateOpen.value = false
+    await refreshChecklistTemplates()
+  } catch (cause) {
+    editTemplateError.value =
+      (cause as { message?: string }).message ?? 'Could not save the checklist.'
+  } finally {
+    editTemplateSaving.value = false
+  }
+}
 
 function draftFor(id: string): { branch: string; baseDate: string } {
   const found = applyForm.value[id]
@@ -341,9 +453,7 @@ function draftFor(id: string): { branch: string; baseDate: string } {
   applyForm.value = { ...applyForm.value, [id]: draft }
   return draft
 }
-function stepsOf(id: string) {
-  const template = TASK_TEMPLATES.find((t) => t.id === id)
-  if (!template) return []
+function stepsOf(template: TaskTemplate) {
   return expandTaskTemplate(template, null)
 }
 async function applyTemplate(id: string): Promise<void> {
@@ -794,31 +904,44 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
       <!-- Checklists: "steps to do something" fan out into tasks -->
       <template #checklists>
         <div class="grid gap-3 lg:grid-cols-2">
-          <UCard v-for="template in TASK_TEMPLATES" :key="template.id">
+          <UCard v-for="template in checklistTemplates" :key="template.id">
             <template #header>
-              <button
-                type="button"
-                class="flex w-full items-center gap-2 text-left"
-                @click="openTemplate = openTemplate === template.id ? null : template.id"
-              >
-                <span class="font-semibold">{{ template.label }}</span>
-                <UBadge color="neutral" variant="subtle" class="ml-auto">
-                  {{ template.steps.length }} steps
-                </UBadge>
-                <UIcon
-                  :name="
-                    openTemplate === template.id
-                      ? 'i-lucide-chevron-up'
-                      : 'i-lucide-chevron-down'
+              <div class="flex w-full items-center gap-2">
+                <button
+                  type="button"
+                  class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  @click="
+                    openTemplate = openTemplate === template.id ? null : template.id
                   "
-                  class="size-4 text-gray-400"
+                >
+                  <span class="font-semibold">{{ template.label }}</span>
+                  <UBadge color="neutral" variant="subtle" class="ml-auto">
+                    {{ template.steps.length }} steps
+                  </UBadge>
+                  <UIcon
+                    :name="
+                      openTemplate === template.id
+                        ? 'i-lucide-chevron-up'
+                        : 'i-lucide-chevron-down'
+                    "
+                    class="size-4 shrink-0 text-gray-400"
+                  />
+                </button>
+                <UButton
+                  v-if="canEditChecklist"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-pencil"
+                  :aria-label="`Edit ${template.label}`"
+                  @click="openChecklistEdit(template)"
                 />
-              </button>
+              </div>
             </template>
             <p class="text-sm text-gray-500">{{ template.description }}</p>
             <ol v-if="openTemplate === template.id" class="mt-3 space-y-1.5">
               <li
-                v-for="(step, index) in stepsOf(template.id)"
+                v-for="(step, index) in stepsOf(template)"
                 :key="index"
                 class="flex items-center gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-sm dark:bg-gray-900"
               >
@@ -859,5 +982,92 @@ function statusColor(status: string): 'success' | 'warning' | 'neutral' | 'error
         </p>
       </template>
     </UTabs>
+
+    <UModal
+      v-model:open="editTemplateOpen"
+      title="Edit checklist"
+      description="Changes apply to every future task run created from this checklist."
+      :dismissible="false"
+    >
+      <template #body>
+        <div class="space-y-3">
+          <UFormField label="Checklist name" required>
+            <UInput v-model="editTemplateForm.label" class="w-full" />
+          </UFormField>
+          <UFormField label="Description" required>
+            <UTextarea v-model="editTemplateForm.description" :rows="2" class="w-full" />
+          </UFormField>
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-medium">Steps</p>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-plus"
+                label="Add step"
+                @click="addChecklistStep"
+              />
+            </div>
+            <div
+              v-for="(step, index) in editTemplateForm.steps"
+              :key="index"
+              class="grid gap-2 rounded-lg border border-gray-200 p-2 sm:grid-cols-[1fr_120px_110px_auto] dark:border-gray-800"
+            >
+              <UInput
+                v-model="step.title"
+                placeholder="Step title"
+                :aria-label="`Step ${index + 1} title`"
+              />
+              <USelect
+                v-model="step.priority"
+                :items="[
+                  { label: 'Low', value: 'low' },
+                  { label: 'Normal', value: 'normal' },
+                  { label: 'High', value: 'high' },
+                  { label: 'Urgent', value: 'urgent' },
+                ]"
+                class="w-full"
+                :aria-label="`Step ${index + 1} priority`"
+              />
+              <UInput
+                v-model.number="step.dueOffsetDays"
+                type="number"
+                placeholder="Offset days"
+                :aria-label="`Step ${index + 1} due offset days`"
+              />
+              <UButton
+                size="xs"
+                color="error"
+                variant="ghost"
+                icon="i-lucide-trash-2"
+                :aria-label="`Remove step ${index + 1}`"
+                :disabled="editTemplateForm.steps.length <= 1"
+                @click="removeChecklistStep(index)"
+              />
+            </div>
+          </div>
+          <p v-if="editTemplateError !== ''" class="text-sm text-red-600">
+            {{ editTemplateError }}
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="editTemplateOpen = false"
+          />
+          <UButton
+            label="Save checklist"
+            icon="i-lucide-save"
+            :loading="editTemplateSaving"
+            @click="saveChecklistEdit"
+          />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
