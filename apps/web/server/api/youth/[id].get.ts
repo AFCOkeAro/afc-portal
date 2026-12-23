@@ -22,6 +22,8 @@ const YOUTH_FIELDS = [
   'professional_status',
   'is_entrepreneur',
   'youth_leadership_role',
+  'mentor_person',
+  'poc_person',
   'secondary_class',
   'secondary_department',
   'candidate_status',
@@ -61,6 +63,8 @@ export interface YouthDetail extends YouthProfile {
   person_name: string | null
   person_is_minor: boolean | null
   branch_name: string | null
+  mentor_name: string | null
+  poc_name: string | null
   events: YouthProfileEvent[]
   previous_branches: Array<Record<string, unknown>>
   milestones: Array<Record<string, unknown>>
@@ -102,32 +106,52 @@ export default defineEventHandler(async (event): Promise<YouthDetail> => {
   )
 
   const personId = String(row.person)
-  const [names, personRows, trail, previous, milestones] = await Promise.all([
-    branchNames(event, scope),
-    listItems<Record<string, unknown>>(event, scope, 'people', {
-      filter: { id: { _eq: personId } },
-      fields: CELEBRATION_PERSON_FIELDS,
-      limit: 1,
+  const pairingIds = [row.mentor_person, row.poc_person].filter(
+    (value): value is string => typeof value === 'string' && value.length > 0,
+  )
+  const [names, personRows, trail, previous, milestones, pairingRows] = await Promise.all(
+    [
+      branchNames(event, scope),
+      listItems<Record<string, unknown>>(event, scope, 'people', {
+        filter: { id: { _eq: personId } },
+        fields: CELEBRATION_PERSON_FIELDS,
+        limit: 1,
+      }),
+      listItems<YouthProfileEvent>(event, scope, 'youth_profile_events', {
+        filter: { profile: { _eq: id } },
+        fields: EVENT_FIELDS,
+        sort: 'created_at',
+        limit: -1,
+      }),
+      listItems<Record<string, unknown>>(event, scope, 'person_previous_branches', {
+        filter: { person: { _eq: personId } },
+        fields: HISTORY_FIELDS,
+        sort: '-from_year',
+        limit: -1,
+      }),
+      listItems<Record<string, unknown>>(event, scope, 'person_milestones', {
+        filter: { person: { _eq: personId } },
+        fields: MILESTONE_FIELDS,
+        sort: '-milestone_year',
+        limit: -1,
+      }),
+      pairingIds.length > 0
+        ? listItems<Record<string, unknown>>(event, scope, 'people', {
+            filter: { id: { _in: pairingIds } },
+            fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+            limit: pairingIds.length,
+          }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    ],
+  )
+  const pairingNames = new Map(
+    pairingRows.data.map((person) => {
+      const full =
+        String(person.preferred_name ?? '').trim() ||
+        [person.first_name, person.last_name].filter(Boolean).join(' ').trim()
+      return [String(person.id), full || 'Unnamed'] as const
     }),
-    listItems<YouthProfileEvent>(event, scope, 'youth_profile_events', {
-      filter: { profile: { _eq: id } },
-      fields: EVENT_FIELDS,
-      sort: 'created_at',
-      limit: -1,
-    }),
-    listItems<Record<string, unknown>>(event, scope, 'person_previous_branches', {
-      filter: { person: { _eq: personId } },
-      fields: HISTORY_FIELDS,
-      sort: '-from_year',
-      limit: -1,
-    }),
-    listItems<Record<string, unknown>>(event, scope, 'person_milestones', {
-      filter: { person: { _eq: personId } },
-      fields: MILESTONE_FIELDS,
-      sort: '-milestone_year',
-      limit: -1,
-    }),
-  ])
+  )
 
   const person = personRows.data[0]
   const first =
@@ -142,6 +166,14 @@ export default defineEventHandler(async (event): Promise<YouthDetail> => {
     person_is_minor:
       typeof person?.is_minor === 'boolean' ? (person.is_minor as boolean) : null,
     branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
+    mentor_name:
+      typeof row.mentor_person === 'string'
+        ? (pairingNames.get(row.mentor_person) ?? null)
+        : null,
+    poc_name:
+      typeof row.poc_person === 'string'
+        ? (pairingNames.get(row.poc_person) ?? null)
+        : null,
     events: trail.data.map((item) => ({ ...item, id: String(item.id) })),
     previous_branches: stripHiddenMany(scope, 'person_previous_branches', previous.data),
     milestones: stripHiddenMany(scope, 'person_milestones', milestones.data),

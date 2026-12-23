@@ -1,4 +1,5 @@
 import { youthProfileFormSchema } from '@afc/shared'
+import { assertPairingPerson } from '../../utils/campus'
 import {
   createItem,
   findScopedItem,
@@ -62,6 +63,8 @@ export default defineEventHandler(async (event) => {
 
   const visibleZones = await scopeZoneIds(event, scope)
   requireZoneInScope(scope, form.zone, visibleZones)
+  await assertPairingPerson(event, scope, form.mentor_person, 'mentor_person')
+  await assertPairingPerson(event, scope, form.poc_person, 'poc_person')
 
   const now = new Date().toISOString()
   const created = await createItem<Record<string, unknown>>(
@@ -78,6 +81,8 @@ export default defineEventHandler(async (event) => {
       professional_status: form.professional_status ?? null,
       is_entrepreneur: form.is_entrepreneur ?? false,
       youth_leadership_role: form.youth_leadership_role ?? null,
+      mentor_person: form.mentor_person ?? null,
+      poc_person: form.poc_person ?? null,
       branch,
       zone: form.zone ?? null,
       status: form.status ?? 'active',

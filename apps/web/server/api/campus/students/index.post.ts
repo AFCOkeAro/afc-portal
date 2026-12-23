@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { assertPersonGuardian, campusStudentScopeFilter } from '../../../utils/campus'
+import {
+  assertPairingPerson,
+  assertPersonGuardian,
+  campusStudentScopeFilter,
+} from '../../../utils/campus'
 import { assertOfficerHomeBranch } from '../../../utils/youth-officers'
 import {
   createItem,
@@ -29,6 +33,8 @@ const studentFormSchema = z.object({
   admission_year: z.number().int().min(1900).max(2100).nullish(),
   graduation_year: z.number().int().min(1900).max(2100).nullish(),
   coordinator: z.string().uuid().nullish(),
+  mentor_person: z.string().uuid().nullish(),
+  poc_person: z.string().uuid().nullish(),
   home_officer: z.string().uuid().nullish(),
   afcf_handshake_status: z
     .enum(['not_contacted', 'contacted', 'connected', 'active', 'declined'])
@@ -107,6 +113,8 @@ export default defineEventHandler(async (event) => {
   // F2: enrol must not accept a bare minor person id — the linked person
   // must exist and carry a guardian when under 18 (same 400 as people POST).
   await assertPersonGuardian(event, scope, form.person)
+  await assertPairingPerson(event, scope, form.mentor_person, 'mentor_person')
+  await assertPairingPerson(event, scope, form.poc_person, 'poc_person')
   if (form.home_officer) {
     await assertOfficerHomeBranch(event, scope, form.home_officer, branch)
   }
@@ -124,6 +132,8 @@ export default defineEventHandler(async (event) => {
       admission_year: form.admission_year ?? null,
       graduation_year: form.graduation_year ?? null,
       coordinator: form.coordinator ?? null,
+      mentor_person: form.mentor_person ?? null,
+      poc_person: form.poc_person ?? null,
       home_officer: form.home_officer ?? null,
       afcf_handshake_status: form.afcf_handshake_status,
       afcf_handshake_date: form.afcf_handshake_date ?? null,

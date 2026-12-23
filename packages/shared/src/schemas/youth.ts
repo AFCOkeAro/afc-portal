@@ -74,6 +74,10 @@ export interface YouthProfile {
   professional_status: string | null
   is_entrepreneur: boolean
   youth_leadership_role: string | null
+  /** Mentor paired to this candidate (0267). */
+  mentor_person: string | null
+  /** Youth education POC paired to this candidate (0267). */
+  poc_person: string | null
   /** Secondary tracker (0179): current class/department for senior class. */
   secondary_class: string | null
   secondary_department: string | null
@@ -199,6 +203,8 @@ const youthProfileBaseSchema = z.object({
   professional_status: optionalText(255),
   is_entrepreneur: z.boolean().default(false),
   youth_leadership_role: optionalText(255),
+  mentor_person: z.string().uuid().nullish(),
+  poc_person: z.string().uuid().nullish(),
   secondary_class: z.enum(YOUTH_SECONDARY_CLASSES).nullish(),
   secondary_department: z.enum(YOUTH_SECONDARY_DEPARTMENTS).nullish(),
   candidate_status: z.enum(YOUTH_CANDIDATE_STATUSES).nullish(),

@@ -204,6 +204,13 @@ async function save(): Promise<void> {
       description="Keep campus students engaged: inter-campus games, fellowship activities and seasoned speakers on career, academics, scholarships, health and finances."
     >
       <template #actions>
+        <UButton
+          to="/youth/campus-fellowship"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-graduation-cap"
+          label="Campus Fellowship"
+        />
         <UButton icon="i-lucide-plus" label="Add session" @click="openCreate" />
       </template>
     </PageHeader>

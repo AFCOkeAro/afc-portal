@@ -192,6 +192,8 @@ export const campusStudentFormSchema = z.object({
   admission_year: z.number().int().min(1900).max(2100).nullish(),
   graduation_year: z.number().int().min(1900).max(2100).nullish(),
   coordinator: z.string().uuid().nullish(),
+  mentor_person: z.string().uuid().nullish(),
+  poc_person: z.string().uuid().nullish(),
   afcf_handshake_status: z.enum(AFCF_HANDSHAKE_STATUSES).default('not_contacted'),
   afcmf_linked: z.boolean().default(false),
   nysc_status: z.enum(NYSC_STATUSES).default('not_deployed'),

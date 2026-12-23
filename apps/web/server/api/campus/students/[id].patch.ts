@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   assertNyscTransition,
+  assertPairingPerson,
   CAMPUS_STUDENT_FIELDS,
   campusStudentScopeFilter,
   isLevelProgression,
@@ -31,6 +32,8 @@ const studentPatchSchema = z.object({
     .optional(),
   graduation_year: z.number().int().min(1900).max(2100).nullish(),
   coordinator: z.string().uuid().nullish(),
+  mentor_person: z.string().uuid().nullish(),
+  poc_person: z.string().uuid().nullish(),
   home_officer: z.string().uuid().nullish(),
   afcf_handshake_status: z
     .enum(['not_contacted', 'contacted', 'connected', 'active', 'declined'])
@@ -112,6 +115,13 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  if (form.mentor_person !== undefined && form.mentor_person !== null) {
+    await assertPairingPerson(event, scope, form.mentor_person, 'mentor_person')
+  }
+  if (form.poc_person !== undefined && form.poc_person !== null) {
+    await assertPairingPerson(event, scope, form.poc_person, 'poc_person')
+  }
+
   if (form.home_officer !== undefined && form.home_officer !== null) {
     await assertOfficerHomeBranch(
       event,
@@ -138,6 +148,8 @@ export default defineEventHandler(async (event) => {
     'level',
     'graduation_year',
     'coordinator',
+    'mentor_person',
+    'poc_person',
     'home_officer',
     'afcf_handshake_status',
     'afcf_handshake_date',
