@@ -5,6 +5,7 @@ import {
   requireOrganiserArea,
 } from '../../../../utils/organiser'
 import { throwValidation } from '../../../../utils/portal'
+import { resolveFinanceActorName } from '../../../../utils/finance-actors'
 
 /** POST /api/organiser/events/:id/income — record income (budget area). */
 export default defineEventHandler(async (event) => {
@@ -16,6 +17,13 @@ export default defineEventHandler(async (event) => {
   requireOrganiserArea(access.areas, 'budget', access.readOnly)
   const parsed = incomeFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
+  const transactionByName =
+    parsed.data.transaction_by_name ||
+    (await resolveFinanceActorName(
+      event,
+      access.context.userId,
+      access.context.session.session.user,
+    ))
   const created = await organiserFetch<{ data: Record<string, unknown> }>(
     event,
     '/items/event_income',
@@ -26,6 +34,7 @@ export default defineEventHandler(async (event) => {
           branch: access.branch,
           zone: access.zone,
           recordedBy: access.context.userId,
+          transactionByName,
         }),
         event: id,
       },

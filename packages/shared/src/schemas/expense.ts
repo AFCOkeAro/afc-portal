@@ -71,6 +71,7 @@ export const expenseFormSchema = z
     spent_on: dateSchema,
     receipt: uuidSchema.optional(),
     notes: optionalNote(),
+    transaction_by_name: optionalText(160),
   })
   .superRefine((form, ctx) => {
     if (form.category === 'other') {
@@ -93,13 +94,62 @@ export const expenseFormSchema = z
 export type ExpenseForm = z.infer<typeof expenseFormSchema>
 export type ExpenseFormInput = z.input<typeof expenseFormSchema>
 
+/** Editing an existing expense: move it to another group (category) and/or
+ *  correct the person credited with the transaction. */
+export const expenseEditSchema = z
+  .object({
+    category: z.string().trim().min(1).max(60).optional(),
+    category_other_label: optionalText(120),
+    transaction_by_name: z
+      .string()
+      .trim()
+      .max(160)
+      .nullable()
+      .optional()
+      .transform((value) => (value === '' ? null : value)),
+  })
+  .superRefine((form, ctx) => {
+    if (form.category === undefined) {
+      if (form.category_other_label !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['category_other_label'],
+          message: 'Choose an expense group first',
+        })
+      }
+      return
+    }
+    if (form.category === 'other') {
+      if (!form.category_other_label || form.category_other_label.trim() === '') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['category_other_label'],
+          message: 'Describe the expense when the category is Other',
+        })
+      }
+    } else if (form.category_other_label !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['category_other_label'],
+        message: 'Only Other expenses carry a description',
+      })
+    }
+  })
+
+export type ExpenseEdit = z.infer<typeof expenseEditSchema>
+
 /**
  * Row payload for `event_expenses`. Scope (branch/zone) and attribution
  * (recorded_by) are stamped by the route, never taken from the form.
  */
 export function toExpensePayload(
   form: ExpenseForm,
-  scope: { branch: string | null; zone: string | null; recordedBy: string },
+  scope: {
+    branch: string | null
+    zone: string | null
+    recordedBy: string
+    transactionByName?: string | null
+  },
 ): Record<string, unknown> {
   return {
     category: form.category,
@@ -111,6 +161,7 @@ export function toExpensePayload(
     spent_on: form.spent_on,
     receipt: form.receipt ?? null,
     notes: form.notes ?? null,
+    transaction_by_name: scope.transactionByName ?? form.transaction_by_name ?? null,
     branch: scope.branch,
     zone: scope.zone,
     recorded_by: scope.recordedBy,
@@ -164,6 +215,7 @@ export const incomeFormSchema = z
     received_on: dateSchema,
     reference: optionalText(120),
     notes: optionalNote(),
+    transaction_by_name: optionalText(160),
   })
   .superRefine((form, ctx) => {
     if (form.source === 'other') {
@@ -187,7 +239,12 @@ export type IncomeForm = z.infer<typeof incomeFormSchema>
 
 export function toIncomePayload(
   form: IncomeForm,
-  scope: { branch: string | null; zone: string | null; recordedBy: string },
+  scope: {
+    branch: string | null
+    zone: string | null
+    recordedBy: string
+    transactionByName?: string | null
+  },
 ): Record<string, unknown> {
   return {
     source: form.source,
@@ -197,6 +254,7 @@ export function toIncomePayload(
     received_on: form.received_on,
     reference: form.reference ?? null,
     notes: form.notes ?? null,
+    transaction_by_name: scope.transactionByName ?? form.transaction_by_name ?? null,
     branch: scope.branch,
     zone: scope.zone,
     recorded_by: scope.recordedBy,
@@ -234,13 +292,19 @@ export const settlementFormSchema = z.object({
   retired_on: dateSchema,
   reference: optionalText(120),
   notes: optionalNote(),
+  transaction_by_name: optionalText(160),
 })
 
 export type SettlementForm = z.infer<typeof settlementFormSchema>
 
 export function toSettlementPayload(
   form: SettlementForm,
-  scope: { branch: string | null; zone: string | null; recordedBy: string },
+  scope: {
+    branch: string | null
+    zone: string | null
+    recordedBy: string
+    transactionByName?: string | null
+  },
 ): Record<string, unknown> {
   return {
     retired_to: form.retired_to,
@@ -250,6 +314,7 @@ export function toSettlementPayload(
     retired_on: form.retired_on,
     reference: form.reference ?? null,
     notes: form.notes ?? null,
+    transaction_by_name: scope.transactionByName ?? form.transaction_by_name ?? null,
     branch: scope.branch,
     zone: scope.zone,
     recorded_by: scope.recordedBy,
@@ -277,13 +342,19 @@ export const allocationFormSchema = z.object({
   attachment_id: uuidSchema.nullable().optional(),
   reference: optionalText(120),
   notes: optionalNote(),
+  transaction_by_name: optionalText(160),
 })
 
 export type AllocationForm = z.infer<typeof allocationFormSchema>
 
 export function toAllocationPayload(
   form: AllocationForm,
-  scope: { branch: string | null; zone: string | null; recordedBy: string },
+  scope: {
+    branch: string | null
+    zone: string | null
+    recordedBy: string
+    transactionByName?: string | null
+  },
 ): Record<string, unknown> {
   return {
     holder_person: form.holder_person ?? null,
@@ -295,6 +366,7 @@ export function toAllocationPayload(
     allocated_on: form.allocated_on,
     reference: form.reference ?? null,
     notes: form.notes ?? null,
+    transaction_by_name: scope.transactionByName ?? form.transaction_by_name ?? null,
     branch: scope.branch,
     zone: scope.zone,
     recorded_by: scope.recordedBy,

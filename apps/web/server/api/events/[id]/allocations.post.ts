@@ -12,6 +12,7 @@ import {
   type PortalScope,
 } from '../../../utils/portal'
 import { collaboratorHasArea } from '../../../utils/event-access'
+import { resolveFinanceActorName } from '../../../utils/finance-actors'
 
 /** Finance gate + event scope denorm, mirroring income.post.ts. */
 async function financeEventScope(
@@ -72,6 +73,9 @@ export default defineEventHandler(async (event) => {
 
   try {
     const { scope, branch, zone } = await financeEventScope(event, id)
+    const transactionByName =
+      parsed.data.transaction_by_name ||
+      (await resolveFinanceActorName(event, scope.session.user.id, scope.session.user))
     const created = await createItem<Record<string, unknown>>(
       event,
       scope,
@@ -82,6 +86,7 @@ export default defineEventHandler(async (event) => {
           branch,
           zone,
           recordedBy: scope.session.user.id,
+          transactionByName,
         }),
       },
     )

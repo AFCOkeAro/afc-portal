@@ -40,10 +40,14 @@ export const monthSchema = dateSchema.refine(
 )
 
 /** Income is required and never negative; the regex already excludes `-`. */
-export const requiredMoneySchema = z
-  .string()
-  .trim()
-  .regex(/^\d+(\.\d{1,2})?$/, 'Expected a decimal amount with at most two places')
+export const requiredMoneySchema = z.preprocess(
+  (value) =>
+    typeof value === 'number' && Number.isFinite(value) ? String(value) : value,
+  z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,2})?$/, 'Expected a decimal amount with at most two places'),
+)
 
 /**
  * Treasurer capture. Intervention and Faith City are manual inputs that
