@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {
+  ATTENDANCE_SPECIAL_PROGRAMS,
+  ATTENDANCE_SPECIAL_PROGRAM_LABELS,
   ATTENDANCE_SERVICE_ROW_DEFS,
   CONFERENCE_ATTENDANCE_STATUSES,
   CONFERENCE_ATTENDANCE_STATUS_LABELS,
@@ -190,6 +192,10 @@ const canEditSheet = computed(
 )
 const serviceDate = ref(defaultDateFor(kind.value))
 const specialProgram = ref('wedding')
+const specialProgramOptions = ATTENDANCE_SPECIAL_PROGRAMS.map((value) => ({
+  value,
+  label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
+}))
 const specialNote = ref('')
 const bibleStudySubmitted = ref(false)
 const teachersConferenceSubmitted = ref(false)
@@ -871,14 +877,8 @@ function kindLabel(value: string): string {
 }
 function historyDetail(row: HistoryRow): string {
   if (row.kind === 'special') {
-    const labels: Record<string, string> = {
-      wedding: 'Wedding',
-      funeral: 'Funeral',
-      concert: 'Concert / Night of Music',
-      other: 'Other',
-    }
     const program = row.special_program
-      ? (labels[row.special_program] ?? row.special_program)
+      ? (ATTENDANCE_SPECIAL_PROGRAM_LABELS[row.special_program] ?? row.special_program)
       : 'Special program'
     return row.special_note ? `${program} — ${row.special_note}` : program
   }
@@ -1508,12 +1508,7 @@ watch(kind, async (next: SheetKind) => {
           <UFormField v-if="kind === 'special'" label="Program">
             <USelect
               v-model="specialProgram"
-              :items="[
-                { label: 'Wedding', value: 'wedding' },
-                { label: 'Funeral', value: 'funeral' },
-                { label: 'Concert / Night of Music', value: 'concert' },
-                { label: 'Other', value: 'other' },
-              ]"
+              :items="specialProgramOptions"
               class="w-48"
               aria-label="Special program type"
             />

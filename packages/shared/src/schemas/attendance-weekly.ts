@@ -32,10 +32,38 @@ export const CONFERENCE_ATTENDANCE_STATUS_LABELS: Record<string, string> = {
 
 export const ATTENDANCE_SPECIAL_PROGRAMS = [
   'wedding',
-  'funeral',
   'concert',
+  'youth_program',
+  'christmas_service',
+  'childrens_program',
+  'watch_night',
+  'new_year_service',
+  'funeral',
+  'retreat',
+  'rally',
   'other',
 ] as const
+
+export type AttendanceSpecialProgram = (typeof ATTENDANCE_SPECIAL_PROGRAMS)[number]
+
+export const ATTENDANCE_SPECIAL_PROGRAM_LABELS: Record<string, string> = {
+  wedding: 'Wedding',
+  concert: 'Music Night / Concert',
+  youth_program: 'Youth Program',
+  christmas_service: 'Christmas Service',
+  childrens_program: "Children's Program",
+  watch_night: 'Watch Night',
+  new_year_service: 'New Year Service',
+  funeral: 'Funeral',
+  retreat: 'Retreat',
+  rally: 'Rally',
+  other: 'Other',
+}
+
+export function attendanceSpecialProgramLabel(value: string | null | undefined): string {
+  if (!value) return 'Special Programme'
+  return ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value
+}
 
 /** Service rows on a weekly sheet (board Dec 2026). Prayer Room counts
  *  ride on the Sunday School session as prayer_0730/prayer_0830 rows. */

@@ -178,6 +178,7 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
         />
       </template>
     </PageHeader>
+    <slot name="tabs" />
 
     <UCard>
       <PageFilterBar v-model:scope="pageScope" class="mb-3" />
