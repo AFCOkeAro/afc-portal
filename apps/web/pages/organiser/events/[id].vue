@@ -108,6 +108,8 @@ interface OrgExpense {
   spent_on: string
   receipt?: string | null
   notes?: string | null
+  transaction_by_name?: string | null
+  recorded_by_name?: string | null
 }
 interface OrgIncome {
   id: string
@@ -118,6 +120,8 @@ interface OrgIncome {
   received_on: string
   reference?: string | null
   notes?: string | null
+  transaction_by_name?: string | null
+  recorded_by_name?: string | null
 }
 interface OrgFinance {
   budgets: OrgBudget[]
@@ -671,6 +675,7 @@ const expenseForm = ref({
   currency: 'NGN',
   spent_on: todayIso(),
   notes: '',
+  transaction_by_name: '',
 })
 function pickExpenseReceipt(event: Event): void {
   const input = event.target as HTMLInputElement
@@ -696,6 +701,7 @@ function openExpenseModal(): void {
     currency: 'NGN',
     spent_on: todayIso(),
     notes: '',
+    transaction_by_name: '',
   }
   clearExpenseReceipt()
   expenseError.value = ''
@@ -735,6 +741,7 @@ async function saveExpense(): Promise<void> {
       spent_on: expenseForm.value.spent_on,
       ...(receipt ? { receipt } : {}),
       notes: expenseForm.value.notes.trim() || undefined,
+      transaction_by_name: expenseForm.value.transaction_by_name.trim() || undefined,
     })
     showExpenseModal.value = false
     clearExpenseReceipt()
@@ -758,6 +765,7 @@ const incomeForm = ref({
   received_on: todayIso(),
   reference: '',
   notes: '',
+  transaction_by_name: '',
 })
 function openIncomeModal(): void {
   incomeForm.value = {
@@ -768,6 +776,7 @@ function openIncomeModal(): void {
     received_on: todayIso(),
     reference: '',
     notes: '',
+    transaction_by_name: '',
   }
   incomeError.value = ''
   showIncomeModal.value = true
@@ -790,6 +799,7 @@ async function saveIncome(): Promise<void> {
       received_on: incomeForm.value.received_on,
       reference: incomeForm.value.reference.trim() || undefined,
       notes: incomeForm.value.notes.trim() || undefined,
+      transaction_by_name: incomeForm.value.transaction_by_name.trim() || undefined,
     })
     showIncomeModal.value = false
     await refresh()
@@ -798,6 +808,57 @@ async function saveIncome(): Promise<void> {
       cause instanceof Error ? cause.message : 'Could not record the income'
   } finally {
     incomeSaving.value = false
+  }
+}
+
+const showExpenseEditModal = ref(false)
+const editingExpense = ref<OrgExpense | null>(null)
+const expenseEditForm = ref({
+  category: '',
+  category_other_label: '',
+  transaction_by_name: '',
+})
+const expenseEditSaving = ref(false)
+const expenseEditError = ref('')
+function openExpenseEdit(row: OrgExpense): void {
+  editingExpense.value = row
+  expenseEditForm.value = {
+    category: row.category,
+    category_other_label: row.category_other_label ?? '',
+    transaction_by_name: row.transaction_by_name || row.recorded_by_name || '',
+  }
+  expenseEditError.value = ''
+  showExpenseEditModal.value = true
+}
+async function saveExpenseEdit(): Promise<void> {
+  const row = editingExpense.value
+  if (!row) return
+  expenseEditError.value = ''
+  if (
+    expenseEditForm.value.category === '' ||
+    (expenseEditForm.value.category === 'other' &&
+      expenseEditForm.value.category_other_label.trim() === '')
+  ) {
+    expenseEditError.value = 'Choose an expense group and describe it when Other.'
+    return
+  }
+  expenseEditSaving.value = true
+  try {
+    await api.patch(`/api/organiser/events/${id}/expenses/${row.id}`, {
+      category: expenseEditForm.value.category,
+      ...(expenseEditForm.value.category === 'other'
+        ? { category_other_label: expenseEditForm.value.category_other_label.trim() }
+        : {}),
+      transaction_by_name: expenseEditForm.value.transaction_by_name.trim() || null,
+    })
+    showExpenseEditModal.value = false
+    editingExpense.value = null
+    await refresh()
+  } catch (cause) {
+    expenseEditError.value =
+      cause instanceof Error ? cause.message : 'Could not update the expense'
+  } finally {
+    expenseEditSaving.value = false
   }
 }
 
@@ -1567,6 +1628,7 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                     <tr class="text-xs uppercase tracking-wide text-gray-500">
                       <th class="px-2 py-1 font-medium">Date</th>
                       <th class="px-2 py-1 font-medium">Source</th>
+                      <th class="px-2 py-1 font-medium">Transaction by</th>
                       <th class="px-2 py-1 text-right font-medium">Amount</th>
                     </tr>
                   </thead>
@@ -1578,6 +1640,9 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                         <span v-if="row.source_other_label">
                           — {{ row.source_other_label }}</span
                         >
+                      </td>
+                      <td class="px-2 py-1.5 text-xs">
+                        {{ row.transaction_by_name || row.recorded_by_name || '—' }}
                       </td>
                       <td class="px-2 py-1.5 text-right tabular-nums">
                         {{ formatMoney(row.amount, row.currency) }}
@@ -1600,9 +1665,13 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                   <tr class="text-xs uppercase tracking-wide text-gray-500">
                     <th class="px-2 py-1 font-medium">Date</th>
                     <th class="px-2 py-1 font-medium">Category</th>
+                    <th class="px-2 py-1 font-medium">Transaction by</th>
                     <th class="px-2 py-1 font-medium">Notes</th>
                     <th class="px-2 py-1 font-medium">Receipt</th>
                     <th class="px-2 py-1 text-right font-medium">Amount</th>
+                    <th v-if="canWrite('budget')" class="px-2 py-1 font-medium">
+                      <span class="sr-only">Edit</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -1613,6 +1682,9 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                       <span v-if="row.category_other_label">
                         — {{ row.category_other_label }}</span
                       >
+                    </td>
+                    <td class="px-2 py-1.5 text-xs">
+                      {{ row.transaction_by_name || row.recorded_by_name || '—' }}
                     </td>
                     <td class="px-2 py-1.5 text-xs">{{ row.notes ?? '—' }}</td>
                     <td class="px-2 py-1.5">
@@ -1631,6 +1703,17 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
                     </td>
                     <td class="px-2 py-1.5 text-right tabular-nums">
                       {{ formatMoney(row.amount, row.currency) }}
+                    </td>
+                    <td v-if="canWrite('budget')" class="px-2 py-1.5 text-right">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-lucide-pencil"
+                        label="Edit"
+                        :aria-label="`Edit expense group and person for ${row.category}`"
+                        @click="openExpenseEdit(row)"
+                      />
                     </td>
                   </tr>
                 </tbody>
@@ -1951,9 +2034,8 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             <UFormField label="Amount">
               <UInput
                 v-model="expenseForm.amount"
-                type="number"
-                min="0"
-                step="0.01"
+                inputmode="decimal"
+                placeholder="0.00"
                 class="w-full"
               />
             </UFormField>
@@ -1966,6 +2048,17 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             </UFormField>
             <UFormField label="Spent on">
               <UInput v-model="expenseForm.spent_on" type="date" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Transaction by (person)"
+              hint="Leave blank to use your signed-in name."
+              class="sm:col-span-2"
+            >
+              <UInput
+                v-model="expenseForm.transaction_by_name"
+                placeholder="Who paid / did this transaction?"
+                class="w-full"
+              />
             </UFormField>
             <UFormField label="Receipt (optional)" class="sm:col-span-2">
               <input
@@ -2023,6 +2116,62 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
         </template>
       </UModal>
 
+      <!-- EDIT EXPENSE GROUP / PERSON MODAL -->
+      <UModal
+        v-model:open="showExpenseEditModal"
+        title="Edit expense group"
+        :dismissible="false"
+      >
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Expense group (category)">
+              <USelect
+                v-model="expenseEditForm.category"
+                :items="categoryOptions"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              v-if="expenseEditForm.category === 'other'"
+              label="Describe category"
+            >
+              <UInput v-model="expenseEditForm.category_other_label" class="w-full" />
+            </UFormField>
+            <UFormField label="Transaction by (person)" class="sm:col-span-2">
+              <UInput
+                v-model="expenseEditForm.transaction_by_name"
+                placeholder="Who paid / did this transaction?"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="expenseEditError"
+            class="mt-3"
+            color="error"
+            variant="subtle"
+            title="Could not update expense"
+            :description="expenseEditError"
+          />
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="Cancel"
+              @click="showExpenseEditModal = false"
+            />
+            <UButton
+              icon="i-lucide-save"
+              label="Save changes"
+              :loading="expenseEditSaving"
+              @click="saveExpenseEdit"
+            />
+          </div>
+        </template>
+      </UModal>
+
       <!-- INCOME MODAL -->
       <UModal v-model:open="showIncomeModal" title="Record income" :dismissible="false">
         <template #body>
@@ -2040,9 +2189,8 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             <UFormField label="Amount">
               <UInput
                 v-model="incomeForm.amount"
-                type="number"
-                min="0"
-                step="0.01"
+                inputmode="decimal"
+                placeholder="0.00"
                 class="w-full"
               />
             </UFormField>
@@ -2055,6 +2203,17 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
             </UFormField>
             <UFormField label="Received on">
               <UInput v-model="incomeForm.received_on" type="date" class="w-full" />
+            </UFormField>
+            <UFormField
+              label="Transaction by (person)"
+              hint="Leave blank to use your signed-in name."
+              class="sm:col-span-2"
+            >
+              <UInput
+                v-model="incomeForm.transaction_by_name"
+                placeholder="Who received this money?"
+                class="w-full"
+              />
             </UFormField>
             <UFormField label="Reference">
               <UInput v-model="incomeForm.reference" class="w-full" />

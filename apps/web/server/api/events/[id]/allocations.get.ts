@@ -1,4 +1,5 @@
 import type { EventAllocationRow } from '../../../../types/portal'
+import { attachFinanceActorNames } from '../../../utils/finance-actors'
 import {
   eventScopeFilter,
   findScopedItem,
@@ -27,6 +28,7 @@ const ALLOCATION_FIELDS = [
   'allocated_on',
   'reference',
   'notes',
+  'transaction_by_name',
   'recorded_by',
   'created_at',
 ]
@@ -73,6 +75,7 @@ export default defineEventHandler(async (event) => {
       'event_expenses',
       result.data as unknown as Record<string, unknown>[],
     ).map((row) => ({ ...row, id: String(row.id) }))
+    await attachFinanceActorNames(event, rows)
 
     return { data: rows }
   } catch (error) {

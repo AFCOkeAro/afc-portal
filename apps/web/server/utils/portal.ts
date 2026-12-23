@@ -718,8 +718,12 @@ export function throwStoreUnavailable(
 const SERVER_TOKEN_EVENT_REGISTERS = new Set([
   'event_budgets',
   'event_expenses',
+  'event_fund_allocations',
+  'event_income',
   'event_resources',
+  'event_settlements',
   'event_speakers',
+  'expense_categories',
 ])
 
 function storeTokenFor(event: H3Event, scope: PortalScope, collection: string): string {

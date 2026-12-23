@@ -5,6 +5,7 @@ import {
   organiserToken,
 } from '../../../utils/organiser'
 import { speakerDisplayNames } from '../../../utils/session-speakers'
+import { attachFinanceActorNames } from '../../../utils/finance-actors'
 
 /**
  * GET /api/organiser/events/:id — one assigned event with its allowed-area
@@ -220,7 +221,7 @@ export default defineEventHandler(async (event) => {
           query: {
             filter: { event: { _eq: id } },
             fields:
-              'id,event,category,category_other_label,amount,currency,funding_source,spent_on,allocation_id,receipt,notes,recorded_by,created_at',
+              'id,event,category,category_other_label,amount,currency,funding_source,spent_on,allocation_id,receipt,notes,transaction_by_name,recorded_by,created_at',
             sort: '-spent_on',
             limit: -1,
           },
@@ -233,7 +234,7 @@ export default defineEventHandler(async (event) => {
           query: {
             filter: { event: { _eq: id } },
             fields:
-              'id,event,source,source_other_label,amount,currency,received_on,reference,notes,recorded_by,created_at',
+              'id,event,source,source_other_label,amount,currency,received_on,reference,notes,transaction_by_name,recorded_by,created_at',
             sort: '-received_on',
             limit: -1,
           },
@@ -259,10 +260,22 @@ export default defineEventHandler(async (event) => {
       seen.add(key)
       return true
     })
+    const financeExpenses = (expenses.data ?? []).map((row) => ({
+      ...row,
+      id: String(row.id),
+    }))
+    const financeIncome = (income.data ?? []).map((row) => ({
+      ...row,
+      id: String(row.id),
+    }))
+    await Promise.all([
+      attachFinanceActorNames(event, financeExpenses),
+      attachFinanceActorNames(event, financeIncome),
+    ])
     finance = {
       budgets: latestBudgets.map((row) => ({ ...row, id: String(row.id) })),
-      expenses: (expenses.data ?? []).map((row) => ({ ...row, id: String(row.id) })),
-      income: (income.data ?? []).map((row) => ({ ...row, id: String(row.id) })),
+      expenses: financeExpenses,
+      income: financeIncome,
       categories: categories.data ?? [],
     }
   }

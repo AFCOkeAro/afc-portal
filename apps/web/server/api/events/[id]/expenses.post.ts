@@ -10,6 +10,7 @@ import {
   throwValidation,
 } from '../../../utils/portal'
 import { collaboratorHasArea } from '../../../utils/event-access'
+import { resolveFinanceActorName } from '../../../utils/finance-actors'
 
 /**
  * POST /api/events/:id/expenses — record spend against an event (AFC-801).
@@ -165,6 +166,9 @@ export default defineEventHandler(async (event) => {
       }
     }
 
+    const transactionByName =
+      parsed.data.transaction_by_name ||
+      (await resolveFinanceActorName(event, scope.session.user.id, scope.session.user))
     const created = await createItem<Record<string, unknown>>(
       event,
       scope,
@@ -174,6 +178,7 @@ export default defineEventHandler(async (event) => {
           branch,
           zone,
           recordedBy: scope.session.user.id,
+          transactionByName,
         }),
         event: id,
       },

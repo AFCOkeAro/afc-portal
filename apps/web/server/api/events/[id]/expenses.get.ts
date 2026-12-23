@@ -29,6 +29,7 @@ const EXPENSE_FIELDS = [
   'spent_on',
   'receipt',
   'notes',
+  'transaction_by_name',
   'recorded_by',
   'created_at',
 ]

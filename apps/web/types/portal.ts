@@ -394,6 +394,8 @@ export interface ExpenseRow {
   allocation_id?: string | null
   /** Resolved submitter display name (0169+); absent when unresolved. */
   recorded_by_name?: string | null
+  /** Person who did the transaction (0260); falls back to recorded_by_name. */
+  transaction_by_name?: string | null
   receipt: string | null
   notes?: string | null
   recorded_by: string | null
@@ -417,7 +419,9 @@ export interface EventAllocationRow {
   allocated_on: string
   reference?: string | null
   notes?: string | null
-  recorded_by: string | null
+  transaction_by_name?: string | null
+  recorded_by?: string | null
+  recorded_by_name?: string | null
   created_at: string
 }
 
@@ -434,7 +438,9 @@ export interface EventIncomeRow {
   received_on: string
   reference?: string | null
   notes?: string | null
+  transaction_by_name?: string | null
   recorded_by: string | null
+  recorded_by_name?: string | null
   created_at: string
 }
 
@@ -451,7 +457,9 @@ export interface EventSettlementRow {
   retired_on: string
   reference?: string | null
   notes?: string | null
+  transaction_by_name?: string | null
   recorded_by: string | null
+  recorded_by_name?: string | null
   created_at: string
 }
 
