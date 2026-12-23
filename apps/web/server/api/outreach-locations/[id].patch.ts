@@ -2,7 +2,9 @@ import { outreachLocationPatchSchema } from '@afc/shared'
 import {
   findScopedItem,
   getPortalScope,
+  listItems,
   requireCan,
+  resolveBranch,
   throwStoreUnavailable,
   throwValidation,
   updateItem,
@@ -33,12 +35,35 @@ export default defineEventHandler(async (event) => {
         data: { code: 'validation_error' },
       })
     }
+    let branchValue: string | null | undefined
+    let zoneValue: string | null | undefined
+    if (form.branch !== undefined) {
+      branchValue = resolveBranch(scope, form.branch)
+      if (branchValue) {
+        const parent = await listItems<{ zone: string | null }>(
+          event,
+          scope,
+          'branches',
+          {
+            filter: { id: { _eq: branchValue } },
+            fields: ['zone'],
+            limit: 1,
+          },
+        )
+        const raw = parent.data[0]?.zone
+        zoneValue = typeof raw === 'string' && raw.length > 0 ? raw : null
+      } else {
+        zoneValue = null
+      }
+    }
     const updated = await updateItem<Record<string, unknown>>(
       event,
       scope,
       'outreach_locations',
       id,
       {
+        ...(branchValue !== undefined ? { branch: branchValue } : {}),
+        ...(zoneValue !== undefined ? { zone: zoneValue } : {}),
         ...(form.name !== undefined ? { name: form.name } : {}),
         ...(form.category !== undefined ? { category: form.category } : {}),
         ...(form.address !== undefined ? { address: form.address ?? null } : {}),
@@ -52,6 +77,7 @@ export default defineEventHandler(async (event) => {
         ...(form.visiting_days !== undefined
           ? { visiting_days: form.visiting_days ?? null }
           : {}),
+        ...(form.status !== undefined ? { status: form.status } : {}),
         ...(form.notes !== undefined ? { notes: form.notes ?? null } : {}),
       },
     )

@@ -1,5 +1,9 @@
 import type { H3Event } from 'h3'
-import { OUTREACH_LOCATION_CATEGORIES, OUTREACH_LOCATION_OWNERSHIP } from '@afc/shared'
+import {
+  OUTREACH_LOCATION_CATEGORIES,
+  OUTREACH_LOCATION_CATEGORY_LABELS,
+  OUTREACH_LOCATION_OWNERSHIP,
+} from '@afc/shared'
 import {
   branchNames,
   can,
@@ -15,14 +19,8 @@ import {
   type PortalScope,
 } from './portal'
 
-export const OUTREACH_CATEGORY_LABELS: Record<string, string> = {
-  primary_school: 'Primary school',
-  secondary_school: 'Secondary school',
-  prison: 'Prison',
-  skills_centre: 'Skills centre',
-  hospital: 'Hospital',
-  other: 'Other',
-}
+export const OUTREACH_CATEGORY_LABELS: Record<string, string> =
+  OUTREACH_LOCATION_CATEGORY_LABELS
 
 export interface OutreachReportRow {
   id: string

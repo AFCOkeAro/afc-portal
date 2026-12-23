@@ -142,6 +142,40 @@ export async function collectFinanceSummary(
 
   const names = await branchNames(event, scope)
 
+  // Tithes & offering (source record `income`) is needed for the combined
+  // card: tithes + intervention + Faith City + savings + area project.
+  const recordIds = [
+    ...new Set(
+      result.data
+        .map((row) => (row.financial_record ? String(row.financial_record) : ''))
+        .filter((id) => id.length > 0),
+    ),
+  ]
+  const recordFields = visibleFields(scope, 'branch_financial_records', ['id', 'income'])
+  const incomeVisible = recordFields.includes('income')
+  const incomeByRecord = new Map<string, number>()
+  if (incomeVisible && recordIds.length > 0) {
+    const records = await listItems<{ id: string; income: unknown }>(
+      event,
+      scope,
+      'branch_financial_records',
+      {
+        filter: {
+          _and: [
+            { id: { _in: recordIds } },
+            ...(scope.isArea ? [] : [{ branch: { _in: scope.branchIds } }]),
+          ],
+        },
+        fields: ['id', 'income'],
+        limit: recordIds.length,
+      },
+    ).catch(() => ({ data: [] as Array<{ id: string; income: unknown }> }))
+    for (const record of records.data ?? []) {
+      const amount = toDecimal(record.income)
+      if (amount !== null) incomeByRecord.set(String(record.id), amount)
+    }
+  }
+
   let pending = 0
   let mfTotal = 0
   let interventionTotal = 0
@@ -149,6 +183,7 @@ export async function collectFinanceSummary(
   let remittanceTotal = 0
   let areaTotal = 0
   let savingsTotal = 0
+  let incomeTotal = 0
   const versions = new Set<string>()
 
   const lines: FinanceSummaryLine[] = result.data.map((row) => {
@@ -177,6 +212,9 @@ export async function collectFinanceSummary(
       remittanceTotal += total as number
       areaTotal += area ?? 0
       savingsTotal += savings ?? 0
+      if (incomeVisible) {
+        incomeTotal += incomeByRecord.get(String(record.financial_record ?? '')) ?? 0
+      }
     }
 
     return {
@@ -196,6 +234,8 @@ export async function collectFinanceSummary(
   const branchCount = new Set(lines.map((line) => line.branch)).size
 
   const periodLabel = typeof period === 'string' ? period : period.from + '..' + period.to
+  const combinedTotal =
+    incomeTotal + interventionTotal + faithCityTotal + savingsTotal + areaTotal
   return {
     period: periodLabel,
     amounts_visible: amountsVisible,
@@ -204,9 +244,11 @@ export async function collectFinanceSummary(
     mf_total: amountsVisible ? toMoney(mfTotal) : null,
     intervention_total: amountsVisible ? toMoney(interventionTotal) : null,
     faith_city_total: amountsVisible ? toMoney(faithCityTotal) : null,
+    income_total: amountsVisible && incomeVisible ? toMoney(incomeTotal) : null,
     remittance_total: amountsVisible ? toMoney(remittanceTotal) : null,
     area_retained_total: amountsVisible ? toMoney(areaTotal) : null,
     savings_retained_total: amountsVisible ? toMoney(savingsTotal) : null,
+    combined_total: amountsVisible && incomeVisible ? toMoney(combinedTotal) : null,
     versions: [...versions].sort(),
     lines,
   }

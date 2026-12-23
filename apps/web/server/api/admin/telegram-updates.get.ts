@@ -1,4 +1,6 @@
+import type { H3Event } from 'h3'
 import { directusFetch } from '../../utils/directus'
+import { directusAdminToken } from '../../utils/directus-admin'
 import { getPortalScope } from '../../utils/portal'
 import { telegramConfigFromRuntime } from '../../utils/telegram'
 import { telegramBotServerToken } from '../../utils/telegram-bot'
@@ -22,6 +24,75 @@ interface TelegramUpdate {
  * into their person profile. Returns chat ids + display names only, never
  * message text or tokens. Area/super admins only.
  */
+function portalNameFromRow(row: {
+  preferred_name?: string | null
+  first_name?: string | null
+  last_name?: string | null
+  email?: string | null
+}): string | null {
+  const preferred = String(row.preferred_name ?? '').trim()
+  const full =
+    `${String(row.first_name ?? '').trim()} ${String(row.last_name ?? '').trim()}`.trim()
+  return preferred || full || String(row.email ?? '').trim() || null
+}
+
+async function resolvePortalNames(
+  event: H3Event,
+  chatIds: string[],
+): Promise<Map<string, string>> {
+  const names = new Map<string, string>()
+  if (chatIds.length === 0) return names
+  const token = await directusAdminToken(event).catch(() => null)
+  if (!token) return names
+  const [people, users] = await Promise.all([
+    directusFetch<{
+      data: Array<{
+        preferred_name?: string | null
+        first_name?: string | null
+        last_name?: string | null
+        telegram_chat_id?: string | null
+      }>
+    }>(event, '/items/people', {
+      accessToken: token,
+      query: {
+        filter: { telegram_chat_id: { _in: chatIds } },
+        fields: 'preferred_name,first_name,last_name,telegram_chat_id',
+        limit: -1,
+      },
+    }).catch(() => ({ data: [] })),
+    directusFetch<{
+      data: Array<{
+        first_name?: string | null
+        last_name?: string | null
+        email?: string | null
+        telegram_chat_id?: string | null
+      }>
+    }>(event, '/users', {
+      accessToken: token,
+      query: {
+        filter: { telegram_chat_id: { _in: chatIds } },
+        fields: 'first_name,last_name,email,telegram_chat_id',
+        limit: -1,
+      },
+    }).catch(() => ({ data: [] })),
+  ])
+  for (const row of people.data ?? []) {
+    const chatId = String(row.telegram_chat_id ?? '').trim()
+    const name = portalNameFromRow(row)
+    if (chatId && name && !names.has(chatId)) names.set(chatId, name)
+  }
+  for (const row of users.data ?? []) {
+    const chatId = String(row.telegram_chat_id ?? '').trim()
+    const name = portalNameFromRow(row)
+    if (chatId && name && !names.has(chatId)) names.set(chatId, name)
+  }
+  return names
+}
+
+function chatListLabel(portalName: string | null, telegramName: string): string {
+  return portalName ? `${portalName} (${telegramName})` : telegramName
+}
+
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   if (!scope.isArea) {
@@ -54,15 +125,24 @@ export default defineEventHandler(async (event) => {
         },
       })
       if ((rows.data ?? []).length > 0) {
+        const chatIds = (rows.data ?? []).map((row) => String(row.chat_id))
+        const portalNames = await resolvePortalNames(event, chatIds)
         return {
-          data: (rows.data ?? []).map((row) => ({
-            chatId: String(row.chat_id),
-            label: row.label ?? 'Telegram chat',
-            username: row.username,
-            type: 'private',
-            lastCommand: row.last_command,
-            updatedAt: row.updated_at,
-          })),
+          data: (rows.data ?? []).map((row) => {
+            const chatId = String(row.chat_id)
+            const telegramName = row.label ?? 'Telegram chat'
+            const portalName = portalNames.get(chatId) ?? null
+            return {
+              chatId,
+              label: chatListLabel(portalName, telegramName),
+              portalName,
+              telegramName,
+              username: row.username,
+              type: 'private',
+              lastCommand: row.last_command,
+              updatedAt: row.updated_at,
+            }
+          }),
         }
       }
     }
@@ -96,7 +176,14 @@ export default defineEventHandler(async (event) => {
   }
   const chats = new Map<
     string,
-    { chatId: string; label: string; username: string | null; type: string }
+    {
+      chatId: string
+      label: string
+      portalName: string | null
+      telegramName: string
+      username: string | null
+      type: string
+    }
   >()
   for (const update of body.result ?? []) {
     const chat = update.message?.chat
@@ -111,9 +198,21 @@ export default defineEventHandler(async (event) => {
     chats.set(chatId, {
       chatId,
       label: name,
+      portalName: null,
+      telegramName: name,
       username: chat.username ?? null,
       type: chat.type ?? 'private',
     })
   }
-  return { data: [...chats.values()] }
+  const portalNames = await resolvePortalNames(event, [...chats.keys()])
+  return {
+    data: [...chats.values()].map((row) => {
+      const portalName = portalNames.get(row.chatId) ?? null
+      return {
+        ...row,
+        portalName,
+        label: chatListLabel(portalName, row.telegramName),
+      }
+    }),
+  }
 })

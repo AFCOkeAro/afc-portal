@@ -32,6 +32,8 @@ export interface DepartmentRow extends Department {
   branch_name: string | null
   parent_name: string | null
   leader_name: string | null
+  zone_leader_name: string | null
+  area_leader_name: string | null
   member_count: number
 }
 
@@ -220,13 +222,95 @@ export default defineEventHandler(async (event) => {
     // Fallback only; column leaders still hold.
   }
 
+  const names = await branchNames(event, scope)
+  const zoneNames = new Map<string, string>()
+  const zoneLeaders = new Map<string, string>()
+  const areaNames = new Map<string, string>()
+  const areaOverseers = new Map<string, string>()
+  const branchMeta = new Map<
+    string,
+    { zone: string | null; area: string | null; pastor: string | null }
+  >()
+  try {
+    const [branchRows, zoneRows, areaRows] = await Promise.all([
+      listItems<{
+        id: string | number
+        zone: string | null
+        area: string | null
+        pastor: string | null
+      }>(event, scope, 'branches', {
+        fields: ['id', 'zone', 'area', 'pastor'],
+        limit: -1,
+      }),
+      listItems<{ id: string | number; name: string; leader: string | null }>(
+        event,
+        scope,
+        'zones',
+        {
+          fields: ['id', 'name', 'leader'],
+          limit: -1,
+        },
+      ),
+      listItems<{ id: string | number; name: string; overseer: string | null }>(
+        event,
+        scope,
+        'areas',
+        {
+          fields: ['id', 'name', 'overseer'],
+          limit: -1,
+        },
+      ),
+    ])
+    for (const branch of branchRows.data) {
+      branchMeta.set(String(branch.id), {
+        zone: branch.zone ? String(branch.zone) : null,
+        area: branch.area ? String(branch.area) : null,
+        pastor: branch.pastor ? String(branch.pastor) : null,
+      })
+    }
+    for (const zone of zoneRows.data) {
+      zoneNames.set(String(zone.id), zone.name)
+      if (zone.leader) zoneLeaders.set(String(zone.id), String(zone.leader))
+    }
+    for (const area of areaRows.data) {
+      areaNames.set(String(area.id), area.name)
+      if (area.overseer) areaOverseers.set(String(area.id), String(area.overseer))
+    }
+  } catch {
+    // Names are labels only; ids still differentiate the level.
+  }
+
+  // Pastors double as leaders for Minister (and Pastor) units; fill the
+  // branch/zone/area pastor pointer when no explicit leader column is set.
+  const isPastorMinistry = (row: Record<string, unknown>): boolean =>
+    /^MINISTERS|^PASTORS/i.test(String(row.code ?? '')) ||
+    /^minister\b|^pastor\b/i.test(String(row.name ?? ''))
+  for (const row of result.data) {
+    const branchId = row.branch ? String(row.branch) : null
+    const meta = branchId ? branchMeta.get(branchId) : undefined
+    if (meta) {
+      if (!row.zone && meta.zone) row.zone = meta.zone
+      if (!row.area && meta.area) row.area = meta.area
+    }
+    if (!row.leader_person && isPastorMinistry(row)) {
+      if (meta?.pastor) {
+        row.leader_person = meta.pastor
+      } else if (row.zone && zoneLeaders.get(String(row.zone))) {
+        row.leader_person = zoneLeaders.get(String(row.zone))!
+      } else if (row.area && areaOverseers.get(String(row.area))) {
+        row.leader_person = areaOverseers.get(String(row.area))!
+      }
+    }
+  }
+
   const leaderIds = [
     ...new Set(
-      result.data
-        .map((row) => row.leader_person)
-        .filter(
-          (value): value is string => typeof value === 'string' && value.length > 0,
-        ),
+      [
+        ...result.data.map((row) => row.leader_person),
+        ...zoneLeaders.values(),
+        ...branchMeta.values().map((meta) => meta.pastor),
+        ...areaOverseers.values(),
+      ].filter((value): value is string => typeof value === 'string' && value.length > 0),
     ),
   ]
   const leaderNames = new Map<string, string>()
@@ -249,26 +333,6 @@ export default defineEventHandler(async (event) => {
         ),
       )
     }
-  }
-
-  const names = await branchNames(event, scope)
-  const zoneNames = new Map<string, string>()
-  const areaNames = new Map<string, string>()
-  try {
-    const [zoneRows, areaRows] = await Promise.all([
-      listItems<{ id: string | number; name: string }>(event, scope, 'zones', {
-        fields: ['id', 'name'],
-        limit: -1,
-      }),
-      listItems<{ id: string | number; name: string }>(event, scope, 'areas', {
-        fields: ['id', 'name'],
-        limit: -1,
-      }),
-    ])
-    for (const zone of zoneRows.data) zoneNames.set(String(zone.id), zone.name)
-    for (const area of areaRows.data) areaNames.set(String(area.id), area.name)
-  } catch {
-    // Names are labels only; ids still differentiate the level.
   }
   const parentIds = [
     ...new Set(
@@ -302,20 +366,31 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const rows: DepartmentRow[] = result.data.map((row) => ({
-    ...(row as unknown as Department),
-    id: String(row.id),
-    branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
-    zone_name: row.zone ? (zoneNames.get(String(row.zone)) ?? null) : null,
-    area_name: row.area ? (areaNames.get(String(row.area)) ?? null) : null,
-    parent_name: row.parent_department
-      ? (parentNames.get(String(row.parent_department)) ?? null)
-      : null,
-    leader_name: row.leader_person
-      ? (leaderNames.get(String(row.leader_person)) ?? null)
-      : null,
-    member_count: counts.get(String(row.id)) ?? 0,
-  }))
+  const rows: DepartmentRow[] = result.data.map((row) => {
+    const meta = row.branch ? branchMeta.get(String(row.branch)) : undefined
+    const zoneId = row.zone ? String(row.zone) : (meta?.zone ?? null)
+    const areaId = row.area ? String(row.area) : (meta?.area ?? null)
+    return {
+      ...(row as unknown as Department),
+      id: String(row.id),
+      branch_name: row.branch ? (names.get(String(row.branch)) ?? null) : null,
+      zone_name: zoneId ? (zoneNames.get(zoneId) ?? null) : null,
+      area_name: areaId ? (areaNames.get(areaId) ?? null) : null,
+      zone_leader_name: zoneId
+        ? (leaderNames.get(zoneLeaders.get(zoneId) ?? '') ?? null)
+        : null,
+      area_leader_name: areaId
+        ? (leaderNames.get(areaOverseers.get(areaId) ?? '') ?? null)
+        : null,
+      parent_name: row.parent_department
+        ? (parentNames.get(String(row.parent_department)) ?? null)
+        : null,
+      leader_name: row.leader_person
+        ? (leaderNames.get(String(row.leader_person)) ?? null)
+        : null,
+      member_count: counts.get(String(row.id)) ?? 0,
+    }
+  })
 
   return {
     data: rows,

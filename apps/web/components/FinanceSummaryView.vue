@@ -120,9 +120,18 @@ function formatMoney(value: string | null, isPending: boolean): string {
   if (value === null || value === undefined || value === '') {
     return isPending ? '—' : 'Restricted'
   }
-  const parsed = Number(value)
+  // API money strings carry thousands separators (board convention).
+  const parsed = Number(String(value).replace(/,/g, ''))
   if (!Number.isFinite(parsed)) return '—'
   return `₦${parsed.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function formatDelta(value: string | null): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const negative = value.startsWith('-') || value.startsWith('−')
+  const parsed = Number(value.replace(/[^0-9.]/g, ''))
+  if (!Number.isFinite(parsed)) return value
+  return `${negative ? '−' : '+'}${formatMoney(String(parsed), false)}`
 }
 
 const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = {
@@ -198,10 +207,10 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
       <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <StatCard
           label="Vs prior year"
-          :value="summary.compare?.delta_remittance ?? '—'"
+          :value="formatDelta(summary.compare?.delta_remittance ?? null)"
           :hint="
             summary.compare?.has_data
-              ? `${summary.compare.delta_pct ?? ''} · prior ${summary.compare.remittance_total ?? '—'}`
+              ? `${summary.compare.delta_pct ?? ''} · prior ${formatMoney(summary.compare.remittance_total, false)}`
               : 'No prior-year data'
           "
         />
@@ -215,6 +224,11 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
               ? `Prior year (${compareSide.period}): ${formatMoney(compareSide.remittance_total, false)}${compareSide.delta_remittance !== null ? ` · Δ ₦${Number(compareSide.delta_remittance).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''}`
               : undefined
           "
+        />
+        <StatCard
+          label="Tithes & offering + intervention + Faith City + savings + area project"
+          :value="formatMoney(summary.combined_total ?? null, summary.pending > 0)"
+          :hint="`Tithes & offering ${formatMoney(summary.income_total ?? null, summary.pending > 0)} · savings ${formatMoney(summary.savings_retained_total, summary.pending > 0)} · area project ${formatMoney(summary.area_retained_total, summary.pending > 0)}`"
         />
         <StatCard
           label="Formula versions"

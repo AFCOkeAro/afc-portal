@@ -27,7 +27,8 @@ const generatedAt = computed(() => {
   return iso ? new Date(iso).toLocaleString() : null
 })
 function displayName(account: LinkedTelegramAccount): string {
-  return account.person_name ?? account.user_name ?? 'Telegram chat'
+  const portal = account.person_name ?? account.user_name ?? 'Telegram chat'
+  return account.chat_label ? `${portal} (${account.chat_label})` : portal
 }
 </script>
 

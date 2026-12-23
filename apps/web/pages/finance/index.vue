@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import SectionHubTabs from '~/components/SectionHubTabs.vue'
-
 /**
  * Merged finance hub (board request Dec 2026): dashboard, summary, records
  * and returns on one tabbed page. Formulas stays its own page (board config,
@@ -17,6 +15,14 @@ const tab = ref<Tab>(
     ? (route.query.tab as Tab)
     : 'dashboard',
 )
+watch(
+  () => route.query.tab,
+  (value: unknown) => {
+    if (value === 'summary' || value === 'records' || value === 'returns') {
+      tab.value = value
+    }
+  },
+)
 const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   { id: 'dashboard', label: 'Dashboard', icon: 'i-lucide-layout-dashboard' },
   { id: 'summary', label: 'Summary', icon: 'i-lucide-table' },
@@ -31,8 +37,6 @@ const tabs: Array<{ id: Tab; label: string; icon: string }> = [
       title="Finance"
       description="Capture, monthly WECA summary, records and returns — one hub, board-ratified formula."
     />
-    <SectionHubTabs group="finance" active="/finance" />
-
     <div class="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Finance sections">
       <UButton
         v-for="t in tabs"

@@ -94,10 +94,14 @@ export interface FinanceSummary {
   mf_total: string | null
   intervention_total: string | null
   faith_city_total: string | null
+  /** Tithes and offering captured on the source records for this period. */
+  income_total?: string | null
   /** MF + intervention + Faith City; area/savings are retained, never remitted. */
   remittance_total: string | null
   area_retained_total: string | null
   savings_retained_total: string | null
+  /** Tithes & offering + intervention + Faith City + savings + area project. */
+  combined_total?: string | null
   versions: string[]
   lines: FinanceSummaryLine[]
 }

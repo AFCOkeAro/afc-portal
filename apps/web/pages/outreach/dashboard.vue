@@ -35,6 +35,34 @@ const composition = computed(() => [
   },
 ])
 
+interface AvsComparisonRow {
+  branch: string
+  branch_name: string
+  zone: string | null
+  actual_ministers: number
+  secretary_ministers: number
+  actual_teachers: number
+  secretary_teachers: number
+  actual_avs: number
+  secretary_avs: number
+  secretaries_total: number
+}
+interface AvsComparison {
+  branches: AvsComparisonRow[]
+  totals: Omit<AvsComparisonRow, 'branch' | 'branch_name' | 'zone'>
+  active_locations: number
+  total_locations: number
+}
+
+const { data: comparison } = await useAsyncData('outreach-dashboard-avs', async () => {
+  try {
+    const res = await api.get<{ data: AvsComparison }>('/api/reports/avs-dashboard')
+    return res.data
+  } catch {
+    return null
+  }
+})
+
 const { data: recentLocations } = await useAsyncData(
   'outreach-dashboard-recent',
   async () => {
@@ -83,6 +111,87 @@ const { data: recentLocations } = await useAsyncData(
         <h2 class="text-sm font-semibold">Outreach composition</h2>
       </template>
       <DonutChart :segments="composition" />
+    </UCard>
+
+    <UCard class="mt-4">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold">
+              Secretaries who are Ministers / Teachers / AVS vs branch totals
+            </h2>
+            <p class="text-xs text-gray-500">
+              Secretaries visiting active schools compared with the actual number of
+              qualified members in each branch.
+            </p>
+          </div>
+          <UButton
+            to="/avs?tab=quarterly"
+            size="xs"
+            variant="ghost"
+            label="Quarterly report"
+          />
+        </div>
+      </template>
+      <p v-if="!comparison" class="text-sm text-gray-500">
+        Could not load the branch comparison.
+      </p>
+      <div v-else class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+          <thead>
+            <tr
+              class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+            >
+              <th class="px-3 py-2 font-medium">Branch</th>
+              <th class="px-3 py-2 font-medium text-right">Secretaries</th>
+              <th class="px-3 py-2 font-medium text-right">Ministers (sec / actual)</th>
+              <th class="px-3 py-2 font-medium text-right">Teachers (sec / actual)</th>
+              <th class="px-3 py-2 font-medium text-right">AVS (sec / actual)</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+            <tr
+              v-for="row in comparison.branches"
+              :key="row.branch"
+              class="hover:bg-gray-50 dark:hover:bg-gray-900/60"
+            >
+              <td class="px-3 py-2 font-medium">{{ row.branch_name }}</td>
+              <td class="px-3 py-2 text-right tabular-nums">
+                {{ row.secretaries_total }}
+              </td>
+              <td class="px-3 py-2 text-right tabular-nums">
+                {{ row.secretary_ministers }} / {{ row.actual_ministers }}
+              </td>
+              <td class="px-3 py-2 text-right tabular-nums">
+                {{ row.secretary_teachers }} / {{ row.actual_teachers }}
+              </td>
+              <td class="px-3 py-2 text-right tabular-nums">
+                {{ row.secretary_avs }} / {{ row.actual_avs }}
+              </td>
+            </tr>
+          </tbody>
+          <tfoot class="border-t border-gray-200 dark:border-gray-800">
+            <tr class="font-semibold">
+              <td class="px-3 py-2">All branches</td>
+              <td class="px-3 py-2 text-right tabular-nums">
+                {{ comparison.totals.secretaries_total }}
+              </td>
+              <td class="px-3 py-2 text-right tabular-nums">
+                {{ comparison.totals.secretary_ministers }} /
+                {{ comparison.totals.actual_ministers }}
+              </td>
+              <td class="px-3 py-2 text-right tabular-nums">
+                {{ comparison.totals.secretary_teachers }} /
+                {{ comparison.totals.actual_teachers }}
+              </td>
+              <td class="px-3 py-2 text-right tabular-nums">
+                {{ comparison.totals.secretary_avs }} /
+                {{ comparison.totals.actual_avs }}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
     </UCard>
 
     <UCard class="mt-4">

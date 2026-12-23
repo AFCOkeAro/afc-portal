@@ -11,6 +11,7 @@ import {
   throwStoreUnavailable,
   throwValidation,
 } from '../../utils/portal'
+import { loadEffectiveTaskTemplates } from '../../utils/task-templates'
 import { officeZoneScope, writeOfficeAudit } from '../../utils/office'
 import {
   notifyTelegramPersonOrUser,
@@ -33,14 +34,17 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
 
-  const template = getTaskTemplate(form.template)
-  if (!template) {
+  const baseTemplate = getTaskTemplate(form.template)
+  if (!baseTemplate) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Unknown template',
       data: { code: 'validation_error', fields: { template: 'Unknown template' } },
     })
   }
+  // Edited checklist override (0272) wins over the built-in definition.
+  const effective = await loadEffectiveTaskTemplates(event, scope).catch(() => [])
+  const template = effective.find((entry) => entry.id === form.template) ?? baseTemplate
 
   // AFC-832: a template only attaches inside its own domain. A marriage
   // template linked to an event (or vice versa) fails closed here instead

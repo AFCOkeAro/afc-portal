@@ -4,7 +4,9 @@ import {
   createItem,
   findScopedItem,
   getPortalScope,
+  listItems,
   requireCan,
+  scopeFilter,
   throwValidation,
 } from '../../../utils/portal'
 
@@ -45,6 +47,34 @@ export default defineEventHandler(async (event) => {
       statusMessage: 'The period must match the financial record month.',
       data: { code: 'period_mismatch' },
     })
+  }
+
+  // Opening a return for a branch/period that already exists returns that
+  // row (idempotent "open") instead of colliding with UNIQUE(branch, period).
+  const existing = await listItems<Record<string, unknown>>(
+    event,
+    scope,
+    'weca_returns',
+    {
+      filter: {
+        _and: [
+          { branch: { _eq: record.branch } },
+          { period: { _eq: parsed.data.period } },
+          scopeFilter(scope),
+        ],
+      },
+      fields: ['id', 'branch', 'financial_record', 'period', 'computation_status'],
+      limit: 1,
+    },
+  ).catch(() => ({ data: [] as Record<string, unknown>[] }))
+  if (existing.data[0]) {
+    return {
+      data: {
+        ...existing.data[0],
+        id: String(existing.data[0].id),
+        existing: true,
+      },
+    }
   }
 
   const created = await createItem<Record<string, unknown>>(

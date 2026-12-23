@@ -106,6 +106,7 @@ export interface YouthProfileEvent {
 export const CELEBRATION_TYPES = [
   'birthday',
   'wedding_anniversary',
+  'new_birth',
   'academic_success',
   'admission',
   'graduation',

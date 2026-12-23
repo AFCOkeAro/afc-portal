@@ -104,14 +104,18 @@ const {
   { watch: [query, viewMode] },
 )
 
-interface DepartmentTreeItem {
+interface DepartmentTreeNode {
   row: DepartmentRow
-  depth: number
+  children: DepartmentTreeNode[]
+}
+const expandedTreeIds = ref<Record<string, boolean>>({})
+function toggleTreeNode(id: string): void {
+  expandedTreeIds.value = { ...expandedTreeIds.value, [id]: !expandedTreeIds.value[id] }
 }
 function departmentLevelRank(row: DepartmentRow): number {
   return row.branch ? 2 : row.zone ? 1 : 0
 }
-const treeRows = computed<DepartmentTreeItem[]>(() => {
+const treeRoots = computed<DepartmentTreeNode[]>(() => {
   const all = treeData.value ?? []
   if (all.length === 0) return []
   const byId = new Map(all.map((row) => [row.id, row]))
@@ -134,20 +138,81 @@ const treeRows = computed<DepartmentTreeItem[]>(() => {
   }
   const sortRows = (a: DepartmentRow, b: DepartmentRow) =>
     departmentLevelRank(a) - departmentLevelRank(b) || a.name.localeCompare(b.name)
-  roots.sort(sortRows)
-  for (const list of children.values()) list.sort(sortRows)
-  const out: DepartmentTreeItem[] = []
-  const visited = new Set<string>()
-  const walk = (row: DepartmentRow, depth: number): void => {
-    if (visited.has(row.id)) return
-    visited.add(row.id)
-    out.push({ row, depth })
-    for (const child of children.get(row.id) ?? []) walk(child, depth + 1)
+  const build = (row: DepartmentRow, seen: Set<string>): DepartmentTreeNode => {
+    seen.add(row.id)
+    const kids = (children.get(row.id) ?? [])
+      .filter((child) => !seen.has(child.id))
+      .sort(sortRows)
+      .map((child) => build(child, seen))
+    return { row, children: kids }
   }
-  for (const root of roots) walk(root, 0)
+  const seen = new Set<string>()
+  const out = roots.sort(sortRows).map((root) => build(root, seen))
   for (const row of all) {
-    if (!visited.has(row.id)) out.push({ row, depth: 0 })
+    if (!seen.has(row.id)) out.push(build(row, seen))
   }
+  return out
+})
+interface DepartmentTreeEntry {
+  kind: 'department' | 'zone'
+  key: string
+  depth: number
+  node?: DepartmentTreeNode
+  zoneLabel?: string
+  zoneLeader?: string | null
+  memberSum?: number
+}
+function subtreeMemberSum(node: DepartmentTreeNode): number {
+  return (
+    node.row.member_count +
+    node.children.reduce((total, child) => total + subtreeMemberSum(child), 0)
+  )
+}
+const visibleTreeRows = computed<DepartmentTreeEntry[]>(() => {
+  const out: DepartmentTreeEntry[] = []
+  const walk = (node: DepartmentTreeNode, depth: number): void => {
+    const hasChildren = node.children.length > 0
+    const expanded = expandedTreeIds.value[node.row.id] === true
+    out.push({
+      kind: 'department',
+      key: node.row.id,
+      depth,
+      node,
+      memberSum: hasChildren
+        ? node.children.reduce((total, child) => total + subtreeMemberSum(child), 0)
+        : node.row.member_count,
+    })
+    if (!hasChildren || !expanded) return
+    const zoneGroups = new Map<string, DepartmentTreeNode[]>()
+    const ungrouped: DepartmentTreeNode[] = []
+    for (const child of node.children) {
+      if (child.row.branch_name) {
+        const zoneLabel = child.row.zone_name || 'Unassigned zone'
+        const group = zoneGroups.get(zoneLabel) ?? []
+        group.push(child)
+        zoneGroups.set(zoneLabel, group)
+      } else {
+        ungrouped.push(child)
+      }
+    }
+    for (const [zoneLabel, group] of [...zoneGroups.entries()].sort((a, b) =>
+      a[0].localeCompare(b[0]),
+    )) {
+      const leader = group.find((entry) => entry.row.zone_leader_name)?.row
+        .zone_leader_name
+      out.push({
+        kind: 'zone',
+        key: `${node.row.id}:zone:${zoneLabel}`,
+        depth: depth + 1,
+        zoneLabel,
+        zoneLeader: leader ?? null,
+        memberSum: group.reduce((total, entry) => total + subtreeMemberSum(entry), 0),
+      })
+      for (const child of group) walk(child, depth + 2)
+    }
+    for (const child of ungrouped) walk(child, depth + 1)
+  }
+  for (const root of treeRoots.value) walk(root, 0)
   return out
 })
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit.value)))
@@ -801,7 +866,7 @@ const createBranchOptions = computed(() => [
       </div>
 
       <EmptyState
-        v-else-if="viewMode === 'table' ? rows.length === 0 : treeRows.length === 0"
+        v-else-if="viewMode === 'table' ? rows.length === 0 : treeRoots.length === 0"
         title="No departments match these filters"
         description="Clear a filter. Departments themselves are board-shaped data — membership is managed on the department page."
       />
@@ -813,58 +878,114 @@ const createBranchOptions = computed(() => [
         aria-label="Department hierarchy tree"
       >
         <p class="mb-2 text-xs text-gray-500 dark:text-gray-400">
-          Hierarchy tree — departments nested under their linked level above (Area → Zone
-          → Branch), with placement shown on each row.
+          Hierarchy tree — departments nested under their linked level above. Every
+          department starts collapsed; expand one to see its branch units grouped by zone
+          with zone leadership and member totals.
         </p>
         <ul class="space-y-1">
-          <li
-            v-for="item in treeRows"
-            :key="item.row.id"
-            role="treeitem"
-            :aria-level="item.depth + 1"
-            :aria-expanded="true"
-          >
-            <div
-              class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg py-1.5 pr-2 hover:bg-gray-50 dark:hover:bg-gray-900/60"
-              :style="{ paddingLeft: `${8 + item.depth * 24}px` }"
+          <template v-for="entry in visibleTreeRows" :key="entry.key">
+            <li
+              v-if="entry.kind === 'zone'"
+              role="treeitem"
+              :aria-level="entry.depth + 1"
+              class="rounded-lg bg-gray-50 dark:bg-gray-900/60"
             >
-              <UIcon
-                :name="
-                  item.depth > 0 ? 'i-lucide-corner-down-right' : 'i-lucide-building-2'
-                "
-                class="size-3.5 shrink-0 text-gray-400"
-              />
-              <NuxtLink
-                :to="`/departments/${item.row.id}`"
-                class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+              <div
+                class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 pr-2 text-xs"
+                :style="{ paddingLeft: `${8 + entry.depth * 24}px` }"
               >
-                {{ item.row.name }}
-              </NuxtLink>
-              <UBadge color="neutral" variant="subtle" size="xs" class="capitalize">
-                {{ item.row.department_type }}
-              </UBadge>
-              <span class="text-xs text-gray-500 dark:text-gray-400">
-                {{ departmentScopeLabel(item.row) }}
-              </span>
-              <span
-                v-if="item.row.leader_name"
-                class="text-xs text-gray-500 dark:text-gray-400"
+                <UIcon name="i-lucide-map" class="size-3.5 shrink-0 text-gray-400" />
+                <span
+                  class="font-semibold uppercase tracking-wide text-gray-600 dark:text-gray-300"
+                >
+                  Zone · {{ entry.zoneLabel }}
+                </span>
+                <span v-if="entry.zoneLeader" class="text-gray-500">
+                  · Zone leader: {{ entry.zoneLeader }}
+                </span>
+                <span class="text-gray-500">
+                  · {{ entry.memberSum }} member{{ entry.memberSum === 1 ? '' : 's' }}
+                </span>
+              </div>
+            </li>
+            <li
+              v-else-if="entry.node"
+              role="treeitem"
+              :aria-level="entry.depth + 1"
+              :aria-expanded="
+                entry.node.children.length > 0
+                  ? expandedTreeIds[entry.node.row.id] === true
+                  : undefined
+              "
+            >
+              <div
+                class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg py-1.5 pr-2 hover:bg-gray-50 dark:hover:bg-gray-900/60"
+                :style="{ paddingLeft: `${8 + entry.depth * 24}px` }"
               >
-                · Leader: {{ item.row.leader_name }}
-              </span>
-              <span class="text-xs text-gray-500 dark:text-gray-400">
-                · {{ item.row.member_count }} member{{
-                  item.row.member_count === 1 ? '' : 's'
-                }}
-              </span>
-              <span
-                v-if="item.row.status !== 'active'"
-                class="text-xs capitalize text-amber-600 dark:text-amber-400"
-              >
-                · {{ item.row.status }}
-              </span>
-            </div>
-          </li>
+                <button
+                  v-if="entry.node.children.length > 0"
+                  type="button"
+                  class="inline-flex size-5 shrink-0 items-center justify-center rounded text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-800"
+                  :aria-label="`${expandedTreeIds[entry.node.row.id] ? 'Collapse' : 'Expand'} ${entry.node.row.name}`"
+                  @click="toggleTreeNode(entry.node.row.id)"
+                >
+                  <UIcon
+                    :name="
+                      expandedTreeIds[entry.node.row.id]
+                        ? 'i-lucide-chevron-down'
+                        : 'i-lucide-chevron-right'
+                    "
+                    class="size-3.5"
+                  />
+                </button>
+                <span v-else class="inline-block size-5 shrink-0" aria-hidden="true" />
+                <UIcon
+                  :name="
+                    entry.depth > 0 ? 'i-lucide-corner-down-right' : 'i-lucide-building-2'
+                  "
+                  class="size-3.5 shrink-0 text-gray-400"
+                />
+                <NuxtLink
+                  :to="`/departments/${entry.node.row.id}`"
+                  class="font-medium text-gray-900 hover:text-primary-600 dark:text-white"
+                >
+                  {{ entry.node.row.name }}
+                </NuxtLink>
+                <UBadge color="neutral" variant="subtle" size="xs" class="capitalize">
+                  {{ entry.node.row.department_type }}
+                </UBadge>
+                <span class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ departmentScopeLabel(entry.node.row) }}
+                </span>
+                <span
+                  v-if="entry.node.row.leader_name"
+                  class="text-xs text-gray-500 dark:text-gray-400"
+                >
+                  · Leader: {{ entry.node.row.leader_name }}
+                </span>
+                <span class="text-xs text-gray-500 dark:text-gray-400">
+                  · {{ entry.node.row.member_count }} member{{
+                    entry.node.row.member_count === 1 ? '' : 's'
+                  }}
+                </span>
+                <span
+                  v-if="
+                    entry.node.children.length > 0 &&
+                    entry.memberSum !== entry.node.row.member_count
+                  "
+                  class="text-xs text-amber-600 dark:text-amber-400"
+                >
+                  · {{ entry.memberSum }} across branches
+                </span>
+                <span
+                  v-if="entry.node.row.status !== 'active'"
+                  class="text-xs capitalize text-amber-600 dark:text-amber-400"
+                >
+                  · {{ entry.node.row.status }}
+                </span>
+              </div>
+            </li>
+          </template>
         </ul>
       </div>
 
@@ -952,6 +1073,15 @@ const createBranchOptions = computed(() => [
                   class="block text-xs text-gray-500 dark:text-gray-400"
                 >
                   {{ departmentScopeLabel(department) }} leader
+                </span>
+                <span
+                  v-if="
+                    department.zone_leader_name &&
+                    department.zone_leader_name !== department.leader_name
+                  "
+                  class="block text-xs text-gray-400"
+                >
+                  Zone leader: {{ department.zone_leader_name }}
                 </span>
               </td>
               <td

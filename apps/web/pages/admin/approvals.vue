@@ -663,7 +663,42 @@ async function runAction(
         status: action === 'approve' ? 'approved' : 'rejected',
       })
     } else if (item.module === 'worker_claim') {
-      await api.post(`/api/workers/claims/${item.sourceId}/approve`, {})
+      if (action !== 'approve') {
+        await api.post(`/api/workers/claims/${item.sourceId}/reject`, {
+          reason: 'Rejected from Approval Flow',
+        })
+      } else {
+        const detail = await api.get<{
+          data: Record<string, unknown>
+          candidates: Array<{ id: string; display_name?: string; date_of_birth?: string }>
+          linked?: { id: string } | null
+          sheetMatch?: Record<string, unknown> | null
+        }>(`/api/workers/claims/${item.sourceId}`)
+        const claimPerson = detail.data?.person
+          ? String(detail.data.person)
+          : detail.linked?.id
+            ? String(detail.linked.id)
+            : ''
+        if (claimPerson || detail.sheetMatch) {
+          await api.post(`/api/workers/claims/${item.sourceId}/approve`, {
+            ...(claimPerson ? { person_id: claimPerson } : {}),
+          })
+        } else {
+          const candidates = detail.candidates ?? []
+          if (candidates.length === 1 && candidates[0]) {
+            await api.post(`/api/workers/claims/${item.sourceId}/approve`, {
+              person_id: candidates[0].id,
+            })
+          } else {
+            claimMatchTarget.value = item
+            claimMatchCandidates.value = candidates
+            claimMatchPerson.value = ''
+            claimMatchError.value = ''
+            claimMatchOpen.value = true
+            return
+          }
+        }
+      }
     } else if (item.module === 'funeral') {
       await api.post(`/api/funerals/${item.sourceId}/approve`, {})
     } else if (item.module === 'event_resource') {
@@ -690,6 +725,39 @@ async function runAction(
     )
   } finally {
     actingKey.value = ''
+  }
+}
+
+const claimMatchOpen = ref(false)
+const claimMatchTarget = ref<ApprovalFlowItem | null>(null)
+const claimMatchCandidates = ref<
+  Array<{ id: string; display_name?: string; date_of_birth?: string }>
+>([])
+const claimMatchPerson = ref('')
+const claimMatchError = ref('')
+const claimMatchSaving = ref(false)
+
+async function submitClaimMatch(): Promise<void> {
+  const target = claimMatchTarget.value
+  if (!target) return
+  if (!claimMatchPerson.value) {
+    claimMatchError.value = 'Pick the matching worker record before approving.'
+    return
+  }
+  claimMatchSaving.value = true
+  claimMatchError.value = ''
+  try {
+    await api.post(`/api/workers/claims/${target.sourceId}/approve`, {
+      person_id: claimMatchPerson.value,
+    })
+    notice.value = `Approval recorded for “${target.title}”.`
+    claimMatchOpen.value = false
+    claimMatchTarget.value = null
+    await loadAll()
+  } catch (cause) {
+    claimMatchError.value = errorMessage(cause, 'Could not approve that worker claim')
+  } finally {
+    claimMatchSaving.value = false
   }
 }
 
@@ -1073,6 +1141,76 @@ onMounted(() => {
         />
       </template>
     </template>
+
+    <UModal
+      v-model:open="claimMatchOpen"
+      title="Match worker record"
+      :description="
+        claimMatchTarget
+          ? `Pick the church register record for ${claimMatchTarget.title} before approving.`
+          : 'Pick the matching worker record.'
+      "
+      :dismissible="false"
+    >
+      <template #body>
+        <p
+          v-if="claimMatchCandidates.length === 0"
+          class="text-sm text-gray-600 dark:text-gray-300"
+        >
+          No exact candidate matched this claim. Open the worker claims register to
+          compare identity details, then approve there.
+        </p>
+        <ul v-else class="space-y-2">
+          <li
+            v-for="candidate in claimMatchCandidates"
+            :key="candidate.id"
+            class="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+          >
+            <input
+              v-model="claimMatchPerson"
+              type="radio"
+              name="claim-match-person"
+              :value="candidate.id"
+            />
+            <span class="font-medium">{{ candidate.display_name || candidate.id }}</span>
+            <span v-if="candidate.date_of_birth" class="text-xs text-gray-500">
+              · {{ candidate.date_of_birth }}
+            </span>
+          </li>
+        </ul>
+        <UAlert
+          v-if="claimMatchError"
+          class="mt-3"
+          color="error"
+          variant="subtle"
+          :description="claimMatchError"
+        />
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="Cancel"
+            @click="claimMatchOpen = false"
+          />
+          <UButton
+            v-if="claimMatchTarget"
+            color="neutral"
+            variant="outline"
+            label="Open worker claims"
+            :to="claimMatchTarget.link"
+          />
+          <UButton
+            color="success"
+            label="Approve selected match"
+            :disabled="claimMatchCandidates.length === 0"
+            :loading="claimMatchSaving"
+            @click="submitClaimMatch"
+          />
+        </div>
+      </template>
+    </UModal>
 
     <UModal
       v-model:open="claimRejectOpen"

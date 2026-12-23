@@ -2,7 +2,9 @@
 import {
   COLLECTIONS,
   OUTREACH_LOCATION_CATEGORIES,
+  OUTREACH_LOCATION_CATEGORY_LABELS,
   OUTREACH_LOCATION_OWNERSHIP,
+  OUTREACH_VISITING_DAYS,
 } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 
@@ -34,6 +36,7 @@ const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 const TABS = [
   { id: 'locations', label: 'Outreach List', icon: 'i-lucide-list-plus' },
   { id: 'secretaries', label: 'Secretaries', icon: 'i-lucide-clipboard-list' },
+  { id: 'quarterly', label: 'Quarterly Report', icon: 'i-lucide-file-text' },
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
@@ -51,6 +54,7 @@ function goTab(next: TabId): void {
 interface OutreachLocation {
   id: string
   branch: string | null
+  branch_name?: string | null
   name: string
   category: string
   address: string | null
@@ -58,7 +62,9 @@ interface OutreachLocation {
   contact_name: string | null
   contact_phone: string | null
   visiting_days: string | null
+  status?: string
   notes: string | null
+  created_at?: string | null
 }
 
 interface SecretaryAssignment {
@@ -79,23 +85,30 @@ interface SecretaryRow {
 }
 
 const canManage = computed(() => permissions.can(COLLECTIONS.outreachLocations, 'create'))
+const canUpdateLocation = computed(() =>
+  permissions.can(COLLECTIONS.outreachLocations, 'update'),
+)
+const canDeleteLocation = computed(() =>
+  permissions.can(COLLECTIONS.outreachLocations, 'delete'),
+)
 
-const CATEGORY_LABELS: Record<string, string> = {
-  primary_school: 'Primary school',
-  secondary_school: 'Secondary school',
-  prison: 'Prison',
-  skills_centre: 'Skills centre',
-  hospital: 'Hospital',
-  other: 'Other',
-}
+const CATEGORY_LABELS: Record<string, string> = OUTREACH_LOCATION_CATEGORY_LABELS
 
 const categoryFilter = ref('all')
+const statusFilter = ref('all')
+const statusFilterItems = [
+  { label: 'All statuses', value: 'all' },
+  { label: 'Active', value: 'active' },
+  { label: 'Inactive', value: 'inactive' },
+]
 const locations = ref<OutreachLocation[]>([])
 const locationsPending = ref(false)
 const locationsError = ref('')
 const openLocation = ref<string | null>(null)
 const assignments = ref<Record<string, SecretaryAssignment[]>>({})
-const newLocation = ref({
+const showLocationModal = ref(false)
+const editingLocationId = ref<string | null>(null)
+const locationForm = ref({
   branch: '',
   name: '',
   category: 'primary_school',
@@ -103,10 +116,65 @@ const newLocation = ref({
   ownership: 'private',
   contact_name: '',
   contact_phone: '',
-  visiting_days: '',
+  visiting_days: [] as string[],
+  notes: '',
+  status: 'active',
 })
 const locationSaving = ref(false)
 const locationError = ref('')
+
+function parseVisitingDays(value: string | null | undefined): string[] {
+  if (!value) return []
+  const raw = String(value)
+  return OUTREACH_VISITING_DAYS.filter((day) => {
+    const prefix = day.slice(0, 3)
+    const re = new RegExp(`\\b${prefix}[a-z]*\\b`, 'i')
+    return raw.split(',').some((part) => re.test(part.trim()))
+  })
+}
+
+function toggleVisitDay(day: string): void {
+  const current = locationForm.value.visiting_days
+  locationForm.value.visiting_days = current.includes(day)
+    ? current.filter((entry: string) => entry !== day)
+    : [...current, day]
+}
+
+function openCreateLocation(): void {
+  editingLocationId.value = null
+  locationForm.value = {
+    branch: '',
+    name: '',
+    category: 'primary_school',
+    address: '',
+    ownership: 'private',
+    contact_name: '',
+    contact_phone: '',
+    visiting_days: [],
+    notes: '',
+    status: 'active',
+  }
+  locationError.value = ''
+  showLocationModal.value = true
+}
+
+function openEditLocation(row: OutreachLocation): void {
+  editingLocationId.value = row.id
+  locationForm.value = {
+    branch: row.branch ?? '',
+    name: row.name,
+    category: row.category,
+    address: row.address ?? '',
+    ownership: row.ownership,
+    contact_name: row.contact_name ?? '',
+    contact_phone: row.contact_phone ?? '',
+    visiting_days: parseVisitingDays(row.visiting_days),
+    notes: row.notes ?? '',
+    status: row.status ?? 'active',
+  }
+  locationError.value = ''
+  showLocationModal.value = true
+}
 const assignPerson = ref<Record<string, string>>({})
 const assignSaving = ref(false)
 const assignError = ref('')
@@ -172,8 +240,11 @@ async function loadLocations(): Promise<void> {
   locationsPending.value = true
   locationsError.value = ''
   try {
+    const query: Record<string, string> = {}
+    if (categoryFilter.value !== 'all') query.category = categoryFilter.value
+    if (statusFilter.value !== 'all') query.status = statusFilter.value
     const res = await api.get<{ data: OutreachLocation[] }>('/api/outreach-locations', {
-      query: categoryFilter.value === 'all' ? {} : { category: categoryFilter.value },
+      query,
     })
     locations.value = res.data ?? []
   } catch (cause) {
@@ -197,11 +268,6 @@ async function loadSecretaryTable(): Promise<void> {
   }
 }
 
-async function toggleLocation(id: string): Promise<void> {
-  openLocation.value = openLocation.value === id ? null : id
-  if (openLocation.value === id && !assignments.value[id]) await loadAssignments(id)
-}
-
 async function loadAssignments(id: string): Promise<void> {
   try {
     const res = await api.get<{ data: { secretaries: SecretaryAssignment[] } }>(
@@ -214,48 +280,73 @@ async function loadAssignments(id: string): Promise<void> {
   }
 }
 
-async function createLocation(): Promise<void> {
-  if (newLocation.value.name.trim() === '') {
+async function saveLocation(): Promise<void> {
+  if (locationForm.value.name.trim() === '') {
     locationError.value = 'Name the location.'
     return
   }
   locationSaving.value = true
   locationError.value = ''
+  const form = locationForm.value
+  const payload = {
+    ...(form.branch === '' ? { branch: null } : { branch: form.branch }),
+    name: form.name.trim(),
+    category: form.category,
+    address: form.address.trim() === '' ? null : form.address.trim(),
+    ownership: form.ownership,
+    contact_name: form.contact_name.trim() === '' ? null : form.contact_name.trim(),
+    contact_phone: form.contact_phone.trim() === '' ? null : form.contact_phone.trim(),
+    visiting_days: form.visiting_days.length > 0 ? form.visiting_days.join(', ') : null,
+    notes: form.notes.trim() === '' ? null : form.notes.trim(),
+    status: form.status,
+  }
   try {
-    await api.post('/api/outreach-locations', {
-      ...(newLocation.value.branch === '' ? {} : { branch: newLocation.value.branch }),
-      name: newLocation.value.name.trim(),
-      category: newLocation.value.category,
-      ...(newLocation.value.address.trim() === ''
-        ? {}
-        : { address: newLocation.value.address.trim() }),
-      ownership: newLocation.value.ownership,
-      ...(newLocation.value.contact_name.trim() === ''
-        ? {}
-        : { contact_name: newLocation.value.contact_name.trim() }),
-      ...(newLocation.value.contact_phone.trim() === ''
-        ? {}
-        : { contact_phone: newLocation.value.contact_phone.trim() }),
-      ...(newLocation.value.visiting_days.trim() === ''
-        ? {}
-        : { visiting_days: newLocation.value.visiting_days.trim() }),
-    })
-    newLocation.value = {
-      branch: '',
-      name: '',
-      category: 'primary_school',
-      address: '',
-      ownership: 'private',
-      contact_name: '',
-      contact_phone: '',
-      visiting_days: '',
+    if (editingLocationId.value) {
+      await api.patch(`/api/outreach-locations/${editingLocationId.value}`, payload)
+    } else {
+      // Create accepts the same shape; branch omitted/nullable is handled server-side.
+      await api.post('/api/outreach-locations', payload)
     }
+    showLocationModal.value = false
+    editingLocationId.value = null
     await loadLocations()
   } catch (cause) {
     locationError.value =
-      (cause as { message?: string }).message ?? 'Could not add the location'
+      (cause as { message?: string }).message ?? 'Could not save the location'
   } finally {
     locationSaving.value = false
+  }
+}
+
+async function toggleLocationStatus(row: OutreachLocation): Promise<void> {
+  locationsError.value = ''
+  try {
+    await api.patch(`/api/outreach-locations/${row.id}`, {
+      status: (row.status ?? 'active') === 'active' ? 'inactive' : 'active',
+    })
+    await loadLocations()
+  } catch (cause) {
+    locationsError.value =
+      (cause as { message?: string }).message ?? 'Could not update the location status'
+  }
+}
+
+async function deleteLocation(row: OutreachLocation): Promise<void> {
+  if (
+    typeof window !== 'undefined' &&
+    !window.confirm(`Delete “${row.name}”? Its secretary assignments are removed too.`)
+  ) {
+    return
+  }
+  locationsError.value = ''
+  try {
+    await api.remove(`/api/outreach-locations/${row.id}`)
+    if (openLocation.value === row.id) openLocation.value = null
+    await loadLocations()
+    await loadSecretaryTable()
+  } catch (cause) {
+    locationsError.value =
+      (cause as { message?: string }).message ?? 'Could not delete the location'
   }
 }
 
@@ -339,12 +430,135 @@ function secretaryNames(id: string): string {
   return rows.map((row: SecretaryAssignment) => row.name ?? 'Unknown').join(', ')
 }
 
+/* ---- AVS quarterly report ---- */
+interface AvsQuarterlyReport {
+  period: string
+  period_label: string
+  scope_key: string
+  metrics: {
+    new_schools_centres: number
+    minister_count: number
+    new_secretaries: number
+    sunday_school_teachers: number
+    secretaries_avs_members: number
+    active_secretaries: number
+    schools_with_secretaries: number
+  }
+  new_schools: Array<{
+    id: string
+    name: string
+    category_label: string
+    branch_name: string | null
+    created_at: string | null
+  }>
+  new_secretary_names: string[]
+  avs_secretary_names: string[]
+  schools_with_secretaries: Array<{
+    id: string
+    name: string
+    category_label: string
+    branch_name: string | null
+    contact_name: string | null
+    contact_phone: string | null
+    visiting_days: string | null
+    secretary_names: string[]
+  }>
+  challenges: string
+  victory_testimony: string
+  saved_at: string | null
+}
+
+const nowDate = new Date()
+const quarterYear = ref(String(nowDate.getFullYear()))
+const quarterNumber = ref(String(Math.floor(nowDate.getUTCMonth() / 3) + 1))
+const quarterBranch = ref('')
+const quarterYearOptions = computed(() => {
+  const current = new Date().getFullYear()
+  return [0, 1, 2, 3].map((offset) => {
+    const year = String(current - offset)
+    return { label: year, value: year }
+  })
+})
+const quarterNumberOptions = [
+  { label: 'Q1 (Jan–Mar)', value: '1' },
+  { label: 'Q2 (Apr–Jun)', value: '2' },
+  { label: 'Q3 (Jul–Sep)', value: '3' },
+  { label: 'Q4 (Oct–Dec)', value: '4' },
+]
+const quarterBranchOptions = computed(() => [
+  { label: 'All branches (area-wide)', value: '' },
+  ...branchOptions.value,
+])
+const quarterPeriod = computed(() => `${quarterYear.value}-Q${quarterNumber.value}`)
+const quarterly = ref<AvsQuarterlyReport | null>(null)
+const quarterlyPending = ref(false)
+const quarterlyError = ref('')
+const quarterlySaving = ref(false)
+const quarterlyDone = ref('')
+const quarterlyForm = ref({ challenges: '', victory_testimony: '' })
+
+async function loadQuarterly(): Promise<void> {
+  quarterlyPending.value = true
+  quarterlyError.value = ''
+  quarterlyDone.value = ''
+  try {
+    const res = await api.get<{ data: AvsQuarterlyReport }>(
+      '/api/reports/avs-quarterly',
+      {
+        query: {
+          quarter: quarterPeriod.value,
+          ...(quarterBranch.value ? { branch: quarterBranch.value } : {}),
+        },
+      },
+    )
+    quarterly.value = res.data
+    quarterlyForm.value = {
+      challenges: res.data.challenges ?? '',
+      victory_testimony: res.data.victory_testimony ?? '',
+    }
+  } catch (cause) {
+    quarterlyError.value =
+      (cause as { message?: string }).message ?? 'Could not build the quarterly report'
+  } finally {
+    quarterlyPending.value = false
+  }
+}
+
+async function saveQuarterly(): Promise<void> {
+  quarterlySaving.value = true
+  quarterlyError.value = ''
+  quarterlyDone.value = ''
+  try {
+    await api.post('/api/reports/avs-quarterly', {
+      quarter: quarterPeriod.value,
+      ...(quarterBranch.value ? { branch: quarterBranch.value } : {}),
+      challenges: quarterlyForm.value.challenges,
+      victory_testimony: quarterlyForm.value.victory_testimony,
+    })
+    quarterlyDone.value = 'Quarterly report narrative saved.'
+    await loadQuarterly()
+  } catch (cause) {
+    quarterlyError.value =
+      (cause as { message?: string }).message ?? 'Could not save the quarterly report'
+  } finally {
+    quarterlySaving.value = false
+  }
+}
+
 onMounted(() => {
   void loadLocations()
   void loadSecretaryTable()
+  if (tab.value === 'quarterly') void loadQuarterly()
 })
 
-watch(categoryFilter, () => {
+watch([quarterYear, quarterNumber, quarterBranch], () => {
+  if (tab.value === 'quarterly') void loadQuarterly()
+})
+watch(tab, (value: TabId) => {
+  if (value === 'quarterly' && !quarterly.value) void loadQuarterly()
+})
+
+watch([categoryFilter, statusFilter], () => {
   void loadLocations()
 })
 
@@ -417,160 +631,278 @@ watch(secretaryLocationId, (id: string) => {
 
     <!-- OUTREACH LIST: the visited-locations register (not /visitors). -->
     <section v-if="tab === 'locations'" aria-label="Outreach List" class="mt-4">
-      <div class="flex flex-wrap items-end gap-2">
-        <UFormField label="Category" class="w-52">
-          <USelect v-model="categoryFilter" :items="categoryItems" class="w-full" />
-        </UFormField>
-      </div>
-      <p v-if="locationsPending" class="mt-3 text-sm text-gray-500">Loading locations…</p>
-      <p v-else-if="locationsError !== ''" class="mt-3 text-sm text-red-600">
-        {{ locationsError }}
-      </p>
-      <div v-else-if="locations.length === 0" class="mt-3">
-        <UCard>
+      <UCard>
+        <div class="flex flex-wrap items-end gap-2">
+          <UFormField label="Category" class="w-56">
+            <USelect v-model="categoryFilter" :items="categoryItems" class="w-full" />
+          </UFormField>
+          <UFormField label="Status" class="w-40">
+            <USelect
+              v-model="statusFilter"
+              :items="statusFilterItems"
+              class="w-full"
+              aria-label="Filter by status"
+            />
+          </UFormField>
+          <UButton
+            v-if="canManage"
+            class="ml-auto"
+            label="Add location"
+            icon="i-lucide-plus"
+            @click="openCreateLocation"
+          />
+        </div>
+
+        <p v-if="locationsPending" class="mt-4 text-sm text-gray-500">
+          Loading locations…
+        </p>
+        <p v-else-if="locationsError !== ''" class="mt-4 text-sm text-red-600">
+          {{ locationsError }}
+        </p>
+        <div v-else-if="locations.length === 0" class="mt-4">
           <EmptyState
-            title="No outreach locations yet"
+            title="No outreach locations match these filters"
             description="Add the first mission field — a school, prison, skills centre or hospital."
           />
-        </UCard>
-      </div>
-      <div v-else class="mt-3 space-y-3">
-        <UCard v-for="location in locations" :key="location.id">
-          <template #header>
-            <button
-              type="button"
-              class="flex w-full items-center gap-2 text-left"
-              @click="toggleLocation(location.id)"
-            >
-              <span class="font-semibold">{{ location.name }}</span>
-              <UBadge color="neutral" variant="subtle">{{
-                categoryLabel(location.category)
-              }}</UBadge>
-              <UBadge color="neutral" variant="subtle">
-                {{ location.ownership === 'public' ? 'Government' : 'Private' }}
-              </UBadge>
-              <UIcon
-                :name="
-                  openLocation === location.id
-                    ? 'i-lucide-chevron-up'
-                    : 'i-lucide-chevron-down'
-                "
-                class="ml-auto size-4 text-gray-400"
+        </div>
+        <div v-else class="mt-4 overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
+            <thead>
+              <tr
+                class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+              >
+                <th class="px-3 py-2 font-medium">Location</th>
+                <th class="px-3 py-2 font-medium">Category</th>
+                <th class="px-3 py-2 font-medium">Type</th>
+                <th class="px-3 py-2 font-medium">Branch</th>
+                <th class="px-3 py-2 font-medium">Contact</th>
+                <th class="px-3 py-2 font-medium">Visiting days</th>
+                <th class="px-3 py-2 font-medium">Status</th>
+                <th class="px-3 py-2 font-medium">
+                  <span class="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr
+                v-for="location in locations"
+                :key="location.id"
+                class="align-top hover:bg-gray-50 dark:hover:bg-gray-900/60"
+              >
+                <td class="px-3 py-3">
+                  <p class="font-medium text-gray-900 dark:text-white">
+                    {{ location.name }}
+                  </p>
+                  <p v-if="location.address" class="text-xs text-gray-500">
+                    {{ location.address }}
+                  </p>
+                  <p class="text-xs text-gray-500">
+                    Secretaries: {{ secretaryNames(location.id) }}
+                  </p>
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ categoryLabel(location.category) }}
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ location.ownership === 'public' ? 'Government' : 'Private' }}
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ location.branch_name || 'Area-wide' }}
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  <span>{{ location.contact_name || '—' }}</span>
+                  <span v-if="location.contact_phone" class="block text-xs text-gray-500">
+                    {{ location.contact_phone }}
+                  </span>
+                </td>
+                <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
+                  {{ location.visiting_days || '—' }}
+                </td>
+                <td class="px-3 py-3">
+                  <UBadge
+                    :color="
+                      (location.status ?? 'active') === 'active' ? 'success' : 'neutral'
+                    "
+                    variant="subtle"
+                  >
+                    {{ location.status ?? 'active' }}
+                  </UBadge>
+                </td>
+                <td class="px-3 py-3">
+                  <div class="flex flex-wrap justify-end gap-1">
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-lucide-clipboard-list"
+                      label="Secretaries"
+                      @click="manageSecretaries(location.id)"
+                    />
+                    <UButton
+                      v-if="canUpdateLocation"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-pencil"
+                      :aria-label="`Edit ${location.name}`"
+                      @click="openEditLocation(location)"
+                    />
+                    <UButton
+                      v-if="canUpdateLocation"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      :icon="
+                        (location.status ?? 'active') === 'active'
+                          ? 'i-lucide-toggle-right'
+                          : 'i-lucide-toggle-left'
+                      "
+                      :aria-label="`Set ${location.name} ${
+                        (location.status ?? 'active') === 'active' ? 'inactive' : 'active'
+                      }`"
+                      @click="toggleLocationStatus(location)"
+                    />
+                    <UButton
+                      v-if="canDeleteLocation"
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      icon="i-lucide-trash-2"
+                      :aria-label="`Delete ${location.name}`"
+                      @click="deleteLocation(location)"
+                    />
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </UCard>
+
+      <UModal
+        v-model:open="showLocationModal"
+        :title="editingLocationId ? 'Edit location' : 'Add a location'"
+        :dismissible="false"
+      >
+        <template #body>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Name" class="sm:col-span-2" required>
+              <UInput
+                v-model="locationForm.name"
+                placeholder="e.g. St Mary Primary School"
+                class="w-full"
               />
-            </button>
-          </template>
-          <div v-if="openLocation === location.id" class="text-sm">
-            <p v-if="location.address" class="text-gray-600">{{ location.address }}</p>
-            <p v-if="location.contact_name || location.contact_phone" class="mt-1">
-              Contact: {{ location.contact_name ?? '—' }}
-              <span v-if="location.contact_phone">· {{ location.contact_phone }}</span>
-            </p>
-            <p v-if="location.visiting_days" class="mt-1 text-gray-600">
-              Visiting days: {{ location.visiting_days }}
-            </p>
-            <p class="mt-2 text-gray-600">
-              Secretaries: {{ secretaryNames(location.id) }}
-            </p>
+            </UFormField>
+            <UFormField label="Category">
+              <USelect
+                v-model="locationForm.category"
+                :items="
+                  OUTREACH_LOCATION_CATEGORIES.map((category: string) => ({
+                    label: categoryLabel(category),
+                    value: category,
+                  }))
+                "
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Type">
+              <USelect
+                v-model="locationForm.ownership"
+                :items="
+                  OUTREACH_LOCATION_OWNERSHIP.map((ownership: string) => ({
+                    label: ownership === 'public' ? 'Government (public)' : 'Private',
+                    value: ownership,
+                  }))
+                "
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Branch">
+              <USelect
+                v-model="locationForm.branch"
+                :items="branchOptions"
+                placeholder="Area-wide"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Status">
+              <USelect
+                v-model="locationForm.status"
+                :items="[
+                  { label: 'Active', value: 'active' },
+                  { label: 'Inactive', value: 'inactive' },
+                ]"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Visiting days" class="sm:col-span-2">
+              <div class="flex flex-wrap gap-1.5" role="group" aria-label="Visiting days">
+                <UButton
+                  v-for="day in OUTREACH_VISITING_DAYS"
+                  :key="day"
+                  size="xs"
+                  :color="
+                    locationForm.visiting_days.includes(day) ? 'primary' : 'neutral'
+                  "
+                  :variant="
+                    locationForm.visiting_days.includes(day) ? 'solid' : 'outline'
+                  "
+                  :label="day"
+                  :aria-pressed="locationForm.visiting_days.includes(day)"
+                  @click="toggleVisitDay(day)"
+                />
+              </div>
+            </UFormField>
+            <UFormField label="Contact name">
+              <UInput
+                v-model="locationForm.contact_name"
+                placeholder="e.g. Mrs Ade"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Contact phone">
+              <PhoneInput
+                v-model="locationForm.contact_phone"
+                name="contact_phone"
+                placeholder="803 123 4567"
+              />
+            </UFormField>
+            <UFormField label="Address" class="sm:col-span-2">
+              <UInput
+                v-model="locationForm.address"
+                placeholder="Street address"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Notes" class="sm:col-span-2">
+              <UTextarea v-model="locationForm.notes" :rows="2" class="w-full" />
+            </UFormField>
+          </div>
+          <p v-if="locationError !== ''" class="mt-2 text-sm text-red-600">
+            {{ locationError }}
+          </p>
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2">
             <UButton
-              class="mt-2"
-              size="sm"
               color="neutral"
-              variant="outline"
-              icon="i-lucide-clipboard-list"
-              label="Manage secretaries"
-              @click="manageSecretaries(location.id)"
+              variant="ghost"
+              label="Cancel"
+              @click="showLocationModal = false"
+            />
+            <UButton
+              :label="editingLocationId ? 'Save changes' : 'Add location'"
+              icon="i-lucide-save"
+              :loading="locationSaving"
+              @click="saveLocation"
             />
           </div>
-        </UCard>
-      </div>
-      <UCard v-if="canManage" class="mt-4">
-        <template #header>
-          <h3 class="font-semibold">Add a location</h3>
         </template>
-        <div class="grid gap-2 sm:grid-cols-2">
-          <UFormField label="Name" class="sm:col-span-2">
-            <UInput
-              v-model="newLocation.name"
-              placeholder="e.g. St Mary Primary School"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Category">
-            <USelect
-              v-model="newLocation.category"
-              :items="
-                OUTREACH_LOCATION_CATEGORIES.map((category: string) => ({
-                  label: categoryLabel(category),
-                  value: category,
-                }))
-              "
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Type">
-            <USelect
-              v-model="newLocation.ownership"
-              :items="
-                OUTREACH_LOCATION_OWNERSHIP.map((ownership: string) => ({
-                  label: ownership === 'public' ? 'Government (public)' : 'Private',
-                  value: ownership,
-                }))
-              "
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Branch">
-            <USelect
-              v-model="newLocation.branch"
-              :items="branchOptions"
-              placeholder="Area-wide"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Visiting days">
-            <UInput
-              v-model="newLocation.visiting_days"
-              placeholder="e.g. Tuesdays and Thursdays"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Contact name">
-            <UInput
-              v-model="newLocation.contact_name"
-              placeholder="e.g. Mrs Ade"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="Contact phone">
-            <PhoneInput
-              v-model="newLocation.contact_phone"
-              name="contact_phone"
-              placeholder="803 123 4567"
-            />
-          </UFormField>
-          <UFormField label="Address" class="sm:col-span-2">
-            <UInput
-              v-model="newLocation.address"
-              placeholder="Street address"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-        <UButton
-          class="mt-3"
-          label="Add location"
-          icon="i-lucide-plus"
-          :loading="locationSaving"
-          @click="createLocation"
-        />
-        <p v-if="locationError !== ''" class="mt-2 text-sm text-red-600">
-          {{ locationError }}
-        </p>
-      </UCard>
+      </UModal>
     </section>
 
     <!-- SECRETARIES: AVS secretary table (AFC-913, not the departments register). -->
-    <section v-else aria-label="Secretaries" class="mt-4">
+    <section v-else-if="tab === 'secretaries'" aria-label="Secretaries" class="mt-4">
       <UCard>
         <template #header>
           <h3 class="font-semibold">Secretaries</h3>
@@ -709,6 +1041,249 @@ watch(secretaryLocationId, (id: string) => {
         </div>
       </UCard>
       <p v-if="assignError !== ''" class="mt-3 text-sm text-red-600">{{ assignError }}</p>
+    </section>
+
+    <section
+      v-else-if="tab === 'quarterly'"
+      aria-label="AVS quarterly report"
+      class="mt-4"
+    >
+      <UCard class="mb-4">
+        <div class="flex flex-wrap items-end gap-3">
+          <UFormField label="Year">
+            <USelect
+              v-model="quarterYear"
+              :items="quarterYearOptions"
+              class="w-28"
+              aria-label="Report year"
+            />
+          </UFormField>
+          <UFormField label="Quarter">
+            <USelect
+              v-model="quarterNumber"
+              :items="quarterNumberOptions"
+              class="w-44"
+              aria-label="Report quarter"
+            />
+          </UFormField>
+          <UFormField label="Branch">
+            <USelect
+              v-model="quarterBranch"
+              :items="quarterBranchOptions"
+              class="w-64"
+              aria-label="Report branch"
+            />
+          </UFormField>
+          <UBadge color="info" variant="subtle" class="mb-1">
+            {{ quarterPeriod }}
+          </UBadge>
+        </div>
+      </UCard>
+
+      <p v-if="quarterlyPending" class="text-sm text-gray-500">
+        Building the quarterly report…
+      </p>
+      <UAlert
+        v-else-if="quarterlyError"
+        color="error"
+        variant="subtle"
+        title="Could not load the quarterly report"
+        :description="quarterlyError"
+      />
+      <template v-else-if="quarterly">
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <ScoreCard
+            label="New schools / centres"
+            :value="String(quarterly.metrics.new_schools_centres)"
+            accent="blue"
+          />
+          <ScoreCard
+            label="Ministers"
+            :value="String(quarterly.metrics.minister_count)"
+            accent="green"
+          />
+          <ScoreCard
+            label="New secretaries"
+            :value="String(quarterly.metrics.new_secretaries)"
+            accent="violet"
+          />
+          <ScoreCard
+            label="Sunday School teachers"
+            :value="String(quarterly.metrics.sunday_school_teachers)"
+            accent="teal"
+          />
+          <ScoreCard
+            label="Secretaries (AVS members)"
+            :value="String(quarterly.metrics.secretaries_avs_members)"
+            accent="amber"
+          />
+          <ScoreCard
+            label="Active secretaries"
+            :value="String(quarterly.metrics.active_secretaries)"
+            accent="rose"
+          />
+          <ScoreCard
+            label="Schools/vocationals with secretaries"
+            :value="String(quarterly.metrics.schools_with_secretaries)"
+            accent="blue"
+          />
+        </div>
+
+        <div class="mt-4 grid gap-4 lg:grid-cols-2">
+          <UCard>
+            <template #header>
+              <h3 class="font-semibold">New schools &amp; centres</h3>
+            </template>
+            <p v-if="quarterly.new_schools.length === 0" class="text-sm text-gray-500">
+              No new schools or centres were opened this quarter.
+            </p>
+            <ul v-else class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+              <li
+                v-for="school in quarterly.new_schools"
+                :key="school.id"
+                class="flex flex-wrap items-center justify-between gap-2 py-2"
+              >
+                <span class="font-medium">{{ school.name }}</span>
+                <span class="text-xs text-gray-500">
+                  {{ school.category_label }}
+                  <template v-if="school.branch_name">
+                    · {{ school.branch_name }}</template
+                  >
+                </span>
+              </li>
+            </ul>
+          </UCard>
+          <UCard>
+            <template #header>
+              <h3 class="font-semibold">Secretaries</h3>
+            </template>
+            <div class="space-y-3 text-sm">
+              <div>
+                <p class="text-xs uppercase tracking-wide text-gray-500">
+                  New this quarter ({{ quarterly.new_secretary_names.length }})
+                </p>
+                <p class="mt-1 text-gray-700 dark:text-gray-300">
+                  {{
+                    quarterly.new_secretary_names.length > 0
+                      ? quarterly.new_secretary_names.join(', ')
+                      : 'None'
+                  }}
+                </p>
+              </div>
+              <div>
+                <p class="text-xs uppercase tracking-wide text-gray-500">
+                  Active secretaries who are AVS members ({{
+                    quarterly.avs_secretary_names.length
+                  }})
+                </p>
+                <p class="mt-1 text-gray-700 dark:text-gray-300">
+                  {{
+                    quarterly.avs_secretary_names.length > 0
+                      ? quarterly.avs_secretary_names.join(', ')
+                      : 'None'
+                  }}
+                </p>
+              </div>
+            </div>
+          </UCard>
+        </div>
+
+        <UCard class="mt-4">
+          <template #header>
+            <h3 class="font-semibold">
+              Schools &amp; vocationals with secretaries ({{
+                quarterly.schools_with_secretaries.length
+              }})
+            </h3>
+          </template>
+          <p
+            v-if="quarterly.schools_with_secretaries.length === 0"
+            class="text-sm text-gray-500"
+          >
+            No schools or vocationals have assigned secretaries yet.
+          </p>
+          <div v-else class="overflow-x-auto">
+            <table
+              class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800"
+            >
+              <thead>
+                <tr
+                  class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                >
+                  <th class="px-3 py-2 font-medium">School / vocational</th>
+                  <th class="px-3 py-2 font-medium">Category</th>
+                  <th class="px-3 py-2 font-medium">Branch</th>
+                  <th class="px-3 py-2 font-medium">School contact</th>
+                  <th class="px-3 py-2 font-medium">Visiting days</th>
+                  <th class="px-3 py-2 font-medium">Secretaries</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="school in quarterly.schools_with_secretaries" :key="school.id">
+                  <td class="px-3 py-2 font-medium">{{ school.name }}</td>
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ school.category_label }}
+                  </td>
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ school.branch_name || 'Area-wide' }}
+                  </td>
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ school.contact_name || '—' }}
+                    <span v-if="school.contact_phone" class="block text-xs text-gray-500">
+                      {{ school.contact_phone }}
+                    </span>
+                  </td>
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ school.visiting_days || '—' }}
+                  </td>
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ school.secretary_names.join(', ') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </UCard>
+
+        <UCard class="mt-4">
+          <template #header>
+            <h3 class="font-semibold">Challenges &amp; victory experience / testimony</h3>
+          </template>
+          <div class="grid gap-3 lg:grid-cols-2">
+            <UFormField label="Challenges">
+              <UTextarea
+                v-model="quarterlyForm.challenges"
+                :rows="4"
+                class="w-full"
+                placeholder="Challenges faced this quarter…"
+              />
+            </UFormField>
+            <UFormField label="Victory experience / testimony">
+              <UTextarea
+                v-model="quarterlyForm.victory_testimony"
+                :rows="4"
+                class="w-full"
+                placeholder="Victories, experiences and testimonies…"
+              />
+            </UFormField>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <UButton
+              label="Save quarterly narrative"
+              icon="i-lucide-save"
+              :loading="quarterlySaving"
+              :disabled="!canUpdateLocation"
+              @click="saveQuarterly"
+            />
+            <span v-if="quarterlyDone" class="text-sm text-green-700">
+              {{ quarterlyDone }}
+            </span>
+            <span v-if="quarterly.saved_at" class="text-xs text-gray-500">
+              Last saved {{ new Date(quarterly.saved_at).toLocaleString() }}
+            </span>
+          </div>
+        </UCard>
+      </template>
     </section>
   </div>
 </template>

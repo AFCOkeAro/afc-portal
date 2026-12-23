@@ -8,6 +8,7 @@ import {
   throwValidation,
   updateItem,
 } from '../../utils/portal'
+import { syncPastorMinistryLeader } from '../../utils/ministry-leader-sync'
 
 /** PATCH /api/areas/:id — assign or clear the Area Overseer (and acting flag). */
 export default defineEventHandler(async (event) => {
@@ -59,6 +60,15 @@ export default defineEventHandler(async (event) => {
       id,
       patch,
     )
+    if (form.overseer !== undefined) {
+      await syncPastorMinistryLeader(
+        event,
+        scope,
+        'area',
+        id,
+        (updated.overseer as string | null) ?? null,
+      ).catch(() => {})
+    }
     return {
       data: {
         id,
