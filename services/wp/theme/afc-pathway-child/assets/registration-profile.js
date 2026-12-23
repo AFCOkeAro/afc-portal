@@ -44,7 +44,8 @@
     var t = profileToken || ''
     profileToken = ''
     try {
-      if (profileWidget && window.turnstile && window.turnstile.reset) window.turnstile.reset(profileWidget)
+      if (profileWidget && window.turnstile && window.turnstile.reset)
+        window.turnstile.reset(profileWidget)
     } catch (e) {}
     return t
   }
@@ -54,6 +55,23 @@
     if (!alertBox) return
     if (alertText) alertText.textContent = message
     alertBox.hidden = !message
+  }
+
+  function showStaffPortalAlert() {
+    if (!alertBox) return
+    if (alertText) {
+      alertText.textContent = 'This email belongs to a church staff account. '
+      var link = document.createElement('a')
+      link.href = 'https://office.afcokearo.org/staff/forgot'
+      link.target = '_blank'
+      link.rel = 'noopener'
+      link.textContent = 'Reset your staff password'
+      alertText.appendChild(link)
+      alertText.appendChild(
+        document.createTextNode(' or sign in at the staff portal to update your record.'),
+      )
+    }
+    alertBox.hidden = false
   }
 
   function showStatus(message) {
@@ -238,7 +256,12 @@
     }
     Object.keys(consentMap).forEach(function (name) {
       var box = form.querySelector('input[name="' + name + '"]')
-      if (box && box.type === 'checkbox' && consentMap[name] !== null && consentMap[name] !== undefined) {
+      if (
+        box &&
+        box.type === 'checkbox' &&
+        consentMap[name] !== null &&
+        consentMap[name] !== undefined
+      ) {
         box.checked = !!consentMap[name]
         fireChange(box)
       }
@@ -288,7 +311,6 @@
       )
     })
   }
-
 
   // Main-form password is redundant once step 1b has proven ownership
   // (verify) or minted the login (create): the server ignores a repeat
@@ -411,17 +433,30 @@
               )
               return
             }
-            if (!payload || payload.success !== true || !payload.data || !payload.data.profile) {
+            if (
+              !payload ||
+              payload.success !== true ||
+              !payload.data ||
+              !payload.data.profile
+            ) {
               var code =
                 payload && payload.data && payload.data.code ? payload.data.code : ''
               if (code === 'no_login') {
-                showAlert('No member login exists for this record yet — choose “Create my member login now”.')
+                showAlert(
+                  'No member login exists for this record yet — choose “Create my member login now”.',
+                )
               } else if (code === 'has_login') {
-                showAlert('A member login already exists — enter its password instead.')
+                showAlert(
+                  'A portal login already exists for this record — enter its password instead. If this is a staff account, use https://office.afcokearo.org/staff/forgot to reset it.',
+                )
+              } else if (code === 'account_exists_contact_office') {
+                showStaffPortalAlert()
               } else if (code === 'invalid_login') {
                 showAlert('That password does not match our records — try again.')
               } else {
-                showAlert('The human check did not finish — tap the button again, or reload the page.')
+                showAlert(
+                  'The human check did not finish — tap the button again, or reload the page.',
+                )
               }
               showStatus('')
               return
@@ -448,10 +483,11 @@
           .catch(function () {
             nextBtn.disabled = false
             showStatus('')
-            showAlert('The human check did not finish — tap the button again, or reload the page.')
+            showAlert(
+              'The human check did not finish — tap the button again, or reload the page.',
+            )
           })
       })
     })
   }
-
 })()

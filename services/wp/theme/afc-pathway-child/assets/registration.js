@@ -229,9 +229,10 @@
       branchLabel =
         branch && branch.selectedOptions[0] ? branch.selectedOptions[0].textContent : ''
     }
+    var emailValue = email ? email.value.trim() : ''
     var rows = [
       ['Name', ((first ? first.value : '') + ' ' + (last ? last.value : '')).trim()],
-      ['Email', email ? email.value : ''],
+      ['Email', emailValue || 'Not provided — ticket shown on confirmation'],
       ['Phone', phone ? phone.value : ''],
       ['Membership', branchLabel],
       ['Age group', ageGroup(age)],
@@ -242,7 +243,9 @@
       li.textContent = row[0] + ': ' + row[1]
       summary.appendChild(li)
     })
-    if (confirmEmail && email && email.value) confirmEmail.textContent = email.value
+    if (confirmEmail) {
+      confirmEmail.textContent = emailValue || 'your confirmation page'
+    }
   }
 
   if (dob) {
@@ -472,9 +475,12 @@
       // submit to fail). Slows to 1s polls after the first 20s.
       if (step2 && step2.hidden) return
       var nextAttempts = (attempts || 0) + 1
-      setTimeout(function () {
-        presolveTurnstile(nextAttempts)
-      }, nextAttempts > 40 ? 1000 : 500)
+      setTimeout(
+        function () {
+          presolveTurnstile(nextAttempts)
+        },
+        nextAttempts > 40 ? 1000 : 500,
+      )
       return
     }
     void ensureTurnstileToken()
@@ -536,8 +542,7 @@
   // Draft restore after a verification-failed redirect: values were
   // stashed server-side (passwords never round-trip), so land straight
   // back on step 3 with a fresh pre-solve instead of an empty form.
-  var afcDraft =
-    (window.afcRegistration && window.afcRegistration.draft) || null
+  var afcDraft = (window.afcRegistration && window.afcRegistration.draft) || null
   if (afcDraft && typeof afcDraft === 'object') {
     form.querySelectorAll('input, select, textarea').forEach(function (el) {
       var name = el.getAttribute('name')
@@ -721,8 +726,7 @@
         },
         function (error) {
           if (timer) clearTimeout(timer)
-          var aborted =
-            !!error && (error.name === 'AbortError' || error.code === 20)
+          var aborted = !!error && (error.name === 'AbortError' || error.code === 20)
           var dropped = error instanceof TypeError || aborted
           if (!dropped || attempts >= 2) throw error
           showStatus('Connection stalled — trying again…', 'info')
@@ -977,7 +981,11 @@
       return
     }
     var places = window.google.maps.places
-    if (GOOGLE_PLACES_LIVE && places && typeof places.PlaceAutocompleteElement === 'function') {
+    if (
+      GOOGLE_PLACES_LIVE &&
+      places &&
+      typeof places.PlaceAutocompleteElement === 'function'
+    ) {
       // Places API (New). The key project uses the new API, so the legacy
       // Autocomplete widget is not available.
       addressSearch.hidden = true
@@ -1190,7 +1198,8 @@
       venues.forEach(function (venue) {
         var chip = document.createElement('button')
         chip.type = 'button'
-        chip.className = 'afc-schedule__chip' + (scheduleVenue === venue ? ' is-active' : '')
+        chip.className =
+          'afc-schedule__chip' + (scheduleVenue === venue ? ' is-active' : '')
         chip.textContent = venue
         chip.setAttribute('aria-pressed', scheduleVenue === venue ? 'true' : 'false')
         chip.addEventListener('click', function () {

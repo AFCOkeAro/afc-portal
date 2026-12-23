@@ -43,7 +43,7 @@ $afc_qr_src = $afc_has_code
         <button type="button" class="afc-btn afc-btn--secondary afc-btn--sm" id="afc-copy-code">Copy code</button>
         <span class="afc-badge afc-badge--info" id="afc-ticket-status">Confirmed</span>
       </div>
-      <p class="afc-meta" id="afc-confirm-fallback">If your code does not appear, open the link in your confirmation email.</p>
+      <p class="afc-meta" id="afc-confirm-fallback">If your code does not appear, keep this page or contact the church office. If you gave an email, the link is also in your confirmation email.</p>
       <p class="afc-meta" id="afc-confirm-script-notice" hidden>Interactive parts (invite-a-friend, flyer and calendar links) did not load. Refresh the page once — if they still do not appear, open this page in Chrome or Safari. Your ticket code above stays valid.</p>
       <p id="afc-membership-continue" hidden style="margin-top:var(--afc-space-3)">
         <a class="afc-btn afc-btn--primary" href="https://office.afcokearo.org/member/login">Sign in to finish event registration</a>
@@ -71,7 +71,7 @@ $afc_qr_src = $afc_has_code
             <div class="confirm-ticket-copy">
               <p class="afc-label afc-label--muted">Ticket code</p>
               <p class="confirm-code" id="afc-ticket-code"><?php echo $afc_has_code ? esc_html( $afc_ticket_code ) : "—"; ?></p>
-              <p class="afc-body">Keep this code. It is also in your confirmation email, and it is the only thing you need at check-in if the camera cannot read the QR.</p>
+              <p class="afc-body">Keep this code. It is the only thing you need at check-in if the camera cannot read the QR, and it is also in your confirmation email when you gave an email address.</p>
               <div class="confirm-actions confirm-actions--calendar">
                 <div class="calendar-menu">
                   <button type="button" class="afc-btn afc-btn--primary" id="afc-calendar-toggle" aria-haspopup="true" aria-expanded="false">
@@ -215,7 +215,7 @@ $afc_qr_src = $afc_has_code
             </div>
           </div>
           <ol class="next-steps">
-            <li><span class="afc-steps__num">1</span><p>Watch for your confirmation email. It repeats your ticket code and includes a calendar file.</p></li>
+            <li><span class="afc-steps__num">1</span><p>Save your ticket code above. If you gave an email address, watch for your confirmation email — it repeats the code and includes a calendar file.</p></li>
             <li><span class="afc-steps__num">2</span><p>Bring the QR or the ticket code to check-in on Dec 25 at the Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro.</p></li>
             <li><span class="afc-steps__num">3</span><p>Invite a friend. Every place is free, and a guardian consents for anyone under 18.</p></li>
           </ol>

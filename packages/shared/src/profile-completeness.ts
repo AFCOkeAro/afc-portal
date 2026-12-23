@@ -51,15 +51,28 @@ function present(value: unknown): boolean {
   return String(value).trim().length > 0
 }
 
-/** The required fields that are not filled on this row. */
-export function missingProfileFields(row: Record<string, unknown>): ProfileFieldIssue[] {
-  return REQUIRED_PROFILE_FIELDS.filter((field) => !present(row[field.key])).map(
-    (field) => ({ ...field }),
-  )
+export interface ProfileCompletenessOptions {
+  /** Email is optional for public event registration (phone is the identity). */
+  requireEmail?: boolean
 }
 
-export function isProfileComplete(row: Record<string, unknown>): boolean {
-  return missingProfileFields(row).length === 0
+/** The required fields that are not filled on this row. */
+export function missingProfileFields(
+  row: Record<string, unknown>,
+  options: ProfileCompletenessOptions = {},
+): ProfileFieldIssue[] {
+  const requireEmail = options.requireEmail !== false
+  return REQUIRED_PROFILE_FIELDS.filter((field) => {
+    if (!requireEmail && field.key === 'email') return false
+    return !present(row[field.key])
+  }).map((field) => ({ ...field }))
+}
+
+export function isProfileComplete(
+  row: Record<string, unknown>,
+  options: ProfileCompletenessOptions = {},
+): boolean {
+  return missingProfileFields(row, options).length === 0
 }
 
 /** One status shape for login, /api/auth/me and member self-service. */

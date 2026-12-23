@@ -4,12 +4,8 @@ import {
   templateCsv,
   type ImportDomain,
 } from '../../../utils/prior-year-import'
-import {
-  PEOPLE_ENUM_OPTIONS,
-  PEOPLE_IMPORT_COLUMNS,
-  PEOPLE_IMPORT_HEADER,
-} from '../../../utils/people-import'
-import { buildXlsx, type XlsxSheet, type XlsxValidation } from '../../../utils/xlsx'
+import { buildPeopleTemplateWorkbook } from '../../../utils/people-template'
+import { buildXlsx } from '../../../utils/xlsx'
 import { csvResponse, getPortalScope, listItems, requireCan } from '../../../utils/portal'
 
 /**
@@ -39,118 +35,6 @@ interface BranchOption {
   name: string
 }
 
-function columnLetter(index: number): string {
-  let value = index
-  let result = ''
-  while (value > 0) {
-    const remainder = (value - 1) % 26
-    result = String.fromCharCode(65 + remainder) + result
-    value = Math.floor((value - 1) / 26)
-  }
-  return result
-}
-
-function peopleSheet(branches: BranchOption[]): XlsxSheet {
-  const requiredColumns = PEOPLE_IMPORT_COLUMNS.map((column, index) =>
-    column.required ? index + 1 : 0,
-  ).filter((value) => value > 0)
-  const dateColumns = PEOPLE_IMPORT_COLUMNS.map((column, index) =>
-    column.date ? index + 1 : 0,
-  ).filter((value) => value > 0)
-  const widths: Record<number, number> = {}
-  PEOPLE_IMPORT_COLUMNS.forEach((column, index) => {
-    widths[index + 1] = Math.min(32, Math.max(14, column.key.length + 4))
-  })
-
-  const validations: XlsxValidation[] = []
-  PEOPLE_IMPORT_COLUMNS.forEach((column, index) => {
-    const letter = columnLetter(index + 1)
-    const sqref = `${letter}2:${letter}5001`
-    if (column.key === 'branch_code' && branches.length > 0) {
-      validations.push({
-        sqref,
-        type: 'list',
-        formula1: `Branches!$A$2:$A$${branches.length + 1}`,
-        allowBlank: false,
-        errorTitle: 'Branch code',
-        error: 'Pick a branch code from the list.',
-      })
-    }
-    const values = PEOPLE_ENUM_OPTIONS[column.key]
-    if (values) {
-      validations.push({
-        sqref,
-        type: 'list',
-        formula1: `"${values.join(',')}"`,
-        errorTitle: column.key,
-        error: `Choose one of: ${values.join(', ')}`,
-      })
-    }
-    if (column.bool) {
-      validations.push({
-        sqref,
-        type: 'list',
-        formula1: '"yes,no"',
-        errorTitle: column.key,
-        error: 'Choose yes or no.',
-      })
-    }
-    if (column.date) {
-      validations.push({
-        sqref,
-        type: 'date',
-        formula1: 'DATE(1900,1,1)',
-        formula2: 'TODAY()',
-        errorTitle: 'Date',
-        error: 'Enter a real date as YYYY-MM-DD.',
-      })
-    }
-  })
-
-  return {
-    name: 'People',
-    header: [...PEOPLE_IMPORT_HEADER],
-    requiredColumns,
-    dateColumns,
-    widths,
-    validations,
-  }
-}
-
-function instructionRows(): string[][] {
-  const rows: string[][] = [
-    ['How to use this template', 'Fill the People sheet. Do not rename the sheet.'],
-    [
-      'Required columns',
-      PEOPLE_IMPORT_COLUMNS.filter((column) => column.required)
-        .map((column) => column.key)
-        .join(', '),
-    ],
-    ['Identity', 'Every row needs at least one of phone or email.'],
-    ['Branch code', 'Pick from the dropdown; the code is the branch short code.'],
-    ['Dates', 'Use the date picker or type YYYY-MM-DD. Invalid dates are rejected.'],
-    ['Yes/no columns', 'consent_data, consent_media, is_entrepreneur, is_youth.'],
-    ['Guardian', 'For a minor, enter the guardian person UUID (optional here).'],
-    ['Re-import', 'An existing person (same email/phone) is skipped, never overwritten.'],
-    ['Example row', ''],
-  ]
-  const examples: Record<string, string> = {
-    branch_code: 'OKE-ARO',
-    first_name: 'Adaeze',
-    last_name: 'Okafor',
-    gender: 'female',
-    phone: '08031234567',
-    email: 'adaeze@example.com',
-    date_of_birth: '1994-06-12',
-    membership_status: 'member',
-    person_type: 'member',
-  }
-  for (const column of PEOPLE_IMPORT_COLUMNS) {
-    if (examples[column.key]) rows.push([column.key, examples[column.key]!])
-  }
-  return rows
-}
-
 export default defineEventHandler(async (event): Promise<string | Buffer> => {
   const domain = getRouterParam(event, 'domain') as ImportDomain
   if (!(IMPORT_DOMAINS as readonly string[]).includes(domain)) {
@@ -172,22 +56,7 @@ export default defineEventHandler(async (event): Promise<string | Buffer> => {
         sort: 'code',
         limit: -1,
       })
-      buffer = buildXlsx([
-        peopleSheet(branches.data),
-        {
-          name: 'Branches',
-          header: ['code', 'name'],
-          rows: branches.data.map((branch) => [branch.code, branch.name]),
-          hidden: true,
-          widths: { 1: 18, 2: 36 },
-        },
-        {
-          name: 'Instructions',
-          header: ['Item', 'Detail'],
-          rows: instructionRows(),
-          widths: { 1: 28, 2: 100 },
-        },
-      ])
+      buffer = buildPeopleTemplateWorkbook(branches.data)
     } else {
       buffer = buildXlsx([
         {

@@ -189,7 +189,7 @@
     // link is the way in.
     'success-existing': [
       'You’re registered — and your member login already exists.',
-      params.urlParams.get('passwordlink') === '1'
+      params.get('passwordlink') === '1'
         ? 'We did NOT overwrite your password. We emailed you a secure one-time link — open it to set your password, then sign in at office.afcokearo.org/login with your email and that new password.'
         : 'Your password was not changed. If you need a new one, choose “Forgot password?” at office.afcokearo.org/login and we email you a secure link.',
     ],

@@ -27,7 +27,7 @@ $afc_site_key     = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_
 <label><input type="radio" name="gender" value="male" required="required" /> Male</label>
 <label><input type="radio" name="gender" value="female" /> Female</label>
 </p>
-<p><label for="afc-email">Email *</label><input id="afc-email" name="email" type="email" autocomplete="email" required="required" placeholder="you@example.com" /></p>
+<p><label for="afc-email">Email <span>(optional)</span></label><input id="afc-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" /><small>Optional. Your ticket code is shown on the confirmation page, and emailed when you give an email address.</small></p>
 <p><label for="afc-phone">Phone / WhatsApp *</label><input id="afc-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required="required" maxlength="20" title="Enter 11 digits; spaces are allowed." placeholder="0803 123 4567" /><small>11 digits; spaces are allowed. WhatsApp is preferred but any phone is welcome.</small></p>
 <p><label for="afc-password">Member password *</label><input id="afc-password" name="password" type="password" autocomplete="new-password" minlength="8" required="required" placeholder="At least 8 characters" /><small>You will use this to sign in to the member portal. Existing members can keep using their current password.</small></p>
 <p><label for="afc-password-confirm">Confirm password *</label><input id="afc-password-confirm" name="password_confirm" type="password" autocomplete="new-password" minlength="8" required="required" placeholder="Repeat the password" /></p>
@@ -40,7 +40,6 @@ $afc_site_key     = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_
 <option value="widowed">Widowed</option>
 <option value="divorced">Divorced</option>
 <option value="separated">Separated</option>
-<option value="unspecified">Prefer not to say</option>
 </select></p>
 <p><label for="afc-branch">Branch *</label>
 <select id="afc-branch" name="branch_code" required="required">
@@ -54,9 +53,12 @@ $afc_site_key     = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_
 <p><label for="afc-education">Education *</label>
 <select id="afc-education" name="education_level" required="required">
 <option value="">Select education</option>
-<option value="secondary">Secondary Student</option>
+<option value="none">None</option>
+<option value="primary">Primary</option>
+<option value="secondary">Secondary</option>
+<option value="post_secondary">Post Secondary</option>
 <option value="undergraduate">Undergraduate</option>
-<option value="postgraduate">Graduate</option>
+<option value="post_tertiary">Post Tertiary</option>
 </select></p>
 <p><label for="afc-employment">Category *</label>
 <select id="afc-employment" name="employment_status" required="required">
@@ -87,7 +89,7 @@ $afc_site_key     = function_exists( 'afc_turnstile_site_key' ) ? afc_turnstile_
 <legend>Step 2 — Event registration</legend>
 <p><strong>PATHWAY — Youth Summit + Teen Camp 2026</strong><br />Dec 25–28, 2026 · Apostolic Faith Church, Lagos North Area Headquarters, Oke Aro · 11-17, Folashade Campbell Avenue, Off Matogun Road, Oke Aro, Ogun, Nigeria · <span class="afc-badge afc-badge--free">FREE — no fees</span></p>
 <ul id="afc-summary"></ul>
-<p><small>Your email will receive the ticket code and QR check-in pass. Your membership record is created first.</small></p>
+<p><small>Your ticket code and QR check-in pass appear on the confirmation page. If you give an email address, we also email them. Your membership record is created first.</small></p>
 </fieldset>
 <?php if ( '' !== $afc_site_key ) : ?>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>

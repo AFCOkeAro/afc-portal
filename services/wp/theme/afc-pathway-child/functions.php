@@ -9,7 +9,7 @@
  *   portal endpoint (AFC_PORTAL_REGISTER_URL). WordPress never calls Directus
  *   directly and never holds a Directus token (AFC-1208 ADR §3).
  * - Maps the WP audience form onto the portal's registration contract:
- *   event, first/last name, email, phone, age group, guardian fields, Turnstile
+ *   event, first/last name, optional email, phone, age group, guardian fields, Turnstile
  *   token, and an idempotency key. The portal issues the ticket_code and sends
  *   the confirmation email.
  * - WP stores no PII: nothing is written to the database here. The only state
@@ -355,7 +355,8 @@ function afc_handle_ystc_lookup() {
 	check_ajax_referer( 'afc_ystc_lookup' );
 	$surname    = isset( $_POST['surname'] ) ? sanitize_text_field( wp_unslash( $_POST['surname'] ) ) : '';
 	$first_name = isset( $_POST['first_name'] ) ? sanitize_text_field( wp_unslash( $_POST['first_name'] ) ) : '';
-	$email      = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+	$email_raw  = isset( $_POST['email'] ) ? trim( (string) wp_unslash( $_POST['email'] ) ) : '';
+	$email      = '' !== $email_raw ? sanitize_email( $email_raw ) : '';
 	$phone      = afc_combine_phone(
 		isset( $_POST['phone_country'] ) ? sanitize_text_field( wp_unslash( $_POST['phone_country'] ) ) : '+234',
 		isset( $_POST['phone'] ) ? wp_unslash( $_POST['phone'] ) : ''
@@ -364,7 +365,7 @@ function afc_handle_ystc_lookup() {
 	if ( '' === $surname || ( '' === $email && '' === trim( $phone, " +\t\n\r\0\x0B" ) ) ) {
 		wp_send_json_error( array( 'code' => 'invalid_lookup' ), 400 );
 	}
-	if ( '' !== $email && ! is_email( $email ) ) {
+	if ( '' !== $email_raw && ( '' === $email || ! is_email( $email ) ) ) {
 		wp_send_json_error( array( 'code' => 'invalid_lookup' ), 400 );
 	}
 	error_log( 'afc_diag lookup entry token_len=' . strlen( $token ) );
@@ -753,7 +754,8 @@ function afc_handle_ystc_register() {
 	$last          = isset( $_POST['last_name'] ) ? sanitize_text_field( wp_unslash( $_POST['last_name'] ) ) : '';
 	$other_names   = isset( $_POST['other_names'] ) ? sanitize_text_field( wp_unslash( $_POST['other_names'] ) ) : '';
 	$gender        = isset( $_POST['gender'] ) ? sanitize_key( wp_unslash( $_POST['gender'] ) ) : '';
-	$email         = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
+	$email_raw     = isset( $_POST['email'] ) ? trim( (string) wp_unslash( $_POST['email'] ) ) : '';
+	$email         = '' !== $email_raw ? sanitize_email( $email_raw ) : '';
 	$phone_country = isset( $_POST['phone_country'] ) ? sanitize_text_field( wp_unslash( $_POST['phone_country'] ) ) : '+234';
 	$phone         = afc_combine_phone( $phone_country, isset( $_POST['phone'] ) ? wp_unslash( $_POST['phone'] ) : '' );
 	$dob           = isset( $_POST['date_of_birth'] ) ? sanitize_text_field( wp_unslash( $_POST['date_of_birth'] ) ) : '';
@@ -856,7 +858,7 @@ function afc_handle_ystc_register() {
 	if ( ! in_array( $gender, array( 'male', 'female' ), true ) ) {
 		$invalid_fields[] = 'gender';
 	}
-	if ( '' === $email || ! is_email( $email ) ) {
+	if ( '' !== $email_raw && ( '' === $email || ! is_email( $email ) ) ) {
 		$invalid_fields[] = 'email';
 	}
 	if ( ! afc_phone_is_valid( $phone ) ) {
