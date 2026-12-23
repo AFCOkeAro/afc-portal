@@ -38,6 +38,7 @@ const AREA_LABELS: Record<string, string> = {
   budget: 'Budget & expenses',
   registration: 'Registrations & check-in',
   announcements: 'Announcements',
+  drive: 'Event Drive',
 }
 const AREA_KEYS = Object.keys(AREA_LABELS)
 const PRESETS: Array<{
@@ -59,8 +60,8 @@ const PRESETS: Array<{
   },
   {
     label: 'Programme team',
-    areas: ['schedule', 'speakers', 'resources'],
-    hint: 'Schedule, speakers, resources',
+    areas: ['schedule', 'speakers', 'resources', 'drive'],
+    hint: 'Schedule, speakers, resources, Event Drive',
   },
   { label: 'Details only', areas: ['details'], hint: 'Programme details and reports' },
   {

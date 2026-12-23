@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EventDrivePanel from '~/components/EventDrivePanel.vue'
 import { EXPENSE_FUNDING_SOURCES, EXPENSE_FUNDING_SOURCE_LABELS } from '@afc/shared'
 
 /**
@@ -170,12 +171,14 @@ const AREA_LABELS: Record<string, string> = {
   budget: 'Budget & expenses',
   registration: 'Registrations & check-in',
   announcements: 'Announcements',
+  drive: 'Event Drive',
 }
 const TAB_DEFS = [
   { id: 'schedule', area: 'schedule', label: 'Schedule' },
   { id: 'announcements', area: 'announcements', label: 'Announcements' },
   { id: 'speakers', area: 'speakers', label: 'Speakers' },
   { id: 'resources', area: 'resources', label: 'Resources' },
+  { id: 'drive', area: 'drive', label: 'Event Drive' },
   { id: 'budget', area: 'budget', label: 'Budget & expenses' },
   { id: 'registration', area: 'registration', label: 'Registrations' },
 ]
@@ -1527,6 +1530,10 @@ async function toggleCheckIn(row: OrgRegistration): Promise<void> {
       </template>
 
       <!-- BUDGET / FINANCE -->
+      <template v-else-if="activeTab === 'drive'">
+        <EventDrivePanel :event-id="id" />
+      </template>
+
       <template v-else-if="activeTab === 'budget'">
         <div v-if="finance">
           <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

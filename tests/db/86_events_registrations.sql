@@ -373,6 +373,8 @@ ALTER TABLE event_feedback DROP CONSTRAINT IF EXISTS event_feedback_event_fkey;
 ALTER TABLE event_testimonies DROP CONSTRAINT IF EXISTS event_testimonies_event_fkey;
 -- AFC-880: 0060 links event_collaborators the same way; park its FK too.
 ALTER TABLE event_collaborators DROP CONSTRAINT IF EXISTS event_collaborators_event_fkey;
+-- Batch 61: 0263 links event_drive_links to events; park its FK too.
+ALTER TABLE event_drive_links DROP CONSTRAINT IF EXISTS event_drive_links_event_fkey;
 -- AFC-883: 0061 links event_resources to sessions the same way; park its FK too.
 ALTER TABLE event_resources DROP CONSTRAINT IF EXISTS event_resources_session_fkey;
 -- AFC-1400: 0085 links flyer generations to events; park its FK too.
@@ -523,6 +525,9 @@ ALTER TABLE event_testimonies ADD CONSTRAINT event_testimonies_event_fkey
   FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
 -- AFC-880: re-add the parked 0060 event FK now events is back.
 ALTER TABLE event_collaborators ADD CONSTRAINT event_collaborators_event_fkey
+  FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
+-- Batch 61: re-add the parked 0263 event FK now events is back.
+ALTER TABLE event_drive_links ADD CONSTRAINT event_drive_links_event_fkey
   FOREIGN KEY (event) REFERENCES events(id) ON DELETE CASCADE;
 -- AFC-883: re-add the parked 0061 session FK now sessions are back.
 ALTER TABLE event_resources ADD CONSTRAINT event_resources_session_fkey

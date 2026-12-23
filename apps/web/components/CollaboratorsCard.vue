@@ -31,6 +31,8 @@ const AREAS = [
   { value: 'resources', label: 'Resources' },
   { value: 'budget', label: 'Budget' },
   { value: 'registration', label: 'Registration' },
+  { value: 'announcements', label: 'Announcements' },
+  { value: 'drive', label: 'Event Drive' },
 ] as const
 
 const rows = ref<CollaboratorRow[]>([])

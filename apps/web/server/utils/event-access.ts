@@ -7,10 +7,11 @@ import { can, findScopedItem, type PortalScope } from './portal'
  *
  * A scoped write passes when the caller's role grant passes (unchanged) OR
  * the caller is a collaborator on that event whose areas include the
- * write's area. Reads are unchanged. Areas in v1: details, schedule,
- * speakers, resources, budget, registration. Tasks are deliberately not
- * an area: tasks attach to branches/people, not events, so a per-event
- * task grant would be unenforceable decoration.
+ * write's area. Reads are unchanged. Areas: details, schedule, speakers,
+ * resources, budget, registration, announcements and drive (Event Drive
+ * planning files). Tasks are deliberately not an area: tasks attach to
+ * branches/people, not events, so a per-event task grant would be
+ * unenforceable decoration.
  *
  * Fail-closed throughout: no session user, no row, or a denied read of
  * the register all mean "not a collaborator" and the route falls back to
@@ -24,6 +25,7 @@ export const COLLABORATOR_AREAS = [
   'budget',
   'registration',
   'announcements',
+  'drive',
 ] as const
 
 export type CollaboratorArea = (typeof COLLABORATOR_AREAS)[number]
