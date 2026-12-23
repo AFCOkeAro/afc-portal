@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import RoleProfilesAdmin from '~/components/RoleProfilesAdmin.vue'
 /**
  * Roles & permissions admin (AFC-669): modules, bundles, custom roles and
  * assignment — replacing the old redirect-to-Directus stub.
@@ -30,11 +31,12 @@ const canManageRoles = computed(
   () => sessionRole.value === 'super_admin' || sessionRole.value === 'area_admin',
 )
 
-type TabId = 'reference' | 'roles' | 'people' | 'effective'
+type TabId = 'reference' | 'roles' | 'people' | 'effective' | 'profiles'
 const tab = ref<TabId>('people')
 const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'people', label: 'Assign access', icon: 'i-lucide-user-cog' },
   { id: 'roles', label: 'Roles & permissions', icon: 'i-lucide-shield-check' },
+  { id: 'profiles', label: 'Role profiles', icon: 'i-lucide-id-card' },
   { id: 'effective', label: 'Effective access', icon: 'i-lucide-eye' },
   { id: 'reference', label: 'Bundles & modules', icon: 'i-lucide-layout-grid' },
 ]
@@ -1381,6 +1383,15 @@ if (tab.value === 'people') void ensurePeopleLookups()
             </dd>
           </div>
           <div class="sm:col-span-2">
+            <dt class="font-semibold">Role profiles</dt>
+            <dd class="text-gray-500">
+              Church office templates such as Branch Secretary, Treasurer, Usher Leader,
+              Sunday School Superintendent, Welfare Officer and Outreach/AVS Secretary.
+              View holders, ensure the dedicated scoped role, and assign or remove it from
+              an account; structural roles link to their owning registers.
+            </dd>
+          </div>
+          <div class="sm:col-span-2">
             <dt class="font-semibold">Preview scope &amp; effective access</dt>
             <dd class="text-gray-500">
               Preview scope signs in as a branch, zone or person for 30 minutes. The
@@ -1895,6 +1906,12 @@ if (tab.value === 'people') void ensurePeopleLookups()
           </div>
         </UCard>
       </div>
+
+      <!-- ROLE PROFILES -->
+      <RoleProfilesAdmin
+        v-if="tab === 'profiles' && canManageRoles"
+        :can-manage="canManageRoles"
+      />
 
       <!-- EFFECTIVE ACCESS -->
       <UCard v-if="tab === 'effective'" class="mb-4">

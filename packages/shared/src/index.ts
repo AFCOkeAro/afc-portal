@@ -43,6 +43,7 @@ export * from './badge-layout'
 export * from './accommodation'
 export * from './date-format'
 export * from './event-checkin-window'
+export * from './role-profiles'
 
 /**
  * `role-matrix` is deliberately NOT re-exported from here.
