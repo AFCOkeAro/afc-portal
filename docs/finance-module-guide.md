@@ -19,7 +19,7 @@ into the statement archive as read-only legacy statements.
   Revenue/recurrent, Remittances) with bank and cash columns, bank account
   balances, cash in hand and a live reconciliation total. Statements move
   draft → submitted → confirmed; submitted statements lock content edits.
-- **Budgets** — pick any combination of Q1, Q2 and Q3 (months are derived
+- **Budgets** — pick any combination of Q1–Q4 (months are derived
   from the selected quarters, never fixed in the page), enter annual account
   budgets, and compare annualized actuals from submitted/confirmed branch
   statements. Variance interpretation is favourable/adverse by income or

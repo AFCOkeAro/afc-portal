@@ -324,13 +324,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: false,
   },
   {
-    // Phase 2: shared finance chart of accounts.
+    // Legacy Account codes URL now renders the same imported workbook chart
+    // as the Chart of accounts tab; hide the duplicate sidebar entry.
     label: 'Account codes',
     to: '/finance/account-codes',
     icon: 'i-lucide-list-tree',
     requires: ['finance_account_codes', 'read'],
     group: 'finance',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
     label: 'Event Finance',

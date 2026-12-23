@@ -20,6 +20,14 @@ export default defineEventHandler(async (event) => {
   const parsed = financeBudgetFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+  if (form.scope_type !== 'branch') {
+    throw createError({
+      statusCode: 422,
+      statusMessage:
+        'Budgets are captured per branch only; zone and area budgets are summed from their branches.',
+      data: { code: 'budget_branch_only' },
+    })
+  }
   const visibleZones = await scopeZoneIds(event, scope)
   assertBudgetScopeTarget(scope, form.scope_type, form.scope_id, visibleZones)
   const accounts = await loadActiveFinanceAccounts(event, scope)

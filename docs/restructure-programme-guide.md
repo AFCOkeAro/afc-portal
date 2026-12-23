@@ -56,5 +56,5 @@ administrators and the Telegram mini app.
 Open `/finance` for Dashboard, Weekly remittances, Monthly statements,
 Budgets and Chart of accounts. The module reads the board-ratified
 `weca-2026-01` formula row, applies weekly remittance thresholds per month,
-supports any combination of Q1–Q3 for budget review, and preserves existing
+supports any combination of Q1–Q4 for budget review; budgets are captured per branch and zone/area views sum the branches under them, and preserves existing
 confirmed simplified finance records in the statement archive.

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
-import FinanceAccountCodesPanel from '~/components/FinanceAccountCodesPanel.vue'
 
-/** Finance account codes / chart of accounts (restructure Phase 2). */
+/**
+ * Legacy Account codes URL now reads the imported Treasury workbook chart —
+ * identical to /finance?tab=chart — so the two pages always tally.
+ */
 definePageMeta({ middleware: 'staff' })
 </script>
 
@@ -10,9 +12,9 @@ definePageMeta({ middleware: 'staff' })
   <div>
     <PageHeader
       title="Account codes"
-      description="Shared chart of accounts for finance reports, budgets and event finance."
+      description="Imported chart of accounts from the Treasury workbooks — the same register as Finance → Chart of accounts."
     />
     <SectionHubTabs group="finance" active="/finance/account-codes" />
-    <FinanceAccountCodesPanel />
+    <FinanceRealChart />
   </div>
 </template>

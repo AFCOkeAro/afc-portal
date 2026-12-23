@@ -5,15 +5,15 @@ import {
   scopeZoneIds,
 } from '../../../utils/portal'
 import {
+  assertBudgetScopeTarget,
   financeAmountsVisible,
+  lineContribution,
   loadActiveFinanceAccounts,
+  mergeFinanceFilters,
   moneyNumber,
   parseFiscalYear,
   parseQuartersQuery,
   roundMoney,
-  assertBudgetScopeTarget,
-  lineContribution,
-  mergeFinanceFilters,
 } from '../../../utils/finance-real'
 import { financeQuarterSetMonths } from '@afc/shared'
 
@@ -33,7 +33,11 @@ interface BranchMeta {
   area: string | null
 }
 
-/** GET /api/finance/budgets — budgets with quarter-based actual/variance review. */
+/**
+ * GET /api/finance/budgets — branch budgets with quarter-based actual and
+ * variance review. Zone and area requests return a rolled-up view summing the
+ * branch budgets and branch actuals under them; only branch budget rows exist.
+ */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event)
   requireCan(scope, 'branch_financial_records', 'read')
@@ -57,32 +61,15 @@ export default defineEventHandler(async (event) => {
     typeof query.scope_id === 'string' && query.scope_id.length > 0
       ? query.scope_id
       : undefined
+  const aggregateTarget =
+    (requestedType === 'zone' || requestedType === 'area') && requestedScopeId
+      ? { type: requestedType, id: requestedScopeId }
+      : null
   if (requestedType && requestedScopeId) {
     assertBudgetScopeTarget(scope, requestedType, requestedScopeId, visibleZones)
   }
 
-  const budgetResult = await listItems<BudgetRow>(event, scope, 'finance_budgets', {
-    filter: mergeFinanceFilters(
-      { fiscal_year: { _eq: year } },
-      requestedType && requestedScopeId
-        ? { scope_type: { _eq: requestedType }, scope_id: { _eq: requestedScopeId } }
-        : undefined,
-    ),
-    fields: ['*'],
-    sort: 'created_at',
-    limit: -1,
-  })
-  const budgets = budgetResult.data.filter((budget) => {
-    if (scope.isArea) return true
-    if (budget.scope_type === 'branch')
-      return scope.branchIds.includes(String(budget.scope_id))
-    if (budget.scope_type === 'zone')
-      return visibleZones.includes(String(budget.scope_id))
-    return false
-  })
-
   const accounts = await loadActiveFinanceAccounts(event, scope)
-  const accountById = new Map(accounts.map((row) => [String(row.id), row]))
   const branchesRes = await listItems<BranchMeta>(event, scope, 'branches', {
     fields: ['id', 'name', 'zone', 'area'],
     limit: -1,
@@ -98,6 +85,55 @@ export default defineEventHandler(async (event) => {
     limit: -1,
   }).catch(() => ({ data: [] as Array<{ id: string; name: string }> }))
   const areaById = new Map(areasRes.data.map((row) => [String(row.id), row.name]))
+
+  const aggregateBranchIds = aggregateTarget
+    ? branchesRes.data
+        .filter((branch) =>
+          aggregateTarget.type === 'zone'
+            ? branch.zone === aggregateTarget.id
+            : branch.area === aggregateTarget.id,
+        )
+        .map((branch) => branch.id)
+    : []
+
+  let budgets: BudgetRow[] = []
+  if (aggregateTarget) {
+    if (aggregateBranchIds.length > 0) {
+      const result = await listItems<BudgetRow>(event, scope, 'finance_budgets', {
+        filter: {
+          _and: [
+            { fiscal_year: { _eq: year } },
+            { scope_type: { _eq: 'branch' } },
+            { scope_id: { _in: aggregateBranchIds } },
+          ],
+        },
+        fields: ['*'],
+        sort: 'created_at',
+        limit: -1,
+      })
+      budgets = result.data
+    }
+  } else {
+    const budgetResult = await listItems<BudgetRow>(event, scope, 'finance_budgets', {
+      filter: mergeFinanceFilters(
+        { fiscal_year: { _eq: year } },
+        requestedType === 'branch' && requestedScopeId
+          ? { scope_type: { _eq: 'branch' }, scope_id: { _eq: requestedScopeId } }
+          : undefined,
+      ),
+      fields: ['*'],
+      sort: 'created_at',
+      limit: -1,
+    })
+    budgets = budgetResult.data.filter((budget) => {
+      if (scope.isArea) return true
+      if (budget.scope_type === 'branch')
+        return scope.branchIds.includes(String(budget.scope_id))
+      if (budget.scope_type === 'zone')
+        return visibleZones.includes(String(budget.scope_id))
+      return false
+    })
+  }
 
   const budgetIds = budgets.map((budget) => String(budget.id))
   const linesResult = budgetIds.length
@@ -136,18 +172,8 @@ export default defineEventHandler(async (event) => {
     selectedDates.has(String(statement.period_month ?? '').slice(0, 10)),
   )
 
-  const data = budgets.map((budget) => {
-    const scopeType = budget.scope_type
-    const scopeId = String(budget.scope_id)
-    const targetBranches =
-      scopeType === 'branch'
-        ? [scopeId]
-        : branchesRes.data
-            .filter((branch) =>
-              scopeType === 'zone' ? branch.zone === scopeId : branch.area === scopeId,
-            )
-            .map((branch) => branch.id)
-    const targetSet = new Set(targetBranches)
+  function actualsForBranches(branchIds: string[]): Map<string, number> {
+    const targetSet = new Set(branchIds)
     const actuals = new Map<string, number>()
     for (const statement of statements) {
       if (!targetSet.has(String(statement.scope_id))) continue
@@ -160,13 +186,16 @@ export default defineEventHandler(async (event) => {
         )
       }
     }
-    const lines = linesByBudget.get(String(budget.id)) ?? []
-    const budgetByAccount = new Map(
-      lines.map((line) => [String(line.account), moneyNumber(line.amount)]),
-    )
-    const accountScope = scopeType === 'branch' ? 'branch' : 'area'
+    return actuals
+  }
+
+  function buildRows(
+    accountScope: string,
+    budgetByAccount: Map<string, number>,
+    actuals: Map<string, number>,
+  ) {
     const monthCount = monthNumbers.length
-    const rows = amountsVisible
+    return amountsVisible
       ? accounts
           .filter(
             (account) =>
@@ -202,52 +231,116 @@ export default defineEventHandler(async (event) => {
             }
           })
       : []
-    const scopeName =
-      scopeType === 'branch'
-        ? (branchById.get(scopeId)?.name ?? null)
-        : scopeType === 'zone'
-          ? (zoneById.get(scopeId) ?? null)
-          : (areaById.get(scopeId) ?? null)
-    const totals = amountsVisible
-      ? rows.reduce(
-          (sum, row) => ({
-            budget: roundMoney(sum.budget + row.budget),
-            actual: roundMoney(sum.actual + row.actual),
-            annualized: roundMoney(sum.annualized + row.annualized),
-          }),
-          { budget: 0, actual: 0, annualized: 0 },
-        )
-      : null
-    const safeLines = amountsVisible
-      ? lines.map((line) => ({
-          id: String(line.id),
-          account: String(line.account),
-          amount: moneyNumber(line.amount),
-          monthly_phasing: line.monthly_phasing ?? [],
-        }))
-      : []
-    return {
-      id: String(budget.id),
-      scope_type: scopeType,
-      scope_id: scopeId,
-      scope_name: scopeName,
-      fiscal_year: budget.fiscal_year,
-      status: budget.status,
-      notes: budget.notes ?? null,
-      created_at: budget.created_at,
-      updated_at: budget.updated_at,
-      lines: safeLines,
-      comparison: {
-        quarters,
-        months_selected: monthNumbers,
-        rows,
-        totals,
-      },
-    }
-  })
+  }
 
-  // Keep unused lookup referenced for future account-level expansion.
-  void accountById
+  function totalsFor(rows: ReturnType<typeof buildRows>) {
+    if (!amountsVisible) return null
+    return rows.reduce(
+      (sum, row) => ({
+        budget: roundMoney(sum.budget + row.budget),
+        actual: roundMoney(sum.actual + row.actual),
+        annualized: roundMoney(sum.annualized + row.annualized),
+      }),
+      { budget: 0, actual: 0, annualized: 0 },
+    )
+  }
+
+  let data: Array<Record<string, unknown>>
+  if (aggregateTarget) {
+    const budgetByAccount = new Map<string, number>()
+    const aggregatedLines: Array<Record<string, unknown>> = []
+    for (const budget of budgets) {
+      for (const line of linesByBudget.get(String(budget.id)) ?? []) {
+        const accountId = String(line.account)
+        const amount = moneyNumber(line.amount)
+        budgetByAccount.set(accountId, (budgetByAccount.get(accountId) ?? 0) + amount)
+        aggregatedLines.push({
+          id: `aggregate:${String(budget.id)}:${accountId}`,
+          account: accountId,
+          amount,
+          monthly_phasing: line.monthly_phasing ?? [],
+        })
+      }
+    }
+    const actuals = actualsForBranches(aggregateBranchIds)
+    const rows = buildRows('branch', budgetByAccount, actuals)
+    const scopeName =
+      aggregateTarget.type === 'zone'
+        ? (zoneById.get(aggregateTarget.id) ?? null)
+        : (areaById.get(aggregateTarget.id) ?? null)
+    data = [
+      {
+        id: `aggregate:${aggregateTarget.type}:${aggregateTarget.id}:${year}`,
+        aggregate: true,
+        branch_budgets: budgets.length,
+        scope_type: aggregateTarget.type,
+        scope_id: aggregateTarget.id,
+        scope_name: scopeName,
+        fiscal_year: year,
+        status: 'aggregated',
+        notes: null,
+        created_at: null,
+        updated_at: null,
+        lines: amountsVisible ? aggregatedLines : [],
+        comparison: {
+          quarters,
+          months_selected: monthNumbers,
+          rows,
+          totals: totalsFor(rows),
+        },
+      },
+    ]
+  } else {
+    data = budgets.map((budget) => {
+      const scopeType = budget.scope_type
+      const scopeId = String(budget.scope_id)
+      const targetBranches = scopeType === 'branch' ? [scopeId] : []
+      const lines = linesByBudget.get(String(budget.id)) ?? []
+      const budgetByAccount = new Map(
+        lines.map((line) => [String(line.account), moneyNumber(line.amount)]),
+      )
+      const rows = buildRows(
+        scopeType === 'branch' ? 'branch' : 'area',
+        budgetByAccount,
+        actualsForBranches(targetBranches),
+      )
+      const scopeName =
+        scopeType === 'branch'
+          ? (branchById.get(scopeId)?.name ?? null)
+          : scopeType === 'zone'
+            ? (zoneById.get(scopeId) ?? null)
+            : (areaById.get(scopeId) ?? null)
+      const safeLines = amountsVisible
+        ? lines.map((line) => ({
+            id: String(line.id),
+            account: String(line.account),
+            amount: moneyNumber(line.amount),
+            monthly_phasing: line.monthly_phasing ?? [],
+          }))
+        : []
+      return {
+        id: String(budget.id),
+        aggregate: false,
+        branch_budgets: 1,
+        scope_type: scopeType,
+        scope_id: scopeId,
+        scope_name: scopeName,
+        fiscal_year: budget.fiscal_year,
+        status: budget.status,
+        notes: budget.notes ?? null,
+        created_at: budget.created_at,
+        updated_at: budget.updated_at,
+        lines: safeLines,
+        comparison: {
+          quarters,
+          months_selected: monthNumbers,
+          rows,
+          totals: totalsFor(rows),
+        },
+      }
+    })
+  }
+
   return {
     data,
     meta: { amounts_visible: amountsVisible, quarters, months: monthNumbers },
