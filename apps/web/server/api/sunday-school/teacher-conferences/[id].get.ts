@@ -37,7 +37,9 @@ export default defineEventHandler(async (event) => {
       data: { code: 'not_found' },
     })
   }
-  const teachers = branch ? await fetchTeachingWorkers(event, scope, branch) : []
+  const teachers = branch
+    ? await fetchTeachingWorkers(event, scope, branch, { includeUnavailable: true })
+    : []
   const marks = await directusFetch<{
     data: Array<{
       person?: string | null

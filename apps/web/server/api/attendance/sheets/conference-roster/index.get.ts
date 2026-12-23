@@ -4,6 +4,7 @@ import {
   weeklyFetch,
 } from '../../../../utils/attendance-weekly'
 import { throwStoreUnavailable } from '../../../../utils/portal'
+import { fetchTransferredOutIds } from '../../../../utils/worker-availability'
 
 interface BranchLite {
   id: string
@@ -154,6 +155,7 @@ export default defineEventHandler(async (event) => {
       if (!isConferenceWorker(row)) continue
       peopleMap.set(String(row.id), row)
     }
+    const transferredOut = await fetchTransferredOutIds(event, [...peopleMap.values()])
     const sheetId = sheets.data[0] ? String(sheets.data[0].id) : null
     interface MarkRow {
       person: string
@@ -204,6 +206,12 @@ export default defineEventHandler(async (event) => {
       const branchId = person.branch ? String(person.branch) : null
       const mark = markByPerson.get(personId)
       const isGuest = branchId ? !connectedSet.has(branchId) : true
+      const unavailableReason =
+        person.status === 'disciplined'
+          ? 'disciplined'
+          : transferredOut.has(personId)
+            ? 'transferred'
+            : null
       return {
         id: personId,
         person: personId,
@@ -213,12 +221,14 @@ export default defineEventHandler(async (event) => {
         branch_name: branchId ? (branchNames.get(branchId) ?? null) : null,
         worker_roles: rolesOf(person),
         person_status: person.status ?? 'active',
-        disciplined: person.status === 'disciplined',
+        disciplined: unavailableReason === 'disciplined',
+        transferred: unavailableReason === 'transferred',
+        unavailable_reason: unavailableReason,
         is_guest: isGuest,
         guest_centre:
           mark?.guest_centre ??
           (isGuest && branchId ? (branchCentre.get(branchId) ?? null) : null),
-        mark_status: mark?.status ?? 'absent',
+        mark_status: unavailableReason ? 'absent' : (mark?.status ?? 'absent'),
         mark_note: mark?.note ?? '',
       }
     }
@@ -231,6 +241,9 @@ export default defineEventHandler(async (event) => {
       .map(makeRow)
     rows.sort((a, b) => {
       if (a.is_guest !== b.is_guest) return a.is_guest ? 1 : -1
+      const aUnavailable = a.unavailable_reason ? 1 : 0
+      const bUnavailable = b.unavailable_reason ? 1 : 0
+      if (aUnavailable !== bUnavailable) return aUnavailable - bUnavailable
       return a.name.localeCompare(b.name)
     })
     return {
