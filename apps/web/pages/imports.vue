@@ -213,7 +213,9 @@ function resetResult(): void {
         Download the template for a register, fill it, then upload it. People uses an
         Excel workbook with required headers, branch and enum dropdowns and date checks;
         the other registers — including newer Households, Visitors and Group &amp;
-        department members — use a CSV with a header and one example row.
+        department members — use a CSV with a header and one example row. Every date cell
+        in every template must use the exact sequence <strong>YYYY-MM-DD</strong>
+        (for example 2025-10-05); other formats and impossible dates are rejected.
       </p>
     </header>
 

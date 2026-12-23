@@ -115,9 +115,9 @@ export function peopleSheet(branches: PeopleTemplateBranch[]): XlsxSheet {
         allowBlank: true,
         errorTitle: `${column.key} — invalid date`,
         error:
-          'Enter a real date as YYYY-MM-DD (not earlier than 1900 or in the future).',
+          'Enter a real calendar date in the required sequence YYYY-MM-DD (not earlier than 1900 or in the future).',
         promptTitle: column.key,
-        prompt: 'Enter a real date as YYYY-MM-DD.',
+        prompt: 'Required date sequence: YYYY-MM-DD (for example 1994-06-12).',
       })
     }
     if (column.key === 'address_latitude') {
@@ -191,7 +191,10 @@ export function peopleInstructionRows(): string[][] {
     ],
     ['Identity', 'Every row needs at least one of phone or email.'],
     ['Branch code', 'Pick from the dropdown; the code is the branch short code.'],
-    ['Dates', 'Use the date picker or type YYYY-MM-DD. Invalid dates are rejected.'],
+    [
+      'Dates',
+      'Required date sequence: YYYY-MM-DD (for example 1994-06-12). Use the date picker or type exactly that format; other formats and impossible dates are rejected.',
+    ],
     [
       'Yes/no columns',
       'consent_data, consent_media, is_entrepreneur, is_youth (dropdown: yes/no).',
