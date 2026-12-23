@@ -75,9 +75,19 @@ const reportFamilies: ReportFamily[] = [
     label: 'Attendance',
     description:
       'Sunday Service, Bible Study, Special Programs with titles, Retreat/Rally reports.',
-    to: '/attendance?view=report',
+    to: '/reports/attendance',
     icon: 'i-lucide-chart-column',
     requires: ['attendance_sessions', 'read'] as const,
+    accent: 'blue' as const,
+  },
+  {
+    key: 'programmes',
+    label: 'Programme reports',
+    description:
+      'Special programmes with titles — weddings, concerts, Youth Program, Christmas, Watch Night, New Year, Retreat, Rally and more.',
+    to: '/reports/programmes',
+    icon: 'i-lucide-calendar-range',
+    requires: ['attendance_sheets', 'read'] as const,
     accent: 'blue' as const,
   },
   {
@@ -229,8 +239,8 @@ const visibleFamilies = computed(() =>
         <div>
           <h2 class="text-sm font-semibold">Report families</h2>
           <p class="mt-0.5 text-xs text-gray-500">
-            Phase 1 starts with Attendance and Programme reporting; the live links below
-            open each existing report surface until dedicated tabs are added.
+            Phase 1 Attendance and Programme reports are now live; other families open
+            their existing report surfaces until dedicated tabs are added.
           </p>
         </div>
       </template>

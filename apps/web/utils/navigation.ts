@@ -441,11 +441,28 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    // Phase 1 reports: dedicated Attendance and Programme report surfaces.
+    label: 'Attendance report',
+    to: '/reports/attendance',
+    icon: 'i-lucide-chart-column',
+    requires: ['attendance_sessions', 'read'],
+    group: 'reports',
+    inSidebar: true,
+  },
+  {
+    label: 'Programme reports',
+    to: '/reports/programmes',
+    icon: 'i-lucide-calendar-range',
+    requires: ['attendance_sheets', 'read'],
+    group: 'reports',
+    inSidebar: true,
+  },
+  {
     // The combined attendance register (AFC-831 + Dec 2026): report and
     // session list on one page. Blessings reporting stays its own entry.
-    label: 'Attendance',
+    label: 'Attendance register',
     to: '/attendance',
-    icon: 'i-lucide-chart-column',
+    icon: 'i-lucide-clipboard-list',
     requires: ['attendance_sessions', 'read'],
     group: 'reports',
     inSidebar: true,
