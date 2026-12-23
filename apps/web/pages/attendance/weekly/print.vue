@@ -35,6 +35,7 @@ interface PrintSheet {
   service_date: string
   kind: string
   special_program: string | null
+  child_dedication_count?: number | null
   bible_study_submitted?: boolean
   teachers_conference_submitted?: boolean
   teachers_conference_manual_submitted?: boolean
@@ -462,6 +463,9 @@ function newcomersTotal(sheet: PrintSheet): number {
             </tr>
           </tbody>
         </table>
+        <p v-if="(sheet.child_dedication_count ?? 0) > 0">
+          <strong>Child dedications:</strong> {{ sheet.child_dedication_count }}
+        </p>
         <p><strong>Newcomers:</strong> {{ newcomersTotal(sheet) }}</p>
       </section>
     </div>

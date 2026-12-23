@@ -487,6 +487,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    // Phase 3 report additions: scoped Outreach & AVS report.
+    label: 'Outreach & AVS reports',
+    to: '/reports/outreach',
+    icon: 'i-lucide-radar',
+    requires: ['outreach_locations', 'read'],
+    group: 'reports',
+    inSidebar: true,
+  },
+  {
     // The combined attendance register (AFC-831 + Dec 2026): report and
     // session list on one page. Blessings reporting stays its own entry.
     label: 'Attendance register',

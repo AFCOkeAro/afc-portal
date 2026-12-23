@@ -251,6 +251,24 @@ function groupLabel(row: AttendanceReport['rows'][number]): string {
           />
         </div>
 
+        <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+          <StatCard
+            label="Child dedications"
+            :value="formatInt(data.additions?.child_dedications ?? 0)"
+            hint="Recorded on Sunday sheets in range"
+          />
+          <StatCard
+            label="Extended Sunday School"
+            :value="formatInt(data.additions?.extended_sunday_school_sessions ?? 0)"
+            hint="Branch Sundays marked extended"
+          />
+          <StatCard
+            label="Combined classes"
+            :value="formatInt(data.additions?.combined_class_sessions ?? 0)"
+            hint="Branch Sundays marked combined"
+          />
+        </div>
+
         <div class="mt-6 flex items-center justify-between">
           <h2 class="text-base font-semibold">Breakdown</h2>
           <div class="flex gap-1" role="tablist" aria-label="Weekly or summary view">

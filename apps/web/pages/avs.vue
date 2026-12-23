@@ -380,7 +380,18 @@ watch(secretaryLocationId, (id: string) => {
     <PageHeader
       title="AVS"
       description="Outreach mission fields — the Outreach List of visited locations plus their assigned secretaries."
-    />
+    >
+      <template #actions>
+        <UButton
+          to="/reports/outreach"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-chart-column"
+          label="Outreach & AVS report"
+        />
+      </template>
+    </PageHeader>
     <SectionHubTabs group="outreach" active="/avs" />
     <nav aria-label="AVS sections" class="mt-4">
       <div
