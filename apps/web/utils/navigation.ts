@@ -286,6 +286,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    // Phase 2: shared finance chart of accounts.
+    label: 'Account codes',
+    to: '/finance/account-codes',
+    icon: 'i-lucide-list-tree',
+    requires: ['finance_account_codes', 'read'],
+    group: 'finance',
+    inSidebar: true,
+  },
+  {
     label: 'Event Finance',
     to: '/finance/event-finance',
     icon: 'i-lucide-receipt',
@@ -299,6 +308,16 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/transfers',
     icon: 'i-lucide-arrow-right-left',
     requires: ['transfers', 'read'],
+    group: 'office',
+    inSidebar: true,
+  },
+  {
+    // Phase 2 consolidation: one tabbed management workspace over the
+    // office registers (tasks, transfers, leave, minutes, marriage, funerals).
+    label: 'Management',
+    to: '/office/management',
+    icon: 'i-lucide-briefcase',
+    requires: ['tasks', 'read'],
     group: 'office',
     inSidebar: true,
   },

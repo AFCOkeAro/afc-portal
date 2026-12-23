@@ -256,7 +256,11 @@ function selectRole(id: string): void {
   selectedRoleId.value = id
   renameRoleName.value = selectedRole.value?.name ?? ''
   renameError.value = ''
+  snapshotNotice.value = ''
+  snapshotError.value = ''
+  permSearch.value = ''
   void loadRolePermissions()
+  void loadRoleSnapshots()
 }
 const rolePermissions = ref<RolePermission[]>([])
 const roleSections = ref<SectionAccess[]>([])
@@ -273,6 +277,28 @@ const renamingRole = ref(false)
 const renameError = ref('')
 const permTableRef = ref<HTMLElement | null>(null)
 const showTechnicalReference = ref(false)
+const permSearch = ref('')
+const filteredCollections = computed(() => {
+  const term = permSearch.value.trim().toLowerCase()
+  return term === ''
+    ? collections.value
+    : collections.value.filter((name: string) => name.toLowerCase().includes(term))
+})
+
+interface RoleSnapshotSummary {
+  id: string
+  created_at: string
+  summary: string
+  actor_id: string | null
+  grants_count: number
+  sections_overridden: number
+}
+const roleSnapshots = ref<RoleSnapshotSummary[]>([])
+const snapshotsLoading = ref(false)
+const capturingSnapshot = ref(false)
+const restoringSnapshotId = ref('')
+const snapshotNotice = ref('')
+const snapshotError = ref('')
 
 const grantOf = (collection: string, action: string): RolePermission | undefined =>
   rolePermissions.value.find(
@@ -296,6 +322,7 @@ const canEditRole = computed(
 async function refreshPermissions(): Promise<void> {
   await reloadAll()
   await loadRolePermissions()
+  await loadRoleSnapshots(true)
 }
 
 async function loadRolePermissions(silent = false): Promise<void> {
@@ -319,6 +346,67 @@ async function loadRolePermissions(silent = false): Promise<void> {
       (cause as { message?: string }).message ?? 'Could not load permissions'
   } finally {
     if (!silent) rolePermsPending.value = false
+  }
+}
+
+async function loadRoleSnapshots(silent = false): Promise<void> {
+  if (selectedRoleId.value === '') {
+    roleSnapshots.value = []
+    return
+  }
+  if (!silent) snapshotsLoading.value = true
+  try {
+    const res = await api.get<{ data: RoleSnapshotSummary[] }>(
+      `/api/admin/roles/${selectedRoleId.value}/snapshots`,
+    )
+    roleSnapshots.value = res.data ?? []
+  } catch (cause) {
+    snapshotError.value =
+      (cause as { message?: string }).message ?? 'Could not load role snapshots'
+  } finally {
+    snapshotsLoading.value = false
+  }
+}
+
+async function captureSnapshot(): Promise<void> {
+  if (!selectedRoleId.value) return
+  snapshotNotice.value = ''
+  snapshotError.value = ''
+  capturingSnapshot.value = true
+  try {
+    await api.post(`/api/admin/roles/${selectedRoleId.value}/snapshots`, {})
+    snapshotNotice.value = 'Snapshot captured. You can restore it later from this list.'
+    await loadRoleSnapshots(true)
+  } catch (cause) {
+    snapshotError.value =
+      (cause as { message?: string }).message ?? 'Could not capture the snapshot'
+  } finally {
+    capturingSnapshot.value = false
+  }
+}
+
+async function restoreSnapshot(row: RoleSnapshotSummary): Promise<void> {
+  if (!selectedRoleId.value) return
+  snapshotNotice.value = ''
+  snapshotError.value = ''
+  restoringSnapshotId.value = row.id
+  try {
+    const res = await api.post<{ data: { restored: boolean; changes: string[] } }>(
+      `/api/admin/roles/${selectedRoleId.value}/snapshots/${row.id}/restore`,
+      {},
+    )
+    const count = res.data?.changes?.length ?? 0
+    snapshotNotice.value =
+      count === 0
+        ? 'Already matches this snapshot — no changes needed.'
+        : `Role restored: ${count} change${count === 1 ? '' : 's'} applied.`
+    await loadRolePermissions(true)
+    await loadRoleSnapshots(true)
+  } catch (cause) {
+    snapshotError.value =
+      (cause as { message?: string }).message ?? 'Could not restore the snapshot'
+  } finally {
+    restoringSnapshotId.value = ''
   }
 }
 
@@ -1793,9 +1881,91 @@ if (tab.value === 'people') void ensurePeopleLookups()
           </div>
           <div
             v-if="selectedRoleId !== '' && !rolePermsPending"
+            class="mb-4 rounded-xl border border-gray-200 p-3 dark:border-gray-800"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold">Snapshots &amp; rollback</h3>
+                <p class="mt-0.5 text-xs text-gray-500">
+                  Capture the role’s effective permissions and section gates before a
+                  change; restore any snapshot later to roll the whole role back.
+                </p>
+              </div>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-camera"
+                label="Capture snapshot"
+                :loading="capturingSnapshot"
+                :disabled="!canEditRole"
+                @click="captureSnapshot()"
+              />
+            </div>
+            <UAlert
+              v-if="snapshotNotice !== ''"
+              class="mt-2"
+              color="success"
+              variant="subtle"
+              :title="snapshotNotice"
+            />
+            <UAlert
+              v-if="snapshotError !== ''"
+              class="mt-2"
+              color="error"
+              variant="subtle"
+              :title="snapshotError"
+            />
+            <p v-if="snapshotsLoading" class="mt-2 text-xs text-gray-500">
+              Loading snapshots…
+            </p>
+            <p v-else-if="roleSnapshots.length === 0" class="mt-2 text-xs text-gray-500">
+              No snapshots yet for this role.
+            </p>
+            <ul v-else class="mt-2 divide-y divide-gray-100 dark:divide-gray-800">
+              <li
+                v-for="snap in roleSnapshots"
+                :key="snap.id"
+                class="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+              >
+                <span>
+                  <span class="font-medium">{{ formatDateTime(snap.created_at) }}</span>
+                  <span class="ml-2 text-gray-500">
+                    {{ snap.grants_count }} grants · {{ snap.sections_overridden }}
+                    section overrides
+                  </span>
+                </span>
+                <UButton
+                  size="xs"
+                  color="warning"
+                  variant="soft"
+                  icon="i-lucide-history"
+                  label="Restore"
+                  :loading="restoringSnapshotId === snap.id"
+                  :disabled="!canEditRole"
+                  :aria-label="`Restore role snapshot from ${formatDateTime(snap.created_at)}`"
+                  @click="restoreSnapshot(snap)"
+                />
+              </li>
+            </ul>
+          </div>
+          <div
+            v-if="selectedRoleId !== '' && !rolePermsPending"
             ref="permTableRef"
             class="overflow-x-auto"
           >
+            <div class="mb-2 flex items-center gap-2">
+              <UInput
+                v-model="permSearch"
+                icon="i-lucide-search"
+                placeholder="Search collections…"
+                aria-label="Search role permission collections"
+                class="w-64"
+              />
+              <span class="text-xs text-gray-500">
+                {{ filteredCollections.length }} of {{ collections.length }} collections
+              </span>
+            </div>
             <table class="min-w-full text-sm">
               <thead>
                 <tr
@@ -1812,7 +1982,7 @@ if (tab.value === 'people') void ensurePeopleLookups()
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                <tr v-for="collection in collections" :key="collection">
+                <tr v-for="collection in filteredCollections" :key="collection">
                   <td class="px-3 py-2 font-mono text-xs">{{ collection }}</td>
                   <td
                     v-for="action in ACTIONS"
@@ -1837,6 +2007,12 @@ if (tab.value === 'people') void ensurePeopleLookups()
                 </tr>
               </tbody>
             </table>
+            <p
+              v-if="filteredCollections.length === 0"
+              class="py-3 text-center text-xs text-gray-500"
+            >
+              No collections match “{{ permSearch }}”.
+            </p>
             <div
               v-if="canEditRole"
               class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800"

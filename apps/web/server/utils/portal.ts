@@ -740,6 +740,7 @@ const SERVER_TOKEN_EVENT_REGISTERS = new Set([
   'event_settlements',
   'event_speakers',
   'expense_categories',
+  'finance_account_codes',
 ])
 
 function storeTokenFor(event: H3Event, scope: PortalScope, collection: string): string {
