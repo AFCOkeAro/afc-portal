@@ -47,6 +47,7 @@ export const MODULE_EXTRA_COLLECTIONS: Record<string, string[]> = {
     'event_expenses',
     'event_budgets',
     'expense_categories',
+    'finance_account_codes',
   ],
   outreach: ['outreach_locations', 'outreach_location_secretaries', 'people', 'branches'],
   welfare: [
@@ -108,6 +109,7 @@ export const MODULE_EXTRA_COLLECTIONS: Record<string, string[]> = {
     'event_devices',
     'event_budgets',
     'expense_categories',
+    'finance_account_codes',
     'event_invites',
     'event_speakers',
     'event_resources',

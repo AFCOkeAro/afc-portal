@@ -596,6 +596,17 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [R, 'all'],
   },
+  [COLLECTIONS.financeAccountCodes]: {
+    // Phase 2 finance account codes: global staff read (selectors/reports),
+    // area/super write. Not branch-scoped: the chart of accounts is shared.
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [R, 'all'],
+    department_leader: [R, 'all'],
+    volunteer: [R, 'all'],
+    none: [NONE, 'none'],
+    zone_admin: [R, 'all'],
+  },
   [COLLECTIONS.wecaReturns]: {
     // data-model-expansion §11: CRUD / CRUD / R (zone) / R (own).
     // Zone admin: R (zone) per §11.

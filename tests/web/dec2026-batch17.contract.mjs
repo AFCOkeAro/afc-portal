@@ -68,10 +68,20 @@ describe('group-level section access (Dec 2026)', () => {
   })
 
   it('admin roles API + UI let super admins allow, block or reset a section', () => {
-    const get = codeOf('apps/web/server/api/admin/roles/[id]/permissions.get.ts')
+    const get =
+      codeOf('apps/web/server/api/admin/roles/[id]/permissions.get.ts') +
+      '\n' +
+      codeOf('apps/web/server/utils/role-config.ts')
     assert.match(get, /sectionOverrideEffect/)
     assert.match(get, /default_allowed/)
-    assert.match(get, /return \{ data: \[\.\.\.data, \.\.\.revokedRows\], sections \}/)
+    assert.match(
+      get,
+      /return \{ permissions: \[\.\.\.data, \.\.\.revokedRows\], sections \}/,
+    )
+    assert.match(
+      codeOf('apps/web/server/api/admin/roles/[id]/permissions.get.ts'),
+      /readRolePermissionState/,
+    )
     const post = codeOf('apps/web/server/api/admin/roles/[id]/sections.post.ts')
     assert.match(post, /accessSection\(sectionKey\)/)
     assert.match(post, /requireSuperAdmin/)

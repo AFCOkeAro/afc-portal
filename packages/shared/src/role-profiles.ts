@@ -101,6 +101,7 @@ export const ROLE_PROFILE_TEMPLATES: readonly RoleProfileTemplate[] = [
       'event_expenses',
       'event_budgets',
       'expense_categories',
+      'finance_account_codes',
       'event_income',
       'event_settlements',
       'event_fund_allocations',

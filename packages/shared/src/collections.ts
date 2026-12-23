@@ -26,6 +26,8 @@ export const COLLECTIONS = {
   eventBudgets: 'event_budgets',
   /** Spend taxonomy (AFC-825). Seeded with the 0044 eight + other; area admins extend it. */
   expenseCategories: 'expense_categories',
+  /** Finance account codes / chart of accounts (restructure Phase 2). */
+  financeAccountCodes: 'finance_account_codes',
   /** Invites (Slice 4). One row per invitation; quota + delivery read it. */
   eventInvites: 'event_invites',
   attendanceSessions: 'attendance_sessions',
