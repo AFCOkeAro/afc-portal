@@ -65,7 +65,8 @@ const DOMAINS: readonly DomainCard[] = [
     description:
       'New member records. People are deduplicated on email/phone or name + branch; an existing person is skipped, never overwritten.',
     collection: COLLECTIONS.people,
-    columns: 'branch_code, full_name, phone, email, sex, status, person_type',
+    columns:
+      'branch_code, first_name, last_name, preferred_name, other_names, gender, date_of_birth, phone, email, address fields, membership_status, marital_status, education_level, employment_status and the other staff People fields — all 52 columns are in the Excel template with dropdowns',
   },
   {
     key: 'finance',
@@ -266,7 +267,11 @@ function resetResult(): void {
 
     <UModal
       :open="selected !== null"
-      :title="selected ? `Import ${selected.label.toLowerCase()} CSV` : 'Import CSV'"
+      :title="
+        selected
+          ? `Import ${selected.label.toLowerCase()} ${selected.key === 'people' ? 'workbook' : 'CSV'}`
+          : 'Import file'
+      "
       :description="
         selected
           ? `Upload a filled copy of the ${selected.key} template (2 MB / 5,000 rows).`

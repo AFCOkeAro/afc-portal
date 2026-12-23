@@ -12,12 +12,23 @@ import { inflateRawSync } from 'node:zlib'
 
 export interface XlsxValidation {
   sqref: string
-  type: 'list' | 'date'
+  type: 'list' | 'date' | 'whole' | 'decimal'
+  operator?:
+    | 'between'
+    | 'notBetween'
+    | 'equal'
+    | 'notEqual'
+    | 'greaterThan'
+    | 'lessThan'
+    | 'greaterThanOrEqual'
+    | 'lessThanOrEqual'
   formula1: string
   formula2?: string
   allowBlank?: boolean
   errorTitle?: string
   error?: string
+  promptTitle?: string
+  prompt?: string
 }
 
 export interface XlsxSheet {
@@ -224,7 +235,7 @@ function sheetXml(sheet: XlsxSheet): string {
       ? `<dataValidations count="${sheet.validations.length}">${sheet.validations
           .map(
             (rule) =>
-              `<dataValidation type="${rule.type}" allowBlank="${rule.allowBlank === false ? 0 : 1}" showErrorMessage="1" errorTitle="${xmlEscape(rule.errorTitle ?? 'Value')}" error="${xmlEscape(rule.error ?? 'Choose a valid value')}" sqref="${rule.sqref}"><formula1>${xmlEscape(rule.formula1)}</formula1>${rule.formula2 ? `<formula2>${xmlEscape(rule.formula2)}</formula2>` : ''}</dataValidation>`,
+              `<dataValidation type="${rule.type}"${rule.operator ? ` operator="${rule.operator}"` : ''} allowBlank="${rule.allowBlank === false ? 0 : 1}" showErrorMessage="1" errorStyle="stop"${rule.prompt ? ` showInputMessage="1" promptTitle="${xmlEscape(rule.promptTitle ?? rule.errorTitle ?? 'Value')}" prompt="${xmlEscape(rule.prompt)}"` : ''} errorTitle="${xmlEscape(rule.errorTitle ?? 'Value')}" error="${xmlEscape(rule.error ?? 'Choose a valid value')}" sqref="${rule.sqref}"><formula1>${xmlEscape(rule.formula1)}</formula1>${rule.formula2 ? `<formula2>${xmlEscape(rule.formula2)}</formula2>` : ''}</dataValidation>`,
           )
           .join('')}</dataValidations>`
       : ''
@@ -356,7 +367,12 @@ export function parseXlsx(
   for (let index = 1; index <= width; index += 1) {
     header.push(headerRow.cells.get(index)?.value.trim() ?? '')
   }
-  const cleanHeader = header.map((value) => value.replace(/\s*\*$/, ''))
+  const cleanHeader = header.map((value) =>
+    value
+      .replace(/^\ufeff/, '')
+      .trim()
+      .replace(/\s*\*$/, ''),
+  )
   const dateColumns = new Set(
     cleanHeader
       .map((value, index) => (dateHeaders.includes(value) ? index + 1 : 0))

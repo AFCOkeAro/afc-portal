@@ -63,7 +63,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
         <li>Your Bible and a notebook</li>
         <li>Toiletries and bedding for four days</li>
         <li>Modest clothing for services and activities</li>
-        <li>Your ticket code — emailed when you register</li>
+        <li>Your ticket code — shown on the confirmation page, and emailed when you give an email address</li>
       </ul>
     </div>
 
@@ -121,11 +121,11 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
               <input class="afc-input" id="afc-lookup-surname" type="text" autocomplete="family-name" maxlength="120" placeholder="Surname">
             </div>
             <div class="afc-field">
-              <label class="afc-field__label" for="afc-lookup-email">Email address <span class="afc-field__req">*</span></label>
+              <label class="afc-field__label" for="afc-lookup-email">Email address <span class="afc-field__optional">optional</span></label>
               <input class="afc-input" id="afc-lookup-email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="255" placeholder="you@example.com">
             </div>
             <div class="afc-field">
-              <label class="afc-field__label" for="afc-lookup-phone">Phone / WhatsApp <span class="afc-field__req">*</span></label>
+              <label class="afc-field__label" for="afc-lookup-phone">Phone / WhatsApp <span class="afc-field__optional">optional</span></label>
               <div class="afc-phone">
                 <select class="afc-select afc-phone__code" id="afc-lookup-phone-country" aria-label="Country code">
                   <?php foreach ( afc_phone_countries() as $afc_code => $afc_label ) : ?>
@@ -262,13 +262,14 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             <span class="form-section__num" aria-hidden="true">2</span>
             <div>
               <h2 class="form-section__title" id="afc-sec2-title">How we reach you</h2>
-              <p class="form-section__hint">Your ticket code and event updates go to this address. A complete home address is required.</p>
+              <p class="form-section__hint">Email is optional. Your ticket code stays on the confirmation page, and we email it when you give an email address. A complete home address is required.</p>
             </div>
           </div>
           <div class="afc-field-grid afc-field-grid--2">
             <div class="afc-field">
-              <label class="afc-field__label" for="afc-email">Email address <span class="afc-field__req">*</span></label>
-              <input class="afc-input" id="afc-email" name="email" type="email" autocomplete="email" required="required" placeholder="you@example.com">
+              <label class="afc-field__label" for="afc-email">Email address <span class="afc-field__optional">optional</span></label>
+              <input class="afc-input" id="afc-email" name="email" type="email" autocomplete="email" placeholder="you@example.com">
+              <p class="afc-field__help">Optional — leave blank if you do not have an email. Your ticket code will still appear on the confirmation page.</p>
             </div>
             <div class="afc-field">
               <label class="afc-field__label" for="afc-phone">Phone / WhatsApp <span class="afc-field__req">*</span></label>
@@ -675,7 +676,7 @@ $afc_action      = esc_url( admin_url( 'admin-post.php' ) );
             <p class="form-section__hint" style="margin-top:2px">What happens after you press the button:</p>
           </div>
           <ol class="next-steps">
-            <li><span class="afc-steps__num">1</span><p>We save this registration and email the ticket code to <strong id="afc-confirm-email">your email address</strong>.</p></li>
+            <li><span class="afc-steps__num">1</span><p>We save this registration and show the ticket code on the confirmation page. If you gave an email, we also email it to <strong id="afc-confirm-email">your email address</strong>.</p></li>
             <li><span class="afc-steps__num">2</span><p>The youth team reviews registrations and your branch youth leader may contact the guardian.</p></li>
             <li><span class="afc-steps__num">3</span><p>Bring the ticket code to check-in on Dec 25. If the event fills up, you keep your place on the waiting list.</p></li>
           </ol>

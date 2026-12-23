@@ -1,4 +1,18 @@
-import { MEMBERSHIP_STATUSES, personFormSchema, toPersonPayload } from '@afc/shared'
+import {
+  EDUCATION_LEVELS,
+  MARITAL_STATUSES,
+  MEMBER_ORIGINS,
+  MEMBERSHIP_STATUSES,
+  POST_SECONDARY_LEVELS,
+  POST_SECONDARY_STATUSES,
+  POST_TERTIARY_STATUSES,
+  PRIMARY_LEVELS,
+  SECONDARY_DEPARTMENTS,
+  SECONDARY_LEVELS,
+  UNDERGRADUATE_LEVELS,
+  personFormSchema,
+  toPersonPayload,
+} from '@afc/shared'
 import { parseXlsx } from './xlsx'
 
 /**
@@ -92,10 +106,16 @@ export const PEOPLE_IMPORT_EXAMPLE = PEOPLE_IMPORT_COLUMNS.map((column) => {
   return ''
 })
 
+/**
+ * Dropdown values for every constrained People column. Each key matches a
+ * column in PEOPLE_IMPORT_COLUMNS and is shared by the workbook dropdown and
+ * the server-side validator, so the two can never drift to another column's
+ * list (the education/marital mix-up reported on the template).
+ */
 export const PEOPLE_ENUM_OPTIONS: Record<string, readonly string[]> = {
   gender: ['male', 'female'],
   membership_status: MEMBERSHIP_STATUSES,
-  marital_status: ['single', 'married', 'widowed', 'divorced', 'separated'],
+  marital_status: MARITAL_STATUSES,
   employment_status: [
     'employed',
     'self_employed',
@@ -104,32 +124,15 @@ export const PEOPLE_ENUM_OPTIONS: Record<string, readonly string[]> = {
     'retired',
     'other',
   ],
-  education_level: [
-    'none',
-    'primary',
-    'secondary',
-    'post_secondary',
-    'undergraduate',
-    'post_tertiary',
-  ],
-  primary_level: [
-    'basic_1',
-    'basic_2',
-    'basic_3',
-    'basic_4',
-    'basic_5',
-    'basic_6',
-    'basic_7',
-    'basic_8',
-    'basic_9',
-  ],
-  secondary_level: ['upper_basic_1', 'upper_basic_2', 'upper_basic_3'],
-  secondary_department: ['art', 'commercial', 'science'],
-  post_secondary_status: ['awaiting_result', 'processing_admission'],
-  post_secondary_level: ['nd_1', 'nd_2', 'hnd_1', 'hnd_2'],
-  undergraduate_level: ['100', '200', '300', '400', '500', '600'],
-  post_tertiary_status: ['graduated', 'nysc_awaiting', 'nysc_serving', 'postgraduate'],
-  member_origin: ['member', 'other_area', 'visitor'],
+  education_level: EDUCATION_LEVELS,
+  primary_level: PRIMARY_LEVELS,
+  secondary_level: SECONDARY_LEVELS,
+  secondary_department: SECONDARY_DEPARTMENTS,
+  post_secondary_status: POST_SECONDARY_STATUSES,
+  post_secondary_level: POST_SECONDARY_LEVELS,
+  undergraduate_level: UNDERGRADUATE_LEVELS,
+  post_tertiary_status: POST_TERTIARY_STATUSES,
+  member_origin: MEMBER_ORIGINS,
   person_type: ['visitor', 'member'],
 }
 
@@ -183,6 +186,16 @@ export function peopleRowPayload(
   const errors: string[] = []
   const candidate: Record<string, unknown> = {}
 
+  // Constrained cells accept only the exact dropdown value. Reject anything
+  // else explicitly before Zod runs so the row error names the allowed list
+  // instead of leaving a free-text value for a later layer to interpret.
+  for (const [key, options] of Object.entries(PEOPLE_ENUM_OPTIONS)) {
+    const value = (values[key] ?? '').trim()
+    if (value === '') continue
+    if (!options.includes(value)) {
+      errors.push(`${key}: must be one of ${options.join(', ')}`)
+    }
+  }
   for (const key of TEXT_KEYS) {
     const value = (values[key] ?? '').trim()
     if (value !== '') candidate[key] = value
@@ -225,7 +238,9 @@ export function peopleRowPayload(
   const parsed = personFormSchema.safeParse(candidate)
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
-      errors.push(`${issue.path.join('.') || 'row'}: ${issue.message}`)
+      const path = issue.path.join('.') || 'row'
+      const message = `${path}: ${issue.message}`
+      if (!errors.includes(message)) errors.push(message)
     }
   }
   if (errors.length > 0 || !parsed.success) return { payload: null, errors }

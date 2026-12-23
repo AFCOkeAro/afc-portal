@@ -288,7 +288,7 @@ export default defineEventHandler(async (event) => {
       },
     ).catch(() => null)
     if (person?.data) {
-      const missing = missingProfileFields(person.data)
+      const missing = missingProfileFields(person.data, { requireEmail: false })
       if (missing.length > 0) {
         throw createError({
           statusCode: 409,

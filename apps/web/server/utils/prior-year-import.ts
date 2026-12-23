@@ -247,7 +247,13 @@ export function parseCsv(text: string): ParsedCsv {
   }
   if (rows.length === 0) return { header: [], rows: [] }
   const [header = [], ...rest] = rows
-  return { header: header.map((cell) => cell.trim()), rows: rest }
+  return {
+    header: header.map((cell, index) => {
+      const trimmed = cell.trim()
+      return index === 0 ? trimmed.replace(/^\ufeff/, '') : trimmed
+    }),
+    rows: rest,
+  }
 }
 
 export interface RowError {
@@ -344,7 +350,12 @@ export function validateImportRows(
   if (parsed.header.length === 0) {
     return { valid, errors: [{ row: 0, errors: ['the file is empty'] }] }
   }
-  const normalizeHeader = (column: string): string => column.trim().replace(/\s*\*$/, '')
+  const normalizeHeader = (column: string): string =>
+    column
+      .replace(/^\ufeff/, '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s*\*$/, '')
   const header = parsed.header.map(normalizeHeader)
   const expected = template.header.map(normalizeHeader)
   const missing = expected.filter((column) => !header.includes(column))

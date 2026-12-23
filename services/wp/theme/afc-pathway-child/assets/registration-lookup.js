@@ -55,7 +55,8 @@
     var t = lookupToken || ''
     lookupToken = ''
     try {
-      if (lookupWidget && window.turnstile && window.turnstile.reset) window.turnstile.reset(lookupWidget)
+      if (lookupWidget && window.turnstile && window.turnstile.reset)
+        window.turnstile.reset(lookupWidget)
     } catch (e) {}
     return t
   }
@@ -104,7 +105,6 @@
   // Steps 1–2 stay hidden until step 0 resolves.
   step1.hidden = true
 
-
   // Main-form password is redundant once step 1b has proven ownership
   // (verify) or minted the login (create): the server ignores a repeat
   // password when a login already exists. Hide + disable it then; the
@@ -150,12 +150,18 @@
       var sec1 = step1.querySelector('.form-section')
       if (sec1) sec1.insertBefore(note, sec1.firstChild)
     }
+    var hasEmail = !!(
+      document.getElementById('afc-email') &&
+      document.getElementById('afc-email').value.trim()
+    )
     if (mode === 'returning') {
-      note.textContent =
-        'Welcome back — we found your record. Review and update your details below, then set your member password to create your login.'
+      note.textContent = hasEmail
+        ? 'Welcome back — we found your record. Review and update your details below, then set your member password to create your login.'
+        : 'Welcome back — we found your record. Review and update your details below. Email is optional for this event; add one if you want a member login.'
     } else {
-      note.textContent =
-        'No record found — complete the membership form below and it will create your record and login.'
+      note.textContent = hasEmail
+        ? 'No record found — complete the membership form below and it will create your record and login.'
+        : 'No record found — complete the membership form below. Email is optional for this event; add one if you want a member login.'
     }
     step0.hidden = true
     step1.hidden = false
@@ -250,7 +256,9 @@
             checkBtn.disabled = false
             if (!payload || payload.success !== true || !payload.data) {
               showStatus('')
-              showAlert('The human check did not finish. Tap “Check my record & continue” again — or reload the page if it keeps failing.')
+              showAlert(
+                'The human check did not finish. Tap “Check my record & continue” again — or reload the page if it keeps failing.',
+              )
               return
             }
             var status = payload.data.status
@@ -275,7 +283,12 @@
                 phone_country: phoneCountryEl ? phoneCountryEl.value : '+234',
                 phone: phone,
               }
-              if (typeof window.afcLookupIdentity === 'function') {
+              // Ownership proof for prefill needs the member login email; the
+              // current event form allows phone-only visitors, so go straight
+              // to the prefilled membership form when no email was entered.
+              if (!email) {
+                openForm('returning')
+              } else if (typeof window.afcLookupIdentity === 'function') {
                 window.afcLookupIdentity(identity)
               } else {
                 openForm('returning')
@@ -293,10 +306,11 @@
           .catch(function () {
             checkBtn.disabled = false
             showStatus('')
-            showAlert('The human check did not finish. Tap “Check my record & continue” again — or reload the page if it keeps failing.')
+            showAlert(
+              'The human check did not finish. Tap “Check my record & continue” again — or reload the page if it keeps failing.',
+            )
           })
       })
     })
   }
-
 })()

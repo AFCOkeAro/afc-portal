@@ -83,7 +83,7 @@ async function sendWelcome(
   email: string,
   firstName: string,
 ): Promise<void> {
-  if (!created || !memberMailTransportConfigured()) return
+  if (!created || !email || !memberMailTransportConfigured()) return
   const base = portalBaseUrl(event)
   const config = useRuntimeConfig(event)
   const confirmUrl =
@@ -130,7 +130,12 @@ const schema = z.object({
   last_name: z.string().trim().min(1).max(120),
   other_names: z.string().trim().max(255).optional().or(z.literal('')),
   gender: z.enum(GENDERS),
-  email: z.string().trim().email().max(255),
+  // Email is optional for the current event registration; phone remains the
+  // required identity channel. A present email must still be valid.
+  email: z.preprocess(
+    (value) => (value === '' || value === null ? undefined : value),
+    z.string().trim().email().max(255).optional(),
+  ),
   phone: z.string().trim().min(7).max(40),
   date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   marital_status: z.enum(MARITAL),
@@ -548,7 +553,8 @@ async function ensureMemberUser(
   lastName: string,
   password: string | undefined,
 ): Promise<MemberAccountResult> {
-  if (!password) return { created: false, exists: false }
+  // A public registration without an email cannot create a login account.
+  if (!password || !email) return { created: false, exists: false }
   const found = await directusFetch<{
     data: Array<{
       id: string
@@ -989,7 +995,7 @@ export default defineEventHandler(async (event) => {
 
   let exact = existing.find(
     (row) =>
-      normalizeEmail(row.email) === email &&
+      (!email || normalizeEmail(row.email) === email) &&
       normalizePhoneOrNull(row.phone) === phone &&
       normalizeEmail(row.last_name) === normalizeEmail(form.last_name),
   )
@@ -1149,7 +1155,9 @@ export default defineEventHandler(async (event) => {
       gender: form.gender,
       date_of_birth: form.date_of_birth,
       phone,
-      email,
+      // Omitting the optional email must preserve an email already on the
+      // existing record, never blank it.
+      email: email || (typeof stored.email === 'string' ? stored.email : null),
       branch: form.member_origin === 'member' ? (branch?.id ?? null) : null,
       member_origin: form.member_origin,
       other_area: form.other_area?.trim() || null,
@@ -1355,7 +1363,7 @@ export default defineEventHandler(async (event) => {
     first_name: form.first_name,
     last_name: form.last_name,
     gender: form.gender,
-    email,
+    email: email || null,
     phone,
     date_of_birth: form.date_of_birth,
     branch: branch?.id ?? null,
