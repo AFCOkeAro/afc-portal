@@ -205,3 +205,27 @@ export const financeAccountFormSchema = z.object({
 })
 
 export const financeAccountPatchSchema = financeAccountFormSchema.partial()
+
+/** Staff allowance schedule (Treasury workbook). Sensitive: area+ only. */
+export const financeAllowanceFormSchema = z.object({
+  region: z.string().trim().min(1).max(120).default('LAGOS'),
+  district: z.string().trim().min(1).max(120),
+  serial_no: z.coerce.number().int().min(1).max(9999).optional(),
+  name: z.string().trim().min(1).max(200),
+  designation: z.string().trim().min(1).max(160),
+  zone_branch: optionalText(160),
+  basic_stipend: lineAmount,
+  data_allowance: lineAmount,
+  housekeep_allowance: lineAmount,
+  vehicle_allowance: lineAmount,
+  driver_allowance: lineAmount,
+  fuel_allowance: lineAmount,
+  newspaper_allowance: lineAmount,
+  others_allowance: lineAmount,
+  active: booleanish.default(true),
+  notes: optionalNote(),
+})
+
+export const financeAllowancePatchSchema = financeAllowanceFormSchema.partial()
+
+export type FinanceAllowanceForm = z.infer<typeof financeAllowanceFormSchema>

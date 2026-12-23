@@ -53,3 +53,14 @@ copies confirmed simplified monthly records into archived statements with
 their original income, computed lines and total preserved in
 `reconciliation.legacy`. The rollback refuses while operational rows exist
 and never drops the legacy simplified finance tables.
+
+## Allowances schedule
+
+The **Allowances** tab is the restricted staff allowance schedule from the
+Treasury allowances workbook: region, district, S/N, name, designation,
+zone/branch, basic stipend, data, housekeep, vehicle, driver, fuel,
+newspaper, others and monthly total. It is visible only to **area and super
+administrators** (`finance_allowances` capability), with add/edit/archive/
+delete actions and search/district/status filters. Migration `0277` creates
+`finance_allowances`; production starts empty until the final allowance
+template is approved. Staging carries the workbook rows for module testing.
