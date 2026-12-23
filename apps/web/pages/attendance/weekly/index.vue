@@ -660,7 +660,24 @@ const saving = ref(false)
 const saveError = ref('')
 const saveMessage = ref('')
 const loadedSheetId = ref<string | null>(null)
+const loadedSheetDate = ref<string | null>(null)
 const skipKindReset = ref(false)
+const pendingDateMove = computed(
+  () =>
+    Boolean(loadedSheetId.value) &&
+    Boolean(loadedSheetDate.value) &&
+    loadedSheetDate.value !== serviceDate.value,
+)
+
+/**
+ * Changing the date while an existing sheet is loaded moves that sheet on
+ * save (preserving its id, counts and sessions). New special-program sheets
+ * also keep their unsaved data when the program date is corrected.
+ */
+async function handleServiceDateChange(): Promise<void> {
+  if (loadedSheetId.value || kind.value === 'special') return
+  await loadSheet()
+}
 
 interface HistoryRow {
   id: string
@@ -968,6 +985,7 @@ async function loadSheet(): Promise<void> {
     other_count: '',
   }
   loadedSheetId.value = null
+  loadedSheetDate.value = null
   if (!branchId.value) return
   loadingSheet.value = true
   try {
@@ -992,6 +1010,7 @@ async function loadSheet(): Promise<void> {
     }
     if (sheet) {
       loadedSheetId.value = sheet.id
+      loadedSheetDate.value = sheet.service_date ?? serviceDate.value
       if (sheet.ssClasses) ssClasses.value = sheet.ssClasses
       if (sheet.bibleStudyCentres) bibleStudyCentres.value = sheet.bibleStudyCentres
       if (Array.isArray(sheet.prayerRoomTimes) && sheet.prayerRoomTimes.length >= 2) {
@@ -1239,6 +1258,7 @@ async function saveSheet(): Promise<void> {
         : {}),
     })
     loadedSheetId.value = res.data.id
+    loadedSheetDate.value = serviceDate.value
     if (res.data.newcomers) {
       newcomers.value = res.data.newcomers.map((row) => ({
         id: String(row.id),
@@ -1538,7 +1558,7 @@ watch(kind, async (next: SheetKind) => {
               v-model="serviceDate"
               type="date"
               aria-label="Sheet date"
-              @change="loadSheet"
+              @change="handleServiceDateChange"
             />
           </UFormField>
           <UFormField v-if="kind === 'special'" label="Program">
@@ -1568,6 +1588,14 @@ watch(kind, async (next: SheetKind) => {
         </div>
       </UCard>
 
+      <UAlert
+        v-if="pendingDateMove"
+        class="mb-4"
+        color="info"
+        variant="subtle"
+        title="Date will move on save"
+        :description="`This sheet is currently ${formatSheetDate(loadedSheetDate ?? '')}. Saving will move it to ${formatSheetDate(serviceDate)} and update its linked attendance sessions.`"
+      />
       <UAlert
         v-if="saveError"
         class="mb-4"
