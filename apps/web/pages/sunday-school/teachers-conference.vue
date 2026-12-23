@@ -30,6 +30,9 @@ interface TeacherRow {
   phone?: string | null
   branch?: string | null
   worker_roles?: string[]
+  person_status?: string | null
+  unavailable_reason?: 'disciplined' | 'transferred' | null
+  attendance_blocked?: boolean
 }
 
 function lastSaturdayIso(): string {
@@ -120,7 +123,11 @@ const detailPending = ref(false)
 const saving = ref(false)
 const opening = ref(false)
 const presentCount = computed(
-  () => Object.values(statusMap.value).filter((status) => status === 'present').length,
+  () =>
+    teachers.value.filter(
+      (teacher: TeacherRow) =>
+        !teacher.unavailable_reason && statusMap.value[teacher.id] === 'present',
+    ).length,
 )
 const teacherSearch = ref('')
 const filteredTeachers = computed(() => {
@@ -132,9 +139,22 @@ const filteredTeachers = computed(() => {
       .includes(q),
   )
 })
+const unavailableTeachers = computed(() =>
+  filteredTeachers.value.filter((teacher: TeacherRow) =>
+    Boolean(teacher.unavailable_reason),
+  ),
+)
+const markableTeachers = computed(() =>
+  filteredTeachers.value.filter((teacher: TeacherRow) => !teacher.unavailable_reason),
+)
+function unavailableLabel(reason: string | null | undefined): string {
+  return reason === 'disciplined'
+    ? 'On discipline — attendance disabled until lifted by authority'
+    : 'Transferred out — attendance disabled for this branch'
+}
 function markAllPresent(value: boolean): void {
   const next: Record<string, string> = { ...statusMap.value }
-  for (const teacher of filteredTeachers.value) {
+  for (const teacher of markableTeachers.value) {
     next[teacher.id] = value ? 'present' : 'absent'
   }
   statusMap.value = next
@@ -146,19 +166,21 @@ function isTaggedNotAround(status: string | undefined): boolean {
   return Boolean(status && status !== 'present' && status !== 'absent')
 }
 const presentSectionTeachers = computed(() =>
-  filteredTeachers.value.filter(
+  markableTeachers.value.filter(
     (teacher: TeacherRow) => !isTaggedNotAround(statusMap.value[teacher.id] ?? 'absent'),
   ),
 )
 const notAroundTeachers = computed(() =>
-  filteredTeachers.value.filter((teacher: TeacherRow) =>
+  markableTeachers.value.filter((teacher: TeacherRow) =>
     isTaggedNotAround(statusMap.value[teacher.id] ?? 'absent'),
   ),
 )
 const notAroundCount = computed(
   () =>
-    teachers.value.filter((teacher: TeacherRow) =>
-      isTaggedNotAround(statusMap.value[teacher.id] ?? 'absent'),
+    teachers.value.filter(
+      (teacher: TeacherRow) =>
+        !teacher.unavailable_reason &&
+        isTaggedNotAround(statusMap.value[teacher.id] ?? 'absent'),
     ).length,
 )
 function statusLabel(status: string): string {
@@ -196,6 +218,10 @@ async function loadDetail(id: string): Promise<void> {
     const map: Record<string, string> = {}
     const present = new Set(res.data.present_person_ids ?? [])
     for (const t of teachers.value) {
+      if (t.unavailable_reason) {
+        map[t.id] = 'absent'
+        continue
+      }
       map[t.id] = res.data.statuses?.[t.id] ?? (present.has(t.id) ? 'present' : 'absent')
     }
     statusMap.value = map
@@ -242,6 +268,7 @@ async function saveAttendance(): Promise<void> {
   try {
     const statuses: Record<string, string> = {}
     for (const teacher of teachers.value) {
+      if (teacher.unavailable_reason) continue
       statuses[teacher.id] = statusMap.value[teacher.id] ?? 'absent'
     }
     const presentCountNow = Object.values(statuses).filter(
@@ -389,9 +416,13 @@ onMounted(() => {
                 </p>
               </div>
               <span v-if="selected" class="text-sm tabular-nums text-gray-500">
-                {{ presentCount }} present · {{ teachers.length - presentCount }} absent
+                {{ presentCount }} present ·
+                {{ teachers.length - unavailableTeachers.length - presentCount }} absent
                 <template v-if="notAroundCount > 0">
                   · {{ notAroundCount }} tagged not around
+                </template>
+                <template v-if="unavailableTeachers.length > 0">
+                  · {{ unavailableTeachers.length }} unavailable
                 </template>
               </span>
             </div>
@@ -424,6 +455,7 @@ onMounted(() => {
                   color="neutral"
                   variant="outline"
                   label="Mark shown present"
+                  :disabled="markableTeachers.length === 0"
                   @click="markAllPresent(true)"
                 />
                 <UButton
@@ -431,6 +463,7 @@ onMounted(() => {
                   color="neutral"
                   variant="ghost"
                   label="Clear shown"
+                  :disabled="markableTeachers.length === 0"
                   @click="markAllPresent(false)"
                 />
               </div>
@@ -453,7 +486,8 @@ onMounted(() => {
                     v-if="presentSectionTeachers.length === 0"
                     class="py-2 text-sm text-gray-500"
                   >
-                    Everyone matching this search is tagged as not around.
+                    No available workers to mark — check tagged reasons or unavailable
+                    workers below.
                   </p>
                   <ul v-else class="divide-y divide-gray-100 dark:divide-gray-800">
                     <li
@@ -543,6 +577,59 @@ onMounted(() => {
                     </li>
                   </ul>
                 </section>
+
+                <section
+                  v-if="unavailableTeachers.length > 0"
+                  aria-label="Unavailable workers"
+                >
+                  <div class="mb-1 flex items-center justify-between gap-2">
+                    <h3
+                      class="text-xs font-semibold uppercase tracking-wide text-gray-500"
+                    >
+                      Unavailable — no attendance marking ({{
+                        unavailableTeachers.length
+                      }})
+                    </h3>
+                    <span class="text-xs text-gray-500">
+                      Discipline/transfer must be cleared by the authority first.
+                    </span>
+                  </div>
+                  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+                    <li
+                      v-for="teacher in unavailableTeachers"
+                      :key="teacher.id"
+                      class="flex items-center gap-3 py-2 text-sm"
+                    >
+                      <div class="min-w-0 flex-1">
+                        <p class="font-medium">{{ teacher.name }}</p>
+                        <p class="text-xs text-gray-500">
+                          <span v-if="teacher.phone">{{ teacher.phone }} · </span>
+                          {{ (teacher.worker_roles ?? []).join(', ') }}
+                        </p>
+                        <p
+                          class="mt-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                        >
+                          {{ unavailableLabel(teacher.unavailable_reason) }}
+                        </p>
+                      </div>
+                      <UBadge
+                        :color="
+                          teacher.unavailable_reason === 'disciplined'
+                            ? 'error'
+                            : 'warning'
+                        "
+                        variant="subtle"
+                        size="xs"
+                      >
+                        {{
+                          teacher.unavailable_reason === 'disciplined'
+                            ? 'On discipline'
+                            : 'Transferred'
+                        }}
+                      </UBadge>
+                    </li>
+                  </ul>
+                </section>
               </div>
             </template>
             <div class="mt-4 flex justify-end">
@@ -554,7 +641,7 @@ onMounted(() => {
                   icon="i-lucide-save"
                   label="Save attendance"
                   :loading="saving"
-                  :disabled="teachers.length === 0"
+                  :disabled="teachers.length - unavailableTeachers.length === 0"
                   @click="saveAttendance"
                 />
               </PermissionGate>

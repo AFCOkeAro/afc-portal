@@ -20,6 +20,7 @@ import { notifyBranchSubmission } from '../../../utils/telegram-notify'
 import { directusFetch } from '../../../utils/directus'
 import { directusAdminToken } from '../../../utils/directus-admin'
 import { checkCrossBranchVisit } from '../../../utils/member-check'
+import { fetchTransferredOutIds } from '../../../utils/worker-availability'
 
 const SERVICE_BY_KEY = new Map(
   [...WEEKLY_SERVICES, ...CONFERENCE_CENTRE_SERVICES].map((s) => [s.key, s]),
@@ -479,17 +480,36 @@ export default defineEventHandler(async (event) => {
           })
         }
       }
+      const transferredOut = await fetchTransferredOutIds(event, [...personMap.values()])
       for (const mark of marks) {
         const person = personMap.get(String(mark.person))
-        if (mark.status === 'present' && person?.status === 'disciplined') {
+        const unavailableReason =
+          person?.status === 'disciplined'
+            ? 'disciplined'
+            : person && transferredOut.has(String(person.id))
+              ? 'transferred'
+              : null
+        if (unavailableReason && mark.status !== 'absent') {
           throw createError({
             statusCode: 422,
             statusMessage:
-              'A disciplined member cannot be checked in for conference — show them as absent or mark another reason',
-            data: { code: 'disciplined_cannot_attend' },
+              unavailableReason === 'disciplined'
+                ? 'A disciplined member cannot be marked for conference attendance until the discipline is lifted by the authority'
+                : 'A transferred member cannot be marked for conference attendance in this branch',
+            data: {
+              code:
+                unavailableReason === 'disciplined'
+                  ? 'disciplined_cannot_attend'
+                  : 'transferred_cannot_attend',
+            },
           })
         }
       }
+      const markableMarks = marks.filter((mark) => {
+        const person = personMap.get(String(mark.person))
+        if (!person) return false
+        return person.status !== 'disciplined' && !transferredOut.has(String(person.id))
+      })
       const existingMarks = await weeklyFetch<{ data: Array<{ id: string }> }>(
         event,
         token,
@@ -510,7 +530,7 @@ export default defineEventHandler(async (event) => {
           { method: 'DELETE' },
         )
       }
-      for (const mark of marks) {
+      for (const mark of markableMarks) {
         const person = personMap.get(String(mark.person))
         if (!person) continue
         await weeklyFetch(event, token, '/items/conference_roster_marks', {

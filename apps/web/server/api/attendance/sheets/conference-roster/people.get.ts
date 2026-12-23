@@ -4,6 +4,7 @@ import {
   weeklyFetch,
 } from '../../../../utils/attendance-weekly'
 import { throwStoreUnavailable } from '../../../../utils/portal'
+import { fetchTransferredOutIds } from '../../../../utils/worker-availability'
 
 interface PersonLite {
   id: string
@@ -96,13 +97,17 @@ export default defineEventHandler(async (event) => {
         branchCentre.set(String(c.branch), String(c.name))
       }
     }
-    const data = peopleRes.data
-      .filter((row) => {
-        if (['archived', 'deceased', 'left'].includes(String(row.status ?? 'active'))) {
-          return false
-        }
-        return rolesOf(row).some((role) => /teacher|minister|pastor|avs/i.test(role))
-      })
+    const candidates = peopleRes.data.filter((row) => {
+      if (['archived', 'deceased', 'left'].includes(String(row.status ?? 'active'))) {
+        return false
+      }
+      return rolesOf(row).some((role) => /teacher|minister|pastor|avs/i.test(role))
+    })
+    const transferredOut = await fetchTransferredOutIds(event, candidates)
+    const data = candidates
+      .filter(
+        (row) => row.status !== 'disciplined' && !transferredOut.has(String(row.id)),
+      )
       .slice(0, 20)
       .map((row) => {
         const personId = String(row.id)

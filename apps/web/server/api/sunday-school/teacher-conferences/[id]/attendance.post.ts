@@ -32,9 +32,6 @@ export default defineEventHandler(async (event) => {
   } else {
     for (const personId of parsed.data.present ?? []) statusMap[personId] = 'present'
   }
-  const presentIds = Object.entries(statusMap)
-    .filter(([, status]) => status === 'present')
-    .map(([personId]) => personId)
   const token = await sundaySchoolServerToken(event)
   const row = await directusFetch<{ data: Record<string, unknown> }>(
     event,
@@ -55,9 +52,16 @@ export default defineEventHandler(async (event) => {
       data: { code: 'not_found' },
     })
   }
-  const teachers = branch ? await fetchTeachingWorkers(event, scope, branch) : []
-  const allowed = new Set(teachers.map((t) => t.id))
-  const bad = Object.keys(statusMap).filter((pid) => !allowed.has(pid))
+  const teachers = branch
+    ? await fetchTeachingWorkers(event, scope, branch, { includeUnavailable: true })
+    : []
+  const allTeacherIds = new Set(teachers.map((t) => t.id))
+  const blocked = new Map(
+    teachers
+      .filter((t) => t.attendance_blocked)
+      .map((t) => [t.id, t.unavailable_reason ?? 'unavailable']),
+  )
+  const bad = Object.keys(statusMap).filter((pid) => !allTeacherIds.has(pid))
   if (bad.length > 0) {
     throw createError({
       statusCode: 422,
@@ -66,6 +70,46 @@ export default defineEventHandler(async (event) => {
         code: 'not_teaching_worker',
         fields: { present: 'Contains ineligible people' },
       },
+    })
+  }
+  const attemptedBlocked = Object.entries(statusMap).filter(
+    ([pid, status]) => blocked.has(pid) && status !== 'absent',
+  )
+  if (attemptedBlocked.length > 0) {
+    const reason = blocked.get(attemptedBlocked[0]![0]) ?? 'unavailable'
+    throw createError({
+      statusCode: 422,
+      statusMessage:
+        reason === 'disciplined'
+          ? 'A worker on discipline cannot be marked for attendance until the discipline is lifted by the authority'
+          : 'A transferred worker cannot be marked for attendance in this branch',
+      data: {
+        code: 'worker_unavailable',
+        fields: {
+          present:
+            reason === 'disciplined'
+              ? 'Worker is on discipline'
+              : 'Worker has been transferred out',
+        },
+      },
+    })
+  }
+  // Blocked workers are not written at all; statusMap from an older client
+  // may contain their default 'absent' rows, which are simply ignored.
+  const markableStatusMap: Record<string, string> = {}
+  for (const [personId, status] of Object.entries(markableStatusMap)) {
+    if (blocked.has(personId)) continue
+    markableStatusMap[personId] = status
+  }
+  const presentIds = Object.entries(markableStatusMap)
+    .filter(([, status]) => status === 'present')
+    .map(([personId]) => personId)
+  const markableTeachers = teachers.filter((t) => !t.attendance_blocked)
+  if (markableTeachers.length === 0 && Object.keys(markableStatusMap).length > 0) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'No available teachers can be marked for attendance',
+      data: { code: 'no_markable_teachers' },
     })
   }
   const existing = await directusFetch<{ data: Array<{ id: string }> }>(
@@ -102,8 +146,8 @@ export default defineEventHandler(async (event) => {
   // (0199) so the next conference's Not-around list and the profile agree.
   const adminToken = await directusAdminToken(event).catch(() => token)
   const now = new Date().toISOString()
-  for (const teacher of teachers) {
-    const status = statusMap[teacher.id] ?? 'absent'
+  for (const teacher of markableTeachers) {
+    const status = markableStatusMap[teacher.id] ?? 'absent'
     await directusFetch(event, `/items/people/${teacher.id}`, {
       method: 'PATCH',
       accessToken: adminToken,
@@ -117,7 +161,7 @@ export default defineEventHandler(async (event) => {
     data: {
       conference: id,
       present_count: presentIds.length,
-      statuses: statusMap,
+      statuses: markableStatusMap,
     },
   }
 })

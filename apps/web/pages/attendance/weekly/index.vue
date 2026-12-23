@@ -688,6 +688,8 @@ interface RosterPerson {
   worker_roles: string[]
   person_status: string
   disciplined: boolean
+  transferred?: boolean
+  unavailable_reason?: 'disciplined' | 'transferred' | null
   is_guest: boolean
   guest_centre: string | null
   mark_status: string
@@ -785,14 +787,22 @@ async function loadConferenceRoster(): Promise<void> {
       { query: { branch: branchId.value, date: serviceDate.value } },
     )
     conferenceRoster.value = res.data
-    rosterRows.value = (res.data.people ?? []).map((person: RosterPerson) => ({
-      ...person,
-      mark_note: person.mark_note ?? '',
-      mark_status:
-        person.disciplined && person.mark_status === 'present'
-          ? 'absent'
-          : (person.mark_status ?? 'absent'),
-    }))
+    rosterRows.value = (res.data.people ?? []).map((person: RosterPerson) => {
+      const unavailableReason =
+        person.unavailable_reason ??
+        (person.disciplined ? 'disciplined' : person.transferred ? 'transferred' : null)
+      return {
+        ...person,
+        disciplined: unavailableReason === 'disciplined',
+        transferred: unavailableReason === 'transferred',
+        unavailable_reason: unavailableReason,
+        mark_note: person.mark_note ?? '',
+        mark_status:
+          unavailableReason && person.mark_status === 'present'
+            ? 'absent'
+            : (person.mark_status ?? 'absent'),
+      }
+    })
   } catch (cause) {
     rosterError.value =
       cause instanceof Error ? cause.message : 'Could not load the conference roster'
@@ -802,8 +812,24 @@ async function loadConferenceRoster(): Promise<void> {
   }
 }
 
+function rosterUnavailableReason(
+  row: RosterPerson,
+): 'disciplined' | 'transferred' | null {
+  if (row.unavailable_reason) return row.unavailable_reason
+  if (row.disciplined) return 'disciplined'
+  if (row.transferred) return 'transferred'
+  return null
+}
+function isRosterUnavailable(row: RosterPerson): boolean {
+  return rosterUnavailableReason(row) !== null
+}
+const sortedRosterRows = computed(() => {
+  const order = (row: RosterPerson) =>
+    (row.is_guest ? 2 : 0) + (isRosterUnavailable(row) ? 1 : 0)
+  return [...rosterRows.value].sort((a, b) => order(a) - order(b))
+})
 function setPresent(row: RosterPerson, checked: boolean): void {
-  if (row.disciplined) return
+  if (isRosterUnavailable(row)) return
   if (checked) {
     row.mark_status = 'present'
   } else if (row.mark_status === 'present') {
@@ -814,7 +840,7 @@ function setPresentFromEvent(row: RosterPerson, event: Event): void {
   setPresent(row, (event.target as HTMLInputElement).checked)
 }
 function setRosterStatus(row: RosterPerson, value: string): void {
-  if (row.mark_status === 'present') return
+  if (isRosterUnavailable(row) || row.mark_status === 'present') return
   row.mark_status = value || 'absent'
 }
 function rosterRoles(row: RosterPerson): string {
@@ -1193,12 +1219,14 @@ async function saveSheet(): Promise<void> {
         })),
       ...(kind.value === 'conference_centre'
         ? {
-            conference_marks: rosterRows.value.map((row: RosterPerson) => ({
-              person: row.person,
-              status: row.mark_status,
-              note: row.mark_note.trim() || null,
-              guest_centre: row.is_guest ? (row.guest_centre ?? null) : null,
-            })),
+            conference_marks: rosterRows.value
+              .filter((row: RosterPerson) => !isRosterUnavailable(row))
+              .map((row: RosterPerson) => ({
+                person: row.person,
+                status: row.mark_status,
+                note: row.mark_note.trim() || null,
+                guest_centre: row.is_guest ? (row.guest_centre ?? null) : null,
+              })),
           }
         : {}),
     })
@@ -1784,7 +1812,7 @@ watch(kind, async (next: SheetKind) => {
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                  <tr v-for="row in rosterRows" :key="row.person">
+                  <tr v-for="row in sortedRosterRows" :key="row.person">
                     <td class="px-2 py-2">
                       <span class="font-medium">{{ row.name }}</span>
                       <UBadge
@@ -1797,13 +1825,22 @@ watch(kind, async (next: SheetKind) => {
                         Guest{{ row.guest_centre ? ` from ${row.guest_centre}` : '' }}
                       </UBadge>
                       <UBadge
-                        v-if="row.disciplined"
+                        v-if="rosterUnavailableReason(row) === 'disciplined'"
                         color="error"
                         variant="subtle"
                         size="xs"
                         class="ml-1"
                       >
                         On discipline
+                      </UBadge>
+                      <UBadge
+                        v-else-if="rosterUnavailableReason(row) === 'transferred'"
+                        color="warning"
+                        variant="subtle"
+                        size="xs"
+                        class="ml-1"
+                      >
+                        Transferred out
                       </UBadge>
                       <p class="text-xs text-gray-500">{{ rosterRoles(row) }}</p>
                     </td>
@@ -1815,19 +1852,21 @@ watch(kind, async (next: SheetKind) => {
                         type="checkbox"
                         class="size-5 accent-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
                         :checked="row.mark_status === 'present'"
-                        :disabled="row.disciplined"
+                        :disabled="isRosterUnavailable(row)"
                         :aria-label="`${row.name} present`"
                         :title="
-                          row.disciplined
+                          rosterUnavailableReason(row) === 'disciplined'
                             ? 'On discipline — check-in is disabled'
-                            : 'Mark present'
+                            : rosterUnavailableReason(row) === 'transferred'
+                              ? 'Transferred out — check-in is disabled'
+                              : 'Mark present'
                         "
                         @change="setPresentFromEvent(row, $event)"
                       />
                     </td>
                     <td class="px-2 py-2">
                       <USelect
-                        v-if="row.mark_status !== 'present'"
+                        v-if="!isRosterUnavailable(row) && row.mark_status !== 'present'"
                         :model-value="row.mark_status"
                         :items="rosterStatusOptions"
                         size="xs"
@@ -1837,18 +1876,32 @@ watch(kind, async (next: SheetKind) => {
                           (value: string | number) => setRosterStatus(row, String(value))
                         "
                       />
-                      <span v-else class="text-xs text-green-700 dark:text-green-300">
+                      <span
+                        v-else-if="row.mark_status === 'present'"
+                        class="text-xs text-green-700 dark:text-green-300"
+                      >
                         Checked in
+                      </span>
+                      <span v-else class="text-xs text-amber-700 dark:text-amber-300">
+                        {{
+                          rosterUnavailableReason(row) === 'disciplined'
+                            ? 'On discipline — no attendance'
+                            : 'Transferred out — no attendance'
+                        }}
                       </span>
                     </td>
                     <td class="px-2 py-2">
                       <UInput
+                        v-if="!isRosterUnavailable(row)"
                         v-model="row.mark_note"
                         size="xs"
                         placeholder="Optional note"
                         class="w-44"
                         :aria-label="`${row.name} note`"
                       />
+                      <span v-else class="text-xs text-gray-500">
+                        {{ row.mark_note || '—' }}
+                      </span>
                     </td>
                   </tr>
                 </tbody>
