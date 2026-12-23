@@ -25,6 +25,9 @@ export interface DriveAccessPayload {
   folder_id?: string
   file_id?: string
   exp?: number
+  /** Event Drive tokens carry the event id; library tokens omit source. */
+  source?: 'library' | 'event'
+  event_id?: string
 }
 
 export function mapDriveLink(row: Record<string, unknown>): DriveLinkRow {

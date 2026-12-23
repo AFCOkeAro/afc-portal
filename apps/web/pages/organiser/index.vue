@@ -37,6 +37,8 @@ const AREA_LABELS: Record<string, string> = {
   resources: 'Resources',
   budget: 'Budget & expenses',
   registration: 'Registrations & check-in',
+  announcements: 'Announcements',
+  drive: 'Event Drive',
 }
 
 function formatDates(row: OrganiserEvent): string {

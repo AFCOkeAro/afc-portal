@@ -58,6 +58,7 @@ const TABS = [
   { id: 'schedule', label: 'Schedule', icon: 'i-lucide-calendar-days' },
   { id: 'announcements', label: 'Announcements', icon: 'i-lucide-megaphone' },
   { id: 'materials', label: 'Resources', icon: 'i-lucide-folder-open' },
+  { id: 'drive', label: 'Event Drive', icon: 'i-lucide-folder-sync' },
   { id: 'flyer', label: 'Flyer', icon: 'i-lucide-image' },
   { id: 'planning', label: 'Planning', icon: 'i-lucide-notebook-pen' },
   { id: 'expenses', label: 'Expenses', icon: 'i-lucide-receipt' },
@@ -9336,6 +9337,11 @@ watch(
             </li>
           </ul>
         </UCard>
+      </section>
+
+      <!-- EVENT DRIVE: internal planning folders, separate from Resources -->
+      <section v-if="tab === 'drive'" aria-label="Event Drive" class="mt-4">
+        <EventDrivePanel :event-id="id" />
       </section>
 
       <!-- PLANNING: minutes (Markdown) and the task board -->

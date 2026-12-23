@@ -24,6 +24,7 @@ export const ORGANISER_AREA_LABELS: Record<CollaboratorArea, string> = {
   budget: 'Budget & expenses',
   registration: 'Registrations & check-in',
   announcements: 'Announcements',
+  drive: 'Event Drive',
 }
 
 export interface YouthOfficerScope {
