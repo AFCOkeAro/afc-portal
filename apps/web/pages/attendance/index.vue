@@ -389,7 +389,7 @@ function typeLabel(value: string): string {
         </PermissionGate>
       </template>
     </PageHeader>
-    <SectionHubTabs group="worship" active="/attendance" />
+    <SectionHubTabs group="reports" active="/attendance" />
 
     <AttendanceAccessLinksPanel class="mt-4" />
 

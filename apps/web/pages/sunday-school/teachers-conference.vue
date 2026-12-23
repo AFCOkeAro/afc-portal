@@ -267,7 +267,7 @@ onMounted(() => {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="worship" active="/sunday-school" />
+    <SectionHubTabs group="sunday_school" active="/sunday-school/teachers-conference" />
 
     <UAlert
       v-if="pageError"

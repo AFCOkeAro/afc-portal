@@ -148,7 +148,7 @@ async function saveStep(): Promise<void> {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="communications" active="/communications/chains" />
+    <SectionHubTabs group="admin" active="/communications/chains" />
 
     <PermissionGate :collection="COLLECTIONS.communications" action="read">
       <div class="mb-4 grid max-w-2xl gap-3 sm:grid-cols-2">

@@ -103,7 +103,7 @@ const stripItems = computed(() => [
         </PermissionGate>
       </template>
     </PageHeader>
-    <SectionHubTabs group="communications" active="/announcements" />
+    <SectionHubTabs group="admin" active="/announcements" />
 
     <CustomFormRenderer module="announcements" class="mt-4" />
 

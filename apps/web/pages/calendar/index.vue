@@ -665,7 +665,7 @@ async function removeException(exception: ReminderException): Promise<void> {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="dashboard" active="/calendar" />
+    <SectionHubTabs group="office" active="/calendar" />
 
     <DashboardStrip :items="stripItems" />
 

@@ -438,7 +438,7 @@ function exportReportCsv(): void {
         />
       </template>
     </PageHeader>
-    <SectionHubTabs group="family" active="/marriage" />
+    <SectionHubTabs group="office" active="/marriage" />
 
     <nav aria-label="Marriage sections" class="mt-4">
       <div

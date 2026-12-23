@@ -35,7 +35,7 @@ describe('hub cleanup: single menu, in-tab workflows, one dashboard', () => {
     )
     assert.match(
       codeOf('apps/web/pages/communications/chains.vue'),
-      /<SectionHubTabs group="communications" active="\/communications\/chains"/,
+      /<SectionHubTabs group="admin" active="\/communications\/chains"/,
     )
   })
 

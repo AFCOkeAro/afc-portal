@@ -70,7 +70,7 @@ const { data: recentFunerals } = await useAsyncData('family-dashboard-funerals',
       title="Family dashboard"
       description="Marriage matters, the pipeline and funerals — the lists stay one tab away."
     />
-    <SectionHubTabs group="family" active="dashboard" />
+    <SectionHubTabs group="office" active="dashboard" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <ScoreCard

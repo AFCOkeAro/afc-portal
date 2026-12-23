@@ -2,10 +2,10 @@
 /**
  * Section hub tabs: the PEOPLE pattern, generalised.
  *
- * Every sidebar group (Church Office, Family, Finance, Outreach, Welfare,
- * Worship, People, Youth, Programs, Communications, Admin, Dashboard) gets
- * the same tab bar: Dashboard first, then one tab per permitted
- * NAVIGATION item in that group. The active tab is set by the page via the
+ * Every sidebar group (Church Office, Events, Reports, Sunday School, Finance,
+ * People, Welfare, Outreach & AVS, Departments & Groups, Youth, Admin,
+ * Dashboard) gets the same tab bar: Dashboard first, then one tab per
+ * permitted NAVIGATION item in that group. The active tab is set by the page via the
  * item route (or 'dashboard'); navigation is plain route links and
  * capability-gating stays in `usePermissions`, never in this component.
  */
@@ -27,15 +27,15 @@ const permissions = usePermissions()
 const SECTION_DASHBOARD_TO: Record<NavigationGroup, string> = {
   dashboard: '/dashboard',
   office: '/office/dashboard',
-  family: '/family/dashboard',
-  finance: '/finance/dashboard',
-  outreach: '/outreach/dashboard',
-  welfare: '/welfare/dashboard',
-  worship: '/worship/dashboard',
-  people: '/people/dashboard',
-  youth: '/youth/dashboard',
   events: '/events',
-  communications: '/communications/dashboard',
+  reports: '/reports',
+  sunday_school: '/sunday-school',
+  finance: '/finance',
+  people: '/people/dashboard',
+  welfare: '/welfare/dashboard',
+  outreach: '/outreach/dashboard',
+  departments: '/departments',
+  youth: '/youth/dashboard',
   admin: '/admin/dashboard',
 }
 

@@ -324,7 +324,7 @@ function startAnother(): void {
       title="New Communication"
       description="Configure recipients and medium, choose a template, then review the message before anything is sent."
     />
-    <SectionHubTabs group="communications" active="/communications/new" />
+    <SectionHubTabs group="admin" active="/communications/new" />
 
     <PermissionGate :collection="COLLECTIONS.communications" action="create">
       <UAlert

@@ -12,14 +12,14 @@ function codeOf(rel) {
 
 const GROUP_DASHBOARDS = {
   office: 'apps/web/pages/office/dashboard.vue',
-  family: 'apps/web/pages/family/dashboard.vue',
+  events: 'apps/web/pages/events/index.vue',
+  reports: 'apps/web/pages/reports/index.vue',
+  sunday_school: 'apps/web/pages/sunday-school/index.vue',
   finance: 'apps/web/pages/finance/index.vue',
   outreach: 'apps/web/pages/outreach/dashboard.vue',
   welfare: 'apps/web/pages/welfare/dashboard.vue',
-  worship: 'apps/web/pages/worship/dashboard.vue',
+  departments: 'apps/web/pages/departments/index.vue',
   youth: 'apps/web/pages/youth/dashboard.vue',
-  events: 'apps/web/pages/events/index.vue',
-  communications: 'apps/web/pages/communications/dashboard.vue',
   admin: 'apps/web/pages/admin/dashboard.vue',
 }
 
@@ -28,16 +28,16 @@ describe('section hubs (every sidebar group works like PEOPLE)', () => {
     const src = codeOf('apps/web/utils/navigation.ts')
     for (const [group, route] of [
       ['office', '/office/dashboard'],
-      ['family', '/family/dashboard'],
-      ['finance', '/finance/dashboard'],
-      ['outreach', '/outreach/dashboard'],
-      ['welfare', '/welfare/dashboard'],
-      ['worship', '/worship/dashboard'],
-      ['youth', '/youth/dashboard'],
       ['events', '/events'],
-      ['communications', '/communications/dashboard'],
-      ['admin', '/admin/dashboard'],
+      ['reports', '/reports'],
+      ['sunday_school', '/sunday-school'],
+      ['finance', '/finance'],
       ['people', '/people/dashboard'],
+      ['welfare', '/welfare/dashboard'],
+      ['outreach', '/outreach/dashboard'],
+      ['departments', '/departments'],
+      ['youth', '/youth/dashboard'],
+      ['admin', '/admin/dashboard'],
       ['dashboard', '/dashboard'],
     ]) {
       assert.match(
@@ -91,21 +91,21 @@ describe('section hub tabs on list pages', () => {
   for (const [page, group, active] of [
     ['apps/web/pages/minutes/index.vue', 'office', '/minutes'],
     ['apps/web/pages/tasks/index.vue', 'office', '/tasks'],
-    ['apps/web/pages/marriage/index.vue', 'family', '/marriage'],
-    ['apps/web/pages/funerals/index.vue', 'family', '/funerals'],
+    ['apps/web/pages/marriage/index.vue', 'office', '/marriage'],
+    ['apps/web/pages/funerals/index.vue', 'office', '/funerals'],
     ['apps/web/pages/finance/index.vue', 'finance', '/finance'],
     ['apps/web/pages/avs.vue', 'outreach', '/avs'],
     ['apps/web/pages/visitors/index.vue', 'welfare', '/visitors'],
     ['apps/web/pages/welfare/index.vue', 'welfare', '/welfare'],
-    ['apps/web/pages/sunday-school/index.vue', 'worship', '/sunday-school'],
-    ['apps/web/pages/blessings/index.vue', 'worship', '/blessings'],
+    ['apps/web/pages/sunday-school/index.vue', 'sunday_school', 'dashboard'],
+    ['apps/web/pages/blessings/index.vue', 'reports', '/blessings'],
     ['apps/web/pages/campus/attendance.vue', 'youth', '/campus'],
     ['apps/web/pages/youth/index.vue', 'youth', '/youth'],
     ['apps/web/pages/events/index.vue', 'events', '/events'],
-    ['apps/web/pages/services/index.vue', 'worship', '/services'],
-    ['apps/web/pages/campaigns/index.vue', 'communications', '/campaigns'],
+    ['apps/web/pages/services/index.vue', 'office', '/services'],
+    ['apps/web/pages/campaigns/index.vue', 'admin', '/campaigns'],
     ['apps/web/pages/tags.vue', 'admin', '/tags'],
-    ['apps/web/pages/workers/claims.vue', 'admin', '/workers/claims'],
+    ['apps/web/pages/workers/claims.vue', 'office', '/workers/claims'],
   ]) {
     it(`${page} sits under its hub tab`, () => {
       const src = codeOf(page)

@@ -449,7 +449,7 @@ async function openRegister(classId: string): Promise<void> {
         </div>
       </template>
     </UModal>
-    <SectionHubTabs group="worship" active="/sunday-school" />
+    <SectionHubTabs group="sunday_school" active="dashboard" />
 
     <PermissionGate :collection="COLLECTIONS.sundaySchoolClasses" action="read">
       <UCard>

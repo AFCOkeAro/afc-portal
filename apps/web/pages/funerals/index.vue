@@ -289,7 +289,7 @@ onMounted(async () => {
         </PermissionGate>
       </template>
     </PageHeader>
-    <SectionHubTabs group="family" active="/funerals" />
+    <SectionHubTabs group="office" active="/funerals" />
 
     <div class="mb-4 flex flex-wrap gap-1" role="tablist" aria-label="Funeral sections">
       <UButton

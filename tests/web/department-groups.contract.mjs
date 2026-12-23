@@ -158,7 +158,11 @@ describe('department groups — routes (AFC-758)', () => {
 describe('department groups — section UI (AFC-758)', () => {
   it('the section has its own nav entry', () => {
     const src = codeOf(NAV)
-    assert.match(src, /label: 'Departments'/, 'Departments nav entry exists')
+    assert.match(
+      src,
+      /label: 'Departments & Groups'/,
+      'Departments & Groups nav entry exists',
+    )
     assert.match(src, /to: '\/departments'/, 'it opens the section page')
   })
 

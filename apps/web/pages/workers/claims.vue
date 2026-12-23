@@ -201,7 +201,7 @@ watch(status, () => {
       title="Worker claims"
       subtitle="Surname + DOB claims awaiting manual confirmation"
     />
-    <SectionHubTabs group="admin" active="/workers/claims" />
+    <SectionHubTabs group="office" active="/workers/claims" />
     <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" />
     <UAlert
       v-if="actionDone"

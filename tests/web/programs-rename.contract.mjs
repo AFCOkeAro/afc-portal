@@ -1,9 +1,8 @@
 /**
- * AFC-845 contract — Events section renamed to Programs.
+ * AFC-845 / restructure contract — Events section label.
  *
- * The nav group label reads Programs; the key and routes stay `events`
- * (no URL churn, no grant changes). Page headings already use the
- * programme wording.
+ * The nav group label is Events; the key and routes stay `events` (no URL
+ * churn, no grant changes). Page headings already use the programme wording.
  *
  * Run: node --test tests/web/programs-rename.contract.mjs
  */
@@ -22,10 +21,10 @@ const codeOf = (rel) =>
 
 const NAV = 'apps/web/utils/navigation.ts'
 
-describe('AFC-845 programs rename', () => {
-  it('the nav group reads Programs on the stable events key', () => {
+describe('AFC-845 / restructure events label', () => {
+  it('the nav group reads Events on the stable events key', () => {
     const src = codeOf(NAV)
-    assert.match(src, /key: 'events',[\s\S]{0,80}?label: 'Programs'/)
+    assert.match(src, /key: 'events',[\s\S]{0,80}?label: 'Events'/)
     assert.match(src, /to: '\/events'/)
   })
 })

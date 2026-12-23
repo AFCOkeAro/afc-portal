@@ -46,15 +46,15 @@ export interface NavigationItem {
 export type NavigationGroup =
   | 'dashboard'
   | 'office'
-  | 'family'
-  | 'finance'
-  | 'outreach'
-  | 'welfare'
-  | 'worship'
-  | 'people'
-  | 'youth'
   | 'events'
-  | 'communications'
+  | 'reports'
+  | 'sunday_school'
+  | 'finance'
+  | 'people'
+  | 'welfare'
+  | 'outreach'
+  | 'departments'
+  | 'youth'
   | 'admin'
 
 export interface NavigationGroupDef {
@@ -78,18 +78,35 @@ export const NAVIGATION_GROUPS: readonly NavigationGroupDef[] = [
     icon: 'i-lucide-briefcase',
     to: '/office/dashboard',
   },
-  { key: 'family', label: 'Family', icon: 'i-lucide-heart', to: '/family/dashboard' },
+  {
+    key: 'events',
+    label: 'Events',
+    icon: 'i-lucide-calendar-days',
+    to: '/events',
+  },
+  {
+    key: 'reports',
+    label: 'Reports',
+    icon: 'i-lucide-bar-chart-3',
+    to: '/reports',
+  },
+  {
+    key: 'sunday_school',
+    label: 'Sunday School',
+    icon: 'i-lucide-book-open',
+    to: '/sunday-school',
+  },
   {
     key: 'finance',
     label: 'Finance',
     icon: 'i-lucide-landmark',
-    to: '/finance/dashboard',
+    to: '/finance',
   },
   {
-    key: 'outreach',
-    label: 'Outreach',
-    icon: 'i-lucide-radar',
-    to: '/outreach/dashboard',
+    key: 'people',
+    label: 'People',
+    icon: 'i-lucide-users',
+    to: '/people/dashboard',
   },
   {
     key: 'welfare',
@@ -97,25 +114,30 @@ export const NAVIGATION_GROUPS: readonly NavigationGroupDef[] = [
     icon: 'i-lucide-heart-handshake',
     to: '/welfare/dashboard',
   },
-  { key: 'worship', label: 'Worship', icon: 'i-lucide-church', to: '/worship/dashboard' },
-  { key: 'people', label: 'People', icon: 'i-lucide-users', to: '/people/dashboard' },
-  { key: 'youth', label: 'Youth', icon: 'i-lucide-sparkles', to: '/youth/dashboard' },
-  // AFC-845: the section is Programs (routes stay /events; no URL churn).
   {
-    key: 'events',
-    label: 'Programs',
-    icon: 'i-lucide-calendar-days',
-    // Dec 2026: the Programs dashboard merged into the programmes list
-    // (/events) — dashboard strip on top, click-through list below.
-    to: '/events',
+    key: 'outreach',
+    label: 'Outreach & AVS',
+    icon: 'i-lucide-radar',
+    to: '/outreach/dashboard',
   },
   {
-    key: 'communications',
-    label: 'Communications',
-    icon: 'i-lucide-send',
-    to: '/communications/dashboard',
+    key: 'departments',
+    label: 'Departments & Groups',
+    icon: 'i-lucide-network',
+    to: '/departments',
   },
-  { key: 'admin', label: 'Admin', icon: 'i-lucide-shield-check', to: '/admin/dashboard' },
+  {
+    key: 'youth',
+    label: 'Youth',
+    icon: 'i-lucide-sparkles',
+    to: '/youth/dashboard',
+  },
+  {
+    key: 'admin',
+    label: 'Admin',
+    icon: 'i-lucide-shield-check',
+    to: '/admin/dashboard',
+  },
 ]
 
 export const NAVIGATION: readonly NavigationItem[] = [
@@ -125,7 +147,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/map',
     icon: 'i-lucide-map',
     requires: ['branches', 'read'],
-    group: 'dashboard',
+    group: 'office',
     groupTrigger: false,
     inSidebar: true,
   },
@@ -134,7 +156,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/calendar',
     icon: 'i-lucide-calendar-range',
     requires: ['sunday_services', 'read'],
-    group: 'dashboard',
+    group: 'office',
     inSidebar: true,
   },
   {
@@ -194,7 +216,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/marriage',
     icon: 'i-lucide-heart',
     requires: ['marriage_matters', 'read'],
-    group: 'family',
+    group: 'office',
     inSidebar: true,
   },
   {
@@ -202,17 +224,17 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/funerals',
     icon: 'i-lucide-cross',
     requires: ['funeral_cases', 'read'],
-    group: 'family',
+    group: 'office',
     inSidebar: true,
   },
   {
     // Departments as their own section (AFC-758): ministries plus HQ
     // groups. Group creation lives on the section page itself.
-    label: 'Departments',
+    label: 'Departments & Groups',
     to: '/departments',
     icon: 'i-lucide-network',
     requires: ['departments', 'read'],
-    group: 'office',
+    group: 'departments',
     inSidebar: true,
   },
   {
@@ -250,6 +272,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/finance/summary',
     icon: 'i-lucide-chart-column',
     requires: ['branch_financial_records', 'read'],
+    group: 'finance',
+    inSidebar: true,
+  },
+  {
+    label: 'Event Finance',
+    to: '/finance/event-finance',
+    icon: 'i-lucide-receipt',
+    requires: ['events', 'read'],
     group: 'finance',
     inSidebar: true,
   },
@@ -309,7 +339,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     // prisons, skills centres, hospitals) — not Bible Study Centres.
     // AFC-900: the page carries Outreach List + Secretaries tabs; the
     // Outreach List entry below resolves to the same page.
-    label: 'AVS',
+    label: 'AVS & Outreach',
     to: '/avs',
     icon: 'i-lucide-school',
     requires: ['outreach_locations', 'read'],
@@ -319,16 +349,6 @@ export const NAVIGATION: readonly NavigationItem[] = [
   // AFC-900: no standalone Secretaries entry — secretaries are the
   // Secretaries tab inside AVS (outreach_locations register), not the
   // departments register.
-  {
-    // AFC-900: Outreach List is the visited-locations register on the AVS
-    // page — not the /visitors newcomer route, which stays owned by Welfare.
-    label: 'Outreach List',
-    to: '/avs',
-    icon: 'i-lucide-list-plus',
-    requires: ['outreach_locations', 'read'],
-    group: 'outreach',
-    inSidebar: true,
-  },
   // AFC-895: the funnel is a tab on /visitors now (deep-link
   // /visitors?tab=funnel); no standalone menu entry. The old
   // /visitors/funnel route redirects to that tab.
@@ -370,7 +390,23 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/sunday-school',
     icon: 'i-lucide-book-open',
     requires: ['sunday_school_classes', 'read'],
-    group: 'worship',
+    group: 'sunday_school',
+    inSidebar: true,
+  },
+  {
+    label: 'Teachers Conference',
+    to: '/sunday-school/teachers-conference',
+    icon: 'i-lucide-users',
+    requires: ['sunday_school_classes', 'read'],
+    group: 'sunday_school',
+    inSidebar: true,
+  },
+  {
+    label: 'Kiosk',
+    to: '/sunday-school/kiosk',
+    icon: 'i-lucide-monitor-check',
+    requires: ['sunday_school_classes', 'read'],
+    group: 'sunday_school',
     inSidebar: true,
   },
   {
@@ -378,11 +414,11 @@ export const NAVIGATION: readonly NavigationItem[] = [
     // with kind filter + map). Replaces the worship Branches entry; every
     // staff role holds the branches read grant so the menu resolves for all
     // staff, and the page gates each kind by its own capability.
-    label: 'Churches',
+    label: 'Church Profiles',
     to: '/churches',
     icon: 'i-lucide-church',
     requires: ['branches', 'read'],
-    group: 'worship',
+    group: 'office',
     groupTrigger: false,
     inSidebar: true,
   },
@@ -392,17 +428,8 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/churches/quarterly-reports',
     icon: 'i-lucide-clipboard-list',
     requires: ['branches', 'read'],
-    group: 'worship',
+    group: 'office',
     groupTrigger: false,
-    inSidebar: true,
-  },
-  {
-    // Groups / management teams are modelled as departments today.
-    label: 'Groups',
-    to: '/departments',
-    icon: 'i-lucide-network',
-    requires: ['departments', 'read'],
-    group: 'worship',
     inSidebar: true,
   },
   {
@@ -412,7 +439,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/attendance',
     icon: 'i-lucide-chart-column',
     requires: ['attendance_sessions', 'read'],
-    group: 'worship',
+    group: 'reports',
     inSidebar: true,
   },
   {
@@ -420,7 +447,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/attendance/weekly',
     icon: 'i-lucide-clipboard-list',
     requires: ['attendance_sheets', 'read'],
-    group: 'worship',
+    group: 'reports',
     inSidebar: true,
   },
   {
@@ -429,7 +456,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/blessings',
     icon: 'i-lucide-sparkles',
     requires: ['blessings', 'read'],
-    group: 'worship',
+    group: 'reports',
     inSidebar: true,
   },
   {
@@ -439,7 +466,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/services',
     icon: 'i-lucide-church',
     requires: ['sunday_services', 'read'],
-    group: 'worship',
+    group: 'office',
     inSidebar: true,
   },
   {
@@ -449,7 +476,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/services/templates',
     icon: 'i-lucide-list-music',
     requires: ['sunday_services', 'read'],
-    group: 'worship',
+    group: 'office',
     inSidebar: true,
   },
 
@@ -613,8 +640,16 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Schedule',
+    to: '/events/schedule',
+    icon: 'i-lucide-calendar-clock',
+    requires: ['attendance_sessions', 'read'],
+    group: 'events',
+    inSidebar: true,
+  },
+  {
     // Dec 2026: event documents only — Drive folders configured for events.
-    label: 'Documents',
+    label: 'Event Drive',
     to: '/events/documents',
     icon: 'i-lucide-folder-open',
     requires: ['branches', 'read'],
@@ -632,7 +667,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/automations',
     icon: 'i-lucide-zap',
     requires: ['communications', 'read'],
-    group: 'communications',
+    group: 'admin',
     inSidebar: true,
   },
   {
@@ -640,7 +675,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/communications/new',
     icon: 'i-lucide-square-pen',
     requires: ['communications', 'create'],
-    group: 'communications',
+    group: 'admin',
     inSidebar: false,
   },
   {
@@ -648,7 +683,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/communications/chains',
     icon: 'i-lucide-git-branch',
     requires: ['communications', 'read'],
-    group: 'communications',
+    group: 'admin',
     inSidebar: false,
   },
   {
@@ -656,7 +691,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/campaigns',
     icon: 'i-lucide-workflow',
     requires: ['communications', 'read'],
-    group: 'communications',
+    group: 'admin',
     inSidebar: false,
   },
   {
@@ -664,7 +699,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/announcements',
     icon: 'i-lucide-megaphone',
     requires: ['announcements', 'read'],
-    group: 'communications',
+    group: 'admin',
     inSidebar: true,
   },
   {
@@ -672,7 +707,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/communications/templates',
     icon: 'i-lucide-layout-template',
     requires: ['communications', 'read'],
-    group: 'communications',
+    group: 'admin',
     inSidebar: true,
   },
   {
@@ -684,7 +719,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: '/communications/history',
     icon: 'i-lucide-send',
     requires: ['communications', 'read'],
-    group: 'communications',
+    group: 'admin',
     inSidebar: true,
   },
   {
@@ -707,11 +742,11 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    label: 'Worker claims',
+    label: 'Workers',
     to: '/workers/claims',
     icon: 'i-lucide-badge-check',
     requires: ['worker_claims', 'read'],
-    group: 'admin',
+    group: 'office',
     inSidebar: true,
   },
   // AFC-672: the admin Branches / Zones / Bible Study Centres entries are
@@ -815,15 +850,20 @@ export function visibleNavigationSections(can: CapabilityCheck) {
 
 const GROUP_ROUTE_PREFIXES: ReadonlyArray<readonly [string, NavigationGroup]> = [
   ['/office', 'office'],
-  ['/family', 'family'],
+  ['/family', 'office'],
+  ['/marriage', 'office'],
+  ['/funerals', 'office'],
+  ['/reports', 'reports'],
+  ['/sunday-school', 'sunday_school'],
   ['/finance', 'finance'],
   ['/outreach', 'outreach'],
   ['/welfare', 'welfare'],
-  ['/worship', 'worship'],
+  ['/worship', 'office'],
   ['/people', 'people'],
   ['/youth', 'youth'],
   ['/events', 'events'],
-  ['/communications', 'communications'],
+  ['/communications', 'admin'],
+  ['/departments', 'departments'],
   ['/admin', 'admin'],
 ]
 

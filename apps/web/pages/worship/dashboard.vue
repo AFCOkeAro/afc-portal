@@ -90,7 +90,7 @@ const { data: recentBlessings } = await useAsyncData(
       title="Worship dashboard"
       description="Classes, services, churches, attendance and blessings — the lists stay one tab away."
     />
-    <SectionHubTabs group="worship" active="dashboard" />
+    <SectionHubTabs group="reports" active="dashboard" />
     <PageFilterBar v-model:scope="pageScope" class="mb-3" />
 
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
