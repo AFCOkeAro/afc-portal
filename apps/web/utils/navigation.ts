@@ -290,6 +290,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Allowances',
+    to: '/finance?tab=allowances',
+    icon: 'i-lucide-hand-coins',
+    requires: ['finance_allowances', 'read'],
+    group: 'finance',
+    inSidebar: true,
+  },
+  {
     label: 'Current formula',
     to: '/finance/formulas',
     icon: 'i-lucide-notebook-text',

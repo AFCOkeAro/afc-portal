@@ -607,6 +607,16 @@ const MATRIX: Readonly<
     none: [NONE, 'none'],
     zone_admin: [R, 'all'],
   },
+  [COLLECTIONS.financeAllowances]: {
+    // Batch 84 sensitive staff allowance schedule: area and super admins only.
+    super_admin: [ALL, 'all'],
+    area_admin: [ALL, 'all'],
+    branch_admin: [NONE, 'none'],
+    department_leader: [NONE, 'none'],
+    volunteer: [NONE, 'none'],
+    none: [NONE, 'none'],
+    zone_admin: [NONE, 'none'],
+  },
   [COLLECTIONS.wecaReturns]: {
     // data-model-expansion §11: CRUD / CRUD / R (zone) / R (own).
     // Zone admin: R (zone) per §11.
@@ -1270,6 +1280,20 @@ const FIELD_RESTRICTIONS: Readonly<
   // precedent as safeguarding lead above): it grants no field here, which
   // errs towards hiding amounts. Branch-admin-own scoping is record-level and
   // lives in the Directus policy; this table only hides whole fields by role.
+  [COLLECTIONS.financeAllowances]: {
+    fields: [
+      'basic_stipend',
+      'data_allowance',
+      'housekeep_allowance',
+      'vehicle_allowance',
+      'driver_allowance',
+      'fuel_allowance',
+      'newspaper_allowance',
+      'others_allowance',
+    ],
+    roles: ['super_admin', 'area_admin'],
+    note: 'sensitive staff allowance schedule: area+ only; branch/zone roles hold no read cell',
+  },
   [COLLECTIONS.branchFinancialRecords]: {
     fields: ['income', 'intervention', 'faith_city'],
     roles: ['super_admin', 'area_admin', 'zone_admin', 'branch_admin'],

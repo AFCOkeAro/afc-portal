@@ -4,11 +4,22 @@
  * remittances, monthly statements, quarter budgets and chart of accounts.
  * Legacy redirects map to the nearest new tab.
  */
+import { COLLECTIONS } from '@afc/shared'
+
 definePageMeta({ middleware: 'staff' })
 
+const permissions = usePermissions()
+
 const route = useRoute()
-type Tab = 'dashboard' | 'weekly' | 'statements' | 'budgets' | 'chart'
-const VALID_TABS: Tab[] = ['dashboard', 'weekly', 'statements', 'budgets', 'chart']
+type Tab = 'dashboard' | 'weekly' | 'statements' | 'budgets' | 'chart' | 'allowances'
+const VALID_TABS: Tab[] = [
+  'dashboard',
+  'weekly',
+  'statements',
+  'budgets',
+  'chart',
+  'allowances',
+]
 const LEGACY_TABS: Record<string, Tab> = {
   records: 'statements',
   summary: 'statements',
@@ -28,13 +39,19 @@ watch(
   },
 )
 
-const tabs: Array<{ id: Tab; label: string; icon: string }> = [
+const canReadAllowances = computed(() =>
+  permissions.can(COLLECTIONS.financeAllowances, 'read'),
+)
+const tabs = computed<Array<{ id: Tab; label: string; icon: string }>>(() => [
   { id: 'dashboard', label: 'Dashboard', icon: 'i-lucide-layout-dashboard' },
   { id: 'weekly', label: 'Weekly remittances', icon: 'i-lucide-calendar-days' },
   { id: 'statements', label: 'Monthly statements', icon: 'i-lucide-file-text' },
   { id: 'budgets', label: 'Budgets', icon: 'i-lucide-target' },
   { id: 'chart', label: 'Chart of accounts', icon: 'i-lucide-list-tree' },
-]
+  ...(canReadAllowances.value
+    ? [{ id: 'allowances' as const, label: 'Allowances', icon: 'i-lucide-hand-coins' }]
+    : []),
+])
 </script>
 
 <template>
@@ -70,6 +87,14 @@ const tabs: Array<{ id: Tab; label: string; icon: string }> = [
     <FinanceRealWeekly v-else-if="tab === 'weekly'" />
     <FinanceRealStatements v-else-if="tab === 'statements'" />
     <FinanceRealBudgets v-else-if="tab === 'budgets'" />
-    <FinanceRealChart v-else />
+    <FinanceRealAllowances v-else-if="tab === 'allowances' && canReadAllowances" />
+    <FinanceRealChart v-else-if="tab === 'chart'" />
+    <UAlert
+      v-else
+      color="error"
+      variant="subtle"
+      title="Allowances are restricted"
+      description="Only area and super administrators can view the staff allowance schedule."
+    />
   </div>
 </template>

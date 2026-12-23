@@ -28,6 +28,8 @@ export const COLLECTIONS = {
   expenseCategories: 'expense_categories',
   /** Finance account codes / chart of accounts (restructure Phase 2). */
   financeAccountCodes: 'finance_account_codes',
+  /** Sensitive staff allowance schedule (batch 84, area+ only). */
+  financeAllowances: 'finance_allowances',
   /** Invites (Slice 4). One row per invitation; quota + delivery read it. */
   eventInvites: 'event_invites',
   attendanceSessions: 'attendance_sessions',
