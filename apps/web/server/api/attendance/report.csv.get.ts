@@ -30,6 +30,7 @@ export default defineEventHandler(async (event): Promise<string> => {
   const aggregate = await collectSplitAggregate(event, scope, {
     groupBy: report.filters.group_by,
     sessionType: report.filters.session_type ?? undefined,
+    specialProgram: report.filters.special_program ?? undefined,
     branch: report.filters.branch,
     zone: report.filters.zone,
     zoneIds: report.filters.zoneIds ?? undefined,
@@ -70,6 +71,7 @@ export default defineEventHandler(async (event): Promise<string> => {
     const prior = await collectSplitAggregate(event, scope, {
       groupBy: report.filters.group_by,
       sessionType: report.filters.session_type ?? undefined,
+      specialProgram: report.filters.special_program ?? undefined,
       branch: report.filters.branch,
       zone: report.filters.zone,
       from: report.compare.from,

@@ -26,8 +26,11 @@ interface CampusStudent {
   person: string
   person_name: string | null
   institution: string | null
+  campus?: string | null
   course: string | null
   study_level: string | null
+  admission_year?: number | null
+  year_on_campus?: number | null
   branch_name: string | null
   zone_name: string | null
 }
@@ -100,7 +103,7 @@ const filteredStudents = computed(() => {
   const q = studentSearch.value.trim().toLowerCase()
   if (!q) return students.value
   return students.value.filter((s: CampusStudent) =>
-    `${s.person_name ?? ''} ${s.institution ?? ''} ${s.course ?? ''} ${s.branch_name ?? ''}`
+    `${s.person_name ?? ''} ${s.institution ?? ''} ${s.campus ?? ''} ${s.course ?? ''} ${s.branch_name ?? ''}`
       .toLowerCase()
       .includes(q),
   )
@@ -343,7 +346,8 @@ async function save(): Promise<void> {
           <div>
             <h2 class="font-semibold">Campus students (undergraduates)</h2>
             <p class="text-xs text-gray-500">
-              Undergraduate youth profiles in your scope — the forum audience.
+              Campus students (undergraduates) in your scope — the same register as the
+              Higher education tracker.
             </p>
           </div>
           <UInput
@@ -355,7 +359,7 @@ async function save(): Promise<void> {
         </div>
       </template>
       <p v-if="filteredStudents.length === 0" class="py-4 text-sm text-gray-500">
-        No undergraduate youth profiles in your scope yet.
+        No campus students in your scope yet.
       </p>
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
@@ -363,8 +367,11 @@ async function save(): Promise<void> {
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-3 py-2 font-medium">Student</th>
               <th class="px-3 py-2 font-medium">Institution</th>
+              <th class="px-3 py-2 font-medium">Campus</th>
               <th class="px-3 py-2 font-medium">Course</th>
               <th class="px-3 py-2 font-medium">Level</th>
+              <th class="px-3 py-2 font-medium">Admission year</th>
+              <th class="px-3 py-2 font-medium">Year on campus</th>
               <th class="px-3 py-2 font-medium">Branch</th>
             </tr>
           </thead>
@@ -376,10 +383,13 @@ async function save(): Promise<void> {
                 }}</NuxtLink>
               </td>
               <td class="px-3 py-2">{{ s.institution || '—' }}</td>
+              <td class="px-3 py-2">{{ s.campus || '—' }}</td>
               <td class="px-3 py-2">{{ s.course || '—' }}</td>
               <td class="px-3 py-2">
                 {{ s.study_level ? s.study_level.replace(/_/g, ' ') : '—' }}
               </td>
+              <td class="px-3 py-2">{{ s.admission_year ?? '—' }}</td>
+              <td class="px-3 py-2">{{ s.year_on_campus ?? '—' }}</td>
               <td class="px-3 py-2">{{ s.branch_name || '—' }}</td>
             </tr>
           </tbody>

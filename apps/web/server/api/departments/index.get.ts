@@ -308,7 +308,7 @@ export default defineEventHandler(async (event) => {
       [
         ...result.data.map((row) => row.leader_person),
         ...zoneLeaders.values(),
-        ...branchMeta.values().map((meta) => meta.pastor),
+        ...[...branchMeta.values()].map((meta) => meta.pastor),
         ...areaOverseers.values(),
       ].filter((value): value is string => typeof value === 'string' && value.length > 0),
     ),

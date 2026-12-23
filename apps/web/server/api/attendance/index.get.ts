@@ -85,6 +85,10 @@ export default defineEventHandler(async (event) => {
   }
   const sessionType =
     typeof query.session_type === 'string' ? query.session_type : undefined
+  const specialProgram =
+    typeof query.special_program === 'string' && query.special_program !== ''
+      ? query.special_program
+      : undefined
   // Exact drill-down windows (dashboard cards): session_date range.
   const isoDateParam = (value: unknown): string | undefined =>
     typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined
@@ -92,6 +96,37 @@ export default defineEventHandler(async (event) => {
   const dateTo = isoDateParam(query.date_to)
   // AFC-826: the Schedule tab lists one event's sessions.
   const eventId = typeof query.event === 'string' ? query.event : undefined
+
+  let specialSheetFilter: Record<string, unknown> | undefined
+  if (specialProgram) {
+    try {
+      const sheets = await listItems<{ id: string | number }>(
+        event,
+        scope,
+        'attendance_sheets',
+        {
+          filter: mergeFilters(
+            { kind: { _eq: 'special' } },
+            { special_program: { _eq: specialProgram } },
+            branch ? { branch: { _eq: branch } } : undefined,
+            zone ? { zone: { _eq: zone } } : undefined,
+            areaZoneIds ? { zone: { _in: areaZoneIds } } : undefined,
+            dateFrom ? { service_date: { _gte: dateFrom } } : undefined,
+            dateTo ? { service_date: { _lte: dateTo } } : undefined,
+            scopeFilter(scope),
+          ),
+          fields: ['id'],
+          limit: -1,
+        },
+      )
+      const ids = sheets.data.map((row) => String(row.id))
+      specialSheetFilter = ids.length
+        ? { sheet_id: { _in: ids } }
+        : { id: { _eq: '00000000-0000-0000-0000-000000000000' } }
+    } catch {
+      specialSheetFilter = { id: { _eq: '00000000-0000-0000-0000-000000000000' } }
+    }
+  }
 
   // AFC-566: both reads hit 0023 registers. A missing table and a
   // missing read grant both arrive as DirectusAuthError — map to the named
@@ -115,6 +150,7 @@ export default defineEventHandler(async (event) => {
         zone ? { zone: { _eq: zone } } : undefined,
         areaZoneIds ? { zone: { _in: areaZoneIds } } : undefined,
         sessionType ? { session_type: { _eq: sessionType } } : undefined,
+        specialSheetFilter,
         dateFrom ? { session_date: { _gte: dateFrom } } : undefined,
         dateTo ? { session_date: { _lte: dateTo } } : undefined,
         eventId ? { event: { _eq: eventId } } : undefined,
@@ -290,6 +326,7 @@ export default defineEventHandler(async (event) => {
         zone ? { zone: { _eq: zone } } : undefined,
         areaZoneIds ? { zone: { _in: areaZoneIds } } : undefined,
         sessionType ? { session_type: { _eq: sessionType } } : undefined,
+        specialSheetFilter,
         dateFrom ? { session_date: { _gte: dateFrom } } : undefined,
         dateTo ? { session_date: { _lte: dateTo } } : undefined,
         eventId ? { event: { _eq: eventId } } : undefined,

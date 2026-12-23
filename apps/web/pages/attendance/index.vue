@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { COLLECTIONS } from '@afc/shared'
+import {
+  ATTENDANCE_SPECIAL_PROGRAMS,
+  ATTENDANCE_SPECIAL_PROGRAM_LABELS,
+  COLLECTIONS,
+} from '@afc/shared'
 import type { AttendanceSessionRow, BranchSummary, Paginated } from '~/types/portal'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
 import { formatInt } from '~/utils/format'
@@ -23,6 +27,7 @@ const showForm = ref(false)
 const searchInput = ref('')
 const search = ref('')
 const type = ref('all')
+const specialProgram = ref('all')
 /** Drill-down contract: dashboard/branch pages link here with ?branch=. */
 function queryParam(name: string): string | null {
   const value = route.query[name]
@@ -44,7 +49,7 @@ watch(searchInput, (value: string) => {
   }, 300)
 })
 
-watch([type, branch, search, zoneId, areaId, dateFrom, dateTo], () => {
+watch([type, specialProgram, branch, search, zoneId, areaId, dateFrom, dateTo], () => {
   page.value = 1
 })
 
@@ -76,6 +81,9 @@ watch(
   (next: typeof route.query) => {
     const typeNext = typeof next.session_type === 'string' ? next.session_type : null
     type.value = typeNext ?? 'all'
+    const programNext =
+      typeof next.special_program === 'string' ? next.special_program : null
+    specialProgram.value = programNext ?? 'all'
   },
 )
 
@@ -84,6 +92,7 @@ const query = computed(() => ({
   limit,
   ...(search.value ? { search: search.value } : {}),
   ...(type.value !== 'all' ? { session_type: type.value } : {}),
+  ...(specialProgram.value !== 'all' ? { special_program: specialProgram.value } : {}),
   ...(branch.value !== 'all' ? { branch: branch.value } : {}),
   ...(zoneId.value ? { zone: zoneId.value } : {}),
   ...(areaId.value ? { area: areaId.value } : {}),
@@ -117,11 +126,15 @@ const areaOptions = computed(() => [
 ])
 
 const showSessionFilters = ref(
-  type.value !== 'all' || branch.value !== 'all' || Boolean(zoneId.value || areaId.value),
+  type.value !== 'all' ||
+    specialProgram.value !== 'all' ||
+    branch.value !== 'all' ||
+    Boolean(zoneId.value || areaId.value),
 )
 const activeSessionFilterCount = computed(
   () =>
     (type.value !== 'all' ? 1 : 0) +
+    (specialProgram.value !== 'all' ? 1 : 0) +
     (branch.value !== 'all' ? 1 : 0) +
     (zoneId.value ? 1 : 0) +
     (areaId.value ? 1 : 0) +
@@ -241,6 +254,8 @@ function stripFilterParams(): Record<string, string> {
     ...(zoneId.value ? { zone: zoneId.value } : {}),
     ...(areaId.value ? { area: areaId.value } : {}),
     ...(search.value ? { search: search.value } : {}),
+    ...(type.value !== 'all' ? { session_type: type.value } : {}),
+    ...(specialProgram.value !== 'all' ? { special_program: specialProgram.value } : {}),
     ...(dateFrom.value ? { date_from: dateFrom.value } : {}),
     ...(dateTo.value ? { date_to: dateTo.value } : {}),
   }
@@ -466,6 +481,18 @@ function typeLabel(value: string): string {
       </div>
       <div v-if="showSessionFilters" class="mt-3 grid gap-3 sm:grid-cols-3">
         <USelect v-model="type" :items="typeOptions" class="w-full" />
+        <USelect
+          v-model="specialProgram"
+          :items="[
+            { label: 'Any special program', value: 'all' },
+            ...ATTENDANCE_SPECIAL_PROGRAMS.map((value: string) => ({
+              label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
+              value,
+            })),
+          ]"
+          class="w-full"
+          aria-label="Filter by special program"
+        />
         <EntitySelect
           v-model="branch"
           :items="branchOptions"

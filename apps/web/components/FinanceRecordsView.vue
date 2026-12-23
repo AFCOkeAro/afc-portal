@@ -19,10 +19,11 @@ const branch = ref(queryParam('branch') ?? 'all')
 const zoneId = ref(queryParam('zone') ?? '')
 const areaId = ref(queryParam('area') ?? '')
 const month = ref(queryParam('month') ?? '')
+const year = ref(queryParam('year') ?? 'all')
 const page = ref(1)
 const limit = 25
 
-watch([status, branch, month, zoneId, areaId], () => {
+watch([status, branch, month, year, zoneId, areaId], () => {
   page.value = 1
 })
 
@@ -43,6 +44,7 @@ const query = computed(() => ({
   ...(zoneId.value ? { zone: zoneId.value } : {}),
   ...(areaId.value ? { area: areaId.value } : {}),
   ...(month.value ? { month: month.value } : {}),
+  ...(year.value !== 'all' ? { year: year.value } : {}),
 }))
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -97,7 +99,8 @@ watch(zoneId, (next: string, prev: string) => {
 const showFilters = ref(
   status.value !== 'all' ||
     branch.value !== 'all' ||
-    Boolean(zoneId.value || areaId.value || month.value),
+    Boolean(zoneId.value || areaId.value || month.value) ||
+    year.value !== 'all',
 )
 const activeFilterCount = computed(
   () =>
@@ -105,7 +108,8 @@ const activeFilterCount = computed(
     (branch.value !== 'all' ? 1 : 0) +
     (zoneId.value ? 1 : 0) +
     (areaId.value ? 1 : 0) +
-    (month.value ? 1 : 0),
+    (month.value ? 1 : 0) +
+    (year.value !== 'all' ? 1 : 0),
 )
 
 /** Table columns (board Dec 2026): toggleable; CSV export is server-side. */
@@ -236,6 +240,14 @@ const statusOptions = [
   { label: 'Submitted', value: 'submitted' },
   { label: 'Confirmed', value: 'confirmed' },
 ]
+const currentYear = new Date().getFullYear()
+const yearOptions = [
+  { label: 'All years', value: 'all' },
+  ...[0, 1, 2, 3].map((offset) => ({
+    label: String(currentYear - offset),
+    value: String(currentYear - offset),
+  })),
+]
 
 const branchOptions = computed(() => [
   { label: 'All branches', value: 'all' },
@@ -327,6 +339,12 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
           aria-label="Filter by area"
         />
         <UInput v-model="month" type="month" aria-label="Filter by month" />
+        <USelect
+          v-model="year"
+          :items="yearOptions"
+          class="w-full"
+          aria-label="Filter by year"
+        />
       </div>
 
       <UAlert

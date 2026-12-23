@@ -28,8 +28,8 @@ function moneyFloor(value: number): string {
 function rulesText(row: WecaFormulaRow): string[] {
   const rules = row.rules
   return [
-    `Ministerial Fund low band: ${percent(rules.mf_low_rate)} of income from ${moneyFloor(rules.mf_low_min)}`,
-    `Ministerial Fund high band: ${percent(rules.mf_high_rate)} of income from ${moneyFloor(rules.mf_high_min)}`,
+    `Missionary Funds low band: ${percent(rules.mf_low_rate)} of income from ${moneyFloor(rules.mf_low_min)}`,
+    `Missionary Funds high band: ${percent(rules.mf_high_rate)} of income from ${moneyFloor(rules.mf_high_min)}`,
     `Below ${moneyFloor(rules.mf_low_min)}: no MF line`,
     `Area projects retained: ${percent(rules.area_rate)} of income (not remitted)`,
     `Savings fund retained: ${percent(rules.savings_rate)} of income (not remitted)`,

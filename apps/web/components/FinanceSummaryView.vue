@@ -18,6 +18,26 @@ function queryParam(): string {
 }
 
 const period = ref(queryParam())
+const selectedYear = computed({
+  get: () => period.value.slice(0, 4),
+  set: (value: string) => {
+    const month = period.value.slice(5, 7) || '01'
+    period.value = `${value}-${month}`
+  },
+})
+const yearOptions = computed(() => {
+  const current = new Date().getFullYear()
+  const years = new Set<string>([
+    String(current),
+    String(current - 1),
+    String(current - 2),
+  ])
+  const m = period.value.slice(0, 4)
+  if (/^\d{4}$/.test(m)) years.add(m)
+  return [...years]
+    .sort((a, b) => Number(b) - Number(a))
+    .map((value) => ({ label: value, value }))
+})
 
 /**
  * Window granularity (board request Dec 2026): month / quarter / year /
@@ -164,6 +184,14 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
             class="w-40"
           />
         </UFormField>
+        <UFormField label="Year">
+          <USelect
+            v-model="selectedYear"
+            :items="yearOptions"
+            class="w-28"
+            aria-label="Summary year"
+          />
+        </UFormField>
         <UFormField label="Anchor month">
           <UInput v-model="period" type="month" aria-label="Summary period" />
         </UFormField>
@@ -243,7 +271,7 @@ const statusColor: Record<string, 'success' | 'warning' | 'neutral' | 'info'> = 
         <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <div>
             <dt class="text-xs uppercase tracking-wide text-gray-500">
-              Ministerial Fund
+              Missionary Funds
             </dt>
             <dd class="text-lg font-semibold">
               {{ formatMoney(summary.mf_total, false) }}
