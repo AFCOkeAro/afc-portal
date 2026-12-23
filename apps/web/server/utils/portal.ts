@@ -22,6 +22,10 @@ import {
   scopeHasValues,
 } from './person-scope'
 import { resolvePositionalAccess, type PositionalAccess } from './position-modules'
+import {
+  exceptionsAsOverrides,
+  loadUserPermissionExceptions,
+} from './permission-exceptions'
 
 /**
  * Branch-scoped access helpers for the staff-facing portal routes.
@@ -238,6 +242,17 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     if (roleOverrides.length > 0) overrides.push(...roleOverrides)
   }
   if (positionalAccess?.grants.length) customGrants.push(...positionalAccess.grants)
+  // Temporary per-user exceptions sit on the same deny-wins override layer as
+  // role deltas: revokes refuse even where a role grants, grants allow where
+  // no role does. Scope filtering below is unchanged.
+  if (session.user.id) {
+    const userExceptions = await loadUserPermissionExceptions(
+      event,
+      session.user.id,
+    ).catch(() => [])
+    if (userExceptions.length > 0)
+      overrides.push(...exceptionsAsOverrides(userExceptions))
+  }
   return {
     session,
     role,
@@ -297,11 +312,12 @@ export function canIgnoringSections(
   collection: string,
   action: PermissionAction,
 ): boolean {
-  const override = scope.overrides.find(
+  const matching = scope.overrides.filter(
     (entry) => entry.collection === collection && entry.action === action,
   )
-  // Deny wins: an explicit revoke refuses even where the matrix allows.
-  if (override?.effect === 'revoke') return false
+  // Deny wins across every override source (role deltas and temporary user
+  // exceptions): an explicit revoke refuses even where the matrix allows.
+  if (matching.some((entry) => entry.effect === 'revoke')) return false
   if (
     grantsForRoles(scope.roles?.length ? scope.roles : [scope.role])
       .filter(isPortalCapabilityGrant)
@@ -314,7 +330,7 @@ export function canIgnoringSections(
       .some((grant) => grant.collection === collection && grant.action === action)
   )
     return true
-  return override?.effect === 'grant'
+  return matching.some((entry) => entry.effect === 'grant')
 }
 
 export function can(
