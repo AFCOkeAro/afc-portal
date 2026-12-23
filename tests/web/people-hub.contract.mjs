@@ -24,15 +24,12 @@ describe('people hub nav (one entry, lists live under tabs)', () => {
 
   it('tags stay in Admin and workers moved to Church Office', () => {
     assert.match(src, /label: 'Tags'[\s\S]*?to: '\/tags'[\s\S]*?group: 'admin'/)
-    assert.match(
-      src,
-      /label: 'Workers'[\s\S]*?to: '\/workers\/claims'[\s\S]*?group: 'office'/,
-    )
+    assert.match(src, /label: 'Workers'[\s\S]*?to: '\/workers'[\s\S]*?group: 'office'/)
   })
 
   it('the gates travelled with the entries', () => {
     assert.match(src, /label: 'Tags'[\s\S]*?requires: \['people', 'update'\]/)
-    assert.match(src, /label: 'Workers'[\s\S]*?requires: \['worker_claims', 'read'\]/)
+    assert.match(src, /label: 'Workers'[\s\S]*?requires: \['people', 'read'\]/)
     assert.match(src, /label: 'People'[\s\S]*?requires: \['people', 'read'\]/)
   })
 })

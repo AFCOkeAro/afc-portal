@@ -105,7 +105,8 @@ describe('section hub tabs on list pages', () => {
     ['apps/web/pages/services/index.vue', 'office', '/services'],
     ['apps/web/pages/campaigns/index.vue', 'admin', '/campaigns'],
     ['apps/web/pages/tags.vue', 'admin', '/tags'],
-    ['apps/web/pages/workers/claims.vue', 'office', '/workers/claims'],
+    ['apps/web/pages/workers/claims.vue', 'office', '/workers'],
+    ['apps/web/pages/workers/index.vue', 'office', '/workers'],
   ]) {
     it(`${page} sits under its hub tab`, () => {
       const src = codeOf(page)

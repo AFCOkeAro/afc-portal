@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { workerRoleLabelsWithoutYear } from '@afc/shared'
 import SectionHubTabs from '~/components/SectionHubTabs.vue'
+import WorkersHubTabs from '~/components/WorkersHubTabs.vue'
 /**
  * Worker claims review queue (board directive 2026-12-05).
  *
@@ -201,7 +202,8 @@ watch(status, () => {
       title="Worker claims"
       subtitle="Surname + DOB claims awaiting manual confirmation"
     />
-    <SectionHubTabs group="office" active="/workers/claims" />
+    <SectionHubTabs group="office" active="/workers" />
+    <WorkersHubTabs active="claims" />
     <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" />
     <UAlert
       v-if="actionDone"

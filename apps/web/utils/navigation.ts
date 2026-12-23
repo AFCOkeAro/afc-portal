@@ -768,9 +768,9 @@ export const NAVIGATION: readonly NavigationItem[] = [
   },
   {
     label: 'Workers',
-    to: '/workers/claims',
+    to: '/workers',
     icon: 'i-lucide-badge-check',
-    requires: ['worker_claims', 'read'],
+    requires: ['people', 'read'],
     group: 'office',
     inSidebar: true,
   },
