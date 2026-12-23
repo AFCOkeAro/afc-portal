@@ -158,8 +158,9 @@ const reportFamilies: ReportFamily[] = [
   {
     key: 'outreach',
     label: 'Outreach & AVS',
-    description: 'AVS locations, outreach list and secretaries.',
-    to: '/avs',
+    description:
+      'AVS locations, outreach list, secretary coverage, categories and ownership.',
+    to: '/reports/outreach',
     icon: 'i-lucide-radar',
     requires: ['outreach_locations', 'read'] as const,
     accent: 'blue' as const,

@@ -72,6 +72,7 @@ interface LoadedSheet {
   service_date: string
   special_program: string | null
   special_note: string | null
+  child_dedication_count?: number | null
   bible_study_submitted: boolean
   teachers_conference_submitted: boolean
   teachers_conference_manual_submitted?: boolean
@@ -197,6 +198,7 @@ const specialProgramOptions = ATTENDANCE_SPECIAL_PROGRAMS.map((value) => ({
   label: ATTENDANCE_SPECIAL_PROGRAM_LABELS[value] ?? value,
 }))
 const specialNote = ref('')
+const childDedications = ref('')
 const bibleStudySubmitted = ref(false)
 const teachersConferenceSubmitted = ref(false)
 const teachersConferenceManualSubmitted = ref(false)
@@ -950,6 +952,7 @@ function openHistoryRow(row: HistoryRow): void {
 async function loadSheet(): Promise<void> {
   services.value = defaultServices(kind.value)
   newcomers.value = []
+  childDedications.value = ''
   bibleStudySubmitted.value = false
   teachersConferenceSubmitted.value = false
   teachersConferenceManualSubmitted.value = false
@@ -1008,6 +1011,8 @@ async function loadSheet(): Promise<void> {
       teachersConferenceId.value = sheet.teachers_conference_id ?? null
       specialProgram.value = sheet.special_program ?? specialProgram.value
       specialNote.value = sheet.special_note ?? ''
+      childDedications.value =
+        sheet.child_dedication_count != null ? String(sheet.child_dedication_count) : ''
       blessings.value = {
         salvation: sheet.salvation != null ? String(sheet.salvation) : '',
         sanctification: sheet.sanctification != null ? String(sheet.sanctification) : '',
@@ -1171,6 +1176,9 @@ async function saveSheet(): Promise<void> {
       kind: kind.value,
       special_program: kind.value === 'special' ? specialProgram.value : null,
       special_note: kind.value === 'special' ? specialNote.value || null : null,
+      ...(kind.value === 'sunday'
+        ? { child_dedication_count: numOrNull(childDedications.value) ?? 0 }
+        : {}),
       bible_study_submitted: bibleComplete.value,
       teachers_conference_submitted: selectedIsConferenceBranch.value
         ? teachersConferenceManualSubmitted.value
@@ -1908,6 +1916,28 @@ watch(kind, async (next: SheetKind) => {
               </table>
             </div>
           </template>
+        </UCard>
+
+        <UCard v-if="kind === 'sunday'" data-testid="child-dedications">
+          <template #header>
+            <h2 class="font-semibold">Child dedications</h2>
+          </template>
+          <div class="flex flex-wrap items-end gap-3">
+            <UFormField label="Children dedicated this Sunday">
+              <UInput
+                v-model="childDedications"
+                type="number"
+                min="0"
+                placeholder="0"
+                class="w-40"
+                aria-label="Children dedicated this Sunday"
+              />
+            </UFormField>
+            <p class="max-w-xl text-xs text-gray-500 dark:text-gray-400">
+              Recorded with this Sunday's sheet and shown as an addition in Reports →
+              Attendance. It is never added to attendance headcounts.
+            </p>
+          </div>
         </UCard>
 
         <UCard v-for="service in services" :key="service.service_key">

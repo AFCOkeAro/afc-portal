@@ -217,6 +217,8 @@ export const attendanceSheetPutSchema = z.object({
   kind: z.enum(ATTENDANCE_SHEET_KINDS),
   special_program: z.enum(ATTENDANCE_SPECIAL_PROGRAMS).nullable().optional(),
   special_note: z.string().trim().max(500).nullable().optional(),
+  /** Children dedicated during the Sunday service this sheet records (0266). */
+  child_dedication_count: z.number().int().min(0).max(100_000).optional(),
   bible_study_submitted: z.boolean().optional(),
   teachers_conference_submitted: z.boolean().optional(),
   blessings: z

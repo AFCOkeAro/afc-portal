@@ -173,6 +173,9 @@ export default defineEventHandler(async (event) => {
       updated_at: new Date().toISOString(),
     }
     sheetBody.teachers_conference_submitted = manualTeachersConferenceSubmitted
+    if (form.child_dedication_count !== undefined) {
+      sheetBody.child_dedication_count = form.child_dedication_count
+    }
 
     if (sheetId) {
       await weeklyFetch(event, token, `/items/attendance_sheets/${sheetId}`, {

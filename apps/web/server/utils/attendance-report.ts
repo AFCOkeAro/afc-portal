@@ -3,6 +3,7 @@ import { attendanceReportQuerySchema, optionalText } from '@afc/shared'
 import type { AttendanceReport, AttendanceSplitRow } from '../../types/portal'
 import {
   branchNames,
+  can,
   getPortalScope,
   listItems,
   mergeFilters,
@@ -322,6 +323,179 @@ export async function collectSplitAggregate(
   return { rows, sessions: seenDates.size }
 }
 
+interface ReportAdditionFilters {
+  branch: string | null
+  zone: string | null
+  zoneIds: string[] | null
+  from: string
+  to: string
+}
+
+/**
+ * Phase 3 report additions: child dedications recorded on the Sunday sheet,
+ * plus distinct branch Sundays carrying Extended Sunday School or a combined
+ * class marker. They stay beside attendance totals (never mixed with souls
+ * counts) and obey the same date/branch/zone/scope predicates as the split.
+ */
+async function collectReportAdditions(
+  event: H3Event,
+  scope: PortalScope,
+  filters: ReportAdditionFilters,
+): Promise<{
+  child_dedications: number
+  extended_sunday_school_sessions: number
+  combined_class_sessions: number
+}> {
+  const dateAndScope = (
+    dateColumn: string,
+    branchColumn = 'branch',
+    zoneColumn = 'zone',
+  ): Record<string, unknown> | undefined =>
+    mergeFilters(
+      { [dateColumn]: { _gte: filters.from, _lte: filters.to } },
+      filters.branch ? { [branchColumn]: { _eq: filters.branch } } : undefined,
+      filters.zone ? { [zoneColumn]: { _eq: filters.zone } } : undefined,
+      filters.zoneIds ? { [zoneColumn]: { _in: filters.zoneIds } } : undefined,
+      scopeFilter(scope),
+      zoneScopeFilter(scope),
+    )
+  const keyOf = (row: { branch?: unknown; service_date?: unknown }): string =>
+    `${String(row.branch ?? '')}|${String(row.service_date ?? '').slice(0, 10)}`
+
+  let child_dedications = 0
+  if (can(scope, 'attendance_sheets', 'read')) {
+    try {
+      const sheets = await listItems<{ child_dedication_count?: number | null }>(
+        event,
+        scope,
+        'attendance_sheets',
+        {
+          filter: mergeFilters({ kind: { _eq: 'sunday' } }, dateAndScope('service_date')),
+          fields: ['child_dedication_count'],
+          limit: -1,
+        },
+      ).catch(() => ({ data: [] as Array<{ child_dedication_count?: number | null }> }))
+      child_dedications = sheets.data.reduce(
+        (sum, row) => sum + Number(row.child_dedication_count ?? 0),
+        0,
+      )
+    } catch {
+      child_dedications = 0
+    }
+  }
+
+  const extendedKeys = new Set<string>()
+  if (can(scope, 'sunday_school_registers', 'read')) {
+    try {
+      const regs = await listItems<{ branch?: unknown; service_date?: unknown }>(
+        event,
+        scope,
+        'sunday_school_registers',
+        {
+          filter: mergeFilters(
+            { extended_into_devotional: { _eq: true } },
+            dateAndScope('service_date'),
+          ),
+          fields: ['branch', 'service_date'],
+          limit: -1,
+        },
+      ).catch(() => ({ data: [] as Array<{ branch?: unknown; service_date?: unknown }> }))
+      for (const row of regs.data) extendedKeys.add(keyOf(row))
+    } catch {
+      /* additions are best-effort when a role lacks the register read */
+    }
+  }
+  try {
+    const sessions = await listItems<{ branch?: unknown; service_date?: unknown }>(
+      event,
+      scope,
+      'attendance_sessions',
+      {
+        filter: mergeFilters(
+          { event: { _null: true }, special_note: { _eq: 'Extended Sunday School' } },
+          dateAndScope('session_date'),
+        ),
+        fields: ['branch', 'service_date'],
+        limit: -1,
+      },
+    ).catch(() => ({ data: [] as Array<{ branch?: unknown; service_date?: unknown }> }))
+    for (const row of sessions.data) extendedKeys.add(keyOf(row))
+  } catch {
+    /* leave registers-only count */
+  }
+
+  const combinedKeys = new Set<string>()
+  if (can(scope, 'sunday_school_registers', 'read')) {
+    try {
+      const regs = await listItems<{ branch?: unknown; service_date?: unknown }>(
+        event,
+        scope,
+        'sunday_school_registers',
+        {
+          filter: mergeFilters(
+            { combined_class: { _eq: true } },
+            dateAndScope('service_date'),
+          ),
+          fields: ['branch', 'service_date'],
+          limit: -1,
+        },
+      ).catch(() => ({ data: [] as Array<{ branch?: unknown; service_date?: unknown }> }))
+      for (const row of regs.data) combinedKeys.add(keyOf(row))
+    } catch {
+      /* additions remain readable from the sheet rows below */
+    }
+  }
+  try {
+    const elementarySessions = await listItems<{
+      id: string
+      branch?: unknown
+      service_date?: unknown
+    }>(event, scope, 'attendance_sessions', {
+      filter: mergeFilters(
+        { event: { _null: true }, session_type: { _eq: 'elementary' } },
+        dateAndScope('session_date'),
+      ),
+      fields: ['id', 'branch', 'service_date'],
+      limit: -1,
+    }).catch(() => ({
+      data: [] as Array<{ id: string; branch?: unknown; service_date?: unknown }>,
+    }))
+    const byId = new Map(
+      elementarySessions.data.map((row) => [String(row.id), row] as const),
+    )
+    const ids = [...byId.keys()]
+    for (let i = 0; i < ids.length; i += SESSION_CHUNK) {
+      const chunk = ids.slice(i, i + SESSION_CHUNK)
+      const counts = await listItems<{ session?: unknown }>(
+        event,
+        scope,
+        'attendance_counts',
+        {
+          filter: {
+            session: { _in: chunk },
+            category_other_label: { _eq: 'Combined class' },
+            count: { _gt: 0 },
+          },
+          fields: ['session'],
+          limit: -1,
+        },
+      ).catch(() => ({ data: [] as Array<{ session?: unknown }> }))
+      for (const count of counts.data) {
+        const session = byId.get(String(count.session ?? ''))
+        if (session) combinedKeys.add(keyOf(session))
+      }
+    }
+  } catch {
+    /* register markers still feed the combined count */
+  }
+
+  return {
+    child_dedications,
+    extended_sunday_school_sessions: extendedKeys.size,
+    combined_class_sessions: combinedKeys.size,
+  }
+}
+
 export async function buildAttendanceReport(
   event: H3Event,
   scope?: PortalScope,
@@ -414,6 +588,13 @@ export async function buildAttendanceReport(
     to,
     period: query.period,
   })
+  const additions = await collectReportAdditions(event, activeScope, {
+    branch: requestedBranch,
+    zone: effectiveZone,
+    zoneIds: effectiveZoneIds,
+    from,
+    to,
+  })
 
   let compare: AttendanceReport['compare'] = null
   if (query.compare_prior_year) {
@@ -480,6 +661,7 @@ export async function buildAttendanceReport(
   return {
     rows,
     totals: { sessions: aggregate.sessions, male, female, total },
+    additions,
     compare,
     meta: { total: aggregate.rows.length, page: query.page, limit: query.limit },
     filters: {

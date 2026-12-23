@@ -723,9 +723,19 @@ export interface AttendanceReportCompare extends AttendanceReportTotals {
   mode?: 'prior_year' | 'previous_period'
 }
 
+export interface AttendanceReportAdditions {
+  /** Sum of Sunday sheet child dedication counts in the filtered range. */
+  child_dedications: number
+  /** Distinct branch Sundays marked Extended Sunday School. */
+  extended_sunday_school_sessions: number
+  /** Distinct branch Sundays with a combined class marker or Combined class row. */
+  combined_class_sessions: number
+}
+
 export interface AttendanceReport {
   rows: AttendanceSplitRow[]
   totals: AttendanceReportTotals
+  additions: AttendanceReportAdditions
   /** Prior-year side of the compare toggle; null when the toggle is off. */
   compare: AttendanceReportCompare | null
   meta: {
