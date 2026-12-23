@@ -153,7 +153,7 @@ export function parseQuartersQuery(event: H3Event): FinanceQuarter[] {
   if (!quarters) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'Quarters must be selected from Q1, Q2 and Q3',
+      statusMessage: 'Quarters must be selected from Q1, Q2, Q3 and Q4',
       data: { code: 'quarters_invalid' },
     })
   }

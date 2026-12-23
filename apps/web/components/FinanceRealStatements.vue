@@ -62,6 +62,18 @@ interface StatementMeta {
   amounts_visible: boolean
 }
 
+interface StatementFormulaRow {
+  version: string
+  rules: {
+    mf_low_min: number
+    mf_high_min: number
+    mf_low_rate: number
+    mf_high_rate: number
+    area_rate: number
+    savings_rate: number
+  }
+}
+
 const api = useApi()
 const route = useRoute()
 const now = new Date()
@@ -132,6 +144,16 @@ const { data: chartData } = await useAsyncData('finance-real-statement-accounts'
 )
 const chartAccounts = computed<AccountRow[]>(() => chartData.value?.data ?? [])
 
+const { data: formulaData } = await useAsyncData('finance-real-statement-formula', () =>
+  api
+    .get<{ data: StatementFormulaRow[] }>('/api/finance/formulas')
+    .catch(() => ({ data: [] as StatementFormulaRow[] })),
+)
+const currentFormula = computed<StatementFormulaRow | null>(
+  () =>
+    (formulaData.value?.data ?? []).find((row) => row.version === 'weca-2026-01') ?? null,
+)
+
 const listQuery = computed(() => ({
   year: String(year.value),
   quarters: quarters.value.map((q: FinanceQuarter) => financeQuarterLabel(q)).join(','),
@@ -187,6 +209,80 @@ const groupedAccounts = computed(() =>
   ),
 )
 
+function formulaRound(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100
+}
+
+const formulaIncomeAccount = computed<AccountRow | null>(
+  () =>
+    formAccounts.value.find(
+      (account: AccountRow) =>
+        account.section === 'income' &&
+        account.name.trim().toLowerCase() === 'tithes & offering',
+    ) ?? null,
+)
+const formulaIncomeBase = computed(() => {
+  if (!currentFormula.value || form.scope_type !== 'branch') return 0
+  const account = formulaIncomeAccount.value
+  if (!account) return 0
+  const line = form.lines[account.id]
+  return numeric(line?.bank) + numeric(line?.cash)
+})
+const formulaPreview = computed(() => {
+  const row = currentFormula.value
+  if (!row) return null
+  const rules = row.rules
+  const income = formulaIncomeBase.value
+  let mf: number | null = null
+  let rate = 0
+  let band: 'none' | 'low' | 'high' = 'none'
+  if (income >= rules.mf_high_min) {
+    band = 'high'
+    rate = rules.mf_high_rate
+    mf = formulaRound(income * rate)
+  } else if (income >= rules.mf_low_min) {
+    band = 'low'
+    rate = rules.mf_low_rate
+    mf = formulaRound(income * rate)
+  }
+  return {
+    version: row.version,
+    income,
+    band,
+    rate,
+    mf,
+    area_retained: formulaRound(income * rules.area_rate),
+    savings_retained: formulaRound(income * rules.savings_rate),
+  }
+})
+
+function applyFormulaRemittances(): void {
+  const preview = formulaPreview.value
+  if (!preview || form.scope_type !== 'branch') return
+  const remittance = formAccounts.value.filter(
+    (account: AccountRow) => account.section === 'remittance',
+  )
+  const high = remittance.find((account: AccountRow) =>
+    account.name.trim().toLowerCase().startsWith('branch 20% missionary'),
+  )
+  const low = remittance.find((account: AccountRow) =>
+    account.name.trim().toLowerCase().startsWith('branch 10% missionary'),
+  )
+  const setLine = (accountId: string | undefined, amount: number) => {
+    if (!accountId) return
+    form.lines[accountId] = {
+      bank: amount > 0 ? amount.toFixed(2) : '',
+      cash: '',
+    }
+  }
+  setLine(high?.id, preview.band === 'high' ? (preview.mf ?? 0) : 0)
+  setLine(low?.id, preview.band === 'low' ? (preview.mf ?? 0) : 0)
+}
+
+watch(formulaIncomeBase, () => {
+  if (showForm.value && !editingId.value) applyFormulaRemittances()
+})
+
 function buildFormLines(
   scopeTypeValue: 'branch' | 'area',
   existing: Record<string, StatementLine> = {},
@@ -214,6 +310,7 @@ function openCreate(): void {
   form.bank_accounts = []
   form.lines = buildFormLines(form.scope_type)
   showForm.value = true
+  applyFormulaRemittances()
 }
 
 function openEdit(row: StatementRow): void {
@@ -587,6 +684,47 @@ async function advance(
             <template #header>
               <h3 class="text-sm font-semibold">{{ group.label }}</h3>
             </template>
+            <div
+              v-if="
+                group.section === 'remittance' &&
+                form.scope_type === 'branch' &&
+                formulaPreview
+              "
+              class="mb-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600 dark:bg-gray-900/60 dark:text-gray-300"
+            >
+              <p class="font-medium">
+                2026 formula ratio on monthly Tithes &amp; Offering ({{
+                  formatNaira(formulaPreview.income)
+                }})
+              </p>
+              <p class="mt-1">
+                <template v-if="formulaPreview.band === 'none'">
+                  Below the Missionary Funds threshold — no MF remittance line.
+                </template>
+                <template v-else>
+                  Missionary Funds at {{ (formulaPreview.rate * 100).toFixed(2) }}% =
+                  {{ formatNaira(formulaPreview.mf ?? 0) }}
+                  ({{ formulaPreview.band }} band).
+                </template>
+                Area projects retained {{ formatNaira(formulaPreview.area_retained) }} ·
+                Savings retained {{ formatNaira(formulaPreview.savings_retained) }}.
+              </p>
+              <UButton
+                class="mt-2"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                label="Apply 2026 formula to MF remittance lines"
+                @click="applyFormulaRemittances"
+              />
+            </div>
+            <p
+              v-else-if="group.section === 'remittance' && form.scope_type === 'area'"
+              class="mb-3 text-xs text-gray-500"
+            >
+              Area remittance lines are recorded from branch transfers; the 2026 formula
+              ratio auto-fills branch statement MF remittances.
+            </p>
             <div class="overflow-x-auto">
               <table class="min-w-full text-left text-sm">
                 <thead>

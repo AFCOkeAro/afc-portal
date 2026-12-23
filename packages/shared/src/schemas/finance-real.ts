@@ -30,7 +30,7 @@ export const FINANCE_SECTION_LABELS: Record<FinanceSection, string> = {
   remittance: 'Remittances',
 }
 
-export const FINANCE_QUARTERS = [1, 2, 3] as const
+export const FINANCE_QUARTERS = [1, 2, 3, 4] as const
 export type FinanceQuarter = (typeof FINANCE_QUARTERS)[number]
 
 export function financeQuarterLabel(quarter: FinanceQuarter): string {
@@ -54,7 +54,7 @@ export function financeQuarterSetMonths(quarters: readonly FinanceQuarter[]): nu
 
 /**
  * Parse a `quarters=Q1,Q2` query parameter. Empty defaults to every quarter
- * in the review set (Q1–Q3, derived from FINANCE_QUARTERS). Invalid values
+ * in the review set (Q1–Q4, derived from FINANCE_QUARTERS). Invalid values
  * return null so the route refuses with a validation error.
  */
 export function parseFinanceQuarters(raw: unknown): FinanceQuarter[] | null {
@@ -68,7 +68,7 @@ export function parseFinanceQuarters(raw: unknown): FinanceQuarter[] | null {
   if (values.length === 0) return [...FINANCE_QUARTERS]
   const seen = new Set<FinanceQuarter>()
   for (const value of values) {
-    const match = /^Q?([1-3])$/.exec(value)
+    const match = /^Q?([1-4])$/.exec(value)
     if (!match) return null
     seen.add(Number(match[1]) as FinanceQuarter)
   }

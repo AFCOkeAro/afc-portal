@@ -33,11 +33,13 @@ interface ComparisonRow {
 
 interface BudgetRow {
   id: string
+  aggregate?: boolean
+  branch_budgets?: number
   scope_type: 'branch' | 'zone' | 'area'
   scope_id: string
   scope_name: string | null
   fiscal_year: number
-  status: 'draft' | 'submitted' | 'approved' | 'locked'
+  status: 'draft' | 'submitted' | 'approved' | 'locked' | 'aggregated'
   notes: string | null
   lines: Array<{ account: string; amount: number }>
   comparison: {
@@ -139,6 +141,14 @@ const { data, pending, error, refresh } = await useAsyncData(
 
 const budget = computed<BudgetRow | null>(() => data.value?.data?.[0] ?? null)
 const amountsVisible = computed(() => data.value?.meta?.amounts_visible !== false)
+const isBranchScope = computed(() => scopeType.value === 'branch')
+const canEditBudget = computed(
+  () =>
+    amountsVisible.value &&
+    isBranchScope.value &&
+    !budget.value?.aggregate &&
+    budget.value?.status !== 'locked',
+)
 const comparisonRows = computed<ComparisonRow[]>(() => {
   const rows: ComparisonRow[] = budget.value?.comparison?.rows ?? []
   if (showAll.value) return rows
@@ -156,7 +166,7 @@ const showForm = ref(false)
 const saving = ref(false)
 const formError = ref('')
 const form = reactive({
-  scope_type: 'branch' as 'branch' | 'zone' | 'area',
+  scope_type: 'branch' as const,
   scope_id: '',
   fiscal_year: now.getFullYear(),
   notes: '',
@@ -185,7 +195,8 @@ const groupedAccounts = computed(() =>
 
 function openForm(): void {
   formError.value = ''
-  form.scope_type = budget.value?.scope_type ?? scopeType.value
+  if (!isBranchScope.value || budget.value?.aggregate) return
+  form.scope_type = 'branch'
   form.scope_id = budget.value?.scope_id ?? scopeId.value
   form.fiscal_year = budget.value?.fiscal_year ?? year.value
   form.notes = budget.value?.notes ?? ''
@@ -210,7 +221,7 @@ async function save(): Promise<void> {
     formError.value = 'Choose the budget scope.'
     return
   }
-  const level = form.scope_type === 'branch' ? 'branch' : 'area'
+  const level = 'branch'
   const lines = Object.entries(form.amounts)
     .filter(([accountId, amount]) => {
       const account = chartAccounts.value.find((row: AccountRow) => row.id === accountId)
@@ -220,7 +231,7 @@ async function save(): Promise<void> {
     })
     .map(([account, amount]) => ({ account, amount: String(amount) }))
   const payload = {
-    scope_type: form.scope_type,
+    scope_type: 'branch',
     scope_id: form.scope_id,
     fiscal_year: Number(form.fiscal_year),
     lines,
@@ -251,8 +262,13 @@ const nextStatus: Record<
   submitted: { next: 'approved', label: 'Approve budget' },
   approved: { next: 'locked', label: 'Lock budget' },
   locked: null,
+  aggregated: null,
 }
-const advance = computed(() => (budget.value ? nextStatus[budget.value.status] : null))
+const advance = computed(() =>
+  budget.value && isBranchScope.value && !budget.value.aggregate
+    ? nextStatus[budget.value.status]
+    : null,
+)
 
 async function advanceStatus(): Promise<void> {
   if (!budget.value || !advance.value) return
@@ -285,6 +301,13 @@ async function advanceStatus(): Promise<void> {
       variant="subtle"
       title="Could not load budgets"
       :description="error.message"
+    />
+    <UAlert
+      v-if="scopeType !== 'branch'"
+      color="info"
+      variant="subtle"
+      title="Zone and area budgets are the sum of branch budgets"
+      :description="`Showing the combined branch budget under this ${scopeType}${budget?.branch_budgets ? ` (${budget.branch_budgets} branch budget(s))` : ' — no branch budgets captured yet'}. Capture or edit budgets from a branch scope.`"
     />
 
     <UCard>
@@ -338,9 +361,10 @@ async function advanceStatus(): Promise<void> {
           @click="refresh()"
         />
         <UButton
-          :label="budget ? 'Edit budget' : 'New budget'"
+          v-if="isBranchScope"
+          :label="budget && !budget.aggregate ? 'Edit budget' : 'New budget'"
           icon="i-lucide-plus"
-          :disabled="!amountsVisible || budget?.status === 'locked'"
+          :disabled="!canEditBudget"
           @click="openForm"
         />
       </div>
@@ -358,10 +382,11 @@ async function advanceStatus(): Promise<void> {
       description="Create the budget, capture annual account lines, then review the selected quarters against posted statements."
     >
       <UButton
+        v-if="isBranchScope"
         class="mt-4"
         label="New budget"
         icon="i-lucide-plus"
-        :disabled="!amountsVisible"
+        :disabled="!canEditBudget"
         @click="openForm"
       />
     </EmptyState>
@@ -375,7 +400,10 @@ async function advanceStatus(): Promise<void> {
                 {{ budget.scope_name || budget.scope_id }} · {{ budget.fiscal_year }}
               </h2>
               <p class="text-xs text-gray-500">
-                {{ budget.scope_type }} budget · review
+                <template v-if="budget.aggregate">
+                  Sum of {{ budget.branch_budgets ?? 0 }} branch budget(s) · review
+                </template>
+                <template v-else> {{ budget.scope_type }} budget · review </template>
                 {{ budget.comparison.months_selected.length }} month(s) ({{
                   formatQuarterList(budget.comparison.quarters)
                 }})
@@ -499,7 +527,7 @@ async function advanceStatus(): Promise<void> {
 
     <UModal
       v-model:open="showForm"
-      :title="budget ? 'Edit budget' : 'New budget'"
+      :title="budget && !budget.aggregate ? 'Edit branch budget' : 'New branch budget'"
       :dismissible="false"
       :ui="{ content: 'max-w-5xl' }"
     >
@@ -512,28 +540,15 @@ async function advanceStatus(): Promise<void> {
           :description="formError"
         />
         <div class="grid gap-3 sm:grid-cols-4">
-          <UFormField label="Scope" required>
-            <USelect
-              v-model="form.scope_type"
-              :items="[
-                { label: 'Branch', value: 'branch' },
-                { label: 'Zone', value: 'zone' },
-                { label: 'Area', value: 'area' },
-              ]"
-              class="w-full"
-            />
+          <UFormField label="Scope">
+            <UInput model-value="Branch only" disabled class="w-full" />
           </UFormField>
-          <UFormField label="Scope target" required>
+          <UFormField label="Branch" required>
             <USelect
               v-model="form.scope_id"
-              :items="
-                form.scope_type === 'branch'
-                  ? branchOptions
-                  : form.scope_type === 'zone'
-                    ? zoneOptions
-                    : areaOptions
-              "
+              :items="branchOptions"
               class="w-full"
+              placeholder="Choose branch"
             />
           </UFormField>
           <UFormField label="Fiscal year" required>

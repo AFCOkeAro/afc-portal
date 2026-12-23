@@ -37,6 +37,14 @@ export default defineEventHandler(async (event) => {
   if (!existing) {
     throw createError({ statusCode: 404, statusMessage: 'That budget was not found' })
   }
+  if (String(existing.scope_type) !== 'branch') {
+    throw createError({
+      statusCode: 422,
+      statusMessage:
+        'Budgets are captured per branch only; zone and area budgets are summed from their branches.',
+      data: { code: 'budget_branch_only' },
+    })
+  }
   const visibleZones = await scopeZoneIds(event, scope)
   assertBudgetScopeTarget(
     scope,
@@ -55,6 +63,14 @@ export default defineEventHandler(async (event) => {
   const parsed = financeBudgetPatchSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const patch = parsed.data
+  if (patch.scope_type !== undefined && patch.scope_type !== 'branch') {
+    throw createError({
+      statusCode: 422,
+      statusMessage:
+        'Budgets are captured per branch only; zone and area budgets are summed from their branches.',
+      data: { code: 'budget_branch_only' },
+    })
+  }
   const body: Record<string, unknown> = { updated_at: new Date().toISOString() }
   const nextType = (patch.scope_type ?? existing.scope_type) as 'branch' | 'zone' | 'area'
   const nextScopeId = patch.scope_id ?? String(existing.scope_id)

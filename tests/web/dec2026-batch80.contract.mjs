@@ -66,8 +66,8 @@ describe('batch 80 — real finance migration (0275)', () => {
 describe('batch 80 — shared quarter/schema contracts', () => {
   const shared = codeOf('packages/shared/src/schemas/finance-real.ts')
 
-  it('defines selectable Q1–Q3 quarters without fixed month lists', () => {
-    assert.match(shared, /FINANCE_QUARTERS = \[1, 2, 3\] as const/)
+  it('defines selectable Q1–Q4 quarters without fixed month lists', () => {
+    assert.match(shared, /FINANCE_QUARTERS = \[1, 2, 3, 4\] as const/)
     assert.match(shared, /financeQuarterLabel/)
     assert.match(shared, /financeQuarterMonths/)
     assert.match(shared, /const start = \(quarter - 1\) \* 3 \+ 1/)
