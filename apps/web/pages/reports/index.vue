@@ -120,10 +120,11 @@ const reportFamilies: ReportFamily[] = [
   {
     key: 'workers',
     label: 'Workers',
-    description: 'Worker roles, appointments, claims and branch distribution.',
-    to: '/workers/claims',
+    description:
+      'Worker directory by office and branch, appointment years, claims and distribution.',
+    to: '/workers',
     icon: 'i-lucide-badge-check',
-    requires: ['worker_claims', 'read'] as const,
+    requires: ['people', 'read'] as const,
     accent: 'blue' as const,
   },
   {
