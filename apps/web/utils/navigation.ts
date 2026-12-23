@@ -574,6 +574,14 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
+    label: 'Campus Fellowship',
+    to: '/youth/campus-fellowship',
+    icon: 'i-lucide-graduation-cap',
+    requires: ['youth_profiles', 'read'],
+    group: 'youth',
+    inSidebar: true,
+  },
+  {
     label: 'Youth Officers',
     to: '/youth/trackers/officers',
     icon: 'i-lucide-user-cog',

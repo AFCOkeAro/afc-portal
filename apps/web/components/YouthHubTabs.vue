@@ -54,6 +54,7 @@ const GROUPS: HubGroup[] = [
     items: [
       { label: 'Candidate pipeline', to: '/youth/trackers/secondary', requires: YOUTH },
       { label: 'Higher education', to: '/youth/trackers/undergraduate', requires: YOUTH },
+      { label: 'Campus Fellowship', to: '/youth/campus-fellowship', requires: YOUTH },
       { label: 'Reports', to: '/youth/trackers/reports', requires: YOUTH },
     ],
   },
@@ -85,7 +86,12 @@ function groupForPath(path: string): string {
   ) {
     return 'secretariat'
   }
-  if (path.startsWith('/youth/trackers') || path.startsWith('/campus')) return 'academics'
+  if (
+    path.startsWith('/youth/trackers') ||
+    path.startsWith('/campus') ||
+    path.startsWith('/youth/campus-fellowship')
+  )
+    return 'academics'
   if (
     path.startsWith('/youth/digital-skills') ||
     path.startsWith('/youth/mindshift') ||

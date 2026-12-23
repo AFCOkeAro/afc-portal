@@ -7,11 +7,18 @@ definePageMeta({ middleware: 'staff' })
 
 const api = useApi()
 const route = useRoute()
+const { personOptions, personPending, onPersonSearch } = usePersonSearch()
 
 const id = computed(() => String(route.params.id ?? ''))
 
 interface StudentDetail {
   id: string
+  person?: string | null
+  person_name?: string | null
+  mentor_person?: string | null
+  mentor_name?: string | null
+  poc_person?: string | null
+  poc_name?: string | null
   course?: string | null
   level?: string | null
   afcf_handshake_status?: string | null
@@ -73,6 +80,8 @@ const savedNote = ref<string | null>(null)
 const form = reactive({
   level: '',
   graduation_year: '',
+  mentor_person: '',
+  poc_person: '',
   afcf_handshake_status: '',
   afcmf_linked: false,
   nysc_status: '',
@@ -87,6 +96,8 @@ watch(
   (current: StudentDetail | null) => {
     if (!current) return
     form.level = current.level ?? ''
+    form.mentor_person = current.mentor_person ?? ''
+    form.poc_person = current.poc_person ?? ''
     form.afcf_handshake_status = current.afcf_handshake_status ?? ''
     form.afcmf_linked = current.afcmf_linked ?? false
     form.nysc_status = current.nysc_status ?? ''
@@ -102,6 +113,20 @@ const optionItems = (values: string[]) => [
   { label: 'No change', value: '' },
   ...values.map((value) => ({ label: value.replace(/_/g, ' '), value })),
 ]
+function withSelected(
+  options: Array<{ label: string; value: string }>,
+  id: string,
+  label?: string | null,
+) {
+  if (!id || options.some((option) => option.value === id)) return options
+  return [{ label: label || 'Selected person', value: id }, ...options]
+}
+const mentorOptions = computed(() =>
+  withSelected(personOptions.value, form.mentor_person, row.value?.mentor_name),
+)
+const pocOptions = computed(() =>
+  withSelected(personOptions.value, form.poc_person, row.value?.poc_name),
+)
 
 async function saveChanges() {
   saving.value = true
@@ -111,6 +136,8 @@ async function saveChanges() {
     const body: Record<string, unknown> = {}
     if (form.level) body.level = form.level
     if (form.graduation_year !== '') body.graduation_year = Number(form.graduation_year)
+    body.mentor_person = form.mentor_person || null
+    body.poc_person = form.poc_person || null
     if (form.afcf_handshake_status)
       body.afcf_handshake_status = form.afcf_handshake_status
     body.afcmf_linked = form.afcmf_linked
@@ -175,6 +202,14 @@ async function saveChanges() {
             <dd class="mt-1 text-sm">{{ (row.level ?? '—').replace(/_/g, ' ') }}</dd>
           </div>
           <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">Mentor</dt>
+            <dd class="mt-1 text-sm">{{ row.mentor_name ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs uppercase tracking-wide text-gray-500">POC</dt>
+            <dd class="mt-1 text-sm">{{ row.poc_name ?? '—' }}</dd>
+          </div>
+          <div>
             <dt class="text-xs uppercase tracking-wide text-gray-500">AFCF handshake</dt>
             <dd class="mt-1 text-sm">
               {{ (row.afcf_handshake_status ?? '—').replace(/_/g, ' ') }}
@@ -229,6 +264,30 @@ async function saveChanges() {
                 inputmode="numeric"
                 placeholder="e.g. 2027"
                 class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Mentor (paired)">
+              <EntitySelect
+                v-model="form.mentor_person"
+                :items="mentorOptions"
+                placeholder="Search person…"
+                :loading="personPending"
+                server-search
+                class="w-full"
+                aria-label="Mentor pairing"
+                @update:search-term="onPersonSearch"
+              />
+            </UFormField>
+            <UFormField label="POC (paired)">
+              <EntitySelect
+                v-model="form.poc_person"
+                :items="pocOptions"
+                placeholder="Search person…"
+                :loading="personPending"
+                server-search
+                class="w-full"
+                aria-label="POC pairing"
+                @update:search-term="onPersonSearch"
               />
             </UFormField>
             <UFormField label="AFCF handshake">

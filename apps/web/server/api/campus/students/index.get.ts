@@ -59,19 +59,23 @@ export default defineEventHandler(async (event) => {
   )
 
   const stripped = stripStudents(scope, result.data)
-  const personIds = [
+  const relatedIds = [
     ...new Set(
       stripped
-        .map((row: Record<string, unknown>) => row.person)
+        .flatMap((row: Record<string, unknown>) => [
+          row.person,
+          row.mentor_person,
+          row.poc_person,
+        ])
         .filter((v): v is string => typeof v === 'string' && v.length > 0),
     ),
   ]
   const personNames = new Map<string, string>()
-  if (personIds.length > 0 && can(scope, 'people', 'read')) {
+  if (relatedIds.length > 0 && can(scope, 'people', 'read')) {
     const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
-      filter: { id: { _in: personIds } },
+      filter: { id: { _in: relatedIds } },
       fields: ['id', 'first_name', 'last_name', 'preferred_name'],
-      limit: personIds.length,
+      limit: relatedIds.length,
     }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
     for (const person of people.data) {
       const name =
@@ -80,10 +84,14 @@ export default defineEventHandler(async (event) => {
       personNames.set(String(person.id), name || 'Unnamed')
     }
   }
+  const nameOf = (value: unknown): string | null =>
+    typeof value === 'string' && value ? (personNames.get(value) ?? null) : null
   return {
     data: stripped.map((row: Record<string, unknown>) => ({
       ...row,
-      person_name: row.person ? (personNames.get(String(row.person)) ?? null) : null,
+      person_name: nameOf(row.person),
+      mentor_name: nameOf(row.mentor_person),
+      poc_name: nameOf(row.poc_person),
     })),
     meta: { total: result.meta.total, page, limit },
   }

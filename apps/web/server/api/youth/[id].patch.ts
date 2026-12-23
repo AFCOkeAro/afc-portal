@@ -1,4 +1,5 @@
 import { youthProfileUpdateSchema } from '@afc/shared'
+import { assertPairingPerson } from '../../utils/campus'
 import {
   createItem,
   findScopedItem,
@@ -42,6 +43,13 @@ export default defineEventHandler(async (event) => {
         ? zoneScopeFilter(scope)
         : { branch: { _in: scope.branchIds } },
   })
+
+  if (form.mentor_person !== undefined && form.mentor_person !== null) {
+    await assertPairingPerson(event, scope, form.mentor_person, 'mentor_person')
+  }
+  if (form.poc_person !== undefined && form.poc_person !== null) {
+    await assertPairingPerson(event, scope, form.poc_person, 'poc_person')
+  }
 
   const now = new Date().toISOString()
   const patch: Record<string, unknown> = { updated_at: now }

@@ -2,6 +2,7 @@ import type { H3Event } from 'h3'
 import { directusFetch } from './directus'
 import {
   ageFromDob,
+  findScopedItem,
   listItems,
   mergeFilters,
   requireZoneInScope,
@@ -38,6 +39,8 @@ export const CAMPUS_STUDENT_FIELDS = [
   'admission_year',
   'graduation_year',
   'coordinator',
+  'mentor_person',
+  'poc_person',
   'afcf_handshake_status',
   'afcf_handshake_date',
   'afcmf_linked',
@@ -715,4 +718,35 @@ export function progressToCsv(rows: Array<Record<string, unknown>>): string[][] 
       String(row.remarks ?? ''),
     ]),
   ]
+}
+
+/**
+ * Mentor / POC pairing (Phase 3 Youth Campus Fellowship, 0267): the chosen
+ * person must be in the caller's scoped People directory. Optional pairings
+ * are cleared by sending null; never store a free-text name.
+ */
+export async function assertPairingPerson(
+  event: H3Event,
+  scope: PortalScope,
+  personId: string | null | undefined,
+  field: 'mentor_person' | 'poc_person',
+): Promise<void> {
+  if (!personId) return
+  const person = await findScopedItem<Record<string, unknown>>(
+    event,
+    scope,
+    'people',
+    personId,
+    { fields: ['id'] },
+  ).catch(() => null)
+  if (!person) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Choose a person in your scope for that pairing',
+      data: {
+        code: 'validation_error',
+        fields: { [field]: 'Person not found in your scope' },
+      },
+    })
+  }
 }

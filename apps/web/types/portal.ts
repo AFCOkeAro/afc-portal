@@ -471,6 +471,8 @@ export interface YouthRow extends YouthProfile {
 
 export interface YouthDetail extends YouthRow {
   person_is_minor: boolean | null
+  mentor_name?: string | null
+  poc_name?: string | null
   events: YouthProfileEvent[]
   previous_branches: Array<Record<string, unknown>>
   milestones: Array<Record<string, unknown>>

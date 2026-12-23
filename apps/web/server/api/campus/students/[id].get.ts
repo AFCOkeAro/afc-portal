@@ -5,6 +5,7 @@ import {
   supportTotal,
 } from '../../../utils/campus'
 import {
+  can,
   findScopedItem,
   getPortalScope,
   listItems,
@@ -70,7 +71,32 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const relatedIds = [row.person, row.mentor_person, row.poc_person].filter(
+    (value): value is string => typeof value === 'string' && value.length > 0,
+  )
+  const names = new Map<string, string>()
+  if (relatedIds.length > 0 && can(scope, 'people', 'read')) {
+    const people = await listItems<Record<string, unknown>>(event, scope, 'people', {
+      filter: { id: { _in: relatedIds } },
+      fields: ['id', 'first_name', 'last_name', 'preferred_name'],
+      limit: relatedIds.length,
+    }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+    for (const person of people.data) {
+      const name =
+        String(person.preferred_name ?? '').trim() ||
+        [person.first_name, person.last_name].filter(Boolean).join(' ').trim()
+      names.set(String(person.id), name || 'Unnamed')
+    }
+  }
+  const nameOf = (value: unknown): string | null =>
+    typeof value === 'string' && value ? (names.get(value) ?? null) : null
   return {
-    data: { ...stripStudent(scope, row), support_total },
+    data: {
+      ...stripStudent(scope, row),
+      support_total,
+      person_name: nameOf(row.person),
+      mentor_name: nameOf(row.mentor_person),
+      poc_name: nameOf(row.poc_person),
+    },
   }
 })

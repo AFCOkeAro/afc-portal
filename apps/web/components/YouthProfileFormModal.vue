@@ -49,6 +49,8 @@ function defaults() {
     youth_leadership_role: existing?.youth_leadership_role
       ? youthLeadershipRoleLabel(existing.youth_leadership_role)
       : '',
+    mentor_person: existing?.mentor_person ?? '',
+    poc_person: existing?.poc_person ?? '',
     branch: (existing?.branch as string | undefined) ?? props.branches[0]?.id ?? '',
     status: existing?.status ?? 'active',
   }
@@ -82,6 +84,20 @@ const statusOptions = [
   { label: 'Active', value: 'active' },
   { label: 'Inactive', value: 'inactive' },
 ]
+function withSelected(
+  options: Array<{ label: string; value: string }>,
+  id: string,
+  label?: string | null,
+) {
+  if (!id || options.some((option) => option.value === id)) return options
+  return [{ label: label || 'Selected person', value: id }, ...options]
+}
+const mentorOptions = computed(() =>
+  withSelected(personOptions.value, form.mentor_person, props.profile?.mentor_name),
+)
+const pocOptions = computed(() =>
+  withSelected(personOptions.value, form.poc_person, props.profile?.poc_name),
+)
 const leadershipOptions = [
   { label: 'Not set', value: '' },
   ...YOUTH_LEADERSHIP_ROLES.map((role: string) => ({ label: role, value: role })),
@@ -140,6 +156,8 @@ async function submit(): Promise<void> {
       professional_status: form.professional_status.trim() || undefined,
       is_entrepreneur: form.is_entrepreneur,
       youth_leadership_role: form.youth_leadership_role.trim() || undefined,
+      mentor_person: form.mentor_person || null,
+      poc_person: form.poc_person || null,
       branch: form.branch || undefined,
       status: form.status,
     }
@@ -298,6 +316,31 @@ async function submit(): Promise<void> {
           </UFormField>
           <UFormField label="Entrepreneur">
             <USwitch v-model="form.is_entrepreneur" />
+          </UFormField>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <UFormField label="Mentor (paired)" :error="fieldErrors.mentor_person">
+            <EntitySelect
+              v-model="form.mentor_person"
+              :items="mentorOptions"
+              placeholder="Search person…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
+          </UFormField>
+          <UFormField label="POC (paired)" :error="fieldErrors.poc_person">
+            <EntitySelect
+              v-model="form.poc_person"
+              :items="pocOptions"
+              placeholder="Search person…"
+              :loading="personPending"
+              server-search
+              class="w-full"
+              @update:search-term="onPersonSearch"
+            />
           </UFormField>
         </div>
       </form>

@@ -127,6 +127,14 @@ function formatDate(value: string | null | undefined): string {
             <dt class="text-gray-500">Youth leadership</dt>
             <dd>{{ youthLeadershipRoleLabel(profile.youth_leadership_role) || '—' }}</dd>
           </div>
+          <div>
+            <dt class="text-gray-500">Mentor</dt>
+            <dd>{{ profile.mentor_name || '—' }}</dd>
+          </div>
+          <div>
+            <dt class="text-gray-500">POC</dt>
+            <dd>{{ profile.poc_name || '—' }}</dd>
+          </div>
         </dl>
         <p
           v-if="profile.person_is_minor"
