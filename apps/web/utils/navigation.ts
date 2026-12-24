@@ -266,7 +266,15 @@ export const NAVIGATION: readonly NavigationItem[] = [
     inSidebar: true,
   },
   {
-    label: 'Monthly statements',
+    label: 'Expenses & cash controls',
+    to: '/finance?tab=expenses',
+    icon: 'i-lucide-receipt',
+    requires: ['branch_financial_records', 'read'],
+    group: 'finance',
+    inSidebar: true,
+  },
+  {
+    label: 'Monthly financial summary',
     to: '/finance?tab=statements',
     icon: 'i-lucide-file-text',
     requires: ['branch_financial_records', 'read'],

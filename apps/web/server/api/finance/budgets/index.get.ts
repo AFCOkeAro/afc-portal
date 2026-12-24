@@ -7,7 +7,6 @@ import {
 import {
   assertBudgetScopeTarget,
   financeAmountsVisible,
-  lineContribution,
   loadActiveFinanceAccounts,
   mergeFinanceFilters,
   moneyNumber,
@@ -150,45 +149,125 @@ export default defineEventHandler(async (event) => {
     linesByBudget.set(key, list)
   }
 
-  const statementsResult = await listItems<Record<string, unknown>>(
-    event,
-    scope,
-    'finance_monthly_statements',
-    {
-      filter: {
-        _and: [
-          { scope_type: { _in: ['branch', 'area'] } },
-          { status: { _in: ['submitted', 'confirmed'] } },
-          { period_month: { _gte: `${year}-01-01`, _lte: `${year}-12-31` } },
-        ],
-      },
-      fields: ['scope_type', 'scope_id', 'period_month', 'lines'],
+  // Actuals come from the automatic monthly records (weekly Tithes, other
+  // inflows and expenses) rather than the retired manual statement entry.
+  const selectedMonths = [...selectedDates]
+  const tithesAccount = accounts.find(
+    (account) =>
+      account.section === 'income' &&
+      (account.scope_level === 'branch' || account.scope_level === 'both') &&
+      String(account.name ?? '')
+        .toLowerCase()
+        .includes('tithes & offering'),
+  )
+  const [weeklyActualRes, inflowActualRes, expenseActualRes] = await Promise.all([
+    listItems<Record<string, unknown>>(event, scope, 'finance_weekly_remittances', {
+      filter: { period_month: { _in: selectedMonths } },
+      fields: [
+        'id',
+        'branch',
+        'period_month',
+        'bank_amount',
+        'cash_amount',
+        'tithes_offerings',
+        'no_entry',
+      ],
       limit: -1,
-    },
-  )
-  const statements = statementsResult.data.filter((statement) =>
-    selectedDates.has(String(statement.period_month ?? '').slice(0, 10)),
-  )
+    }),
+    listItems<Record<string, unknown>>(event, scope, 'finance_inflows', {
+      filter: { period_month: { _in: selectedMonths } },
+      fields: [
+        'id',
+        'scope_type',
+        'scope_id',
+        'period_month',
+        'account',
+        'bank_amount',
+        'cash_amount',
+      ],
+      limit: -1,
+    }),
+    listItems<Record<string, unknown>>(event, scope, 'finance_expenses', {
+      filter: { period_month: { _in: selectedMonths } },
+      fields: [
+        'id',
+        'scope_type',
+        'scope_id',
+        'period_month',
+        'account',
+        'bank_amount',
+        'cash_amount',
+        'status',
+      ],
+      limit: -1,
+    }),
+  ])
+  const actualByScope = new Map<string, Map<string, number>>()
+  const addActual = (
+    scopeType: 'branch' | 'area',
+    scopeId: string,
+    accountId: string,
+    amount: number,
+  ) => {
+    const key = `${scopeType}|${scopeId}`
+    const map = actualByScope.get(key) ?? new Map<string, number>()
+    map.set(accountId, roundMoney((map.get(accountId) ?? 0) + amount))
+    actualByScope.set(key, map)
+  }
+  if (tithesAccount) {
+    for (const row of weeklyActualRes.data) {
+      if (row.no_entry === true) continue
+      const hasBank =
+        row.bank_amount !== undefined &&
+        row.bank_amount !== null &&
+        String(row.bank_amount) !== ''
+      const hasCash =
+        row.cash_amount !== undefined &&
+        row.cash_amount !== null &&
+        String(row.cash_amount) !== ''
+      const total =
+        hasBank || hasCash
+          ? moneyNumber(row.bank_amount) + moneyNumber(row.cash_amount)
+          : moneyNumber(row.tithes_offerings)
+      if (total === 0) continue
+      addActual('branch', String(row.branch), String(tithesAccount.id), total)
+    }
+  }
+  for (const row of inflowActualRes.data) {
+    const amount = moneyNumber(row.bank_amount) + moneyNumber(row.cash_amount)
+    if (amount === 0) continue
+    addActual(
+      String(row.scope_type) === 'area' ? 'area' : 'branch',
+      String(row.scope_id),
+      String(row.account),
+      amount,
+    )
+  }
+  for (const row of expenseActualRes.data) {
+    if (String(row.status ?? 'confirmed') === 'draft') continue
+    const amount = moneyNumber(row.bank_amount) + moneyNumber(row.cash_amount)
+    if (amount === 0) continue
+    addActual(
+      String(row.scope_type) === 'area' ? 'area' : 'branch',
+      String(row.scope_id),
+      String(row.account),
+      amount,
+    )
+  }
 
   function actualsForScope(
     scopeType: 'branch' | 'area',
     scopeIds: string[],
   ): Map<string, number> {
-    const targetSet = new Set(scopeIds)
-    const actuals = new Map<string, number>()
-    for (const statement of statements) {
-      if (String(statement.scope_type) !== scopeType) continue
-      if (!targetSet.has(String(statement.scope_id))) continue
-      for (const [accountId, line] of Object.entries(
-        (statement.lines as Record<string, unknown> | null) ?? {},
-      )) {
-        actuals.set(
-          accountId,
-          (actuals.get(accountId) ?? 0) + lineContribution(line).total,
-        )
+    const merged = new Map<string, number>()
+    for (const scopeId of scopeIds) {
+      const map = actualByScope.get(`${scopeType}|${scopeId}`)
+      if (!map) continue
+      for (const [accountId, amount] of map) {
+        merged.set(accountId, roundMoney((merged.get(accountId) ?? 0) + amount))
       }
     }
-    return actuals
+    return merged
   }
 
   function buildRows(

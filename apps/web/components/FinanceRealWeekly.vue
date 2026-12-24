@@ -6,23 +6,18 @@ import {
   monthInputToDate,
 } from '~/utils/finance-real'
 
-interface WeeklyPayment {
-  type: string
-  account?: string | null
-  amount: string
-  teller?: string | null
-  bank?: string | null
-  paid_on?: string | null
+interface WeeklyInflow {
+  id?: string
+  account: string
+  bank_amount?: string | number | null
+  cash_amount?: string | number | null
   note?: string | null
 }
 
-interface WeeklyPaymentForm {
+interface WeeklyInflowForm {
   account: string
-  type: string
-  amount: string
-  teller: string
-  bank: string
-  paid_on: string
+  bank_amount: string
+  cash_amount: string
   note: string
 }
 
@@ -46,7 +41,13 @@ interface WeeklyRow {
   bank_amount: string | null
   cash_amount: string | null
   tithes_offerings: string | null
-  payments: WeeklyPayment[]
+  no_entry: boolean
+  late_approval_required: boolean
+  approval_status: 'not_required' | 'pending' | 'approved' | 'rejected'
+  late_reason?: string | null
+  approved_by?: string | null
+  approved_at?: string | null
+  inflows?: WeeklyInflow[]
   notes: string | null
   status: 'draft' | 'submitted' | 'confirmed'
 }
@@ -69,6 +70,31 @@ interface WeeklySummaryRow {
   formula_version: string
 }
 
+interface SubmissionWeek {
+  week_no: number
+  week_date: string
+  state: string
+  status: string
+  approval_status: string
+  no_entry: boolean
+  row_id: string | null
+}
+
+interface SubmissionBranch {
+  branch: string
+  branch_name: string
+  zone_name: string | null
+  weeks: SubmissionWeek[]
+  pending_weeks: number
+}
+
+interface SubmissionChart {
+  period_month: string
+  weeks: Array<{ week_no: number; week_date: string }>
+  branches: SubmissionBranch[]
+  pending_branches: number
+}
+
 interface WeeklyMeta {
   total: number
   page: number
@@ -76,6 +102,7 @@ interface WeeklyMeta {
   amounts_visible: boolean
   formula: { version: string; effective_from: string } | null
   summary: WeeklySummaryRow[]
+  submission_chart: SubmissionChart | null
 }
 
 const api = useApi()
@@ -87,6 +114,7 @@ const year = ref(Number(route.query.year) || now.getFullYear())
 const month = ref(typeof route.query.month === 'string' ? route.query.month : '')
 const branch = ref(typeof route.query.branch === 'string' ? route.query.branch : 'all')
 const status = ref('all')
+const pendingOnly = ref(false)
 
 const branchFilterOptions = computed(() => [
   { label: 'All branches', value: 'all' },
@@ -113,24 +141,30 @@ const { data: chartData } = await useAsyncData('finance-real-weekly-chart', () =
   }),
 )
 const branchChartAccounts = computed<ChartAccountRow[]>(() =>
-  ((chartData.value?.data ?? []) as ChartAccountRow[]).filter(
+  ((chartData.value?.data as ChartAccountRow[] | undefined) ?? []).filter(
     (account: ChartAccountRow) =>
       account.scope_level === 'branch' || account.scope_level === 'both',
   ),
 )
-const paymentAccountOptions = computed(() => [
-  ...branchChartAccounts.value.map((account: ChartAccountRow) => {
-    const code = [account.sage_code, account.qb_code].filter(Boolean).join(' / ')
-    return {
-      label: `${code ? `${code} · ` : ''}${account.name}`,
-      value: account.id,
-    }
-  }),
-  {
-    label: 'Manual · Faith City Project (2026 formula input — no chart code)',
-    value: 'manual:faith_city',
-  },
-])
+const inflowAccountOptions = computed(() =>
+  branchChartAccounts.value
+    .filter(
+      (account: ChartAccountRow) =>
+        account.section === 'income' &&
+        !account.name.toLowerCase().includes('tithes & offering') &&
+        !account.name.toLowerCase().includes('bank withdrawal') &&
+        !account.name.toLowerCase().includes('cash lodgement'),
+    )
+    .map((account: ChartAccountRow) => {
+      const code = [account.sage_code, account.qb_code].filter(Boolean).join(' / ')
+      return {
+        label: `${code ? `${code} · ` : ''}${account.name}`,
+        value: account.id,
+      }
+    }),
+)
+
+const paymentAccountOptions = computed(() => inflowAccountOptions.value)
 
 const { data, pending, error, refresh } = await useAsyncData(
   'finance-real-weekly',
@@ -145,6 +179,16 @@ const rows = computed<WeeklyRow[]>(() => (data.value?.data as WeeklyRow[]) ?? []
 const summary = computed<WeeklySummaryRow[]>(
   () => (data.value?.meta?.summary as WeeklySummaryRow[]) ?? [],
 )
+const submissionChart = computed<SubmissionChart | null>(
+  () => data.value?.meta?.submission_chart ?? null,
+)
+const submissionBranches = computed<SubmissionBranch[]>(() => {
+  const chart = submissionChart.value
+  if (!chart) return []
+  return pendingOnly.value
+    ? chart.branches.filter((row: SubmissionBranch) => row.pending_weeks > 0)
+    : chart.branches
+})
 const amountsVisible = computed(() => data.value?.meta?.amounts_visible !== false)
 const formulaVersion = computed(() => data.value?.meta?.formula?.version ?? null)
 
@@ -159,42 +203,20 @@ const form = reactive({
   week_date: '',
   bank_amount: '',
   cash_amount: '',
+  no_entry: false,
   notes: '',
-  payments: [] as WeeklyPaymentForm[],
+  inflows: [] as WeeklyInflowForm[],
 })
 
-function paymentAccountValue(payment: WeeklyPayment): string {
-  if (payment.account) return payment.account
-  if (payment.type === 'faith_city') return 'manual:faith_city'
-  const namePart: Record<string, string> = {
-    mf: 'missionary',
-    intervention: 'intervention',
-    area: 'joint activities',
-    savings: 'savings',
-    project: 'project',
-  }
-  const needle = namePart[payment.type]
-  if (needle) {
-    const match = branchChartAccounts.value.find((account: ChartAccountRow) =>
-      account.name.toLowerCase().includes(needle),
-    )
-    if (match) return match.id
-  }
-  return 'manual:faith_city'
-}
-
-function paymentTypeForAccount(accountId: string): string {
-  if (accountId.startsWith('manual:')) return accountId.slice('manual:'.length) || 'other'
-  const account = branchChartAccounts.value.find(
-    (row: ChartAccountRow) => row.id === accountId,
+function sundayForMonth(monthValue: string, weekNo: number): string {
+  if (!/^\d{4}-\d{2}$/.test(monthValue)) return ''
+  const [yearNo, monthNo] = monthValue.split('-').map(Number)
+  const first = new Date(Date.UTC(yearNo!, monthNo! - 1, 1))
+  const offset = (7 - first.getUTCDay()) % 7
+  const date = new Date(
+    Date.UTC(yearNo!, monthNo! - 1, 1 + offset + (Math.max(1, weekNo) - 1) * 7),
   )
-  const name = (account?.name ?? '').toLowerCase()
-  if (name.includes('intervention')) return 'intervention'
-  if (name.includes('missionary')) return 'mf'
-  if (name.includes('joint activities')) return 'area'
-  if (name.includes('savings')) return 'savings'
-  if (name.includes('project')) return 'project'
-  return 'other'
+  return date.toISOString().slice(0, 10)
 }
 
 function rowBank(row: WeeklyRow): number {
@@ -204,7 +226,23 @@ function rowCash(row: WeeklyRow): number {
   return Number(row.cash_amount ?? 0)
 }
 function rowTotal(row: WeeklyRow): number {
-  return rowBank(row) + rowCash(row)
+  return row.no_entry ? 0 : rowBank(row) + rowCash(row)
+}
+function inflowTotal(row: WeeklyRow): number {
+  return (row.inflows ?? []).reduce(
+    (total, inflow) =>
+      total + Number(inflow.bank_amount ?? 0) + Number(inflow.cash_amount ?? 0),
+    0,
+  )
+}
+function approvalLabel(row: WeeklyRow): string {
+  if (row.approval_status === 'pending') return 'Late — zone approval pending'
+  if (row.approval_status === 'approved') return 'Late — approved'
+  if (row.approval_status === 'rejected') return 'Late — rejected'
+  return ''
+}
+function formatDate(value: string | null | undefined): string {
+  return value ? value.slice(0, 10) : '—'
 }
 
 function openCreate(): void {
@@ -214,27 +252,31 @@ function openCreate(): void {
     branch.value !== 'all' ? branch.value : (branchOptions.value[0]?.value ?? '')
   const defaultMonth =
     month.value || `${year.value}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const existingWeeks = new Set(
+    rows.value
+      .filter(
+        (r: WeeklyRow) =>
+          r.period_month.slice(0, 7) === defaultMonth && r.branch === defaultBranch,
+      )
+      .map((r: WeeklyRow) => r.week_no),
+  )
+  let nextWeek = 1
+  for (let weekNo = 1; weekNo <= 5; weekNo += 1) {
+    if (!existingWeeks.has(weekNo)) {
+      nextWeek = weekNo
+      break
+    }
+  }
   Object.assign(form, {
     branch: defaultBranch,
     period_month: defaultMonth,
-    week_no: rows.value.length
-      ? Math.min(
-          5,
-          new Set(
-            rows.value
-              .filter(
-                (r: WeeklyRow) =>
-                  r.period_month.slice(0, 7) === defaultMonth &&
-                  r.branch === defaultBranch,
-              )
-              .map((r: WeeklyRow) => r.week_no),
-          ).size + 1,
-        )
-      : 1,
-    week_date: '',
-    tithes_offerings: '',
+    week_no: nextWeek,
+    week_date: sundayForMonth(defaultMonth, nextWeek),
+    bank_amount: '',
+    cash_amount: '',
+    no_entry: false,
     notes: '',
-    payments: [] as WeeklyPayment[],
+    inflows: [] as WeeklyInflowForm[],
   })
   showForm.value = true
 }
@@ -246,38 +288,48 @@ function openEdit(row: WeeklyRow): void {
     branch: row.branch,
     period_month: dateToMonthInput(row.period_month),
     week_no: row.week_no,
-    week_date: row.week_date ?? '',
+    week_date:
+      row.week_date?.slice(0, 10) ??
+      sundayForMonth(dateToMonthInput(row.period_month), row.week_no),
     bank_amount: row.bank_amount ?? row.tithes_offerings ?? '',
     cash_amount: row.cash_amount ?? '',
+    no_entry: row.no_entry === true,
     notes: row.notes ?? '',
-    payments: ((row.payments ?? []) as WeeklyPayment[]).map((payment: WeeklyPayment) => ({
-      account: paymentAccountValue(payment),
-      type: payment.type,
-      amount: payment.amount ?? '',
-      teller: payment.teller ?? '',
-      bank: payment.bank ?? '',
-      paid_on: payment.paid_on ?? '',
-      note: payment.note ?? '',
+    inflows: (row.inflows ?? []).map((inflow: WeeklyInflow) => ({
+      account: inflow.account,
+      bank_amount: String(inflow.bank_amount ?? ''),
+      cash_amount: String(inflow.cash_amount ?? ''),
+      note: inflow.note ?? '',
     })),
   })
   showForm.value = true
 }
 
-function addPayment(): void {
-  form.payments.push({
-    account: '',
-    type: 'other',
-    amount: '',
-    teller: '',
-    bank: '',
-    paid_on: '',
-    note: '',
-  })
+function syncWeekDate(): void {
+  if (!form.period_month) return
+  form.week_date = sundayForMonth(form.period_month, Number(form.week_no) || 1)
 }
-
-function removePayment(index: number): void {
-  form.payments.splice(index, 1)
+function syncWeekNoFromDate(): void {
+  if (!form.week_date || !form.period_month) return
+  if (form.week_date.slice(0, 7) === form.period_month) {
+    const day = Number(form.week_date.slice(8, 10))
+    form.week_no = Math.min(5, Math.max(1, Math.floor((day - 1) / 7) + 1))
+  }
 }
+function addInflow(): void {
+  form.inflows.push({ account: '', bank_amount: '', cash_amount: '', note: '' })
+}
+function removeInflow(index: number): void {
+  form.inflows.splice(index, 1)
+}
+const formOtherInflowsTotal = computed(() =>
+  form.inflows.reduce(
+    (total: number, inflow: WeeklyInflowForm) =>
+      total + Number(inflow.bank_amount || 0) + Number(inflow.cash_amount || 0),
+    0,
+  ),
+)
+const todayIso = new Date().toISOString().slice(0, 10)
 
 async function save(): Promise<void> {
   formError.value = ''
@@ -289,32 +341,36 @@ async function save(): Promise<void> {
     formError.value = 'Choose the month.'
     return
   }
+  if (!form.week_date) form.week_date = sundayForMonth(form.period_month, form.week_no)
+  if (form.week_date > todayIso) {
+    formError.value = 'Income cannot be posted to a future date.'
+    return
+  }
+  if (
+    form.no_entry &&
+    (Number(form.bank_amount || 0) > 0 || Number(form.cash_amount || 0) > 0)
+  ) {
+    formError.value =
+      'A no-entry week cannot carry Tithes & Offering amounts — clear them first.'
+    return
+  }
   saving.value = true
   const payload = {
     branch: form.branch,
     period_month: monthInputToDate(form.period_month),
     week_no: Number(form.week_no) || 1,
-    ...(form.week_date ? { week_date: form.week_date } : {}),
-    bank_amount: String(form.bank_amount || '0'),
-    cash_amount: String(form.cash_amount || '0'),
-    payments: form.payments
-      .filter(
-        (payment: WeeklyPaymentForm) => String(payment.amount ?? '').trim().length > 0,
-      )
-      .map((payment: WeeklyPaymentForm) => {
-        const manual = !payment.account || payment.account.startsWith('manual:')
-        return {
-          type: manual
-            ? paymentTypeForAccount(payment.account || 'manual:faith_city')
-            : paymentTypeForAccount(payment.account),
-          ...(!manual ? { account: payment.account } : {}),
-          amount: String(payment.amount),
-          ...(payment.teller ? { teller: payment.teller } : {}),
-          ...(payment.bank ? { bank: payment.bank } : {}),
-          ...(payment.paid_on ? { paid_on: payment.paid_on } : {}),
-          ...(payment.note ? { note: payment.note } : {}),
-        }
-      }),
+    week_date: form.week_date,
+    bank_amount: form.no_entry ? '0' : String(form.bank_amount || '0'),
+    cash_amount: form.no_entry ? '0' : String(form.cash_amount || '0'),
+    no_entry: form.no_entry,
+    inflows: form.inflows
+      .filter((inflow: WeeklyInflowForm) => inflow.account)
+      .map((inflow: WeeklyInflowForm) => ({
+        account: inflow.account,
+        bank_amount: String(inflow.bank_amount || '0'),
+        cash_amount: String(inflow.cash_amount || '0'),
+        ...(inflow.note ? { note: inflow.note } : {}),
+      })),
     ...(form.notes ? { notes: form.notes } : {}),
   }
   try {
@@ -343,12 +399,20 @@ async function advance(row: WeeklyRow, next: 'submitted' | 'confirmed'): Promise
       (cause as { message?: string }).message ?? 'Could not update the remittance status.'
   }
 }
-
-function paymentTotal(row: WeeklyRow): number {
-  return (row.payments ?? []).reduce(
-    (sum, payment) => sum + Number(payment.amount || 0),
-    0,
-  )
+async function decideApproval(
+  row: WeeklyRow,
+  approval: 'approved' | 'rejected',
+): Promise<void> {
+  formError.value = ''
+  try {
+    await api.patch(`/api/finance/weekly-remittances/${row.id}/approval`, {
+      approval_status: approval,
+    })
+    await refresh()
+  } catch (cause) {
+    formError.value =
+      (cause as { message?: string }).message ?? 'Could not update late approval.'
+  }
 }
 </script>
 
@@ -369,6 +433,7 @@ function paymentTotal(row: WeeklyRow): number {
       title="Could not load weekly remittances"
       :description="error.message"
     />
+    <UAlert v-if="formError" color="error" variant="subtle" :description="formError" />
 
     <UCard>
       <div class="flex flex-wrap items-end gap-2">
@@ -408,10 +473,21 @@ function paymentTotal(row: WeeklyRow): number {
         <span v-if="formulaVersion"
           >Formula: <strong>{{ formulaVersion }}</strong></span
         >
-        <span>Thresholds apply to the month total, not a single week.</span>
+        <span
+          >Thresholds apply to the month total, not a single week. Bank + cash are summed
+          per week and weeks sum into the month.</span
+        >
         <span
           >Each week is confirmed separately; confirming a week locks it. The month
           summary sums weeks 1–5.</span
+        >
+        <span
+          >Date defaults to the Sunday of the recorded week; future dates are
+          blocked.</span
+        >
+        <span
+          >Delayed past-week lodging needs zone approval after week end. Mark a week “No
+          entry” when there is no Tithes &amp; Offering.</span
         >
       </div>
     </UCard>
@@ -460,6 +536,82 @@ function paymentTotal(row: WeeklyRow): number {
       </div>
     </UCard>
 
+    <UCard v-if="submissionChart">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-semibold">
+              Weekly submission chart — {{ submissionChart.period_month }}
+            </h2>
+            <p class="text-xs text-gray-500">
+              {{ submissionChart.pending_branches }} branch(es) with pending weekly
+              remittances. Zonal and area treasurers can review and approve late weeks.
+            </p>
+          </div>
+          <label class="flex cursor-pointer items-center gap-2 text-xs">
+            <input
+              v-model="pendingOnly"
+              type="checkbox"
+              class="size-4 accent-primary-600"
+            />
+            Pending only
+          </label>
+        </div>
+      </template>
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-left text-xs">
+          <thead>
+            <tr class="uppercase tracking-wide text-gray-500">
+              <th class="px-2 py-2 font-medium">Branch</th>
+              <th class="px-2 py-2 font-medium">Zone</th>
+              <th
+                v-for="week in submissionChart.weeks"
+                :key="week.week_no"
+                class="px-2 py-2 font-medium"
+              >
+                Week {{ week.week_no }} ({{ week.week_date.slice(5) }})
+              </th>
+              <th class="px-2 py-2 font-medium">Pending</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+            <tr v-for="row in submissionBranches" :key="row.branch">
+              <td class="px-2 py-2 font-medium">{{ row.branch_name }}</td>
+              <td class="px-2 py-2">{{ row.zone_name || '—' }}</td>
+              <td v-for="week in row.weeks" :key="week.week_no" class="px-2 py-2">
+                <UBadge
+                  :color="
+                    week.state === 'confirmed'
+                      ? 'success'
+                      : week.state === 'submitted'
+                        ? 'info'
+                        : week.state === 'no_entry'
+                          ? 'neutral'
+                          : week.state === 'pending_approval'
+                            ? 'warning'
+                            : 'error'
+                  "
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ week.state.replace(/_/g, ' ') }}
+                </UBadge>
+              </td>
+              <td class="px-2 py-2 font-medium">{{ row.pending_weeks }}</td>
+            </tr>
+            <tr v-if="submissionBranches.length === 0">
+              <td
+                :colspan="submissionChart.weeks.length + 3"
+                class="px-2 py-4 text-center text-gray-500"
+              >
+                All branches are confirmed for this month.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </UCard>
+
     <UCard>
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -467,13 +619,6 @@ function paymentTotal(row: WeeklyRow): number {
           <span class="text-xs text-gray-500">{{ rows.length }} row(s)</span>
         </div>
       </template>
-      <UAlert
-        v-if="formError"
-        class="mb-3"
-        color="error"
-        variant="subtle"
-        :description="formError"
-      />
       <div v-if="pending" class="flex justify-center py-8">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
@@ -486,21 +631,26 @@ function paymentTotal(row: WeeklyRow): number {
         <table class="min-w-full text-left text-sm">
           <thead>
             <tr class="text-xs uppercase tracking-wide text-gray-500">
-              <th class="px-2 py-2 font-medium">Month</th>
-              <th class="px-2 py-2 font-medium">Week</th>
+              <th class="px-2 py-2 font-medium">Month / week</th>
+              <th class="px-2 py-2 font-medium">Week date</th>
               <th class="px-2 py-2 font-medium">Branch</th>
               <th class="px-2 py-2 font-medium">Bank</th>
               <th class="px-2 py-2 font-medium">Cash</th>
               <th class="px-2 py-2 font-medium">Week total</th>
-              <th class="px-2 py-2 font-medium">Payments</th>
+              <th class="px-2 py-2 font-medium">Other inflows</th>
               <th class="px-2 py-2 font-medium">Status</th>
               <th class="px-2 py-2 font-medium">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
             <tr v-for="row in rows" :key="row.id">
-              <td class="px-2 py-2">{{ dateToMonthInput(row.period_month) }}</td>
-              <td class="px-2 py-2">Week {{ row.week_no }}</td>
+              <td class="px-2 py-2">
+                {{ dateToMonthInput(row.period_month) }} · Week {{ row.week_no }}
+                <UBadge v-if="row.no_entry" color="neutral" variant="subtle" size="xs"
+                  >No entry</UBadge
+                >
+              </td>
+              <td class="px-2 py-2">{{ formatDate(row.week_date) }}</td>
               <td class="px-2 py-2">{{ row.branch_name || '—' }}</td>
               <td class="px-2 py-2">
                 {{ row.bank_amount === null ? 'Restricted' : formatNaira(rowBank(row)) }}
@@ -512,21 +662,44 @@ function paymentTotal(row: WeeklyRow): number {
                 {{ row.bank_amount === null ? 'Restricted' : formatNaira(rowTotal(row)) }}
               </td>
               <td class="px-2 py-2">
-                {{ amountsVisible ? formatNaira(paymentTotal(row)) : 'Restricted' }}
+                {{ amountsVisible ? formatNaira(inflowTotal(row)) : 'Restricted' }}
               </td>
               <td class="px-2 py-2">
-                <UBadge
-                  :color="
-                    row.status === 'confirmed'
-                      ? 'success'
-                      : row.status === 'submitted'
-                        ? 'warning'
-                        : 'neutral'
-                  "
-                  variant="subtle"
-                >
-                  {{ row.status }}
-                </UBadge>
+                <div class="flex flex-wrap items-center gap-1">
+                  <UBadge
+                    :color="
+                      row.status === 'confirmed'
+                        ? 'success'
+                        : row.status === 'submitted'
+                          ? 'warning'
+                          : 'neutral'
+                    "
+                    variant="subtle"
+                  >
+                    {{ row.status }}
+                  </UBadge>
+                  <UBadge
+                    v-if="row.approval_status === 'pending'"
+                    color="warning"
+                    variant="subtle"
+                  >
+                    {{ approvalLabel(row) }}
+                  </UBadge>
+                  <UBadge
+                    v-else-if="row.approval_status === 'approved'"
+                    color="success"
+                    variant="subtle"
+                  >
+                    {{ approvalLabel(row) }}
+                  </UBadge>
+                  <UBadge
+                    v-else-if="row.approval_status === 'rejected'"
+                    color="error"
+                    variant="subtle"
+                  >
+                    {{ approvalLabel(row) }}
+                  </UBadge>
+                </div>
               </td>
               <td class="px-2 py-2">
                 <div class="flex flex-wrap gap-1">
@@ -555,6 +728,22 @@ function paymentTotal(row: WeeklyRow): number {
                     label="Confirm week"
                     @click="advance(row, 'confirmed')"
                   />
+                  <template v-if="row.approval_status === 'pending'">
+                    <UButton
+                      size="xs"
+                      color="success"
+                      variant="outline"
+                      label="Approve late"
+                      @click="decideApproval(row, 'approved')"
+                    />
+                    <UButton
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      label="Reject"
+                      @click="decideApproval(row, 'rejected')"
+                    />
+                  </template>
                 </div>
               </td>
             </tr>
@@ -567,6 +756,7 @@ function paymentTotal(row: WeeklyRow): number {
       v-model:open="showForm"
       :title="editingId ? 'Edit weekly remittance' : 'Capture weekly remittance'"
       :dismissible="false"
+      :ui="{ content: 'max-w-4xl' }"
     >
       <template #body>
         <UAlert
@@ -576,7 +766,7 @@ function paymentTotal(row: WeeklyRow): number {
           variant="subtle"
           :description="formError"
         />
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <UFormField label="Branch" required>
             <USelect
               v-model="form.branch"
@@ -586,109 +776,150 @@ function paymentTotal(row: WeeklyRow): number {
             />
           </UFormField>
           <UFormField label="Month" required>
-            <UInput v-model="form.period_month" type="month" class="w-full" />
+            <UInput
+              v-model="form.period_month"
+              type="month"
+              class="w-full"
+              @change="syncWeekDate"
+            />
           </UFormField>
           <UFormField label="Week number" required>
             <USelect
               v-model="form.week_no"
               :items="[1, 2, 3, 4, 5].map((n) => ({ label: `Week ${n}`, value: n }))"
               class="w-full"
+              @update:model-value="syncWeekDate"
             />
           </UFormField>
-          <UFormField label="Week date">
-            <UInput v-model="form.week_date" type="date" class="w-full" />
+          <UFormField label="Week date (Sunday default)">
+            <UInput
+              v-model="form.week_date"
+              type="date"
+              :max="todayIso"
+              class="w-full"
+              @change="syncWeekNoFromDate"
+            />
           </UFormField>
-          <UFormField label="Bank amount" required>
+          <UFormField label="Bank amount">
             <UInput
               v-model="form.bank_amount"
               type="number"
               min="0"
               step="0.01"
               class="w-full"
+              :disabled="form.no_entry"
             />
           </UFormField>
-          <UFormField label="Cash amount" required>
+          <UFormField label="Cash amount">
             <UInput
               v-model="form.cash_amount"
               type="number"
               min="0"
               step="0.01"
               class="w-full"
+              :disabled="form.no_entry"
             />
           </UFormField>
           <UFormField label="Week total">
             <UInput
               :model-value="
-                formatNaira(Number(form.bank_amount || 0) + Number(form.cash_amount || 0))
+                form.no_entry
+                  ? formatNaira(0)
+                  : formatNaira(
+                      Number(form.bank_amount || 0) + Number(form.cash_amount || 0),
+                    )
               "
               disabled
               class="w-full"
             />
           </UFormField>
-          <UFormField label="Notes" class="sm:col-span-2">
+          <UFormField label="No-entry week" class="sm:col-span-2">
+            <label
+              class="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+            >
+              <input
+                v-model="form.no_entry"
+                type="checkbox"
+                class="size-4 accent-primary-600"
+              />
+              No Tithes &amp; Offering this week (still reports as a week)
+            </label>
+          </UFormField>
+          <UFormField label="Notes" class="sm:col-span-2 lg:col-span-3">
             <UInput v-model="form.notes" class="w-full" />
           </UFormField>
         </div>
+
         <div class="mt-4">
-          <div class="mb-2 flex items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold">Payments</h3>
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold">Other cash inflows</h3>
+              <p class="text-xs text-gray-500">
+                Choose available chart codes besides Tithes &amp; Offering; bank and cash
+                sum into the monthly statement and summary.
+              </p>
+            </div>
             <UButton
               size="xs"
               variant="outline"
               icon="i-lucide-plus"
-              label="Add payment"
-              @click="addPayment"
+              label="Add other inflow"
+              @click="addInflow"
             />
           </div>
-          <p v-if="form.payments.length === 0" class="text-xs text-gray-500">
-            No payment logged yet for this week.
+          <p v-if="form.inflows.length === 0" class="text-xs text-gray-500">
+            No other cash inflows recorded for this week. Total other inflows:
+            {{ formatNaira(formOtherInflowsTotal) }}
           </p>
           <div
-            v-for="(payment, index) in form.payments"
+            v-for="(inflow, index) in form.inflows"
             :key="index"
-            class="mb-3 grid gap-2 rounded-lg border border-gray-200 p-2 sm:grid-cols-3 dark:border-gray-800"
+            class="mb-3 grid gap-2 rounded-lg border border-gray-200 p-2 sm:grid-cols-5 dark:border-gray-800"
           >
-            <UFormField label="Chart account">
-              <EntitySelect
-                v-model="payment.account"
+            <UFormField label="Chart account" class="sm:col-span-2">
+              <USelect
+                v-model="inflow.account"
                 :items="paymentAccountOptions"
-                placeholder="Choose chart account…"
+                placeholder="Choose income code…"
                 class="w-full"
-                aria-label="Payment chart account"
+                aria-label="Other inflow chart account"
               />
             </UFormField>
-            <UFormField label="Amount">
+            <UFormField label="Bank">
               <UInput
-                v-model="payment.amount"
+                v-model="inflow.bank_amount"
                 type="number"
                 min="0"
                 step="0.01"
                 class="w-full"
               />
             </UFormField>
-            <UFormField label="Teller / reference">
-              <UInput v-model="payment.teller" class="w-full" />
+            <UFormField label="Cash">
+              <UInput
+                v-model="inflow.cash_amount"
+                type="number"
+                min="0"
+                step="0.01"
+                class="w-full"
+              />
             </UFormField>
-            <UFormField label="Bank">
-              <UInput v-model="payment.bank" class="w-full" />
-            </UFormField>
-            <UFormField label="Paid on">
-              <UInput v-model="payment.paid_on" type="date" class="w-full" />
-            </UFormField>
-            <UFormField label="Note">
-              <UInput v-model="payment.note" class="w-full" />
-            </UFormField>
-            <div class="sm:col-span-3">
+            <div class="flex items-end">
               <UButton
                 size="xs"
                 color="error"
                 variant="ghost"
                 icon="i-lucide-trash-2"
-                label="Remove payment"
-                @click="removePayment(index)"
+                label="Remove"
+                @click="removeInflow(index)"
               />
             </div>
+            <UFormField label="Note" class="sm:col-span-5">
+              <UInput v-model="inflow.note" class="w-full" />
+            </UFormField>
           </div>
+          <p class="text-xs text-gray-500">
+            Other inflows total: <strong>{{ formatNaira(formOtherInflowsTotal) }}</strong>
+          </p>
         </div>
       </template>
       <template #footer>

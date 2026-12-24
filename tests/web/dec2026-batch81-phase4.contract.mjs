@@ -35,7 +35,7 @@ describe('batch 81 — Phase 4 Telegram parity with the web sidebar', () => {
     for (const visible of [
       "label: 'Weekly remittances'",
       "to: '/finance?tab=weekly'",
-      "label: 'Monthly statements'",
+      "label: 'Monthly financial summary'",
       "to: '/finance?tab=statements'",
       "label: 'Budgets'",
       "to: '/finance?tab=budgets'",

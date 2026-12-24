@@ -67,7 +67,11 @@ const scopeType = ref<'branch' | 'zone' | 'area'>(
     ? (route.query.scope_type as 'zone' | 'area')
     : 'branch',
 )
-const scopeId = ref(typeof route.query.scope_id === 'string' ? route.query.scope_id : '')
+const scopeId = ref(
+  typeof route.query.scope_id === 'string' && route.query.scope_id !== ''
+    ? route.query.scope_id
+    : 'all',
+)
 const quarters = ref<FinanceQuarter[]>([...FINANCE_QUARTERS])
 const showAll = ref(false)
 
@@ -79,10 +83,10 @@ const areaOptions = computed(() =>
 )
 const scopeOptions = computed(() =>
   scopeType.value === 'branch'
-    ? branchOptions.value
+    ? [{ label: 'All branches', value: 'all' }, ...branchOptions.value]
     : scopeType.value === 'zone'
       ? zoneOptions.value
-      : areaOptions.value,
+      : [{ label: 'All areas', value: 'all' }, ...areaOptions.value],
 )
 watch(
   scopeOptions,
@@ -93,13 +97,18 @@ watch(
         (option: { label: string; value: string }) => option.value === scopeId.value,
       )
     ) {
-      scopeId.value = options[0]?.value ?? ''
+      scopeId.value = scopeType.value === 'branch' ? 'all' : (options[0]?.value ?? '')
     }
   },
   { immediate: true },
 )
 watch(scopeType, () => {
-  scopeId.value = scopeOptions.value[0]?.value ?? ''
+  scopeId.value =
+    scopeType.value === 'branch'
+      ? 'all'
+      : scopeType.value === 'area'
+        ? 'all'
+        : (scopeOptions.value[0]?.value ?? '')
 })
 
 const quarterOptions = FINANCE_QUARTERS.map((quarter) => ({
@@ -126,7 +135,9 @@ function formatQuarterList(values: readonly FinanceQuarter[]): string {
 const query = computed(() => ({
   year: String(year.value),
   quarters: quarters.value.map((q: FinanceQuarter) => financeQuarterLabel(q)).join(','),
-  ...(scopeId.value ? { scope_type: scopeType.value, scope_id: scopeId.value } : {}),
+  ...(scopeId.value && scopeId.value !== 'all'
+    ? { scope_type: scopeType.value, scope_id: scopeId.value }
+    : { scope_type: scopeType.value }),
 }))
 
 const { data, pending, error, refresh } = await useAsyncData(
@@ -139,8 +150,42 @@ const { data, pending, error, refresh } = await useAsyncData(
   { watch: [query] },
 )
 
-const budget = computed<BudgetRow | null>(() => data.value?.data?.[0] ?? null)
+const allBudgets = computed<BudgetRow[]>(() => data.value?.data ?? [])
+const selectedBudgetId = ref('')
+watch(
+  allBudgets,
+  (list: BudgetRow[]) => {
+    if (!list.some((row: BudgetRow) => row.id === selectedBudgetId.value)) {
+      selectedBudgetId.value = list[0]?.id ?? ''
+    }
+  },
+  { immediate: true },
+)
+const budget = computed<BudgetRow | null>(
+  () =>
+    allBudgets.value.find((row: BudgetRow) => row.id === selectedBudgetId.value) ??
+    allBudgets.value[0] ??
+    null,
+)
 const amountsVisible = computed(() => data.value?.meta?.amounts_visible !== false)
+const forecastSummary = computed(() => {
+  const totals = budget.value?.comparison?.totals
+  if (!totals) return null
+  const projected = totals.annualized
+  const variance = projected - totals.budget
+  const pct = totals.budget > 0 ? variance / totals.budget : null
+  return {
+    budget: totals.budget,
+    actual: totals.actual,
+    projected,
+    variance,
+    pct,
+  }
+})
+const yearOptions = computed(() => {
+  const current = new Date().getFullYear()
+  return [current, current - 1, current - 2, current - 3, current - 4]
+})
 const isZoneScope = computed(() => scopeType.value === 'zone')
 const canEditBudget = computed(
   () =>
@@ -200,9 +245,11 @@ function openForm(): void {
     budget.value?.scope_type === 'area' || scopeType.value === 'area' ? 'area' : 'branch'
   form.scope_id =
     budget.value?.scope_id ??
-    (form.scope_type === scopeType.value
+    (form.scope_type === scopeType.value && scopeId.value !== 'all'
       ? scopeId.value
-      : (scopeOptions.value[0]?.value ?? ''))
+      : form.scope_type === 'branch'
+        ? (branchOptions.value[0]?.value ?? '')
+        : (areaOptions.value[0]?.value ?? ''))
   form.fiscal_year = budget.value?.fiscal_year ?? year.value
   form.notes = budget.value?.notes ?? ''
   const amounts: Record<string, string> = {}
@@ -319,7 +366,7 @@ async function advanceStatus(): Promise<void> {
       color="info"
       variant="subtle"
       title="Area budget uses area accounts"
-      description="Area budgets are captured on the area chart of accounts and compare against area monthly statements; zone budgets remain the sum of branch budgets."
+      description="Area budgets are captured on the area chart of accounts and compare against automatic area monthly summaries; zone budgets remain the sum of branch budgets."
     />
 
     <UCard>
@@ -352,6 +399,18 @@ async function advanceStatus(): Promise<void> {
             class="w-28"
           />
         </UFormField>
+        <UFormField v-if="allBudgets.length > 1" label="Budget row">
+          <USelect
+            v-model="selectedBudgetId"
+            :items="
+              allBudgets.map((row: BudgetRow) => ({
+                label: `${row.scope_name || row.scope_id} · ${row.fiscal_year}`,
+                value: row.id,
+              }))
+            "
+            class="w-64"
+          />
+        </UFormField>
         <UFormField label="Review quarters">
           <div class="flex gap-1">
             <UButton
@@ -379,6 +438,22 @@ async function advanceStatus(): Promise<void> {
           :disabled="!canEditBudget"
           @click="openForm"
         />
+      </div>
+      <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+        <span>Past years:</span>
+        <UButton
+          v-for="optionYear in yearOptions"
+          :key="optionYear"
+          size="xs"
+          :color="year === optionYear ? 'primary' : 'neutral'"
+          :variant="year === optionYear ? 'solid' : 'outline'"
+          :label="String(optionYear)"
+          @click="year = optionYear"
+        />
+        <span
+          >Zone budgets auto-sum from branch budgets; branch/area budgets support forecast
+          and variance review.</span
+        >
       </div>
     </UCard>
 
@@ -472,6 +547,33 @@ async function advanceStatus(): Promise<void> {
         </div>
       </UCard>
 
+      <UCard v-if="amountsVisible && forecastSummary">
+        <template #header>
+          <h2 class="font-semibold">Forecast &amp; year-end projection</h2>
+        </template>
+        <div class="grid gap-3 text-sm sm:grid-cols-4">
+          <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+            <p class="text-xs uppercase tracking-wide text-gray-500">Full-year budget</p>
+            <p class="font-semibold">{{ formatNaira(forecastSummary.budget) }}</p>
+          </div>
+          <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+            <p class="text-xs uppercase tracking-wide text-gray-500">Actual to date</p>
+            <p class="font-semibold">{{ formatNaira(forecastSummary.actual) }}</p>
+          </div>
+          <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+            <p class="text-xs uppercase tracking-wide text-gray-500">
+              Annualized forecast
+            </p>
+            <p class="font-semibold">{{ formatNaira(forecastSummary.projected) }}</p>
+          </div>
+          <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-800">
+            <p class="text-xs uppercase tracking-wide text-gray-500">Forecast variance</p>
+            <p class="font-semibold">{{ formatSignedNaira(forecastSummary.variance) }}</p>
+            <p class="text-xs text-gray-500">{{ formatPercent(forecastSummary.pct) }}</p>
+          </div>
+        </div>
+      </UCard>
+
       <UCard v-if="amountsVisible">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -539,7 +641,7 @@ async function advanceStatus(): Promise<void> {
 
     <UModal
       v-model:open="showForm"
-      :title="budget && !budget.aggregate ? 'Edit branch budget' : 'New branch budget'"
+      :title="budget && !budget.aggregate ? 'Edit budget' : 'New budget'"
       :dismissible="false"
       :ui="{ content: 'max-w-5xl' }"
     >

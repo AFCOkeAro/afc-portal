@@ -36,7 +36,12 @@ function rulesText(row: WecaFormulaRow): string[] {
     `Below ${moneyFloor(rules.mf_low_min)}: no MF line`,
     `Area projects retained: ${percent(rules.area_rate)} of income (not remitted)`,
     `Savings fund retained: ${percent(rules.savings_rate)} of income (not remitted)`,
-    'Intervention and Faith City: treasurer inputs, copied never derived',
+    ...(rules.intervention_rate !== undefined
+      ? [
+          `Intervention fund (branches opted in, e.g. Olomowewe): ${percent(rules.intervention_rate)} of monthly Tithes & Offering`,
+        ]
+      : []),
+    'Faith City Project is recorded as a manual input',
     'Weekly threshold basis: per month',
     'Remittance total: Missionary Funds + intervention + Faith City',
   ]

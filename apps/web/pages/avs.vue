@@ -51,6 +51,12 @@ function goTab(next: TabId): void {
   void router.replace({ query: { ...route.query, tab: next } })
 }
 
+interface OutreachLocationSecretary {
+  id: string
+  person: string | null
+  name: string | null
+}
+
 interface OutreachLocation {
   id: string
   branch: string | null
@@ -65,6 +71,7 @@ interface OutreachLocation {
   status?: string
   notes: string | null
   created_at?: string | null
+  secretaries?: OutreachLocationSecretary[]
 }
 
 interface SecretaryAssignment {
@@ -247,6 +254,17 @@ async function loadLocations(): Promise<void> {
       query,
     })
     locations.value = res.data ?? []
+    const loadedAssignments: Record<string, SecretaryAssignment[]> = {}
+    for (const location of locations.value) {
+      loadedAssignments[location.id] = (location.secretaries ?? []).map(
+        (secretary: OutreachLocationSecretary) => ({
+          id: secretary.id,
+          person: secretary.person,
+          name: secretary.name,
+        }),
+      )
+    }
+    assignments.value = loadedAssignments
   } catch (cause) {
     locationsError.value =
       (cause as { message?: string }).message ?? 'Could not load locations'

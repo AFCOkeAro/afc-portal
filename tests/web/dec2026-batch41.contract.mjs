@@ -43,7 +43,7 @@ describe('Custom Department and Group roles', () => {
     assert.doesNotMatch(util, /Custom roles can currently be added for Youth roles/)
     assert.match(
       util,
-      /if \(!\[\s*'youth',\s*'department',\s*'group',?\s*\]\.includes\(kind\)\)/,
+      /if \(!\[\s*'youth',\s*'department',\s*'group',\s*'outreach',\s*'treasurer'[^\]]*\]\.includes\(kind\)\)/,
     )
     assert.match(util, /const roleDefs = roleCatalog\[kind\]/)
     assert.match(util, /custom: true/)
@@ -83,7 +83,7 @@ describe('Custom Department and Group roles', () => {
     const members = codeOf('apps/web/server/api/departments/[id]/members.post.ts')
     assert.match(
       members,
-      /fields: \['id', 'branch', 'zone', 'department_type', 'custom_roles'\]/,
+      /fields: \[\s*'id',\s*'name',[\s\S]*?'department_type',\s*'custom_roles',?\s*\]/,
     )
     assert.match(members, /loadCustomPositionRoles\(event, roleToken, roleKind\)/)
     assert.match(

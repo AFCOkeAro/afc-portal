@@ -112,6 +112,8 @@ export const wecaFormulaRulesSchema = z.object({
   mf_high_rate: z.number(),
   area_rate: z.number(),
   savings_rate: z.number(),
+  /** Branch intervention-fund rate from the 2026 workbook (0281). */
+  intervention_rate: z.number().min(0).max(1).optional(),
 })
 
 export type WecaFormulaRules = z.infer<typeof wecaFormulaRulesSchema>

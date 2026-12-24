@@ -21,8 +21,10 @@ interface ModuleDef {
   description: string
   icon: string
 }
+type ScopeKind = 'youth' | 'department' | 'group' | 'outreach' | 'treasurer'
+
 interface ScopeRow {
-  kind: 'youth' | 'department' | 'group'
+  kind: ScopeKind
   label: string
   roles: RoleDef[]
   modules: ModuleDef[]
@@ -36,7 +38,7 @@ const { data, pending, error, refresh } = await useAsyncData('admin-role-modules
   api.get<Payload>('/api/admin/role-modules'),
 )
 const scopes = computed<ScopeRow[]>(() => data.value?.data?.scopes ?? [])
-const activeKind = ref<'youth' | 'department' | 'group'>('youth')
+const activeKind = ref<ScopeKind>('youth')
 const activeScope = computed<ScopeRow | null>(
   () => scopes.value.find((scope: ScopeRow) => scope.kind === activeKind.value) ?? null,
 )
@@ -50,6 +52,12 @@ const addRoleHint = computed(() => {
   }
   if (activeScope.value?.kind === 'group') {
     return 'Create a custom role such as “Group Coordinator”, tick its modules below, then assign it on any group Members tab.'
+  }
+  if (activeScope.value?.kind === 'outreach') {
+    return 'Tick modules for Area Coordinator, Zone Strategy & Planning, Zone Secretariat & Services and Branch Leader. Grants follow the church profile worker roles.'
+  }
+  if (activeScope.value?.kind === 'treasurer') {
+    return 'Tick modules for Branch, Zone and Area Treasurer. Grants follow the church profile Treasurer appointment at each scope.'
   }
   return 'Create a custom role such as “Facilitators”, tick its modules below, then assign it on Youth Officers.'
 })
@@ -185,7 +193,7 @@ async function saveScope(): Promise<void> {
 
     <PageHeader
       title="Role modules"
-      description="Choose which modules each Youth, Department and Group role may open. Access is set by role, not per person, and starts at zero for every role until you tick and save its modules. You can add custom Youth, Department and Group roles such as Facilitators below, then assign them on Youth Officers or department/group memberships. Area youth leaders and area overseers always have every Youth module."
+      description="Choose which modules each Youth, Department and Group role may open — plus Outreach & AVS and Treasurer roles. Access is set by role, not per person, and starts at zero for every role until you tick and save its modules. You can add custom Youth, Department and Group roles such as Facilitators below, then assign them on Youth Officers or department/group memberships. Outreach roles come from church profile worker roles; treasurer roles come from current Treasurer leadership appointments at branch, zone or area level. Area youth leaders and area overseers always have every Youth module."
     />
 
     <UAlert

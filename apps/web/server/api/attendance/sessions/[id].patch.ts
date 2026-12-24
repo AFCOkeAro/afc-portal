@@ -56,6 +56,16 @@ export default defineEventHandler(async (event) => {
     }
 
     const patch: Record<string, unknown> = {}
+    if (
+      form.session_date !== undefined &&
+      form.session_date > new Date().toISOString().slice(0, 10)
+    ) {
+      throw createError({
+        statusCode: 422,
+        statusMessage: 'Attendance cannot be recorded for a future date',
+        data: { code: 'future_date' },
+      })
+    }
     if (form.session_date !== undefined) patch.session_date = form.session_date
     if (form.session_type !== undefined) patch.session_type = form.session_type
     if (form.session_name !== undefined) patch.session_name = form.session_name

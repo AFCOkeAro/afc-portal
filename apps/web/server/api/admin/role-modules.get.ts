@@ -11,7 +11,17 @@ const SCOPE_LABELS: Record<PositionScopeKind, string> = {
   youth: 'Youth roles',
   department: 'Department roles',
   group: 'Group roles',
+  outreach: 'Outreach & AVS roles',
+  treasurer: 'Treasurer roles',
 }
+
+const SCOPE_ORDER: PositionScopeKind[] = [
+  'youth',
+  'department',
+  'group',
+  'outreach',
+  'treasurer',
+]
 
 /** GET /api/admin/role-modules — configurable role -> module access map. */
 export default defineEventHandler(async (event) => {
@@ -21,19 +31,17 @@ export default defineEventHandler(async (event) => {
     loadPositionModuleConfig(event, token),
     loadPositionRoleCatalog(event, token),
   ])
-  const scopes = (['youth', 'department', 'group'] as PositionScopeKind[]).map(
-    (kind) => ({
-      kind,
-      label: SCOPE_LABELS[kind],
-      roles: roleCatalog[kind],
-      modules: positionModulesFor(kind).map((module) => ({
-        key: module.key,
-        label: module.label,
-        description: module.description,
-        icon: module.icon,
-      })),
-      selected: config[kind],
-    }),
-  )
+  const scopes = SCOPE_ORDER.map((kind) => ({
+    kind,
+    label: SCOPE_LABELS[kind],
+    roles: roleCatalog[kind],
+    modules: positionModulesFor(kind).map((module) => ({
+      key: module.key,
+      label: module.label,
+      description: module.description,
+      icon: module.icon,
+    })),
+    selected: config[kind],
+  }))
   return { data: { scopes } }
 })

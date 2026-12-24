@@ -11,10 +11,12 @@ definePageMeta({ middleware: 'staff' })
 const permissions = usePermissions()
 
 const route = useRoute()
-type Tab = 'dashboard' | 'weekly' | 'statements' | 'budgets' | 'chart' | 'allowances'
+type Tab =
+  'dashboard' | 'weekly' | 'expenses' | 'statements' | 'budgets' | 'chart' | 'allowances'
 const VALID_TABS: Tab[] = [
   'dashboard',
   'weekly',
+  'expenses',
   'statements',
   'budgets',
   'chart',
@@ -45,7 +47,8 @@ const canReadAllowances = computed(() =>
 const tabs = computed<Array<{ id: Tab; label: string; icon: string }>>(() => [
   { id: 'dashboard', label: 'Dashboard', icon: 'i-lucide-layout-dashboard' },
   { id: 'weekly', label: 'Weekly remittances', icon: 'i-lucide-calendar-days' },
-  { id: 'statements', label: 'Monthly statements', icon: 'i-lucide-file-text' },
+  { id: 'expenses', label: 'Expenses & cash controls', icon: 'i-lucide-receipt' },
+  { id: 'statements', label: 'Monthly financial summary', icon: 'i-lucide-file-text' },
   { id: 'budgets', label: 'Budgets', icon: 'i-lucide-target' },
   { id: 'chart', label: 'Chart of accounts', icon: 'i-lucide-list-tree' },
   ...(canReadAllowances.value
@@ -58,7 +61,7 @@ const tabs = computed<Array<{ id: Tab; label: string; icon: string }>>(() => [
   <div>
     <PageHeader
       title="Finance"
-      description="Treasury workbook chart, weekly remittances, monthly branch/area statements and quarter budget review — current WECA 2026 formula."
+      description="Treasury workbook chart, weekly bank/cash remittances, expenses and cash/bank controls, automatic monthly financial summaries, budgets and allowances — current WECA 2026 formula."
     />
     <div class="mb-3 flex flex-wrap gap-1" role="tablist" aria-label="Finance sections">
       <UButton
@@ -85,6 +88,7 @@ const tabs = computed<Array<{ id: Tab; label: string; icon: string }>>(() => [
 
     <FinanceRealDashboard v-if="tab === 'dashboard'" />
     <FinanceRealWeekly v-else-if="tab === 'weekly'" />
+    <FinanceRealExpenses v-else-if="tab === 'expenses'" />
     <FinanceRealStatements v-else-if="tab === 'statements'" />
     <FinanceRealBudgets v-else-if="tab === 'budgets'" />
     <FinanceRealAllowances v-else-if="tab === 'allowances' && canReadAllowances" />

@@ -191,6 +191,7 @@ const sheetKindOptions = computed(() => [
 const canEditSheet = computed(
   () => accessVia.value === 'staff' || accessVia.value === 'pin',
 )
+const todayIsoDate = new Date().toISOString().slice(0, 10)
 const serviceDate = ref(defaultDateFor(kind.value))
 const specialProgram = ref('wedding')
 const specialProgramOptions = ATTENDANCE_SPECIAL_PROGRAMS.map((value) => ({
@@ -1178,6 +1179,10 @@ async function refreshCataloguesAndLoad(): Promise<void> {
 }
 
 async function saveSheet(): Promise<void> {
+  if (serviceDate.value > todayIsoDate) {
+    saveError.value = 'Attendance cannot be recorded for a future date.'
+    return
+  }
   if (kind.value === 'sunday' && !isSundayDateKey(serviceDate.value)) {
     saveError.value = 'Sunday services must be recorded on a Sunday.'
     return
@@ -1557,6 +1562,7 @@ watch(kind, async (next: SheetKind) => {
             <UInput
               v-model="serviceDate"
               type="date"
+              :max="todayIsoDate"
               aria-label="Sheet date"
               @change="handleServiceDateChange"
             />
