@@ -114,7 +114,6 @@ const year = ref(Number(route.query.year) || now.getFullYear())
 const month = ref(typeof route.query.month === 'string' ? route.query.month : '')
 const branch = ref(typeof route.query.branch === 'string' ? route.query.branch : 'all')
 const status = ref('all')
-const pendingOnly = ref(false)
 
 const branchFilterOptions = computed(() => [
   { label: 'All branches', value: 'all' },
@@ -183,16 +182,6 @@ const rows = computed<WeeklyRow[]>(() => (data.value?.data as WeeklyRow[]) ?? []
 const summary = computed<WeeklySummaryRow[]>(
   () => (data.value?.meta?.summary as WeeklySummaryRow[]) ?? [],
 )
-const submissionChart = computed<SubmissionChart | null>(
-  () => data.value?.meta?.submission_chart ?? null,
-)
-const submissionBranches = computed<SubmissionBranch[]>(() => {
-  const chart = submissionChart.value
-  if (!chart) return []
-  return pendingOnly.value
-    ? chart.branches.filter((row: SubmissionBranch) => row.pending_weeks > 0)
-    : chart.branches
-})
 const amountsVisible = computed(() => data.value?.meta?.amounts_visible !== false)
 const formulaVersion = computed(() => data.value?.meta?.formula?.version ?? null)
 
@@ -547,82 +536,6 @@ async function decideApproval(
               <td class="px-2 py-2">{{ formatSignedNaira(row.balance_due) }}</td>
               <td class="px-2 py-2">{{ formatNaira(row.area_retained) }}</td>
               <td class="px-2 py-2">{{ formatNaira(row.savings_retained) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </UCard>
-
-    <UCard v-if="submissionChart">
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="font-semibold">
-              Weekly submission chart — {{ submissionChart.period_month }}
-            </h2>
-            <p class="text-xs text-gray-500">
-              {{ submissionChart.pending_branches }} branch(es) with pending weekly
-              remittances. Zonal and area treasurers can review and approve late weeks.
-            </p>
-          </div>
-          <label class="flex cursor-pointer items-center gap-2 text-xs">
-            <input
-              v-model="pendingOnly"
-              type="checkbox"
-              class="size-4 accent-primary-600"
-            />
-            Pending only
-          </label>
-        </div>
-      </template>
-      <div class="overflow-x-auto">
-        <table class="min-w-full text-left text-xs">
-          <thead>
-            <tr class="uppercase tracking-wide text-gray-500">
-              <th class="px-2 py-2 font-medium">Branch</th>
-              <th class="px-2 py-2 font-medium">Zone</th>
-              <th
-                v-for="week in submissionChart.weeks"
-                :key="week.week_no"
-                class="px-2 py-2 font-medium"
-              >
-                Week {{ week.week_no }} ({{ week.week_date.slice(5) }})
-              </th>
-              <th class="px-2 py-2 font-medium">Pending</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-            <tr v-for="row in submissionBranches" :key="row.branch">
-              <td class="px-2 py-2 font-medium">{{ row.branch_name }}</td>
-              <td class="px-2 py-2">{{ row.zone_name || '—' }}</td>
-              <td v-for="week in row.weeks" :key="week.week_no" class="px-2 py-2">
-                <UBadge
-                  :color="
-                    week.state === 'confirmed'
-                      ? 'success'
-                      : week.state === 'submitted'
-                        ? 'info'
-                        : week.state === 'no_entry'
-                          ? 'neutral'
-                          : week.state === 'pending_approval'
-                            ? 'warning'
-                            : 'error'
-                  "
-                  variant="subtle"
-                  size="xs"
-                >
-                  {{ week.state.replace(/_/g, ' ') }}
-                </UBadge>
-              </td>
-              <td class="px-2 py-2 font-medium">{{ row.pending_weeks }}</td>
-            </tr>
-            <tr v-if="submissionBranches.length === 0">
-              <td
-                :colspan="submissionChart.weeks.length + 3"
-                class="px-2 py-4 text-center text-gray-500"
-              >
-                All branches are confirmed for this month.
-              </td>
             </tr>
           </tbody>
         </table>

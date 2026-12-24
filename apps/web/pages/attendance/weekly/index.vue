@@ -691,12 +691,21 @@ interface HistoryRow {
   total_attendance: number
   blessings_total: number
   newcomers_total: number
+  anomaly_direction?: 'increase' | 'decrease' | null
+  anomaly_percent?: number | null
+  anomaly_average?: number | null
   updated_at: string | null
 }
 const historyRows = ref<HistoryRow[]>([])
 const historyLoading = ref(false)
 const historyError = ref('')
 const lastAttendance = computed<HistoryRow | null>(() => historyRows.value[0] ?? null)
+const latestAttendanceAnomaly = computed<HistoryRow | null>(
+  () =>
+    historyRows.value.find(
+      (row: HistoryRow) => row.kind === 'sunday' && Boolean(row.anomaly_direction),
+    ) ?? null,
+)
 
 interface RosterPerson {
   id: string
@@ -1425,6 +1434,18 @@ watch(kind, async (next: SheetKind) => {
       </template>
     </PageHeader>
 
+    <UAlert
+      v-if="latestAttendanceAnomaly"
+      class="mb-4"
+      :color="
+        latestAttendanceAnomaly.anomaly_direction === 'increase' ? 'warning' : 'error'
+      "
+      variant="subtle"
+      icon="i-lucide-trending-up"
+      :title="`Sudden ${latestAttendanceAnomaly.anomaly_direction} in Sunday attendance`"
+      :description="`${formatSheetDate(latestAttendanceAnomaly.service_date)} recorded ${latestAttendanceAnomaly.total_attendance} against a recent Sunday average of ${latestAttendanceAnomaly.anomaly_average} (${latestAttendanceAnomaly.anomaly_percent && latestAttendanceAnomaly.anomaly_percent > 0 ? '+' : ''}${latestAttendanceAnomaly.anomaly_percent}%). Check the service breakdown before saving.`"
+    />
+
     <div v-if="probing" class="flex justify-center py-10">
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
     </div>
@@ -1714,7 +1735,19 @@ watch(kind, async (next: SheetKind) => {
                   {{ formatSheetDate(row.service_date) }}
                 </td>
                 <td class="px-2 py-2">{{ kindLabel(row.kind) }}</td>
-                <td class="px-2 py-2 tabular-nums">{{ row.total_attendance }}</td>
+                <td class="px-2 py-2 tabular-nums">
+                  {{ row.total_attendance }}
+                  <UBadge
+                    v-if="row.anomaly_direction"
+                    :color="row.anomaly_direction === 'increase' ? 'warning' : 'error'"
+                    variant="subtle"
+                    size="xs"
+                    class="ml-1"
+                  >
+                    {{ row.anomaly_direction === 'increase' ? '↑' : '↓' }}
+                    {{ Math.abs(row.anomaly_percent ?? 0) }}%
+                  </UBadge>
+                </td>
                 <td class="px-2 py-2 tabular-nums">{{ row.blessings_total }}</td>
                 <td class="px-2 py-2 tabular-nums">{{ row.newcomers_total }}</td>
                 <td class="px-2 py-2 text-xs text-gray-500">

@@ -191,6 +191,7 @@ export default defineEventHandler(async (event) => {
       occurrence_date: string
       action: 'moved' | 'cancelled'
       moved_to: string | null
+      moved_time: string | null
       note: string | null
     }>
   >()
@@ -201,6 +202,7 @@ export default defineEventHandler(async (event) => {
       occurrence_date: exception.occurrence_date,
       action: exception.action,
       moved_to: exception.moved_to,
+      moved_time: exception.moved_time ?? null,
       note: exception.note,
     })
     exceptionsByReminder.set(String(exception.reminder), list)

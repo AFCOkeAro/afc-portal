@@ -52,6 +52,12 @@ export const calendarReminderExceptionSchema = z.object({
   occurrence_date: isoDate,
   action: z.enum(['moved', 'cancelled']),
   moved_to: nullableDate,
+  moved_time: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour)')
+    .nullable()
+    .optional(),
   note: z.string().trim().max(300).nullable().optional(),
 })
 export type CalendarReminderExceptionInput = z.infer<

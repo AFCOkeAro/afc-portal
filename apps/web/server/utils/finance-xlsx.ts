@@ -230,7 +230,7 @@ function buildWorkbookSheet(
   matrix.push([])
   matrix.push(['', '', 'COMPLETE THE SECTION MONTHLY'])
   matrix.push(['', '', 'BANK ACCOUNTS '])
-  matrix.push(['', 'BANK', 'ACCOUNT NAME / NUMBER', 'AMOUNT', '', ''])
+  matrix.push(['', 'BANK', 'ACCOUNT NAME / NUMBER', 'OPENING BALANCE', '', ''])
   const configuredAccounts = summary.bank_accounts ?? []
   if (configuredAccounts.length > 0) {
     for (const account of configuredAccounts) {
@@ -238,7 +238,7 @@ function buildWorkbookSheet(
         '',
         account.bank_name,
         `${account.account_name}${account.account_number ? ` · ${account.account_number}` : ''}`,
-        '',
+        money(account.opening_balance ?? 0),
         '',
         '',
       ])

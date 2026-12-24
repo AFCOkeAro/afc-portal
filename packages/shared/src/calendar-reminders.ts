@@ -104,6 +104,7 @@ export interface CalendarReminderException {
   occurrence_date: string
   action: 'moved' | 'cancelled'
   moved_to?: string | null
+  moved_time?: string | null
   note?: string | null
 }
 
@@ -531,7 +532,12 @@ export function projectReminderOccurrences(
     if (exception?.action === 'moved' && isIsoDate(exception.moved_to)) {
       const movedTo = exception.moved_to
       if (movedTo >= from && movedTo <= to) {
-        projected.push({ ...detail, date: movedTo, moved: true })
+        projected.push({
+          ...detail,
+          date: movedTo,
+          start_time: exception.moved_time || detail.start_time,
+          moved: true,
+        })
       }
       continue
     }
@@ -555,7 +561,12 @@ export function projectReminderOccurrences(
         (entry) => entry.original_date === exception.occurrence_date,
       )
       if (original) {
-        projected.push({ ...original, date: exception.moved_to, moved: true })
+        projected.push({
+          ...original,
+          date: exception.moved_to,
+          start_time: exception.moved_time || original.start_time,
+          moved: true,
+        })
       }
     }
   }

@@ -111,6 +111,10 @@ export interface PersonRow extends Person {
   weca_id?: string | null
   life_status?: string | null
   christian_experience?: string | null
+  salvation_when?: string | null
+  sanctification_when?: string | null
+  holy_ghost_baptism_when?: string | null
+  water_baptism_when?: string | null
   water_baptism_date?: string | null
   water_baptism_note?: string | null
   music_profile?: Record<string, unknown> | null

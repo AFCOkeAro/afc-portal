@@ -91,6 +91,10 @@ const empty = (): PersonFormInput & { music_profile: Record<string, string> } =>
   weca_id: '',
   life_status: 'active',
   christian_experience: '',
+  salvation_when: '',
+  sanctification_when: '',
+  holy_ghost_baptism_when: '',
+  water_baptism_when: '',
   water_baptism_date: '',
   water_baptism_note: '',
   music_profile: {},
@@ -211,6 +215,21 @@ const branchOptions = computed(() =>
   props.branches.map((branch) => ({ label: branch.name, value: branch.id })),
 )
 
+const isChorister = computed(() => {
+  const person = props.person as
+    | (PersonRow & {
+        departments?: Array<{ name?: string | null }>
+        department_names?: string[]
+      })
+    | null
+    | undefined
+  if (!person) return false
+  const names = [
+    ...(person.departments ?? []).map((dept) => String(dept.name ?? '')),
+    ...(person.department_names ?? []).map((name) => String(name ?? '')),
+  ]
+  return names.some((name) => /chorister/i.test(name))
+})
 const isMinor = computed(() => {
   if (!form.date_of_birth) return false
   const born = new Date(`${form.date_of_birth}T00:00:00Z`)
@@ -237,6 +256,10 @@ watch(
         weca_id: person.weca_id ?? '',
         life_status: (person.life_status ?? 'active') as never,
         christian_experience: person.christian_experience ?? '',
+        salvation_when: person.salvation_when ?? '',
+        sanctification_when: person.sanctification_when ?? '',
+        holy_ghost_baptism_when: person.holy_ghost_baptism_when ?? '',
+        water_baptism_when: person.water_baptism_when ?? person.water_baptism_date ?? '',
         water_baptism_date: person.water_baptism_date ?? '',
         water_baptism_note: person.water_baptism_note ?? '',
         music_profile: Object.fromEntries(
@@ -321,6 +344,7 @@ async function submit(): Promise<void> {
   formError.value = ''
   fieldErrors.value = {}
   if (!props.showDob) form.date_of_birth = ''
+  if (!isChorister.value) form.music_profile = {}
   const parsed = personFormSchema.safeParse(form)
   if (!parsed.success) {
     const errors: Record<string, string> = {}
@@ -685,25 +709,51 @@ async function submit(): Promise<void> {
 
         <UCard>
           <template #header>
-            <h3 class="text-sm font-semibold">Spiritual history &amp; music profile</h3>
+            <h3 class="text-sm font-semibold">Spiritual history</h3>
           </template>
+          <p class="mb-3 text-xs text-gray-500">
+            Enter either a date (YYYY-MM-DD) or a year (e.g. 2018) for each experience.
+          </p>
           <div class="grid gap-4 sm:grid-cols-2">
-            <UFormField label="Christian experiences" class="sm:col-span-2">
-              <UTextarea
-                v-model="form.christian_experience"
-                :rows="2"
+            <UFormField label="Salvation" hint="Date or year">
+              <UInput
+                v-model="form.salvation_when"
                 class="w-full"
-                placeholder="Salvation, sanctification, Holy Ghost baptism…"
+                placeholder="e.g. 2018 or 2018-06-12"
               />
             </UFormField>
-            <UFormField label="Water baptism date">
-              <UInput v-model="form.water_baptism_date" type="date" class="w-full" />
+            <UFormField label="Sanctification" hint="Date or year">
+              <UInput
+                v-model="form.sanctification_when"
+                class="w-full"
+                placeholder="e.g. 2018 or 2018-06-12"
+              />
             </UFormField>
-            <UFormField label="Water baptism note">
-              <UInput v-model="form.water_baptism_note" class="w-full" />
+            <UFormField label="Baptism of the Holy Ghost" hint="Date or year">
+              <UInput
+                v-model="form.holy_ghost_baptism_when"
+                class="w-full"
+                placeholder="e.g. 2018 or 2018-06-12"
+              />
+            </UFormField>
+            <UFormField label="Water baptism" hint="Date or year">
+              <UInput
+                v-model="form.water_baptism_when"
+                class="w-full"
+                placeholder="e.g. 2018 or 2018-06-12"
+              />
+            </UFormField>
+            <UFormField label="Other Christian experiences" class="sm:col-span-2">
+              <UTextarea v-model="form.christian_experience" :rows="2" class="w-full" />
             </UFormField>
           </div>
-          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        </UCard>
+
+        <UCard v-if="isChorister">
+          <template #header>
+            <h3 class="text-sm font-semibold">Music profile (Choristers)</h3>
+          </template>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <UFormField label="Rudiment passed">
               <UInput
                 v-model="form.music_profile.rudiment_date"

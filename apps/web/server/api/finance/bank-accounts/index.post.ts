@@ -19,6 +19,7 @@ const formSchema = z.object({
     .max(80)
     .optional()
     .transform((value) => (value === '' ? undefined : value)),
+  opening_balance: z.coerce.number().min(0).default(0),
   sort_order: z.coerce.number().int().min(0).max(9999).optional(),
 })
 

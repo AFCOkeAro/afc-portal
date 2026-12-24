@@ -400,13 +400,19 @@ interface BankAccountRow {
   bank_name: string
   account_name: string
   account_number: string | null
+  opening_balance?: number | string | null
 }
 const bankScopeType = ref<'branch' | 'zone' | 'area'>(scopeType.value)
 const bankScopeId = ref('')
 const bankAccounts = ref<BankAccountRow[]>([])
 const bankError = ref('')
 const bankSaving = ref(false)
-const bankForm = reactive({ bank_name: '', account_name: '', account_number: '' })
+const bankForm = reactive({
+  bank_name: '',
+  account_name: '',
+  account_number: '',
+  opening_balance: '',
+})
 const bankScopeOptions = computed(() =>
   bankScopeType.value === 'branch'
     ? branchOptions.value
@@ -466,10 +472,12 @@ async function addBankAccount(): Promise<void> {
       ...(bankForm.account_number.trim()
         ? { account_number: bankForm.account_number.trim() }
         : {}),
+      opening_balance: Number(bankForm.opening_balance || 0),
     })
     bankForm.bank_name = ''
     bankForm.account_name = ''
     bankForm.account_number = ''
+    bankForm.opening_balance = ''
     await loadBankAccounts()
   } catch (cause) {
     bankError.value =
@@ -824,6 +832,15 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
         </UFormField>
         <UFormField label="Account number">
           <UInput v-model="bankForm.account_number" class="w-40" />
+        </UFormField>
+        <UFormField label="Opening balance">
+          <UInput
+            v-model="bankForm.opening_balance"
+            type="number"
+            min="0"
+            step="0.01"
+            class="w-36"
+          />
         </UFormField>
         <UButton
           label="Add account"

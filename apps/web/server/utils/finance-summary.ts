@@ -73,6 +73,7 @@ export interface BankAccountSummary {
   bank_name: string
   account_name: string
   account_number: string | null
+  opening_balance?: number
 }
 
 export interface MonthlySummaryTotals {
@@ -1156,6 +1157,7 @@ export async function loadMonthlySummaries(
         'bank_name',
         'account_name',
         'account_number',
+        'opening_balance',
         'sort_order',
       ],
       sort: 'sort_order,bank_name',
@@ -1171,6 +1173,7 @@ export async function loadMonthlySummaries(
       bank_name: String(row.bank_name ?? ''),
       account_name: String(row.account_name ?? ''),
       account_number: row.account_number ? String(row.account_number) : null,
+      opening_balance: moneyNumber(row.opening_balance ?? 0),
     })
     bankAccountsByScope.set(key, list)
   }
@@ -1886,6 +1889,25 @@ export async function computeAvailableFunds(
     ])
     let bank = 0
     let cash = 0
+    const openingAccounts = await listItems<Record<string, unknown>>(
+      event,
+      scope,
+      'finance_bank_accounts',
+      {
+        filter: {
+          _and: [
+            { scope_type: { _eq: 'branch' } },
+            { scope_id: { _eq: scopeId } },
+            { active: { _eq: true } },
+          ],
+        },
+        fields: ['opening_balance'],
+        limit: -1,
+      },
+    ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+    for (const account of openingAccounts.data) {
+      bank += roundMoney(moneyNumber(account.opening_balance))
+    }
     for (const row of weeklyRes.data) {
       const rowDate = dateKey(row.week_date) || `${monthKey(row.period_month)}-01`
       if (rowDate > date) continue
@@ -1953,6 +1975,25 @@ export async function computeAvailableFunds(
   ])
   let bank = 0
   let cash = 0
+  const areaOpeningAccounts = await listItems<Record<string, unknown>>(
+    event,
+    scope,
+    'finance_bank_accounts',
+    {
+      filter: {
+        _and: [
+          { scope_type: { _eq: 'area' } },
+          { scope_id: { _eq: scopeId } },
+          { active: { _eq: true } },
+        ],
+      },
+      fields: ['opening_balance'],
+      limit: -1,
+    },
+  ).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
+  for (const account of areaOpeningAccounts.data) {
+    bank += roundMoney(moneyNumber(account.opening_balance))
+  }
   for (const row of inflowsRes.data) {
     const rowDate = dateKey(row.entry_date) || `${monthKey(row.period_month)}-01`
     if (rowDate > date) continue
