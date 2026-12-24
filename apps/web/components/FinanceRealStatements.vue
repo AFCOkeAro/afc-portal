@@ -426,6 +426,16 @@ function downloadWorkbook(): void {
   if (typeof window !== 'undefined') window.location.href = url
 }
 
+function downloadYearlyWorkbook(): void {
+  const params = new URLSearchParams()
+  params.set('year', String(year.value))
+  params.set('scope_type', scopeType.value)
+  if (scopeId.value && scopeId.value !== 'all') params.set('scope_id', scopeId.value)
+  if (typeof window !== 'undefined') {
+    window.location.href = `/api/finance/monthly-summaries/export-yearly.xlsx?${params.toString()}`
+  }
+}
+
 function downloadSummaryWorkbook(): void {
   const params = new URLSearchParams()
   params.set('year', String(year.value))
@@ -718,6 +728,14 @@ function _toggleSelectedSetting(): void {
           variant="outline"
           :disabled="rows.length === 0"
           @click="downloadSummaryWorkbook"
+        />
+        <UButton
+          label="Download yearly consolidated XLSX"
+          icon="i-lucide-calendar-range"
+          color="neutral"
+          variant="outline"
+          :disabled="!year"
+          @click="downloadYearlyWorkbook"
         />
         <UButton
           label="Bank accounts"
