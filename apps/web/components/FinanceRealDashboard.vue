@@ -79,14 +79,14 @@ const years = computed(() => {
         label="Monthly statements"
         :value="data?.statements ?? '—'"
         accent="amber"
-        hint="Branch + area statements"
+        hint="Automatic branch + area summaries"
         to="/finance?tab=statements"
       />
       <ScoreCard
         label="Budgets"
         :value="data?.budgets ?? '—'"
         accent="rose"
-        hint="Quarter review budgets"
+        hint="Branch/area budgets + forecast"
         to="/finance?tab=budgets"
       />
     </div>

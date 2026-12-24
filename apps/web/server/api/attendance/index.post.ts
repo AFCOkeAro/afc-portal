@@ -21,6 +21,13 @@ export default defineEventHandler(async (event) => {
   const parsed = attendanceSessionFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+  if (form.session_date > new Date().toISOString().slice(0, 10)) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Attendance cannot be recorded for a future date',
+      data: { code: 'future_date' },
+    })
+  }
   if (form.start_time && form.end_time && form.end_time < form.start_time) {
     throwValidation({
       issues: [{ path: ['end_time'], message: 'End time must be after the start time' }],

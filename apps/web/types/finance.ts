@@ -65,6 +65,7 @@ export interface WecaFormulaRow {
     mf_high_rate: number
     area_rate: number
     savings_rate: number
+    intervention_rate?: number
   }
   notes: string | null
 }

@@ -51,6 +51,15 @@ export default defineEventHandler(async (event) => {
   const form = parsed.data
   await assertWeeklyViewAccess(event, access, form.branch)
 
+  // Same future-date rule as finance: attendance cannot be posted ahead of today.
+  if (form.service_date > new Date().toISOString().slice(0, 10)) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Attendance cannot be recorded for a future date',
+      data: { code: 'future_date' },
+    })
+  }
+
   // Sunday services default to (and must stay on) a Sunday; Bible Study
   // and special programs may be recorded on any day.
   if (form.kind === 'sunday' && !isSundayDateKey(form.service_date)) {

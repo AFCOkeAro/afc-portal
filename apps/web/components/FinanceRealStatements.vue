@@ -1,103 +1,136 @@
 <script setup lang="ts">
-import {
-  FINANCE_SECTIONS,
-  FINANCE_SECTION_LABELS,
-  FINANCE_QUARTERS,
-  financeQuarterLabel,
-  type FinanceQuarter,
-} from '@afc/shared'
-import { dateToMonthInput, formatNaira, monthInputToDate } from '~/utils/finance-real'
+import { FINANCE_QUARTERS, financeQuarterLabel, type FinanceQuarter } from '@afc/shared'
+import { formatNaira, formatSignedNaira } from '~/utils/finance-real'
 
-interface AccountRow {
-  id: string
+interface SummaryLine {
+  account_id: string | null
   sage_code: string | null
   qb_code: string | null
   name: string
   section: string
-  scope_level: string
-  sort_order: number
-  active: boolean
-}
-
-interface BankAccountForm {
-  name: string
-  bank: string
-  account_number: string
-  balance: string
-}
-
-interface StatementLine {
-  bank?: string | null
-  cash?: string | null
-  total?: string | null
-}
-
-interface StatementTotals {
-  bank_total: number
-  cash_total: number
-  grand_total: number
-  bank_accounts_total: number
-  cash_in_hand: number
-  bank_difference: number
-  cash_difference: number
-}
-
-interface StatementRow {
-  id: string
-  scope_type: 'branch' | 'area'
-  scope_id: string
-  scope_name: string | null
-  period_month: string
-  status: 'draft' | 'submitted' | 'confirmed'
-  lines: Record<string, StatementLine>
-  bank_accounts: BankAccountForm[]
-  cash_in_hand: string | null
-  reconciliation: Record<string, unknown>
-  notes: string | null
-  totals: StatementTotals | null
-}
-
-interface StatementMeta {
+  bank: number
+  cash: number
   total: number
-  amounts_visible: boolean
 }
 
-interface StatementFormulaRow {
-  version: string
-  rules: {
-    mf_low_min: number
-    mf_high_min: number
-    mf_low_rate: number
-    mf_high_rate: number
-    area_rate: number
-    savings_rate: number
-  }
+interface MonthlySummaryTotals {
+  opening_bank: number
+  opening_cash: number
+  bank_inflow: number
+  cash_inflow: number
+  total_inflow: number
+  bank_expenditure: number
+  cash_expenditure: number
+  total_expenditure: number
+  bank_remittance: number
+  cash_remittance: number
+  total_remittance: number
+  bank_outflow: number
+  cash_outflow: number
+  total_outflow: number
+  closing_bank: number
+  closing_cash: number
+  closing_total: number
+}
+
+interface AttendanceSummary {
+  total: number
+  expected_weeks: number
+  weeks_present: number
+  incomplete: boolean
+  missing_dates: string[]
+  missing_weeks: number[]
+}
+
+interface RemittanceCompleteness {
+  expected_weeks: number
+  captured_weeks: number
+  confirmed_weeks: number
+  missing_weeks: number[]
+  pending_approval_weeks: number[]
+  no_entry_weeks: number[]
+  incomplete: boolean
+  weeks: Array<{
+    week_no: number
+    week_date: string
+    status: string
+    approval_status: string
+    no_entry: boolean
+    row_id: string | null
+  }>
+}
+
+interface SummaryRow {
+  scope_type: 'branch' | 'zone' | 'area'
+  scope_id: string
+  scope_name: string
+  period_month: string
+  is_consolidated: boolean
+  formula_version: string
+  lines: SummaryLine[]
+  tithes_offerings: { bank: number; cash: number; total: number }
+  mf: number | null
+  area_retained: number
+  savings_retained: number
+  intervention_due: number
+  faith_city: number
+  total_due: number
+  totals: MonthlySummaryTotals
+  attendance: AttendanceSummary
+  remittance: RemittanceCompleteness
+  branch_settings: { pays_intervention: boolean }
+  flags: string[]
+  branch_count?: number
 }
 
 const api = useApi()
 const route = useRoute()
 const now = new Date()
 const { branchOptions } = useBranchOptions()
-const { data: areasData } = await useAsyncData('finance-real-areas', () =>
+const { data: zonesData } = await useAsyncData('finance-summary-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones').catch(() => []),
+)
+const { data: areasData } = await useAsyncData('finance-summary-areas', () =>
   api.get<Array<{ id: string; name: string }>>('/api/areas').catch(() => []),
 )
 
-const scopeType = ref<'branch' | 'area'>(
-  route.query.scope_type === 'area' ? 'area' : 'branch',
+const scopeType = ref<'branch' | 'zone' | 'area'>(
+  route.query.scope_type === 'zone' || route.query.scope_type === 'area'
+    ? (route.query.scope_type as 'zone' | 'area')
+    : 'branch',
 )
-const scopeId = ref(typeof route.query.scope_id === 'string' ? route.query.scope_id : '')
+const scopeId = ref(
+  typeof route.query.scope_id === 'string' && route.query.scope_id !== ''
+    ? route.query.scope_id
+    : 'all',
+)
 const year = ref(Number(route.query.year) || now.getFullYear())
+const month = ref(typeof route.query.month === 'string' ? route.query.month : '')
 const quarters = ref<FinanceQuarter[]>([...FINANCE_QUARTERS])
-const page = ref(1)
-const limit = 25
+const sortBy = ref('period_desc')
+const selectedKey = ref('')
+const formError = ref('')
+const savingIntervention = ref(false)
 
+const zoneOptions = computed(() =>
+  (zonesData.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+)
 const areaOptions = computed(() =>
-  (areasData.value ?? []).map((area) => ({ label: area.name, value: area.id })),
+  (areasData.value ?? []).map((row) => ({ label: row.name, value: row.id })),
 )
 const scopeOptions = computed(() =>
-  scopeType.value === 'branch' ? branchOptions.value : areaOptions.value,
+  scopeType.value === 'branch'
+    ? [{ label: 'All branches', value: 'all' }, ...branchOptions.value]
+    : scopeType.value === 'zone'
+      ? zoneOptions.value
+      : areaOptions.value,
 )
 
+watch(scopeType, () => {
+  scopeId.value =
+    scopeType.value === 'branch' ? 'all' : (scopeOptions.value[0]?.value ?? '')
+  selectedKey.value = ''
+})
 watch(
   scopeOptions,
   (options: Array<{ label: string; value: string }>) => {
@@ -107,18 +140,11 @@ watch(
         (option: { label: string; value: string }) => option.value === scopeId.value,
       )
     ) {
-      scopeId.value = options[0]?.value ?? ''
+      scopeId.value = scopeType.value === 'branch' ? 'all' : (options[0]?.value ?? '')
     }
   },
   { immediate: true },
 )
-watch(scopeType, () => {
-  scopeId.value = scopeOptions.value[0]?.value ?? ''
-  page.value = 1
-})
-watch([scopeId, year, quarters], () => {
-  page.value = 1
-})
 
 const quarterOptions = FINANCE_QUARTERS.map((quarter) => ({
   value: quarter,
@@ -131,297 +157,159 @@ function toggleQuarter(quarter: FinanceQuarter): void {
   } else {
     current.add(quarter)
   }
-  quarters.value = [...current].sort((a: number, b: number) => a - b) as FinanceQuarter[]
+  quarters.value = [...current].sort((a, b) => a - b) as FinanceQuarter[]
 }
 function quarterSelected(quarter: FinanceQuarter): boolean {
   return quarters.value.includes(quarter)
 }
 
-const { data: chartData } = await useAsyncData('finance-real-statement-accounts', () =>
-  api.get<{ data: AccountRow[] }>('/api/finance/chart', {
-    query: { active: 'active' },
-  }),
-)
-const chartAccounts = computed<AccountRow[]>(() => chartData.value?.data ?? [])
-
-const { data: formulaData } = await useAsyncData('finance-real-statement-formula', () =>
-  api
-    .get<{ data: StatementFormulaRow[] }>('/api/finance/formulas')
-    .catch(() => ({ data: [] as StatementFormulaRow[] })),
-)
-const currentFormula = computed<StatementFormulaRow | null>(
-  () =>
-    (formulaData.value?.data ?? []).find((row) => row.version === 'weca-2026-01') ?? null,
-)
-
-const listQuery = computed(() => ({
+const query = computed(() => ({
   year: String(year.value),
-  quarters: quarters.value.map((q: FinanceQuarter) => financeQuarterLabel(q)).join(','),
-  ...(scopeId.value ? { scope_type: scopeType.value, scope_id: scopeId.value } : {}),
-  page: page.value,
-  limit,
+  ...(month.value ? { month: month.value } : { quarters: quarters.value.join(',') }),
+  scope_type: scopeType.value,
+  ...(scopeId.value && scopeId.value !== 'all' ? { scope_id: scopeId.value } : {}),
 }))
 
 const { data, pending, error, refresh } = await useAsyncData(
-  'finance-real-statements',
+  'finance-monthly-summaries',
   () =>
-    api.get<{ data: StatementRow[]; meta: StatementMeta }>('/api/finance/statements', {
-      query: listQuery.value,
-    }),
-  { watch: [listQuery] },
-)
-
-const rows = computed<StatementRow[]>(() => (data.value?.data as StatementRow[]) ?? [])
-const amountsVisible = computed(() => data.value?.meta?.amounts_visible !== false)
-const total = computed(() => data.value?.meta?.total ?? 0)
-const pageCount = computed(() => Math.max(1, Math.ceil(total.value / limit)))
-
-const showForm = ref(false)
-const editingId = ref('')
-const saving = ref(false)
-const formError = ref('')
-const form = reactive({
-  scope_type: 'branch' as 'branch' | 'area',
-  scope_id: '',
-  period_month: '',
-  cash_in_hand: '',
-  notes: '',
-  lines: {} as Record<string, { bank: string; cash: string }>,
-  bank_accounts: [] as BankAccountForm[],
-})
-
-const formAccounts = computed<AccountRow[]>(() =>
-  chartAccounts.value.filter(
-    (account: AccountRow) =>
-      account.scope_level === form.scope_type || account.scope_level === 'both',
-  ),
-)
-const groupedAccounts = computed(() =>
-  FINANCE_SECTIONS.map((section) => ({
-    section,
-    label: FINANCE_SECTION_LABELS[section],
-    accounts: formAccounts.value.filter(
-      (account: AccountRow) => account.section === section,
+    api.get<{ data: SummaryRow[]; meta: { months: string[]; formula_version: string } }>(
+      '/api/finance/monthly-summaries',
+      { query: query.value },
     ),
-  })).filter(
-    (group: { section: string; label: string; accounts: AccountRow[] }) =>
-      group.accounts.length > 0,
-  ),
+  { watch: [query] },
 )
 
-function formulaRound(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100
-}
+const rows = computed<SummaryRow[]>(() => data.value?.data ?? [])
+const months = computed(() => data.value?.meta?.months ?? [])
+const formulaVersion = computed(() => data.value?.meta?.formula_version ?? null)
 
-const formulaIncomeAccount = computed<AccountRow | null>(
+const sortedRows = computed<SummaryRow[]>(() => {
+  const copy = [...rows.value]
+  const scopeOrder = (row: SummaryRow) =>
+    row.is_consolidated ? 0 : row.scope_type === 'branch' ? 1 : 2
+  copy.sort((a, b) => {
+    const periodCompare = a.period_month.localeCompare(b.period_month)
+    if (sortBy.value === 'period_asc') {
+      return (
+        periodCompare ||
+        scopeOrder(a) - scopeOrder(b) ||
+        a.scope_name.localeCompare(b.scope_name)
+      )
+    }
+    if (sortBy.value === 'branch') {
+      return (
+        scopeOrder(a) - scopeOrder(b) ||
+        a.scope_name.localeCompare(b.scope_name) ||
+        periodCompare
+      )
+    }
+    if (sortBy.value === 'income_desc') {
+      return b.totals.total_inflow - a.totals.total_inflow || periodCompare
+    }
+    if (sortBy.value === 'balance_desc') {
+      return b.totals.closing_total - a.totals.closing_total || periodCompare
+    }
+    if (sortBy.value === 'attention') {
+      const flagDiff = b.flags.length - a.flags.length
+      if (flagDiff !== 0) return flagDiff
+      return periodCompare || a.scope_name.localeCompare(b.scope_name)
+    }
+    return (
+      -periodCompare ||
+      scopeOrder(a) - scopeOrder(b) ||
+      a.scope_name.localeCompare(b.scope_name)
+    )
+  })
+  return copy
+})
+
+function rowKey(row: SummaryRow): string {
+  return `${row.scope_type}|${row.scope_id}|${row.period_month}|${row.is_consolidated ? 'c' : 'b'}`
+}
+const selected = computed<SummaryRow | null>(
   () =>
-    formAccounts.value.find(
-      (account: AccountRow) =>
-        account.section === 'income' &&
-        account.name.trim().toLowerCase() === 'tithes & offering',
-    ) ?? null,
+    sortedRows.value.find((row: SummaryRow) => rowKey(row) === selectedKey.value) ??
+    sortedRows.value[0] ??
+    null,
 )
-const formulaIncomeBase = computed(() => {
-  if (!currentFormula.value || form.scope_type !== 'branch') return 0
-  const account = formulaIncomeAccount.value
-  if (!account) return 0
-  const line = form.lines[account.id]
-  return numeric(line?.bank) + numeric(line?.cash)
-})
-const formulaPreview = computed(() => {
-  const row = currentFormula.value
-  if (!row) return null
-  const rules = row.rules
-  const income = formulaIncomeBase.value
-  let mf: number | null = null
-  let rate = 0
-  let band: 'none' | 'low' | 'high' = 'none'
-  if (income >= rules.mf_high_min) {
-    band = 'high'
-    rate = rules.mf_high_rate
-    mf = formulaRound(income * rate)
-  } else if (income >= rules.mf_low_min) {
-    band = 'low'
-    rate = rules.mf_low_rate
-    mf = formulaRound(income * rate)
+const detailRows = computed(() => selected.value?.lines ?? [])
+const detailSections = computed(() => {
+  const groups = new Map<string, SummaryLine[]>()
+  for (const line of detailRows.value) {
+    const list = groups.get(line.section) ?? []
+    list.push(line)
+    groups.set(line.section, list)
   }
-  return {
-    version: row.version,
-    income,
-    band,
-    rate,
-    mf,
-    area_retained: formulaRound(income * rules.area_rate),
-    savings_retained: formulaRound(income * rules.savings_rate),
-  }
-})
-
-function applyFormulaRemittances(): void {
-  const preview = formulaPreview.value
-  if (!preview || form.scope_type !== 'branch') return
-  const remittance = formAccounts.value.filter(
-    (account: AccountRow) => account.section === 'remittance',
-  )
-  const high = remittance.find((account: AccountRow) =>
-    account.name.trim().toLowerCase().startsWith('branch 20% missionary'),
-  )
-  const low = remittance.find((account: AccountRow) =>
-    account.name.trim().toLowerCase().startsWith('branch 10% missionary'),
-  )
-  const setLine = (accountId: string | undefined, amount: number) => {
-    if (!accountId) return
-    form.lines[accountId] = {
-      bank: amount > 0 ? amount.toFixed(2) : '',
-      cash: '',
-    }
-  }
-  setLine(high?.id, preview.band === 'high' ? (preview.mf ?? 0) : 0)
-  setLine(low?.id, preview.band === 'low' ? (preview.mf ?? 0) : 0)
-}
-
-watch(formulaIncomeBase, () => {
-  if (showForm.value && !editingId.value) applyFormulaRemittances()
-})
-
-function buildFormLines(
-  scopeTypeValue: 'branch' | 'area',
-  existing: Record<string, StatementLine> = {},
-): Record<string, { bank: string; cash: string }> {
-  const lines: Record<string, { bank: string; cash: string }> = {}
-  for (const account of chartAccounts.value as AccountRow[]) {
-    if (account.scope_level !== scopeTypeValue && account.scope_level !== 'both') continue
-    const current = existing[account.id]
-    lines[account.id] = {
-      bank: current?.bank != null ? String(current.bank) : '',
-      cash: current?.cash != null ? String(current.cash) : '',
-    }
-  }
-  return lines
-}
-
-function openCreate(): void {
-  editingId.value = ''
-  formError.value = ''
-  form.scope_type = scopeType.value
-  form.scope_id = scopeId.value
-  form.period_month = `${year.value}-${String(now.getMonth() + 1).padStart(2, '0')}`
-  form.cash_in_hand = ''
-  form.notes = ''
-  form.bank_accounts = []
-  form.lines = buildFormLines(form.scope_type)
-  showForm.value = true
-  applyFormulaRemittances()
-}
-
-function openEdit(row: StatementRow): void {
-  editingId.value = row.id
-  formError.value = ''
-  form.scope_type = row.scope_type
-  form.scope_id = row.scope_id
-  form.period_month = dateToMonthInput(row.period_month)
-  form.cash_in_hand = row.cash_in_hand ?? ''
-  form.notes = row.notes ?? ''
-  form.bank_accounts = ((row.bank_accounts ?? []) as BankAccountForm[]).map(
-    (account: BankAccountForm) => ({
-      name: account.name ?? '',
-      bank: account.bank ?? '',
-      account_number: account.account_number ?? '',
-      balance: account.balance != null ? String(account.balance) : '',
-    }),
-  )
-  form.lines = buildFormLines(row.scope_type, row.lines ?? {})
-  showForm.value = true
-}
-
-function addBankAccount(): void {
-  form.bank_accounts.push({ name: '', bank: '', account_number: '', balance: '' })
-}
-function removeBankAccount(index: number): void {
-  form.bank_accounts.splice(index, 1)
-}
-
-function numeric(value: string | number | null | undefined): number {
-  const amount = Number(value ?? 0)
-  return Number.isFinite(amount) ? amount : 0
-}
-const formBankTotal = computed(() =>
-  Object.values(form.lines as Record<string, { bank: string; cash: string }>).reduce(
-    (sum: number, line: { bank: string; cash: string }) => sum + numeric(line.bank),
-    0,
-  ),
-)
-const formCashTotal = computed(() =>
-  Object.values(form.lines as Record<string, { bank: string; cash: string }>).reduce(
-    (sum: number, line: { bank: string; cash: string }) => sum + numeric(line.cash),
-    0,
-  ),
-)
-
-async function save(): Promise<void> {
-  formError.value = ''
-  if (!form.scope_id) {
-    formError.value = 'Choose the branch or area.'
-    return
-  }
-  if (!form.period_month) {
-    formError.value = 'Choose the statement month.'
-    return
-  }
-  const lines: Record<string, { bank: string; cash: string }> = {}
-  for (const [accountId, line] of Object.entries(
-    form.lines as Record<string, { bank: string; cash: string }>,
-  )) {
-    if (numeric(line.bank) !== 0 || numeric(line.cash) !== 0) {
-      lines[accountId] = {
-        bank: String(line.bank || '0'),
-        cash: String(line.cash || '0'),
-      }
-    }
-  }
-  const payload = {
-    scope_type: form.scope_type,
-    scope_id: form.scope_id,
-    period_month: monthInputToDate(form.period_month),
+  return [...groups.entries()].map(([section, lines]) => ({
+    section,
+    label: SECTION_LABELS[section] ?? section,
     lines,
-    bank_accounts: form.bank_accounts
-      .filter((account: BankAccountForm) => account.name.trim().length > 0)
-      .map((account: BankAccountForm) => ({
-        name: account.name.trim(),
-        ...(account.bank ? { bank: account.bank } : {}),
-        ...(account.account_number ? { account_number: account.account_number } : {}),
-        balance: String(account.balance || '0'),
-      })),
-    cash_in_hand: String(form.cash_in_hand || '0'),
-    ...(form.notes ? { notes: form.notes } : {}),
-  }
-  saving.value = true
-  try {
-    if (editingId.value) {
-      await api.patch(`/api/finance/statements/${editingId.value}`, payload)
-    } else {
-      await api.post('/api/finance/statements', payload)
-    }
-    showForm.value = false
-    await refresh()
-  } catch (cause) {
-    formError.value =
-      (cause as { message?: string }).message ?? 'Could not save the statement.'
-  } finally {
-    saving.value = false
-  }
+  }))
+})
+const SECTION_LABELS: Record<string, string> = {
+  income: 'Cash inflow',
+  intercompany: 'Inter-company',
+  capital: 'Capital expenditure',
+  programme: 'Programme expenditure',
+  recurrent: 'Revenue / recurrent expenditure',
+  remittance: 'Remittances',
 }
 
-async function advance(
-  row: StatementRow,
-  next: 'submitted' | 'confirmed',
-): Promise<void> {
+const sortOptions = [
+  { label: 'Period (newest first)', value: 'period_desc' },
+  { label: 'Period (oldest first)', value: 'period_asc' },
+  { label: 'Branch / scope name', value: 'branch' },
+  { label: 'Total inflow (high to low)', value: 'income_desc' },
+  { label: 'Closing balance (high to low)', value: 'balance_desc' },
+  { label: 'Needs attention first', value: 'attention' },
+]
+
+function flagLabel(flag: string): string {
+  const labels: Record<string, string> = {
+    attendance_incomplete: 'Attendance incomplete',
+    remittance_incomplete: 'Remittance incomplete',
+    late_approval_pending: 'Late approval pending',
+  }
+  return labels[flag] ?? flag.replace(/_/g, ' ')
+}
+
+function monthLabel(value: string): string {
+  const [y, m] = value.split('-').map(Number)
+  return new Date(Date.UTC(y!, m! - 1, 1)).toLocaleString('en-US', {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
+function downloadWorkbook(): void {
+  const params = new URLSearchParams()
+  params.set('year', String(year.value))
+  if (month.value) params.set('month', month.value)
+  else params.set('quarters', quarters.value.join(','))
+  params.set('scope_type', scopeType.value)
+  if (scopeId.value && scopeId.value !== 'all') params.set('scope_id', scopeId.value)
+  const url = `/api/finance/monthly-summaries/export.xlsx?${params.toString()}`
+  if (typeof window !== 'undefined') window.location.href = url
+}
+
+async function toggleIntervention(row: SummaryRow): Promise<void> {
+  if (row.scope_type !== 'branch' || row.is_consolidated) return
   formError.value = ''
+  savingIntervention.value = true
   try {
-    await api.patch(`/api/finance/statements/${row.id}`, { status: next })
+    await api.patch('/api/finance/branch-settings', {
+      branch: row.scope_id,
+      pays_intervention: !row.branch_settings.pays_intervention,
+    })
     await refresh()
   } catch (cause) {
     formError.value =
-      (cause as { message?: string }).message ?? 'Could not update the statement status.'
+      (cause as { message?: string }).message ??
+      'Could not update the intervention branch setting'
+  } finally {
+    savingIntervention.value = false
   }
 }
 </script>
@@ -429,40 +317,29 @@ async function advance(
 <template>
   <div class="grid gap-4">
     <UAlert
-      v-if="!amountsVisible"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-shield-alert"
-      title="Amounts hidden on this account"
-      description="Statement lines and totals are shown only to finance roles."
-    />
-    <UAlert
       v-if="error"
       color="error"
       variant="subtle"
-      title="Could not load monthly statements"
+      title="Could not load monthly summaries"
       :description="error.message"
     />
+    <UAlert v-if="formError" color="error" variant="subtle" :description="formError" />
 
     <UCard>
       <div class="flex flex-wrap items-end gap-2">
-        <UFormField label="Scope">
+        <UFormField label="Level">
           <USelect
             v-model="scopeType"
             :items="[
               { label: 'Branch', value: 'branch' },
-              { label: 'Area', value: 'area' },
+              { label: 'Zone consolidated', value: 'zone' },
+              { label: 'Area consolidated', value: 'area' },
             ]"
-            class="w-32"
+            class="w-44"
           />
         </UFormField>
-        <UFormField label="Branch / Area">
-          <USelect
-            v-model="scopeId"
-            :items="scopeOptions"
-            class="w-56"
-            placeholder="Choose scope"
-          />
+        <UFormField label="Branch / Zone / Area">
+          <USelect v-model="scopeId" :items="scopeOptions" class="w-60" />
         </UFormField>
         <UFormField label="Year">
           <UInput
@@ -473,7 +350,10 @@ async function advance(
             class="w-28"
           />
         </UFormField>
-        <UFormField label="Quarters">
+        <UFormField label="Single month (optional)">
+          <UInput v-model="month" type="month" class="w-44" />
+        </UFormField>
+        <UFormField v-if="!month" label="Quarters">
           <div class="flex gap-1">
             <UButton
               v-for="option in quarterOptions"
@@ -487,37 +367,58 @@ async function advance(
           </div>
         </UFormField>
         <UButton
+          v-if="month"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          label="Clear month"
+          @click="month = ''"
+        />
+        <UFormField label="Sort">
+          <USelect v-model="sortBy" :items="sortOptions" class="w-56" />
+        </UFormField>
+        <UButton
           label="Refresh"
           icon="i-lucide-refresh-cw"
           color="neutral"
           variant="outline"
           @click="refresh()"
         />
-        <UButton label="New statement" icon="i-lucide-plus" @click="openCreate" />
+        <UButton
+          label="Download XLSX"
+          icon="i-lucide-download"
+          :disabled="rows.length === 0"
+          @click="downloadWorkbook"
+        />
+      </div>
+      <div class="mt-2 flex flex-wrap gap-3 text-xs text-gray-500">
+        <span v-if="formulaVersion"
+          >Formula: <strong>{{ formulaVersion }}</strong></span
+        >
+        <span
+          >Auto-generated from weekly remittances, other inflows, expenses and transfers —
+          no manual statement entry.</span
+        >
+        <span v-if="months.length > 0"
+          >Months: {{ months.map(monthLabel).join(', ') }}</span
+        >
       </div>
     </UCard>
 
     <UCard>
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-semibold">Monthly financial statements</h2>
-          <span class="text-xs text-gray-500">{{ total }} statement(s)</span>
+          <h2 class="font-semibold">Monthly financial summary</h2>
+          <span class="text-xs text-gray-500">{{ sortedRows.length }} row(s)</span>
         </div>
       </template>
-      <UAlert
-        v-if="formError"
-        class="mb-3"
-        color="error"
-        variant="subtle"
-        :description="formError"
-      />
       <div v-if="pending" class="flex justify-center py-8">
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-gray-400" />
       </div>
       <EmptyState
-        v-else-if="rows.length === 0"
-        title="No statements in this window"
-        description="Create a statement for the selected scope and month."
+        v-else-if="sortedRows.length === 0"
+        title="No monthly financial summaries in this filter"
+        description="Capture weekly remittances, other inflows or expenses for the selected branch, year and months."
       />
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-left text-sm">
@@ -525,317 +426,253 @@ async function advance(
             <tr class="text-xs uppercase tracking-wide text-gray-500">
               <th class="px-2 py-2 font-medium">Period</th>
               <th class="px-2 py-2 font-medium">Scope</th>
-              <th class="px-2 py-2 font-medium">Bank</th>
-              <th class="px-2 py-2 font-medium">Cash</th>
-              <th class="px-2 py-2 font-medium">Total</th>
-              <th class="px-2 py-2 font-medium">Status</th>
-              <th class="px-2 py-2 font-medium">Actions</th>
+              <th class="px-2 py-2 font-medium">Tithes &amp; Offering</th>
+              <th class="px-2 py-2 font-medium">Other inflows</th>
+              <th class="px-2 py-2 font-medium">Expenses</th>
+              <th class="px-2 py-2 font-medium">Remittances</th>
+              <th class="px-2 py-2 font-medium">Closing bank</th>
+              <th class="px-2 py-2 font-medium">Closing cash</th>
+              <th class="px-2 py-2 font-medium">Attendance</th>
+              <th class="px-2 py-2 font-medium">Weekly remittance</th>
+              <th class="px-2 py-2 font-medium">Flags</th>
+              <th class="px-2 py-2 font-medium"></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-            <tr v-for="row in rows" :key="row.id">
-              <td class="px-2 py-2 font-medium">
-                {{ dateToMonthInput(row.period_month) }}
+            <tr
+              v-for="row in sortedRows"
+              :key="rowKey(row)"
+              :class="selectedKey === rowKey(row) ? 'bg-gray-50 dark:bg-gray-900/40' : ''"
+            >
+              <td class="px-2 py-2 font-medium">{{ monthLabel(row.period_month) }}</td>
+              <td class="px-2 py-2">
+                <span class="font-medium">{{ row.scope_name }}</span>
+                <span class="block text-xs text-gray-500">
+                  {{
+                    row.is_consolidated
+                      ? `${row.scope_type} consolidated`
+                      : row.scope_type
+                  }}
+                  <template v-if="row.is_consolidated && row.branch_count">
+                    · {{ row.branch_count }} branch(es)
+                  </template>
+                </span>
               </td>
               <td class="px-2 py-2">
-                {{ row.scope_type }} · {{ row.scope_name || row.scope_id }}
+                <span class="block">{{ formatNaira(row.tithes_offerings.total) }}</span>
+                <span class="block text-xs text-gray-500">
+                  Bank {{ formatNaira(row.tithes_offerings.bank) }} · Cash
+                  {{ formatNaira(row.tithes_offerings.cash) }}
+                </span>
               </td>
               <td class="px-2 py-2">
-                {{ row.totals ? formatNaira(row.totals.bank_total) : 'Restricted' }}
+                {{
+                  formatNaira(
+                    Math.max(0, row.totals.total_inflow - row.tithes_offerings.total),
+                  )
+                }}
+              </td>
+              <td class="px-2 py-2">{{ formatNaira(row.totals.total_expenditure) }}</td>
+              <td class="px-2 py-2">{{ formatNaira(row.totals.total_remittance) }}</td>
+              <td class="px-2 py-2">{{ formatNaira(row.totals.closing_bank) }}</td>
+              <td class="px-2 py-2">{{ formatNaira(row.totals.closing_cash) }}</td>
+              <td class="px-2 py-2">
+                <span class="block font-medium">{{ row.attendance.total }}</span>
+                <UBadge
+                  :color="row.attendance.incomplete ? 'warning' : 'success'"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ row.attendance.incomplete ? 'Incomplete' : 'Complete' }}
+                  · {{ row.attendance.weeks_present }}/{{ row.attendance.expected_weeks }}
+                  wks
+                </UBadge>
               </td>
               <td class="px-2 py-2">
-                {{ row.totals ? formatNaira(row.totals.cash_total) : 'Restricted' }}
-              </td>
-              <td class="px-2 py-2 font-semibold">
-                {{ row.totals ? formatNaira(row.totals.grand_total) : 'Restricted' }}
-              </td>
-              <td class="px-2 py-2">
-                <div class="flex flex-wrap items-center gap-1">
-                  <UBadge
-                    :color="
-                      row.status === 'confirmed'
-                        ? 'success'
-                        : row.status === 'submitted'
-                          ? 'warning'
-                          : 'neutral'
-                    "
-                    variant="subtle"
-                  >
-                    {{ row.status }}
-                  </UBadge>
-                  <UBadge v-if="row.reconciliation?.legacy" color="info" variant="subtle">
-                    Migrated
-                  </UBadge>
-                </div>
+                <UBadge
+                  :color="row.remittance.incomplete ? 'warning' : 'success'"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ row.remittance.confirmed_weeks }}/{{ row.remittance.expected_weeks }}
+                  confirmed
+                </UBadge>
+                <span
+                  v-if="row.remittance.missing_weeks.length"
+                  class="mt-1 block text-xs text-amber-700"
+                >
+                  Missing week {{ row.remittance.missing_weeks.join(', ') }}
+                </span>
+                <span
+                  v-if="row.remittance.pending_approval_weeks.length"
+                  class="mt-1 block text-xs text-amber-700"
+                >
+                  Approval pending week
+                  {{ row.remittance.pending_approval_weeks.join(', ') }}
+                </span>
               </td>
               <td class="px-2 py-2">
                 <div class="flex flex-wrap gap-1">
-                  <UButton
-                    v-if="row.status !== 'confirmed' && amountsVisible"
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-pencil"
-                    label="Edit"
-                    @click="openEdit(row)"
-                  />
-                  <UButton
-                    v-if="row.status === 'draft'"
-                    size="xs"
+                  <UBadge
+                    v-for="flag in row.flags"
+                    :key="flag"
                     color="warning"
-                    variant="outline"
-                    label="Submit"
-                    @click="advance(row, 'submitted')"
-                  />
-                  <UButton
-                    v-if="row.status === 'submitted'"
+                    variant="subtle"
                     size="xs"
+                  >
+                    {{ flagLabel(flag) }}
+                  </UBadge>
+                  <UBadge
+                    v-if="row.flags.length === 0"
                     color="success"
-                    variant="outline"
-                    label="Confirm"
-                    @click="advance(row, 'confirmed')"
-                  />
+                    variant="subtle"
+                    size="xs"
+                  >
+                    Complete
+                  </UBadge>
                 </div>
+              </td>
+              <td class="px-2 py-2 text-right">
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :label="selectedKey === rowKey(row) ? 'Viewing' : 'Details'"
+                  @click="selectedKey = rowKey(row)"
+                />
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <div v-if="pageCount > 1" class="mt-4 flex justify-end">
-        <UPagination
-          v-model:page="page"
-          :total="total"
-          :page-count="limit"
-          @update:page="refresh"
-        />
-      </div>
     </UCard>
 
-    <UModal
-      v-model:open="showForm"
-      :title="editingId ? 'Edit monthly statement' : 'New monthly statement'"
-      :dismissible="false"
-      :ui="{ content: 'max-w-6xl' }"
-    >
-      <template #body>
-        <UAlert
-          v-if="formError"
-          class="mb-3"
-          color="error"
-          variant="subtle"
-          :description="formError"
-        />
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <UFormField label="Scope" required>
-            <USelect
-              v-model="form.scope_type"
-              :items="[
-                { label: 'Branch', value: 'branch' },
-                { label: 'Area', value: 'area' },
-              ]"
-              class="w-full"
-              @update:model-value="
-                () => {
-                  form.scope_id = ''
-                  form.lines = buildFormLines(form.scope_type)
-                }
-              "
-            />
-          </UFormField>
-          <UFormField label="Branch / Area" required>
-            <USelect
-              v-model="form.scope_id"
-              :items="form.scope_type === 'branch' ? branchOptions : areaOptions"
-              class="w-full"
-              placeholder="Choose scope"
-            />
-          </UFormField>
-          <UFormField label="Month" required>
-            <UInput v-model="form.period_month" type="month" class="w-full" />
-          </UFormField>
-          <UFormField label="Cash in hand">
-            <UInput
-              v-model="form.cash_in_hand"
-              type="number"
-              min="0"
-              step="0.01"
-              class="w-full"
-            />
-          </UFormField>
-        </div>
-
-        <div class="mt-4 grid gap-3 sm:grid-cols-3">
-          <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
-            <p class="text-xs uppercase tracking-wide text-gray-500">Bank total</p>
-            <p class="font-semibold">{{ formatNaira(formBankTotal) }}</p>
-          </div>
-          <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
-            <p class="text-xs uppercase tracking-wide text-gray-500">Cash total</p>
-            <p class="font-semibold">{{ formatNaira(formCashTotal) }}</p>
-          </div>
-          <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
-            <p class="text-xs uppercase tracking-wide text-gray-500">Statement total</p>
-            <p class="font-semibold">{{ formatNaira(formBankTotal + formCashTotal) }}</p>
-          </div>
-        </div>
-
-        <div class="mt-4 grid gap-3 lg:grid-cols-2">
-          <UCard v-for="group in groupedAccounts" :key="group.section">
-            <template #header>
-              <h3 class="text-sm font-semibold">{{ group.label }}</h3>
-            </template>
-            <div
-              v-if="
-                group.section === 'remittance' &&
-                form.scope_type === 'branch' &&
-                formulaPreview
-              "
-              class="mb-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600 dark:bg-gray-900/60 dark:text-gray-300"
-            >
-              <p class="font-medium">
-                2026 formula ratio on monthly Tithes &amp; Offering ({{
-                  formatNaira(formulaPreview.income)
-                }})
-              </p>
-              <p class="mt-1">
-                <template v-if="formulaPreview.band === 'none'">
-                  Below the Missionary Funds threshold — no MF remittance line.
-                </template>
-                <template v-else>
-                  Missionary Funds at {{ (formulaPreview.rate * 100).toFixed(2) }}% =
-                  {{ formatNaira(formulaPreview.mf ?? 0) }}
-                  ({{ formulaPreview.band }} band).
-                </template>
-                Area projects retained {{ formatNaira(formulaPreview.area_retained) }} ·
-                Savings retained {{ formatNaira(formulaPreview.savings_retained) }}.
-              </p>
-              <UButton
-                class="mt-2"
-                size="xs"
-                color="neutral"
-                variant="outline"
-                label="Apply 2026 formula to MF remittance lines"
-                @click="applyFormulaRemittances"
-              />
-            </div>
-            <p
-              v-else-if="group.section === 'remittance' && form.scope_type === 'area'"
-              class="mb-3 text-xs text-gray-500"
-            >
-              Area remittance lines are recorded from branch transfers; the 2026 formula
-              ratio auto-fills branch statement MF remittances.
+    <UCard v-if="selected">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-semibold">
+              {{ selected.scope_name }} · {{ monthLabel(selected.period_month) }}
+            </h2>
+            <p class="text-xs text-gray-500">
+              {{
+                selected.is_consolidated ? 'Consolidated summary' : selected.scope_type
+              }}
+              · formula {{ selected.formula_version }}
             </p>
-            <div class="overflow-x-auto">
-              <table class="min-w-full text-left text-sm">
-                <thead>
-                  <tr class="text-xs uppercase tracking-wide text-gray-500">
-                    <th class="px-1 py-1 font-medium">Account</th>
-                    <th class="px-1 py-1 font-medium">Bank</th>
-                    <th class="px-1 py-1 font-medium">Cash</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="account in group.accounts" :key="account.id">
-                    <td class="px-1 py-1">
-                      <span class="font-medium">{{ account.name }}</span>
-                      <span class="block text-xs text-gray-500">
-                        {{ account.sage_code || account.qb_code || '' }}
-                      </span>
-                    </td>
-                    <td class="px-1 py-1">
-                      <UInput
-                        v-model="form.lines[account.id].bank"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        size="xs"
-                        class="w-28"
-                        :aria-label="`${account.name} bank`"
-                      />
-                    </td>
-                    <td class="px-1 py-1">
-                      <UInput
-                        v-model="form.lines[account.id].cash"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        size="xs"
-                        class="w-28"
-                        :aria-label="`${account.name} cash`"
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </UCard>
-        </div>
-
-        <div class="mt-4">
-          <div class="mb-2 flex items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold">Bank accounts</h3>
+          </div>
+          <div class="flex flex-wrap items-end gap-2">
+            <label
+              v-if="selected.scope_type === 'branch' && !selected.is_consolidated"
+              class="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+            >
+              <input
+                type="checkbox"
+                class="size-4 accent-primary-600"
+                :checked="selected.branch_settings.pays_intervention"
+                :disabled="savingIntervention"
+                @change="toggleIntervention(selected)"
+              />
+              Branch pays intervention funds (10% monthly)
+            </label>
             <UButton
-              size="xs"
+              size="sm"
+              color="neutral"
               variant="outline"
-              icon="i-lucide-plus"
-              label="Add bank account"
-              @click="addBankAccount"
+              :to="{ path: '/finance', query: { tab: 'expenses' } }"
+              label="Expenses &amp; cash controls"
             />
           </div>
-          <p v-if="form.bank_accounts.length === 0" class="text-xs text-gray-500">
-            Add the bank accounts and balances for the reconciliation.
-          </p>
-          <div
-            v-for="(account, index) in form.bank_accounts"
-            :key="index"
-            class="mb-2 grid gap-2 sm:grid-cols-4"
-          >
-            <UFormField label="Account name">
-              <UInput v-model="account.name" class="w-full" />
-            </UFormField>
-            <UFormField label="Bank">
-              <UInput v-model="account.bank" class="w-full" />
-            </UFormField>
-            <UFormField label="Account number">
-              <UInput v-model="account.account_number" class="w-full" />
-            </UFormField>
-            <UFormField label="Balance">
-              <UInput
-                v-model="account.balance"
-                type="number"
-                min="0"
-                step="0.01"
-                class="w-full"
-              />
-            </UFormField>
-            <div>
-              <UButton
-                size="xs"
-                color="error"
-                variant="ghost"
-                icon="i-lucide-trash-2"
-                label="Remove"
-                @click="removeBankAccount(index)"
-              />
-            </div>
-          </div>
         </div>
+      </template>
 
-        <UFormField label="Notes" class="mt-3">
-          <UInput v-model="form.notes" class="w-full" />
-        </UFormField>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            label="Cancel"
-            @click="showForm = false"
-          />
-          <UButton label="Save statement" :loading="saving" @click="save" />
+      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+          <p class="text-xs uppercase tracking-wide text-gray-500">
+            Tithes &amp; Offering (month)
+          </p>
+          <p class="font-semibold">{{ formatNaira(selected.tithes_offerings.total) }}</p>
+          <p class="text-xs text-gray-500">
+            Bank {{ formatNaira(selected.tithes_offerings.bank) }} · Cash
+            {{ formatNaira(selected.tithes_offerings.cash) }}
+          </p>
         </div>
-      </template>
-    </UModal>
+        <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+          <p class="text-xs uppercase tracking-wide text-gray-500">WECA 2026 formula</p>
+          <p class="font-semibold">
+            MF: {{ selected.mf === null ? 'Below band' : formatNaira(selected.mf) }}
+          </p>
+          <p class="text-xs text-gray-500">
+            Intervention {{ formatNaira(selected.intervention_due) }} · Area retained
+            {{ formatNaira(selected.area_retained) }} · Savings
+            {{ formatNaira(selected.savings_retained) }}
+          </p>
+        </div>
+        <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+          <p class="text-xs uppercase tracking-wide text-gray-500">Closing balance</p>
+          <p class="font-semibold">{{ formatNaira(selected.totals.closing_total) }}</p>
+          <p class="text-xs text-gray-500">
+            Bank {{ formatNaira(selected.totals.closing_bank) }} · Cash
+            {{ formatNaira(selected.totals.closing_cash) }}
+          </p>
+        </div>
+        <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+          <p class="text-xs uppercase tracking-wide text-gray-500">
+            Attendance (devotional)
+          </p>
+          <p class="font-semibold">{{ selected.attendance.total }}</p>
+          <p class="text-xs text-gray-500">
+            {{ selected.attendance.weeks_present }}/{{
+              selected.attendance.expected_weeks
+            }}
+            weeks present
+          </p>
+          <p
+            v-if="selected.attendance.missing_dates.length"
+            class="mt-1 text-xs text-amber-700"
+          >
+            Missing: {{ selected.attendance.missing_dates.join(', ') }}
+          </p>
+        </div>
+      </div>
+
+      <div class="mt-4 grid gap-3 lg:grid-cols-2">
+        <UCard v-for="group in detailSections" :key="group.section">
+          <template #header>
+            <h3 class="text-sm font-semibold">{{ group.label }}</h3>
+          </template>
+          <div class="overflow-x-auto">
+            <table class="min-w-full text-left text-xs">
+              <thead>
+                <tr class="uppercase tracking-wide text-gray-500">
+                  <th class="px-1 py-1 font-medium">Code / Description</th>
+                  <th class="px-1 py-1 text-right font-medium">Bank</th>
+                  <th class="px-1 py-1 text-right font-medium">Cash</th>
+                  <th class="px-1 py-1 text-right font-medium">Total</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr
+                  v-for="line in group.lines"
+                  :key="`${line.account_id ?? line.name}-${line.name}`"
+                >
+                  <td class="px-1 py-1">
+                    <span class="font-medium">{{ line.name }}</span>
+                    <span class="block text-gray-500">
+                      {{ [line.sage_code, line.qb_code].filter(Boolean).join(' / ') }}
+                    </span>
+                  </td>
+                  <td class="px-1 py-1 text-right">{{ formatSignedNaira(line.bank) }}</td>
+                  <td class="px-1 py-1 text-right">{{ formatSignedNaira(line.cash) }}</td>
+                  <td class="px-1 py-1 text-right font-medium">
+                    {{ formatNaira(line.total) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </UCard>
+      </div>
+    </UCard>
   </div>
 </template>

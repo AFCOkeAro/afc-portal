@@ -12,7 +12,8 @@ import { directusFetch } from './directus'
  * dashboard tiles and the member account's scoped portal API access.
  */
 
-export type PositionScopeKind = 'youth' | 'department' | 'group'
+export type PositionScopeKind =
+  'youth' | 'department' | 'group' | 'outreach' | 'treasurer'
 
 export interface PositionModuleDef {
   key: string
@@ -408,6 +409,193 @@ export const DEPARTMENT_POSITION_MODULES: PositionModuleDef[] = [
   },
 ]
 
+const outreachModule = (
+  key: string,
+  label: string,
+  description: string,
+  icon: string,
+  grants: PositionModuleDef['grants'],
+): PositionModuleDef => ({ key, label, description, icon, grants })
+
+export const OUTREACH_POSITION_MODULES: PositionModuleDef[] = [
+  outreachModule(
+    'outreach_dashboard',
+    'Outreach & AVS Dashboard',
+    'Outreach and AVS overview, counts and branch comparison',
+    'i-lucide-layout-dashboard',
+    [
+      g('outreach_locations', 'read'),
+      g('outreach_location_secretaries', 'read'),
+      g('branches', 'read'),
+      g('people', 'read'),
+    ],
+  ),
+  outreachModule(
+    'outreach_locations',
+    'Outreach List',
+    'Mission fields and visited locations register',
+    'i-lucide-list-plus',
+    [
+      g('outreach_locations', 'read'),
+      g('outreach_locations', 'create'),
+      g('outreach_locations', 'update'),
+      g('outreach_locations', 'delete'),
+      g('branches', 'read'),
+      g('people', 'read'),
+    ],
+  ),
+  outreachModule(
+    'outreach_secretaries',
+    'Secretaries',
+    'AVS secretary assignments and visited schools',
+    'i-lucide-clipboard-list',
+    [
+      g('outreach_locations', 'read'),
+      g('outreach_location_secretaries', 'read'),
+      g('outreach_location_secretaries', 'create'),
+      g('outreach_location_secretaries', 'delete'),
+      g('people', 'read'),
+    ],
+  ),
+  outreachModule(
+    'outreach_quarterly',
+    'Quarterly Report',
+    'AVS quarterly report, metrics and CSV export',
+    'i-lucide-file-text',
+    [
+      g('outreach_locations', 'read'),
+      g('outreach_location_secretaries', 'read'),
+      g('branches', 'read'),
+      g('people', 'read'),
+    ],
+  ),
+]
+
+export const OUTREACH_ROLE_CATALOG: PositionRoleDef[] = [
+  {
+    key: 'area_coordinator',
+    label: 'Area Coordinator',
+    description: 'Area Outreach & AVS coordinator',
+  },
+  {
+    key: 'zone_strategy_planning',
+    label: 'Zone Strategy & Planning',
+    description: 'Zone strategy and planning officer',
+  },
+  {
+    key: 'zone_secretariat_services',
+    label: 'Zone Secretariat & Services',
+    description: 'Zone secretariat and services officer',
+  },
+  {
+    key: 'branch_leader',
+    label: 'Branch Leader',
+    description: 'Branch leader overseeing outreach and AVS',
+  },
+]
+
+const treasurerModule = (
+  key: string,
+  label: string,
+  description: string,
+  icon: string,
+  grants: PositionModuleDef['grants'],
+): PositionModuleDef => ({ key, label, description, icon, grants })
+
+export const TREASURER_POSITION_MODULES: PositionModuleDef[] = [
+  treasurerModule(
+    'finance_dashboard',
+    'Finance Dashboard',
+    'Finance overview and current WECA formula',
+    'i-lucide-layout-dashboard',
+    [g('branch_financial_records', 'read')],
+  ),
+  treasurerModule(
+    'finance_weekly',
+    'Weekly Remittances',
+    'Capture weekly bank/cash Tithes & Offering, other inflows and submission chart',
+    'i-lucide-calendar-days',
+    [
+      g('branch_financial_records', 'read'),
+      g('branch_financial_records', 'create'),
+      g('branch_financial_records', 'update'),
+    ],
+  ),
+  treasurerModule(
+    'finance_summary',
+    'Monthly Financial Summary',
+    'Automatic monthly summary, attendance flags and XLSX downloads',
+    'i-lucide-file-text',
+    [g('branch_financial_records', 'read')],
+  ),
+  treasurerModule(
+    'finance_expenses',
+    'Expenses & Cash Controls',
+    'Expenses by chart code, bank withdrawals, cash lodgements and limits',
+    'i-lucide-receipt',
+    [
+      g('branch_financial_records', 'read'),
+      g('branch_financial_records', 'create'),
+      g('branch_financial_records', 'update'),
+      g('branch_financial_records', 'delete'),
+    ],
+  ),
+  treasurerModule(
+    'finance_budgets',
+    'Budgets & Variance',
+    'Branch/area budgets, actuals, forecast and variance analysis',
+    'i-lucide-target',
+    [
+      g('branch_financial_records', 'read'),
+      g('branch_financial_records', 'create'),
+      g('branch_financial_records', 'update'),
+    ],
+  ),
+  treasurerModule(
+    'finance_chart',
+    'Chart of Accounts',
+    'Workbook finance chart of accounts and codes',
+    'i-lucide-list-tree',
+    [
+      g('finance_account_codes', 'read'),
+      g('finance_account_codes', 'create'),
+      g('finance_account_codes', 'update'),
+    ],
+  ),
+  treasurerModule(
+    'finance_late_approval',
+    'Late Week Approval',
+    'Approve or reject delayed past-week remittances after week end',
+    'i-lucide-shield-check',
+    [g('branch_financial_records', 'read'), g('branch_financial_records', 'update')],
+  ),
+  treasurerModule(
+    'finance_intervention',
+    'Intervention Branch Setting',
+    'Toggle whether a branch pays intervention funds monthly',
+    'i-lucide-percent',
+    [g('branch_financial_records', 'read'), g('branch_financial_records', 'update')],
+  ),
+]
+
+export const TREASURER_ROLE_CATALOG: PositionRoleDef[] = [
+  {
+    key: 'branch_treasurer',
+    label: 'Branch Treasurer',
+    description: 'Branch treasurer / financial secretary',
+  },
+  {
+    key: 'zone_treasurer',
+    label: 'Zone Treasurer',
+    description: 'Zone treasurer reviewing branch remittances and approvals',
+  },
+  {
+    key: 'area_treasurer',
+    label: 'Area Treasurer',
+    description: 'Area treasurer with area-wide finance and allowance access',
+  },
+]
+
 export const POSITION_ROLE_CATALOG: Record<PositionScopeKind, PositionRoleDef[]> = {
   youth: [
     {
@@ -441,6 +629,8 @@ export const POSITION_ROLE_CATALOG: Record<PositionScopeKind, PositionRoleDef[]>
       description: 'Group member / custom role fallback',
     },
   ],
+  outreach: OUTREACH_ROLE_CATALOG,
+  treasurer: TREASURER_ROLE_CATALOG,
 }
 
 const YOUTH_ALL_KEYS = YOUTH_POSITION_MODULES.map((module) => module.key)
@@ -461,12 +651,17 @@ export const POSITION_DEFAULT_MODULES: Record<
   youth: emptyRoleModules('youth'),
   department: emptyRoleModules('department'),
   group: emptyRoleModules('group'),
+  outreach: emptyRoleModules('outreach'),
+  treasurer: emptyRoleModules('treasurer'),
 }
 
 export function positionModulesFor(
   kind: PositionScopeKind,
 ): readonly PositionModuleDef[] {
-  return kind === 'youth' ? YOUTH_POSITION_MODULES : DEPARTMENT_POSITION_MODULES
+  if (kind === 'youth') return YOUTH_POSITION_MODULES
+  if (kind === 'outreach') return OUTREACH_POSITION_MODULES
+  if (kind === 'treasurer') return TREASURER_POSITION_MODULES
+  return DEPARTMENT_POSITION_MODULES
 }
 
 export function isValidPositionModule(
@@ -494,6 +689,18 @@ function cloneDefaults(): PositionModuleConfig {
     ),
     group: Object.fromEntries(
       Object.entries(POSITION_DEFAULT_MODULES.group).map(([key, list]) => [
+        key,
+        [...list],
+      ]),
+    ),
+    outreach: Object.fromEntries(
+      Object.entries(POSITION_DEFAULT_MODULES.outreach).map(([key, list]) => [
+        key,
+        [...list],
+      ]),
+    ),
+    treasurer: Object.fromEntries(
+      Object.entries(POSITION_DEFAULT_MODULES.treasurer).map(([key, list]) => [
         key,
         [...list],
       ]),
@@ -537,7 +744,8 @@ export async function loadPositionModuleConfig(
     }))
     for (const row of rows.data ?? []) {
       const kind = String(row.scope_kind ?? '') as PositionScopeKind
-      if (!['youth', 'department', 'group'].includes(kind)) continue
+      if (!['youth', 'department', 'group', 'outreach', 'treasurer'].includes(kind))
+        continue
       const roleKey = String(row.role_key ?? '').trim()
       if (!roleKey) continue
       const modules = Array.isArray(row.modules)
@@ -578,6 +786,8 @@ export async function loadCustomPositionRoles(
     youth: [],
     department: [],
     group: [],
+    outreach: [],
+    treasurer: [],
   }
   if (!token) return empty
   const rows = await directusFetch<{ data: CustomPositionRoleRow[] }>(
@@ -595,7 +805,8 @@ export async function loadCustomPositionRoles(
   ).catch(() => ({ data: [] as CustomPositionRoleRow[] }))
   for (const row of rows.data ?? []) {
     const scopeKind = String(row.scope_kind ?? '') as PositionScopeKind
-    if (!['youth', 'department', 'group'].includes(scopeKind)) continue
+    if (!['youth', 'department', 'group', 'outreach', 'treasurer'].includes(scopeKind))
+      continue
     const key = String(row.role_key ?? '').trim()
     if (!key) continue
     empty[scopeKind].push({
@@ -617,6 +828,8 @@ export async function loadPositionRoleCatalog(
     youth: [...POSITION_ROLE_CATALOG.youth, ...custom.youth],
     department: [...POSITION_ROLE_CATALOG.department, ...custom.department],
     group: [...POSITION_ROLE_CATALOG.group, ...custom.group],
+    outreach: [...POSITION_ROLE_CATALOG.outreach, ...custom.outreach],
+    treasurer: [...POSITION_ROLE_CATALOG.treasurer, ...custom.treasurer],
   }
 }
 
@@ -628,10 +841,10 @@ export async function createCustomPositionRole(
   description: string | null,
   createdBy: string | null,
 ): Promise<PositionRoleDef> {
-  if (!['youth', 'department', 'group'].includes(kind)) {
+  if (!['youth', 'department', 'group', 'outreach', 'treasurer'].includes(kind)) {
     throw createError({
       statusCode: 400,
-      statusMessage: 'Choose youth, department or group scope',
+      statusMessage: 'Choose a valid role module scope',
       data: { code: 'validation_error', fields: { scope_kind: 'Invalid scope' } },
     })
   }
@@ -722,6 +935,12 @@ export interface PositionalAccess {
   youthRoleLabels: string[]
   youthAreaLeader: boolean
   youthModules: string[]
+  outreachRoles: string[]
+  outreachRoleLabels: string[]
+  outreachModules: string[]
+  treasurerRoles: string[]
+  treasurerRoleLabels: string[]
+  treasurerModules: string[]
   departments: PositionalDepartmentAssignment[]
   grants: Grant[]
 }
@@ -731,6 +950,12 @@ const EMPTY_ACCESS: PositionalAccess = {
   youthRoleLabels: [],
   youthAreaLeader: false,
   youthModules: [],
+  outreachRoles: [],
+  outreachRoleLabels: [],
+  outreachModules: [],
+  treasurerRoles: [],
+  treasurerRoleLabels: [],
+  treasurerModules: [],
   departments: [],
   grants: [],
 }
@@ -811,7 +1036,16 @@ export async function resolvePositionalAccess(
     loadPositionModuleConfig(event, token),
     loadPositionRoleCatalog(event, token),
   ])
-  const [officersRes, pocsRes, linksRes, ledDeptRes, areaRes] = await Promise.all([
+  const [
+    officersRes,
+    pocsRes,
+    linksRes,
+    ledDeptRes,
+    areaRes,
+    personRes,
+    appointmentsRes,
+    positionsRes,
+  ] = await Promise.all([
     directusFetch<{ data: YouthOfficerRow[] }>(event, '/items/youth_officers', {
       accessToken: token,
       query: {
@@ -856,6 +1090,34 @@ export async function resolvePositionalAccess(
         limit: 5,
       },
     }).catch(() => ({ data: [] as Array<{ id: string }> })),
+    directusFetch<{ data: { worker_roles?: unknown } | null }>(
+      event,
+      `/items/people/${person}`,
+      {
+        accessToken: token,
+        query: { fields: 'worker_roles' },
+      },
+    ).catch(() => ({ data: null })),
+    directusFetch<{
+      data: Array<{ position?: string | null; scope_type?: string | null }>
+    }>(event, '/items/leadership_appointments', {
+      accessToken: token,
+      query: {
+        filter: { person: { _eq: person }, status: { _eq: 'current' } },
+        fields: 'position,scope_type',
+        limit: 30,
+      },
+    }).catch(() => ({
+      data: [] as Array<{ position?: string | null; scope_type?: string | null }>,
+    })),
+    directusFetch<{
+      data: Array<{ id: string; key?: string | null; name?: string | null }>
+    }>(event, '/items/leadership_positions', {
+      accessToken: token,
+      query: { fields: 'id,key,name', limit: -1 },
+    }).catch(() => ({
+      data: [] as Array<{ id: string; key?: string | null; name?: string | null }>,
+    })),
   ])
   const linkDeptIds = [
     ...new Set(
@@ -911,6 +1173,81 @@ export async function resolvePositionalAccess(
         ),
       ]
 
+  // Outreach & AVS roles come from church profile worker role labels.
+  const workerRolesRaw = personRes.data?.worker_roles
+  const workerRoles = Array.isArray(workerRolesRaw)
+    ? workerRolesRaw.map((role) => String(role ?? '').toLowerCase())
+    : []
+  const outreachRoleSet = new Set<string>()
+  for (const role of workerRoles) {
+    if (role.includes('area coordinator') || role.includes('area co-ordinator'))
+      outreachRoleSet.add('area_coordinator')
+    if (role.includes('strategy') && (role.includes('planning') || role.includes('plan')))
+      outreachRoleSet.add('zone_strategy_planning')
+    if (role.includes('secretariat') && role.includes('services'))
+      outreachRoleSet.add('zone_secretariat_services')
+    if (role.includes('branch leader')) outreachRoleSet.add('branch_leader')
+  }
+  const outreachRoles = [...outreachRoleSet].filter((roleKey) =>
+    roleCatalog.outreach.some((role) => role.key === roleKey),
+  )
+  const outreachRoleLabels = roleCatalog.outreach
+    .filter((role) => outreachRoles.includes(role.key))
+    .map((role) => role.label)
+  const outreachModules = [
+    ...new Set(
+      outreachRoles.flatMap((roleKey) =>
+        (config.outreach[roleKey] ?? []).filter((moduleKey) =>
+          isValidPositionModule('outreach', moduleKey),
+        ),
+      ),
+    ),
+  ]
+
+  // Treasurer roles come from current church-profile leadership appointments
+  // (position key "treasurer") at branch, zone or area scope.
+  const positionByKey = new Map<string, string>()
+  for (const position of positionsRes.data ?? []) {
+    const key = String(position.key ?? '')
+      .trim()
+      .toLowerCase()
+    if (key) positionByKey.set(String(position.id), key)
+  }
+  const treasurerRoleSet = new Set<string>()
+  for (const appointment of appointmentsRes.data ?? []) {
+    const key = positionByKey.get(String(appointment.position ?? '')) ?? ''
+    const scopeType = String(appointment.scope_type ?? '')
+      .trim()
+      .toLowerCase()
+    if (key === 'treasurer' || key.includes('treasurer')) {
+      if (scopeType === 'area') treasurerRoleSet.add('area_treasurer')
+      else if (scopeType === 'zone') treasurerRoleSet.add('zone_treasurer')
+      else treasurerRoleSet.add('branch_treasurer')
+    }
+  }
+  for (const role of workerRoles) {
+    if (!role.includes('treasurer')) continue
+    if (role.includes('area')) treasurerRoleSet.add('area_treasurer')
+    else if (role.includes('zone') || role.includes('zonal'))
+      treasurerRoleSet.add('zone_treasurer')
+    else if (role.includes('branch')) treasurerRoleSet.add('branch_treasurer')
+  }
+  const treasurerRoles = [...treasurerRoleSet].filter((roleKey) =>
+    roleCatalog.treasurer.some((role) => role.key === roleKey),
+  )
+  const treasurerRoleLabels = roleCatalog.treasurer
+    .filter((role) => treasurerRoles.includes(role.key))
+    .map((role) => role.label)
+  const treasurerModules = [
+    ...new Set(
+      treasurerRoles.flatMap((roleKey) =>
+        (config.treasurer[roleKey] ?? []).filter((moduleKey) =>
+          isValidPositionModule('treasurer', moduleKey),
+        ),
+      ),
+    ),
+  ]
+
   // Department/group assignments: active junction role wins; a department
   // leader_person pointer without a junction row still gets Leader modules.
   const roleByDept = new Map<string, string>()
@@ -954,6 +1291,8 @@ export async function resolvePositionalAccess(
 
   const grants = [
     ...collectGrants(YOUTH_POSITION_MODULES, youthModules),
+    ...collectGrants(OUTREACH_POSITION_MODULES, outreachModules),
+    ...collectGrants(TREASURER_POSITION_MODULES, treasurerModules),
     ...collectGrants(
       DEPARTMENT_POSITION_MODULES,
       departments.flatMap((entry) => entry.modules),
@@ -967,6 +1306,12 @@ export async function resolvePositionalAccess(
     youthRoleLabels,
     youthAreaLeader,
     youthModules,
+    outreachRoles,
+    outreachRoleLabels,
+    outreachModules,
+    treasurerRoles,
+    treasurerRoleLabels,
+    treasurerModules,
     departments,
     grants: [...deduped.values()],
   }

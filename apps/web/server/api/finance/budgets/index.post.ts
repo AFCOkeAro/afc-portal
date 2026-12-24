@@ -31,10 +31,14 @@ export default defineEventHandler(async (event) => {
   const visibleZones = await scopeZoneIds(event, scope)
   assertBudgetScopeTarget(scope, form.scope_type, form.scope_id, visibleZones)
   const accounts = await loadActiveFinanceAccounts(event, scope)
-  const accountIds = new Set(accounts.map((row) => String(row.id)))
+  const accountById = new Map(accounts.map((row) => [String(row.id), row]))
   const seenAccounts = new Set<string>()
   for (const line of form.lines) {
-    if (!accountIds.has(line.account)) {
+    const account = accountById.get(line.account)
+    const levelOk =
+      account &&
+      (account.scope_level === form.scope_type || account.scope_level === 'both')
+    if (!account || !levelOk) {
       throw createError({
         statusCode: 400,
         statusMessage: 'One of the budget account lines is not in the active chart',

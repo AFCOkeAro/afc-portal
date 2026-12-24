@@ -26,10 +26,10 @@ BEGIN
   SELECT count(*) INTO v_branch_accounts FROM finance_accounts WHERE scope_level = 'branch';
   SELECT count(*) INTO v_area_accounts FROM finance_accounts WHERE scope_level = 'area';
   PERFORM test_support.assert_true(
-    v_account_count = 158,
-    'finance_real', 'workbook chart seeds all 158 account lines');
+    v_account_count = 160,
+    'finance_real', 'workbook chart seeds all 160 account lines (incl. 0281 branch transfer rows)');
   PERFORM test_support.assert_true(
-    v_branch_accounts = 74 AND v_area_accounts = 84,
+    v_branch_accounts = 76 AND v_area_accounts = 84,
     'finance_real', 'chart carries branch + area workbook lines');
 
   PERFORM test_support.assert_true(
@@ -209,6 +209,13 @@ END $$;
 DELETE FROM finance_monthly_statements;
 DELETE FROM finance_weekly_remittances;
 DELETE FROM finance_budgets;
+-- 0281 depends on finance_accounts and seeds two transfer accounts; peel it
+-- back before testing the 0275 rollback.
+\i services/directus/schema/migrations/rollback/20261224_0281_finance_v2.down.sql
+DELETE FROM finance_accounts
+ WHERE scope_level = 'branch'
+   AND sage_code IN ('630012-00', '620001-BR')
+   AND name IN ('Bank withdrawal', 'Cash Lodgements');
 
 \i services/directus/schema/migrations/rollback/20261223_0275_finance_real_module.down.sql
 
@@ -228,3 +235,5 @@ BEGIN
 END $$;
 
 \i services/directus/schema/migrations/20261223_0275_finance_real_module.sql
+
+\i services/directus/schema/migrations/20261224_0281_finance_v2.sql

@@ -69,3 +69,62 @@ read/written through the server token only after those route checks.
 Rollback scripts guard operational data and restore the previous schema.
 Production carries the chart and formula setup; staging carries demo finance
 and allowance rows for module testing.
+
+## Finance v2 (batch 86, migration 0281)
+
+### Automatic monthly financial summary
+
+The manual monthly statement form is retired from the monthly view. **Monthly financial summary**
+now builds each branch/area month automatically from:
+
+- weekly remittance weeks 1–5: `bank_amount + cash_amount` sums monthly Tithes & Offering (`801001-BR / 5011001`);
+- other cash inflows (`finance_inflows`) chosen from active branch/area income chart codes;
+- expenses (`finance_expenses`) on the Expenses tab grouped by month and chart code;
+- bank withdrawals and cash lodgements (`finance_transfers`) moving funds between bank and cash;
+- the current `weca-2026-01` formula row for Missionary Funds and retained area/savings;
+- the branch intervention setting for the workbook 10% intervention rate (`rules.intervention_rate`), seeded for Olomowewe only;
+- monthly devotional attendance summed from `attendance_sessions` (`session_type = 'devotional'`).
+
+Zone summaries are consolidated sums of their branch summaries (branch template). Area summaries use the
+area template/accounts plus branch remittances received. Downloads produce a template-matched XLSX:
+branch and zone use the branch workbook layout, area uses the area workbook layout, and zone/area files
+include the consolidated sheet plus each branch's own sheet. Multiple selected months export as separate
+month sheets.
+
+### Weekly capture controls
+
+- Week date defaults to the Sunday of the recorded week; future dates are blocked.
+- A week whose end (Saturday) has passed is delayed past-week lodging and needs zone/area approval before
+  it can be confirmed. Pending weeks show an approval badge and approve/reject actions.
+- A **No-entry week** marks a week with no Tithes & Offering; it still reports in weekly checks.
+- **Other cash inflows** use a dropdown of active income chart codes (excluding Tithes & Offering) with
+  bank and cash amounts; they sum into the monthly statement and summary.
+- Add Payment moved from the weekly form to the **Expenses & cash controls** tab as expense capture using
+  expense chart codes grouped monthly.
+- The weekly submission chart shows every visible branch by week with confirmed/submitted/draft/missing/
+  pending-approval/no-entry states and a pending-branches count for zonal/area treasurers.
+
+### Cash/bank controls
+
+- Cash expenses cannot exceed available cash (record a bank withdrawal first).
+- Bank expenses cannot exceed available bank funds; no bank funds blocks bank expenses.
+- Bank withdrawal moves bank to cash; cash lodgement moves cash to bank; both respect available funds.
+- Controls use cumulative captured funds up to the expense/transfer date for the branch or area.
+
+### Budgets, forecasting and attendance
+
+- Budgets remain branch-captured and area-captured; zone budgets auto-sum branch budgets.
+- Actuals now read automatic finance records (weekly Tithes, inflows, expenses), not manual statements.
+- Budget review shows forecast/annualized projection and variance, with quick past-year selection.
+- Future-date blocking applies to attendance sheets, single attendance sessions and attendance capture.
+- Attendance sheet dates remain Sunday-anchored for Sunday services as before.
+
+### Roles and other fixes
+
+- Admin → Role modules adds **Outreach & AVS roles** (Area Coordinator, Zone Strategy & Planning,
+  Zone Secretariat & Services, Branch Leader) and **Treasurer roles** (Branch/Zone/Area Treasurer).
+  Treasurer role grants follow current `leadership_appointments` for position key `treasurer` at
+  branch/zone/area scope; outreach grants follow church profile worker role labels.
+- Role profiles add branch/zone/area treasurer templates aligned with the church profile.
+- Outreach List locations API now returns linked secretaries, and the AVS page loads them so the schools
+  list shows secretary assignments immediately (same data as the Secretaries tab).

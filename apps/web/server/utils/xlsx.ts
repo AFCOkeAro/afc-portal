@@ -31,10 +31,23 @@ export interface XlsxValidation {
   prompt?: string
 }
 
+export type XlsxCellValue =
+  | string
+  | number
+  | null
+  | undefined
+  | {
+      value?: string | number | null
+      formula?: string
+      bold?: boolean
+    }
+
 export interface XlsxSheet {
   name: string
-  header: string[]
+  header?: string[]
   rows?: string[][]
+  /** Full sheet matrix (row 1 first) used by finance workbook exports. */
+  matrix?: XlsxCellValue[][]
   hidden?: boolean
   validations?: XlsxValidation[]
   /** 1-based column indexes rendered with the date format. */
@@ -202,26 +215,74 @@ export function unzip(buffer: Buffer): Map<string, Buffer> {
 
 function sheetXml(sheet: XlsxSheet): string {
   const rows: string[] = []
-  rows.push(
-    `<row r="1">${sheet.header
-      .map((value, index) => {
-        const style = sheet.requiredColumns?.includes(index + 1) ? ' s="1"' : ''
-        return `<c r="${columnLetter(index + 1)}1" t="inlineStr"${style}><is><t>${xmlEscape(value)}</t></is></c>`
-      })
-      .join('')}</row>`,
-  )
-  ;(sheet.rows ?? []).forEach((row, rowIndex) => {
-    const number = rowIndex + 2
-    const cells = sheet.header
-      .map((_, index) => {
-        const value = row[index] ?? ''
-        if (value === '') return ''
-        const dateStyle = sheet.dateColumns?.includes(index + 1) ? ' s="2"' : ''
-        return `<c r="${columnLetter(index + 1)}${number}" t="inlineStr"${dateStyle}><is><t>${xmlEscape(value)}</t></is></c>`
-      })
-      .join('')
-    rows.push(`<row r="${number}">${cells}</row>`)
-  })
+  let maxColumns = 1
+  const cellXml = (
+    rowNumber: number,
+    columnNumber: number,
+    raw: XlsxCellValue,
+    defaultBold = false,
+  ): string => {
+    if (raw === null || raw === undefined || raw === '') return ''
+    let value: string | number | null | undefined = raw as string | number
+    let formula: string | undefined
+    let bold = defaultBold
+    if (typeof raw === 'object') {
+      value = raw.value
+      formula = raw.formula
+      bold = raw.bold === true
+    }
+    const ref = `${columnLetter(columnNumber)}${rowNumber}`
+    if (formula) {
+      const style = bold ? ' s="3"' : ''
+      const cached =
+        typeof value === 'number' && Number.isFinite(value)
+          ? `<v>${value}</v>`
+          : typeof value === 'string' && value !== ''
+            ? `<v>${xmlEscape(value)}</v>`
+            : ''
+      return `<c r="${ref}"${style}><f>${xmlEscape(formula)}</f>${cached}</c>`
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return `<c r="${ref}"${bold ? ' s="3"' : ''}><v>${value}</v></c>`
+    }
+    const text = String(value ?? '')
+    if (text === '') return ''
+    const style = bold ? ' s="3"' : defaultBold ? ' s="1"' : ''
+    return `<c r="${ref}" t="inlineStr"${style}><is><t>${xmlEscape(text)}</t></is></c>`
+  }
+
+  if (Array.isArray(sheet.matrix)) {
+    for (const row of sheet.matrix) maxColumns = Math.max(maxColumns, row.length)
+    sheet.matrix.forEach((row, rowIndex) => {
+      const number = rowIndex + 1
+      const cells = row.map((cell, index) => cellXml(number, index + 1, cell)).join('')
+      if (cells !== '') rows.push(`<row r="${number}">${cells}</row>`)
+      else rows.push(`<row r="${number}"/>`)
+    })
+  } else {
+    const header = sheet.header ?? []
+    maxColumns = Math.max(maxColumns, header.length)
+    rows.push(
+      `<row r="1">${header
+        .map((value, index) => {
+          const style = sheet.requiredColumns?.includes(index + 1) ? ' s="1"' : ''
+          return `<c r="${columnLetter(index + 1)}1" t="inlineStr"${style}><is><t>${xmlEscape(value)}</t></is></c>`
+        })
+        .join('')}</row>`,
+    )
+    ;(sheet.rows ?? []).forEach((row, rowIndex) => {
+      const number = rowIndex + 2
+      const cells = header
+        .map((_, index) => {
+          const value = row[index] ?? ''
+          if (value === '') return ''
+          const dateStyle = sheet.dateColumns?.includes(index + 1) ? ' s="2"' : ''
+          return `<c r="${columnLetter(index + 1)}${number}" t="inlineStr"${dateStyle}><is><t>${xmlEscape(value)}</t></is></c>`
+        })
+        .join('')
+      rows.push(`<row r="${number}">${cells}</row>`)
+    })
+  }
   const columnIndexes = new Set<number>()
   for (const key of Object.keys(sheet.widths ?? {})) columnIndexes.add(Number(key))
   for (const index of sheet.dateColumns ?? []) columnIndexes.add(index)
@@ -245,8 +306,9 @@ function sheetXml(sheet: XlsxSheet): string {
           )
           .join('')}</dataValidations>`
       : ''
+  const rowCount = Math.max(1, rows.length)
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:${columnLetter(Math.max(1, sheet.header.length))}${Math.max(1, (sheet.rows?.length ?? 0) + 1)}"/>${cols}<sheetData>${rows.join('')}</sheetData>${validations}</worksheet>`
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:${columnLetter(Math.max(1, maxColumns))}${rowCount}"/>${cols}<sheetData>${rows.join('')}</sheetData>${validations}</worksheet>`
 }
 
 export function buildXlsx(sheets: XlsxSheet[]): Buffer {
@@ -278,7 +340,7 @@ export function buildXlsx(sheets: XlsxSheet[]): Buffer {
       '',
     )}<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF9A3412"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF9A3412"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>`
   const files = [
     { name: '[Content_Types].xml', data: Buffer.from(contentTypes) },
     { name: '_rels/.rels', data: Buffer.from(rootRels) },

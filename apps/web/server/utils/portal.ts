@@ -747,6 +747,10 @@ const SERVER_TOKEN_EVENT_REGISTERS = new Set([
   'finance_budgets',
   'finance_budget_lines',
   'finance_allowances',
+  'finance_inflows',
+  'finance_expenses',
+  'finance_transfers',
+  'finance_branch_settings',
   'weca_return_formulas',
 ])
 

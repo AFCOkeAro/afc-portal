@@ -185,7 +185,7 @@ describe('batch 80 — finance UI surfaces', () => {
 
   it('replaces the simplified hub tabs with workbook finance tabs', () => {
     assert.match(hub, /Weekly remittances/)
-    assert.match(hub, /Monthly statements/)
+    assert.match(hub, /Monthly financial summary/)
     assert.match(hub, /Budgets/)
     assert.match(hub, /Chart of accounts/)
     assert.match(hub, /FinanceRealDashboard/)
@@ -204,18 +204,18 @@ describe('batch 80 — finance UI surfaces', () => {
     assert.match(src, /Area 5%/)
     assert.match(src, /Savings 5%/)
     assert.match(src, /Missionary Funds/)
-    assert.match(src, /paymentAccountOptions/)
+    assert.match(src, /inflowAccountOptions|paymentAccountOptions/)
     assert.match(src, /\/api\/finance\/weekly-remittances/)
   })
 
-  it('statements view renders chart sections, bank/cash lines and reconciliation', () => {
+  it('monthly summary view renders automatic branch/zone/area lines and bank/cash totals', () => {
     const src = codeOf('apps/web/components/FinanceRealStatements.vue')
-    assert.match(src, /FINANCE_SECTIONS/)
-    assert.match(src, /groupedAccounts/)
-    assert.match(src, /Bank accounts/)
-    assert.match(src, /Cash in hand/)
-    assert.match(src, /\/api\/finance\/statements/)
-    assert.match(src, /Migrated/)
+    assert.match(src, /FINANCE_QUARTERS/)
+    assert.match(src, /detailSections/)
+    assert.match(src, /Closing bank/)
+    assert.match(src, /Closing cash/)
+    assert.match(src, /\/api\/finance\/monthly-summaries/)
+    assert.match(src, /Download XLSX/)
   })
 
   it('budgets view lets multiple Q1–Q3 quarters be selected', () => {

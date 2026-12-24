@@ -102,6 +102,13 @@ export default defineEventHandler(async (event) => {
   const parsed = captureBodySchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+  if (form.session_date > new Date().toISOString().slice(0, 10)) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Attendance cannot be recorded for a future date',
+      data: { code: 'future_date' },
+    })
+  }
 
   const branch = resolveBranch(scope, form.branch)
   const visibleZones = await scopeZoneIds(event, scope)

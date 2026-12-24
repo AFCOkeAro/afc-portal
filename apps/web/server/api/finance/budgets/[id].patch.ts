@@ -116,10 +116,13 @@ export default defineEventHandler(async (event) => {
   }
   if (patch.lines !== undefined) {
     const accounts = await loadActiveFinanceAccounts(event, scope)
-    const accountIds = new Set(accounts.map((row) => String(row.id)))
+    const accountById = new Map(accounts.map((row) => [String(row.id), row]))
     const seen = new Set<string>()
     for (const line of patch.lines) {
-      if (!accountIds.has(line.account)) {
+      const account = accountById.get(line.account)
+      const levelOk =
+        account && (account.scope_level === nextType || account.scope_level === 'both')
+      if (!account || !levelOk) {
         throw createError({
           statusCode: 400,
           statusMessage: 'One of the budget account lines is not in the active chart',

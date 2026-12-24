@@ -142,7 +142,7 @@ export async function resolvePersonScopeHints(
     level: null,
   }
   if (!token || !personId) return empty
-  const [officers, branches, zones, areas] = await Promise.all([
+  const [officers, branches, zones, areas, appointments] = await Promise.all([
     directusFetch<{ data: Array<Record<string, unknown>> }>(
       event,
       '/items/youth_officers',
@@ -179,6 +179,18 @@ export async function resolvePersonScopeHints(
         limit: 5,
       },
     }).catch(() => ({ data: [] })),
+    directusFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/leadership_appointments',
+      {
+        accessToken: token,
+        query: {
+          filter: { person: { _eq: personId }, status: { _eq: 'current' } },
+          fields: 'scope_type,branch,zone,area',
+          limit: 20,
+        },
+      },
+    ).catch(() => ({ data: [] })),
   ])
   // Church leadership pointers win over youth-officer portfolios: a branch
   // pastor who also serves as a zone/area youth officer stays branch-scoped.
@@ -205,6 +217,39 @@ export async function resolvePersonScopeHints(
       areaId: row.area ? String(row.area) : null,
       zoneId: row.zone ? String(row.zone) : null,
       branchId: String(row.id),
+      level: 'branch',
+    }
+  }
+  const appointmentArea = (appointments.data ?? []).find(
+    (row) => row.scope_type === 'area' && row.area,
+  )
+  if (appointmentArea) {
+    return {
+      areaId: String(appointmentArea.area),
+      zoneId: null,
+      branchId: null,
+      level: 'area',
+    }
+  }
+  const appointmentZone = (appointments.data ?? []).find(
+    (row) => row.scope_type === 'zone' && row.zone,
+  )
+  if (appointmentZone) {
+    return {
+      areaId: null,
+      zoneId: String(appointmentZone.zone),
+      branchId: null,
+      level: 'zone',
+    }
+  }
+  const appointmentBranch = (appointments.data ?? []).find(
+    (row) => row.scope_type === 'branch' && row.branch,
+  )
+  if (appointmentBranch) {
+    return {
+      areaId: null,
+      zoneId: null,
+      branchId: String(appointmentBranch.branch),
       level: 'branch',
     }
   }

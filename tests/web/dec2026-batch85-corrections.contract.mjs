@@ -83,17 +83,14 @@ describe('batch 85 — weekly remittance bank + cash and chart-account payments'
     assert.match(ui, /Monthly WECA position/)
   })
 
-  it('payment picker uses the long chart-of-accounts list with codes, plus Faith City manual input', () => {
+  it('other cash inflow picker uses the long chart-of-accounts list with codes', () => {
     assert.match(ui, /\/api\/finance\/chart/)
     assert.match(ui, /branchChartAccounts/)
     assert.match(ui, /account\.scope_level === 'branch'/)
     assert.match(ui, /const code = \[account\.sage_code, account\.qb_code\]/)
     assert.match(ui, /value: account\.id/)
-    assert.match(ui, /Manual · Faith City Project/)
-    assert.match(ui, /manual:faith_city/)
     assert.match(ui, /label="Chart account"/)
-    assert.match(ui, /paymentTypeForAccount/)
-    assert.match(ui, /paymentAccountValue/)
+    assert.match(ui, /Other cash inflows/)
   })
 })
 
@@ -120,7 +117,8 @@ describe('batch 85 — zone is consolidated, area has its own budget', () => {
       /aggregateTarget\.type === 'zone'|zoneById\.get\(aggregateTarget\.id\)/,
     )
     assert.match(get, /actualsForScope\('branch', aggregateBranchIds\)/)
-    assert.match(get, /scope_type: \{ _in: \['branch', 'area'\] \}/)
+    assert.match(get, /finance_inflows/)
+    assert.match(get, /finance_expenses/)
     assert.match(get, /actualsForScope\(targetType, targetIds\)/)
     assert.match(post, /budget_zone_consolidated/)
     assert.match(patch, /budget_zone_consolidated/)

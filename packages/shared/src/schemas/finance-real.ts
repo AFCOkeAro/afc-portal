@@ -131,6 +131,15 @@ export const financePaymentSchema = z.object({
 
 export type FinancePayment = z.infer<typeof financePaymentSchema>
 
+export const financeInflowSchema = z.object({
+  account: uuidSchema,
+  bank_amount: lineAmount,
+  cash_amount: lineAmount,
+  note: optionalText(240),
+})
+
+export type FinanceInflow = z.infer<typeof financeInflowSchema>
+
 export const financeWeeklyRemittanceFormSchema = z.object({
   branch: uuidSchema,
   period_month: monthSchema,
@@ -139,6 +148,8 @@ export const financeWeeklyRemittanceFormSchema = z.object({
   bank_amount: lineAmount,
   cash_amount: lineAmount,
   tithes_offerings: requiredMoneySchema.optional(),
+  no_entry: booleanish.default(false),
+  inflows: z.array(financeInflowSchema).max(60).default([]),
   payments: z.array(financePaymentSchema).max(60).default([]),
   notes: optionalNote(),
   status: z.enum(['draft', 'submitted', 'confirmed']).default('draft'),
@@ -234,3 +245,47 @@ export const financeAllowanceFormSchema = z.object({
 export const financeAllowancePatchSchema = financeAllowanceFormSchema.partial()
 
 export type FinanceAllowanceForm = z.infer<typeof financeAllowanceFormSchema>
+
+/** Expense captured on the expenses tab, grouped by chart account and month. */
+export const financeExpenseFormSchema = z.object({
+  scope_type: z.enum(['branch', 'area']).default('branch'),
+  scope_id: uuidSchema,
+  expense_date: dateSchema,
+  account: uuidSchema,
+  bank_amount: lineAmount,
+  cash_amount: lineAmount,
+  payee: optionalText(160),
+  reference: optionalText(160),
+  bank: optionalText(120),
+  note: optionalNote(),
+  status: z.enum(['draft', 'submitted', 'confirmed']).default('confirmed'),
+})
+
+export const financeExpensePatchSchema = financeExpenseFormSchema.partial()
+
+export type FinanceExpenseForm = z.infer<typeof financeExpenseFormSchema>
+
+/** Bank withdrawal (bank to cash) or cash lodgement (cash to bank). */
+export const financeTransferFormSchema = z.object({
+  scope_type: z.enum(['branch', 'area']).default('branch'),
+  scope_id: uuidSchema,
+  transfer_date: dateSchema,
+  kind: z.enum(['bank_withdrawal', 'cash_lodgement']),
+  amount: lineAmount,
+  reference: optionalText(160),
+  note: optionalNote(),
+})
+
+export const financeTransferPatchSchema = financeTransferFormSchema.partial()
+
+export type FinanceTransferForm = z.infer<typeof financeTransferFormSchema>
+
+export const financeBranchSettingSchema = z.object({
+  branch: uuidSchema,
+  pays_intervention: booleanish,
+})
+
+export const financeWeeklyApprovalSchema = z.object({
+  approval_status: z.enum(['approved', 'rejected']),
+  late_reason: optionalText(240),
+})
