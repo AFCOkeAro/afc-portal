@@ -15,7 +15,7 @@ import { computeAvailableFunds, isFutureDate } from '../../../utils/finance-summ
 
 /** POST /api/finance/transfers — bank withdrawal or cash lodgement. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'create')
   const parsed = financeTransferFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

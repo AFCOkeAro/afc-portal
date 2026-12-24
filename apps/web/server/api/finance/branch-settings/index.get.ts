@@ -3,7 +3,7 @@ import { canManageIntervention } from '../../../utils/finance-summary'
 
 /** GET /api/finance/branch-settings — intervention-fund branch setting. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
   const branches = await listItems<{ id: string; name: string }>(
     event,

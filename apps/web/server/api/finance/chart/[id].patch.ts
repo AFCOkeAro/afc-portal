@@ -9,7 +9,7 @@ import {
 
 /** PATCH /api/finance/chart/:id — edit an account line (area/super admin). */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_account_codes', 'update')
   const id = getRouterParam(event, 'id')
   if (!id)

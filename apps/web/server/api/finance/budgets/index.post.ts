@@ -15,7 +15,7 @@ import {
 
 /** POST /api/finance/budgets — create a budget for a scope and fiscal year. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'create')
   const parsed = financeBudgetFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

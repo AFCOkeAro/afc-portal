@@ -26,7 +26,7 @@ const createReturnSchema = z.object({
  * -- the row the database default already describes.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'weca_returns', 'create')
 
   const body = (await readBody(event)) as Record<string, unknown>

@@ -110,13 +110,9 @@ interface SummaryRow {
 const api = useApi()
 const route = useRoute()
 const now = new Date()
-const { branchOptions } = useBranchOptions()
-const { data: zonesData } = await useAsyncData('finance-summary-zones', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/zones').catch(() => []),
-)
-const { data: areasData } = await useAsyncData('finance-summary-areas', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/areas').catch(() => []),
-)
+const { branchOptions, zoneOptions, areaOptions } = useBranchOptions({
+  finance: true,
+})
 
 const scopeType = ref<'branch' | 'zone' | 'area'>(
   route.query.scope_type === 'zone' || route.query.scope_type === 'area'
@@ -137,12 +133,6 @@ const showDetail = ref(false)
 const formError = ref('')
 const savingIntervention = ref(false)
 
-const zoneOptions = computed(() =>
-  (zonesData.value ?? []).map((row) => ({ label: row.name, value: row.id })),
-)
-const areaOptions = computed(() =>
-  (areasData.value ?? []).map((row) => ({ label: row.name, value: row.id })),
-)
 const scopeOptions = computed(() =>
   scopeType.value === 'branch'
     ? [{ label: 'All branches', value: 'all' }, ...branchOptions.value]

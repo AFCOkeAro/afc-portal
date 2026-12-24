@@ -27,7 +27,7 @@ const FIELDS = [
 
 /** GET /api/finance/expenses — branch/area expenses grouped by month and code. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
   const query = getQuery(event)
   const year = parseFiscalYear(query.year)

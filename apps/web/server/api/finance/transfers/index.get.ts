@@ -4,7 +4,7 @@ import { financeQuarterSetMonths } from '@afc/shared'
 
 /** GET /api/finance/transfers — bank withdrawals and cash lodgements. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
   const query = getQuery(event)
   const year = parseFiscalYear(query.year)

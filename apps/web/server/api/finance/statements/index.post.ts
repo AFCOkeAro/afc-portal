@@ -16,7 +16,7 @@ import {
 
 /** POST /api/finance/statements — create a monthly branch/area statement. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'create')
   const parsed = financeStatementFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

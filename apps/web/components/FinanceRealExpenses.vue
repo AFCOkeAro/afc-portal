@@ -49,13 +49,7 @@ interface TransferRow {
 const api = useApi()
 const route = useRoute()
 const now = new Date()
-const { branchOptions } = useBranchOptions()
-const { data: areasData } = await useAsyncData('finance-expenses-areas', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/areas').catch(() => []),
-)
-const areaOptions = computed(() =>
-  (areasData.value ?? []).map((row) => ({ label: row.name, value: row.id })),
-)
+const { branchOptions, areaOptions } = useBranchOptions({ finance: true })
 
 const scopeType = ref<'branch' | 'area'>(
   route.query.scope_type === 'area' ? 'area' : 'branch',

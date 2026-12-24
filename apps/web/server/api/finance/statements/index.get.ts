@@ -30,7 +30,7 @@ const STATEMENT_FIELDS = [
 
 /** GET /api/finance/statements — monthly branch/area financial statements. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
   const query = getQuery(event)
   const year = parseFiscalYear(query.year)

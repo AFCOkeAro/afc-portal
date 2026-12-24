@@ -13,7 +13,7 @@ const ACCOUNT_FIELDS = [
 
 /** GET /api/finance/chart — workbook-derived finance chart of accounts. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_account_codes', 'read')
   const query = getQuery(event)
   const section =

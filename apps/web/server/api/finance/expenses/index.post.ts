@@ -16,7 +16,7 @@ import { computeAvailableFunds, isFutureDate } from '../../../utils/finance-summ
 
 /** POST /api/finance/expenses — record an expense from available chart codes. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'create')
   const parsed = financeExpenseFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

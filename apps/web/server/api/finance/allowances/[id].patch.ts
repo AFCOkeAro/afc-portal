@@ -9,7 +9,7 @@ import {
 
 /** PATCH /api/finance/allowances/:id — edit a staff allowance row. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_allowances', 'update')
   const id = getRouterParam(event, 'id')
   if (!id)

@@ -1027,6 +1027,14 @@ export interface PositionalDepartmentAssignment {
   modules: string[]
 }
 
+export interface TreasurerScopeAssignment {
+  role: string
+  scope_type: 'branch' | 'zone' | 'area'
+  branch: string | null
+  zone: string | null
+  area: string | null
+}
+
 export interface PositionalAccess {
   youthRoles: string[]
   youthRoleLabels: string[]
@@ -1038,6 +1046,7 @@ export interface PositionalAccess {
   treasurerRoles: string[]
   treasurerRoleLabels: string[]
   treasurerModules: string[]
+  treasurerScopes: TreasurerScopeAssignment[]
   usherRoles: string[]
   usherRoleLabels: string[]
   usherModules: string[]
@@ -1056,6 +1065,7 @@ const EMPTY_ACCESS: PositionalAccess = {
   treasurerRoles: [],
   treasurerRoleLabels: [],
   treasurerModules: [],
+  treasurerScopes: [],
   usherRoles: [],
   usherRoleLabels: [],
   usherModules: [],
@@ -1202,16 +1212,28 @@ export async function resolvePositionalAccess(
       },
     ).catch(() => ({ data: null })),
     directusFetch<{
-      data: Array<{ position?: string | null; scope_type?: string | null }>
+      data: Array<{
+        position?: string | null
+        scope_type?: string | null
+        branch?: string | null
+        zone?: string | null
+        area?: string | null
+      }>
     }>(event, '/items/leadership_appointments', {
       accessToken: token,
       query: {
         filter: { person: { _eq: person }, status: { _eq: 'current' } },
-        fields: 'position,scope_type',
+        fields: 'position,scope_type,branch,zone,area',
         limit: 30,
       },
     }).catch(() => ({
-      data: [] as Array<{ position?: string | null; scope_type?: string | null }>,
+      data: [] as Array<{
+        position?: string | null
+        scope_type?: string | null
+        branch?: string | null
+        zone?: string | null
+        area?: string | null
+      }>,
     })),
     directusFetch<{
       data: Array<{ id: string; key?: string | null; name?: string | null }>
@@ -1326,15 +1348,28 @@ export async function resolvePositionalAccess(
     if (key) positionByKey.set(String(position.id), key)
   }
   const treasurerRoleSet = new Set<string>()
+  const treasurerScopes: TreasurerScopeAssignment[] = []
   for (const appointment of appointmentsRes.data ?? []) {
     const key = positionByKey.get(String(appointment.position ?? '')) ?? ''
-    const scopeType = String(appointment.scope_type ?? '')
+    const rawScope = String(appointment.scope_type ?? '')
       .trim()
       .toLowerCase()
     if (key === 'treasurer' || key.includes('treasurer')) {
-      if (scopeType === 'area') treasurerRoleSet.add('area_treasurer')
-      else if (scopeType === 'zone') treasurerRoleSet.add('zone_treasurer')
-      else treasurerRoleSet.add('branch_treasurer')
+      const scopeType: 'branch' | 'zone' | 'area' =
+        rawScope === 'area' ? 'area' : rawScope === 'zone' ? 'zone' : 'branch'
+      const role =
+        scopeType === 'area'
+          ? 'area_treasurer'
+          : scopeType === 'zone'
+            ? 'zone_treasurer'
+            : 'branch_treasurer'
+      treasurerRoleSet.add(role)
+      const branch = appointment.branch ? String(appointment.branch) : null
+      const zone = appointment.zone ? String(appointment.zone) : null
+      const area = appointment.area ? String(appointment.area) : null
+      if (branch || zone || area) {
+        treasurerScopes.push({ role, scope_type: scopeType, branch, zone, area })
+      }
     }
   }
   for (const role of workerRoles) {
@@ -1461,6 +1496,7 @@ export async function resolvePositionalAccess(
     treasurerRoles,
     treasurerRoleLabels,
     treasurerModules,
+    treasurerScopes,
     usherRoles,
     usherRoleLabels,
     usherModules,

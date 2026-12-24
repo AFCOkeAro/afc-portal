@@ -25,7 +25,7 @@ const ALLOWANCE_FIELDS = [
 
 /** GET /api/finance/allowances — sensitive staff allowance schedule (area+). */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_allowances', 'read')
   const query = getQuery(event)
   const region =

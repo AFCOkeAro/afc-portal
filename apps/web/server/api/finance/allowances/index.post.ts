@@ -9,7 +9,7 @@ import {
 
 /** POST /api/finance/allowances — add a staff allowance schedule row. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_allowances', 'create')
   const parsed = financeAllowanceFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

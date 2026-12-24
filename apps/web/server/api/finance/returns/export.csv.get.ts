@@ -17,7 +17,7 @@ import { csvResponse, getPortalScope, requireCan } from '../../../utils/portal'
 const MAX_EXPORT_ROWS = 20000
 
 export default defineEventHandler(async (event): Promise<string> => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'weca_returns', 'read')
 
   const query = getQuery(event)

@@ -22,7 +22,7 @@ const TRANSITIONS: Record<string, string | undefined> = {
 
 /** PATCH /api/finance/budgets/:id — edit budget lines, notes or status. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'update')
   const id = getRouterParam(event, 'id')
   if (!id)

@@ -53,13 +53,9 @@ interface BudgetRow {
 const api = useApi()
 const route = useRoute()
 const now = new Date()
-const { branchOptions } = useBranchOptions()
-const { data: zonesData } = await useAsyncData('finance-real-zones', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/zones').catch(() => []),
-)
-const { data: areasData } = await useAsyncData('finance-real-areas', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/areas').catch(() => []),
-)
+const { branchOptions, zoneOptions, areaOptions } = useBranchOptions({
+  finance: true,
+})
 
 const year = ref(Number(route.query.year) || now.getFullYear())
 const scopeType = ref<'branch' | 'zone' | 'area'>(
@@ -75,12 +71,6 @@ const scopeId = ref(
 const quarters = ref<FinanceQuarter[]>([...FINANCE_QUARTERS])
 const showAll = ref(false)
 
-const zoneOptions = computed(() =>
-  (zonesData.value ?? []).map((row) => ({ label: row.name, value: row.id })),
-)
-const areaOptions = computed(() =>
-  (areasData.value ?? []).map((row) => ({ label: row.name, value: row.id })),
-)
 const scopeOptions = computed(() =>
   scopeType.value === 'branch'
     ? [{ label: 'All branches', value: 'all' }, ...branchOptions.value]

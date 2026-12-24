@@ -16,7 +16,7 @@ import {
  * year back with a remittance delta.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'weca_returns', 'read')
 
   const query = getQuery(event)

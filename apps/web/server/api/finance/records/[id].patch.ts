@@ -33,7 +33,7 @@ const TRANSITIONS: Record<string, string | null> = {
  * with a Directus policy to match -- flagged for the CTO.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'update')
 
   const id = getRouterParam(event, 'id')
