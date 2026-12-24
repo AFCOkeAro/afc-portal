@@ -22,6 +22,28 @@ export default defineEventHandler(async (event) => {
   const visible = branchesRes.data.filter((row) =>
     scope.isArea ? branchSet.size === 0 || branchSet.has(row.id) : branchSet.has(row.id),
   )
+  const personId = scope.session.user.personId
+  const branchMeta = await adminFetch<{
+    data: Array<{ id: string; pastor?: string | null }>
+  }>(event, '/items/branches', {
+    query: {
+      filter: visible.length
+        ? { id: { _in: visible.map((row) => row.id) } }
+        : { id: { _in: ['00000000-0000-0000-0000-000000000000'] } },
+      fields: 'id,pastor',
+      limit: -1,
+    },
+  }).catch(() => ({ data: [] as Array<{ id: string; pastor?: string | null }> }))
+  const pastorIds = new Set(
+    branchMeta.data
+      .filter((row) => personId && row.pastor && String(row.pastor) === personId)
+      .map((row) => row.id),
+  )
+  const baseManage =
+    scope.isArea ||
+    scope.roles.includes('branch_admin') ||
+    scope.roles.includes('super_admin') ||
+    Boolean(scope.positionalAccess?.treasurerRoles?.length)
   const linkByBranch = new Map(linksRes.data.map((row) => [String(row.branch), row]))
   return {
     data: visible.map((branch) => {
@@ -32,14 +54,11 @@ export default defineEventHandler(async (event) => {
         token: link?.token ? String(link.token) : null,
         path: link?.token ? `/requisition/${String(link.token)}` : null,
         updated_at: link?.updated_at ?? null,
+        can_manage: baseManage || pastorIds.has(branch.id),
       }
     }),
     meta: {
-      can_manage:
-        scope.isArea ||
-        scope.roles.includes('branch_admin') ||
-        Boolean(scope.positionalAccess?.treasurerRoles?.length) ||
-        scope.roles.includes('super_admin'),
+      can_manage: baseManage || pastorIds.size > 0,
     },
   }
 })

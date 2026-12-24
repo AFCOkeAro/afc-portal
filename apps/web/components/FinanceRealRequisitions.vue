@@ -7,6 +7,7 @@ interface LinkRow {
   token: string | null
   path: string | null
   updated_at: string | null
+  can_manage: boolean
 }
 interface RequisitionItem {
   description: string
