@@ -66,10 +66,7 @@ function rulesText(row: WecaFormulaRow): string[] {
         />
       </template>
     </PageHeader>
-    <FinanceHubTabs
-      active="formulas"
-      @select="openFinanceTab"
-    />
+    <FinanceHubTabs active="formulas" @select="openFinanceTab" />
 
     <UAlert
       v-if="error"

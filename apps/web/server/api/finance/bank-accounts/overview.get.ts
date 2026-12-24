@@ -52,41 +52,40 @@ export default defineEventHandler(async (event) => {
     parsed.data.scope_id && parsed.data.scope_id !== 'all'
       ? parsed.data.scope_id
       : undefined
-  const [branchesRes, zonesRes, areasRes, accountsRes, allowedZones] =
-    await Promise.all([
-      listItems<BranchRow>(event, scope, 'branches', {
-        fields: ['id', 'name', 'zone', 'area'],
-        sort: 'name',
-        limit: -1,
-      }),
-      listItems<ZoneRow>(event, scope, 'zones', {
-        fields: ['id', 'name', 'area'],
-        sort: 'name',
-        limit: -1,
-      }).catch(() => ({ data: [] as ZoneRow[] })),
-      listItems<AreaRow>(event, scope, 'areas', {
-        fields: ['id', 'name'],
-        sort: 'name',
-        limit: -1,
-      }).catch(() => ({ data: [] as AreaRow[] })),
-      listItems<AccountRow>(event, scope, 'finance_bank_accounts', {
-        fields: [
-          'id',
-          'scope_type',
-          'scope_id',
-          'bank_name',
-          'account_name',
-          'account_number',
-          'opening_balance',
-          'sort_order',
-          'active',
-        ],
-        filter: { active: { _eq: true } },
-        sort: 'sort_order,bank_name',
-        limit: -1,
-      }),
-      financeVisibleZoneIds(event, scope),
-    ])
+  const [branchesRes, zonesRes, areasRes, accountsRes, allowedZones] = await Promise.all([
+    listItems<BranchRow>(event, scope, 'branches', {
+      fields: ['id', 'name', 'zone', 'area'],
+      sort: 'name',
+      limit: -1,
+    }),
+    listItems<ZoneRow>(event, scope, 'zones', {
+      fields: ['id', 'name', 'area'],
+      sort: 'name',
+      limit: -1,
+    }).catch(() => ({ data: [] as ZoneRow[] })),
+    listItems<AreaRow>(event, scope, 'areas', {
+      fields: ['id', 'name'],
+      sort: 'name',
+      limit: -1,
+    }).catch(() => ({ data: [] as AreaRow[] })),
+    listItems<AccountRow>(event, scope, 'finance_bank_accounts', {
+      fields: [
+        'id',
+        'scope_type',
+        'scope_id',
+        'bank_name',
+        'account_name',
+        'account_number',
+        'opening_balance',
+        'sort_order',
+        'active',
+      ],
+      filter: { active: { _eq: true } },
+      sort: 'sort_order,bank_name',
+      limit: -1,
+    }),
+    financeVisibleZoneIds(event, scope),
+  ])
 
   const visibleBranches = branchesRes.data.filter(
     (branch) => scope.isArea || scope.branchIds.includes(branch.id),
@@ -156,10 +155,7 @@ export default defineEventHandler(async (event) => {
   }
   const branchBalances = new Map<string, number>()
   for (const branch of visibleBranches) {
-    branchBalances.set(
-      branch.id,
-      Number(openingByScope.get(`branch|${branch.id}`) ?? 0),
-    )
+    branchBalances.set(branch.id, Number(openingByScope.get(`branch|${branch.id}`) ?? 0))
   }
   for (const summary of branchSummaries) {
     if (summary.scope_type !== 'branch') continue
@@ -206,8 +202,7 @@ export default defineEventHandler(async (event) => {
           (total, zone) => total + Number(openingByScope.get(`zone|${zone.id}`) ?? 0),
           0,
         )
-      branchTotal =
-        Math.round((branchTotal + areaClosing + zoneOpening) * 100) / 100
+      branchTotal = Math.round((branchTotal + areaClosing + zoneOpening) * 100) / 100
       areaBalances.set(areaId, branchTotal)
     }
   }
@@ -262,7 +257,10 @@ export default defineEventHandler(async (event) => {
     current_balance: scopeBalanceFor(account.scope_type, account.scope_id),
   }))
 
-  const balanceKeys = new Map<string, { scope_type: 'branch' | 'zone' | 'area'; scope_id: string }>()
+  const balanceKeys = new Map<
+    string,
+    { scope_type: 'branch' | 'zone' | 'area'; scope_id: string }
+  >()
   for (const account of filteredAccounts) {
     balanceKeys.set(`${account.scope_type}|${account.scope_id}`, {
       scope_type: account.scope_type,
@@ -291,9 +289,12 @@ export default defineEventHandler(async (event) => {
   })
 
   let totalCurrentBalance: number
-  if (rawType === 'branch' && rawId) totalCurrentBalance = scopeBalanceFor('branch', rawId)
-  else if (rawType === 'zone' && rawId) totalCurrentBalance = scopeBalanceFor('zone', rawId)
-  else if (rawType === 'area' && rawId) totalCurrentBalance = scopeBalanceFor('area', rawId)
+  if (rawType === 'branch' && rawId)
+    totalCurrentBalance = scopeBalanceFor('branch', rawId)
+  else if (rawType === 'zone' && rawId)
+    totalCurrentBalance = scopeBalanceFor('zone', rawId)
+  else if (rawType === 'area' && rawId)
+    totalCurrentBalance = scopeBalanceFor('area', rawId)
   else if (scope.isArea) {
     const targetAreas =
       scope.areaId && areaIds.has(scope.areaId)

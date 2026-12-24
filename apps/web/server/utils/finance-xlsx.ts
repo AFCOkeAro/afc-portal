@@ -288,10 +288,13 @@ function buildStatementSheet(
     blankCell(),
     valueCell(label3, labelStyle),
     valueCell(context.scopeName, plainNormalStyle),
-    valueCell(isArea ? 'YEAR   ' : 'YEAR:', cellStyle({
-      font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
-      numFmt: moneyFmt,
-    })),
+    valueCell(
+      isArea ? 'YEAR   ' : 'YEAR:',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+        numFmt: moneyFmt,
+      }),
+    ),
     valueCell(context.year, plainNormalStyle),
     blankCell(),
   ])
@@ -299,22 +302,18 @@ function buildStatementSheet(
     blankCell(),
     valueCell(label4, labelStyle),
     valueCell(context.branchAreaName ?? '', plainNormalStyle),
-    valueCell('MONTH:', cellStyle({
-      font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
-      numFmt: moneyFmt,
-    })),
+    valueCell(
+      'MONTH:',
+      cellStyle({
+        font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+        numFmt: moneyFmt,
+      }),
+    ),
     valueCell(monthLabel(summary.period_month), plainNormalStyle),
     blankCell(),
   ])
   styledHeaderRow(
-    [
-      'CODE/SAGE',
-      'CODE Q/B',
-      'DESCRIPTION',
-      isArea ? 'BANK ' : 'BANK',
-      'CASH ',
-      'TOTAL',
-    ],
+    ['CODE/SAGE', 'CODE Q/B', 'DESCRIPTION', isArea ? 'BANK ' : 'BANK', 'CASH ', 'TOTAL'],
     { numericCols: [4, 5, 6] },
   )
 
@@ -329,16 +328,14 @@ function buildStatementSheet(
     ])
   }
 
-  const addStatementLine = (
-    line: {
-      sage_code?: string | null
-      qb_code?: string | null
-      name: string
-      bank: number
-      cash: number
-      bold?: boolean
-    },
-  ) => {
+  const addStatementLine = (line: {
+    sage_code?: string | null
+    qb_code?: string | null
+    name: string
+    bank: number
+    cash: number
+    bold?: boolean
+  }) => {
     const rowNumber = nextRow()
     const bank = round2(line.bank)
     const cash = round2(line.cash)
@@ -368,12 +365,8 @@ function buildStatementSheet(
   ) => {
     const rowNumber = nextRow()
     const hasRange = lastLineRow >= firstLineRow
-    const dFormula = hasRange
-      ? `=SUM(D${firstLineRow}:D${lastLineRow})`
-      : undefined
-    const eFormula = hasRange
-      ? `=SUM(E${firstLineRow}:E${lastLineRow})`
-      : undefined
+    const dFormula = hasRange ? `=SUM(D${firstLineRow}:D${lastLineRow})` : undefined
+    const eFormula = hasRange ? `=SUM(E${firstLineRow}:E${lastLineRow})` : undefined
     const fFormula = hasRange
       ? isArea
         ? `=SUM(F${firstLineRow}:F${lastLineRow})`
@@ -478,16 +471,8 @@ function buildStatementSheet(
     blankCell(boldTextStyle),
     blankCell(boldTextStyle),
     valueCell('TOTAL CASH INFLOW ', boldTextStyle),
-    formulaCell(
-      `=SUM(D6:D${totalInflowRow - 1})`,
-      bankIn,
-      boldNumberStyle,
-    ),
-    formulaCell(
-      `=SUM(E6:E${totalInflowRow - 1})`,
-      cashIn,
-      boldNumberStyle,
-    ),
+    formulaCell(`=SUM(D6:D${totalInflowRow - 1})`, bankIn, boldNumberStyle),
+    formulaCell(`=SUM(E6:E${totalInflowRow - 1})`, cashIn, boldNumberStyle),
     formulaCell(
       isArea
         ? `=SUM(F6:F${totalInflowRow - 1})`
@@ -523,12 +508,11 @@ function buildStatementSheet(
       })
     }
     const last = matrix.length
-    const totalRow = pushSectionTotal(
-      `TOTAL ${SECTION_TITLES[section]}`,
-      first,
-      last,
-      { bank: bankSum, cash: cashSum, total: round2(bankSum + cashSum) },
-    )
+    const totalRow = pushSectionTotal(`TOTAL ${SECTION_TITLES[section]}`, first, last, {
+      bank: bankSum,
+      cash: cashSum,
+      total: round2(bankSum + cashSum),
+    })
     sectionTotals[section] = { row: totalRow, first, last }
     if (isArea) pushBlankRow()
   }
@@ -552,12 +536,11 @@ function buildStatementSheet(
     })
   }
   const remLast = matrix.length
-  const totalRemRow = pushSectionTotal(
-    'TOTAL CASH REMITTANCE  ',
-    remFirst,
-    remLast,
-    { bank: remBank, cash: remCash, total: round2(remBank + remCash) },
-  )
+  const totalRemRow = pushSectionTotal('TOTAL CASH REMITTANCE  ', remFirst, remLast, {
+    bank: remBank,
+    cash: remCash,
+    total: round2(remBank + remCash),
+  })
   // Recompute section totals from the source lines to keep formulas self-checking.
   const sectionSum = (section: string) =>
     statementLines(summary, [section]).reduce(
@@ -906,7 +889,10 @@ export function buildFinanceWorkbook(args: {
           branchAreaName: consolidated.scope_name,
           year: month.slice(0, 4),
         })
-        sheet.name = scopeType === 'zone' ? sheetName('CONSOLIDATED', month) : sheetName('AREA', month)
+        sheet.name =
+          scopeType === 'zone'
+            ? sheetName('CONSOLIDATED', month)
+            : sheetName('AREA', month)
         sheets.push(sheet)
       }
     }
@@ -926,7 +912,9 @@ export function buildFinanceWorkbook(args: {
         branchAreaName: row.zone_name ?? '',
         year: month.slice(0, 4),
       })
-      sheet.name = singleMonth ? uniqueSheetName('BRANCH', used) : sheetName(shortMonthLabel(month))
+      sheet.name = singleMonth
+        ? uniqueSheetName('BRANCH', used)
+        : sheetName(shortMonthLabel(month))
       sheets.push(sheet)
     }
   } else {
@@ -1092,8 +1080,8 @@ export function buildMonthlySummaryWorkbook(
       options.scopeName ??
       consolidated?.scope_name ??
       (options.scopeType === 'area' || options.scopeType === 'zone'
-        ? rows[0]?.zone_name ?? rows[0]?.scope_name ?? 'ALL AREAS'
-        : rows[0]?.zone_name ?? rows[0]?.scope_name ?? 'ALL AREAS')
+        ? (rows[0]?.zone_name ?? rows[0]?.scope_name ?? 'ALL AREAS')
+        : (rows[0]?.zone_name ?? rows[0]?.scope_name ?? 'ALL AREAS'))
 
     const matrix: XlsxCellValue[][] = []
     const merges: string[] = ['A1:K1', 'A2:K2']
@@ -1113,7 +1101,10 @@ export function buildMonthlySummaryWorkbook(
       ...Array.from({ length: 10 }, () => blankCell()),
     ])
     pushRow([
-      valueCell('MONTHLY SUMMARY', summaryTextStyle(12, true, undefined, 'center', 'center')),
+      valueCell(
+        'MONTHLY SUMMARY',
+        summaryTextStyle(12, true, undefined, 'center', 'center'),
+      ),
       ...Array.from({ length: 10 }, () => blankCell()),
     ])
     // Row 3 blank (6pt), row 4 area/month/year, row 5 blank (3pt).
@@ -1148,66 +1139,187 @@ export function buildMonthlySummaryWorkbook(
     pushRow([
       valueCell(
         'ZONES',
-        summaryTextStyle(12, true, headerBorder('medium', 'thin'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          12,
+          true,
+          headerBorder('medium', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         '',
-        summaryTextStyle(12, true, headerBorder('thin', 'none'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          12,
+          true,
+          headerBorder('thin', 'none'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         'BRANCHES',
-        summaryTextStyle(12, true, headerBorder('thin', 'thin'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          12,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         'TOTAL MONTHLY ATTENDANCE',
-        summaryTextStyle(11, true, headerBorder('thin', 'thin'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         'TOTAL MONTHLY TITHE & OFFERING INCOME',
-        summaryTextStyle(11, true, headerBorder('thin', 'thin'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         `${percentLabel(lowRate)} MF\n(${formatBandMoney(lowMin)} – ${formatBandMoney(lowUpper)})`,
-        summaryTextStyle(11, true, headerBorder('thin', 'thin'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         `${percentLabel(highRate)} MF\n(${formatBandMoney(highMin)} AND ABOVE)`,
-        summaryTextStyle(11, true, headerBorder('thin', 'thin'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         `${percentLabel(interventionRate)} INTERVENTION FUND`,
-        summaryTextStyle(11, true, headerBorder('thin', 'thin'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         `${percentLabel(areaRate)} AREA PROJECTS`,
-        summaryTextStyle(11, true, headerBorder('thin', 'none'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'none'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         `${percentLabel(savingsRate)} SAVINGS FUND`,
-        summaryTextStyle(11, true, headerBorder('thin', 'none'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'none'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
       valueCell(
         'FAITH CITY PROJECT',
-        summaryTextStyle(11, true, headerBorder('thin', 'medium'), 'center', 'center', undefined, true),
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'medium'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
       ),
     ])
     // Row 7: naira sign row.
     const nairaBorder = (left: 'medium' | 'thin', right: 'medium' | 'thin' | 'none') =>
       sideBorder({ left, right, top: 'medium', bottom: 'none' })
     pushRow([
-      blankCell(summaryTextStyle(12, false, nairaBorder('medium', 'thin'), undefined, 'center')),
-      blankCell(summaryTextStyle(12, false, nairaBorder('thin', 'none'), undefined, 'center')),
-      blankCell(summaryTextStyle(12, false, nairaBorder('thin', 'thin'), undefined, 'center')),
-      blankCell(summaryTextStyle(12, false, nairaBorder('thin', 'thin'), undefined, 'center')),
-      valueCell('₦', summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center')),
-      valueCell('₦ ', summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center')),
-      valueCell('₦ ', summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center')),
-      valueCell('₦ ', summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center')),
-      valueCell('₦ ', summaryTextStyle(12, true, nairaBorder('thin', 'none'), 'center', 'center')),
-      valueCell('₦ ', summaryTextStyle(12, true, nairaBorder('thin', 'none'), 'center', 'center')),
+      blankCell(
+        summaryTextStyle(12, false, nairaBorder('medium', 'thin'), undefined, 'center'),
+      ),
+      blankCell(
+        summaryTextStyle(12, false, nairaBorder('thin', 'none'), undefined, 'center'),
+      ),
+      blankCell(
+        summaryTextStyle(12, false, nairaBorder('thin', 'thin'), undefined, 'center'),
+      ),
+      blankCell(
+        summaryTextStyle(12, false, nairaBorder('thin', 'thin'), undefined, 'center'),
+      ),
       valueCell(
         '₦',
-        summaryTextStyle(12, true, nairaBorder('thin', 'medium'), 'center', 'center', SUMMARY_MONEY_FMT),
+        summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'thin'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'none'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦ ',
+        summaryTextStyle(12, true, nairaBorder('thin', 'none'), 'center', 'center'),
+      ),
+      valueCell(
+        '₦',
+        summaryTextStyle(
+          12,
+          true,
+          nairaBorder('thin', 'medium'),
+          'center',
+          'center',
+          SUMMARY_MONEY_FMT,
+        ),
       ),
     ])
 
@@ -1288,48 +1400,118 @@ export function buildMonthlySummaryWorkbook(
         ),
         valueCell(
           attendance,
-          summaryTextStyle(12, false, rowBorder('thin', 'thin'), 'right', 'center', SUMMARY_ATT_FMT),
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'thin'),
+            'right',
+            'center',
+            SUMMARY_ATT_FMT,
+          ),
         ),
         valueCell(
           tithes,
-          summaryTextStyle(12, false, rowBorder('thin', 'thin'), 'right', 'center', SUMMARY_MONEY_FMT),
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'thin'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
         ),
         formulaCell(
           lowFormula,
           mfLowValue > 0 ? mfLowValue : '',
-          summaryTextStyle(12, false, rowBorder('thin', 'thin'), 'right', 'center', SUMMARY_MONEY_FMT),
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'thin'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
         ),
         formulaCell(
           highFormula,
           mfHighValue > 0 ? mfHighValue : '',
-          summaryTextStyle(12, false, rowBorder('thin', 'thin'), 'right', 'center', SUMMARY_MONEY_FMT),
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'thin'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
         ),
         paysIntervention
           ? formulaCell(
               interventionFormula,
               intervention > 0 ? intervention : '',
-              summaryTextStyle(12, false, rowBorder('thin', 'thin'), 'right', 'center', SUMMARY_MONEY_FMT),
+              summaryTextStyle(
+                12,
+                false,
+                rowBorder('thin', 'thin'),
+                'right',
+                'center',
+                SUMMARY_MONEY_FMT,
+              ),
             )
           : blankCell(
-              summaryTextStyle(12, false, rowBorder('thin', 'thin'), 'right', 'center', SUMMARY_MONEY_FMT),
+              summaryTextStyle(
+                12,
+                false,
+                rowBorder('thin', 'thin'),
+                'right',
+                'center',
+                SUMMARY_MONEY_FMT,
+              ),
             ),
         formulaCell(
           areaFormula,
           areaValue > 0 ? areaValue : '',
-          summaryTextStyle(12, false, rowBorder('thin', 'none'), 'right', 'center', SUMMARY_MONEY_FMT),
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'none'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
         ),
         formulaCell(
           savingsFormula,
           savingsValue > 0 ? savingsValue : '',
-          summaryTextStyle(12, false, rowBorder('thin', 'none'), 'right', 'center', SUMMARY_MONEY_FMT),
+          summaryTextStyle(
+            12,
+            false,
+            rowBorder('thin', 'none'),
+            'right',
+            'center',
+            SUMMARY_MONEY_FMT,
+          ),
         ),
         faith > 0
           ? valueCell(
               faith,
-              summaryTextStyle(12, false, rowBorder('thin', 'medium'), 'right', 'center', SUMMARY_MONEY_FMT),
+              summaryTextStyle(
+                12,
+                false,
+                rowBorder('thin', 'medium'),
+                'right',
+                'center',
+                SUMMARY_MONEY_FMT,
+              ),
             )
           : blankCell(
-              summaryTextStyle(12, false, rowBorder('thin', 'medium'), 'right', 'center', SUMMARY_MONEY_FMT),
+              summaryTextStyle(
+                12,
+                false,
+                rowBorder('thin', 'medium'),
+                'right',
+                'center',
+                SUMMARY_MONEY_FMT,
+              ),
             ),
       ])
     })
@@ -1358,56 +1540,164 @@ export function buildMonthlySummaryWorkbook(
             totals.attendance,
             totalStyle(13, true, totalBorder('thin', 'thin'), 'center', SUMMARY_ATT_FMT),
           )
-        : valueCell(totals.attendance, totalStyle(13, true, totalBorder('thin', 'thin'), 'center', SUMMARY_ATT_FMT)),
+        : valueCell(
+            totals.attendance,
+            totalStyle(13, true, totalBorder('thin', 'thin'), 'center', SUMMARY_ATT_FMT),
+          ),
       sumFormula('E')
         ? formulaCell(
             sumFormula('E')!,
             totals.tithes,
-            totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT),
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
           )
-        : valueCell(totals.tithes, totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT)),
+        : valueCell(
+            totals.tithes,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
       sumFormula('F')
         ? formulaCell(
             sumFormula('F')!,
             totals.mfLow,
-            totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT),
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
           )
-        : valueCell(totals.mfLow, totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT)),
+        : valueCell(
+            totals.mfLow,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
       sumFormula('G')
         ? formulaCell(
             sumFormula('G')!,
             totals.mfHigh,
-            totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT),
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
           )
-        : valueCell(totals.mfHigh, totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT)),
+        : valueCell(
+            totals.mfHigh,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
       sumFormula('H')
         ? formulaCell(
             sumFormula('H')!,
             totals.intervention,
-            totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT),
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
           )
-        : valueCell(totals.intervention, totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT)),
+        : valueCell(
+            totals.intervention,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
       sumFormula('I')
         ? formulaCell(
             sumFormula('I')!,
             totals.area,
-            totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT),
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
           )
-        : valueCell(totals.area, totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT)),
+        : valueCell(
+            totals.area,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
       sumFormula('J')
         ? formulaCell(
             sumFormula('J')!,
             totals.savings,
-            totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT),
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
           )
-        : valueCell(totals.savings, totalStyle(13, true, totalBorder('thin', 'thin'), undefined, SUMMARY_MONEY_FMT)),
+        : valueCell(
+            totals.savings,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'thin'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
       sumFormula('K')
         ? formulaCell(
             sumFormula('K')!,
             totals.faith,
-            totalStyle(13, true, totalBorder('thin', 'medium'), undefined, SUMMARY_MONEY_FMT),
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'medium'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
           )
-        : valueCell(totals.faith, totalStyle(13, true, totalBorder('thin', 'medium'), undefined, SUMMARY_MONEY_FMT)),
+        : valueCell(
+            totals.faith,
+            totalStyle(
+              13,
+              true,
+              totalBorder('thin', 'medium'),
+              undefined,
+              SUMMARY_MONEY_FMT,
+            ),
+          ),
     ])
     void totalRow
     pushBlank()
@@ -1425,11 +1715,17 @@ export function buildMonthlySummaryWorkbook(
     const summaryValueStyle = (bold = true) =>
       summaryTextStyle(12, bold, summaryValueBorder(), undefined, 'center', '#,##0.00')
     pushRow([
-      valueCell('SUMMARY', summaryTextStyle(12, true, summaryLabelBorder(), 'left', 'center')),
+      valueCell(
+        'SUMMARY',
+        summaryTextStyle(12, true, summaryLabelBorder(), 'left', 'center'),
+      ),
       blankCell(),
       blankCell(),
       blankCell(),
-      valueCell('₦', summaryTextStyle(12, true, summaryValueBorder(), 'center', 'center')),
+      valueCell(
+        '₦',
+        summaryTextStyle(12, true, summaryValueBorder(), 'center', 'center'),
+      ),
       ...Array.from({ length: 6 }, () => blankCell()),
     ])
     const summaryRows: Array<{
@@ -1495,16 +1791,28 @@ export function buildMonthlySummaryWorkbook(
       ...Array.from({ length: 10 }, () => blankCell()),
     ])
     pushRow([
-      valueCell('–\u00a0\u00a0\u00a0\u00a0 Signature……………………………….….…….', summaryTextStyle(12, false, undefined, 'left', 'center')),
+      valueCell(
+        '–\u00a0\u00a0\u00a0\u00a0 Signature……………………………….….…….',
+        summaryTextStyle(12, false, undefined, 'left', 'center'),
+      ),
       ...Array.from({ length: 4 }, () => blankCell()),
-      valueCell('      – Signature……………………..…..……………….', summaryTextStyle(12, true, undefined, 'left', 'center')),
+      valueCell(
+        '      – Signature……………………..…..……………….',
+        summaryTextStyle(12, true, undefined, 'left', 'center'),
+      ),
       ...Array.from({ length: 5 }, () => blankCell()),
     ])
     pushBlank()
     pushRow([
-      valueCell('–\u00a0\u00a0\u00a0\u00a0 Date……………………………………..………..', summaryTextStyle(12, false, undefined, 'left', 'center')),
+      valueCell(
+        '–\u00a0\u00a0\u00a0\u00a0 Date……………………………………..………..',
+        summaryTextStyle(12, false, undefined, 'left', 'center'),
+      ),
       ...Array.from({ length: 4 }, () => blankCell()),
-      valueCell('      – Date…………………………………….…………..', summaryTextStyle(12, true, undefined, 'left', 'center')),
+      valueCell(
+        '      – Date…………………………………….…………..',
+        summaryTextStyle(12, true, undefined, 'left', 'center'),
+      ),
       ...Array.from({ length: 5 }, () => blankCell()),
     ])
 

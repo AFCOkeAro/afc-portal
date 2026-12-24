@@ -345,9 +345,7 @@ const selectedRemittanceExtras = computed<SummaryLine[]>(() => {
     (line: SummaryLine) => line.section === 'remittance',
   )
   const has = (text: string) =>
-    remittanceLines.some((line: SummaryLine) =>
-      line.name.toLowerCase().includes(text),
-    )
+    remittanceLines.some((line: SummaryLine) => line.name.toLowerCase().includes(text))
   if (row.area_retained > 0) {
     extras.push({
       account_id: null,
@@ -561,9 +559,10 @@ function openBankModal(): void {
   bankViewTarget.value =
     scopeType.value === 'branch' && scopeId.value === 'all'
       ? 'all'
-      : scopeId.value && bankViewOptions.value.some(
-          (o: { label: string; value: string }) => o.value === scopeId.value,
-        )
+      : scopeId.value &&
+          bankViewOptions.value.some(
+            (o: { label: string; value: string }) => o.value === scopeId.value,
+          )
         ? scopeId.value
         : 'all'
   bankScopeType.value = bankViewType.value
@@ -833,7 +832,9 @@ function _toggleSelectedSetting(): void {
               </td>
               <td class="px-2 py-2">{{ formatNaira(row.totals.total_expenditure) }}</td>
               <td class="px-2 py-2">
-                <span class="block font-medium">{{ formatNaira(overallRemittance(row)) }}</span>
+                <span class="block font-medium">{{
+                  formatNaira(overallRemittance(row))
+                }}</span>
                 <span class="block text-xs text-gray-500">
                   incl. 5% projects {{ formatNaira(row.area_retained) }} · 5% savings
                   {{ formatNaira(row.savings_retained) }}
@@ -945,29 +946,42 @@ function _toggleSelectedSetting(): void {
           </div>
 
           <div class="grid gap-3 sm:grid-cols-3">
-            <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+            <div
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
               <p class="text-xs uppercase tracking-wide text-gray-500">Accounts listed</p>
               <p class="font-semibold">{{ bankAccounts.length }}</p>
-              <p class="text-xs text-gray-500">{{ bankBalances.length }} scope level(s)</p>
+              <p class="text-xs text-gray-500">
+                {{ bankBalances.length }} scope level(s)
+              </p>
             </div>
-            <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+            <div
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
               <p class="text-xs uppercase tracking-wide text-gray-500">
                 Configured opening balances
               </p>
               <p class="font-semibold">{{ formatNaira(bankTotalOpening) }}</p>
             </div>
-            <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+            <div
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
               <p class="text-xs uppercase tracking-wide text-gray-500">
                 Current bank balance
               </p>
               <p class="font-semibold">{{ formatNaira(bankTotalCurrent) }}</p>
-              <p class="text-xs text-gray-500">From the latest recorded monthly summary</p>
+              <p class="text-xs text-gray-500">
+                From the latest recorded monthly summary
+              </p>
             </div>
           </div>
 
           <p v-if="bankError" class="text-sm text-red-600">{{ bankError }}</p>
           <div v-if="bankLoading" class="flex justify-center py-6">
-            <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-gray-400" />
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-5 animate-spin text-gray-400"
+            />
           </div>
           <div
             v-else-if="bankAccounts.length"
@@ -1046,7 +1060,11 @@ function _toggleSelectedSetting(): void {
                 <USelect v-model="bankScopeId" :items="bankScopeOptions" class="w-56" />
               </UFormField>
               <UFormField label="Bank name">
-                <UInput v-model="bankForm.bank_name" class="w-40" placeholder="e.g. GTBank" />
+                <UInput
+                  v-model="bankForm.bank_name"
+                  class="w-40"
+                  placeholder="e.g. GTBank"
+                />
               </UFormField>
               <UFormField label="Account name">
                 <UInput
@@ -1080,7 +1098,11 @@ function _toggleSelectedSetting(): void {
       </template>
     </UModal>
 
-    <UModal v-model:open="showBranchSettings" title="Branch settings" :ui="{ content: 'max-w-2xl' }">
+    <UModal
+      v-model:open="showBranchSettings"
+      title="Branch settings"
+      :ui="{ content: 'max-w-2xl' }"
+    >
       <template #body>
         <div class="grid gap-3">
           <div>
@@ -1106,7 +1128,9 @@ function _toggleSelectedSetting(): void {
               class="flex items-center justify-between gap-3 px-3 py-2"
             >
               <span class="font-medium">{{ row.branch_name }}</span>
-              <label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+              <label
+                class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+              >
                 <input
                   type="checkbox"
                   class="size-4 accent-primary-600"
@@ -1187,7 +1211,9 @@ function _toggleSelectedSetting(): void {
               <p class="text-xs text-gray-500">
                 Bank {{ formatNaira(selected.totals.bank_inflow) }} · Cash
                 {{ formatNaira(selected.totals.cash_inflow) }} · Opening
-                {{ formatNaira(selected.totals.opening_bank + selected.totals.opening_cash) }}
+                {{
+                  formatNaira(selected.totals.opening_bank + selected.totals.opening_cash)
+                }}
               </p>
             </div>
             <div
@@ -1389,7 +1415,9 @@ function _toggleSelectedSetting(): void {
                     </template>
                   </tbody>
                   <tfoot v-if="group.section === 'remittance'">
-                    <tr class="border-t border-gray-200 font-semibold dark:border-gray-700">
+                    <tr
+                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                    >
                       <td class="px-1 py-2" colspan="3">Total remittance</td>
                       <td class="px-1 py-2 text-right">
                         {{ formatNaira(overallRemittance(selected)) }}
@@ -1397,7 +1425,9 @@ function _toggleSelectedSetting(): void {
                     </tr>
                   </tfoot>
                   <tfoot v-else-if="group.section === 'income'">
-                    <tr class="border-t border-gray-200 font-semibold dark:border-gray-700">
+                    <tr
+                      class="border-t border-gray-200 font-semibold dark:border-gray-700"
+                    >
                       <td class="px-1 py-2" colspan="3">Total cash inflow</td>
                       <td class="px-1 py-2 text-right">
                         {{ formatNaira(selected.totals.total_inflow) }}

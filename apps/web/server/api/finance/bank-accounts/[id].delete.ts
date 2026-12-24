@@ -1,9 +1,4 @@
-import {
-  deleteItem,
-  getPortalScope,
-  listItems,
-  requireCan,
-} from '../../../utils/portal'
+import { deleteItem, getPortalScope, listItems, requireCan } from '../../../utils/portal'
 import {
   assertBudgetScopeTarget,
   financeVisibleZoneIds,

@@ -53,12 +53,18 @@ describe('batch 90 — grouped finance tabs, template XLSX styling, summary remi
     const ui = read('apps/web/components/FinanceRealStatements.vue')
     has('apps/web/components/FinanceRealStatements.vue', 'label="Bank accounts"')
     has('apps/web/components/FinanceRealStatements.vue', 'showBankModal')
-    has('apps/web/components/FinanceRealStatements.vue', '/api/finance/bank-accounts/overview')
+    has(
+      'apps/web/components/FinanceRealStatements.vue',
+      '/api/finance/bank-accounts/overview',
+    )
     has('apps/web/components/FinanceRealStatements.vue', 'Current bank balance')
     has('apps/web/components/FinanceRealStatements.vue', 'Current balance')
     has('apps/web/components/FinanceRealStatements.vue', 'label="Branch settings"')
     has('apps/web/components/FinanceRealStatements.vue', 'showBranchSettings')
-    has('apps/web/components/FinanceRealStatements.vue', 'Branch intervention-fund setting')
+    has(
+      'apps/web/components/FinanceRealStatements.vue',
+      'Branch intervention-fund setting',
+    )
     assert.ok(!/live bank balance from overview/.test(overview))
   })
 
@@ -75,11 +81,14 @@ describe('batch 90 — grouped finance tabs, template XLSX styling, summary remi
     const finance = read('apps/web/server/utils/finance-xlsx.ts')
     has('apps/web/server/utils/finance-xlsx.ts', "name: 'Ebrima'")
     has('apps/web/server/utils/finance-xlsx.ts', "name: 'Arial'")
-    has('apps/web/server/utils/finance-xlsx.ts', 'merges: [\'C1:D1\', \'C2:D2\']')
+    has('apps/web/server/utils/finance-xlsx.ts', "merges: ['C1:D1', 'C2:D2']")
     has('apps/web/server/utils/finance-xlsx.ts', 'A1:K1')
     has('apps/web/server/utils/finance-xlsx.ts', 'A2:K2')
     has('apps/web/server/utils/finance-xlsx.ts', "freezePane: 'D1'")
-    has('apps/web/server/utils/finance-xlsx.ts', "tabColor: isArea ? 'FF00B050' : 'FFFF0000'")
+    has(
+      'apps/web/server/utils/finance-xlsx.ts',
+      "tabColor: isArea ? 'FF00B050' : 'FFFF0000'",
+    )
     has('apps/web/server/utils/finance-xlsx.ts', '0.2362204724')
     assert.match(finance, /rules: WecaFormulaRules/)
     assert.match(finance, /percentLabel\(lowRate\)/)

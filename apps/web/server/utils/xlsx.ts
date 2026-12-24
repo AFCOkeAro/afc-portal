@@ -382,16 +382,28 @@ class StyleRegistry {
     if (!border) return 0
     const normalized = {
       left: border.left?.style
-        ? { style: border.left.style, color: normaliseColor(border.left.color) ?? 'FF000000' }
+        ? {
+            style: border.left.style,
+            color: normaliseColor(border.left.color) ?? 'FF000000',
+          }
         : undefined,
       right: border.right?.style
-        ? { style: border.right.style, color: normaliseColor(border.right.color) ?? 'FF000000' }
+        ? {
+            style: border.right.style,
+            color: normaliseColor(border.right.color) ?? 'FF000000',
+          }
         : undefined,
       top: border.top?.style
-        ? { style: border.top.style, color: normaliseColor(border.top.color) ?? 'FF000000' }
+        ? {
+            style: border.top.style,
+            color: normaliseColor(border.top.color) ?? 'FF000000',
+          }
         : undefined,
       bottom: border.bottom?.style
-        ? { style: border.bottom.style, color: normaliseColor(border.bottom.color) ?? 'FF000000' }
+        ? {
+            style: border.bottom.style,
+            color: normaliseColor(border.bottom.color) ?? 'FF000000',
+          }
         : undefined,
     }
     if (!normalized.left && !normalized.right && !normalized.top && !normalized.bottom)
@@ -535,7 +547,9 @@ function sheetXml(sheet: XlsxSheet, registry: StyleRegistry): string {
       const number = rowIndex + 1
       const cells = row.map((cell, index) => cellXml(number, index + 1, cell)).join('')
       const height = sheet.rowHeights?.[number]
-      const attrs = height ? ` r="${number}" ht="${height}" customHeight="1"` : ` r="${number}"`
+      const attrs = height
+        ? ` r="${number}" ht="${height}" customHeight="1"`
+        : ` r="${number}"`
       if (cells !== '') rows.push(`<row${attrs}>${cells}</row>`)
       else rows.push(height ? `<row${attrs}/>` : `<row r="${number}"/>`)
     })
@@ -564,8 +578,16 @@ function sheetXml(sheet: XlsxSheet, registry: StyleRegistry): string {
         })
         .join('')
       const height = sheet.rowHeights?.[number]
-      const attrs = height ? ` r="${number}" ht="${height}" customHeight="1"` : ` r="${number}"`
-      rows.push(cells !== '' ? `<row${attrs}>${cells}</row>` : height ? `<row${attrs}/>` : `<row r="${number}"/>`)
+      const attrs = height
+        ? ` r="${number}" ht="${height}" customHeight="1"`
+        : ` r="${number}"`
+      rows.push(
+        cells !== ''
+          ? `<row${attrs}>${cells}</row>`
+          : height
+            ? `<row${attrs}/>`
+            : `<row r="${number}"/>`,
+      )
     })
   }
   const columnIndexes = new Set<number>()
@@ -649,7 +671,9 @@ export function buildXlsx(sheets: XlsxSheet[]): Buffer {
       (sheet, index) =>
         `<sheet name="${xmlEscape(sheet.name)}" sheetId="${index + 1}"${sheet.hidden ? ' state="hidden"' : ''} r:id="rId${index + 1}"/>`,
     )
-    .join('')}</sheets>${definedNames ? `<definedNames>${definedNames}</definedNames>` : ''}</workbook>`
+    .join(
+      '',
+    )}</sheets>${definedNames ? `<definedNames>${definedNames}</definedNames>` : ''}</workbook>`
   const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets
     .map(
