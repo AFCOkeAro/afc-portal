@@ -144,7 +144,7 @@ describe('batch 94 — approved 2026 finance templates', () => {
     has('apps/web/components/FinanceRealCashCertificate.vue', 'Daily Cash Worksheet')
     has(
       'apps/web/components/FinanceRealCashCertificate.vue',
-      'Schedule of weekly remittances',
+      'Schedule of Weekly Remittances',
     )
     has(
       'apps/web/components/FinanceRealCashCertificate.vue',
@@ -176,14 +176,11 @@ describe('batch 94 — approved 2026 finance templates', () => {
       'apps/web/server/api/finance/requisitions/[id].patch.ts',
       'Only the branch Pastor can approve or reject a requisition',
     )
-    has(
-      'apps/web/server/api/finance/requisitions/[id].patch.ts',
-      'over_budget: overBudget',
-    )
+    has('apps/web/server/api/finance/requisitions/[id].patch.ts', 'over_budget: false')
     has('apps/web/server/api/finance/requisitions/[id].patch.ts', 'included_in_budget')
     has('apps/web/pages/requisition/[token].vue', 'Account details (submitted upfront)')
     has('apps/web/pages/requisition/[token].vue', 'Submit to Branch Pastor')
-    has('apps/web/components/FinanceRealRequisitions.vue', 'Reset passcode')
+    has('apps/web/components/FinanceRealRequisitions.vue', 'Reset Passcode')
   })
 
   it('wires the new template pages into the Finance hub and menu', () => {

@@ -3,6 +3,7 @@ import type { FinanceQuarter } from '@afc/shared'
 import { financeQuarterSetMonths, parseFinanceQuarters } from '@afc/shared'
 import type { PortalScope } from './portal'
 import { listItems } from './portal'
+import { adminFetch } from './finance-templates'
 import {
   CURRENT_WECA_FORMULA_VERSION,
   computeWecaMonthly,
@@ -1150,21 +1151,19 @@ export async function loadMonthlySummaries(
           limit: -1,
         }).catch(() => ({ data: [] as Array<Record<string, unknown>> }))
       : { data: [] as Array<Record<string, unknown>> },
-    listItems<Record<string, unknown>>(event, scope, 'finance_bank_accounts', {
-      filter: { active: { _eq: true } },
-      fields: [
-        'id',
-        'scope_type',
-        'scope_id',
-        'bank_name',
-        'account_name',
-        'account_number',
-        'opening_balance',
-        'sort_order',
-      ],
-      sort: 'sort_order,bank_name',
-      limit: -1,
-    }).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
+    adminFetch<{ data: Array<Record<string, unknown>> }>(
+      event,
+      '/items/finance_bank_accounts',
+      {
+        query: {
+          filter: { active: { _eq: true } },
+          fields:
+            'id,scope_type,scope_id,bank_name,account_name,account_number,opening_balance,sort_order',
+          sort: 'sort_order,bank_name',
+          limit: -1,
+        },
+      },
+    ).catch(() => ({ data: [] as Array<Record<string, unknown>> })),
   ])
   const bankAccountsByScope = new Map<string, BankAccountSummary[]>()
   for (const row of bankAccountsRes.data ?? []) {

@@ -1,5 +1,6 @@
 import { getPortalScope, requireCan } from '../../../utils/portal'
 import { loadMonthlySummaries, parseSummaryMonths } from '../../../utils/finance-summary'
+import { loadFinanceAreaProfile } from '../../../utils/finance-profile'
 import { buildFinanceWorkbook } from '../../../utils/finance-xlsx'
 
 /** GET /api/finance/monthly-summaries/export.xlsx — template-matched workbook. */
@@ -24,12 +25,17 @@ export default defineEventHandler(async (event) => {
     branchId: scopeType === 'branch' ? rawId : undefined,
     fullLines: true,
   })
+  const profile = await loadFinanceAreaProfile(event, {
+    areaId: scopeType === 'area' ? rawId : undefined,
+    branchId: scopeType === 'branch' ? rawId : undefined,
+  })
   const branchNames = new Map(result.branches.map((branch) => [branch.id, branch.name]))
   const workbook = buildFinanceWorkbook({
     summaries: result.summaries,
     months: result.months,
     scopeType,
     branchNames,
+    areaName: profile.areaName,
   })
   const filename = `monthly-financial-statement-${scopeType}-${months[0] ?? 'year'}.xlsx`
   setResponseHeader(

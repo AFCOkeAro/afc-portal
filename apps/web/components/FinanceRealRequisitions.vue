@@ -26,6 +26,9 @@ interface RequisitionRow {
   purpose: string | null
   items: RequisitionItem[]
   total_amount: number
+  paid_amount: number
+  balance_due: number
+  payment_history: Array<Record<string, unknown>>
   account_name: string
   account_number: string
   bank_name: string
@@ -44,6 +47,15 @@ interface LinksPayload {
   data: LinkRow[]
   meta: { can_manage: boolean }
 }
+interface ChartAccountRow {
+  id: string
+  sage_code: string | null
+  qb_code: string | null
+  name: string
+  section: string
+  scope_level: string
+  active: boolean
+}
 
 const api = useApi()
 const origin = typeof window !== 'undefined' ? window.location.origin : ''
@@ -57,20 +69,35 @@ const passcodeResult = ref<{
 } | null>(null)
 const statusFilter = ref('all')
 const noteInputs = reactive<Record<string, string>>({})
+const payInputs = reactive<Record<string, string>>({})
 const includeInputs = reactive<
-  Record<string, { week_no: string; head: string; period_month: string }>
+  Record<string, { week_no: string; account: string; period_month: string }>
 >({})
 
 const { data: linksData, refresh: refreshLinks } = await useAsyncData(
   'finance-requisition-links',
   () => api.get<LinksPayload>('/api/finance/requisition-links'),
 )
-const { data: headsData } = await useAsyncData('finance-weekly-budget-heads', () =>
-  api.get<{ data: Array<{ head: string; accountName: string }> }>(
-    '/api/finance/weekly-budgets/heads',
-  ),
+const { data: chartData } = await useAsyncData('finance-requisition-chart-accounts', () =>
+  api.get<{ data: ChartAccountRow[] }>('/api/finance/chart', {
+    query: { active: 'active' },
+  }),
 )
-const headOptions = computed(() => headsData.value?.data ?? [])
+const accountOptions = computed(() =>
+  ((chartData.value?.data as ChartAccountRow[] | undefined) ?? [])
+    .filter(
+      (account: ChartAccountRow) =>
+        (account.scope_level === 'branch' || account.scope_level === 'both') &&
+        ['capital', 'programme', 'recurrent'].includes(account.section),
+    )
+    .map((account: ChartAccountRow) => {
+      const code = account.sage_code || account.qb_code || ''
+      return {
+        label: `${code ? `${code} · ` : ''}${account.name}`,
+        value: account.id,
+      }
+    }),
+)
 const links = computed<LinkRow[]>(() => linksData.value?.data ?? [])
 const canManageLinks = computed(() => Boolean(linksData.value?.meta?.can_manage))
 
@@ -91,6 +118,16 @@ const meta = computed(() => reqData.value?.meta ?? null)
 function fullLink(path: string | null): string {
   if (!path) return ''
   return `${origin}${path}`
+}
+function weeksInMonth(monthValue: string): number {
+  if (!/^\d{4}-\d{2}$/.test(monthValue)) return 5
+  const [yearNo, monthNo] = monthValue.split('-').map(Number)
+  const days = new Date(Date.UTC(yearNo!, monthNo!, 0)).getUTCDate()
+  let count = 0
+  for (let day = 1; day <= days; day += 1) {
+    if (new Date(Date.UTC(yearNo!, monthNo! - 1, day)).getUTCDay() === 0) count += 1
+  }
+  return count || 4
 }
 
 async function manageLink(row: LinkRow, action: 'ensure' | 'reset'): Promise<void> {
@@ -135,7 +172,8 @@ async function copyText(text: string): Promise<void> {
 
 async function act(
   row: RequisitionRow,
-  action: 'approve' | 'reject' | 'include_in_budget' | 'archive' | 'mark_paid',
+  action:
+    'approve' | 'reject' | 'include_in_budget' | 'archive' | 'mark_paid' | 'part_pay',
 ): Promise<void> {
   errorMessage.value = ''
   message.value = ''
@@ -144,15 +182,17 @@ async function act(
     await api.patch(`/api/finance/requisitions/${row.id}`, {
       action,
       note: noteInputs[row.id] || undefined,
+      ...(action === 'part_pay' ? { amount: Number(payInputs[row.id] || 0) } : {}),
       ...(action === 'include_in_budget' && include
         ? {
             week_no: Number(include.week_no || 1),
-            head: include.head || undefined,
+            account: include.account || undefined,
             period_month: include.period_month || undefined,
           }
         : {}),
     })
     message.value = 'Requisition updated.'
+    if (action === 'part_pay' || action === 'mark_paid') payInputs[row.id] = ''
     await refreshRequisitions()
   } catch (cause) {
     errorMessage.value = (cause as Error).message || 'Could not update the requisition'
@@ -161,25 +201,33 @@ async function act(
 
 function ensureIncludeInputs(row: RequisitionRow): {
   week_no: string
-  head: string
+  account: string
   period_month: string
 } {
   if (!includeInputs[row.id]) {
     const now = new Date()
     includeInputs[row.id] = {
       week_no: '1',
-      head: 'OTHER YOUTH PROGRAMS',
+      account: accountOptions.value[0]?.value ?? '',
       period_month: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
     }
   }
   return includeInputs[row.id]!
 }
+function weekOptionsFor(row: RequisitionRow): Array<{ label: string; value: string }> {
+  const state = ensureIncludeInputs(row)
+  return Array.from({ length: weeksInMonth(state.period_month) }, (_, index) => ({
+    label: `Week ${index + 1}`,
+    value: String(index + 1),
+  }))
+}
 
 const statusLabels: Record<string, string> = {
   pending_pastor: 'Awaiting Branch Pastor',
-  approved: 'Approved — visible to Treasurer',
-  included_in_budget: 'Included in weekly budget',
-  rejected: 'Rejected — archived',
+  approved: 'Approved — Awaiting Funding',
+  included_in_budget: 'Included in Weekly Budget',
+  part_paid: 'Part Paid — Balance Pending',
+  rejected: 'Rejected — Archived',
   archived: 'Archived',
   paid: 'Paid',
 }
@@ -187,6 +235,7 @@ const statusClasses: Record<string, string> = {
   pending_pastor: 'bg-amber-100 text-amber-900',
   approved: 'bg-blue-100 text-blue-900',
   included_in_budget: 'bg-purple-100 text-purple-900',
+  part_paid: 'bg-orange-100 text-orange-900',
   rejected: 'bg-red-100 text-red-900',
   archived: 'bg-gray-200 text-gray-800',
   paid: 'bg-green-100 text-green-900',
@@ -226,13 +275,13 @@ const statusClasses: Record<string, string> = {
         <UButton
           size="xs"
           variant="soft"
-          label="Copy link"
+          label="Copy Link"
           @click="copyText(passcodeResult.link)"
         />
         <UButton
           size="xs"
           variant="soft"
-          label="Copy passcode"
+          label="Copy Passcode"
           @click="copyText(passcodeResult!.passcode)"
         />
       </div>
@@ -245,7 +294,7 @@ const statusClasses: Record<string, string> = {
     <div
       class="rounded-xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900"
     >
-      <h3 class="font-semibold">Branch requisition links</h3>
+      <h3 class="font-semibold">Branch Requisition Links</h3>
       <p class="text-xs text-gray-500">
         Each branch has one unique link with a resetable passcode. Requisitions are only
         approved by the Branch Pastor; account details are submitted upfront.
@@ -281,11 +330,11 @@ const statusClasses: Record<string, string> = {
                 {{ row.updated_at ? row.updated_at.slice(0, 16).replace('T', ' ') : '—' }}
               </td>
               <td class="px-2 py-1.5 text-right">
-                <template v-if="canManageLinks">
+                <template v-if="row.can_manage || canManageLinks">
                   <UButton
                     v-if="!row.token"
                     size="xs"
-                    label="Generate passcode"
+                    label="Generate Passcode"
                     @click="manageLink(row, 'ensure')"
                   />
                   <UButton
@@ -293,13 +342,13 @@ const statusClasses: Record<string, string> = {
                     size="xs"
                     variant="soft"
                     color="warning"
-                    label="Reset passcode"
+                    label="Reset Passcode"
                     @click="manageLink(row, 'reset')"
                   />
                 </template>
-                <span v-else class="text-xs text-gray-400"
-                  >Treasurer / Pastor / Area admin only</span
-                >
+                <span v-else class="text-xs text-gray-400">
+                  Treasurer / Pastor / Area Admin Only
+                </span>
               </td>
             </tr>
           </tbody>
@@ -312,11 +361,12 @@ const statusClasses: Record<string, string> = {
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="font-semibold">Branch requisitions</h3>
+          <h3 class="font-semibold">Branch Requisitions</h3>
           <p class="text-xs text-gray-500">
-            Requester submits items and account details upfront → Branch Pastor
-            approves/rejects → approved requests are visible to the Treasurer and can be
-            added to the weekly budget. Rejected requests are archived.
+            Requester submits items and account details upfront → Branch Pastor approves
+            or rejects (final approval). Approved requisitions wait until funded;
+            Treasurer can record part payment and leave the balance for later or include
+            it in the weekly budget. Rejected requests are archived.
           </p>
         </div>
         <div class="flex items-center gap-2">
@@ -327,9 +377,10 @@ const statusClasses: Record<string, string> = {
           >
             <option value="all">All</option>
             <option value="pending_pastor">Awaiting Pastor</option>
-            <option value="approved">Approved</option>
-            <option value="included_in_budget">In weekly budget</option>
-            <option value="rejected">Rejected / archived</option>
+            <option value="approved">Approved / Awaiting Funding</option>
+            <option value="included_in_budget">In Weekly Budget</option>
+            <option value="part_paid">Part Paid</option>
+            <option value="rejected">Rejected / Archived</option>
             <option value="archived">Archived</option>
             <option value="paid">Paid</option>
           </select>
@@ -371,9 +422,9 @@ const statusClasses: Record<string, string> = {
                 {{ formatNaira(row.total_amount) }}
               </p>
               <p class="text-xs text-gray-500">
-                {{ row.department || 'No department' }} ·
-                {{ row.requester_phone || 'No phone' }} ·
-                {{ row.requester_email || 'No email' }} ·
+                {{ row.department || 'No Department' }} ·
+                {{ row.requester_phone || 'No Phone' }} ·
+                {{ row.requester_email || 'No Email' }} ·
                 {{ row.created_at.slice(0, 10) }}
               </p>
               <p v-if="row.purpose" class="mt-1 text-xs">{{ row.purpose }}</p>
@@ -387,6 +438,10 @@ const statusClasses: Record<string, string> = {
                 Account: {{ row.account_name }} · {{ row.account_number }} ·
                 {{ row.bank_name }}
               </p>
+              <p class="mt-1 text-xs font-medium text-gray-700 dark:text-gray-200">
+                Paid to Date: {{ formatNaira(row.paid_amount) }} · Balance Due:
+                {{ formatNaira(row.balance_due) }}
+              </p>
               <p v-if="row.rejected_reason" class="mt-1 text-xs text-red-600">
                 Reason: {{ row.rejected_reason }}
               </p>
@@ -397,8 +452,9 @@ const statusClasses: Record<string, string> = {
             <span
               class="rounded-full px-2 py-1 text-[11px] font-medium"
               :class="statusClasses[row.status] || 'bg-gray-100 text-gray-700'"
-              >{{ statusLabels[row.status] || row.status }}</span
             >
+              {{ statusLabels[row.status] || row.status }}
+            </span>
           </div>
 
           <div class="mt-3 flex flex-wrap items-end gap-2">
@@ -416,76 +472,115 @@ const statusClasses: Record<string, string> = {
               <UButton
                 size="xs"
                 color="success"
-                label="Pastor approve"
+                label="Pastor Approve"
                 @click="act(row, 'approve')"
               />
               <UButton
                 size="xs"
                 color="error"
                 variant="soft"
-                label="Reject & archive"
+                label="Reject & Archive"
                 @click="act(row, 'reject')"
               />
             </template>
-            <template v-if="row.status === 'approved' && meta?.can_update">
-              <label class="text-xs"
-                >Week
+
+            <template
+              v-if="
+                meta?.can_update &&
+                ['approved', 'part_paid', 'included_in_budget'].includes(row.status) &&
+                row.balance_due > 0
+              "
+            >
+              <input
+                v-model="payInputs[row.id]"
+                type="number"
+                min="0"
+                step="0.01"
+                :placeholder="`Amount paid (balance ${row.balance_due})`"
+                class="w-48 rounded border border-gray-200 bg-transparent px-2 py-1 text-xs dark:border-gray-700"
+              />
+              <input
+                v-model="noteInputs[row.id]"
+                placeholder="Payment or approval note"
+                class="min-w-40 rounded border border-gray-200 bg-transparent px-2 py-1 text-xs dark:border-gray-700"
+              />
+              <UButton
+                size="xs"
+                color="primary"
+                variant="soft"
+                label="Record Part Payment"
+                @click="act(row, 'part_pay')"
+              />
+              <UButton
+                size="xs"
+                color="success"
+                label="Mark Fully Paid"
+                @click="act(row, 'mark_paid')"
+              />
+            </template>
+
+            <template
+              v-if="
+                meta?.can_update &&
+                ['approved', 'part_paid'].includes(row.status) &&
+                row.balance_due > 0
+              "
+            >
+              <label class="text-xs">
+                Week
                 <select
                   v-model="ensureIncludeInputs(row).week_no"
                   class="ml-1 rounded border border-gray-200 bg-transparent px-1.5 py-1 text-xs dark:border-gray-700"
                 >
-                  <option v-for="n in 5" :key="n" :value="String(n)">S{{ n }}</option>
+                  <option
+                    v-for="week in weekOptionsFor(row)"
+                    :key="week.value"
+                    :value="week.value"
+                  >
+                    {{ week.label }}
+                  </option>
                 </select>
               </label>
-              <label class="text-xs"
-                >Month
+              <label class="text-xs">
+                Month
                 <input
                   v-model="ensureIncludeInputs(row).period_month"
                   type="month"
                   class="ml-1 rounded border border-gray-200 bg-transparent px-1.5 py-1 text-xs dark:border-gray-700"
                 />
               </label>
-              <label class="text-xs"
-                >Head
+              <label class="text-xs">
+                Chart Account Head
                 <select
-                  v-model="ensureIncludeInputs(row).head"
+                  v-model="ensureIncludeInputs(row).account"
                   class="ml-1 rounded border border-gray-200 bg-transparent px-1.5 py-1 text-xs dark:border-gray-700"
                 >
-                  <option value="" disabled>Choose one of the 46 budget heads</option>
-                  <option v-for="head in headOptions" :key="head.head" :value="head.head">
-                    {{ head.head }}
+                  <option value="" disabled>Choose chart account code</option>
+                  <option
+                    v-for="account in accountOptions"
+                    :key="account.value"
+                    :value="account.value"
+                  >
+                    {{ account.label }}
                   </option>
                 </select>
               </label>
               <UButton
                 size="xs"
                 color="primary"
-                label="Include in weekly budget"
+                label="Include Balance in Weekly Budget"
                 @click="act(row, 'include_in_budget')"
               />
-              <UButton
-                size="xs"
-                variant="soft"
-                label="Archive"
-                @click="act(row, 'archive')"
-              />
             </template>
-            <template v-if="row.status === 'included_in_budget' && meta?.can_update">
-              <UButton
-                size="xs"
-                color="success"
-                variant="soft"
-                label="Mark paid"
-                @click="act(row, 'mark_paid')"
-              />
-              <UButton
-                size="xs"
-                variant="soft"
-                label="Archive"
-                @click="act(row, 'archive')"
-              />
-            </template>
-            <template v-if="row.status === 'paid' && meta?.can_update">
+
+            <template
+              v-if="
+                meta?.can_update &&
+                ['approved', 'part_paid', 'included_in_budget', 'paid'].includes(
+                  row.status,
+                )
+              "
+            >
               <UButton
                 size="xs"
                 variant="soft"

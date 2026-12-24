@@ -1,6 +1,7 @@
 import { getPortalScope, requireCan } from '../../../utils/portal'
 import { getCurrentWecaFormula } from '../../../utils/finance-real'
 import { loadMonthlySummaries, parseSummaryMonths } from '../../../utils/finance-summary'
+import { loadFinanceAreaProfile } from '../../../utils/finance-profile'
 import { buildMonthlySummaryWorkbook } from '../../../utils/finance-xlsx'
 
 /** GET /api/finance/monthly-summaries/export-summary.xlsx — linked monthly summary workbook. */
@@ -26,6 +27,10 @@ export default defineEventHandler(async (event) => {
     branchId: scopeType === 'branch' ? rawId : undefined,
     fullLines: false,
   })
+  const profile = await loadFinanceAreaProfile(event, {
+    areaId: scopeType === 'area' ? rawId : undefined,
+    branchId: scopeType === 'branch' ? rawId : undefined,
+  })
   const scopeName =
     result.summaries.find((row) => row.is_consolidated)?.scope_name ??
     result.summaries[0]?.scope_name
@@ -33,6 +38,11 @@ export default defineEventHandler(async (event) => {
     rules: formula.rules,
     scopeType,
     scopeName,
+    areaName: profile.areaName,
+    overseerName: profile.overseerName,
+    overseerActing: profile.overseerActing,
+    treasurerName: profile.treasurerName,
+    treasurerActing: profile.treasurerActing,
   })
   const filename = `monthly-financial-summary-${scopeType}-${months[0] ?? 'year'}.xlsx`
   setResponseHeader(
