@@ -233,6 +233,33 @@ const selected = computed<SummaryRow | null>(
     sortedRows.value[0] ??
     null,
 )
+
+interface BranchSetting {
+  branch: string
+  branch_name: string
+  pays_intervention: boolean
+}
+const { data: settingData, refresh: refreshSettings } = await useAsyncData(
+  'finance-summary-branch-settings',
+  () => api.get<{ data: BranchSetting[] }>('/api/finance/branch-settings'),
+)
+const branchSettings = computed<BranchSetting[]>(() => settingData.value?.data ?? [])
+const settingBranch = ref('')
+watch(
+  branchSettings,
+  (rows: BranchSetting[]) => {
+    if (rows.length > 0 && !rows.some((row) => row.branch === settingBranch.value)) {
+      settingBranch.value = rows[0]?.branch ?? ''
+    }
+  },
+  { immediate: true },
+)
+const selectedSetting = computed<BranchSetting | null>(
+  () =>
+    branchSettings.value.find(
+      (row: BranchSetting) => row.branch === settingBranch.value,
+    ) ?? null,
+)
 const detailRows = computed(() => selected.value?.lines ?? [])
 const detailSections = computed(() => {
   const groups = new Map<string, SummaryLine[]>()
@@ -296,14 +323,22 @@ function downloadWorkbook(): void {
 
 async function toggleIntervention(row: SummaryRow): Promise<void> {
   if (row.scope_type !== 'branch' || row.is_consolidated) return
+  await saveIntervention(row.scope_id, !row.branch_settings.pays_intervention)
+}
+async function toggleSelectedSetting(): Promise<void> {
+  const row = selectedSetting.value
+  if (!row) return
+  await saveIntervention(row.branch, !row.pays_intervention)
+}
+async function saveIntervention(branch: string, pays: boolean): Promise<void> {
   formError.value = ''
   savingIntervention.value = true
   try {
     await api.patch('/api/finance/branch-settings', {
-      branch: row.scope_id,
-      pays_intervention: !row.branch_settings.pays_intervention,
+      branch,
+      pays_intervention: pays,
     })
-    await refresh()
+    await Promise.all([refresh(), refreshSettings()])
   } catch (cause) {
     formError.value =
       (cause as { message?: string }).message ??
@@ -544,6 +579,44 @@ async function toggleIntervention(row: SummaryRow): Promise<void> {
             </tr>
           </tbody>
         </table>
+      </div>
+    </UCard>
+
+    <UCard v-if="branchSettings.length > 0">
+      <template #header>
+        <div>
+          <h2 class="font-semibold">Branch intervention-fund setting</h2>
+          <p class="text-xs text-gray-500">
+            Branches that pay intervention funds have 10% of monthly Tithes &amp; Offering
+            auto-added to remittances (currently Olomowewe).
+          </p>
+        </div>
+      </template>
+      <div class="flex flex-wrap items-center gap-3">
+        <USelect
+          v-model="settingBranch"
+          :items="
+            branchSettings.map((row: BranchSetting) => ({
+              label: row.branch_name,
+              value: row.branch,
+            }))
+          "
+          class="w-64"
+          aria-label="Intervention branch"
+        />
+        <label
+          v-if="selectedSetting"
+          class="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
+        >
+          <input
+            type="checkbox"
+            class="size-4 accent-primary-600"
+            :checked="selectedSetting.pays_intervention"
+            :disabled="savingIntervention"
+            @change="toggleSelectedSetting"
+          />
+          Pays intervention funds monthly
+        </label>
       </div>
     </UCard>
 

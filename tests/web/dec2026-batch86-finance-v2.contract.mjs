@@ -83,6 +83,8 @@ describe('batch 86 — weekly remittance controls and expenses', () => {
     assert.match(util, /isFutureDate/)
     assert.match(util, /isLateWeekDate/)
     assert.match(util, /canApproveLateWeek/)
+    assert.match(util, /dueSundayDatesInMonth/)
+    assert.match(util, /sundayDatesInMonth\(month\)\.filter\(\(date\) => date <= today\)/)
     assert.match(post, /weekSundayForMonth/)
     assert.match(post, /future_date/)
     assert.match(post, /late_approval_required/)
@@ -95,6 +97,10 @@ describe('batch 86 — weekly remittance controls and expenses', () => {
     assert.match(weeklyUi, /sundayForMonth/)
     assert.match(weeklyUi, /Income cannot be posted to a future date/)
     assert.match(weeklyUi, /Approve late/)
+    assert.match(
+      weeklyUi,
+      /const isCurrentMonth = defaultMonth === todayIso\.slice\(0, 7\)/,
+    )
   })
 
   it('supports no-entry weeks, other cash inflow code picker, and submission chart', () => {
@@ -180,6 +186,8 @@ describe('batch 86 — automatic monthly financial summary, attendance, template
     )
     assert.match(statementsUi, /toggleIntervention/)
     assert.match(statementsUi, /Branch pays intervention funds/)
+    assert.match(statementsUi, /Branch intervention-fund setting/)
+    assert.match(statementsUi, /toggleSelectedSetting/)
   })
 
   it('exports template-matched XLSX with branch/zone/area and multi-month sheets', () => {
