@@ -741,9 +741,9 @@ function typeLabel(value: string): string {
       </div>
     </UCard>
 
-    <AttendanceFormModal
+    <AttendanceWeeklyModal
       v-model:open="showForm"
-      :branches="branches.data.value ?? []"
+      :branch="branch !== 'all' ? branch : ''"
       @saved="refresh()"
     />
   </div>

@@ -30,7 +30,10 @@ const codeOf = (rel) =>
 describe('Conference centre blessings + verifiable newcomer bios', () => {
   it('shows blessings and newcomer bio capture on conference centre sheets', () => {
     const page = codeOf('apps/web/pages/attendance/weekly/index.vue')
-    assert.match(page, /kind === 'sunday' \|\| kind === 'conference_centre'/)
+    assert.match(
+      page,
+      /kind === 'sunday' \|\| kind === 'special' \|\| kind === 'conference_centre'/,
+    )
     assert.match(page, /Newcomers — bio details/)
     assert.match(page, /data-testid="newcomers-bio"/)
     assert.match(page, /newcomers: newcomers\.value/)
