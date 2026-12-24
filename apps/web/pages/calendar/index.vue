@@ -264,6 +264,7 @@ interface ReminderException {
   occurrence_date: string
   action: 'moved' | 'cancelled'
   moved_to: string | null
+  moved_time: string | null
   note: string | null
 }
 interface ReminderRow {
@@ -475,6 +476,7 @@ const exceptionForm = ref({
   occurrence_date: '',
   action: 'moved',
   moved_to: '',
+  moved_time: '',
   note: '',
 })
 const exceptionSaving = ref(false)
@@ -529,7 +531,13 @@ function openEditReminder(row: ReminderRow): void {
   }
   reminderError.value = ''
   exceptionError.value = ''
-  exceptionForm.value = { occurrence_date: '', action: 'moved', moved_to: '', note: '' }
+  exceptionForm.value = {
+    occurrence_date: '',
+    action: 'moved',
+    moved_to: '',
+    moved_time: '',
+    note: '',
+  }
   showReminderModal.value = true
 }
 function reminderPayload(): Record<string, unknown> {
@@ -621,9 +629,19 @@ async function addException(): Promise<void> {
         exceptionForm.value.action === 'moved'
           ? exceptionForm.value.moved_to || null
           : null,
+      moved_time:
+        exceptionForm.value.action === 'moved'
+          ? exceptionForm.value.moved_time || null
+          : null,
       note: exceptionForm.value.note.trim() || null,
     })
-    exceptionForm.value = { occurrence_date: '', action: 'moved', moved_to: '', note: '' }
+    exceptionForm.value = {
+      occurrence_date: '',
+      action: 'moved',
+      moved_to: '',
+      moved_time: '',
+      note: '',
+    }
     await Promise.all([refreshReminders(), refreshFeed()])
   } catch (cause) {
     exceptionError.value =
@@ -1023,7 +1041,7 @@ async function removeException(exception: ReminderException): Promise<void> {
               <span>
                 {{
                   exception.action === 'moved'
-                    ? `moved to ${exception.moved_to}`
+                    ? `moved to ${exception.moved_to}${exception.moved_time ? ` ${exception.moved_time}` : ''}`
                     : 'cancelled'
                 }}
                 <span v-if="exception.note"> · {{ exception.note }}</span>
@@ -1059,6 +1077,12 @@ async function removeException(exception: ReminderException): Promise<void> {
             </UFormField>
             <UFormField v-if="exceptionForm.action === 'moved'" label="New date">
               <UInput v-model="exceptionForm.moved_to" type="date" class="w-full" />
+            </UFormField>
+            <UFormField
+              v-if="exceptionForm.action === 'moved'"
+              label="New time (optional)"
+            >
+              <UInput v-model="exceptionForm.moved_time" type="time" class="w-full" />
             </UFormField>
             <UFormField label="Note (optional)">
               <UInput v-model="exceptionForm.note" class="w-full" />

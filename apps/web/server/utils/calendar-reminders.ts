@@ -35,6 +35,7 @@ export interface CalendarReminderExceptionRow {
   occurrence_date: string
   action: 'moved' | 'cancelled'
   moved_to: string | null
+  moved_time: string | null
   note: string | null
   created_by: string | null
   created_at: string | null
@@ -72,6 +73,7 @@ const EXCEPTION_FIELDS = [
   'occurrence_date',
   'action',
   'moved_to',
+  'moved_time',
   'note',
   'created_by',
   'created_at',

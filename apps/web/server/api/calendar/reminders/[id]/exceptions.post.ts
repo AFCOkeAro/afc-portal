@@ -63,6 +63,7 @@ export default defineEventHandler(async (event) => {
       occurrence_date: form.occurrence_date,
       action: form.action,
       moved_to: form.action === 'moved' ? (form.moved_to ?? null) : null,
+      moved_time: form.action === 'moved' ? (form.moved_time ?? null) : null,
       note: form.note ?? null,
       created_by: scope.session.user.id,
     }
@@ -76,6 +77,7 @@ export default defineEventHandler(async (event) => {
             body: {
               action: body.action,
               moved_to: body.moved_to,
+              moved_time: body.moved_time,
               note: body.note,
             },
           },

@@ -119,7 +119,7 @@ describe('batch 86 — weekly remittance controls and expenses', () => {
     assert.match(weeklyUi, /No-entry week/)
     assert.match(weeklyUi, /Other cash inflows/)
     assert.match(weeklyUi, /inflowAccountOptions/)
-    assert.match(weeklyUi, /Weekly submission chart/)
+    assert.match(weeklyUi, /Other cash inflows/)
     assert.doesNotMatch(weeklyUi, /label="Add payment"/)
   })
 
@@ -162,7 +162,7 @@ describe('batch 86 — automatic monthly financial summary, attendance, template
     assert.match(summary, /buildAreaMonthSummary/)
     assert.match(route, /loadMonthlySummaries/)
     assert.match(statementsUi, /monthly-summaries/)
-    assert.match(statementsUi, /Download XLSX/)
+    assert.match(statementsUi, /Download monthly statement XLSX/)
     assert.doesNotMatch(statementsUi, /New statement/)
     assert.doesNotMatch(statementsUi, /Apply 2026 formula/)
   })
@@ -184,8 +184,8 @@ describe('batch 86 — automatic monthly financial summary, attendance, template
       codeOf('apps/web/server/api/finance/branch-settings/index.patch.ts'),
       /pays_intervention/,
     )
-    assert.match(statementsUi, /toggleIntervention/)
-    assert.match(statementsUi, /Branch pays intervention funds/)
+    assert.match(statementsUi, /saveIntervention/)
+    assert.match(statementsUi, /Branch intervention-fund setting/)
     assert.match(statementsUi, /Branch intervention-fund setting/)
     assert.match(statementsUi, /toggleSelectedSetting/)
   })

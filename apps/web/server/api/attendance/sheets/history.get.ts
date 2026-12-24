@@ -158,36 +158,57 @@ export default defineEventHandler(async (event) => {
         )
       }
     }
-    return {
-      data: rows.data.map((row) => {
-        const blessingsTotal =
-          Number(row.salvation ?? 0) +
-          Number(row.sanctification ?? 0) +
-          Number(row.baptism_holy_ghost ?? 0) +
-          Number(row.healing ?? 0) +
-          Number(row.reanointing ?? 0) +
-          Number(row.other_count ?? 0)
-        const key = String(row.id)
-        const visitorsForDate = visitorCountByDate.get(String(row.service_date)) ?? 0
-        const legacyNewcomers = newcomersBySheet.get(key) ?? 0
-        return {
-          id: key,
-          kind: row.kind,
-          service_date: row.service_date,
-          special_program: row.special_program,
-          special_note: row.special_note,
-          source: row.source,
-          services_count: servicesCount.get(key) ?? 0,
-          total_attendance: totalAttendance.get(key) ?? 0,
-          blessings_total: blessingsTotal,
-          newcomers_total:
-            visitorsForDate > 0
-              ? visitorsForDate
-              : Math.max(visitorsForDate, legacyNewcomers),
-          updated_at: row.updated_at,
-        }
-      }),
+    const mapped = rows.data.map((row) => {
+      const blessingsTotal =
+        Number(row.salvation ?? 0) +
+        Number(row.sanctification ?? 0) +
+        Number(row.baptism_holy_ghost ?? 0) +
+        Number(row.healing ?? 0) +
+        Number(row.reanointing ?? 0) +
+        Number(row.other_count ?? 0)
+      const key = String(row.id)
+      const visitorsForDate = visitorCountByDate.get(String(row.service_date)) ?? 0
+      const legacyNewcomers = newcomersBySheet.get(key) ?? 0
+      return {
+        id: key,
+        kind: row.kind,
+        service_date: row.service_date,
+        special_program: row.special_program,
+        special_note: row.special_note,
+        source: row.source,
+        services_count: servicesCount.get(key) ?? 0,
+        total_attendance: totalAttendance.get(key) ?? 0,
+        blessings_total: blessingsTotal,
+        newcomers_total:
+          visitorsForDate > 0
+            ? visitorsForDate
+            : Math.max(visitorsForDate, legacyNewcomers),
+        updated_at: row.updated_at,
+      }
+    })
+    // Sudden increase/decrease signal: compare each Sunday sheet total with
+    // the average of up to four previous Sunday sheets for the same branch.
+    for (let index = 0; index < mapped.length; index += 1) {
+      const current = mapped[index]!
+      if (current.kind !== 'sunday' || current.total_attendance <= 0) continue
+      const previous = mapped
+        .slice(index + 1)
+        .filter((row) => row.kind === 'sunday' && row.total_attendance > 0)
+        .slice(0, 4)
+      if (previous.length < 2) continue
+      const average =
+        previous.reduce((sum, row) => sum + row.total_attendance, 0) / previous.length
+      const diff = current.total_attendance - average
+      const ratio = diff / average
+      if (Math.abs(ratio) >= 0.35 && Math.abs(diff) >= 15) {
+        Object.assign(current, {
+          anomaly_direction: ratio > 0 ? 'increase' : 'decrease',
+          anomaly_percent: Math.round(ratio * 100),
+          anomaly_average: Math.round(average),
+        })
+      }
     }
+    return { data: mapped }
   } catch (error) {
     if ((error as { statusCode?: number })?.statusCode) throw error
     throwStoreUnavailable(error, 'attendance_sheet_store', '0152')

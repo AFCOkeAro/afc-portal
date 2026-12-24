@@ -1043,6 +1043,10 @@ async function setLifeStatus(status: string): Promise<void> {
     savingLifeStatus.value = false
   }
 }
+const isChorister = computed(() => {
+  const rows = (person.value?.departments ?? []).map((dept) => String(dept.name ?? ''))
+  return rows.some((name) => /chorister/i.test(name))
+})
 const musicProfile = computed(() => {
   const raw = (person.value?.music_profile ?? {}) as Record<string, unknown>
   return [
@@ -1791,11 +1795,25 @@ const musicProfile = computed(() => {
                 </template>
                 <div class="grid gap-3 text-sm sm:grid-cols-2">
                   <div>
-                    <p class="text-xs uppercase tracking-wide text-gray-500">
-                      Christian experiences
+                    <p class="text-xs uppercase tracking-wide text-gray-500">Salvation</p>
+                    <p class="text-gray-700 dark:text-gray-300">
+                      {{ person.salvation_when || '—' }}
                     </p>
-                    <p class="whitespace-pre-line text-gray-700 dark:text-gray-300">
-                      {{ person.christian_experience || '—' }}
+                  </div>
+                  <div>
+                    <p class="text-xs uppercase tracking-wide text-gray-500">
+                      Sanctification
+                    </p>
+                    <p class="text-gray-700 dark:text-gray-300">
+                      {{ person.sanctification_when || '—' }}
+                    </p>
+                  </div>
+                  <div>
+                    <p class="text-xs uppercase tracking-wide text-gray-500">
+                      Baptism of the Holy Ghost
+                    </p>
+                    <p class="text-gray-700 dark:text-gray-300">
+                      {{ person.holy_ghost_baptism_when || '—' }}
                     </p>
                   </div>
                   <div>
@@ -1803,15 +1821,23 @@ const musicProfile = computed(() => {
                       Water baptism
                     </p>
                     <p class="text-gray-700 dark:text-gray-300">
-                      {{ person.water_baptism_date || '—'
+                      {{ person.water_baptism_when || person.water_baptism_date || '—'
                       }}<span v-if="person.water_baptism_note">
                         · {{ person.water_baptism_note }}</span
                       >
                     </p>
                   </div>
-                  <div class="sm:col-span-2">
+                  <div v-if="person.christian_experience" class="sm:col-span-2">
                     <p class="text-xs uppercase tracking-wide text-gray-500">
-                      Music profile
+                      Other Christian experiences
+                    </p>
+                    <p class="whitespace-pre-line text-gray-700 dark:text-gray-300">
+                      {{ person.christian_experience }}
+                    </p>
+                  </div>
+                  <div v-if="isChorister" class="sm:col-span-2">
+                    <p class="text-xs uppercase tracking-wide text-gray-500">
+                      Music profile (Chorister)
                     </p>
                     <div v-if="musicProfile.length > 0" class="mt-1 flex flex-wrap gap-2">
                       <UBadge
