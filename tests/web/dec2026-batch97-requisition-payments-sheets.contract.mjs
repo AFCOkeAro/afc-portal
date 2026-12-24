@@ -81,9 +81,15 @@ describe('batch 97 — requisition funding, sheet headers and area profile names
 
   it('formats monthly summary without underscores, full-line boxed summary and profile names', () => {
     const xlsx = read('apps/web/server/utils/finance-xlsx.ts')
-    has('apps/web/server/utils/finance-xlsx.ts', '`Area: ${displayArea}`')
-    has('apps/web/server/utils/finance-xlsx.ts', '`Month: ${monthName(month)}`')
-    has('apps/web/server/utils/finance-xlsx.ts', '`Year: ${year}`')
+    has(
+      'apps/web/server/utils/finance-xlsx.ts',
+      '`AREA: ${String(displayArea).toUpperCase()}`',
+    )
+    has(
+      'apps/web/server/utils/finance-xlsx.ts',
+      '`MONTH: ${monthName(month).toUpperCase()}`',
+    )
+    has('apps/web/server/utils/finance-xlsx.ts', '`YEAR: ${year}`')
     assert.ok(!xlsx.includes('AREA____'))
     assert.ok(!xlsx.includes('MONTH____'))
     assert.ok(!xlsx.includes('YEAR___'))
