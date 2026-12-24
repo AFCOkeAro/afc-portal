@@ -208,6 +208,8 @@ const form = reactive({
   inflows: [] as WeeklyInflowForm[],
 })
 
+const todayIso = new Date().toISOString().slice(0, 10)
+
 function sundayForMonth(monthValue: string, weekNo: number): string {
   if (!/^\d{4}-\d{2}$/.test(monthValue)) return ''
   const [yearNo, monthNo] = monthValue.split('-').map(Number)
@@ -261,10 +263,23 @@ function openCreate(): void {
       .map((r: WeeklyRow) => r.week_no),
   )
   let nextWeek = 1
-  for (let weekNo = 1; weekNo <= 5; weekNo += 1) {
-    if (!existingWeeks.has(weekNo)) {
-      nextWeek = weekNo
-      break
+  const isCurrentMonth = defaultMonth === todayIso.slice(0, 7)
+  if (isCurrentMonth) {
+    const dueWeeks: number[] = []
+    for (let weekNo = 1; weekNo <= 5; weekNo += 1) {
+      const weekDate = sundayForMonth(defaultMonth, weekNo)
+      if (weekDate && weekDate <= todayIso) dueWeeks.push(weekNo)
+    }
+    nextWeek =
+      dueWeeks.find((weekNo) => !existingWeeks.has(weekNo)) ??
+      dueWeeks[dueWeeks.length - 1] ??
+      1
+  } else {
+    for (let weekNo = 1; weekNo <= 5; weekNo += 1) {
+      if (!existingWeeks.has(weekNo)) {
+        nextWeek = weekNo
+        break
+      }
     }
   }
   Object.assign(form, {
@@ -329,8 +344,6 @@ const formOtherInflowsTotal = computed(() =>
     0,
   ),
 )
-const todayIso = new Date().toISOString().slice(0, 10)
-
 async function save(): Promise<void> {
   formError.value = ''
   if (!form.branch) {
