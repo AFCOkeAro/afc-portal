@@ -13,7 +13,7 @@ import { directusFetch } from './directus'
  */
 
 export type PositionScopeKind =
-  'youth' | 'department' | 'group' | 'outreach' | 'treasurer'
+  'youth' | 'department' | 'group' | 'outreach' | 'treasurer' | 'usher'
 
 export interface PositionModuleDef {
   key: string
@@ -596,8 +596,82 @@ export const TREASURER_ROLE_CATALOG: PositionRoleDef[] = [
   },
 ]
 
+const usherModule = (
+  key: string,
+  label: string,
+  description: string,
+  icon: string,
+  grants: PositionModuleDef['grants'],
+): PositionModuleDef => ({ key, label, description, icon, grants })
+
+export const USHER_POSITION_MODULES: PositionModuleDef[] = [
+  usherModule(
+    'weekly_attendance',
+    'Weekly Attendance',
+    'View and record weekly branch attendance sheets',
+    'i-lucide-clipboard-check',
+    [
+      g('attendance_sheets', 'read'),
+      g('attendance_sheets', 'create'),
+      g('attendance_sheets', 'update'),
+      g('attendance_sessions', 'read'),
+      g('attendance_sessions', 'create'),
+      g('attendance_sessions', 'update'),
+      g('attendance_records', 'read'),
+      g('attendance_records', 'create'),
+      g('attendance_counts', 'read'),
+      g('attendance_counts', 'create'),
+      g('attendance_counts', 'update'),
+      g('attendance_counts', 'delete'),
+      g('visitors', 'read'),
+      g('people', 'read'),
+    ],
+  ),
+  usherModule(
+    'special_programmes',
+    'Special Programmes',
+    'Special programme attendance and follow-up',
+    'i-lucide-party-popper',
+    [
+      g('attendance_sheets', 'read'),
+      g('attendance_sheets', 'create'),
+      g('attendance_sheets', 'update'),
+      g('attendance_sessions', 'read'),
+      g('attendance_sessions', 'create'),
+      g('attendance_sessions', 'update'),
+      g('visitors', 'read'),
+      g('visitors', 'create'),
+      g('people', 'read'),
+    ],
+  ),
+  usherModule(
+    'reports',
+    'Attendance Reports',
+    'Attendance reports and CSV exports',
+    'i-lucide-chart-column',
+    [
+      g('attendance_sheets', 'read'),
+      g('attendance_sessions', 'read'),
+      g('attendance_counts', 'read'),
+      g('branches', 'read'),
+    ],
+  ),
+]
+
+export const USHER_ROLE_CATALOG: PositionRoleDef[] = [
+  { key: 'branch_usher', label: 'Branch Usher', description: 'Usher at branch level' },
+  { key: 'zone_usher', label: 'Zone Usher', description: 'Usher at zone level' },
+  { key: 'area_usher', label: 'Area Usher', description: 'Usher at area level' },
+]
+
 export const POSITION_ROLE_CATALOG: Record<PositionScopeKind, PositionRoleDef[]> = {
   youth: [
+    { key: 'youth_head', label: 'Youth Head', description: 'Area Youth Head' },
+    {
+      key: 'outreach',
+      label: 'Outreach Head',
+      description: 'Area Outreach Head',
+    },
     {
       key: 'youth_leader',
       label: 'Youth Leader',
@@ -631,6 +705,7 @@ export const POSITION_ROLE_CATALOG: Record<PositionScopeKind, PositionRoleDef[]>
   ],
   outreach: OUTREACH_ROLE_CATALOG,
   treasurer: TREASURER_ROLE_CATALOG,
+  usher: USHER_ROLE_CATALOG,
 }
 
 const YOUTH_ALL_KEYS = YOUTH_POSITION_MODULES.map((module) => module.key)
@@ -653,6 +728,11 @@ export const POSITION_DEFAULT_MODULES: Record<
   group: emptyRoleModules('group'),
   outreach: emptyRoleModules('outreach'),
   treasurer: emptyRoleModules('treasurer'),
+  usher: {
+    branch_usher: ['weekly_attendance', 'special_programmes', 'reports'],
+    zone_usher: ['weekly_attendance', 'special_programmes', 'reports'],
+    area_usher: ['weekly_attendance', 'special_programmes', 'reports'],
+  },
 }
 
 export function positionModulesFor(
@@ -661,6 +741,7 @@ export function positionModulesFor(
   if (kind === 'youth') return YOUTH_POSITION_MODULES
   if (kind === 'outreach') return OUTREACH_POSITION_MODULES
   if (kind === 'treasurer') return TREASURER_POSITION_MODULES
+  if (kind === 'usher') return USHER_POSITION_MODULES
   return DEPARTMENT_POSITION_MODULES
 }
 
@@ -705,6 +786,12 @@ function cloneDefaults(): PositionModuleConfig {
         [...list],
       ]),
     ),
+    usher: Object.fromEntries(
+      Object.entries(POSITION_DEFAULT_MODULES.usher).map(([key, list]) => [
+        key,
+        [...list],
+      ]),
+    ),
   }
 }
 
@@ -744,7 +831,9 @@ export async function loadPositionModuleConfig(
     }))
     for (const row of rows.data ?? []) {
       const kind = String(row.scope_kind ?? '') as PositionScopeKind
-      if (!['youth', 'department', 'group', 'outreach', 'treasurer'].includes(kind))
+      if (
+        !['youth', 'department', 'group', 'outreach', 'treasurer', 'usher'].includes(kind)
+      )
         continue
       const roleKey = String(row.role_key ?? '').trim()
       if (!roleKey) continue
@@ -788,6 +877,7 @@ export async function loadCustomPositionRoles(
     group: [],
     outreach: [],
     treasurer: [],
+    usher: [],
   }
   if (!token) return empty
   const rows = await directusFetch<{ data: CustomPositionRoleRow[] }>(
@@ -805,7 +895,11 @@ export async function loadCustomPositionRoles(
   ).catch(() => ({ data: [] as CustomPositionRoleRow[] }))
   for (const row of rows.data ?? []) {
     const scopeKind = String(row.scope_kind ?? '') as PositionScopeKind
-    if (!['youth', 'department', 'group', 'outreach', 'treasurer'].includes(scopeKind))
+    if (
+      !['youth', 'department', 'group', 'outreach', 'treasurer', 'usher'].includes(
+        scopeKind,
+      )
+    )
       continue
     const key = String(row.role_key ?? '').trim()
     if (!key) continue
@@ -830,6 +924,7 @@ export async function loadPositionRoleCatalog(
     group: [...POSITION_ROLE_CATALOG.group, ...custom.group],
     outreach: [...POSITION_ROLE_CATALOG.outreach, ...custom.outreach],
     treasurer: [...POSITION_ROLE_CATALOG.treasurer, ...custom.treasurer],
+    usher: [...POSITION_ROLE_CATALOG.usher, ...custom.usher],
   }
 }
 
@@ -841,7 +936,9 @@ export async function createCustomPositionRole(
   description: string | null,
   createdBy: string | null,
 ): Promise<PositionRoleDef> {
-  if (!['youth', 'department', 'group', 'outreach', 'treasurer'].includes(kind)) {
+  if (
+    !['youth', 'department', 'group', 'outreach', 'treasurer', 'usher'].includes(kind)
+  ) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Choose a valid role module scope',
@@ -941,6 +1038,9 @@ export interface PositionalAccess {
   treasurerRoles: string[]
   treasurerRoleLabels: string[]
   treasurerModules: string[]
+  usherRoles: string[]
+  usherRoleLabels: string[]
+  usherModules: string[]
   departments: PositionalDepartmentAssignment[]
   grants: Grant[]
 }
@@ -956,6 +1056,9 @@ const EMPTY_ACCESS: PositionalAccess = {
   treasurerRoles: [],
   treasurerRoleLabels: [],
   treasurerModules: [],
+  usherRoles: [],
+  usherRoleLabels: [],
+  usherModules: [],
   departments: [],
   grants: [],
 }
@@ -1144,9 +1247,12 @@ export async function resolvePositionalAccess(
   const youthRoleSet = new Set<string>()
   for (const officer of officerRows) {
     let role = normalizeRoleKey(officer.role)
-    if (role === 'youth_head') role = 'youth_leader'
-    else if (role === 'c_e' || role === 'ce' || role === 'care_and_empowerment')
+    if (role === 'c_e' || role === 'ce' || role === 'care_and_empowerment')
       role = 'care_empowerment'
+    else if (role === 'area_youth_head') role = 'youth_head'
+    else if (role === 'area_outreach_head') role = 'outreach'
+    else if (role === 'youth_head' && !youthCatalogKeys.has('youth_head'))
+      role = 'youth_leader'
     if (youthCatalogKeys.has(role)) youthRoleSet.add(role)
   }
   if ((pocsRes.data ?? []).length > 0) youthRoleSet.add('pocs')
@@ -1159,7 +1265,13 @@ export async function resolvePositionalAccess(
     officerRows.some(
       (row) =>
         String(row.scope_level ?? '') === 'area' &&
-        ['youth_leader', 'youth_head'].includes(normalizeRoleKey(row.role)),
+        [
+          'youth_leader',
+          'youth_head',
+          'outreach',
+          'area_youth_head',
+          'area_outreach_head',
+        ].includes(normalizeRoleKey(row.role)),
     )
   const youthModules = youthAreaLeader
     ? [...YOUTH_ALL_KEYS]
@@ -1248,6 +1360,42 @@ export async function resolvePositionalAccess(
     ),
   ]
 
+  // Usher roles come from the church-profile leadership appointment
+  // (position key "usher") at branch, zone or area scope; worker-role label
+  // "Usher" is a fallback for branch ushers.
+  const usherRoleSet = new Set<string>()
+  for (const appointment of appointmentsRes.data ?? []) {
+    const key = positionByKey.get(String(appointment.position ?? '')) ?? ''
+    const scopeType = String(appointment.scope_type ?? '')
+      .trim()
+      .toLowerCase()
+    if (key === 'usher' || key.includes('usher')) {
+      if (scopeType === 'area') usherRoleSet.add('area_usher')
+      else if (scopeType === 'zone') usherRoleSet.add('zone_usher')
+      else usherRoleSet.add('branch_usher')
+    }
+  }
+  if (usherRoleSet.size === 0) {
+    for (const role of workerRoles) {
+      if (role.startsWith('usher')) usherRoleSet.add('branch_usher')
+    }
+  }
+  const usherRoles = [...usherRoleSet].filter((roleKey) =>
+    roleCatalog.usher.some((role) => role.key === roleKey),
+  )
+  const usherRoleLabels = roleCatalog.usher
+    .filter((role) => usherRoles.includes(role.key))
+    .map((role) => role.label)
+  const usherModules = [
+    ...new Set(
+      usherRoles.flatMap((roleKey) =>
+        (config.usher[roleKey] ?? []).filter((moduleKey) =>
+          isValidPositionModule('usher', moduleKey),
+        ),
+      ),
+    ),
+  ]
+
   // Department/group assignments: active junction role wins; a department
   // leader_person pointer without a junction row still gets Leader modules.
   const roleByDept = new Map<string, string>()
@@ -1293,6 +1441,7 @@ export async function resolvePositionalAccess(
     ...collectGrants(YOUTH_POSITION_MODULES, youthModules),
     ...collectGrants(OUTREACH_POSITION_MODULES, outreachModules),
     ...collectGrants(TREASURER_POSITION_MODULES, treasurerModules),
+    ...collectGrants(USHER_POSITION_MODULES, usherModules),
     ...collectGrants(
       DEPARTMENT_POSITION_MODULES,
       departments.flatMap((entry) => entry.modules),
@@ -1312,6 +1461,9 @@ export async function resolvePositionalAccess(
     treasurerRoles,
     treasurerRoleLabels,
     treasurerModules,
+    usherRoles,
+    usherRoleLabels,
+    usherModules,
     departments,
     grants: [...deduped.values()],
   }

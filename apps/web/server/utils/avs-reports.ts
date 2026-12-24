@@ -9,6 +9,7 @@ import {
   requireCan,
   resolveZoneAreaBranchIds,
   scopeFilter,
+  scopeZoneIds,
   throwStoreUnavailable,
   type PortalScope,
 } from './portal'
@@ -535,8 +536,13 @@ export async function buildAvsQuarterlyReport(
     })
     .filter((row) => row.secretary_count > 0)
 
-  // Narrative fields for the selected scope.
-  const scopeKey = branch ? `branch:${branch}` : `area:${scope.areaId ?? area ?? 'all'}`
+  // Narrative fields for the selected scope (branch, zone or area).
+  const zoneFilter = typeof rawQuery.zone === 'string' ? rawQuery.zone : null
+  const scopeKey = branch
+    ? `branch:${branch}`
+    : zoneFilter
+      ? `zone:${zoneFilter}`
+      : `area:${area ?? scope.areaId ?? 'all'}`
   let saved: Record<string, unknown> | null
   try {
     const savedRows = await listItems<Record<string, unknown>>(
@@ -563,6 +569,51 @@ export async function buildAvsQuarterlyReport(
   } catch {
     saved = null
   }
+  // Pull branch narratives for the same quarter so a zone/area report gathers
+  // every branch's challenges and testimonies together.
+  let branchNarratives: Array<{
+    branch: string
+    branch_name: string | null
+    challenges: string
+    victory_testimony: string
+  }> = []
+  if (!branch && branchIds && branchIds.length > 0) {
+    try {
+      const branchRows = await listItems<Record<string, unknown>>(
+        event,
+        scope,
+        'avs_quarterly_reports',
+        {
+          filter: {
+            _and: [
+              { period: { _eq: quarter.period } },
+              { branch: { _in: branchIds } },
+              { scope_key: { _starts_with: 'branch:' } },
+            ],
+          },
+          fields: ['branch', 'challenges', 'victory_testimony'],
+          limit: -1,
+        },
+      )
+      branchNarratives = branchRows.data
+        .filter(
+          (row) =>
+            String(row.challenges ?? '').trim() !== '' ||
+            String(row.victory_testimony ?? '').trim() !== '',
+        )
+        .map((row) => ({
+          branch: String(row.branch),
+          branch_name: core.branchName.get(String(row.branch)) ?? null,
+          challenges: String(row.challenges ?? ''),
+          victory_testimony: String(row.victory_testimony ?? ''),
+        }))
+        .sort((a, b) =>
+          String(a.branch_name ?? '').localeCompare(String(b.branch_name ?? '')),
+        )
+    } catch {
+      branchNarratives = []
+    }
+  }
 
   return {
     period: quarter.period,
@@ -588,6 +639,7 @@ export async function buildAvsQuarterlyReport(
     schools_with_secretaries: schoolsWithSecretaries,
     challenges: (saved?.challenges as string | null) ?? '',
     victory_testimony: (saved?.victory_testimony as string | null) ?? '',
+    branch_narratives: branchNarratives,
     saved_at: (saved?.updated_at as string | null) ?? null,
     visiting_days: [...OUTREACH_VISITING_DAYS],
   }
@@ -602,6 +654,7 @@ export async function saveAvsQuarterlyNarrative(
   requireCan(scope, 'outreach_locations', 'update')
   const quarter = quarterFromQuery(body.quarter)
   const branch = readString(body.branch)
+  const zone = readString(body.zone)
   const areaRaw = readString(body.area)
   const area = areaRaw ?? scope.areaId
   if (branch && !scope.isArea && !scope.branchIds.includes(branch)) {
@@ -611,6 +664,16 @@ export async function saveAvsQuarterlyNarrative(
       data: { code: 'branch_out_of_scope' },
     })
   }
+  if (zone && !scope.isArea) {
+    const visibleZones = await scopeZoneIds(event, scope)
+    if (!visibleZones.includes(zone)) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'That zone is outside your scope',
+        data: { code: 'zone_out_of_scope' },
+      })
+    }
+  }
   if (area && !scope.isArea && area !== scope.areaId) {
     throw createError({
       statusCode: 403,
@@ -618,7 +681,11 @@ export async function saveAvsQuarterlyNarrative(
       data: { code: 'area_out_of_scope' },
     })
   }
-  const scopeKey = branch ? `branch:${branch}` : `area:${area ?? 'all'}`
+  const scopeKey = branch
+    ? `branch:${branch}`
+    : zone
+      ? `zone:${zone}`
+      : `area:${area ?? 'all'}`
   const challenges = readString(body.challenges)
   const victory = readString(body.victory_testimony)
   const now = new Date().toISOString()

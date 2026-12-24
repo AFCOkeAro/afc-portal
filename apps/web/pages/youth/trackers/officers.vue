@@ -126,7 +126,7 @@ const ROLE_LABELS: Record<string, string> = {
   youth_leader: 'Youth Leader',
   secretary: 'Secretary',
   care_empowerment: 'Care & Empowerment',
-  outreach: 'Outreach',
+  outreach: 'Outreach Head',
 }
 const roleCoverageItems = computed(() => {
   if (!coverage.value) return []

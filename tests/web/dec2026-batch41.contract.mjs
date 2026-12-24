@@ -43,7 +43,7 @@ describe('Custom Department and Group roles', () => {
     assert.doesNotMatch(util, /Custom roles can currently be added for Youth roles/)
     assert.match(
       util,
-      /if \(!\[\s*'youth',\s*'department',\s*'group',\s*'outreach',\s*'treasurer'[^\]]*\]\.includes\(kind\)\)/,
+      /\[\s*'youth',\s*'department',\s*'group',\s*'outreach',\s*'treasurer',\s*'usher'\s*\]\.includes\(kind\)/,
     )
     assert.match(util, /const roleDefs = roleCatalog\[kind\]/)
     assert.match(util, /custom: true/)

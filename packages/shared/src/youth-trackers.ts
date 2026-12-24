@@ -173,7 +173,7 @@ export const YOUTH_OFFICER_ROLE_LABELS: Record<string, string> = {
   youth_leader: 'Youth Leader',
   secretary: 'Secretary',
   care_empowerment: 'Care and Empowerment',
-  outreach: 'Outreach',
+  outreach: 'Outreach Head',
   youth_usher: 'Youth Usher',
 }
 
@@ -192,7 +192,7 @@ export const YOUTH_OFFICER_SCOPE_ROLES: Record<
 > = {
   branch: ['youth_leader', 'secretary', 'care_empowerment', 'youth_usher'],
   zone: ['youth_leader', 'secretary', 'care_empowerment', 'youth_usher'],
-  area: ['youth_head', 'youth_leader', 'secretary', 'care_empowerment', 'outreach'],
+  area: ['youth_head', 'secretary', 'care_empowerment', 'outreach'],
 }
 
 export const YOUTH_OFFICER_STATUSES = ['active', 'acting', 'inactive'] as const

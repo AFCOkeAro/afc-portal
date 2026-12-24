@@ -15,7 +15,9 @@ export default defineEventHandler(async (event) => {
   const adminToken = await directusAdminToken(event)
   const body = await readBody<{ scope_kind?: unknown; roles?: unknown }>(event)
   const kind = String(body?.scope_kind ?? '') as PositionScopeKind
-  if (!['youth', 'department', 'group', 'outreach', 'treasurer'].includes(kind)) {
+  if (
+    !['youth', 'department', 'group', 'outreach', 'treasurer', 'usher'].includes(kind)
+  ) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Choose a valid role module scope',

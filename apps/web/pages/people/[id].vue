@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toProperName } from '@afc/shared'
+import { LIFE_STATUSES, LIFE_STATUS_LABELS, toProperName } from '@afc/shared'
 import {
   COLLECTIONS,
   EDUCATION_LEVEL_LABELS,
@@ -382,6 +382,11 @@ const tagSuggestions = ref<string[]>([])
 /** Register offices (role + appointment year) parsed from stored labels. */
 const workerDepartments = computed<Array<{ role: string; year: number | null }>>(() =>
   (person.value?.worker_roles ?? []).map((label) => parseWorkerRoleLabel(String(label))),
+)
+const isAvsMember = computed(() =>
+  (person.value?.worker_roles ?? []).some((label) =>
+    /^(teacher|minister|avs)(\s|$|\()/i.test(String(label).trim()),
+  ),
 )
 const workerRolesMissingYear = computed(() =>
   workerRoleLabelsWithoutYear(person.value?.worker_roles),
@@ -1019,6 +1024,37 @@ async function setPersonStatus(status: string): Promise<void> {
     savingStatus.value = false
   }
 }
+const lifeStatusOptions = LIFE_STATUSES.map((value) => ({
+  label: LIFE_STATUS_LABELS[value],
+  value,
+}))
+const savingLifeStatus = ref(false)
+async function setLifeStatus(status: string): Promise<void> {
+  if (!person.value || (person.value.life_status ?? 'active') === status) return
+  savingLifeStatus.value = true
+  actionError.value = ''
+  try {
+    await api.patch(`/api/people/${person.value.id}`, { life_status: status })
+    await refresh()
+  } catch (cause) {
+    actionError.value =
+      (cause as { message?: string }).message ?? 'Could not update life status'
+  } finally {
+    savingLifeStatus.value = false
+  }
+}
+const musicProfile = computed(() => {
+  const raw = (person.value?.music_profile ?? {}) as Record<string, unknown>
+  return [
+    ['Rudiment', raw.rudiment_date],
+    ['Sight Reading', raw.sight_reading_date],
+    ['Art of Singing', raw.art_of_singing_date],
+    ['Junior Chorister', raw.junior_chorister_date],
+    ['Senior Chorister', raw.senior_chorister_date],
+  ]
+    .filter(([, value]) => Boolean(value))
+    .map(([label, value]) => ({ label: String(label), value: String(value) }))
+})
 </script>
 
 <template>
@@ -1601,6 +1637,14 @@ async function setPersonStatus(status: string): Promise<void> {
               <PermissionGate :collection="COLLECTIONS.people" action="update">
                 <div class="flex shrink-0 gap-2">
                   <USelect
+                    :model-value="person.life_status ?? 'active'"
+                    :items="lifeStatusOptions"
+                    :loading="savingLifeStatus"
+                    class="w-36"
+                    aria-label="Life status"
+                    @update:model-value="(value: string) => setLifeStatus(value)"
+                  />
+                  <USelect
                     :model-value="person.status"
                     :items="personStatusOptions"
                     :loading="savingStatus"
@@ -1738,6 +1782,53 @@ async function setPersonStatus(status: string): Promise<void> {
               </CollapsibleCard>
             </section>
 
+            <section class="scroll-mt-28">
+              <CollapsibleCard :empty="false">
+                <template #header>
+                  <h2 class="text-base font-semibold">
+                    Spiritual history &amp; music profile
+                  </h2>
+                </template>
+                <div class="grid gap-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <p class="text-xs uppercase tracking-wide text-gray-500">
+                      Christian experiences
+                    </p>
+                    <p class="whitespace-pre-line text-gray-700 dark:text-gray-300">
+                      {{ person.christian_experience || '—' }}
+                    </p>
+                  </div>
+                  <div>
+                    <p class="text-xs uppercase tracking-wide text-gray-500">
+                      Water baptism
+                    </p>
+                    <p class="text-gray-700 dark:text-gray-300">
+                      {{ person.water_baptism_date || '—'
+                      }}<span v-if="person.water_baptism_note">
+                        · {{ person.water_baptism_note }}</span
+                      >
+                    </p>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <p class="text-xs uppercase tracking-wide text-gray-500">
+                      Music profile
+                    </p>
+                    <div v-if="musicProfile.length > 0" class="mt-1 flex flex-wrap gap-2">
+                      <UBadge
+                        v-for="entry in musicProfile"
+                        :key="entry.label"
+                        variant="subtle"
+                        >{{ entry.label }}: {{ entry.value }}</UBadge
+                      >
+                    </div>
+                    <p v-else class="text-gray-500">
+                      No music certificates recorded yet.
+                    </p>
+                  </div>
+                </div>
+              </CollapsibleCard>
+            </section>
+
             <section id="worker-departments" class="scroll-mt-28">
               <CollapsibleCard
                 :empty="workerDepartments.length === 0 && workerRoleEditing === null"
@@ -1758,6 +1849,14 @@ async function setPersonStatus(status: string): Promise<void> {
                         {{ workerDepartments.length }} office{{
                           workerDepartments.length === 1 ? '' : 's'
                         }}
+                        <UBadge
+                          v-if="isAvsMember"
+                          color="info"
+                          variant="subtle"
+                          size="xs"
+                        >
+                          AVS member
+                        </UBadge>
                         <UBadge
                           v-if="workerRolesMissingYear.length > 0"
                           color="warning"

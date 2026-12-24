@@ -21,7 +21,7 @@ interface ModuleDef {
   description: string
   icon: string
 }
-type ScopeKind = 'youth' | 'department' | 'group' | 'outreach' | 'treasurer'
+type ScopeKind = 'youth' | 'department' | 'group' | 'outreach' | 'treasurer' | 'usher'
 
 interface ScopeRow {
   kind: ScopeKind
@@ -58,6 +58,9 @@ const addRoleHint = computed(() => {
   }
   if (activeScope.value?.kind === 'treasurer') {
     return 'Tick modules for Branch, Zone and Area Treasurer. Grants follow the church profile Treasurer appointment at each scope.'
+  }
+  if (activeScope.value?.kind === 'usher') {
+    return 'Usher roles come from the church profile Usher appointment at branch, zone or area level. Weekly attendance is enabled by default.'
   }
   return 'Create a custom role such as “Facilitators”, tick its modules below, then assign it on Youth Officers.'
 })
