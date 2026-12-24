@@ -1885,3 +1885,501 @@ export function buildMonthlySummaryWorkbook(
   }
   return buildXlsx(sheets)
 }
+
+export interface YearlyStatementBranch {
+  id: string
+  name: string
+}
+
+export interface YearlyStatementProfile {
+  areaName: string
+  overseerName: string
+  overseerActing?: boolean
+  treasurerName: string
+  treasurerActing?: boolean
+}
+
+export function buildYearlyStatementWorkbook(args: {
+  year: number
+  summaries: MonthlySummary[]
+  branches: YearlyStatementBranch[]
+  profile: YearlyStatementProfile
+}): Buffer {
+  const { year, summaries, branches, profile } = args
+  const months = Array.from(
+    { length: 12 },
+    (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`,
+  )
+  const monthColumns = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M']
+  const used = new Set<string>()
+  const sheets: XlsxSheet[] = []
+  const areaName = cleanAreaName(profile.areaName) || 'Lagos North'
+  const overseerLabel = `${profile.overseerActing ? 'Acting ' : ''}Overseer – Name: ${profile.overseerName?.trim() || '—'}`
+  const treasurerLabel = `${profile.treasurerActing ? 'Acting ' : ''}Treasurer – Name: ${profile.treasurerName?.trim() || '—'}`
+
+  for (const branch of branches) {
+    const branchMonths = new Map<string, MonthlySummary>()
+    for (const summary of summaries) {
+      if (summary.scope_type === 'branch' && summary.scope_id === branch.id) {
+        branchMonths.set(summary.period_month.slice(0, 7), summary)
+      }
+    }
+    const matrix: XlsxCellValue[][] = []
+    const merges: string[] = ['A1:N1', 'A2:N2', 'A3:C3', 'D3:H3', 'I3:N3']
+    const pushRow = (row: XlsxCellValue[]) => {
+      matrix.push(row)
+      return matrix.length
+    }
+    const pushBlank = () => pushRow(Array.from({ length: 14 }, () => blankCell()))
+    const titleStyle = (size: number) =>
+      summaryTextStyle(size, true, undefined, 'center', 'center')
+    const infoStyle = summaryTextStyle(12, true, undefined, 'center', 'center')
+
+    pushRow([
+      valueCell('APOSTOLIC FAITH CHURCH – WECA HEADQUARTERS', titleStyle(14)),
+      ...Array.from({ length: 13 }, () => blankCell()),
+    ])
+    pushRow([
+      valueCell('CONSOLIDATED YEARLY STATEMENT', titleStyle(12)),
+      ...Array.from({ length: 13 }, () => blankCell()),
+    ])
+    pushRow([
+      valueCell(`Area: ${areaName}`, infoStyle),
+      blankCell(),
+      blankCell(),
+      valueCell(`Branch: ${branch.name}`, infoStyle),
+      blankCell(),
+      blankCell(),
+      blankCell(),
+      blankCell(),
+      valueCell(`Year: ${year}`, infoStyle),
+      ...Array.from({ length: 5 }, () => blankCell()),
+    ])
+    pushBlank()
+
+    const headerBorder = (left: 'medium' | 'thin', right: 'medium' | 'thin' | 'none') =>
+      sideBorder({ left, right, top: 'medium', bottom: 'medium' })
+    pushRow([
+      valueCell(
+        'DESCRIPTION',
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('medium', 'thin'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+      ...months.map((_, index) =>
+        valueCell(
+          monthName(months[index]!).toUpperCase(),
+          summaryTextStyle(
+            11,
+            true,
+            headerBorder('thin', 'thin'),
+            'center',
+            'center',
+            undefined,
+            true,
+          ),
+        ),
+      ),
+      valueCell(
+        'ANNUAL TOTAL',
+        summaryTextStyle(
+          11,
+          true,
+          headerBorder('thin', 'medium'),
+          'center',
+          'center',
+          undefined,
+          true,
+        ),
+      ),
+    ])
+    pushRow([
+      blankCell(
+        summaryTextStyle(11, false, sideBorder({ left: 'medium', right: 'thin' })),
+      ),
+      ...Array.from({ length: 12 }, () =>
+        blankCell(
+          summaryTextStyle(
+            11,
+            true,
+            sideBorder({ left: 'thin', right: 'thin', bottom: 'thin' }),
+            'center',
+            'center',
+          ),
+        ),
+      ),
+      valueCell(
+        '₦',
+        summaryTextStyle(
+          11,
+          true,
+          sideBorder({ left: 'thin', right: 'medium', bottom: 'thin' }),
+          'center',
+          'center',
+        ),
+      ),
+    ])
+
+    const cellBorder = () =>
+      sideBorder({ left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' })
+    const labelStyle = () => summaryTextStyle(11, false, cellBorder(), 'left', 'center')
+    const moneyStyle = () =>
+      summaryTextStyle(11, false, cellBorder(), 'right', 'center', SUMMARY_MONEY_FMT)
+    const countStyle = () =>
+      summaryTextStyle(11, false, cellBorder(), 'right', 'center', SUMMARY_ATT_FMT)
+    const totalMoneyStyle = () =>
+      summaryTextStyle(11, true, cellBorder(), 'right', 'center', SUMMARY_MONEY_FMT)
+    const totalCountStyle = () =>
+      summaryTextStyle(11, true, cellBorder(), 'right', 'center', SUMMARY_ATT_FMT)
+    const sectionStyle = () =>
+      summaryTextStyle(
+        11,
+        true,
+        sideBorder({ left: 'medium', right: 'medium', top: 'thin', bottom: 'thin' }),
+        'left',
+        'center',
+      )
+    const rowMap: Record<string, number> = {}
+
+    const pushSection = (title: string): void => {
+      const rowNo = matrix.length + 1
+      merges.push(`A${rowNo}:N${rowNo}`)
+      pushRow([
+        valueCell(title, sectionStyle()),
+        ...Array.from({ length: 13 }, () => blankCell()),
+      ])
+    }
+
+    const pushMetric = (
+      key: string,
+      label: string,
+      getter: (summary: MonthlySummary) => number,
+      options: { format?: 'money' | 'count'; totalMode?: 'sum' | 'last' } = {},
+    ): void => {
+      const rowNo = matrix.length + 1
+      rowMap[key] = rowNo
+      const isCount = options.format === 'count'
+      const style = isCount ? countStyle : moneyStyle
+      const totalStyle = isCount ? totalCountStyle : totalMoneyStyle
+      const values = months.map((month) => {
+        const summary = branchMonths.get(month)
+        return summary ? round2(getter(summary)) : 0
+      })
+      const totalValue =
+        options.totalMode === 'last'
+          ? (values[values.length - 1] ?? 0)
+          : round2(values.reduce((sum, value) => sum + value, 0))
+      pushRow([
+        valueCell(label, labelStyle()),
+        ...values.map((value) => valueCell(value, style())),
+        options.totalMode === 'last'
+          ? formulaCell(`=M${rowNo}`, totalValue, totalStyle())
+          : formulaCell(`=SUM(B${rowNo}:M${rowNo})`, totalValue, totalStyle()),
+      ])
+    }
+
+    const pushFormulaMetric = (
+      key: string,
+      label: string,
+      monthFormula: (column: string) => string,
+      monthValue: (summary: MonthlySummary | undefined) => number,
+      annualTotalMode: 'sum' | 'last' = 'sum',
+    ): void => {
+      const rowNo = matrix.length + 1
+      rowMap[key] = rowNo
+      const values = months.map((month, index) => {
+        const col = monthColumns[index]!
+        const summary = branchMonths.get(month)
+        return {
+          formula: monthFormula(col),
+          value: round2(monthValue(summary)),
+        }
+      })
+      const totalValue =
+        annualTotalMode === 'last'
+          ? (values[values.length - 1]?.value ?? 0)
+          : round2(values.reduce((sum, entry) => sum + entry.value, 0))
+      pushRow([
+        valueCell(label, labelStyle()),
+        ...values.map((entry) => formulaCell(entry.formula, entry.value, moneyStyle())),
+        annualTotalMode === 'last'
+          ? formulaCell(`=M${rowNo}`, totalValue, totalMoneyStyle())
+          : formulaCell(`=SUM(B${rowNo}:M${rowNo})`, totalValue, totalMoneyStyle()),
+      ])
+    }
+
+    pushSection('ATTENDANCE')
+    pushMetric(
+      'attendance',
+      'Total Monthly Attendance',
+      (summary) => summary.attendance.total,
+      {
+        format: 'count',
+      },
+    )
+
+    pushSection('TITHES, OFFERINGS & REMITTANCES')
+    pushMetric(
+      'tithes',
+      'Total Tithe & Offering Income',
+      (summary) => summary.tithes_offerings.total,
+    )
+    pushMetric('mfLow', 'Missionary Fund – 20% Contribution', (summary) => summary.mf_low)
+    pushMetric(
+      'mfHigh',
+      'Missionary Fund – 10% Contribution',
+      (summary) => summary.mf_high,
+    )
+    pushMetric(
+      'intervention',
+      'Intervention Fund – 10% Contribution',
+      (summary) => summary.intervention_due,
+    )
+    pushMetric('area', 'Area Projects – 5%', (summary) => summary.area_retained)
+    pushMetric('savings', 'Savings Fund – 5%', (summary) => summary.savings_retained)
+    pushMetric('faith', 'Faith City Project', (summary) => summary.faith_city)
+    pushFormulaMetric(
+      'totalDue',
+      'TOTAL REMITTANCE DUE',
+      (col) =>
+        `=${col}${rowMap.mfLow}+${col}${rowMap.mfHigh}+${col}${rowMap.intervention}+${col}${rowMap.faith}`,
+      (summary) => summary?.total_due ?? 0,
+    )
+    pushMetric(
+      'remittancePaid',
+      'Remittance Paid / Recorded',
+      (summary) => summary.totals.total_remittance,
+    )
+    const balanceDueRow = matrix.length + 1
+    rowMap.balanceDue = balanceDueRow
+    {
+      const totalDueRow = rowMap.totalDue!
+      const paidRow = rowMap.remittancePaid!
+      const values = months.map((month, index) => {
+        const summary = branchMonths.get(month)
+        const due = summary ? round2(summary.total_due) : 0
+        const paid = summary ? round2(summary.totals.total_remittance) : 0
+        return {
+          formula: `=${monthColumns[index]}${totalDueRow}-${monthColumns[index]}${paidRow}`,
+          value: round2(due - paid),
+        }
+      })
+      const annualValue = round2(values.reduce((sum, entry) => sum + entry.value, 0))
+      pushRow([
+        valueCell('BALANCE DUE', labelStyle()),
+        ...values.map((entry) => formulaCell(entry.formula, entry.value, moneyStyle())),
+        formulaCell(
+          `=SUM(B${balanceDueRow}:M${balanceDueRow})`,
+          annualValue,
+          totalMoneyStyle(),
+        ),
+      ])
+    }
+
+    pushSection('CASH POSITION')
+    pushMetric('inflow', 'Total Cash Inflow', (summary) => summary.totals.total_inflow)
+    pushMetric(
+      'outflow',
+      'Total Expenditure Outflow',
+      (summary) => summary.totals.total_outflow,
+    )
+    pushMetric(
+      'closingBank',
+      'Closing Bank Balance',
+      (summary) => summary.totals.closing_bank,
+      {
+        totalMode: 'last',
+      },
+    )
+    pushMetric(
+      'closingCash',
+      'Closing Cash Balance',
+      (summary) => summary.totals.closing_cash,
+      {
+        totalMode: 'last',
+      },
+    )
+    {
+      const bankRow = rowMap.closingBank!
+      const cashRow = rowMap.closingCash!
+      const closingTotalRow = matrix.length + 1
+      rowMap.closingTotal = closingTotalRow
+      const values = months.map((month, index) => {
+        const summary = branchMonths.get(month)
+        const bank = summary ? round2(summary.totals.closing_bank) : 0
+        const cash = summary ? round2(summary.totals.closing_cash) : 0
+        return {
+          formula: `=${monthColumns[index]}${bankRow}+${monthColumns[index]}${cashRow}`,
+          value: round2(bank + cash),
+        }
+      })
+      const yearEnd = values[values.length - 1]?.value ?? 0
+      pushRow([
+        valueCell('CLOSING TOTAL BALANCE', labelStyle()),
+        ...values.map((entry) => formulaCell(entry.formula, entry.value, moneyStyle())),
+        formulaCell(`=M${closingTotalRow}`, yearEnd, totalMoneyStyle()),
+      ])
+    }
+
+    pushBlank()
+    pushBlank()
+    const summaryRow = matrix.length + 1
+    const boxBorder = () =>
+      sideBorder({ left: 'thin', right: 'thin', top: 'thin', bottom: 'thin' })
+    const boxLabelStyle = (bold = false) =>
+      summaryTextStyle(11, bold, boxBorder(), 'left', 'center')
+    const boxValueStyle = (bold = true) =>
+      summaryTextStyle(11, bold, boxBorder(), 'center', 'center', '#,##0.00')
+    const pushBoxLine = (
+      rowNumber: number,
+      label: string,
+      amount: XlsxCellValue,
+      bold = false,
+    ): void => {
+      merges.push(`A${rowNumber}:M${rowNumber}`)
+      const blankStyle = summaryTextStyle(11, false, boxBorder())
+      pushRow([
+        valueCell(label, boxLabelStyle(bold)),
+        ...Array.from({ length: 12 }, () => blankCell(blankStyle)),
+        amount,
+      ])
+    }
+    pushBoxLine(
+      summaryRow,
+      'SUMMARY',
+      valueCell('₦', summaryTextStyle(11, true, boxBorder(), 'center', 'center')),
+      true,
+    )
+    const summaryItems: Array<{
+      label: string
+      key: string
+      value: (summary: MonthlySummary | undefined) => number
+      bold?: boolean
+    }> = [
+      {
+        label: 'TOTAL TITHE & OFFERING INCOME',
+        key: 'tithes',
+        value: (summary) => summary?.tithes_offerings.total ?? 0,
+      },
+      {
+        label: 'TOTAL REMITTANCE DUE',
+        key: 'totalDue',
+        value: (summary) => summary?.total_due ?? 0,
+      },
+      {
+        label: 'TOTAL CASH INFLOW',
+        key: 'inflow',
+        value: (summary) => summary?.totals.total_inflow ?? 0,
+      },
+      {
+        label: 'TOTAL EXPENDITURE OUTFLOW',
+        key: 'outflow',
+        value: (summary) => summary?.totals.total_outflow ?? 0,
+      },
+      {
+        label: 'YEAR-END TOTAL BALANCE',
+        key: 'closingTotal',
+        value: (summary) => (summary ? summary.totals.closing_total : 0),
+        bold: true,
+      },
+    ]
+    for (let index = 0; index < summaryItems.length; index += 1) {
+      const item = summaryItems[index]!
+      const rowNo = matrix.length + 1
+      const annualValue = months.reduce((sum, month) => {
+        if (item.key === 'closingTotal') return sum
+        const summary = branchMonths.get(month)
+        return round2(sum + item.value(summary))
+      }, 0)
+      const value =
+        item.key === 'closingTotal'
+          ? (branchMonths.get(months[months.length - 1]!)?.totals.closing_total ?? 0)
+          : annualValue
+      pushBoxLine(
+        rowNo,
+        item.label,
+        formulaCell(`=N${rowMap[item.key]!}`, value, boxValueStyle(item.bold === true)),
+        item.bold === true,
+      )
+    }
+
+    pushBlank()
+    pushBlank()
+    const signatureStyle = (bold: boolean) =>
+      summaryTextStyle(11, bold, undefined, 'center', undefined)
+    const blankBetween = (count: number) =>
+      Array.from({ length: count }, () => blankCell())
+    pushRow([
+      valueCell(overseerLabel, signatureStyle(true)),
+      ...blankBetween(6),
+      valueCell(treasurerLabel, signatureStyle(true)),
+      ...blankBetween(6),
+    ])
+    pushRow([valueCell(' ', signatureStyle(true)), ...blankBetween(13)])
+    pushRow([
+      valueCell(
+        '– Signature……………………………….….…….',
+        summaryTextStyle(11, false, undefined, 'left', 'center'),
+      ),
+      ...blankBetween(6),
+      valueCell(
+        '– Signature……………………..…..……………….',
+        summaryTextStyle(11, true, undefined, 'left', 'center'),
+      ),
+      ...blankBetween(6),
+    ])
+    pushBlank()
+    pushRow([
+      valueCell(
+        '– Date……………………………………..………..',
+        summaryTextStyle(11, false, undefined, 'left', 'center'),
+      ),
+      ...blankBetween(6),
+      valueCell(
+        '– Date…………………………………….…………..',
+        summaryTextStyle(11, true, undefined, 'left', 'center'),
+      ),
+      ...blankBetween(6),
+    ])
+
+    const widths: Record<number, number> = { 1: 38 }
+    for (let col = 2; col <= 13; col += 1) widths[col] = 15.5
+    widths[14] = 18.5
+    sheets.push({
+      name: uniqueSheetName(branch.name, used),
+      matrix,
+      widths,
+      merges,
+      rowHeights: { 1: 18.75, 2: 14.25, 3: 8, 4: 5 },
+      defaultRowHeight: 15.75,
+      freezePane: 'B7',
+      showGridLines: false,
+      tabColor: 'FFFF0000',
+      orientation: 'landscape',
+      paperSize: 9,
+      centerHorizontally: true,
+      margins: {
+        left: 0.2362204724,
+        right: 0.2362204724,
+        top: 0.4615623705,
+        bottom: 0.5077186075,
+        header: 0,
+        footer: 0,
+      },
+    })
+  }
+  if (sheets.length === 0) {
+    sheets.push({
+      name: 'YEARLY STATEMENT',
+      matrix: [['CONSOLIDATED YEARLY STATEMENT'], ['No branches in this selection']],
+      widths: { 1: 42 },
+    })
+  }
+  return buildXlsx(sheets)
+}
