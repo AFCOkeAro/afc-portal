@@ -129,7 +129,7 @@ describe('batch 86 — weekly remittance controls and expenses', () => {
     assert.match(expensesUi, /Expenses by month and chart code/)
     assert.match(expensesUi, /Bank withdrawals and cash lodgements/)
     assert.match(expensesUi, /Choose expense code/)
-    assert.match(codeOf('apps/web/pages/finance/index.vue'), /Expenses & cash controls/)
+    assert.match(codeOf('apps/web/components/FinanceHubTabs.vue'), /Expenses & cash controls/)
     assert.match(expensePost, /insufficient_cash/)
     assert.match(expensePost, /insufficient_bank/)
     assert.match(expensePost, /future_date/)
@@ -208,8 +208,8 @@ describe('batch 86 — automatic monthly financial summary, attendance, template
   })
 
   it('renames monthly statement to Monthly financial summary in hub/nav', () => {
-    assert.match(hub, /Monthly financial summary/)
-    assert.match(hub, /expenses/)
+    assert.match(codeOf('apps/web/components/FinanceHubTabs.vue'), /Monthly financial summary/)
+    assert.match(hub, /FinanceHubTabs/)
     assert.match(codeOf('apps/web/utils/navigation.ts'), /Monthly financial summary/)
     assert.match(codeOf('apps/web/utils/navigation.ts'), /Expenses & cash controls/)
   })

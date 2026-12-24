@@ -1,6 +1,12 @@
 import type { H3Event } from 'h3'
 import type { PortalScope } from './portal'
-import { listItems, mergeFilters, requireCan, resolveZoneAreaBranchIds } from './portal'
+import {
+  listItems,
+  mergeFilters,
+  requireCan,
+  resolveZoneAreaBranchIds,
+  scopeZoneIds,
+} from './portal'
 import type { WecaFormulaRow } from '../../types/finance'
 import type { FinanceQuarter } from '@afc/shared'
 import { parseFinanceQuarters } from '@afc/shared'
@@ -476,6 +482,7 @@ export function assertBudgetScopeTarget(
         data: { code: 'zone_out_of_scope' },
       })
     }
+    if (scope.isArea && visibleZones.length === 0) return
     if (!visibleZones.includes(scopeId)) {
       throw createError({
         statusCode: 403,
@@ -499,6 +506,32 @@ export function assertBudgetScopeTarget(
       data: { code: 'area_out_of_scope' },
     })
   }
+}
+
+/**
+ * Zone ids a finance user may target. Area admins can target zones inside
+ * their area; zone/branch staff keep the existing scopeZoneIds derivation.
+ */
+export async function financeVisibleZoneIds(
+  event: H3Event,
+  scope: PortalScope,
+): Promise<string[]> {
+  if (!scope.isArea) return scopeZoneIds(event, scope)
+  const zones = await listItems<{ id: string; area?: string | null }>(
+    event,
+    scope,
+    'zones',
+    { fields: ['id', 'area'], limit: -1 },
+  ).catch(() => ({ data: [] as Array<{ id: string; area?: string | null }> }))
+  return zones.data
+    .filter(
+      (zone) =>
+        scope.roles.includes('super_admin') ||
+        !scope.areaId ||
+        !zone.area ||
+        zone.area === scope.areaId,
+    )
+    .map((zone) => String(zone.id))
 }
 
 export function assertStatementScopeTarget(

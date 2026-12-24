@@ -87,10 +87,13 @@ interface SummaryRow {
     bank_name: string
     account_name: string
     account_number: string | null
+    opening_balance?: number | string | null
   }>
   zone_name?: string | null
   tithes_offerings: { bank: number; cash: number; total: number }
   mf: number | null
+  mf_low?: number
+  mf_high?: number
   area_retained: number
   savings_retained: number
   intervention_due: number
@@ -334,6 +337,64 @@ const SECTION_LABELS: Record<string, string> = {
   remittance: 'Remittances',
 }
 
+const selectedRemittanceExtras = computed<SummaryLine[]>(() => {
+  const row = selected.value
+  if (!row) return []
+  const extras: SummaryLine[] = []
+  const remittanceLines: SummaryLine[] = row.lines.filter(
+    (line: SummaryLine) => line.section === 'remittance',
+  )
+  const has = (text: string) =>
+    remittanceLines.some((line: SummaryLine) =>
+      line.name.toLowerCase().includes(text),
+    )
+  if (row.area_retained > 0) {
+    extras.push({
+      account_id: null,
+      sage_code: null,
+      qb_code: null,
+      name: '5% Area Projects',
+      section: 'remittance',
+      bank: 0,
+      cash: 0,
+      total: row.area_retained,
+    })
+  }
+  if (row.savings_retained > 0) {
+    extras.push({
+      account_id: null,
+      sage_code: null,
+      qb_code: null,
+      name: '5% Savings Fund',
+      section: 'remittance',
+      bank: 0,
+      cash: 0,
+      total: row.savings_retained,
+    })
+  }
+  if (row.faith_city > 0 && !has('faith city')) {
+    extras.push({
+      account_id: null,
+      sage_code: null,
+      qb_code: null,
+      name: 'Faith City Project (Igbesa Contribution)',
+      section: 'remittance',
+      bank: 0,
+      cash: 0,
+      total: row.faith_city,
+    })
+  }
+  return extras
+})
+function overallRemittance(row: SummaryRow): number {
+  return (
+    Number(row.totals.total_remittance ?? 0) +
+    Number(row.area_retained ?? 0) +
+    Number(row.savings_retained ?? 0) +
+    Number(row.faith_city ?? 0)
+  )
+}
+
 const sortOptions = [
   { label: 'Period (newest first)', value: 'period_desc' },
   { label: 'Period (oldest first)', value: 'period_asc' },
@@ -377,11 +438,6 @@ function downloadWorkbook(): void {
   if (typeof window !== 'undefined') window.location.href = url
 }
 
-async function toggleSelectedSetting(): Promise<void> {
-  const row = selectedSetting.value
-  if (!row) return
-  await saveIntervention(row.branch, !row.pays_intervention)
-}
 function downloadSummaryWorkbook(): void {
   const params = new URLSearchParams()
   params.set('year', String(year.value))
@@ -393,26 +449,54 @@ function downloadSummaryWorkbook(): void {
     window.location.href = `/api/finance/monthly-summaries/export-summary.xlsx?${params.toString()}`
   }
 }
-interface BankAccountRow {
+interface BankAccountOverviewRow {
   id: string
   scope_type: 'branch' | 'zone' | 'area'
   scope_id: string
+  scope_name: string
   bank_name: string
   account_name: string
   account_number: string | null
-  opening_balance?: number | string | null
+  opening_balance: number
+  current_balance: number
 }
-const bankScopeType = ref<'branch' | 'zone' | 'area'>(scopeType.value)
-const bankScopeId = ref('')
-const bankAccounts = ref<BankAccountRow[]>([])
+interface BankScopeBalance {
+  scope_type: 'branch' | 'zone' | 'area'
+  scope_id: string
+  scope_name: string
+  account_count: number
+  opening_balance_total: number
+  current_balance: number
+}
+const showBankModal = ref(false)
+const showBranchSettings = ref(false)
+const bankLoading = ref(false)
+const bankViewType = ref<'branch' | 'zone' | 'area'>(scopeType.value)
+const bankViewTarget = ref('all')
+const bankAccounts = ref<BankAccountOverviewRow[]>([])
+const bankBalances = ref<BankScopeBalance[]>([])
+const bankTotalOpening = ref(0)
+const bankTotalCurrent = ref(0)
 const bankError = ref('')
 const bankSaving = ref(false)
+const bankScopeType = ref<'branch' | 'zone' | 'area'>(scopeType.value)
+const bankScopeId = ref('')
 const bankForm = reactive({
   bank_name: '',
   account_name: '',
   account_number: '',
   opening_balance: '',
 })
+const branchSettingSearch = ref('')
+const savingSettingBranch = ref('')
+
+const bankViewOptions = computed(() =>
+  bankViewType.value === 'branch'
+    ? [{ label: 'All branches', value: 'all' }, ...branchOptions.value]
+    : bankViewType.value === 'zone'
+      ? [{ label: 'All zones', value: 'all' }, ...zoneOptions.value]
+      : [{ label: 'All areas', value: 'all' }, ...areaOptions.value],
+)
 const bankScopeOptions = computed(() =>
   bankScopeType.value === 'branch'
     ? branchOptions.value
@@ -420,22 +504,13 @@ const bankScopeOptions = computed(() =>
       ? zoneOptions.value
       : areaOptions.value,
 )
-async function loadBankAccounts(): Promise<void> {
-  bankError.value = ''
-  if (!bankScopeId.value) {
-    bankAccounts.value = []
-    return
-  }
-  try {
-    const res = await api.get<{ data: BankAccountRow[] }>('/api/finance/bank-accounts', {
-      query: { scope_type: bankScopeType.value, scope_id: bankScopeId.value },
-    })
-    bankAccounts.value = res.data ?? []
-  } catch (cause) {
-    bankError.value =
-      (cause as { message?: string }).message ?? 'Could not load configured bank accounts'
-  }
-}
+watch(bankViewType, () => {
+  bankViewTarget.value = 'all'
+  void loadBankOverview()
+})
+watch(bankViewTarget, () => {
+  if (showBankModal.value) void loadBankOverview()
+})
 watch([bankScopeType, bankScopeOptions], () => {
   if (
     !bankScopeOptions.value.some(
@@ -445,13 +520,61 @@ watch([bankScopeType, bankScopeOptions], () => {
     bankScopeId.value = bankScopeOptions.value[0]?.value ?? ''
   }
 })
-watch(
-  [bankScopeType, bankScopeId],
-  () => {
-    void loadBankAccounts()
-  },
-  { immediate: true },
-)
+const filteredBranchSettings = computed(() => {
+  const query = branchSettingSearch.value.trim().toLowerCase()
+  if (!query) return branchSettings.value
+  return branchSettings.value.filter((row: BranchSetting) =>
+    row.branch_name.toLowerCase().includes(query),
+  )
+})
+
+async function loadBankOverview(): Promise<void> {
+  bankError.value = ''
+  bankLoading.value = true
+  try {
+    const params: Record<string, string> = {}
+    if (bankViewType.value) params.scope_type = bankViewType.value
+    if (bankViewTarget.value && bankViewTarget.value !== 'all') {
+      params.scope_id = bankViewTarget.value
+    }
+    const res = await api.get<{
+      data: {
+        accounts: BankAccountOverviewRow[]
+        balances: BankScopeBalance[]
+        total_opening_balance: number
+        total_current_balance: number
+      }
+    }>('/api/finance/bank-accounts/overview', { query: params })
+    bankAccounts.value = res.data?.accounts ?? []
+    bankBalances.value = res.data?.balances ?? []
+    bankTotalOpening.value = res.data?.total_opening_balance ?? 0
+    bankTotalCurrent.value = res.data?.total_current_balance ?? 0
+  } catch (cause) {
+    bankError.value =
+      (cause as { message?: string }).message ?? 'Could not load bank accounts'
+  } finally {
+    bankLoading.value = false
+  }
+}
+function openBankModal(): void {
+  bankViewType.value = scopeType.value
+  bankViewTarget.value =
+    scopeType.value === 'branch' && scopeId.value === 'all'
+      ? 'all'
+      : scopeId.value && bankViewOptions.value.some(
+          (o: { label: string; value: string }) => o.value === scopeId.value,
+        )
+        ? scopeId.value
+        : 'all'
+  bankScopeType.value = bankViewType.value
+  bankScopeId.value = bankScopeOptions.value[0]?.value ?? ''
+  showBankModal.value = true
+  void loadBankOverview()
+}
+function openBranchSettings(): void {
+  branchSettingSearch.value = ''
+  showBranchSettings.value = true
+}
 async function addBankAccount(): Promise<void> {
   bankError.value = ''
   if (!bankScopeId.value) {
@@ -478,7 +601,7 @@ async function addBankAccount(): Promise<void> {
     bankForm.account_name = ''
     bankForm.account_number = ''
     bankForm.opening_balance = ''
-    await loadBankAccounts()
+    await Promise.all([loadBankOverview(), refresh()])
   } catch (cause) {
     bankError.value =
       (cause as { message?: string }).message ?? 'Could not save the bank account'
@@ -490,7 +613,7 @@ async function removeBankAccount(id: string): Promise<void> {
   bankError.value = ''
   try {
     await api.remove(`/api/finance/bank-accounts/${id}`)
-    await loadBankAccounts()
+    await Promise.all([loadBankOverview(), refresh()])
   } catch (cause) {
     bankError.value =
       (cause as { message?: string }).message ?? 'Could not remove the bank account'
@@ -500,6 +623,7 @@ async function removeBankAccount(id: string): Promise<void> {
 async function saveIntervention(branch: string, pays: boolean): Promise<void> {
   formError.value = ''
   savingIntervention.value = true
+  savingSettingBranch.value = branch
   try {
     await api.patch('/api/finance/branch-settings', {
       branch,
@@ -512,7 +636,13 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
       'Could not update the intervention branch setting'
   } finally {
     savingIntervention.value = false
+    savingSettingBranch.value = ''
   }
+}
+function _toggleSelectedSetting(): void {
+  const row = selectedSetting.value
+  if (!row) return
+  void saveIntervention(row.branch, !row.pays_intervention)
 }
 </script>
 
@@ -600,6 +730,21 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
           :disabled="rows.length === 0"
           @click="downloadSummaryWorkbook"
         />
+        <UButton
+          label="Bank accounts"
+          icon="i-lucide-landmark"
+          color="neutral"
+          variant="outline"
+          @click="openBankModal"
+        />
+        <UButton
+          v-if="canManageIntervention"
+          label="Branch settings"
+          icon="i-lucide-settings-2"
+          color="neutral"
+          variant="outline"
+          @click="openBranchSettings"
+        />
       </div>
       <div class="mt-2 flex flex-wrap gap-3 text-xs text-gray-500">
         <span v-if="formulaVersion"
@@ -638,6 +783,7 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
               <th class="px-2 py-2 font-medium">Scope</th>
               <th class="px-2 py-2 font-medium">Tithes &amp; Offering</th>
               <th class="px-2 py-2 font-medium">Other inflows</th>
+              <th class="px-2 py-2 font-medium">Total cash inflow</th>
               <th class="px-2 py-2 font-medium">Expenses</th>
               <th class="px-2 py-2 font-medium">Remittances</th>
               <th class="px-2 py-2 font-medium">Closing bank</th>
@@ -682,8 +828,17 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
                   )
                 }}
               </td>
+              <td class="px-2 py-2 font-medium">
+                {{ formatNaira(row.totals.total_inflow) }}
+              </td>
               <td class="px-2 py-2">{{ formatNaira(row.totals.total_expenditure) }}</td>
-              <td class="px-2 py-2">{{ formatNaira(row.totals.total_remittance) }}</td>
+              <td class="px-2 py-2">
+                <span class="block font-medium">{{ formatNaira(overallRemittance(row)) }}</span>
+                <span class="block text-xs text-gray-500">
+                  incl. 5% projects {{ formatNaira(row.area_retained) }} · 5% savings
+                  {{ formatNaira(row.savings_retained) }}
+                </span>
+              </td>
               <td class="px-2 py-2">{{ formatNaira(row.totals.closing_bank) }}</td>
               <td class="px-2 py-2">{{ formatNaira(row.totals.closing_cash) }}</td>
               <td class="px-2 py-2">
@@ -757,129 +912,216 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
       </div>
     </UCard>
 
-    <UCard v-if="branchSettings.length > 0 && canManageIntervention">
-      <template #header>
-        <div>
-          <h2 class="font-semibold">Branch intervention-fund setting</h2>
-          <p class="text-xs text-gray-500">
-            Branches that pay intervention funds have 10% of monthly Tithes &amp; Offering
-            auto-added to remittances (currently Olomowewe).
-          </p>
-        </div>
-      </template>
-      <div class="flex flex-wrap items-center gap-3">
-        <USelect
-          v-model="settingBranch"
-          :items="
-            branchSettings.map((row: BranchSetting) => ({
-              label: row.branch_name,
-              value: row.branch,
-            }))
-          "
-          class="w-64"
-          aria-label="Intervention branch"
-        />
-        <label
-          v-if="selectedSetting"
-          class="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm dark:border-gray-800"
-        >
-          <input
-            type="checkbox"
-            class="size-4 accent-primary-600"
-            :checked="selectedSetting.pays_intervention"
-            :disabled="savingIntervention"
-            @change="toggleSelectedSetting"
-          />
-          Pays intervention funds monthly
-        </label>
-      </div>
-    </UCard>
+    <UModal
+      v-model:open="showBankModal"
+      title="Bank accounts"
+      :ui="{ content: 'max-w-6xl' }"
+    >
+      <template #body>
+        <div class="grid gap-4">
+          <div class="flex flex-wrap items-end gap-2">
+            <UFormField label="View level">
+              <USelect
+                v-model="bankViewType"
+                :items="[
+                  { label: 'Branch', value: 'branch' },
+                  { label: 'Zone', value: 'zone' },
+                  { label: 'Area', value: 'area' },
+                ]"
+                class="w-36"
+              />
+            </UFormField>
+            <UFormField label="Target">
+              <USelect v-model="bankViewTarget" :items="bankViewOptions" class="w-60" />
+            </UFormField>
+            <UButton
+              label="Refresh"
+              icon="i-lucide-refresh-cw"
+              color="neutral"
+              variant="outline"
+              :loading="bankLoading"
+              @click="loadBankOverview"
+            />
+          </div>
 
-    <UCard>
-      <template #header>
-        <div>
-          <h2 class="font-semibold">Configured bank accounts</h2>
-          <p class="text-xs text-gray-500">
-            Branch, zone and area bank accounts appear in the monthly statement's Bank
-            accounts section and summaries.
+          <div class="grid gap-3 sm:grid-cols-3">
+            <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+              <p class="text-xs uppercase tracking-wide text-gray-500">Accounts listed</p>
+              <p class="font-semibold">{{ bankAccounts.length }}</p>
+              <p class="text-xs text-gray-500">{{ bankBalances.length }} scope level(s)</p>
+            </div>
+            <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+              <p class="text-xs uppercase tracking-wide text-gray-500">
+                Configured opening balances
+              </p>
+              <p class="font-semibold">{{ formatNaira(bankTotalOpening) }}</p>
+            </div>
+            <div class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800">
+              <p class="text-xs uppercase tracking-wide text-gray-500">
+                Current bank balance
+              </p>
+              <p class="font-semibold">{{ formatNaira(bankTotalCurrent) }}</p>
+              <p class="text-xs text-gray-500">From the latest recorded monthly summary</p>
+            </div>
+          </div>
+
+          <p v-if="bankError" class="text-sm text-red-600">{{ bankError }}</p>
+          <div v-if="bankLoading" class="flex justify-center py-6">
+            <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-gray-400" />
+          </div>
+          <div
+            v-else-if="bankAccounts.length"
+            class="max-h-72 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800"
+          >
+            <table class="min-w-full text-left text-xs">
+              <thead class="sticky top-0 bg-gray-50 dark:bg-gray-900/70">
+                <tr class="uppercase tracking-wide text-gray-500">
+                  <th class="px-2 py-2 font-medium">Scope</th>
+                  <th class="px-2 py-2 font-medium">Bank / account</th>
+                  <th class="px-2 py-2 font-medium">Account number</th>
+                  <th class="px-2 py-2 text-right font-medium">Opening balance</th>
+                  <th class="px-2 py-2 text-right font-medium">Current balance</th>
+                  <th class="px-2 py-2 font-medium"></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                <tr v-for="account in bankAccounts" :key="account.id">
+                  <td class="px-2 py-2">
+                    <span class="font-medium">{{ account.scope_name }}</span>
+                    <span class="block text-gray-500">{{ account.scope_type }}</span>
+                  </td>
+                  <td class="px-2 py-2">
+                    <span class="font-medium">{{ account.bank_name }}</span>
+                    <span class="block text-gray-500">{{ account.account_name }}</span>
+                  </td>
+                  <td class="px-2 py-2">{{ account.account_number || '—' }}</td>
+                  <td class="px-2 py-2 text-right">
+                    {{ formatNaira(account.opening_balance) }}
+                  </td>
+                  <td class="px-2 py-2 text-right font-medium">
+                    {{ formatNaira(account.current_balance) }}
+                  </td>
+                  <td class="px-2 py-2 text-right">
+                    <UButton
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      icon="i-lucide-trash-2"
+                      label="Remove"
+                      @click="removeBankAccount(account.id)"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="text-xs text-gray-500">
+            No bank account configured for this selection.
           </p>
+
+          <UCard>
+            <template #header>
+              <div>
+                <h3 class="text-sm font-semibold">Add a bank account</h3>
+                <p class="text-xs text-gray-500">
+                  Branch, zone and area bank accounts stay visible here and flow into the
+                  monthly statement's Bank accounts section, available funds and current
+                  balance.
+                </p>
+              </div>
+            </template>
+            <div class="flex flex-wrap items-end gap-2">
+              <UFormField label="Scope">
+                <USelect
+                  v-model="bankScopeType"
+                  :items="[
+                    { label: 'Branch', value: 'branch' },
+                    { label: 'Zone', value: 'zone' },
+                    { label: 'Area', value: 'area' },
+                  ]"
+                  class="w-32"
+                />
+              </UFormField>
+              <UFormField label="Target">
+                <USelect v-model="bankScopeId" :items="bankScopeOptions" class="w-56" />
+              </UFormField>
+              <UFormField label="Bank name">
+                <UInput v-model="bankForm.bank_name" class="w-40" placeholder="e.g. GTBank" />
+              </UFormField>
+              <UFormField label="Account name">
+                <UInput
+                  v-model="bankForm.account_name"
+                  class="w-52"
+                  placeholder="Branch account name"
+                />
+              </UFormField>
+              <UFormField label="Account number">
+                <UInput v-model="bankForm.account_number" class="w-40" />
+              </UFormField>
+              <UFormField label="Opening balance">
+                <UInput
+                  v-model="bankForm.opening_balance"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  class="w-36"
+                />
+              </UFormField>
+              <UButton
+                label="Add account"
+                icon="i-lucide-plus"
+                :loading="bankSaving"
+                :disabled="!bankScopeId"
+                @click="addBankAccount"
+              />
+            </div>
+          </UCard>
         </div>
       </template>
-      <div class="flex flex-wrap items-end gap-2">
-        <UFormField label="Scope">
-          <USelect
-            v-model="bankScopeType"
-            :items="[
-              { label: 'Branch', value: 'branch' },
-              { label: 'Zone', value: 'zone' },
-              { label: 'Area', value: 'area' },
-            ]"
-            class="w-32"
-          />
-        </UFormField>
-        <UFormField label="Target">
-          <USelect v-model="bankScopeId" :items="bankScopeOptions" class="w-56" />
-        </UFormField>
-        <UFormField label="Bank name">
-          <UInput v-model="bankForm.bank_name" class="w-40" placeholder="e.g. GTBank" />
-        </UFormField>
-        <UFormField label="Account name">
+    </UModal>
+
+    <UModal v-model:open="showBranchSettings" title="Branch settings" :ui="{ content: 'max-w-2xl' }">
+      <template #body>
+        <div class="grid gap-3">
+          <div>
+            <h3 class="text-sm font-semibold">Branch intervention-fund setting</h3>
+            <p class="text-xs text-gray-500">
+              Branches that pay intervention funds have 10% of monthly Tithes &amp;
+              Offering auto-added to remittances (currently Olomowewe). Only an area admin
+              or area treasurer can change this setting.
+            </p>
+          </div>
           <UInput
-            v-model="bankForm.account_name"
-            class="w-52"
-            placeholder="Branch account name"
+            v-model="branchSettingSearch"
+            placeholder="Search branches"
+            icon="i-lucide-search"
           />
-        </UFormField>
-        <UFormField label="Account number">
-          <UInput v-model="bankForm.account_number" class="w-40" />
-        </UFormField>
-        <UFormField label="Opening balance">
-          <UInput
-            v-model="bankForm.opening_balance"
-            type="number"
-            min="0"
-            step="0.01"
-            class="w-36"
-          />
-        </UFormField>
-        <UButton
-          label="Add account"
-          icon="i-lucide-plus"
-          :loading="bankSaving"
-          :disabled="!bankScopeId"
-          @click="addBankAccount"
-        />
-      </div>
-      <p v-if="bankError" class="mt-2 text-sm text-red-600">{{ bankError }}</p>
-      <ul
-        v-if="bankAccounts.length"
-        class="mt-3 divide-y divide-gray-100 text-sm dark:divide-gray-800"
-      >
-        <li
-          v-for="account in bankAccounts"
-          :key="account.id"
-          class="flex items-center justify-between gap-2 py-2"
-        >
-          <span>
-            <strong>{{ account.bank_name }}</strong> · {{ account.account_name }}
-            <span v-if="account.account_number" class="text-gray-500">
-              · {{ account.account_number }}</span
+          <div
+            v-if="filteredBranchSettings.length"
+            class="max-h-96 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 text-sm dark:divide-gray-800 dark:border-gray-800"
+          >
+            <div
+              v-for="row in filteredBranchSettings"
+              :key="row.branch"
+              class="flex items-center justify-between gap-3 px-3 py-2"
             >
-          </span>
-          <UButton
-            size="xs"
-            color="error"
-            variant="ghost"
-            icon="i-lucide-trash-2"
-            label="Remove"
-            @click="removeBankAccount(account.id)"
-          />
-        </li>
-      </ul>
-      <p v-else class="mt-2 text-xs text-gray-500">
-        No bank account configured for this scope.
-      </p>
-    </UCard>
+              <span class="font-medium">{{ row.branch_name }}</span>
+              <label class="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+                <input
+                  type="checkbox"
+                  class="size-4 accent-primary-600"
+                  :checked="row.pays_intervention"
+                  :disabled="savingSettingBranch === row.branch"
+                  @change="saveIntervention(row.branch, !row.pays_intervention)"
+                />
+                Pays intervention funds monthly
+              </label>
+            </div>
+          </div>
+          <p v-else class="text-xs text-gray-500">No matching branch.</p>
+        </div>
+      </template>
+    </UModal>
 
     <UModal
       v-model:open="showDetail"
@@ -920,7 +1162,7 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
             :description="`Intervention fund: ${selected.branch_settings.pays_intervention ? 'enabled' : 'not enabled'} — only an area admin or area treasurer can change this setting.`"
           />
 
-          <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <div
               class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
             >
@@ -939,15 +1181,45 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
               class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
             >
               <p class="text-xs uppercase tracking-wide text-gray-500">
+                Total cash inflow
+              </p>
+              <p class="font-semibold">{{ formatNaira(selected.totals.total_inflow) }}</p>
+              <p class="text-xs text-gray-500">
+                Bank {{ formatNaira(selected.totals.bank_inflow) }} · Cash
+                {{ formatNaira(selected.totals.cash_inflow) }} · Opening
+                {{ formatNaira(selected.totals.opening_bank + selected.totals.opening_cash) }}
+              </p>
+            </div>
+            <div
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
+              <p class="text-xs uppercase tracking-wide text-gray-500">
                 WECA 2026 formula
               </p>
               <p class="font-semibold">
                 MF: {{ selected.mf === null ? 'Below band' : formatNaira(selected.mf) }}
               </p>
               <p class="text-xs text-gray-500">
-                Intervention {{ formatNaira(selected.intervention_due) }} · Area retained
-                {{ formatNaira(selected.area_retained) }} · Savings
+                Intervention {{ formatNaira(selected.intervention_due) }} · Faith City
+                {{ formatNaira(selected.faith_city) }}
+              </p>
+              <p class="text-xs text-gray-500">
+                5% Area projects {{ formatNaira(selected.area_retained) }} · 5% Savings
                 {{ formatNaira(selected.savings_retained) }}
+              </p>
+            </div>
+            <div
+              class="rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-800"
+            >
+              <p class="text-xs uppercase tracking-wide text-gray-500">
+                Total remittance
+              </p>
+              <p class="font-semibold">{{ formatNaira(overallRemittance(selected)) }}</p>
+              <p class="text-xs text-gray-500">
+                Remittances {{ formatNaira(selected.totals.total_remittance) }} · 5%
+                projects {{ formatNaira(selected.area_retained) }} · 5% savings
+                {{ formatNaira(selected.savings_retained) }} · Faith City
+                {{ formatNaira(selected.faith_city) }}
               </p>
             </div>
             <div
@@ -1057,6 +1329,10 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
                 <span v-if="account.account_number" class="text-gray-500">
                   ({{ account.account_number }})</span
                 >
+                <span class="block text-xs text-gray-500">
+                  Opening balance
+                  {{ formatNaira(Number(account.opening_balance ?? 0)) }}
+                </span>
               </li>
             </ul>
           </div>
@@ -1097,7 +1373,37 @@ async function saveIntervention(branch: string, pays: boolean): Promise<void> {
                         {{ formatNaira(line.total) }}
                       </td>
                     </tr>
+                    <template v-if="group.section === 'remittance'">
+                      <tr
+                        v-for="line in selectedRemittanceExtras"
+                        :key="`extra-${line.name}`"
+                        class="bg-gray-50/60 dark:bg-gray-900/30"
+                      >
+                        <td class="px-1 py-1 font-medium">{{ line.name }}</td>
+                        <td class="px-1 py-1 text-right">{{ formatNaira(0) }}</td>
+                        <td class="px-1 py-1 text-right">{{ formatNaira(0) }}</td>
+                        <td class="px-1 py-1 text-right font-medium">
+                          {{ formatNaira(line.total) }}
+                        </td>
+                      </tr>
+                    </template>
                   </tbody>
+                  <tfoot v-if="group.section === 'remittance'">
+                    <tr class="border-t border-gray-200 font-semibold dark:border-gray-700">
+                      <td class="px-1 py-2" colspan="3">Total remittance</td>
+                      <td class="px-1 py-2 text-right">
+                        {{ formatNaira(overallRemittance(selected)) }}
+                      </td>
+                    </tr>
+                  </tfoot>
+                  <tfoot v-else-if="group.section === 'income'">
+                    <tr class="border-t border-gray-200 font-semibold dark:border-gray-700">
+                      <td class="px-1 py-2" colspan="3">Total cash inflow</td>
+                      <td class="px-1 py-2 text-right">
+                        {{ formatNaira(selected.totals.total_inflow) }}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             </UCard>

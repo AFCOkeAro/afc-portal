@@ -3,10 +3,12 @@ import {
   createItem,
   getPortalScope,
   requireCan,
-  scopeZoneIds,
   throwValidation,
 } from '../../../utils/portal'
-import { assertBudgetScopeTarget } from '../../../utils/finance-real'
+import {
+  assertBudgetScopeTarget,
+  financeVisibleZoneIds,
+} from '../../../utils/finance-real'
 
 const formSchema = z.object({
   scope_type: z.enum(['branch', 'zone', 'area']),
@@ -34,7 +36,7 @@ export default defineEventHandler(async (event) => {
     scope,
     form.scope_type,
     form.scope_id,
-    await scopeZoneIds(event, scope),
+    await financeVisibleZoneIds(event, scope),
   )
   const created = await createItem<Record<string, unknown>>(
     event,
@@ -46,6 +48,7 @@ export default defineEventHandler(async (event) => {
       bank_name: form.bank_name,
       account_name: form.account_name,
       account_number: form.account_number ?? null,
+      opening_balance: form.opening_balance,
       sort_order: form.sort_order ?? 0,
       active: true,
       created_at: new Date().toISOString(),

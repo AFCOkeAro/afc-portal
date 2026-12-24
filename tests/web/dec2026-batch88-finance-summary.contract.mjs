@@ -20,7 +20,7 @@ describe('batch 88 — finance summary enhancements', () => {
     )
     has('apps/web/components/FinanceRealSubmissionChart.vue', 'flex w-24 gap-0.5')
     has('apps/web/components/FinanceRealSubmissionChart.vue', 'Missing / no remittance')
-    has('apps/web/pages/finance/index.vue', 'Submission chart')
+    has('apps/web/components/FinanceHubTabs.vue', 'Submission chart')
   })
   it('summary details modal, weekly inflows and summary XLSX', () => {
     has('apps/web/components/FinanceRealStatements.vue', 'Cash inflow by week')
