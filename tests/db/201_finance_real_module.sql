@@ -259,3 +259,5 @@ END $$;
 \i services/directus/schema/migrations/20261224_0286_bank_statement_lines_2026.sql
 
 \i services/directus/schema/migrations/20261224_0285_finance_templates_2026.sql
+
+\i services/directus/schema/migrations/20261224_0287_cash_certificate_other_inflows.sql

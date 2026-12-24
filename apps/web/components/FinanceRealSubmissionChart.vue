@@ -222,7 +222,7 @@ function weekTitle(week: ChartWeek): string {
                 :key="month.month"
                 class="px-1 py-2 align-top"
               >
-                <div class="mx-auto flex w-24 gap-0.5">
+                <div class="mx-auto flex w-20 gap-0.5">
                   <span
                     v-for="week in month.weeks"
                     :key="week.week_no"

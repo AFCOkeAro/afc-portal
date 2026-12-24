@@ -1,5 +1,6 @@
 import { can, getPortalScope, listItems, requireCan } from '../../../utils/portal'
 import { assertBudgetScopeTarget } from '../../../utils/finance-real'
+import { sundayDatesInMonth } from '../../../utils/finance-summary'
 import {
   WEEKLY_BUDGET_HEADS,
   adminFetch,
@@ -141,7 +142,8 @@ export default defineEventHandler(async (event) => {
       over_budget: false,
     }
   })
-  const weeks = Array.from({ length: 5 }, (_, index) => {
+  const weekCount = sundayDatesInMonth(month).length
+  const weeks = Array.from({ length: weekCount }, (_, index) => {
     const weekNo = index + 1
     const rows = requests.filter((row) => Number(row.week_no) === weekNo)
     return {
@@ -158,6 +160,7 @@ export default defineEventHandler(async (event) => {
       branch_name: branch?.name ?? null,
       zone_name: zone?.name ?? null,
       period_month: month,
+      week_count: weekCount,
       budget,
       allocations,
       heads,

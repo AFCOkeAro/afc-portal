@@ -54,6 +54,24 @@
 }
 
 @layer base {
+  /* Proper case for headings and tab labels (batch 96). */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  legend,
+  [role='tab'],
+  [role='tab'] button,
+  [role='tab'] a,
+  [role='tablist'] button,
+  [role='tablist'] a,
+  nav[aria-label] button,
+  nav[aria-label] a {
+    text-transform: capitalize;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
