@@ -206,6 +206,7 @@ function buildStatementSheet(
     : 'BRANCH MONTHLY FINANCIAL STATEMENT'
   const label = isArea ? 'AREA' : 'BRANCH'
   const moneyFmt = isArea ? STATEMENT_ZERO_FMT : BRANCH_MONEY_FMT
+  const totalFill = 'FFE5DFEC'
   // Keep style creation explicit; Ebrima 10 is the workbook template font.
   const titleCellStyle = cellStyle({
     font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
@@ -230,14 +231,26 @@ function buildStatementSheet(
     numFmt: moneyFmt,
     border: thinBorder('thin'),
   })
+  const totalNumberStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, color: 'FF000000' },
+    numFmt: moneyFmt,
+    border: thinBorder('thin'),
+    fill: totalFill,
+  })
   const boldTextStyle = cellStyle({
     font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+    border: thinBorder('thin'),
+  })
+  const boldInputNumberStyle = cellStyle({
+    font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
+    numFmt: moneyFmt,
     border: thinBorder('thin'),
   })
   const boldNumberStyle = cellStyle({
     font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
     numFmt: moneyFmt,
     border: thinBorder('thin'),
+    fill: totalFill,
   })
   const plainStyle = cellStyle({
     font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
@@ -349,7 +362,8 @@ function buildStatementSheet(
     const cash = round2(line.cash)
     const total = round2(bank + cash)
     const textStyle = line.bold ? boldTextStyle : lineTextStyle
-    const numberStyle = line.bold ? boldNumberStyle : lineNumberStyle
+    const numberStyle = line.bold ? boldInputNumberStyle : lineNumberStyle
+    const totalStyle = line.bold ? boldNumberStyle : totalNumberStyle
     pushRow([
       valueCell(line.sage_code ?? '', textStyle),
       valueCell(line.qb_code ?? '', textStyle),
@@ -359,7 +373,7 @@ function buildStatementSheet(
       formulaCell(
         isArea ? `=+D${rowNumber}+E${rowNumber}` : `=D${rowNumber}+E${rowNumber}`,
         total,
-        numberStyle,
+        totalStyle,
       ),
     ])
     return rowNumber
@@ -683,6 +697,7 @@ function buildStatementSheet(
           cellStyle({
             font: { name: 'Ebrima', size: 10, color: 'FF000000' },
             numFmt: moneyFmt,
+            fill: totalFill,
           }),
         ),
         blankCell(),
@@ -703,6 +718,7 @@ function buildStatementSheet(
         cellStyle({
           font: { name: 'Ebrima', size: 10, color: 'FF000000' },
           numFmt: moneyFmt,
+          fill: totalFill,
         }),
       ),
       blankCell(),
@@ -724,6 +740,7 @@ function buildStatementSheet(
       cellStyle({
         font: { name: 'Ebrima', size: 10, color: 'FF000000' },
         numFmt: moneyFmt,
+        fill: totalFill,
       }),
     ),
     blankCell(),
@@ -748,6 +765,7 @@ function buildStatementSheet(
       cellStyle({
         font: { name: 'Ebrima', size: 10, bold: true, color: 'FF000000' },
         numFmt: moneyFmt,
+        fill: totalFill,
         border: { bottom: borderSide('medium') },
       }),
     ),
@@ -3377,4 +3395,530 @@ export function buildYearlyFinancialStatementWorkbook(args: {
     )
   }
   return buildXlsx(sheets)
+}
+
+// ---------------------------------------------------------------------------
+// Professional budget variance workbook (all chart-of-account lines).
+// ---------------------------------------------------------------------------
+
+export interface BudgetComparisonRow {
+  account: string
+  sage_code: string | null
+  qb_code: string | null
+  name: string
+  section: string
+  budget: number
+  actual: number
+  annualized: number
+  variance: number
+  variance_pct: number | null
+  interpretation: string
+}
+
+export interface BudgetWorkbookScope {
+  id: string
+  aggregate?: boolean
+  branch_budgets?: number
+  scope_type: string
+  scope_id: string
+  scope_name: string | null
+  fiscal_year: number
+  status: string
+  notes?: string | null
+  comparison: {
+    quarters: number[]
+    months_selected: number[]
+    rows: BudgetComparisonRow[]
+    totals: { budget: number; actual: number; annualized: number } | null
+  }
+}
+
+const BUDGET_SECTION_ORDER: Record<string, number> = {
+  income: 1,
+  intercompany: 2,
+  capital: 3,
+  programme: 4,
+  recurrent: 5,
+  remittance: 6,
+}
+
+const BUDGET_SECTION_LABELS: Record<string, string> = {
+  income: 'Income',
+  intercompany: 'Inter-Company',
+  capital: 'Capital Expenditure',
+  programme: 'Programme Expenditure',
+  recurrent: 'Revenue Expenditure',
+  remittance: 'Remittance',
+}
+
+function budgetMoney(value: number): string {
+  return `₦${round2(value).toLocaleString('en-NG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`
+}
+
+function budgetExplanation(row: BudgetComparisonRow, total = false): string {
+  if (row.budget === 0 && row.actual === 0) {
+    return 'No budget or actual recorded for this account.'
+  }
+  if (row.budget === 0) {
+    return `Actual activity of ${budgetMoney(row.actual)} recorded with no budget allocated.`
+  }
+  if (Math.abs(row.variance) < 0.005) {
+    return 'Annualized actual is on budget.'
+  }
+  const direction = row.variance > 0 ? 'above' : 'below'
+  const pct =
+    row.variance_pct === null
+      ? ''
+      : ` (${(Math.abs(row.variance_pct) * 100).toFixed(1)}%)`
+  return `${total ? 'Overall ' : ''}${row.interpretation}: annualized actual is ${budgetMoney(Math.abs(row.variance))} ${direction} budget${pct}.`
+}
+
+export function buildBudgetVarianceWorkbook(args: {
+  budget: BudgetWorkbookScope
+  profile: YearlyStatementProfile
+  quarterLabels: string
+  downloadDate?: string
+}): Buffer {
+  const { budget, profile } = args
+  const rows = [...budget.comparison.rows].sort(
+    (a, b) =>
+      (BUDGET_SECTION_ORDER[a.section] ?? 99) - (BUDGET_SECTION_ORDER[b.section] ?? 99) ||
+      String(a.sage_code ?? a.qb_code ?? '').localeCompare(
+        String(b.sage_code ?? b.qb_code ?? ''),
+      ) ||
+      a.name.localeCompare(b.name),
+  )
+  const totals =
+    budget.comparison.totals ??
+    rows.reduce(
+      (sum, row) => ({
+        budget: round2(sum.budget + row.budget),
+        actual: round2(sum.actual + row.actual),
+        annualized: round2(sum.annualized + row.annualized),
+      }),
+      { budget: 0, actual: 0, annualized: 0 },
+    )
+  const totalVariance = round2(totals.annualized - totals.budget)
+  const totalVariancePct = totals.budget > 0 ? totalVariance / totals.budget : null
+  const favourableCount = rows.filter((row) => row.interpretation === 'Favourable').length
+  const adverseCount = rows.filter((row) => row.interpretation === 'Adverse').length
+  const areaName = cleanAreaName(profile.areaName) || 'Lagos North'
+  const signatureDate = lagosSignatureDate(args.downloadDate)
+
+  const headerFill = 'FF1F4E78'
+  const totalFill = 'FFE2EFDA'
+  const goodFill = 'FFE2EFDA'
+  const badFill = 'FFFCE4D6'
+  const neutralFill = 'FFEDEDED'
+  const summaryLabelFill = 'FFD9E1F2'
+  const moneyFmt = '#,##0.00;[Red](#,##0.00);"-";@'
+  const signedMoneyFmt = '#,##0.00;[Red](#,##0.00);"-";@'
+  const percentFmt = '0.0%;[Red](0.0%);"-";@'
+  const font = (size = 10, bold = false, color = 'FF000000') => ({
+    name: 'Arial',
+    size,
+    bold,
+    color,
+  })
+  const baseBorder = thinBorder('thin')
+  const textStyle = cellStyle({ font: font(), border: baseBorder })
+  const headerStyle = cellStyle({
+    font: font(10, true, 'FFFFFFFF'),
+    fill: headerFill,
+    border: baseBorder,
+    horizontal: 'center',
+    vertical: 'center',
+    wrapText: true,
+  })
+  const numberStyle = cellStyle({
+    font: font(),
+    border: baseBorder,
+    numFmt: moneyFmt,
+    horizontal: 'right',
+  })
+  const varianceStyle = cellStyle({
+    font: font(),
+    border: baseBorder,
+    numFmt: signedMoneyFmt,
+    horizontal: 'right',
+  })
+  const percentStyle = cellStyle({
+    font: font(),
+    border: baseBorder,
+    numFmt: percentFmt,
+    horizontal: 'right',
+  })
+  const centerStyle = cellStyle({
+    font: font(),
+    border: baseBorder,
+    horizontal: 'center',
+  })
+
+  const matrix: XlsxCellValue[][] = []
+  const merges: string[] = []
+  const rowsCount = 11
+  const pushRow = (cells: XlsxCellValue[]) => {
+    matrix.push([
+      ...cells,
+      ...Array.from({ length: Math.max(0, rowsCount - cells.length) }, () => blankCell()),
+    ])
+  }
+  const titleStyle = cellStyle({
+    font: font(14, true),
+    horizontal: 'center',
+    vertical: 'center',
+  })
+  const subtitleStyle = cellStyle({
+    font: font(12, true),
+    horizontal: 'center',
+    vertical: 'center',
+  })
+  const infoStyle = cellStyle({
+    font: font(10, true),
+    horizontal: 'center',
+    vertical: 'center',
+  })
+  pushRow([valueCell('APOSTOLIC FAITH CHURCH – WECA HEADQUARTERS', titleStyle)])
+  merges.push('A1:K1')
+  pushRow([valueCell('BUDGET VARIANCE ANALYSIS', subtitleStyle)])
+  merges.push('A2:K2')
+  pushRow([])
+  const scopeLabel =
+    budget.scope_type === 'zone'
+      ? `ZONE: ${String(budget.scope_name ?? budget.scope_id).toUpperCase()}`
+      : budget.scope_type === 'area'
+        ? `AREA: ${String(areaName).toUpperCase()}`
+        : `BRANCH: ${String(budget.scope_name ?? budget.scope_id).toUpperCase()}`
+  const infoRow = matrix.length + 1
+  pushRow([
+    valueCell(`AREA: ${String(areaName).toUpperCase()}`, infoStyle),
+    blankCell(),
+    blankCell(),
+    valueCell(scopeLabel, infoStyle),
+    blankCell(),
+    blankCell(),
+    valueCell(`YEAR: ${budget.fiscal_year}`, infoStyle),
+    blankCell(),
+    valueCell(`PERIOD: ${args.quarterLabels.toUpperCase()}`, infoStyle),
+    blankCell(),
+    blankCell(),
+  ])
+  merges.push(
+    `A${infoRow}:C${infoRow}`,
+    `D${infoRow}:F${infoRow}`,
+    `G${infoRow}:H${infoRow}`,
+    `I${infoRow}:K${infoRow}`,
+  )
+  pushRow([])
+  pushRow([])
+
+  // Summary cards.
+  const summaryLabelRow = matrix.length + 1
+  const summaryValueRow = summaryLabelRow + 1
+  const summaryLabelStyle = cellStyle({
+    font: font(9, true, 'FF1F4E78'),
+    fill: summaryLabelFill,
+    border: baseBorder,
+    horizontal: 'center',
+    vertical: 'center',
+    wrapText: true,
+  })
+  const summaryValueStyle = cellStyle({
+    font: font(11, true),
+    fill: totalFill,
+    border: baseBorder,
+    horizontal: 'center',
+    vertical: 'center',
+    numFmt: moneyFmt,
+  })
+  const summaryPercentStyle = cellStyle({
+    font: font(11, true),
+    fill: totalFill,
+    border: baseBorder,
+    horizontal: 'center',
+    vertical: 'center',
+    numFmt: percentFmt,
+  })
+  const summaryIntStyle = cellStyle({
+    font: font(11, true),
+    fill: totalFill,
+    border: baseBorder,
+    horizontal: 'center',
+    vertical: 'center',
+    numFmt: '0',
+  })
+  const summaryCards: Array<{
+    label: string
+    start: number
+    end: number
+    value: XlsxCellValue
+    style: XlsxStyle
+  }> = [
+    {
+      label: 'FULL-YEAR BUDGET',
+      start: 1,
+      end: 2,
+      value: valueCell(totals.budget, summaryValueStyle),
+      style: summaryValueStyle,
+    },
+    {
+      label: 'ACTUAL TO DATE',
+      start: 3,
+      end: 4,
+      value: valueCell(totals.actual, summaryValueStyle),
+      style: summaryValueStyle,
+    },
+    {
+      label: 'ANNUALIZED FORECAST',
+      start: 5,
+      end: 6,
+      value: valueCell(totals.annualized, summaryValueStyle),
+      style: summaryValueStyle,
+    },
+    {
+      label: 'FORECAST VARIANCE',
+      start: 7,
+      end: 8,
+      value: valueCell(totalVariance, summaryValueStyle),
+      style: summaryValueStyle,
+    },
+    {
+      label: 'VARIANCE %',
+      start: 9,
+      end: 9,
+      value:
+        totalVariancePct === null
+          ? valueCell('—', summaryValueStyle)
+          : valueCell(totalVariancePct, summaryPercentStyle),
+      style: summaryPercentStyle,
+    },
+    {
+      label: 'FAVOURABLE / ADVERSE',
+      start: 10,
+      end: 11,
+      value: valueCell(`${favourableCount} / ${adverseCount}`, summaryIntStyle),
+      style: summaryIntStyle,
+    },
+  ]
+  const labelRow: XlsxCellValue[] = Array.from({ length: rowsCount }, () =>
+    blankCell(summaryLabelStyle),
+  )
+  const valueRow: XlsxCellValue[] = Array.from({ length: rowsCount }, () =>
+    blankCell(summaryValueStyle),
+  )
+  for (const card of summaryCards) {
+    labelRow[card.start - 1] = valueCell(card.label, summaryLabelStyle)
+    for (let col = card.start + 1; col <= card.end; col += 1) {
+      labelRow[col - 1] = blankCell(summaryLabelStyle)
+    }
+    valueRow[card.start - 1] = card.value
+    for (let col = card.start + 1; col <= card.end; col += 1) {
+      valueRow[col - 1] = blankCell(card.style)
+    }
+    if (card.end > card.start) {
+      merges.push(
+        `${statementCol(card.start)}${summaryLabelRow}:${statementCol(card.end)}${summaryLabelRow}`,
+        `${statementCol(card.start)}${summaryValueRow}:${statementCol(card.end)}${summaryValueRow}`,
+      )
+    }
+  }
+  pushRow(labelRow)
+  pushRow(valueRow)
+  pushRow([])
+
+  const headerRow = matrix.length + 1
+  pushRow([
+    valueCell('SECTION', headerStyle),
+    valueCell('CODE/SAGE', headerStyle),
+    valueCell('CODE Q/B', headerStyle),
+    valueCell('CHART OF ACCOUNT / DESCRIPTION', headerStyle),
+    valueCell('FULL-YEAR BUDGET (₦)', headerStyle),
+    valueCell('ACTUAL TO DATE (₦)', headerStyle),
+    valueCell('ANNUALIZED ACTUAL (₦)', headerStyle),
+    valueCell('VARIANCE (₦)', headerStyle),
+    valueCell('VARIANCE %', headerStyle),
+    valueCell('INTERPRETATION', headerStyle),
+    valueCell('VARIANCE EXPLANATION', headerStyle),
+  ])
+  const firstDataRow = matrix.length + 1
+  for (const row of rows) {
+    const interp = row.interpretation || '—'
+    const interpFill =
+      interp === 'Favourable' ? goodFill : interp === 'Adverse' ? badFill : neutralFill
+    const interpStyle = cellStyle({
+      font: font(
+        10,
+        true,
+        interp === 'Favourable'
+          ? 'FF006100'
+          : interp === 'Adverse'
+            ? 'FF9C0006'
+            : 'FF000000',
+      ),
+      fill: interpFill,
+      border: baseBorder,
+      horizontal: 'center',
+    })
+    pushRow([
+      valueCell(BUDGET_SECTION_LABELS[row.section] ?? row.section, textStyle),
+      valueCell(row.sage_code ?? '', centerStyle),
+      valueCell(row.qb_code ?? '', centerStyle),
+      valueCell(row.name, textStyle),
+      valueCell(round2(row.budget), numberStyle),
+      valueCell(round2(row.actual), numberStyle),
+      valueCell(round2(row.annualized), numberStyle),
+      valueCell(round2(row.variance), varianceStyle),
+      row.variance_pct === null
+        ? valueCell('—', centerStyle)
+        : valueCell(row.variance_pct, percentStyle),
+      valueCell(interp, interpStyle),
+      valueCell(budgetExplanation(row), textStyle),
+    ])
+  }
+  const lastDataRow = matrix.length
+  const hasRows = lastDataRow >= firstDataRow
+  const totalRow = matrix.length + 1
+  const totalTextStyle = cellStyle({
+    font: font(10, true),
+    fill: totalFill,
+    border: baseBorder,
+    horizontal: 'right',
+  })
+  const totalLeftStyle = cellStyle({
+    font: font(10, true),
+    fill: totalFill,
+    border: baseBorder,
+    horizontal: 'left',
+  })
+  const totalNumberStyle = cellStyle({
+    font: font(10, true),
+    fill: totalFill,
+    border: baseBorder,
+    numFmt: moneyFmt,
+    horizontal: 'right',
+  })
+  const totalPercentStyle = cellStyle({
+    font: font(10, true),
+    fill: totalFill,
+    border: baseBorder,
+    numFmt: percentFmt,
+    horizontal: 'right',
+  })
+  const totalInterpretationStyle = cellStyle({
+    font: font(10, true),
+    fill: totalFill,
+    border: baseBorder,
+    horizontal: 'center',
+  })
+  const totalInterpretation =
+    Math.abs(totalVariance) < 0.005
+      ? 'On budget'
+      : totalVariance >= 0
+        ? 'Favourable'
+        : 'Adverse'
+  pushRow([
+    valueCell('TOTAL', totalLeftStyle),
+    blankCell(totalTextStyle),
+    blankCell(totalTextStyle),
+    valueCell('Total across all chart-of-account lines', totalLeftStyle),
+    hasRows
+      ? formulaCell(
+          `=SUM(E${firstDataRow}:E${lastDataRow})`,
+          totals.budget,
+          totalNumberStyle,
+        )
+      : valueCell(totals.budget, totalNumberStyle),
+    hasRows
+      ? formulaCell(
+          `=SUM(F${firstDataRow}:F${lastDataRow})`,
+          totals.actual,
+          totalNumberStyle,
+        )
+      : valueCell(totals.actual, totalNumberStyle),
+    hasRows
+      ? formulaCell(
+          `=SUM(G${firstDataRow}:G${lastDataRow})`,
+          totals.annualized,
+          totalNumberStyle,
+        )
+      : valueCell(totals.annualized, totalNumberStyle),
+    formulaCell(`=G${totalRow}-E${totalRow}`, totalVariance, totalNumberStyle),
+    totals.budget > 0
+      ? formulaCell(
+          `=H${totalRow}/E${totalRow}`,
+          totalVariancePct ?? 0,
+          totalPercentStyle,
+        )
+      : valueCell('—', totalTextStyle),
+    valueCell(totalInterpretation, totalInterpretationStyle),
+    valueCell(
+      budgetExplanation(
+        {
+          account: 'TOTAL',
+          sage_code: null,
+          qb_code: null,
+          name: 'Total',
+          section: 'total',
+          budget: totals.budget,
+          actual: totals.actual,
+          annualized: totals.annualized,
+          variance: totalVariance,
+          variance_pct: totalVariancePct,
+          interpretation: totalInterpretation,
+        },
+        true,
+      ),
+      totalLeftStyle,
+    ),
+  ])
+  merges.push(`A${totalRow}:C${totalRow}`)
+
+  pushRow([])
+  pushRow([
+    valueCell(
+      `Generated ${signatureDate} · Budget status: ${budget.status}${budget.notes ? ` · Notes: ${budget.notes}` : ''}`,
+      cellStyle({ font: font(9, false, 'FF595959'), vertical: 'center' }),
+    ),
+  ])
+  merges.push(`A${matrix.length}:K${matrix.length}`)
+
+  return buildXlsx([
+    {
+      name: 'Budget Variance',
+      matrix,
+      widths: {
+        1: 20,
+        2: 12,
+        3: 12,
+        4: 42,
+        5: 17,
+        6: 17,
+        7: 19,
+        8: 17,
+        9: 12,
+        10: 16,
+        11: 60,
+      },
+      merges,
+      rowHeights: { 1: 22, 2: 18, [headerRow]: 30 },
+      defaultRowHeight: 16,
+      freezePane: `E${headerRow + 1}`,
+      showGridLines: false,
+      tabColor: 'FF00B050',
+      orientation: 'landscape',
+      paperSize: 9,
+      centerHorizontally: true,
+      margins: {
+        left: 0.2362204724,
+        right: 0.2362204724,
+        top: 0.4615623705,
+        bottom: 0.5077186075,
+        header: 0,
+        footer: 0,
+      },
+    },
+  ])
 }

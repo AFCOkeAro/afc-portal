@@ -197,6 +197,26 @@ const { data: chartData } = await useAsyncData('finance-real-budget-accounts', (
 )
 const chartAccounts = computed<AccountRow[]>(() => chartData.value?.data ?? [])
 
+function downloadBudgetWorkbook(): void {
+  if (!budget.value) return
+  const params = new URLSearchParams()
+  params.set('year', String(year.value))
+  params.set(
+    'quarters',
+    quarters.value
+      .map((quarter: FinanceQuarter) => financeQuarterLabel(quarter))
+      .join(','),
+  )
+  params.set('scope_type', scopeType.value)
+  if (scopeId.value && scopeId.value !== 'all') {
+    params.set('scope_id', scopeId.value)
+  }
+  params.set('budget_id', budget.value.id)
+  if (typeof window !== 'undefined') {
+    window.location.href = `/api/finance/budgets/export.xlsx?${params.toString()}`
+  }
+}
+
 const showForm = ref(false)
 const saving = ref(false)
 const formError = ref('')
@@ -420,6 +440,14 @@ async function advanceStatus(): Promise<void> {
           color="neutral"
           variant="outline"
           @click="refresh()"
+        />
+        <UButton
+          label="Download budget variance XLSX"
+          icon="i-lucide-download"
+          color="neutral"
+          variant="outline"
+          :disabled="!budget || !amountsVisible"
+          @click="downloadBudgetWorkbook"
         />
         <UButton
           v-if="!isZoneScope"
