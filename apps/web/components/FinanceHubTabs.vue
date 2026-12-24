@@ -47,6 +47,11 @@ const groups = computed<FinanceHubGroup[]>(() => {
           label: 'Submission chart',
           icon: 'i-lucide-grid-3x3',
         },
+        {
+          key: 'cash-certificates',
+          label: 'Cash certificate',
+          icon: 'i-lucide-banknote',
+        },
       ],
     },
     {
@@ -58,6 +63,16 @@ const groups = computed<FinanceHubGroup[]>(() => {
           key: 'expenses',
           label: 'Expenses & cash controls',
           icon: 'i-lucide-receipt',
+        },
+        {
+          key: 'weekly-budget',
+          label: 'Weekly budget',
+          icon: 'i-lucide-wallet-cards',
+        },
+        {
+          key: 'requisitions',
+          label: 'Requisitions',
+          icon: 'i-lucide-clipboard-list',
         },
       ],
     },
@@ -72,6 +87,11 @@ const groups = computed<FinanceHubGroup[]>(() => {
           icon: 'i-lucide-file-text',
         },
         { key: 'budgets', label: 'Budgets', icon: 'i-lucide-target' },
+        {
+          key: 'bank-reconciliation',
+          label: 'Bank reconciliation',
+          icon: 'i-lucide-landmark',
+        },
       ],
     },
     {

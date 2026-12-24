@@ -594,6 +594,11 @@ export const TREASURER_ROLE_CATALOG: PositionRoleDef[] = [
     label: 'Area Treasurer',
     description: 'Area treasurer with area-wide finance and allowance access',
   },
+  {
+    key: 'witness',
+    label: 'Witness',
+    description: 'Weekly budget / finance committee witness',
+  },
 ]
 
 const usherModule = (
@@ -1354,6 +1359,10 @@ export async function resolvePositionalAccess(
     const rawScope = String(appointment.scope_type ?? '')
       .trim()
       .toLowerCase()
+    if (key === 'witness' || key.includes('witness')) {
+      treasurerRoleSet.add('witness')
+      continue
+    }
     if (key === 'treasurer' || key.includes('treasurer')) {
       const scopeType: 'branch' | 'zone' | 'area' =
         rawScope === 'area' ? 'area' : rawScope === 'zone' ? 'zone' : 'branch'

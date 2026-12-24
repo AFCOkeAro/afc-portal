@@ -26,10 +26,11 @@ BEGIN
   SELECT count(*) INTO v_branch_accounts FROM finance_accounts WHERE scope_level = 'branch';
   SELECT count(*) INTO v_area_accounts FROM finance_accounts WHERE scope_level = 'area';
   PERFORM test_support.assert_true(
-    v_account_count = 160,
-    'finance_real', 'workbook chart seeds all 160 account lines (incl. 0281 branch transfer rows)');
+    v_account_count = 166,
+    'finance_real', '0275 replay after 0286 renames seeds 166 rows (158 base + 0286 additions + 4 old-name replay rows)'
+  );
   PERFORM test_support.assert_true(
-    v_branch_accounts = 76 AND v_area_accounts = 84,
+    v_branch_accounts = 76 AND v_area_accounts = 90,
     'finance_real', 'chart carries branch + area workbook lines');
 
   PERFORM test_support.assert_true(
@@ -217,6 +218,23 @@ DELETE FROM finance_accounts
    AND sage_code IN ('630012-00', '620001-BR')
    AND name IN ('Bank withdrawal', 'Cash Lodgements');
 
+-- 0286 renames four 0275 lines and adds two new ones. The 0275 replay above
+-- re-inserted the four old names; remove those duplicates and peel 0286 before
+-- exercising the 0275 rollback guard.
+DELETE FROM finance_accounts
+ WHERE scope_level = 'area'
+   AND name IN (
+     'Entertainment',
+     'Kitchen Expenses',
+     'Fuel & Lubricant (DIESEL)- Generator',
+     'Fuel & Lubricant (PMS)- Vehicle'
+   );
+\i services/directus/schema/migrations/rollback/20261224_0286_bank_statement_lines_2026.down.sql
+
+-- 0285 adds a foreign key to finance_accounts; peel the empty template tables
+-- before testing the 0275 rollback (re-applied below).
+\i services/directus/schema/migrations/rollback/20261224_0285_finance_templates_2026.down.sql
+
 \i services/directus/schema/migrations/rollback/20261223_0275_finance_real_module.down.sql
 
 DO $$
@@ -237,3 +255,7 @@ END $$;
 \i services/directus/schema/migrations/20261223_0275_finance_real_module.sql
 
 \i services/directus/schema/migrations/20261224_0281_finance_v2.sql
+
+\i services/directus/schema/migrations/20261224_0286_bank_statement_lines_2026.sql
+
+\i services/directus/schema/migrations/20261224_0285_finance_templates_2026.sql
