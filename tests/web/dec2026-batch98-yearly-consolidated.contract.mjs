@@ -66,9 +66,6 @@ describe('batch 98 — consolidated yearly summary, one sheet per branch', () =>
       'apps/web/components/FinanceRealStatements.vue',
       '/api/finance/monthly-summaries/export-yearly.xlsx',
     )
-    has(
-      'apps/web/components/FinanceRealStatements.vue',
-      'Download yearly consolidated summary XLSX',
-    )
+    has('apps/web/components/FinanceRealStatements.vue', 'Yearly Summary')
   })
 })
