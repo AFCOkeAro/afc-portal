@@ -2,6 +2,8 @@
 import {
   EDUCATION_LEVELS,
   EDUCATION_LEVEL_LABELS,
+  LIFE_STATUSES,
+  LIFE_STATUS_LABELS,
   MARITAL_STATUSES,
   MARITAL_STATUS_LABELS,
   MEMBER_ORIGINS,
@@ -81,9 +83,17 @@ async function loadGuardianOption(id: string): Promise<void> {
   }
 }
 
-const empty = (): PersonFormInput => ({
+const empty = (): PersonFormInput & { music_profile: Record<string, string> } => ({
+  title: '',
+  suffix: '',
   first_name: '',
   last_name: '',
+  weca_id: '',
+  life_status: 'active',
+  christian_experience: '',
+  water_baptism_date: '',
+  water_baptism_note: '',
+  music_profile: {},
   preferred_name: '',
   other_names: '',
   gender: undefined,
@@ -137,6 +147,10 @@ const genderOptions = [
   { label: 'Female', value: 'female' },
   { label: 'Male', value: 'male' },
 ]
+const lifeStatusOptions = LIFE_STATUSES.map((value) => ({
+  label: LIFE_STATUS_LABELS[value],
+  value,
+}))
 
 const maritalOptions = MARITAL_STATUSES.map((value) => ({
   label: MARITAL_STATUS_LABELS[value],
@@ -218,6 +232,19 @@ watch(
     const person = props.person
     if (person) {
       Object.assign(form, {
+        title: person.title ?? '',
+        suffix: person.suffix ?? '',
+        weca_id: person.weca_id ?? '',
+        life_status: (person.life_status ?? 'active') as never,
+        christian_experience: person.christian_experience ?? '',
+        water_baptism_date: person.water_baptism_date ?? '',
+        water_baptism_note: person.water_baptism_note ?? '',
+        music_profile: Object.fromEntries(
+          Object.entries(person.music_profile ?? {}).map(([key, value]) => [
+            key,
+            value == null ? '' : String(value),
+          ]),
+        ),
         first_name: person.first_name,
         last_name: person.last_name,
         preferred_name: person.preferred_name ?? '',
@@ -347,6 +374,25 @@ async function submit(): Promise<void> {
           </UFormField>
           <UFormField label="Last name" required :error="fieldErrors.last_name">
             <UInput v-model="form.last_name" class="w-full" />
+          </UFormField>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <UFormField label="Title" :error="fieldErrors.title">
+            <UInput v-model="form.title" class="w-full" placeholder="Mr / Mrs / Pastor" />
+          </UFormField>
+          <UFormField label="Suffix" :error="fieldErrors.suffix">
+            <UInput v-model="form.suffix" class="w-full" placeholder="Jnr / Snr" />
+          </UFormField>
+          <UFormField label="WECA ID" :error="fieldErrors.weca_id">
+            <UInput v-model="form.weca_id" class="w-full" />
+          </UFormField>
+          <UFormField label="Life status" :error="fieldErrors.life_status">
+            <USelect
+              v-model="form.life_status"
+              :items="lifeStatusOptions"
+              class="w-full"
+            />
           </UFormField>
         </div>
 
@@ -636,6 +682,68 @@ async function submit(): Promise<void> {
         <UFormField label="Address" :error="fieldErrors.address">
           <UTextarea v-model="form.address" :rows="2" class="w-full" />
         </UFormField>
+
+        <UCard>
+          <template #header>
+            <h3 class="text-sm font-semibold">Spiritual history &amp; music profile</h3>
+          </template>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <UFormField label="Christian experiences" class="sm:col-span-2">
+              <UTextarea
+                v-model="form.christian_experience"
+                :rows="2"
+                class="w-full"
+                placeholder="Salvation, sanctification, Holy Ghost baptism…"
+              />
+            </UFormField>
+            <UFormField label="Water baptism date">
+              <UInput v-model="form.water_baptism_date" type="date" class="w-full" />
+            </UFormField>
+            <UFormField label="Water baptism note">
+              <UInput v-model="form.water_baptism_note" class="w-full" />
+            </UFormField>
+          </div>
+          <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <UFormField label="Rudiment passed">
+              <UInput
+                v-model="form.music_profile.rudiment_date"
+                type="date"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Sight Reading passed">
+              <UInput
+                v-model="form.music_profile.sight_reading_date"
+                type="date"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Art of Singing passed">
+              <UInput
+                v-model="form.music_profile.art_of_singing_date"
+                type="date"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Junior Chorister passed">
+              <UInput
+                v-model="form.music_profile.junior_chorister_date"
+                type="date"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Senior Chorister passed">
+              <UInput
+                v-model="form.music_profile.senior_chorister_date"
+                type="date"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Other music notes" class="sm:col-span-2 lg:col-span-5">
+              <UInput v-model="form.music_profile.other" class="w-full" />
+            </UFormField>
+          </div>
+        </UCard>
 
         <div class="grid gap-3 sm:grid-cols-2">
           <UCheckbox v-model="form.consent_data" label="Data consent given" />

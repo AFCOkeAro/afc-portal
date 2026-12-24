@@ -103,11 +103,87 @@ const CATEGORY_LABELS: Record<string, string> = OUTREACH_LOCATION_CATEGORY_LABEL
 
 const categoryFilter = ref('all')
 const statusFilter = ref('all')
+const searchTerm = ref('')
+const branchFilter = ref('all')
+const sortField = ref<
+  'name' | 'category' | 'ownership' | 'branch' | 'contact' | 'visiting' | 'status'
+>('name')
+const sortDirection = ref<'asc' | 'desc'>('asc')
 const statusFilterItems = [
   { label: 'All statuses', value: 'all' },
   { label: 'Active', value: 'active' },
   { label: 'Inactive', value: 'inactive' },
 ]
+const branchFilterOptions = computed(() => [
+  { label: 'All branches', value: 'all' },
+  ...branchOptions.value,
+])
+const sortOptions = [
+  { label: 'Location A–Z', value: 'name' },
+  { label: 'Category', value: 'category' },
+  { label: 'Type', value: 'ownership' },
+  { label: 'Branch', value: 'branch' },
+  { label: 'Contact', value: 'contact' },
+  { label: 'Visiting days', value: 'visiting' },
+  { label: 'Status', value: 'status' },
+]
+function toggleSort(field: typeof sortField.value): void {
+  if (sortField.value === field) {
+    sortDirection.value = sortDirection.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortField.value = field
+    sortDirection.value = 'asc'
+  }
+}
+const visibleLocations = computed<OutreachLocation[]>(() => {
+  const needle = searchTerm.value.trim().toLowerCase()
+  const rows = locations.value.filter((location: OutreachLocation) => {
+    if (branchFilter.value !== 'all' && (location.branch ?? '') !== branchFilter.value) {
+      return false
+    }
+    if (!needle) return true
+    const secretaryText =
+      assignments.value[location.id]
+        ?.map((entry: SecretaryAssignment) => entry.name ?? '')
+        .join(' ') ?? ''
+    return [
+      location.name,
+      location.category,
+      categoryLabel(location.category),
+      location.address,
+      location.branch_name,
+      location.contact_name,
+      location.contact_phone,
+      location.visiting_days,
+      location.ownership,
+      secretaryText,
+    ]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(needle))
+  })
+  const direction = sortDirection.value === 'asc' ? 1 : -1
+  return [...rows].sort((a: OutreachLocation, b: OutreachLocation) => {
+    const access = (row: OutreachLocation): string => {
+      switch (sortField.value) {
+        case 'category':
+          return categoryLabel(row.category)
+        case 'ownership':
+          return row.ownership === 'public' ? 'Government' : 'Private'
+        case 'branch':
+          return row.branch_name ?? 'Area-wide'
+        case 'contact':
+          return row.contact_name ?? ''
+        case 'visiting':
+          return row.visiting_days ?? ''
+        case 'status':
+          return row.status ?? 'active'
+        default:
+          return row.name
+      }
+    }
+    return access(a).localeCompare(access(b)) * direction
+  })
+})
 const locations = ref<OutreachLocation[]>([])
 const locationsPending = ref(false)
 const locationsError = ref('')
@@ -483,6 +559,12 @@ interface AvsQuarterlyReport {
   }>
   challenges: string
   victory_testimony: string
+  branch_narratives?: Array<{
+    branch: string
+    branch_name: string | null
+    challenges: string
+    victory_testimony: string
+  }>
   saved_at: string | null
 }
 
@@ -490,6 +572,22 @@ const nowDate = new Date()
 const quarterYear = ref(String(nowDate.getFullYear()))
 const quarterNumber = ref(String(Math.floor(nowDate.getUTCMonth() / 3) + 1))
 const quarterBranch = ref('')
+const quarterZone = ref('')
+const quarterArea = ref('')
+const { data: zonesData } = await useAsyncData('avs-quarter-zones', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/zones').catch(() => []),
+)
+const { data: areasData } = await useAsyncData('avs-quarter-areas', () =>
+  api.get<Array<{ id: string; name: string }>>('/api/areas').catch(() => []),
+)
+const quarterZoneOptions = computed(() => [
+  { label: 'All zones', value: '' },
+  ...(zonesData.value ?? []).map((zone) => ({ label: zone.name, value: zone.id })),
+])
+const quarterAreaOptions = computed(() => [
+  { label: 'All areas', value: '' },
+  ...(areasData.value ?? []).map((area) => ({ label: area.name, value: area.id })),
+])
 const quarterYearOptions = computed(() => {
   const current = new Date().getFullYear()
   return [0, 1, 2, 3].map((offset) => {
@@ -526,6 +624,8 @@ async function loadQuarterly(): Promise<void> {
         query: {
           quarter: quarterPeriod.value,
           ...(quarterBranch.value ? { branch: quarterBranch.value } : {}),
+          ...(quarterZone.value ? { zone: quarterZone.value } : {}),
+          ...(quarterArea.value ? { area: quarterArea.value } : {}),
         },
       },
     )
@@ -550,6 +650,8 @@ async function saveQuarterly(): Promise<void> {
     await api.post('/api/reports/avs-quarterly', {
       quarter: quarterPeriod.value,
       ...(quarterBranch.value ? { branch: quarterBranch.value } : {}),
+      ...(quarterZone.value ? { zone: quarterZone.value } : {}),
+      ...(quarterArea.value ? { area: quarterArea.value } : {}),
       challenges: quarterlyForm.value.challenges,
       victory_testimony: quarterlyForm.value.victory_testimony,
     })
@@ -569,9 +671,21 @@ onMounted(() => {
   if (tab.value === 'quarterly') void loadQuarterly()
 })
 
-watch([quarterYear, quarterNumber, quarterBranch], () => {
+watch([quarterYear, quarterNumber, quarterBranch, quarterZone, quarterArea], () => {
   if (tab.value === 'quarterly') void loadQuarterly()
 })
+function quarterlyExportUrl(format: 'docx' | 'pdf'): string {
+  const params = new URLSearchParams()
+  params.set('quarter', quarterPeriod.value)
+  params.set('format', format)
+  if (quarterBranch.value) params.set('branch', quarterBranch.value)
+  if (quarterZone.value) params.set('zone', quarterZone.value)
+  if (quarterArea.value) params.set('area', quarterArea.value)
+  return `/api/reports/avs-quarterly-export?${params.toString()}`
+}
+function downloadQuarterly(format: 'docx' | 'pdf'): void {
+  if (typeof window !== 'undefined') window.location.href = quarterlyExportUrl(format)
+}
 watch(tab, (value: TabId) => {
   if (value === 'quarterly' && !quarterly.value) void loadQuarterly()
 })
@@ -651,10 +765,27 @@ watch(secretaryLocationId, (id: string) => {
     <section v-if="tab === 'locations'" aria-label="Outreach List" class="mt-4">
       <UCard>
         <div class="flex flex-wrap items-end gap-2">
-          <UFormField label="Category" class="w-56">
+          <UFormField label="Search" class="min-w-56 flex-1">
+            <UInput
+              v-model="searchTerm"
+              icon="i-lucide-search"
+              placeholder="Location, contact, secretary, days…"
+              aria-label="Search outreach locations"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Category" class="w-52">
             <USelect v-model="categoryFilter" :items="categoryItems" class="w-full" />
           </UFormField>
-          <UFormField label="Status" class="w-40">
+          <UFormField label="Branch" class="w-52">
+            <USelect
+              v-model="branchFilter"
+              :items="branchFilterOptions"
+              class="w-full"
+              aria-label="Filter by branch"
+            />
+          </UFormField>
+          <UFormField label="Status" class="w-36">
             <USelect
               v-model="statusFilter"
               :items="statusFilterItems"
@@ -662,6 +793,27 @@ watch(secretaryLocationId, (id: string) => {
               aria-label="Filter by status"
             />
           </UFormField>
+          <UFormField label="Sort by" class="w-44">
+            <USelect
+              v-model="sortField"
+              :items="sortOptions"
+              class="w-full"
+              aria-label="Sort outreach list"
+            />
+          </UFormField>
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            :icon="
+              sortDirection === 'asc'
+                ? 'i-lucide-arrow-up-a-z'
+                : 'i-lucide-arrow-down-z-a'
+            "
+            :label="sortDirection === 'asc' ? 'Asc' : 'Desc'"
+            aria-label="Toggle sort direction"
+            @click="sortDirection = sortDirection === 'asc' ? 'desc' : 'asc'"
+          />
           <UButton
             v-if="canManage"
             class="ml-auto"
@@ -670,6 +822,9 @@ watch(secretaryLocationId, (id: string) => {
             @click="openCreateLocation"
           />
         </div>
+        <p class="mt-2 text-xs text-gray-500">
+          {{ visibleLocations.length }} of {{ locations.length }} location(s) shown
+        </p>
 
         <p v-if="locationsPending" class="mt-4 text-sm text-gray-500">
           Loading locations…
@@ -677,10 +832,10 @@ watch(secretaryLocationId, (id: string) => {
         <p v-else-if="locationsError !== ''" class="mt-4 text-sm text-red-600">
           {{ locationsError }}
         </p>
-        <div v-else-if="locations.length === 0" class="mt-4">
+        <div v-else-if="visibleLocations.length === 0" class="mt-4">
           <EmptyState
             title="No outreach locations match these filters"
-            description="Add the first mission field — a school, prison, skills centre or hospital."
+            description="Clear the search or filters, or add the first mission field — a school, prison, skills centre or hospital."
           />
         </div>
         <div v-else class="mt-4 overflow-x-auto">
@@ -689,13 +844,83 @@ watch(secretaryLocationId, (id: string) => {
               <tr
                 class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
               >
-                <th class="px-3 py-2 font-medium">Location</th>
-                <th class="px-3 py-2 font-medium">Category</th>
-                <th class="px-3 py-2 font-medium">Type</th>
-                <th class="px-3 py-2 font-medium">Branch</th>
-                <th class="px-3 py-2 font-medium">Contact</th>
-                <th class="px-3 py-2 font-medium">Visiting days</th>
-                <th class="px-3 py-2 font-medium">Status</th>
+                <th class="px-3 py-2 font-medium">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 uppercase tracking-wide hover:text-gray-800 dark:hover:text-gray-200"
+                    @click="toggleSort('name')"
+                  >
+                    Location<span v-if="sortField === 'name'"
+                      >{ sortDirection === 'asc' ? '▲' : '▼' }</span
+                    >
+                  </button>
+                </th>
+                <th class="px-3 py-2 font-medium">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 uppercase tracking-wide hover:text-gray-800 dark:hover:text-gray-200"
+                    @click="toggleSort('category')"
+                  >
+                    Category<span v-if="sortField === 'category'"
+                      >{ sortDirection === 'asc' ? '▲' : '▼' }</span
+                    >
+                  </button>
+                </th>
+                <th class="px-3 py-2 font-medium">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 uppercase tracking-wide hover:text-gray-800 dark:hover:text-gray-200"
+                    @click="toggleSort('ownership')"
+                  >
+                    Type<span v-if="sortField === 'ownership'"
+                      >{ sortDirection === 'asc' ? '▲' : '▼' }</span
+                    >
+                  </button>
+                </th>
+                <th class="px-3 py-2 font-medium">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 uppercase tracking-wide hover:text-gray-800 dark:hover:text-gray-200"
+                    @click="toggleSort('branch')"
+                  >
+                    Branch<span v-if="sortField === 'branch'"
+                      >{ sortDirection === 'asc' ? '▲' : '▼' }</span
+                    >
+                  </button>
+                </th>
+                <th class="px-3 py-2 font-medium">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 uppercase tracking-wide hover:text-gray-800 dark:hover:text-gray-200"
+                    @click="toggleSort('contact')"
+                  >
+                    Contact<span v-if="sortField === 'contact'"
+                      >{ sortDirection === 'asc' ? '▲' : '▼' }</span
+                    >
+                  </button>
+                </th>
+                <th class="px-3 py-2 font-medium">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 uppercase tracking-wide hover:text-gray-800 dark:hover:text-gray-200"
+                    @click="toggleSort('visiting')"
+                  >
+                    Visiting days<span v-if="sortField === 'visiting'"
+                      >{ sortDirection === 'asc' ? '▲' : '▼' }</span
+                    >
+                  </button>
+                </th>
+                <th class="px-3 py-2 font-medium">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 uppercase tracking-wide hover:text-gray-800 dark:hover:text-gray-200"
+                    @click="toggleSort('status')"
+                  >
+                    Status<span v-if="sortField === 'status'"
+                      >{ sortDirection === 'asc' ? '▲' : '▼' }</span
+                    >
+                  </button>
+                </th>
                 <th class="px-3 py-2 font-medium">
                   <span class="sr-only">Actions</span>
                 </th>
@@ -703,7 +928,7 @@ watch(secretaryLocationId, (id: string) => {
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
               <tr
-                v-for="location in locations"
+                v-for="location in visibleLocations"
                 :key="location.id"
                 class="align-top hover:bg-gray-50 dark:hover:bg-gray-900/60"
               >
@@ -976,7 +1201,12 @@ watch(secretaryLocationId, (id: string) => {
                   :key="row.person"
                   class="border-b border-gray-100 align-top last:border-0 dark:border-gray-800"
                 >
-                  <td class="py-2 pr-3 font-medium">{{ row.name }}</td>
+                  <td class="py-2 pr-3 font-medium">
+                    <span class="inline-flex items-center gap-2">
+                      <PersonAvatar :name="row.name" size="xs" />
+                      <span>{{ row.name }}</span>
+                    </span>
+                  </td>
                   <td class="py-2 pr-3">
                     <ul class="flex flex-wrap gap-1.5">
                       <li
@@ -1084,17 +1314,53 @@ watch(secretaryLocationId, (id: string) => {
               aria-label="Report quarter"
             />
           </UFormField>
+          <UFormField label="Zone">
+            <USelect
+              v-model="quarterZone"
+              :items="quarterZoneOptions"
+              class="w-56"
+              aria-label="Report zone"
+            />
+          </UFormField>
+          <UFormField label="Area">
+            <USelect
+              v-model="quarterArea"
+              :items="quarterAreaOptions"
+              class="w-56"
+              aria-label="Report area"
+            />
+          </UFormField>
           <UFormField label="Branch">
             <USelect
               v-model="quarterBranch"
               :items="quarterBranchOptions"
-              class="w-64"
+              class="w-56"
               aria-label="Report branch"
             />
           </UFormField>
           <UBadge color="info" variant="subtle" class="mb-1">
             {{ quarterPeriod }}
           </UBadge>
+          <div class="mb-0.5 flex flex-wrap gap-2 sm:ml-auto">
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-file-down"
+              label="DOCX"
+              :disabled="quarterlyPending || !quarterly"
+              @click="downloadQuarterly('docx')"
+            />
+            <UButton
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-file-down"
+              label="PDF"
+              :disabled="quarterlyPending || !quarterly"
+              @click="downloadQuarterly('pdf')"
+            />
+          </div>
         </div>
       </UCard>
 

@@ -30,6 +30,34 @@ export const MEMBERSHIP_STATUSES = [
   'inactive',
 ] as const
 
+export const LIFE_STATUSES = [
+  'active',
+  'disciplined',
+  'away',
+  'sick',
+  'maternity',
+  'deceased',
+] as const
+
+export type LifeStatus = (typeof LIFE_STATUSES)[number]
+
+export const LIFE_STATUS_LABELS: Record<LifeStatus, string> = {
+  active: 'Active',
+  disciplined: 'Disciplined',
+  away: 'Away',
+  sick: 'Sick',
+  maternity: 'Maternity',
+  deceased: 'Deceased',
+}
+
+export const MUSIC_PROFILE_FIELDS = [
+  { key: 'rudiment_date', label: 'Rudiment' },
+  { key: 'sight_reading_date', label: 'Sight Reading' },
+  { key: 'art_of_singing_date', label: 'Art of Singing' },
+  { key: 'junior_chorister_date', label: 'Junior Chorister' },
+  { key: 'senior_chorister_date', label: 'Senior Chorister' },
+] as const
+
 const optionalDateInput = z.preprocess(
   (value) => (value === '' || value === null ? undefined : value),
   dateSchema.optional(),
@@ -38,8 +66,25 @@ const optionalDateInput = z.preprocess(
 export const personFormSchema = z.object({
   first_name: z.string().trim().min(1, 'First name is required').max(120),
   last_name: z.string().trim().min(1, 'Last name is required').max(120),
+  title: optionalText(30),
+  suffix: optionalText(30),
   preferred_name: optionalText(120),
   other_names: optionalText(255),
+  weca_id: optionalText(60),
+  life_status: z.enum(LIFE_STATUSES).optional(),
+  christian_experience: optionalText(1000),
+  water_baptism_date: optionalDateInput,
+  water_baptism_note: optionalText(500),
+  music_profile: z
+    .object({
+      rudiment_date: optionalDateInput,
+      sight_reading_date: optionalDateInput,
+      art_of_singing_date: optionalDateInput,
+      junior_chorister_date: optionalDateInput,
+      senior_chorister_date: optionalDateInput,
+      other: optionalText(500),
+    })
+    .optional(),
   gender: z.enum(GENDERS).optional(),
   date_of_birth: optionalDateInput,
   phone: z
@@ -157,6 +202,14 @@ export function ageInYears(
 /** Narrow a {@link PersonForm} to the keys that are actually writable. */
 export function toPersonPayload(form: PersonForm): Record<string, unknown> {
   return {
+    title: form.title ?? null,
+    suffix: form.suffix ?? null,
+    weca_id: form.weca_id ?? null,
+    life_status: form.life_status ?? 'active',
+    christian_experience: form.christian_experience ?? null,
+    water_baptism_date: form.water_baptism_date ?? null,
+    water_baptism_note: form.water_baptism_note ?? null,
+    music_profile: form.music_profile ?? {},
     first_name: toProperName(form.first_name),
     last_name: toProperName(form.last_name),
     preferred_name: form.preferred_name ? toProperName(form.preferred_name) : null,

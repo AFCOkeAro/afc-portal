@@ -18,6 +18,14 @@ import {
 
 const PERSON_FIELDS = [
   'id',
+  'title',
+  'suffix',
+  'weca_id',
+  'life_status',
+  'christian_experience',
+  'water_baptism_date',
+  'water_baptism_note',
+  'music_profile',
   'first_name',
   'last_name',
   'preferred_name',

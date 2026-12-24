@@ -13,6 +13,7 @@ const SCOPE_LABELS: Record<PositionScopeKind, string> = {
   group: 'Group roles',
   outreach: 'Outreach & AVS roles',
   treasurer: 'Treasurer roles',
+  usher: 'Usher roles',
 }
 
 const SCOPE_ORDER: PositionScopeKind[] = [
@@ -21,6 +22,7 @@ const SCOPE_ORDER: PositionScopeKind[] = [
   'group',
   'outreach',
   'treasurer',
+  'usher',
 ]
 
 /** GET /api/admin/role-modules — configurable role -> module access map. */

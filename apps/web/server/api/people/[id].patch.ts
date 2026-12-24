@@ -1,4 +1,5 @@
 import {
+  LIFE_STATUSES,
   normalizeWorkerRoleLabels,
   personFormNeedsGuardian,
   personFormSchema,
@@ -38,7 +39,7 @@ export default defineEventHandler(async (event) => {
     scope,
     'people',
     id,
-    { fields: ['id', 'date_of_birth', 'is_minor', 'email', 'guardian'] },
+    { fields: ['id', 'date_of_birth', 'is_minor', 'email', 'guardian', 'life_status'] },
   )
 
   const body = (await readBody(event)) as Record<string, unknown>
@@ -99,6 +100,29 @@ export default defineEventHandler(async (event) => {
         personId: String(id),
       }).catch(() => 0)
     }
+    return { data: updated }
+  }
+
+  const canChangeLifeStatus = scope.isArea
+  if (
+    Object.keys(body).length === 1 &&
+    typeof body.life_status === 'string' &&
+    LIFE_STATUSES.includes(body.life_status as (typeof LIFE_STATUSES)[number])
+  ) {
+    if (!canChangeLifeStatus) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: 'Only an area administrator can change a person life status',
+        data: { code: 'life_status_area_only' },
+      })
+    }
+    const updated = await updateItem<Record<string, unknown>>(
+      event,
+      scope,
+      'people',
+      id,
+      { life_status: body.life_status },
+    )
     return { data: updated }
   }
 
@@ -198,6 +222,16 @@ export default defineEventHandler(async (event) => {
   const parsed = personFormSchema.safeParse(body)
   if (!parsed.success) throwValidation(parsed.error)
   const form = parsed.data
+  if (
+    form.life_status !== String(existing.life_status ?? 'active') &&
+    !canChangeLifeStatus
+  ) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Only an area administrator can change a person life status',
+      data: { code: 'life_status_area_only' },
+    })
+  }
   if (personFormNeedsGuardian(form)) {
     throw createError({
       statusCode: 400,

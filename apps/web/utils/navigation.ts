@@ -203,7 +203,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-notebook-text',
     requires: ['office_minutes', 'read'],
     group: 'office',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
     // Dec 2026: menu link renamed Leave; requests/approvals stay merged
@@ -213,7 +213,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-calendar-range',
     requires: ['leave_balances', 'read'],
     group: 'office',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
     // Single Marriage section (AFC-898): matters, the pipeline and the
@@ -227,7 +227,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-heart',
     requires: ['marriage_matters', 'read'],
     group: 'office',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
     label: 'Funerals',
@@ -235,7 +235,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-cross',
     requires: ['funeral_cases', 'read'],
     group: 'office',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
     // Departments as their own section (AFC-758): ministries plus HQ
@@ -364,7 +364,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-arrow-right-left',
     requires: ['transfers', 'read'],
     group: 'office',
-    inSidebar: true,
+    inSidebar: false,
   },
   {
     // Phase 2 consolidation: one tabbed management workspace over the
@@ -382,7 +382,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     icon: 'i-lucide-list-checks',
     requires: ['tasks', 'read'],
     group: 'office',
-    inSidebar: true,
+    inSidebar: false,
   },
   // AFC-839: no My tasks entry — /tasks carries the Assigned to me
   // checkbox, so a second entry is a second truth to maintain.

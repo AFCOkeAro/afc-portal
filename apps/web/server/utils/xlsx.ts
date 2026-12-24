@@ -114,7 +114,7 @@ function dosDateTime(date: Date): { time: number; date: number } {
   return { time, date: day }
 }
 
-function writeZip(files: Array<{ name: string; data: Buffer }>): Buffer {
+export function writeZip(files: Array<{ name: string; data: Buffer }>): Buffer {
   const now = dosDateTime(new Date())
   const locals: Buffer[] = []
   const centrals: Buffer[] = []
