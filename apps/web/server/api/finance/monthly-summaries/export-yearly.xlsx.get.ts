@@ -2,9 +2,9 @@ import { getPortalScope, requireCan } from '../../../utils/portal'
 import { loadMonthlySummaries } from '../../../utils/finance-summary'
 import { parseFiscalYear } from '../../../utils/finance-real'
 import { loadFinanceAreaProfile } from '../../../utils/finance-profile'
-import { buildYearlyStatementWorkbook } from '../../../utils/finance-xlsx'
+import { buildYearlySummaryWorkbook } from '../../../utils/finance-xlsx'
 
-/** GET /api/finance/monthly-summaries/export-yearly.xlsx — one sheet per branch. */
+/** GET /api/finance/monthly-summaries/export-yearly.xlsx — summary sheet per branch. */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
@@ -47,13 +47,13 @@ export default defineEventHandler(async (event) => {
     areaId: rawType === 'area' ? rawId : undefined,
     branchId: rawType === 'branch' ? rawId : undefined,
   })
-  const workbook = buildYearlyStatementWorkbook({
+  const workbook = buildYearlySummaryWorkbook({
     year,
     summaries: selectedSummaries,
     branches: selectedBranches.map((branch) => ({ id: branch.id, name: branch.name })),
     profile,
   })
-  const filename = `consolidated-yearly-statement-${year}.xlsx`
+  const filename = `consolidated-yearly-summary-${year}.xlsx`
   setResponseHeader(
     event,
     'Content-Type',

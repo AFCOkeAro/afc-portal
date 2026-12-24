@@ -426,13 +426,23 @@ function downloadWorkbook(): void {
   if (typeof window !== 'undefined') window.location.href = url
 }
 
-function downloadYearlyWorkbook(): void {
+function downloadYearlySummaryWorkbook(): void {
   const params = new URLSearchParams()
   params.set('year', String(year.value))
   params.set('scope_type', scopeType.value)
   if (scopeId.value && scopeId.value !== 'all') params.set('scope_id', scopeId.value)
   if (typeof window !== 'undefined') {
     window.location.href = `/api/finance/monthly-summaries/export-yearly.xlsx?${params.toString()}`
+  }
+}
+
+function downloadYearlyStatementWorkbook(): void {
+  const params = new URLSearchParams()
+  params.set('year', String(year.value))
+  params.set('scope_type', scopeType.value)
+  if (scopeId.value && scopeId.value !== 'all') params.set('scope_id', scopeId.value)
+  if (typeof window !== 'undefined') {
+    window.location.href = `/api/finance/monthly-summaries/export-yearly-statement.xlsx?${params.toString()}`
   }
 }
 
@@ -730,12 +740,20 @@ function _toggleSelectedSetting(): void {
           @click="downloadSummaryWorkbook"
         />
         <UButton
-          label="Download yearly consolidated XLSX"
+          label="Download yearly consolidated summary XLSX"
           icon="i-lucide-calendar-range"
           color="neutral"
           variant="outline"
           :disabled="!year"
-          @click="downloadYearlyWorkbook"
+          @click="downloadYearlySummaryWorkbook"
+        />
+        <UButton
+          label="Download yearly consolidated statement XLSX"
+          icon="i-lucide-landmark"
+          color="neutral"
+          variant="outline"
+          :disabled="!year"
+          @click="downloadYearlyStatementWorkbook"
         />
         <UButton
           label="Bank accounts"
