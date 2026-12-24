@@ -53,6 +53,13 @@ watch(
 const canReadAllowances = computed(() =>
   permissions.can(COLLECTIONS.financeAllowances, 'read'),
 )
+function selectFinanceTab(next: string): void {
+  if (next === 'formulas') {
+    void navigateTo('/finance/formulas')
+    return
+  }
+  tab.value = normaliseTab(next)
+}
 </script>
 
 <template>
@@ -61,7 +68,7 @@ const canReadAllowances = computed(() =>
       title="Finance"
       description="Treasury workbook chart, weekly bank/cash remittances, submission chart, expenses and cash/bank controls, automatic monthly financial summaries, budgets and allowances — current WECA 2026 formula."
     />
-    <FinanceHubTabs :active="tab" @select="tab = $event as Tab" />
+    <FinanceHubTabs :active="tab" @select="selectFinanceTab" />
 
     <FinanceRealDashboard v-if="tab === 'dashboard'" />
     <FinanceRealWeekly v-else-if="tab === 'weekly'" />
@@ -72,11 +79,12 @@ const canReadAllowances = computed(() =>
     <FinanceRealAllowances v-else-if="tab === 'allowances' && canReadAllowances" />
     <FinanceRealChart v-else-if="tab === 'chart'" />
     <UAlert
-      v-else
+      v-else-if="tab === 'allowances'"
       color="error"
       variant="subtle"
       title="Allowances are restricted"
       description="Only area and super administrators can view the staff allowance schedule."
     />
+    <FinanceRealDashboard v-else />
   </div>
 </template>
