@@ -28,6 +28,7 @@ function moneyFloor(value: number): string {
 }
 
 function openFinanceTab(tab: string): void {
+  if (tab === 'formulas') return
   void navigateTo({ path: '/finance', query: { tab } })
 }
 

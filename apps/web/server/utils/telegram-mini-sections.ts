@@ -787,9 +787,23 @@ export function buildMiniSections(access: TelegramMiniAccess): MiniSection[] {
   if (departmentSections.length > 0) sections.push(...departmentSections)
 
   // A linked member / No Access account has no staff modules; it only ever
-  // receives the badge scanner (when writable registration) and its assigned
-  // event-organiser sections.
-  if (memberOnlyAccount) return sections
+  // receives the badge scanner (when writable registration), positional Youth
+  // modules and — when a positional Treasurer appointment grants finance
+  // access — the Finance portal menu.
+  if (memberOnlyAccount) {
+    const financeGroup = NAVIGATION_GROUPS.find((group) => group.key === 'finance')
+    const financeTiles = webPortalSectionTiles(access, 'finance').map(toPublicTile)
+    if (financeGroup && financeTiles.length > 0) {
+      sections.push({
+        key: 'portal-finance',
+        label: `${financeGroup.label} modules`,
+        description: `${financeGroup.label} portal pages`,
+        icon: financeGroup.icon,
+        tiles: financeTiles,
+      })
+    }
+    return sections
+  }
 
   // Any remaining web navigation group (finance, welfare, people, etc.)
   // becomes its own collapsible menu section so new modules added anywhere

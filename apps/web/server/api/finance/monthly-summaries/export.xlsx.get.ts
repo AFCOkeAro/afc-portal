@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
     scopeType,
     branchNames,
   })
-  const filename = `monthly-financial-summary-${scopeType}-${months[0] ?? 'year'}.xlsx`
+  const filename = `monthly-financial-statement-${scopeType}-${months[0] ?? 'year'}.xlsx`
   setResponseHeader(
     event,
     'Content-Type',
