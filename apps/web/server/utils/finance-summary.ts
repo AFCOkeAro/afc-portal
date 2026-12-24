@@ -167,6 +167,12 @@ export function sundayDatesInMonth(month: string): string[] {
   return dates
 }
 
+/** Sundays that have occurred by today; future Sundays are not yet due. */
+export function dueSundayDatesInMonth(month: string, now: Date = new Date()): string[] {
+  const today = todayDateKey(now)
+  return sundayDatesInMonth(month).filter((date) => date <= today)
+}
+
 /** Sunday of week N in the selected month (the first Sunday + 7*(n-1)). */
 export function weekSundayForMonth(month: string, weekNo: number): string {
   const [year, monthNo] = month.split('-').map(Number)
@@ -487,7 +493,7 @@ function weekRowsFor(
 }
 
 function ordinaryWeeksFor(month: string): number {
-  return Math.max(4, sundayDatesInMonth(month).length)
+  return dueSundayDatesInMonth(month).length
 }
 
 function remittanceCompleteness(
@@ -500,7 +506,7 @@ function remittanceCompleteness(
     const weekNo = Number(row.week_no)
     if (Number.isInteger(weekNo)) byWeek.set(weekNo, row)
   }
-  const sundays = sundayDatesInMonth(month)
+  const sundays = dueSundayDatesInMonth(month)
   const weeks: RemittanceWeekStatus[] = []
   const missing: number[] = []
   const pending: number[] = []
@@ -863,11 +869,11 @@ function attendanceCompleteness(
   month: string,
   presentDates: Set<string>,
 ): AttendanceSummary {
-  const expectedDates = sundayDatesInMonth(month)
+  const expectedDates = dueSundayDatesInMonth(month)
   const missingDates = expectedDates.filter((date) => !presentDates.has(date))
   return {
     total: 0,
-    expected_weeks: Math.max(4, expectedDates.length),
+    expected_weeks: expectedDates.length,
     weeks_present: expectedDates.length - missingDates.length,
     incomplete: missingDates.length > 0,
     missing_dates: missingDates,
@@ -1072,7 +1078,6 @@ export async function loadMonthlySummaries(
         fullLines: options.fullLines === true,
       })
       computed.summary.attendance.total = attendance.total
-      computed.summary.attendance.weeks_present = attendance.dates.size
       openingBank = computed.summary.totals.closing_bank
       openingCash = computed.summary.totals.closing_cash
       const key = `${branch.id}|${month}`

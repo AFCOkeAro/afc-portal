@@ -15,8 +15,8 @@ import {
 } from '../../../utils/finance-real'
 import {
   dateKey,
+  dueSundayDatesInMonth,
   monthKey,
-  sundayDatesInMonth,
   weekSundayForMonth,
 } from '../../../utils/finance-summary'
 
@@ -142,8 +142,8 @@ export default defineEventHandler(async (event) => {
     (allRows[0]
       ? monthKey(allRows[0].period_month)
       : `${year}-${String(new Date().getMonth() + 1).padStart(2, '0')}`)
-  const sundays = sundayDatesInMonth(chartPeriod)
-  const expectedWeeks = Math.max(4, sundays.length)
+  const sundays = dueSundayDatesInMonth(chartPeriod)
+  const expectedWeeks = sundays.length
   const allBranches = await listItems<{
     id: string
     name: string
