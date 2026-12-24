@@ -13,7 +13,7 @@ import {
   weekSundayForMonth,
 } from '../../utils/finance-summary'
 
-/** GET /api/finance/submission-chart?year= — branch by month with 5 week boxes. */
+/** GET /api/finance/submission-chart?year= — branch by month, one box per Sunday. */
 export default defineEventHandler(async (event) => {
   const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
@@ -112,7 +112,7 @@ export default defineEventHandler(async (event) => {
     months: months.map((month) => ({
       month: month.month,
       label: month.label,
-      weeks: Array.from({ length: 5 }, (_, index) => {
+      weeks: Array.from({ length: month.sundays.length }, (_, index) => {
         const weekNo = index + 1
         const row = byBranchMonthWeek.get(`${branch.id}|${month.month}|${weekNo}`)
         const date =
@@ -121,7 +121,6 @@ export default defineEventHandler(async (event) => {
           weekSundayForMonth(month.month, weekNo)
         const isPastMonth = month.month < today.slice(0, 7)
         const isFutureDate = date > today
-        const isWeekOutsideMonth = index >= month.sundays.length
         let state = 'missing'
         if (row) {
           const approval = String(row.approval_status ?? 'not_required')
@@ -133,8 +132,6 @@ export default defineEventHandler(async (event) => {
           else state = 'draft'
         } else if (isFutureDate && !isPastMonth) {
           state = 'upcoming'
-        } else if (isWeekOutsideMonth) {
-          state = 'not_due'
         }
         return {
           week_no: weekNo,

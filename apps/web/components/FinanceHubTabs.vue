@@ -29,6 +29,11 @@ const groups = computed<FinanceHubGroup[]>(() => {
       label: 'Overview',
       icon: 'i-lucide-layout-dashboard',
       items: [
+        {
+          key: 'submission',
+          label: 'Submission Chart',
+          icon: 'i-lucide-grid-3x3',
+        },
         { key: 'dashboard', label: 'Dashboard', icon: 'i-lucide-layout-dashboard' },
       ],
     },
@@ -39,17 +44,12 @@ const groups = computed<FinanceHubGroup[]>(() => {
       items: [
         {
           key: 'weekly',
-          label: 'Weekly remittances',
+          label: 'Weekly Remittances',
           icon: 'i-lucide-calendar-days',
         },
         {
-          key: 'submission',
-          label: 'Submission chart',
-          icon: 'i-lucide-grid-3x3',
-        },
-        {
           key: 'cash-certificates',
-          label: 'Cash certificate',
+          label: 'Cash Certificate',
           icon: 'i-lucide-banknote',
         },
       ],
@@ -61,12 +61,12 @@ const groups = computed<FinanceHubGroup[]>(() => {
       items: [
         {
           key: 'expenses',
-          label: 'Expenses & cash controls',
+          label: 'Expenses & Cash Controls',
           icon: 'i-lucide-receipt',
         },
         {
           key: 'weekly-budget',
-          label: 'Weekly budget',
+          label: 'Weekly Budget',
           icon: 'i-lucide-wallet-cards',
         },
         {
@@ -83,13 +83,13 @@ const groups = computed<FinanceHubGroup[]>(() => {
       items: [
         {
           key: 'statements',
-          label: 'Monthly financial summary',
+          label: 'Monthly Financial Summary',
           icon: 'i-lucide-file-text',
         },
         { key: 'budgets', label: 'Budgets', icon: 'i-lucide-target' },
         {
           key: 'bank-reconciliation',
-          label: 'Bank reconciliation',
+          label: 'Bank Reconciliation',
           icon: 'i-lucide-landmark',
         },
       ],
@@ -101,12 +101,12 @@ const groups = computed<FinanceHubGroup[]>(() => {
       items: [
         {
           key: 'chart',
-          label: 'Chart of accounts',
+          label: 'Chart of Accounts',
           icon: 'i-lucide-list-tree',
         },
         {
           key: 'formulas',
-          label: 'Current formula',
+          label: 'Current Formula',
           icon: 'i-lucide-calculator',
         },
         ...(permissions.can(COLLECTIONS.financeAllowances, 'read')

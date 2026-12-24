@@ -35,6 +35,7 @@ interface WeeklyBudgetPayload {
     branch_name: string | null
     zone_name: string | null
     period_month: string
+    week_count?: number
     allocations: Record<string, number>
     heads: Array<{ head: string; account: string | null; account_name: string }>
     head_balances: HeadDef[]
@@ -95,6 +96,12 @@ const { data, pending, error, refresh } = await useAsyncData(
   { watch: [query] },
 )
 const payload = computed(() => data.value?.data ?? null)
+watch(
+  () => payload.value?.week_count,
+  (count: number | undefined) => {
+    if (count && selectedWeek.value > count) selectedWeek.value = count
+  },
+)
 const heads = computed(() => payload.value?.head_balances ?? [])
 const requests = computed(() => payload.value?.requests ?? [])
 const weekRequests = computed(() =>

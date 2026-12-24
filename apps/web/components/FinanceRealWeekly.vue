@@ -202,6 +202,12 @@ const form = reactive({
 })
 
 const todayIso = new Date().toISOString().slice(0, 10)
+const formWeekOptions = computed(() =>
+  Array.from({ length: weeksInMonth(form.period_month) }, (_, index) => ({
+    label: `Week ${index + 1}`,
+    value: index + 1,
+  })),
+)
 
 function sundayForMonth(monthValue: string, weekNo: number): string {
   if (!/^\d{4}-\d{2}$/.test(monthValue)) return ''
@@ -212,6 +218,17 @@ function sundayForMonth(monthValue: string, weekNo: number): string {
     Date.UTC(yearNo!, monthNo! - 1, 1 + offset + (Math.max(1, weekNo) - 1) * 7),
   )
   return date.toISOString().slice(0, 10)
+}
+
+function weeksInMonth(monthValue: string): number {
+  if (!/^\d{4}-\d{2}$/.test(monthValue)) return 5
+  const [yearNo, monthNo] = monthValue.split('-').map(Number)
+  const days = new Date(Date.UTC(yearNo!, monthNo!, 0)).getUTCDate()
+  let count = 0
+  for (let day = 1; day <= days; day += 1) {
+    if (new Date(Date.UTC(yearNo!, monthNo! - 1, day)).getUTCDay() === 0) count += 1
+  }
+  return count || 4
 }
 
 function rowBank(row: WeeklyRow): number {
@@ -256,10 +273,11 @@ function openCreate(): void {
       .map((r: WeeklyRow) => r.week_no),
   )
   let nextWeek = 1
+  const weekCount = weeksInMonth(defaultMonth)
   const isCurrentMonth = defaultMonth === todayIso.slice(0, 7)
   if (isCurrentMonth) {
     const dueWeeks: number[] = []
-    for (let weekNo = 1; weekNo <= 5; weekNo += 1) {
+    for (let weekNo = 1; weekNo <= weekCount; weekNo += 1) {
       const weekDate = sundayForMonth(defaultMonth, weekNo)
       if (weekDate && weekDate <= todayIso) dueWeeks.push(weekNo)
     }
@@ -268,7 +286,7 @@ function openCreate(): void {
       dueWeeks[dueWeeks.length - 1] ??
       1
   } else {
-    for (let weekNo = 1; weekNo <= 5; weekNo += 1) {
+    for (let weekNo = 1; weekNo <= weekCount; weekNo += 1) {
       if (!existingWeeks.has(weekNo)) {
         nextWeek = weekNo
         break
@@ -315,13 +333,18 @@ function openEdit(row: WeeklyRow): void {
 
 function syncWeekDate(): void {
   if (!form.period_month) return
+  const count = weeksInMonth(form.period_month)
+  if (Number(form.week_no) > count) form.week_no = count
   form.week_date = sundayForMonth(form.period_month, Number(form.week_no) || 1)
 }
 function syncWeekNoFromDate(): void {
   if (!form.week_date || !form.period_month) return
   if (form.week_date.slice(0, 7) === form.period_month) {
     const day = Number(form.week_date.slice(8, 10))
-    form.week_no = Math.min(5, Math.max(1, Math.floor((day - 1) / 7) + 1))
+    form.week_no = Math.min(
+      weeksInMonth(form.period_month),
+      Math.max(1, Math.floor((day - 1) / 7) + 1),
+    )
   }
 }
 function addInflow(): void {
@@ -485,7 +508,7 @@ async function decideApproval(
         >
         <span
           >Each week is confirmed separately; confirming a week locks it. The month
-          summary sums weeks 1–5.</span
+          summary sums the month's Sunday weeks.</span
         >
         <span
           >Date defaults to the Sunday of the recorded week; future dates are
@@ -494,6 +517,10 @@ async function decideApproval(
         <span
           >Delayed past-week lodging needs zone approval after week end. Mark a week “No
           entry” when there is no Tithes &amp; Offering.</span
+        >
+        <span
+          >Saving a Daily Cash Worksheet auto-fills that week's remittance and other
+          inflows; weeks follow the number of Sundays in the month.</span
         >
       </div>
     </UCard>
@@ -716,7 +743,7 @@ async function decideApproval(
           <UFormField label="Week number" required>
             <USelect
               v-model="form.week_no"
-              :items="[1, 2, 3, 4, 5].map((n) => ({ label: `Week ${n}`, value: n }))"
+              :items="formWeekOptions"
               class="w-full"
               @update:model-value="syncWeekDate"
             />
