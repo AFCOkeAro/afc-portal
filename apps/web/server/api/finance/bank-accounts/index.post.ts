@@ -27,7 +27,7 @@ const formSchema = z.object({
 
 /** POST /api/finance/bank-accounts — add a configured bank account for a scope. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'update')
   const parsed = formSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

@@ -2,7 +2,7 @@ import { deleteItem, getPortalScope, requireCan } from '../../../utils/portal'
 
 /** DELETE /api/finance/account-codes/:id — remove an unused account code. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_account_codes', 'delete')
   const id = String(getRouterParam(event, 'id') ?? '')
   try {

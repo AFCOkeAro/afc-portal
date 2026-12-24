@@ -5,7 +5,7 @@ import { buildMonthlySummaryWorkbook } from '../../../utils/finance-xlsx'
 
 /** GET /api/finance/monthly-summaries/export-summary.xlsx — linked monthly summary workbook. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
   const query = getQuery(event)
   const { months } = parseSummaryMonths(event)

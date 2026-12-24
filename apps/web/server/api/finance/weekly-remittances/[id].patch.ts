@@ -29,7 +29,7 @@ const TRANSITIONS: Record<string, string | undefined> = {
 
 /** PATCH /api/finance/weekly-remittances/:id — edit or advance a week row. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'update')
   const id = getRouterParam(event, 'id')
   if (!id)

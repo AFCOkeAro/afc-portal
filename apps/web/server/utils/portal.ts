@@ -81,7 +81,10 @@ export interface PortalScope {
 
 type Filter = Record<string, unknown>
 
-export async function getPortalScope(event: H3Event): Promise<PortalScope> {
+export async function getPortalScope(
+  event: H3Event,
+  options: { audience?: 'finance' } = {},
+): Promise<PortalScope> {
   const { session, accessToken, impersonatedBy } = await requireSession(event)
   // An expired preview never serves scoped rows: force the caller to exit and
   // start again. The outer session expiry is enforced by the cookie lifetime;
@@ -253,7 +256,7 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     if (userExceptions.length > 0)
       overrides.push(...exceptionsAsOverrides(userExceptions))
   }
-  return {
+  const resolvedScope: PortalScope = {
     session,
     role,
     roles,
@@ -267,6 +270,76 @@ export async function getPortalScope(event: H3Event): Promise<PortalScope> {
     overrides,
     positionalAccess,
     positionalOnly,
+  }
+  if (options.audience === 'finance') {
+    return applyFinanceAudienceScope(event, resolvedScope, lookupToken)
+  }
+  return resolvedScope
+}
+
+/**
+ * A positional Treasurer's Finance scope follows the Treasurer appointment(s)
+ * only. Other appointments on the same person (WCS, secretary, etc.) must not
+ * widen Finance to a whole area; conversely a zonal Treasurer must not lose
+ * Finance access just because they also hold an area-level non-finance role.
+ */
+async function applyFinanceAudienceScope(
+  event: H3Event,
+  scope: PortalScope,
+  token: string,
+): Promise<PortalScope> {
+  const assignments = scope.positionalAccess?.treasurerScopes ?? []
+  if (!scope.positionalOnly || assignments.length === 0) return scope
+  const branchIds = new Set<string>()
+  const zoneIds = new Set<string>()
+  const areaIds = new Set<string>()
+  for (const assignment of assignments) {
+    if (assignment.scope_type === 'branch' && assignment.branch) {
+      branchIds.add(assignment.branch)
+    } else if (assignment.scope_type === 'zone' && assignment.zone) {
+      zoneIds.add(assignment.zone)
+    } else if (assignment.scope_type === 'area' && assignment.area) {
+      areaIds.add(assignment.area)
+    }
+  }
+  let branchRows: Array<{ id: string; zone?: string | null; area?: string | null }> = []
+  if (branchIds.size > 0 || zoneIds.size > 0 || areaIds.size > 0) {
+    const rows = await directusFetch<{
+      data: Array<{ id: string; zone?: string | null; area?: string | null }>
+    }>(event, '/items/branches', {
+      accessToken: token,
+      query: { fields: 'id,zone,area', limit: -1 },
+    }).catch(() => ({
+      data: [] as Array<{ id: string; zone?: string | null; area?: string | null }>,
+    }))
+    branchRows = rows.data ?? []
+  }
+  for (const row of branchRows) {
+    const id = String(row.id)
+    const zone = row.zone ? String(row.zone) : ''
+    const area = row.area ? String(row.area) : ''
+    if (zoneIds.has(zone) || areaIds.has(area)) branchIds.add(id)
+  }
+  if (areaIds.size > 0) {
+    for (const row of branchRows) {
+      if (row.area && areaIds.has(String(row.area)) && row.zone) {
+        zoneIds.add(String(row.zone))
+      }
+    }
+  }
+  let areaId = [...areaIds][0] ?? null
+  if (!areaId) {
+    const scopedRow =
+      branchRows.find((row) => branchIds.has(String(row.id)) && row.area) ??
+      branchRows.find((row) => row.zone && zoneIds.has(String(row.zone)) && row.area)
+    if (scopedRow?.area) areaId = String(scopedRow.area)
+  }
+  return {
+    ...scope,
+    branchIds: [...branchIds],
+    zoneIds: [...zoneIds],
+    areaId,
+    isArea: areaIds.size > 0,
   }
 }
 

@@ -23,7 +23,16 @@ export interface CurrentWecaFormula {
 }
 
 export function financeAmountsVisible(scope: PortalScope): boolean {
-  return scope.isArea || scope.roles.includes('branch_admin')
+  return (
+    scope.isArea ||
+    scope.roles.includes('branch_admin') ||
+    scope.roles.includes('zone_admin') ||
+    Boolean(scope.positionalAccess?.treasurerModules?.length) ||
+    scope.customGrants.some(
+      (grant) =>
+        grant.collection === 'branch_financial_records' && grant.action === 'read',
+    )
+  )
 }
 
 export function roundMoney(value: number): number {
@@ -475,7 +484,12 @@ export function assertBudgetScopeTarget(
     return
   }
   if (scopeType === 'zone') {
-    if (!scope.isArea && !scope.roles.includes('zone_admin')) {
+    const isZoneTreasurer = Boolean(
+      scope.positionalAccess?.treasurerRoles?.some(
+        (role) => role === 'zone_treasurer' || role === 'area_treasurer',
+      ),
+    )
+    if (!scope.isArea && !scope.roles.includes('zone_admin') && !isZoneTreasurer) {
       throw createError({
         statusCode: 403,
         statusMessage: 'Zone budgets are managed at zone or area administrator level',

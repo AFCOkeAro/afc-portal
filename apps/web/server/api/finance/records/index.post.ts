@@ -16,7 +16,7 @@ import {
  * never arrive already submitted with no actor in `submitted_by`.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'create')
 
   const body = (await readBody(event)) as Record<string, unknown>

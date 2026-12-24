@@ -14,7 +14,7 @@ const querySchema = z.object({
 
 /** GET /api/finance/available-funds — bank/cash available for a transfer or expense. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
   const parsed = querySchema.safeParse(getQuery(event))
   if (!parsed.success) {

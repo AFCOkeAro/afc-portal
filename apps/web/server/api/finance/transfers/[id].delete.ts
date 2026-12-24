@@ -2,7 +2,7 @@ import { deleteItem, getPortalScope, listItems, requireCan } from '../../../util
 
 /** DELETE /api/finance/transfers/:id — remove a transfer entry. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'delete')
   const id = getRouterParam(event, 'id')
   if (!id)

@@ -8,7 +8,7 @@ import {
 
 /** POST /api/finance/chart — add a finance account line (area/super admin). */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_account_codes', 'create')
   const parsed = financeAccountFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

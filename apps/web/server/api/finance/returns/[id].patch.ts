@@ -39,7 +39,7 @@ const FABRICATED = [
  *   naming an actor field is not status-only, so it is a 400.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'weca_returns', 'update')
 
   const id = getRouterParam(event, 'id')

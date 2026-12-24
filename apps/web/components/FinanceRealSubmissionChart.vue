@@ -31,20 +31,18 @@ const zone = ref('')
 const area = ref('')
 const branch = ref('all')
 const pendingOnly = ref(false)
-const { branchOptions } = useBranchOptions()
-const { data: zonesData } = await useAsyncData('finance-submission-zones', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/zones').catch(() => []),
-)
-const { data: areasData } = await useAsyncData('finance-submission-areas', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/areas').catch(() => []),
-)
+const {
+  branchOptions,
+  zoneOptions: financeZoneOptions,
+  areaOptions: financeAreaOptions,
+} = useBranchOptions({ finance: true })
 const zoneOptions = computed(() => [
   { label: 'All zones', value: '' },
-  ...(zonesData.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+  ...financeZoneOptions.value,
 ])
 const areaOptions = computed(() => [
   { label: 'All areas', value: '' },
-  ...(areasData.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+  ...financeAreaOptions.value,
 ])
 const branchFilterOptions = computed(() => [
   { label: 'All branches', value: 'all' },

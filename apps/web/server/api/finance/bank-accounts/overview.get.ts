@@ -37,7 +37,7 @@ interface AccountRow {
 
 /** GET /api/finance/bank-accounts/overview — all visible accounts + current balances. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
   const parsed = querySchema.safeParse(getQuery(event))
   if (!parsed.success) {

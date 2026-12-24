@@ -32,7 +32,7 @@ const RETURN_FIELDS = [
 
 /** GET /api/finance/returns/:id — one return with its lifecycle state. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'weca_returns', 'read')
 
   const id = getRouterParam(event, 'id')

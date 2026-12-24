@@ -11,7 +11,7 @@ import {
  * attendance and the current WECA formula. No manual statement entry.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
   const query = getQuery(event)
   const { months } = parseSummaryMonths(event)

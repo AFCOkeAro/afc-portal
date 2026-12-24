@@ -12,7 +12,7 @@ const querySchema = z.object({
 
 /** GET /api/finance/bank-accounts?scope_type=&scope_id= — configured bank accounts. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
   const parsed = querySchema.safeParse(getQuery(event))
   if (!parsed.success) {

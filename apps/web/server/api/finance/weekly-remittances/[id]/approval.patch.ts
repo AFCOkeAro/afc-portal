@@ -10,7 +10,7 @@ import { canApproveLateWeek } from '../../../../utils/finance-summary'
 
 /** PATCH /api/finance/weekly-remittances/:id/approval — zone/area late approval. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'update')
   if (!canApproveLateWeek(scope)) {
     throw createError({

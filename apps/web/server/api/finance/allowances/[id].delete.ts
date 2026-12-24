@@ -2,7 +2,7 @@ import { deleteItem, getPortalScope, listItems, requireCan } from '../../../util
 
 /** DELETE /api/finance/allowances/:id — remove an allowance schedule row. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_allowances', 'delete')
   const id = getRouterParam(event, 'id')
   if (!id)

@@ -16,7 +16,7 @@ import { computeAvailableFunds, isFutureDate } from '../../../utils/finance-summ
 
 /** PATCH /api/finance/expenses/:id — correct an expense. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'update')
   const id = getRouterParam(event, 'id')
   if (!id)

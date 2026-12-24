@@ -18,7 +18,7 @@ import {
 const MAX_EXPORT_ROWS = 20000
 
 export default defineEventHandler(async (event): Promise<string> => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'read')
 
   const query = getQuery(event)

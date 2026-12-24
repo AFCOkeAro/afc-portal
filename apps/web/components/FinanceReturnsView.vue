@@ -7,7 +7,12 @@ import type { FinancialRecordRow, WecaReturnRow } from '~/types/finance'
 /* Embedded view — chrome is owned by /finance. */
 
 const api = useApi()
-const { branchOptions: scopedBranches, branchesPending } = useBranchOptions()
+const {
+  branchOptions: scopedBranches,
+  zoneOptions: financeZoneOptions,
+  areaOptions: financeAreaOptions,
+  branchesPending,
+} = useBranchOptions({ finance: true })
 const permissions = usePermissions()
 const route = useRoute()
 
@@ -27,19 +32,13 @@ const limit = 25
 watch([period, computationStatus, branch, zoneId, areaId], () => {
   page.value = 1
 })
-const zones = await useAsyncData('finance-returns-zones', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/zones'),
-)
-const areas = await useAsyncData('finance-returns-areas', () =>
-  api.get<Array<{ id: string; name: string }>>('/api/areas'),
-)
 const zoneOptions = computed(() => [
   { label: 'All zones', value: '' },
-  ...(zones.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+  ...financeZoneOptions.value,
 ])
 const areaOptions = computed(() => [
   { label: 'All areas', value: '' },
-  ...(areas.data.value ?? []).map((row) => ({ label: row.name, value: row.id })),
+  ...financeAreaOptions.value,
 ])
 
 let returnCascadeLock = false

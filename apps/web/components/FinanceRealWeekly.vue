@@ -108,7 +108,7 @@ interface WeeklyMeta {
 const api = useApi()
 const route = useRoute()
 const now = new Date()
-const { branchOptions } = useBranchOptions()
+const { branchOptions } = useBranchOptions({ finance: true })
 
 const year = ref(Number(route.query.year) || now.getFullYear())
 const month = ref(typeof route.query.month === 'string' ? route.query.month : '')

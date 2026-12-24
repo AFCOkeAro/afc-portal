@@ -43,7 +43,7 @@ const RETURN_FIELDS = [
  * formula" for those.
  */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'weca_returns', 'read')
 
   const query = getQuery(event)

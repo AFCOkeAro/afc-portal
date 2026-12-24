@@ -23,7 +23,7 @@ import {
 
 /** POST /api/finance/weekly-remittances — capture one week's remittance. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'create')
   const parsed = financeWeeklyRemittanceFormSchema.safeParse(await readBody(event))
   if (!parsed.success) throwValidation(parsed.error)

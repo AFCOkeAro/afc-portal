@@ -3,7 +3,7 @@ import { createItem, getPortalScope, listItems, requireCan } from '../../../util
 
 /** POST /api/finance/account-codes — add a chart-of-accounts code. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_account_codes', 'create')
   const body = (await readBody<Record<string, unknown>>(event)) ?? {}
   const parsed = validateFinanceAccountCode(body)

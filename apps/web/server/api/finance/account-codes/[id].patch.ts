@@ -3,7 +3,7 @@ import { getPortalScope, listItems, requireCan, updateItem } from '../../../util
 
 /** PATCH /api/finance/account-codes/:id — edit or deactivate an account code. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'finance_account_codes', 'update')
   const id = String(getRouterParam(event, 'id') ?? '')
   const existing = await listItems<Record<string, unknown>>(

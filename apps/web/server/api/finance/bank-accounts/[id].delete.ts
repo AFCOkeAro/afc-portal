@@ -6,7 +6,7 @@ import {
 
 /** DELETE /api/finance/bank-accounts/:id — remove a configured bank account. */
 export default defineEventHandler(async (event) => {
-  const scope = await getPortalScope(event)
+  const scope = await getPortalScope(event, { audience: 'finance' })
   requireCan(scope, 'branch_financial_records', 'update')
   const id = getRouterParam(event, 'id')
   if (!id)
